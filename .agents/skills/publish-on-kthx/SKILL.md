@@ -46,7 +46,17 @@ printf '%s\n' <name> | kthx rm  # deletes the site and frees the name
   current files with your source before deploying again.
 - There is no rollback. `docs/runbooks/restore-a-site.md` copies files back
   from the bucket's noncurrent versions, for 30 days.
-- A deploy shows within about 10 seconds, and is not atomic.
+- A deploy shows within about 10 seconds, and is not atomic. After deploying,
+  check the page and the API separately with bounded requests. A page response
+  does not establish that the API works:
+
+  ```bash
+  curl -fsS --max-time 10 -o /dev/null -w '%{http_code}\n' https://<name>.kthx.dev/
+  curl -fsS --max-time 10 -o /dev/null -w '%{http_code}\n' https://<name>.kthx.dev/api/me
+  ```
+
+  Expect 200 from each. Report a redirect, timeout or other failure as
+  unverified API health; do not infer database health from this check.
 - `kthx rm` asks for the site's name on stdin and deletes nothing without it.
 - Run `kthx init` first, or run `kthx deploy` from inside the directory.
   `kthx deploy` on a directory with no `kthx.json` writes one to the current
