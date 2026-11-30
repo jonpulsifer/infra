@@ -6,7 +6,7 @@
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # renovate: datasource=github-releases depName=GoogleCloudPlatform/gcsfuse
-ARG GCSFUSE_VERSION=3.13.1
+ARG GCSFUSE_VERSION=4.0.0
 ARG GCSFUSE_SHA256=e0b1b07f8f71fa7955a76eee77ff5d5ea37e9ba3fb77fab7b56aa416eeb3305f
 
 RUN apt-get update \
