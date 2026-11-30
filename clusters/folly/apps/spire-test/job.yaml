@@ -143,5 +143,5 @@ spec:
         # one literal. The zero digest stands until main builds the first image.
         - name: spiffe-adc-bin
           image:
-            reference: ghcr.io/jonpulsifer/spiffe-adc:latest@sha256:fda71c894170e5ab5e65757cd6a38c425df64170718e5a03deb5b964529529a9
+            reference: ghcr.io/jonpulsifer/spiffe-adc:latest@sha256:645dfbcc763bf4b943c0e92cbbb417a284d6df87aee383fda185491ac36b2690
             pullPolicy: IfNotPresent
