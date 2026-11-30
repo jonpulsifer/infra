@@ -53,7 +53,7 @@ spec:
         - name: tally-ocr
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # whole `ghcr.io/…/tally-ocr…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:7209ba419f92e0df016ebd8180d29e2614b52cc6d7f97cf4351a5ec5052cb483
+          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:cb1cd2c494ba830b598cd9aef2374999d48cb9208252d82b17d7c0faeff44286
           imagePullPolicy: IfNotPresent
           env:
             - name: TALLY_API_URL
