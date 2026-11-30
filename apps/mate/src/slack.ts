@@ -40,11 +40,6 @@ const REPLIES_PAGE = 200;
 const REPLIES_PAGES = 5;
 // Slack silently drops a plan's tasks past the 50th.
 export const PLAN_ROWS = 49;
-// Slack adds each chunk's `details` to what the task holds, and took 600
-// characters in one; a row's sum stays inside that.
-export const DETAILS_MAX = 600;
-/** Kept free in a full row for the count of the calls it could not list. */
-const MORE_ROOM = 16;
 /** The plan's running title changes at most this often. */
 export const TITLE_CADENCE_MS = 3_000;
 
@@ -559,27 +554,20 @@ interface Row {
   readonly id: string;
   title: string;
   status: ToolState;
-  /** The `details` characters sent, which Slack keeps adding up. */
-  written: number;
-  /** Finished calls past the details budget, counted instead of listed. */
-  hidden: number;
   failed: boolean;
   running: number;
 }
 
 interface Running {
-  title: string;
   /** Null once a roll has closed the plan the call started in. */
   row: Row | null;
 }
-
-const MARK = { complete: '✓', error: '✗' } as const;
 
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
-// Mentions are escaped: `<@U…>` in a title or details is a real mention.
+// Mentions are escaped: `<@U…>` in a title is a real mention.
 function taskChunk(row: Row, details: string): StreamChunk {
   return {
     type: 'task_update',
@@ -611,9 +599,9 @@ function stoppedPlan(plan: SlackBlock, title: string): SlackBlock {
 }
 
 /**
- * A turn's tool work as plan rows: a sentence of narration, or a call made
- * before any, opens a phase, and each call lands in its phase's details as a
- * line once it finishes. Rows belong to one stream's plan; the phase a roll
+ * A turn's tool work as plan rows: narration opens a phase; calls before
+ * any narration get a generic phase. Individual commands stay out of the
+ * plan. Rows belong to one stream's plan; the phase a roll
  * cuts goes on, uncounted, as a row of the next.
  */
 class Phases {
@@ -639,19 +627,17 @@ class Phases {
     if (call.id !== SANDBOX_CARD_ID) this.commands.add(call.id);
     const known = this.running.get(call.id);
     if (call.state === 'in_progress') {
-      if (known) {
-        known.title = call.title;
-      } else {
-        const row = this.phase(call.title);
+      if (!known) {
+        const row = this.phase();
         row.running += 1;
-        this.running.set(call.id, { title: call.title, row });
+        this.running.set(call.id, { row });
       }
       return this.flush();
     }
     this.running.delete(call.id);
-    const row = known?.row ?? this.phase(call.title);
+    const row = known?.row ?? this.phase();
     if (known?.row) row.running -= 1;
-    this.note(row, call.title, call.state);
+    if (call.state === 'error') row.failed = true;
     this.release(row);
     return this.flush();
   }
@@ -663,9 +649,10 @@ class Phases {
    */
   close(outcome: Outcome | null): StreamChunk[] {
     if (outcome) {
-      const state = outcome === 'done' ? 'complete' : 'error';
-      for (const call of this.running.values()) {
-        this.note(call.row ?? this.phase(call.title), call.title, state);
+      if (outcome !== 'done') {
+        for (const call of this.running.values()) {
+          (call.row ?? this.phase()).failed = true;
+        }
       }
       this.running.clear();
     }
@@ -677,7 +664,7 @@ class Phases {
       const status = failed ? 'error' : open ? 'complete' : row.status;
       // Against what Slack took, not what was sent: a close lost to a failed
       // call would leave the row running, which the stop turns into an error.
-      if (status !== this.shown.get(row.id) || row.hidden > 0) {
+      if (status !== this.shown.get(row.id)) {
         this.settle(row, status);
       }
     }
@@ -728,11 +715,11 @@ class Phases {
   }
 
   /** Where a call lands with no phase open: the one a roll cut, or its own. */
-  private phase(title: string): Row {
+  private phase(): Row {
     if (this.current) return this.current;
     const carried = this.carried;
     this.carried = null;
-    return carried === null ? this.open(title) : this.row(carried);
+    return carried === null ? this.open('Working') : this.row(carried);
   }
 
   private open(title: string): Row {
@@ -754,8 +741,6 @@ class Phases {
       id: `phase-${this.rows.length + 1}`,
       title,
       status: 'in_progress',
-      written: 0,
-      hidden: 0,
       failed: false,
       running: 0,
     };
@@ -766,20 +751,6 @@ class Phases {
     return row;
   }
 
-  // Slack only appends to details, so a line is written once, finished. Past
-  // the budget the earliest lines stay, and the rest become a count.
-  private note(row: Row, title: string, state: 'complete' | 'error'): void {
-    if (state === 'error') row.failed = true;
-    const line = escapeMentions(`${MARK[state]} ${oneLine(title)}`);
-    const text = row.written > 0 ? `\n${line}` : line;
-    if (row.hidden > 0 || row.written + text.length > DETAILS_MAX - MORE_ROOM) {
-      row.hidden += 1;
-      return;
-    }
-    row.written += text.length;
-    this.touch(row, text);
-  }
-
   /** A row stays open while it is the current phase or a call under it runs. */
   private release(row: Row): void {
     if (row === this.current || row.running > 0) return;
@@ -788,13 +759,7 @@ class Phases {
 
   private settle(row: Row, status: ToolState): void {
     row.status = status;
-    let more = '';
-    if (row.hidden > 0) {
-      more = `${row.written > 0 ? '\n' : ''}…${row.hidden} more`;
-      row.written += more.length;
-      row.hidden = 0;
-    }
-    this.touch(row, more);
+    this.touch(row);
   }
 
   private touch(row: Row, details = ''): void {

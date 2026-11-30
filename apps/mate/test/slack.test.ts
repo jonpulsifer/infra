@@ -13,7 +13,6 @@ import {
 } from '../src/notices.ts';
 import { NO_REPLY, Reply } from '../src/reply.ts';
 import {
-  DETAILS_MAX,
   decodeSlack,
   escapeSlack,
   PLAN_ROWS,
@@ -474,7 +473,7 @@ describe('the plan', () => {
     state: 'error',
   });
 
-  test('a tool call before any text opens the stream with a titled plan', async () => {
+  test('a tool call before any text opens a generic step', async () => {
     const painter = canvas();
     await painter.tool(running('call-1', 'read files'));
     // An untitled plan stopped over an open task reads "Something went wrong".
@@ -483,7 +482,7 @@ describe('the plan', () => {
       {
         type: 'task_update',
         id: 'phase-1',
-        title: 'read files',
+        title: 'Working',
         status: 'in_progress',
       },
     ]);
@@ -505,7 +504,7 @@ describe('the plan', () => {
     ]);
   });
 
-  test('narration opens a phase titled with the sentence, and the calls after it are its details', async () => {
+  test('narration opens a phase without exposing the commands after it', async () => {
     const painter = canvas();
     await painter.step(
       'Before I make a change,\nlet me confirm the tooling can push.',
@@ -518,25 +517,25 @@ describe('the plan', () => {
     await painter.tool(running('c3', '$ bun test'));
     await painter.tool(finished('c3', '$ bun test'));
     await painter.final('No token here.', 'done');
-    // A failed call is a mark in the row, not a failed row.
+    // A failed call does not expose its command or fail a completed turn.
     expect(api.plan().rows).toEqual([
       {
         id: 'phase-1',
         title: 'Before I make a change, let me confirm the tooling can push.',
         status: 'complete',
-        details: '✓ $ git status\n✗ read src/slack.ts',
+        details: '',
       },
       {
         id: 'phase-2',
         title: `${'x'.repeat(119)}…`,
         status: 'complete',
-        details: '✓ $ bun test',
+        details: '',
       },
     ]);
     expect(api.streamed()).toBe('No token here.');
   });
 
-  test('calls before any narration open a phase titled from the first of them', async () => {
+  test('calls before any narration use a generic phase', async () => {
     const painter = canvas();
     await painter.tool(finished('c1', '$ git status'));
     await painter.tool(finished('c2', '$ git log'));
@@ -546,15 +545,15 @@ describe('the plan', () => {
     expect(api.plan().rows).toEqual([
       {
         id: 'phase-1',
-        title: '$ git status',
+        title: 'Working',
         status: 'complete',
-        details: '✓ $ git status\n✓ $ git log',
+        details: '',
       },
       {
         id: 'phase-2',
         title: 'Now the tests.',
         status: 'complete',
-        details: '✓ $ bun test',
+        details: '',
       },
     ]);
   });
@@ -569,47 +568,28 @@ describe('the plan', () => {
     await painter.tool(finished('c1', '$ sleep 60'));
     expect(statuses()).toEqual(['complete', 'in_progress']);
     // The call lands in the phase it started in.
-    expect(api.plan().rows[0]?.details).toBe('✓ $ sleep 60');
+    expect(api.plan().rows[0]?.details).toBe('');
     await painter.step('Three.');
     expect(statuses()).toEqual(['complete', 'complete', 'in_progress']);
   });
 
-  test('a row lists its calls within the details cap, and counts the rest', async () => {
+  test('a work step never exposes individual commands in its plan', async () => {
     const painter = canvas();
-    await painter.step('Many commands.');
-    for (let i = 1; i <= 30; i += 1) {
-      await painter.tool(finished(`c${i}`, `$ echo ${'y'.repeat(40)} ${i}`));
-    }
-    await painter.step('Next.');
-    await painter.final('ok', 'done');
-    const lines = api.plan().rows[0]?.details.split('\n') ?? [];
-    const listed = lines.length - 1;
-    // Slack appends details, so the earliest lines stay and the rest are counted.
-    expect(listed).toBeGreaterThan(5);
-    expect(lines.slice(0, listed)).toEqual(
-      Array.from(
-        { length: listed },
-        (_, i) => `✓ $ echo ${'y'.repeat(40)} ${i + 1}`,
-      ),
-    );
-    expect(lines.at(-1)).toBe(`…${30 - listed} more`);
-    expect(api.plan().rows[0]?.details.length).toBeLessThanOrEqual(DETAILS_MAX);
+    await painter.step('Checking the configuration.');
+    await painter.tool(finished('c1', '$ git status'));
+    await painter.tool(broke('c2', '$ secret command'));
+    await painter.final('Found the cause.', 'done');
+    expect(api.plan().rows).toEqual([
+      {
+        id: 'phase-1',
+        title: 'Checking the configuration.',
+        status: 'complete',
+        details: '',
+      },
+    ]);
   });
 
-  test('a full row keeps room for the count of the calls it could not list', async () => {
-    const painter = canvas();
-    await painter.step('Long commands.');
-    // Five of these lines come to 599 characters, one short of the cap.
-    for (let i = 1; i <= 6; i += 1) {
-      await painter.tool(finished(`c${i}`, `$ ${String(i).repeat(115)}`));
-    }
-    await painter.final('ok', 'done');
-    const details = api.plan().rows[0]?.details ?? '';
-    expect(details.split('\n').at(-1)).toMatch(/^…\d+ more$/);
-    expect(details.length).toBeLessThanOrEqual(DETAILS_MAX);
-  });
-
-  test('the sandbox is listed like a call, and not counted as one', async () => {
+  test('the sandbox and commands are hidden, and the sandbox is not counted', async () => {
     const painter = canvas();
     await painter.tool(running('c1', '$ git status'));
     await painter.tool(running(SANDBOX_CARD_ID, MINT_STEPS.reusing));
@@ -622,9 +602,9 @@ describe('the plan', () => {
       rows: [
         {
           id: 'phase-1',
-          title: '$ git status',
+          title: 'Working',
           status: 'complete',
-          details: `✓ ${SANDBOX_READY}\n✓ $ git status`,
+          details: '',
         },
       ],
     });
@@ -662,19 +642,16 @@ describe('the plan', () => {
       outcome: 'done',
       title: 'Ran 2 commands in 2 steps · 42s',
       statuses: ['complete', 'complete'],
-      last: '✓ $ bun test',
     },
     {
       outcome: 'stopped',
       title: '⏹️ Stopped · 2 commands in 2 steps · 42s',
       statuses: ['complete', 'error'],
-      last: '✗ $ bun test',
     },
     {
       outcome: 'failed',
       title: '⚠️ Failed · 2 commands in 2 steps · 42s',
       statuses: ['error', 'error'],
-      last: '✗ $ bun test',
     },
   ] as const;
   for (const ending of endings) {
@@ -696,7 +673,7 @@ describe('the plan', () => {
       const { title, rows } = api.plan();
       expect(title).toBe(ending.title);
       expect(rows.map((row) => row.status)).toEqual([...ending.statuses]);
-      expect(rows[1]?.details).toBe(ending.last);
+      expect(rows[1]?.details).toBe('');
     });
   }
 
@@ -807,7 +784,7 @@ describe('the plan', () => {
           id: 'phase-1',
           title: 'Looking.',
           status: 'complete',
-          details: '✓ $ ls\n✓ $ pwd',
+          details: '',
         },
       ],
     });
@@ -842,12 +819,7 @@ describe('the plan', () => {
       title: 'Step 60.',
       status: 'complete',
     });
-    expect(rows.at(-1)?.details.split('\n')).toEqual(
-      Array.from(
-        { length: 60 - PLAN_ROWS + 1 },
-        (_, i) => `✓ $ echo ${PLAN_ROWS + i}`,
-      ),
-    );
+    expect(rows.at(-1)?.details).toBe('');
     expect(title).toBe('Ran 60 commands in 60 steps · 0s');
     // The stop sends only what Slack has not taken: the last row and the title.
     expect(api.only('stop')[0]?.chunks).toHaveLength(2);
@@ -867,7 +839,7 @@ describe('the plan', () => {
         id: 'phase-1',
         title: `Asking &lt;@${OWNER}> first.`,
         status: 'error',
-        details: '✗ echo &lt;!channel> &lt;#C0X>',
+        details: '',
       },
     ]);
   });
@@ -908,13 +880,14 @@ describe('the plan', () => {
                   task_id: 'phase-1',
                   title: 'Looking first.',
                   status: 'complete',
-                  details: '✓ $ git status',
+                  details: undefined,
                 },
                 // Closed as Slack closes a row a stop leaves running.
                 {
                   task_id: 'phase-2',
                   title: 'Now the tests.',
                   status: 'error',
+                  details: undefined,
                 },
               ],
             },
