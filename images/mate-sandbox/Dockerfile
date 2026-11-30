@@ -32,7 +32,7 @@ ARG CNPG_VERSION=1.30.2
 ARG CONFTEST_VERSION=0.71.1
 # Must equal d2 in the root mise.toml: `docs:diagrams` commits its output.
 # renovate: datasource=github-releases depName=terrastruct/d2
-ARG D2_VERSION=0.9.0
+ARG D2_VERSION=0.10.0
 # renovate: datasource=github-releases depName=dandavison/delta
 ARG DELTA_VERSION=0.22.0
 # renovate: datasource=github-releases depName=eza-community/eza

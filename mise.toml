@@ -42,7 +42,7 @@ terraform-docs = "latest"
 trivy = "latest"
 velero = "latest"
 vim = "latest"
-d2 = "0.9.0"
+d2 = "0.10.0"
 # The Lookout agent, apps/lookout. The SDK needs invariant globalization here: no ICU on NixOS.
 dotnet = "10"
 
