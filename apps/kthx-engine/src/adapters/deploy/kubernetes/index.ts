@@ -64,7 +64,7 @@ import {
   argoChartRef,
   argoRepository,
 } from './argo-application.ts';
-import { diagnose, evidence } from './diagnose.ts';
+import { diagnose, evidence, type Observed } from './diagnose.ts';
 import {
   chartSourceKind,
   HELM_RELEASE,
@@ -73,8 +73,14 @@ import {
   helmReleaseValues,
   OCI_REPOSITORY,
 } from './flux-helmrelease.ts';
+import { HTTP_ROUTE, unroutable } from './http-route.ts';
 import type { DeliveryStatus } from './status.ts';
-import { chartValues, imageReference, VALUES_CONTRACT } from './values.ts';
+import {
+  chartValues,
+  imageReference,
+  routed,
+  VALUES_CONTRACT,
+} from './values.ts';
 
 export interface KubernetesAdapterOptions {
   /**
@@ -94,6 +100,11 @@ export interface KubernetesAdapterOptions {
 
 const DEFAULT_POLL_MS = 1_000;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1_000;
+/**
+ * How often a pending release's pods are looked at. Flux remediates before it
+ * reports a failure, so the read on red can find the failed pods already gone.
+ */
+const LOOK_INTERVAL_MS = 10_000;
 const RUNTIME_LOG_LIMIT_BYTES = 256 * 1024;
 
 /** `ClusterSecretStore` provider keys, mapped to store adapters. */
@@ -116,6 +127,12 @@ const POLICY = {
 const EGRESS_POLICY = {
   apiVersion: 'cilium.io/v2',
   kind: 'CiliumNetworkPolicy',
+} as const;
+
+/** What the App chart renders to deliver a Component's config. */
+const EXTERNAL_SECRET = {
+  apiVersion: 'external-secrets.io/v1',
+  plural: 'externalsecrets',
 } as const;
 
 const SECRET_STORE = {
@@ -295,14 +312,9 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     const available = conditionOf(deployment, 'Available');
     if (available?.status !== 'False') return status;
 
-    const { pods, events } = await this.readOnRed(
-      api,
-      placed.namespace,
-      placed.selector,
-    );
+    const observed = await this.readOnRed(api, placed.namespace, placed);
     const diagnosis = diagnose(
-      pods,
-      events,
+      observed,
       available.message ?? 'the workload is no longer available',
     );
     return {
@@ -801,46 +813,51 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     // does not repeat it.
     let reported: DeployPhase = 'APPLYING';
     let said: string | undefined;
+    let status: DeliveryStatus = { phase: 'APPLYING' };
+    let unread: string | undefined;
+    let looked = this.events.now();
+    let seen: Observed | null = null;
 
     for (;;) {
-      const current = await api.get({
-        apiVersion: object.apiVersion,
-        plural: pluralOf(connection.delivery.flavour),
-        namespace: object.metadata.namespace,
-        name: object.metadata.name,
-      });
-      const status: DeliveryStatus =
-        current === null
-          ? { phase: 'APPLYING' }
-          : statusOf(connection.delivery.flavour, current);
+      // A failed read says nothing about the release, which Flux or Argo
+      // carries on with, so only the deadline ends a run of them.
+      try {
+        status = await this.currentStatus(api, connection, desired, object);
+        unread = undefined;
+      } catch (cause) {
+        unread = `the last read of ${resource} failed: ${messageOf(cause)}`;
+      }
 
-      if (status.phase !== reported) {
+      if (unread === undefined && status.phase !== reported) {
         reported = status.phase;
         yield this.events.status(status.phase, {
           resource,
-          ...(status.reason === undefined ? {} : { reason: status.reason }),
+          ...(status.phase === 'FAILED' && status.reason !== undefined
+            ? { reason: status.reason }
+            : {}),
           ...(status.detail === undefined ? {} : { detail: status.detail }),
         });
       }
 
       // Skipped on terminal phases, whose sentence the verdict carries.
+      const line = unread ?? status.detail;
       if (
-        status.detail !== undefined &&
-        status.detail !== said &&
+        line !== undefined &&
+        line !== said &&
         status.phase !== 'LIVE' &&
         status.phase !== 'FAILED'
       ) {
-        said = status.detail;
-        yield this.events.log(status.detail, resource);
+        said = line;
+        yield this.events.log(line, resource);
       }
 
-      if (status.phase === 'LIVE') {
+      if (unread === undefined && status.phase === 'LIVE') {
         // No `url`: on a cluster, core mints the canonical name.
         return { phase: 'LIVE', ref };
       }
 
-      if (status.phase === 'FAILED') {
-        return yield* this.failed(api, connection, desired, status, ref);
+      if (unread === undefined && status.phase === 'FAILED') {
+        return yield* this.failed(api, connection, desired, status, ref, seen);
       }
 
       if (this.events.now() >= deadline) {
@@ -851,11 +868,81 @@ export class KubernetesDeployAdapter implements DeployAdapter {
           status,
           ref,
           resource,
+          unread,
+          seen,
         );
+      }
+
+      if (this.events.now() - looked >= LOOK_INTERVAL_MS) {
+        looked = this.events.now();
+        const look = await this.readOnRed(
+          api,
+          appNamespaceFor(connection, desired.app),
+          desired,
+        );
+        // A look after the rollback finds nothing, and must not erase one
+        // that saw why.
+        if (evidence(look) !== null) seen = look;
       }
 
       await this.wait();
     }
+  }
+
+  /**
+   * The delivery object's status, held at `WAITING` while a ready release's
+   * routes are not served: Helm applied them, but no gateway need accept them.
+   */
+  private async currentStatus(
+    api: KubernetesApi,
+    connection: KubernetesAdapterConnection,
+    desired: DesiredState,
+    object: KubernetesObject,
+  ): Promise<DeliveryStatus> {
+    const current = await api.get({
+      apiVersion: object.apiVersion,
+      plural: pluralOf(connection.delivery.flavour),
+      namespace: object.metadata.namespace,
+      name: object.metadata.name,
+    });
+    if (current === null) return { phase: 'APPLYING' };
+    const status = statusOf(connection.delivery.flavour, current);
+    if (status.phase !== 'LIVE' || !routed(desired)) return status;
+
+    const routes = await api
+      .list(
+        {
+          apiVersion: HTTP_ROUTE.apiVersion,
+          plural: HTTP_ROUTE.plural,
+          namespace: appNamespaceFor(connection, desired.app),
+        },
+        { labelSelector: componentSelector(desired.app, desired.component) },
+      )
+      .catch((cause: unknown) => {
+        // Permanent, unlike the reads the poll waits out: a Target whose
+        // identity may not list routes is not judged on them.
+        if (cause instanceof KubernetesRequestError && cause.status === 403) {
+          return null;
+        }
+        throw cause;
+      });
+    // A cluster serving no HTTPRoute could not have installed one.
+    if (routes === null) return status;
+    const stall = unroutable(routes);
+    if (stall === null) return status;
+    return {
+      phase: 'WAITING',
+      reason: 'TARGET_UNREACHABLE',
+      detail: stall,
+      debug: {
+        delivery: status.debug,
+        routes: routes.map((route) => ({
+          name: route.metadata.name,
+          generation: route.metadata.generation,
+          status: route.status,
+        })),
+      },
+    };
   }
 
   private async *failed(
@@ -864,6 +951,7 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     desired: DesiredState,
     status: DeliveryStatus,
     ref: DeployRef,
+    seen: Observed | null,
   ): AsyncGenerator<DeployEvent, DeployVerdict, void> {
     if (status.reason !== undefined) {
       // The delivery object already named a reason; pods would add nothing.
@@ -876,12 +964,15 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       };
     }
 
-    const { pods, events } = await this.readOnRed(
+    const observed = await this.readOnRed(
       api,
       appNamespaceFor(connection, desired.app),
-      componentSelector(desired.app, desired.component),
+      desired,
     );
-    const diagnosis = diagnose(pods, events, status.detail);
+    const diagnosis =
+      evidence(observed, status.detail) ??
+      (seen === null ? null : evidence(seen, status.detail)) ??
+      diagnose(observed, status.detail);
     yield this.events.log(diagnosis.detail);
     return {
       phase: 'FAILED',
@@ -894,7 +985,8 @@ export class KubernetesDeployAdapter implements DeployAdapter {
 
   /**
    * Reads pods and events as a failure does, minus {@link diagnose}'s fallback,
-   * so with no evidence the verdict stays `TIMEOUT`.
+   * so with no evidence the verdict stays `TIMEOUT`. A stall that already named
+   * its reason needs no read.
    */
   private async *timedOut(
     api: KubernetesApi,
@@ -903,13 +995,28 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     status: DeliveryStatus,
     ref: DeployRef,
     resource: string,
+    unread: string | undefined,
+    seen: Observed | null,
   ): AsyncGenerator<DeployEvent, DeployVerdict, void> {
-    const { pods, events } = await this.readOnRed(
+    if (status.reason !== undefined) {
+      yield this.events.status('FAILED', { resource, reason: status.reason });
+      return {
+        phase: 'FAILED',
+        ref,
+        reason: status.reason,
+        detail: withUnread(status.detail ?? 'the release stalled', unread),
+        debug: status.debug,
+      };
+    }
+
+    const observed = await this.readOnRed(
       api,
       appNamespaceFor(connection, desired.app),
-      componentSelector(desired.app, desired.component),
+      desired,
     );
-    const found = evidence(pods, events, status.detail);
+    const found =
+      evidence(observed, status.detail) ??
+      (seen === null ? null : evidence(seen, status.detail));
 
     yield this.events.status('FAILED', {
       resource,
@@ -921,7 +1028,10 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         phase: 'FAILED',
         ref,
         reason: 'TIMEOUT',
-        detail: status.detail ?? 'the release did not settle in time',
+        detail: withUnread(
+          status.detail ?? 'the release did not settle in time',
+          unread,
+        ),
         debug: status.debug,
       };
     }
@@ -936,27 +1046,58 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** A list that throws reads as empty, so the verdict is never lost. */
+  /**
+   * One Deploy's pods and ReplicaSets, the events about them, and its release's
+   * ExternalSecrets, so another rollout's crash is never this one's cause. A
+   * list that throws reads as empty, so the verdict is never lost.
+   */
   private async readOnRed(
     api: KubernetesApi,
     namespace: string,
-    selector: string,
-  ): Promise<{
-    readonly pods: readonly KubernetesObject[];
-    readonly events: readonly KubernetesObject[];
-  }> {
-    const [pods, events] = await Promise.all([
+    scope: {
+      readonly app: string;
+      readonly component: string;
+      readonly deploy?: string;
+    },
+  ): Promise<Observed> {
+    const component = componentSelector(scope.app, scope.component);
+    const selector =
+      scope.deploy === undefined
+        ? component
+        : `${DEPLOY_LABEL}=${scope.deploy}`;
+    const read = (
+      ref: { apiVersion: string; plural: string },
+      labelSelector?: string,
+    ) =>
       api
         .list(
-          { apiVersion: 'v1', plural: 'pods', namespace },
-          { labelSelector: selector },
+          { ...ref, namespace },
+          labelSelector === undefined ? undefined : { labelSelector },
         )
-        .catch(() => null),
-      api
-        .list({ apiVersion: 'v1', plural: 'events', namespace })
-        .catch(() => null),
+        .catch(() => null)
+        .then((items) => items ?? []);
+
+    const [pods, replicaSets, events, secrets] = await Promise.all([
+      read({ apiVersion: 'v1', plural: 'pods' }, selector),
+      read({ apiVersion: 'apps/v1', plural: 'replicasets' }, selector),
+      read({ apiVersion: 'v1', plural: 'events' }),
+      read(EXTERNAL_SECRET, component),
     ]);
-    return { pods: pods ?? [], events: events ?? [] };
+    // List items carry no `kind`, so each is keyed by the kind it was listed as.
+    const involved = new Set([
+      ...pods.map((pod) => `Pod/${pod.metadata.name}`),
+      ...replicaSets.map((set) => `ReplicaSet/${set.metadata.name}`),
+    ]);
+    return {
+      pods,
+      events: events.filter((event) => {
+        const about = (
+          event as { involvedObject?: { kind?: string; name?: string } }
+        ).involvedObject;
+        return involved.has(`${about?.kind}/${about?.name}`);
+      }),
+      secrets,
+    };
   }
 
   private async checklist(
@@ -1304,6 +1445,7 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       sourceRef: connection.delivery.sourceRef,
       labels,
       values,
+      timeout: helmTimeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   }
 
@@ -1641,9 +1783,17 @@ function placedWorkload(
   readonly kind: string;
   readonly namespace: string;
   readonly selector: string;
+  readonly app: string;
+  readonly component: string;
+  readonly deploy?: string;
 } | null {
   const app = valuesOf(flavour, object).app as
-    | { name?: unknown; component?: unknown; kind?: unknown }
+    | {
+        name?: unknown;
+        component?: unknown;
+        kind?: unknown;
+        deployId?: unknown;
+      }
     | undefined;
   const namespace = workloadNamespace(flavour, object);
   if (
@@ -1657,6 +1807,11 @@ function placedWorkload(
     kind: typeof app.kind === 'string' ? app.kind : 'service',
     namespace,
     selector: componentSelector(app.name, app.component),
+    app: app.name,
+    component: app.component,
+    ...(typeof app.deployId === 'string' && app.deployId !== ''
+      ? { deploy: app.deployId }
+      : {}),
   };
 }
 
@@ -1686,6 +1841,14 @@ function appliedDigest(flavour: Flavour, object: KubernetesObject): string {
     | { artifactDigest?: string }
     | undefined;
   return app?.artifactDigest ?? '';
+}
+
+/**
+ * Two fifths of the deadline, so a failed action and its remediation both end
+ * inside it, and the verdict is Flux's rather than the deadline's.
+ */
+function helmTimeout(deadlineMs: number): string {
+  return `${Math.max(1, Math.floor((deadlineMs * 2) / 5 / 1_000))}s`;
 }
 
 /** A DNS label's length limit. */
@@ -1720,6 +1883,14 @@ function parseRef(ref: DeployRef): ParsedRef | null {
   const [namespace, name] = path.split('/', 2);
   if (namespace === undefined || name === undefined) return null;
   return { flavour, namespace, name };
+}
+
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function withUnread(detail: string, unread: string | undefined): string {
+  return unread === undefined ? detail : `${detail}; ${unread}`;
 }
 
 function writeFailure(

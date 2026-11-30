@@ -27,7 +27,7 @@
     "@repo/mate-hands": "workspace:*",
     "@repo/mate-voice-protocol": "workspace:*",
     "@repo/pi-store-postgres": "workspace:*",
-    "discord-api-types": "0.38.58",
+    "discord-api-types": "0.38.60",
     "typebox": "1.3.27",
     "zod": "4.6.7"
   },

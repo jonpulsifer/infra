@@ -101,7 +101,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/spindrift
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -212,7 +212,7 @@ jobs:
             turbo-${{ runner.os }}-main-
             turbo-${{ runner.os }}-
       - name: Set up Helm and yq
-        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: helm yq
       - name: Install dependencies

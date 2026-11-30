@@ -51,8 +51,8 @@ export interface PlacedComponent {
 }
 
 /**
- * Names the Component and its Target, so `deployApp` never falls back to the
- * App's oldest Component. A move since the placement was read is refused. A
+ * Names the Component and its Target, which `deployApp` needs once an App has
+ * several Components. A move since the placement was read is refused. A
  * refusal or a fault is logged here and returned, never thrown, so the caller
  * goes on to the next Component.
  */
@@ -145,7 +145,7 @@ async function placedComponentsOf(
  * The repository's governing commit and the App's lock, as they stand now.
  * `undefined` when the App is no longer in that repository.
  */
-async function currentStateOf(
+export async function currentStateOf(
   db: Database,
   repositoryId: string,
   appId: string,

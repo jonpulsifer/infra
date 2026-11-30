@@ -10,13 +10,14 @@ resources:
   - helm-repository-open-telemetry.yaml
   - opentelemetry-collector.yaml
   - opentelemetry-collector-servicemonitor.yaml
-  - alertmanager-discord.yaml
+  - alertmanager-slack.yaml
   - coredns-rules.yaml
   - etcd-rules.yaml
   - etcd-snapshot-rules.yaml
   - flux-monitoring.yaml
   - flux-rules.yaml
   - gateway-api-generation.yaml
+  - job-rules.yaml
   - mate-sandbox-reader.yaml
   - node-saturation-rules.yaml
   - node-storage-rules.yaml
