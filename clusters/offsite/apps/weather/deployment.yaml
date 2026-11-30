@@ -36,7 +36,7 @@ spec:
         - name: weather
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # full `ghcr.io/…/weather…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/weather:latest@sha256:8974f4deb90abfc401943b9759e9a9abb69a98d7b6e720a4756ccc13c1ab5afb
+          image: ghcr.io/jonpulsifer/weather:latest@sha256:669da9ee21fd6de11abc6760c5cc745aebddfbb2fd5ea4c44248c8654e127438
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

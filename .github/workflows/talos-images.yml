@@ -167,7 +167,7 @@ jobs:
         run: bash .github/scripts/talos-installer-verify_test.sh
       - name: Test the metal image check
         run: bash .github/scripts/talos-metal-verify_test.sh
-      - uses: NixOS/nix-installer-action@a84a22837f6812a9c608843ae5a9e1944ea94211 # main
+      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes

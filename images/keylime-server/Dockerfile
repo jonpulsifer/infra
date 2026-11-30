@@ -3,7 +3,7 @@
 # packages Keylime for aarch64 and x86_64, nixpkgs does not, and upstream's quay.io images are
 # amd64 only, so this image exists for the Pi. The base is the multi-arch index digest, which
 # the owner moves by hand.
-FROM quay.io/fedora/fedora:43@sha256:2648a1b7338f8c90046c5bd9021793d6a13f3bf9b34b9e3b64a4fc4be4423e11
+FROM quay.io/fedora/fedora:43@sha256:68961998bcfc6617a8e3f83504028d668641542cb8561561362ac1f0aa7e1b02
 # A fixed uid, so the host's bind mount of /var/lib/keylime can be owned ahead of the package's
 # dynamic account. keylime-base keeps an existing user; the base already has the tss group.
 RUN useradd --system --uid 1900 --gid tss --home-dir /var/lib/keylime --shell /sbin/nologin keylime \

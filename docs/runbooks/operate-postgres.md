@@ -122,12 +122,17 @@ A Postgres Datastore in `kthx-datastores` archives to that namespace's `garage` 
 | `flags cannot be placed before plugin name: --context` | `--context` is before `cnpg`. | Put `--context` after the `cnpg` command. |
 | `unknown command "cnpg" for "kubectl"` | The plugin is not installed. | Run `mise install github:cloudnative-pg/cloudnative-pg`. |
 | `cnpg status` shows no primary. | The `Cluster` is in bootstrap or in a restart. | If no primary shows after 5 minutes, read `kubectl cnpg logs cluster`. |
-| `BackupJobStale` or `BackupJobFailed` fires. | The `backup-push` CronJob has not succeeded in its window. | Check the last Job's status and the logs of every attempt, including failed pods. |
+| `BackupJobMissed` fires. | The backup CronJob did not start its scheduled run. | Check the CronJob's last schedule, suspension and starting deadline, then check control-plane availability around that time. No failed Job need exist. |
+| `BackupJobStale` fires. | The last successful backup CronJob run is older than its backup window. | Check the CronJob's last success and its recent Jobs. |
+| `BackupJobFailed` fires. | The most recent backup CronJob run ended without success. | Check that Job's status and the logs of every attempt, including failed pods. |
+| `KubeJobFailed` fires for `backup-push`. | A Job has failed; retained failed Jobs can still alert after a later success. | Check the named Job and the CronJob's last success. Read the failed Job's pod logs. |
 | `CNPGBackupStale` fires. | A database has no backup newer than 36 hours. An immediate backup can run before a recovering Cluster has a pod. | Run `kubectl get scheduledbackup,backup -n <namespace>`, then read `kubectl cnpg status`. If the Cluster is ready without a completed base backup, run `kubectl cnpg backup` as in [Recover a re-created database](recover-a-re-created-database.md#take-a-last-backup). |
 | `KthxBackupFailing` fires. | No kthx dump has succeeded for 36 hours. | Read the logs of the last `kthx-db-backup` Job. |
 | `MateDatabaseBackupFailing` fires. | No mate dump has succeeded for 36 hours. | Read the logs of the last `mate-db-backup` Job. A 403 from `upload` is the grant in `terraform/gcp/projects/homelab-ng/mate.tf`. |
 
-For `backup-push`, list the pods with `kubectl --context <site> -n backups get pods -l job-name=<job>`. Read each pod's logs and check the Job's final status. A `cryptcheck` failure can occur when WAL files change between sync and verification; a later successful attempt is distinct from the failed attempts.
+For `backup-push`, list the pods with `kubectl --context <site> -n backups get pods -l job-name=<job>`. Read each pod's logs and check the Job's final status. If a failed pod is gone, search retained logs through [Query Grafana as mate](query-grafana-as-mate.md#search-retained-logs). Filter by cluster, `backups` namespace and Job pod name; check every attempt.
+
+A `cryptcheck` failure can occur when new WAL files appear between sync and verification. Check whether the missing paths are new WAL files before treating it as a credential or copy failure. A later successful attempt is distinct from the failed attempts. If this race persists, change `clusters/base/platform/backups/cronjob.yaml` to verify the sync's fixed file list; do not skip verification.
 
 ## Related
 
