@@ -30,7 +30,7 @@ spec:
         - name: gcsfuse
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # full `ghcr.io/…/gcsfuse…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:ae371bcf0bcfdfd5b377848ebd8e89e129c3ee627c2ad0670cf434a9e06fb60f
+          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:01aee5b013be3ce2f035db6de94543a48a0167678fd5990ebede78c6dd757cdc
           env:
             - name: BUCKET
               value: bluenose-kthx-sites
