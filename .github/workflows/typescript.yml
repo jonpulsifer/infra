@@ -133,7 +133,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Turbo remote cache
-        uses: rharkor/caching-for-turbo@0a9834157e1332618829ad64144445db00061c35 # v2.5.3
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           provider: github
           # GitHub folds the archive path into the cache version, so a relative

@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@a84a22837f6812a9c608843ae5a9e1944ea94211 # main
+      - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes

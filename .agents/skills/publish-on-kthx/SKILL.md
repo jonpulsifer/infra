@@ -46,23 +46,29 @@ printf '%s\n' <name> | kthx rm  # deletes the site and frees the name
   current files with your source before deploying again.
 - There is no rollback. `docs/runbooks/restore-a-site.md` copies files back
   from the bucket's noncurrent versions, for 30 days.
-- A deploy shows within about 10 seconds, and is not atomic. After deploying,
-  check the page and the API separately with bounded requests. A page response
-  does not establish that the API works:
+- A deploy shows within about 10 seconds, and is not atomic. Check the page
+  with a bounded request. If the site serves an API, check a known API route
+  separately; a page response does not establish that the API works:
 
   ```bash
   curl -fsS --max-time 10 -o /dev/null -w '%{http_code}\n' https://<name>.kthx.dev/
-  curl -fsS --max-time 10 -o /dev/null -w '%{http_code}\n' https://<name>.kthx.dev/api/me
+  curl -fsS --max-time 10 -o /dev/null -w '%{http_code}\n' https://<name>.kthx.dev/<known-api-route>
   ```
 
-  Expect 200 from each. Report a redirect, timeout or other failure as
-  unverified API health; do not infer database health from this check.
+  Check the response against each route's expected status, including auth
+  responses. Report a redirect, timeout or other unexpected response as
+  unverified health; do not infer database health from these checks.
 - `kthx rm` asks for the site's name on stdin and deletes nothing without it.
 - Run `kthx init` first, or run `kthx deploy` from inside the directory.
   `kthx deploy` on a directory with no `kthx.json` writes one to the current
   directory, not the target.
 - Never run `kthx upgrade` in a sandbox. The image bakes the CLI, and upgrade
   installs a second copy the sandbox's `kthx` never runs.
+- For a report informed by a private recording, check that the sandbox can
+  decode it with `ffprobe` and `ffmpeg` before promising a visual review. A
+  Slack attachment's name and thumbnail do not show its motion. Download it
+  only with the bot's `files:read` scope, inspect frames locally, and publish
+  findings without the recording, frames or private screen content.
 - Never commit a site's `kthx.json` or `SKILL.md` into this repository unless
   the site's source lives here.
 
@@ -77,3 +83,8 @@ do, and `docs/apps/kthx/security.md` lists the identities. No kthx tools in
 the session means no token, an expired or revoked token, or, for Rowbutt, that
 mate has not reached the engine since it started; mate retries every minute.
 Say which is likely rather than retry, and do not assume the token is bad.
+
+After a built app change merges, check its deployment with `kthx_listDeploys`
+then `kthx_getDeployDetail` for the matching commit. Confirm the target deploy
+is `LIVE` before asking the owner to test it. A green repository CI run or an
+HTTP 200 from the app does not establish which version the target serves.
