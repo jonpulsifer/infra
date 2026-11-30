@@ -167,9 +167,13 @@ function slowly(server: FakeMcp, name: string): () => void {
   return () => release();
 }
 
-async function failure(call: Promise<ToolExecutionResult>): Promise<string> {
+async function failure(
+  call: ReturnType<BridgedTool['execute']>,
+): Promise<string> {
   const result = await call;
-  if (!result.isError) throw new Error('the call did not fail');
+  if (!('isError' in result) || !result.isError) {
+    throw new Error('the call did not fail');
+  }
   return text(result);
 }
 
