@@ -39,7 +39,7 @@ spec:
     # Renovate pins the digest on this line and Flux rolls it out. The image's
     # manifest schema and the chart must agree on which keys a declaration may
     # carry — the manifest below has to satisfy both.
-    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:445540e55052489059d617803274acc67ef172735daffbcef8378aa8d7c8b8e8
+    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:72bbd3ab5b3e036c1e2b2bce8c302b29a247842e38e2c00631dd9c3148bbcc10
     # Substituted by the apps Kustomization from the cluster-secrets Secret, so
     # the zone is read rather than restated. This is kthx's `control.host`: the
     # `kthx-control` route in `kthx` sends every path but `/api` and `/cli` to
