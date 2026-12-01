@@ -1,0 +1,86 @@
+---
+title: Add a person to mate
+description: Give someone mate's web app at mate.<tailnet>, with their own profile, voice and daily turns.
+---
+
+This runbook adds a person to mate's people registry, so that they can use the web app and browser calls of [Rowbutt](../apps/mate.md) at `https://mate.<tailnet>.ts.net`. mate reads the person from the `Tailscale-User-Login` header that the tailnet Ingress `mate` sets. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.
+
+> [!WARNING]
+> The tailnet invite is an exception to the GitOps rule: the Tailscale admin console holds tailnet membership, and git does not. The registry entry changes through a pull request, like any other change.
+
+## Before you start
+
+- Get the operator key ([Manage SOPS secrets](manage-sops-secrets.md)), and set `SOPS_AGE_KEY_FILE=~/.config/age/keys.txt`.
+- Get admin access to the tailnet in the Tailscale admin console.
+- Decide the person's profile. `operator` holds every grant, including cluster-admin on both clusters, root SSH and GitHub write. `investigator` reads the clusters and Prometheus, and has no internet egress. `apps/mate/src/profiles.ts` declares each profile and its grants.
+
+## Invite the person to the tailnet
+
+The grant in `terraform/network/tailscale/policy.hujson` lets `autogroup:members` reach `tag:mate-ingress` on 443, so a member needs no grant of their own.
+
+1. In the Tailscale admin console, open Users, and invite the person.
+2. After they sign in, record the login that Users shows for them.
+
+> [!CAUTION]
+> The repo and the wiki are public. Do not put the login anywhere but the encrypted registry.
+
+## Add the registry entry
+
+The registry is the key `people.json` of Secret `mate-people`, in `clusters/offsite/apps/mate/people.sops.yaml`. `apps/mate/src/people.ts` validates it when mate starts.
+
+1. Open a branch, then open the file in your editor.
+
+   ```bash
+   sops clusters/offsite/apps/mate/people.sops.yaml
+   ```
+
+2. Add an entry to `people`:
+
+   | Field | Value |
+   | --- | --- |
+   | `id` | A short lowercase label. It goes into rows, logs and metrics, so it must not be a login. |
+   | `name` | The display name that mate uses for the person. |
+   | `logins` | The tailnet logins from [Invite the person to the tailnet](#invite-the-person-to-the-tailnet). |
+   | `profile` | An interactive profile, from [Before you start](#before-you-start). |
+   | `voiceId` | An ElevenLabs voice id for their calls, or `null` for mate's default voice. |
+   | `discordId`, `slackId` | Optional. With one, the web app also lists Discord or Slack threads that the person started. |
+   | `dailyTurns` | The turns the person may start in a UTC day. |
+
+3. Close the editor. `sops` encrypts the file again.
+4. Read the diff.
+
+   ```bash
+   git diff clusters/offsite/apps/mate/people.sops.yaml
+   ```
+
+   Result: Every changed value is an `ENC[...]` string, and no login shows in plaintext.
+
+5. Open a pull request. After the merge, Flux applies the Secret and Reloader restarts mate.
+
+## Check the person
+
+1. Wait until mate restarts.
+
+   ```bash
+   kubectl --context offsite -n mate rollout status deploy/mate
+   ```
+
+   Result: The command prints `deployment "mate" successfully rolled out`.
+
+2. Ask the person to open `https://mate.<tailnet>.ts.net` on a device that is signed in to the tailnet.
+
+   Result: The app shows their name and their turns for today.
+
+## If something goes wrong
+
+| Symptom | Cause | Action |
+| --- | --- | --- |
+| The page says that mate does not know the login. | The login in `logins` is not the one that Tailscale sends. | Compare the entry with Users in the admin console. Logins are compared in lower case. |
+| The page does not load. | The device is not on the tailnet, or it is a tagged device. A tagged device carries no login. | Sign the device in to the tailnet as the person. |
+| mate does not start after the merge, and its log shows a configuration error. | An entry fails validation, for example a repeated id or login, or a profile that is not interactive. | Correct the entry in a new pull request. |
+
+## Related
+
+- [Rowbutt](../apps/mate.md)
+- [How mate works](../apps/mate/how-it-works.md)
+- [Manage SOPS secrets](manage-sops-secrets.md)

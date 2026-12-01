@@ -68,6 +68,7 @@ jobs:
             packages/kthx/**
             packages/mate-hands/**
             packages/mate-voice-protocol/**
+            packages/mate-voice-speech/**
             packages/pi-store-postgres/**
             packages/typescript-config/**
             .agents/skills/**
