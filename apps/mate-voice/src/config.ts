@@ -136,7 +136,7 @@ function speech(env: Env): SpeechConfig | null {
       keyFile,
       voiceId,
       ttsModel:
-        env.MATE_VOICE_ELEVENLABS_TTS_MODEL?.trim() || 'eleven_flash_v2_5',
+        env.MATE_VOICE_ELEVENLABS_TTS_MODEL?.trim() || 'eleven_v4_turbo',
       scribeRedialCap: integer(env, 'MATE_VOICE_SCRIBE_REDIAL_CAP', 5, 0),
     };
   }

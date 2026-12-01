@@ -17,7 +17,7 @@ const CONFIG: WebVoiceConfig = {
   api: 'https://api.test',
   keyFile: '/nonexistent/key',
   voiceId: 'DefaultVoice0001',
-  ttsModel: 'eleven_flash_v2_5',
+  ttsModel: 'eleven_v4_turbo',
   connectTimeoutMs: 50,
   scribeRedialCap: 0,
   idleMs: 5 * 60_000,
@@ -119,7 +119,7 @@ function harness(laneFor: VoiceLane | null = lane(['Sure. '])) {
     return { call, browser };
   };
   const scribe = () => sockets.find((s) => s.url.includes('speech-to-text'));
-  const tts = () => sockets.find((s) => s.url.includes('text-to-speech'));
+  const tts = () => sockets.find((s) => s.url.includes('text-to-dialogue'));
   return { calls, clock, log, sockets, lines, open, scribe, tts };
 }
 
@@ -160,8 +160,10 @@ describe('a browser call', () => {
     ]);
     expect(browser.of('saying')).toEqual([{ type: 'saying', text: 'Sure. ' }]);
     const tts = h.tts();
-    expect(tts?.url).toContain('/v1/text-to-speech/BensVoice00001/');
-    expect(tts?.sent.some((m) => m.text === 'Sure. ')).toBe(true);
+    expect(tts?.url).toContain('/v1/text-to-dialogue/multi-stream-input');
+    expect(tts?.sent.some((m) => JSON.stringify(m).includes('Sure. '))).toBe(
+      true,
+    );
     const audio = Buffer.from([1, 0, 2, 0, 3, 0]);
     tts?.receive({ audio: audio.toString('base64'), contextId: 'u1' });
     expect(browser.audio).toEqual([audio]);
@@ -177,7 +179,7 @@ describe('a browser call', () => {
     await settle();
     h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
     await settle();
-    expect(h.tts()?.url).toContain(`/v1/text-to-speech/${CONFIG.voiceId}/`);
+    expect(h.tts()?.url).toContain('/v1/text-to-dialogue/multi-stream-input');
   });
 
   test('words over mate hush the browser and the voice, and the call keeps only what was voiced', async () => {

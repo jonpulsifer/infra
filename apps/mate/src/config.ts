@@ -665,7 +665,7 @@ function webVoice(env: Env): WebVoiceConfig | null {
     api,
     keyFile,
     voiceId,
-    ttsModel: text(env, 'MATE_WEB_TTS_MODEL', 'eleven_flash_v2_5'),
+    ttsModel: text(env, 'MATE_WEB_TTS_MODEL', 'eleven_v4_turbo'),
     connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
     scribeRedialCap: integer(env, 'MATE_WEB_SCRIBE_REDIAL_CAP', 5, 0),
     idleMs: integer(env, 'MATE_WEB_CALL_IDLE_MS', 5 * 60_000, 1_000),

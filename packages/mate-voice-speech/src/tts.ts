@@ -21,7 +21,7 @@ import {
 export const TTS_OUTPUT_RATE = 24_000;
 /** The longest the server keeps an idle socket; keepalives beat it. */
 export const TTS_INACTIVITY_SECS = 180;
-export const KEEPALIVE_MS = 60_000;
+export const KEEPALIVE_MS = 10_000;
 const KEEPALIVE_CONTEXT = 'keep';
 
 export interface VoiceSettings {
@@ -121,12 +121,16 @@ export function clauseEnd(text: string): number {
 export function ttsUrl(api: string, voiceId: string, modelId: string): string {
   const url = socketUrl(
     api,
-    `/v1/text-to-speech/${encodeURIComponent(voiceId)}/multi-stream-input`,
+    modelId.startsWith('eleven_v3') || modelId.startsWith('eleven_v4')
+      ? '/v1/text-to-dialogue/multi-stream-input'
+      : `/v1/text-to-speech/${encodeURIComponent(voiceId)}/multi-stream-input`,
   );
   url.searchParams.set('model_id', modelId);
   url.searchParams.set('output_format', `pcm_${TTS_OUTPUT_RATE}`);
-  url.searchParams.set('auto_mode', 'true');
-  url.searchParams.set('inactivity_timeout', String(TTS_INACTIVITY_SECS));
+  if (!modelId.startsWith('eleven_v3') && !modelId.startsWith('eleven_v4')) {
+    url.searchParams.set('auto_mode', 'true');
+    url.searchParams.set('inactivity_timeout', String(TTS_INACTIVITY_SECS));
+  }
   return url.toString();
 }
 
@@ -137,7 +141,9 @@ const maybe = <T extends z.ZodType>(schema: T) =>
 export const TtsMessage = z.looseObject({
   audio: maybe(z.string()),
   isFinal: maybe(z.boolean()),
+  is_final: maybe(z.boolean()),
   contextId: maybe(z.string()),
+  context_id: maybe(z.string()),
   error: maybe(z.string()),
   message: maybe(z.string()),
 });
@@ -179,6 +185,13 @@ export class TtsSession {
   };
 
   constructor(private readonly options: TtsSessionOptions) {}
+
+  private get dialogue(): boolean {
+    return (
+      this.options.modelId.startsWith('eleven_v3') ||
+      this.options.modelId.startsWith('eleven_v4')
+    );
+  }
 
   get open(): boolean {
     return this.socket?.readyState === OPEN;
@@ -280,9 +293,10 @@ export class TtsSession {
     utterance.final = true;
     const socket = this.socket;
     if (socket?.readyState === OPEN) {
-      socket.send(
-        JSON.stringify({ context_id: utterance.id, text: '', flush: true }),
-      );
+      if (!this.dialogue)
+        socket.send(
+          JSON.stringify({ context_id: utterance.id, text: '', flush: true }),
+        );
       socket.send(
         JSON.stringify({ context_id: utterance.id, close_context: true }),
       );
@@ -294,7 +308,16 @@ export class TtsSession {
   private sendText(utterance: Utterance, text: string): void {
     const socket = this.socket;
     if (!text || socket?.readyState !== OPEN) return;
-    socket.send(JSON.stringify({ context_id: utterance.id, text }));
+    socket.send(
+      JSON.stringify(
+        this.dialogue
+          ? {
+              context_id: utterance.id,
+              inputs: [{ text, voice_id: this.options.voiceId }],
+            }
+          : { context_id: utterance.id, text },
+      ),
+    );
     utterance.sent += text.length;
     this.counts.chars += text.length;
   }
@@ -303,13 +326,31 @@ export class TtsSession {
     const socket = this.socket;
     if (socket?.readyState !== OPEN) return;
     socket.send(
-      JSON.stringify({
-        context_id: id,
-        text: ' ',
-        voice_settings: this.options.voiceSettings,
-      }),
+      JSON.stringify(
+        this.dialogue
+          ? {
+              context_id: id,
+              voices: [this.options.voiceId],
+              voice_settings: this.dialogueSettings(),
+            }
+          : {
+              context_id: id,
+              text: ' ',
+              voice_settings: this.options.voiceSettings,
+            },
+      ),
     );
     this.contexts.add(id);
+  }
+
+  private dialogueSettings():
+    | { stability?: number; similarity?: number }
+    | undefined {
+    const { stability, similarity_boost: similarity } =
+      this.options.voiceSettings ?? {};
+    return stability === undefined && similarity === undefined
+      ? undefined
+      : { stability, similarity };
   }
 
   private closeContext(id: string): void {
@@ -369,13 +410,7 @@ export class TtsSession {
       socket.onopen = () => {
         (this.options.clearTimer ?? clearTimeout)(timer);
         // The first message on a socket makes its first context.
-        socket.send(
-          JSON.stringify({
-            context_id: KEEPALIVE_CONTEXT,
-            text: ' ',
-            voice_settings: this.options.voiceSettings,
-          }),
-        );
+        this.initContext(KEEPALIVE_CONTEXT);
         this.contexts.add(KEEPALIVE_CONTEXT);
         this.startKeepalive();
         log.info('tts: socket open', { dials: this.counts.dials });
@@ -414,7 +449,8 @@ export class TtsSession {
     if (!message) return;
     if (message.audio) {
       // The schema allows a frame without a context id; it belongs to the utterance under way.
-      const id = message.contextId ?? this.current?.id ?? '';
+      const id =
+        message.contextId ?? message.context_id ?? this.current?.id ?? '';
       if (this.hushed.has(id) || !this.voicing.has(id)) {
         this.counts.droppedChunks += 1;
         return;
@@ -428,10 +464,14 @@ export class TtsSession {
       stream.write(Buffer.from(message.audio, 'base64'));
       return;
     }
-    if (message.isFinal && message.contextId) {
-      this.hushed.delete(message.contextId);
-      this.voicing.get(message.contextId)?.end();
-      this.voicing.delete(message.contextId);
+    if (
+      (message.isFinal || message.is_final) &&
+      (message.contextId || message.context_id)
+    ) {
+      const id = (message.contextId ?? message.context_id)!;
+      this.hushed.delete(id);
+      this.voicing.get(id)?.end();
+      this.voicing.delete(id);
       return;
     }
     if (message.error || message.message) {
@@ -452,7 +492,13 @@ export class TtsSession {
     const tick = () => {
       const socket = this.socket;
       if (socket?.readyState !== OPEN) return;
-      socket.send(JSON.stringify({ context_id: KEEPALIVE_CONTEXT, text: '' }));
+      socket.send(
+        JSON.stringify(
+          this.dialogue
+            ? { context_id: KEEPALIVE_CONTEXT, keep_alive: true }
+            : { context_id: KEEPALIVE_CONTEXT, text: '' },
+        ),
+      );
       this.keepalive = setTimer(tick, KEEPALIVE_MS);
     };
     this.keepalive = setTimer(tick, KEEPALIVE_MS);

@@ -53,6 +53,12 @@ describe('the URLs', () => {
     expect(url.searchParams.get('commit_strategy')).toBe('vad');
   });
 
+  test('dialogue uses the multi-context endpoint for v4 Turbo', () => {
+    const url = new URL(ttsUrl('https://api.test', 'voice', 'eleven_v4_turbo'));
+    expect(url.pathname).toBe('/v1/text-to-dialogue/multi-stream-input');
+    expect(url.searchParams.get('model_id')).toBe('eleven_v4_turbo');
+  });
+
   test('text-to-speech speaks 24 kHz PCM in auto mode, with the voice escaped', () => {
     const url = new URL(ttsUrl('http://localhost:1', 'a/b', 'model'));
     expect(url.protocol).toBe('ws:');
@@ -217,5 +223,55 @@ describe('TtsSession on raw playback', () => {
     expect(h.playback.written).toHaveLength(0);
     expect(h.tts.counts).toMatchObject({ hushes: 1, droppedChunks: 1 });
     expect(h.tts.heardChars).toBe(0);
+  });
+});
+
+describe('v4 dialogue session', () => {
+  test('registers the voice, streams inputs, closes and plays until is_final', async () => {
+    const sockets: FakeSocket[] = [];
+    const playback = new RawPlayback();
+    const tts = new TtsSession({
+      api: 'https://api.test',
+      voiceId: 'voice',
+      modelId: 'eleven_v4_turbo',
+      voiceSettings: { stability: 0.5, similarity_boost: 0.8, speed: 1 },
+      readKey: async () => 'k',
+      connect: (url, headers) => {
+        const socket = new FakeSocket(url, headers);
+        sockets.push(socket);
+        queueMicrotask(() => socket.open());
+        return socket as unknown as SpeechSocket;
+      },
+      playback,
+      log: quiet,
+      connectTimeoutMs: 50,
+      setTimer: noTimer,
+      clearTimer: (() => {}) as typeof clearTimeout,
+    });
+    await tts.say('Hello there. ', false);
+    await tts.say('', true);
+    const socket = sockets[0]!;
+    expect(socket.sent).toEqual([
+      {
+        context_id: 'keep',
+        voices: ['voice'],
+        voice_settings: { stability: 0.5, similarity: 0.8 },
+      },
+      {
+        context_id: 'u1',
+        voices: ['voice'],
+        voice_settings: { stability: 0.5, similarity: 0.8 },
+      },
+      {
+        context_id: 'u1',
+        inputs: [{ text: 'Hello there. ', voice_id: 'voice' }],
+      },
+      { context_id: 'u1', close_context: true },
+    ]);
+    socket.receive({ audio: 'AQA=', context_id: 'u1' });
+    socket.receive({ is_final: true, context_id: 'u1' });
+    expect(playback.written).toEqual([Buffer.from([1, 0])]);
+    expect(playback.idle).toBe(true);
+    tts.stop();
   });
 });
