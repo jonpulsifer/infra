@@ -124,6 +124,8 @@ The bridge can hear and speak itself, when `MATE_VOICE_ELEVENLABS_VOICE_ID` name
 
 `mouth.ts` speaks mate's reply through the text-to-speech multi-context WebSocket in that voice, on `MATE_VOICE_ELEVENLABS_TTS_MODEL`, one context per utterance: mate's `speak` deltas go up a clause or a sentence at a time, since the server voices each piece as it comes, and the audio comes back as 24 kHz mono in many small chunks.
 
+Both files are Discord wrappers, Opus in and the 48 kHz stereo player out, around `packages/mate-voice-speech/`, which holds the Scribe and text-to-speech sessions, their URLs and message schemas, and the clause splitter. mate's browser calls in `apps/mate/src/web-call.ts` run the same sessions on raw PCM.
+
 `playback.ts` plays each utterance as one stream through the same player as the join tone, in its turn in the queue: the stream starts once it holds `JITTER_MS` of audio, the chunks after it join the same resource, the player fills an underrun of up to `MAX_MISSED_FRAMES` frames with silence, and the context's final message ends the stream.
 
 `native.ts` holds the floor between them: the owner speaking while mate speaks is a barge-in, which closes the context, stops the player and tells mate how many characters were voiced; a transcript made mostly of mate's own words from the last eight seconds is echo through the owner's speakers and is dropped.

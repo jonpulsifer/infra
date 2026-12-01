@@ -254,11 +254,13 @@ export class Mate {
       });
       this.edges.speechEngine?.setLane(lane);
       this.edges.voice?.setLane(lane);
+      this.edges.surfaces.web?.setLane(lane);
     } catch (error) {
       if (!(error instanceof ConfigError)) throw error;
       log.error('the voice lane is off', { error: plain(error) });
       this.edges.speechEngine?.setLane(null);
       this.edges.voice?.setLane(null);
+      this.edges.surfaces.web?.setLane(null);
     }
     const prompts = await loadSystemPrompts(
       {
@@ -364,7 +366,10 @@ export class Mate {
       metrics,
       commands: chatgpt?.account,
       wakes,
-      onSettled: (ref) => this.edges.voice?.onThreadSettled(ref),
+      onSettled: (ref) => {
+        this.edges.voice?.onThreadSettled(ref);
+        surfaces.web?.onThreadSettled(ref);
+      },
       ...tuning?.threads,
     });
     wakes.bind(threads);

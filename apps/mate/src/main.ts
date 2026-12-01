@@ -341,6 +341,7 @@ const mate = new Mate({
     web: people
       ? webSide({
           config: config.web,
+          voice: config.voice.web,
           people,
           clock: systemClock,
           log,

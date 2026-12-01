@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
-import type { WebConfig } from './config.ts';
+import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -16,11 +16,14 @@ import {
   type Profile,
   profileTag,
 } from './profiles.ts';
+import type { RecallSource } from './recall.ts';
+import type { VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
+import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -52,6 +55,7 @@ export interface WebCore {
   readonly messages: WebStore;
   /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
+  readonly recall?: RecallSource | null;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -63,6 +67,7 @@ export interface WebApiDeps extends WebCore {
   readonly metrics: Pick<Instruments, 'webMessage'>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly pingMs?: number;
+  readonly defaultVoice?: () => boolean;
 }
 
 /** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
@@ -293,7 +298,7 @@ export class WebApi {
         id: person.id,
         name: person.name,
         profile: person.profile,
-        voice: person.voiceId !== null,
+        voice: person.voiceId !== null || this.deps.defaultVoice?.() === true,
       },
       profiles: profilesFor(person, this.profiles),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
@@ -438,6 +443,44 @@ export class WebApi {
     });
   }
 
+  /** Authenticate a call exactly as an API request, then bind it to its owner's thread. */
+  async call(
+    request: Request,
+    server: Bun.Server<unknown>,
+    upgrade: (person: PersonEntry, thread: string) => Response | undefined,
+  ): Promise<Response | undefined> {
+    const who = this.identify(request, server);
+    if (who instanceof Response) return who;
+    if (this.stopped) return failed(503, 'mate is restarting');
+    if (
+      request.method !== 'GET' ||
+      request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
+    )
+      return failed(426, 'a call needs a WebSocket upgrade');
+    const origin = request.headers.get('origin');
+    if (origin !== new URL(request.url).origin)
+      return failed(403, 'a call must come from mate');
+    try {
+      const raw = new URL(request.url).searchParams.get('thread');
+      if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
+        return failed(400, 'invalid thread');
+      let thread = raw;
+      if (thread) await this.owned(who, thread);
+      else {
+        thread = crypto.randomUUID();
+        await this.deps.rows.create(webRef(thread), who.profile, who.id);
+      }
+      return upgrade(who, thread);
+    } catch (error) {
+      if (error instanceof Refusal) return failed(error.status, error.message);
+      this.deps.log.warn('a web call failed', {
+        person: who.id,
+        error: plain(error),
+      });
+      return failed(503, STORE_DOWN);
+    }
+  }
+
   /** The person's own web thread, or a 404 that says nothing of anyone else's. */
   private async owned(person: PersonEntry, id: string): Promise<ThreadRow> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
@@ -535,18 +578,31 @@ export interface WebSideOptions {
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
+  readonly voice?: WebVoiceConfig | null;
 }
 
 /** The web surface before the engine exists: the registry, and how to open it on the engine. */
 export interface WebSide {
   readonly people: People;
   open(core: WebCore): WebListener;
+  setLane(lane: VoiceLane | null): void;
+  onThreadSettled(ref: { surface: string; id: string }): void;
 }
 
 export function webSide(options: WebSideOptions): WebSide {
   const { config, people, clock, log, metrics } = options;
+  let lane: VoiceLane | null = null;
+  let active: WebCalls | null = null;
   return {
     people,
+    setLane(next) {
+      lane = next;
+      active?.setLane(next);
+    },
+    onThreadSettled(ref) {
+      if (ref.surface === 'web')
+        active?.onThreadSettled(threadKey(webRef(ref.id)));
+    },
     open(core) {
       const surface = new WebSurface({
         people,
@@ -554,6 +610,55 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         busy: (id) => busy(core.threads, id),
+      });
+      const handlers = talkHandlers({
+        config: options.voice ?? null,
+        clock,
+        log,
+        work: (person, thread) => ({
+          startTask: async (task) => {
+            const message = await surface.store(thread, {
+              role: 'user',
+              author: person.id,
+              text: `voice: ${task}`,
+            });
+            await core.threads.onMessage({
+              surface: 'web',
+              id: message.id,
+              channelId: webRef(thread).channelId,
+              threadId: thread,
+              authorId: person.id,
+              authorIsBot: false,
+              content: task,
+              mentionsMe: false,
+            });
+            return threadKey(webRef(thread));
+          },
+          threadState: (key) => core.threads.stateOf(key),
+          recall: null,
+          now: () => clock.now(),
+        }),
+        transcript: (person, thread, role, text) => {
+          void surface
+            .store(thread, {
+              role: role === 'agent' ? 'assistant' : 'user',
+              author: role === 'agent' ? 'mate' : person.id,
+              text,
+            })
+            .catch((error: unknown) =>
+              log.warn('a call line could not be stored', {
+                person: person.id,
+                error: plain(error),
+              }),
+            );
+        },
+        lastLine: async (key) => {
+          const id = key.slice('web:'.length);
+          const page = await core.messages.page(id, { limit: 20 });
+          return (
+            page.find((message) => message.role === 'assistant')?.text ?? null
+          );
+        },
       });
       const api = new WebApi({
         ...core,
@@ -563,7 +668,10 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         metrics,
+        defaultVoice: () => handlers.available(),
       });
+      active = handlers.calls;
+      active?.setLane(lane);
       let server: Bun.Server<unknown> | null = null;
       return {
         get port() {
@@ -575,7 +683,18 @@ export function webSide(options: WebSideOptions): WebSide {
             port: config.port,
             idleTimeout: IDLE_TIMEOUT_S,
             maxRequestBodySize: BODY_MAX,
-            fetch: (request, served) => api.fetch(request, served),
+            fetch: (request, served) =>
+              new URL(request.url).pathname === TALK_PATH
+                ? handlers.available()
+                  ? api.call(request, served, (person, thread) =>
+                      handlers.upgrade(request, served, person, thread),
+                    )
+                  : Response.json(
+                      { error: 'Voice calls are off.' },
+                      { status: 503 },
+                    )
+                : api.fetch(request, served),
+            websocket: handlers.websocket,
           });
           log.info('the web surface is listening', {
             port: server.port,
@@ -584,6 +703,8 @@ export function webSide(options: WebSideOptions): WebSide {
         },
         stop() {
           api.stop();
+          active?.stop();
+          active = null;
         },
         async close() {
           await server?.stop(true);
