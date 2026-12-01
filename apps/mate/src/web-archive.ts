@@ -22,6 +22,8 @@ export interface ArchiveSource {
     before: string | undefined,
     limit: number,
   ): Promise<HistoryMessage[]>;
+  /** A title obtained alongside the root ownership check, if available. */
+  title?(row: ThreadRow): string;
   /** The bot's platform id, for excluding third-party replies. */
   botId: string;
 }
@@ -99,6 +101,7 @@ export class OwnerArchive implements WebArchive {
   async title(row: ThreadRow): Promise<string> {
     const source = this.sources.get(row.ref.surface);
     if (!source) return row.ref.surface;
+    if (source.title) return source.title(row);
     const messages = await source.messages(row, undefined, 100);
     const identity = this.identities.get(row.ref.surface);
     const first = [...messages]

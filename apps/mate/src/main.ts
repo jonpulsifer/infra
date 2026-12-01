@@ -154,15 +154,17 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
     allowedUsers: slack.allowedUserIds.size,
     allowedChannels: [...slack.allowedChannelIds],
   });
+  const archiveTitles = new Map<string, string>();
   archiveSources.set('slack', {
     botId: identity.userId,
     rootAuthor: async (row) => {
       if (!slack.allowedChannelIds.has(row.ref.channelId)) return null;
-      return (
-        (await api.message(row.ref.channelId, row.ref.id, row.ref.id))?.user ??
-        null
-      );
+      const root = await api.rootMessage(row.ref.channelId, row.ref.id);
+      if (!root) return null;
+      archiveTitles.set(row.key, decodeSlack(root.text ?? '').slice(0, 60));
+      return root.user ?? null;
     },
+    title: (row) => archiveTitles.get(row.key) || 'Slack conversation',
     messages: async (row, before, limit) => {
       const all = await api.replies(row.ref.channelId, row.ref.id);
       const end = before

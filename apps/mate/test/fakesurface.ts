@@ -359,6 +359,13 @@ export class FakeSlack implements SlackApi {
     return this.thread;
   }
 
+  async rootMessage(
+    _channel: string,
+    ts: string,
+  ): Promise<SlackMessage | null> {
+    return this.thread.find((message) => message.ts === ts) ?? null;
+  }
+
   /** A message pushed to `thread`, or else a stream as Slack stored it. */
   async message(
     _channel: string,
