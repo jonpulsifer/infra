@@ -748,6 +748,21 @@ describe('browser calls', () => {
     const id = ((await created.json()) as { thread: string }).thread;
     expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
     expect((await api.call(request(id), server, upgrade))?.status).toBe(200);
+    const proxied = (origin: string) =>
+      new Request(`http://mate.example:8081/talk?thread=${id}`, {
+        headers: { [LOGIN_HEADER]: JO, origin, upgrade: 'websocket' },
+      });
+    expect(
+      (await api.call(proxied('https://mate.example'), server, upgrade))
+        ?.status,
+    ).toBe(200);
+    expect(
+      (await api.call(proxied('http://mate.example'), server, upgrade))?.status,
+    ).toBe(403);
+    expect(
+      (await api.call(proxied('https://mate.example:8443'), server, upgrade))
+        ?.status,
+    ).toBe(403);
     expect(
       (await api.call(request(id, r.url, KID), server, upgrade))?.status,
     ).toBe(404);
