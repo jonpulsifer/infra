@@ -246,7 +246,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             </button>
           </div>
         )}
-        <div className="chat-controls" aria-label="Chat settings">
+        <div className="chat-controls">
           <span className="chat-control-label">Profile</span>
           {newChat && profiles.length > 1 ? (
             <select
