@@ -213,6 +213,23 @@ function frame(event: WebEvent): string {
   return `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
+/**
+ * The tailnet login is ambient: the proxy adds it to whatever the person's
+ * browser sends, so a page on any other site could post to mate as them. A
+ * browser names the page's origin on every non-GET request and every
+ * WebSocket upgrade, and no page can forge it, so those must come from mate's
+ * own origin. Tailscale terminates HTTPS and forwards HTTP to mate; only
+ * loopback development serves the browser over HTTP directly.
+ */
+export function fromMate(request: Request): boolean {
+  const url = new URL(request.url);
+  const expected =
+    url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+      ? url.origin
+      : `https://${url.hostname}`;
+  return request.headers.get('origin') === expected;
+}
+
 const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
 const ARCHIVE_KEY = /^(?:discord:\d{15,22}|slack:[A-Z0-9]+:\d+\.\d+)$/;
 
@@ -238,6 +255,8 @@ export class WebApi {
     if (who instanceof Response) return who;
     const { pathname } = new URL(request.url);
     const { method } = request;
+    if (method !== 'GET' && method !== 'HEAD' && !fromMate(request))
+      return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
       if (pathname === '/api/threads') {
@@ -511,15 +530,7 @@ export class WebApi {
       request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
     )
       return failed(426, 'a call needs a WebSocket upgrade');
-    const url = new URL(request.url);
-    // Tailscale terminates HTTPS and forwards HTTP to mate. Only loopback
-    // development serves the browser over HTTP directly.
-    const expected =
-      url.hostname === 'localhost' || url.hostname === '127.0.0.1'
-        ? url
-        : new URL(`https://${url.hostname}`);
-    if (request.headers.get('origin') !== expected.origin)
-      return failed(403, 'a call must come from mate');
+    if (!fromMate(request)) return failed(403, 'a call must come from mate');
     try {
       const raw = new URL(request.url).searchParams.get('thread');
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
