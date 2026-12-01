@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'bun:test';
+import { ago } from '../src/lib/time.ts';
+import {
+  emptyTranscript,
+  parseTalk,
+  talkUrl,
+  transcribe,
+} from '../src/voice/talk.ts';
+
+describe('the talk socket', () => {
+  test('dials wss on an https page, with the thread when there is one', () => {
+    const page = { protocol: 'https:', host: 'mate.example.ts.net' };
+    expect(talkUrl(page, 'th 1')).toBe(
+      'wss://mate.example.ts.net/talk?thread=th%201',
+    );
+    expect(talkUrl(page, null)).toBe('wss://mate.example.ts.net/talk');
+    expect(talkUrl({ protocol: 'http:', host: 'localhost:5173' }, null)).toBe(
+      'ws://localhost:5173/talk',
+    );
+  });
+
+  test('parses the server frames and drops anything else', () => {
+    expect(parseTalk('{"type":"ready","thread":"t1"}')).toEqual({
+      type: 'ready',
+      thread: 't1',
+    });
+    expect(parseTalk('{"type":"heard","text":"hi","final":true}')).toEqual({
+      type: 'heard',
+      text: 'hi',
+      final: true,
+    });
+    expect(parseTalk('{"type":"hush"}')).toEqual({ type: 'hush' });
+    expect(parseTalk('{"type":"ended"}')).toEqual({
+      type: 'ended',
+      reason: '',
+    });
+    expect(parseTalk('{"type":"ready"}')).toBeNull();
+    expect(parseTalk('{"type":"other"}')).toBeNull();
+    expect(parseTalk('nope')).toBeNull();
+  });
+
+  test('the transcript shows the partial heard text, then the final one', () => {
+    let t = transcribe(emptyTranscript, {
+      type: 'heard',
+      text: 'turn on',
+      final: false,
+    });
+    expect(t).toMatchObject({ heard: 'turn on', heardFinal: false });
+    t = transcribe(t, {
+      type: 'heard',
+      text: 'turn on the lights',
+      final: true,
+    });
+    t = transcribe(t, { type: 'saying', text: 'Which room?' });
+    expect(t).toEqual({
+      heard: 'turn on the lights',
+      heardFinal: true,
+      saying: 'Which room?',
+    });
+    expect(transcribe(t, { type: 'hush' }).saying).toBe('');
+  });
+});
+
+describe('ago', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  test('reads like a person would say it', () => {
+    expect(ago('2026-12-01T11:59:30Z', now)).toBe('just now');
+    expect(ago('2026-12-01T09:00:00Z', now)).toContain('3 hours');
+    expect(ago('not a date', now)).toBe('');
+  });
+});

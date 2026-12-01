@@ -1,0 +1,18 @@
+[
+  {
+    "_comment": "The context is the repo root because the Dockerfile prunes the workspace. The other watches are what turbo prune pulls in and the root .dockerignore; the root package.json, bun.lock and turbo.json rebuild the image only when turbo ls --affected names its workspace.",
+    "image": "mate-web",
+    "workspace": "mate-web",
+    "context": ".",
+    "file": "apps/mate-web/Dockerfile",
+    "platforms": "linux/amd64",
+    "watch": [
+      "apps/mate-web",
+      "packages/typescript-config",
+      ".dockerignore",
+      "package.json",
+      "bun.lock",
+      "turbo.json"
+    ]
+  }
+]
