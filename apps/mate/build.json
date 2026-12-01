@@ -11,6 +11,7 @@
       "packages/mate-hands",
       "packages/pi-store-postgres",
       "packages/mate-voice-protocol",
+      "packages/mate-voice-speech",
       "packages/typescript-config",
       "AGENTS.md",
       ".agents/skills",

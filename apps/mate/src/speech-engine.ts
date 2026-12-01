@@ -43,7 +43,8 @@ const Upstream = z.discriminatedUnion('type', [
  * `conversationId` names the call on each model request, as a thread's pi
  * session id does: OpenCode Go refuses a request that names no session.
  * The stream may open with a filler, which is part of what was said;
- * `fillers: false` keeps it to the model's own words.
+ * `fillers: false` keeps it to the model's own words. `prompt` replaces the
+ * lane's system prompt, for a call that is not the owner's Discord call.
  */
 export interface VoiceLane {
   reply(
@@ -51,7 +52,7 @@ export interface VoiceLane {
     signal: AbortSignal,
     conversationId: string,
     tools?: readonly VoiceTool[],
-    say?: { fillers?: boolean },
+    say?: { fillers?: boolean; prompt?: string },
   ): AsyncIterable<string>;
 }
 

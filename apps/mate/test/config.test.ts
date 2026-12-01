@@ -49,6 +49,7 @@ describe('config from the environment', () => {
       timeoutMs: 20_000,
       fillerMs: 1_200,
       speechEngineKeySha256: null,
+      web: null,
     });
     expect(
       readConfig({
@@ -70,6 +71,33 @@ describe('config from the environment', () => {
     expect(() =>
       readConfig({ ...minimal, MATE_VOICE_FILLER_MS: '-1' }),
     ).toThrow('MATE_VOICE_FILLER_MS');
+  });
+
+  test('browser calls are off without the ElevenLabs key file, and need a default voice with it', () => {
+    const key = { ...minimal, MATE_ELEVENLABS_KEY_FILE: '/run/key' };
+    expect(() => readConfig(key)).toThrow('MATE_WEB_VOICE_ID is required');
+    expect(
+      readConfig({ ...key, MATE_WEB_VOICE_ID: 'B3MaEpg3jVTwjxbDmLJE' }).voice
+        .web,
+    ).toEqual({
+      api: 'https://api.elevenlabs.io',
+      keyFile: '/run/key',
+      voiceId: 'B3MaEpg3jVTwjxbDmLJE',
+      ttsModel: 'eleven_flash_v2_5',
+      connectTimeoutMs: 10_000,
+      scribeRedialCap: 5,
+      idleMs: 300_000,
+    });
+    expect(() =>
+      readConfig({ ...key, MATE_WEB_VOICE_ID: 'no spaces' }),
+    ).toThrow('MATE_WEB_VOICE_ID must be a voice id');
+    expect(() =>
+      readConfig({
+        ...key,
+        MATE_WEB_VOICE_ID: 'B3MaEpg3jVTwjxbDmLJE',
+        MATE_ELEVENLABS_API: 'http://api.test',
+      }),
+    ).toThrow('MATE_ELEVENLABS_API');
   });
 
   test('refuses a non-positive number', () => {

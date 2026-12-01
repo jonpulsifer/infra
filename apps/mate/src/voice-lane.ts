@@ -147,7 +147,7 @@ export function modelVoiceLane(options: ModelVoiceLaneOptions): VoiceLane {
       let ack = false;
       for (let round = 0; round <= TOOL_ROUNDS; round++) {
         const context: Context = {
-          systemPrompt: VOICE_PROMPT,
+          systemPrompt: say.prompt ?? VOICE_PROMPT,
           messages: history,
           ...(tools.length > 0 && round < TOOL_ROUNDS
             ? {

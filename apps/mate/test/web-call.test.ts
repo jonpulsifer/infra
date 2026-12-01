@@ -1,0 +1,449 @@
+import { describe, expect, test } from 'bun:test';
+import type { SpeechSocket } from '@repo/mate-voice-speech';
+import type { WebVoiceConfig } from '../src/config.ts';
+import type { VoiceLane } from '../src/speech-engine.ts';
+import {
+  type CallSocket,
+  FRAME_BYTES,
+  IDLE_CHECK_MS,
+  type TalkPerson,
+  type TalkSocketData,
+  talkHandlers,
+  WebCalls,
+} from '../src/web-call.ts';
+import { FakeClock, RecordingLog, settle } from './support.ts';
+
+const CONFIG: WebVoiceConfig = {
+  api: 'https://api.test',
+  keyFile: '/nonexistent/key',
+  voiceId: 'DefaultVoice0001',
+  ttsModel: 'eleven_flash_v2_5',
+  connectTimeoutMs: 50,
+  scribeRedialCap: 0,
+  idleMs: 5 * 60_000,
+};
+
+const ANNA: TalkPerson = { id: 'anna', name: 'Anna', voiceId: null };
+const BEN: TalkPerson = { id: 'ben', name: 'Ben', voiceId: 'BensVoice00001' };
+
+class FakeSpeechSocket {
+  readyState = 0;
+  readonly sent: Record<string, unknown>[] = [];
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  constructor(readonly url: string) {}
+  send(text: string) {
+    this.sent.push(JSON.parse(text));
+  }
+  close(code?: number, reason?: string) {
+    this.readyState = 3;
+    this.onclose?.({ code: code ?? 1005, reason: reason ?? '' } as CloseEvent);
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.({} as Event);
+  }
+  receive(message: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+  }
+  drop() {
+    this.readyState = 3;
+    this.onclose?.({ code: 1006, reason: '' } as CloseEvent);
+  }
+}
+
+class Browser implements CallSocket {
+  readonly json: Record<string, unknown>[] = [];
+  readonly audio: Buffer[] = [];
+  closed: { code: number; reason: string } | null = null;
+  send(data: string | Uint8Array) {
+    if (typeof data === 'string') this.json.push(JSON.parse(data));
+    else this.audio.push(Buffer.from(data));
+  }
+  close(code: number, reason: string) {
+    this.closed = { code, reason };
+  }
+  of(type: string) {
+    return this.json.filter((m) => m.type === type);
+  }
+}
+
+/** A lane that says its words in order, waiting on `gate` before each after the first. */
+function lane(words: string[], gate?: Promise<void>): VoiceLane {
+  return {
+    async *reply(_turns, signal) {
+      for (const [index, word] of words.entries()) {
+        if (index > 0 && gate) await gate;
+        if (signal.aborted) return;
+        yield word;
+      }
+    },
+  };
+}
+
+function harness(laneFor: VoiceLane | null = lane(['Sure. '])) {
+  const clock = new FakeClock();
+  const log = new RecordingLog();
+  const sockets: FakeSpeechSocket[] = [];
+  const noTimer = (() => 0) as unknown as typeof setTimeout;
+  const calls = new WebCalls({
+    config: CONFIG,
+    clock,
+    log,
+    readKey: async () => 'key',
+    connect: (url) => {
+      const socket = new FakeSpeechSocket(url);
+      sockets.push(socket);
+      queueMicrotask(() => socket.open());
+      return socket as unknown as SpeechSocket;
+    },
+    timers: {
+      setTimer: noTimer,
+      clearTimer: (() => {}) as typeof clearTimeout,
+      setTicker: noTimer as unknown as typeof setInterval,
+      clearTicker: (() => {}) as typeof clearInterval,
+    },
+  });
+  calls.setLane(laneFor);
+  const lines: [string, string][] = [];
+  const open = (person: TalkPerson = ANNA, browser = new Browser()) => {
+    const call = calls.open({
+      person,
+      thread: `t-${person.id}`,
+      socket: browser,
+      work: null,
+      transcript: (role, text) => lines.push([role, text]),
+    });
+    return { call, browser };
+  };
+  const scribe = () => sockets.find((s) => s.url.includes('speech-to-text'));
+  const tts = () => sockets.find((s) => s.url.includes('text-to-speech'));
+  return { calls, clock, log, sockets, lines, open, scribe, tts };
+}
+
+describe('a browser call', () => {
+  test('says ready with its thread and sends microphone audio up in 100 ms chunks, whatever the message size', async () => {
+    const h = harness();
+    const { call, browser } = h.open();
+    expect(browser.json[0]).toEqual({ type: 'ready', thread: 't-anna' });
+    await settle();
+    const scribe = h.scribe();
+    expect(scribe?.readyState).toBe(1);
+    const pcm = Buffer.alloc(FRAME_BYTES * 5, 7);
+    call.audio(pcm.subarray(0, 3_000));
+    call.audio(pcm.subarray(3_000));
+    const chunks = scribe?.sent.filter(
+      (m) => m.message_type === 'input_audio_chunk',
+    );
+    expect(chunks).toHaveLength(1);
+    expect(
+      Buffer.from(String(chunks?.[0]?.audio_base_64), 'base64').equals(pcm),
+    ).toBe(true);
+    expect(call.counts.framesIn).toBe(5);
+  });
+
+  test('sends what it hears, answers in the person’s voice, and plays the 24 kHz audio back', async () => {
+    const h = harness();
+    const { browser } = h.open(BEN);
+    await settle();
+    h.scribe()?.receive({ message_type: 'partial_transcript', text: 'is it' });
+    h.scribe()?.receive({
+      message_type: 'committed_transcript',
+      text: 'is it raining',
+    });
+    await settle();
+    expect(browser.of('heard')).toEqual([
+      { type: 'heard', text: 'is it', final: false },
+      { type: 'heard', text: 'is it raining', final: true },
+    ]);
+    expect(browser.of('saying')).toEqual([{ type: 'saying', text: 'Sure. ' }]);
+    const tts = h.tts();
+    expect(tts?.url).toContain('/v1/text-to-speech/BensVoice00001/');
+    expect(tts?.sent.some((m) => m.text === 'Sure. ')).toBe(true);
+    const audio = Buffer.from([1, 0, 2, 0, 3, 0]);
+    tts?.receive({ audio: audio.toString('base64'), contextId: 'u1' });
+    expect(browser.audio).toEqual([audio]);
+    expect(h.lines).toEqual([
+      ['user', 'is it raining'],
+      ['agent', 'Sure.'],
+    ]);
+  });
+
+  test('a person with no voice of their own gets the default', async () => {
+    const h = harness();
+    h.open(ANNA);
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    expect(h.tts()?.url).toContain(`/v1/text-to-speech/${CONFIG.voiceId}/`);
+  });
+
+  test('words over mate hush the browser and the voice, and the call keeps only what was voiced', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const h = harness(lane(['Hello there. ', 'And then some'], gate));
+    const { call, browser } = h.open();
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    const tts = h.tts();
+    tts?.receive({ audio: 'AQA=', contextId: 'u1' });
+    expect(browser.audio).toHaveLength(1);
+    h.scribe()?.receive({ message_type: 'partial_transcript', text: 'wait' });
+    expect(browser.of('hush')).toHaveLength(1);
+    expect(tts?.sent.at(-1)).toEqual({ context_id: 'u1', close_context: true });
+    expect(h.lines).toEqual([
+      ['user', 'hi'],
+      ['agent', 'Hello there.'],
+    ]);
+    release();
+    await settle();
+    tts?.receive({ audio: 'AQA=', contextId: 'u1' });
+    expect(browser.audio).toHaveLength(1);
+    // A second partial of the same utterance is not another barge-in.
+    h.scribe()?.receive({ message_type: 'partial_transcript', text: 'wait a' });
+    expect(call.counts.bargeIns).toBe(1);
+  });
+
+  test('words after mate has finished playing are not a barge-in', async () => {
+    const h = harness();
+    const { call, browser } = h.open();
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    h.tts()?.receive({ audio: 'AQA=', contextId: 'u1' });
+    h.tts()?.receive({ isFinal: true, contextId: 'u1' });
+    await h.clock.advance(1_000);
+    h.scribe()?.receive({ message_type: 'partial_transcript', text: 'ok' });
+    expect(browser.of('hush')).toHaveLength(0);
+    expect(call.counts.bargeIns).toBe(0);
+  });
+
+  test('the lane speaks to the person by name, with the thread’s tools and no channel roster', async () => {
+    const seen: { tools: string[]; prompt?: string }[] = [];
+    const h = harness({
+      async *reply(_turns, _signal, _id, tools = [], say = {}) {
+        seen.push({
+          tools: tools.map((tool) => tool.name),
+          ...(say.prompt ? { prompt: say.prompt } : {}),
+        });
+        yield 'Okay. ';
+      },
+    });
+    const browser = new Browser();
+    h.calls.open({
+      person: ANNA,
+      thread: 't-anna',
+      socket: browser,
+      work: {
+        startTask: async () => 't-anna',
+        threadState: () => 'idle',
+        recall: null,
+        now: () => h.clock.now(),
+      },
+      transcript: () => {},
+    });
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
+    expect(seen[0]?.prompt).toContain('browser voice call with Anna');
+  });
+
+  test('says how work it started went once the thread settles', async () => {
+    let round = 0;
+    const h = harness({
+      async *reply(_turns, _signal, _id, tools = []) {
+        round += 1;
+        if (round === 1) {
+          await tools
+            .find((tool) => tool.name === 'start_task')
+            ?.execute({ task: 'check the weather', readOnly: true });
+          yield 'Started. ';
+          return;
+        }
+        yield 'It is sunny.';
+      },
+    });
+    const browser = new Browser();
+    h.calls.open({
+      person: ANNA,
+      thread: 't-anna',
+      socket: browser,
+      work: {
+        startTask: async () => 't-anna',
+        threadState: () => 'idle',
+        recall: null,
+        now: () => h.clock.now(),
+      },
+      transcript: () => {},
+    });
+    await settle();
+    h.scribe()?.receive({
+      message_type: 'committed_transcript',
+      text: 'check the weather',
+    });
+    await settle();
+    h.calls.onThreadSettled('elsewhere');
+    await settle();
+    expect(round).toBe(1);
+    h.calls.onThreadSettled('t-anna');
+    await settle();
+    expect(browser.of('saying').at(-1)).toEqual({
+      type: 'saying',
+      text: 'It is sunny.',
+    });
+  });
+
+  test('hangs up on the browser’s hangup, and ignores any other text', async () => {
+    const h = harness();
+    const { call, browser } = h.open();
+    await settle();
+    call.text('{"type":"dance"}');
+    call.text('not json');
+    expect(call.open).toBe(true);
+    call.text('{"type":"hangup"}');
+    expect(browser.json.at(-1)).toEqual({ type: 'ended', reason: 'hangup' });
+    expect(browser.closed).toEqual({ code: 1000, reason: 'hangup' });
+    expect(h.scribe()?.readyState).toBe(3);
+    expect(h.calls.size).toBe(0);
+  });
+
+  test('a second call of the same person replaces the first; another person’s stands', async () => {
+    const h = harness();
+    const first = h.open(ANNA);
+    const other = h.open(BEN);
+    const second = h.open(ANNA);
+    expect(first.browser.json.at(-1)).toEqual({
+      type: 'ended',
+      reason: 'replaced',
+    });
+    expect(first.browser.closed?.reason).toBe('replaced');
+    expect(second.call.open).toBe(true);
+    expect(other.call.open).toBe(true);
+    expect(h.calls.size).toBe(2);
+    expect(h.calls.of('anna')).toBe(second.call);
+  });
+
+  test('hangs up after five quiet minutes', async () => {
+    const h = harness();
+    const { browser } = h.open();
+    await settle();
+    await h.clock.advance(CONFIG.idleMs - IDLE_CHECK_MS);
+    expect(browser.closed).toBeNull();
+    await h.clock.advance(IDLE_CHECK_MS);
+    expect(browser.json.at(-1)).toEqual({ type: 'ended', reason: 'idle' });
+  });
+
+  test('ends as deaf when Scribe is gone for good', async () => {
+    const h = harness();
+    const { browser } = h.open();
+    await settle();
+    h.scribe()?.drop();
+    expect(browser.json.at(-1)).toEqual({ type: 'ended', reason: 'deaf' });
+  });
+
+  test('logs the person’s id and counts, never the words', async () => {
+    const h = harness(lane(['Secret answer. ']));
+    const { call } = h.open();
+    await settle();
+    h.scribe()?.receive({
+      message_type: 'committed_transcript',
+      text: 'whisper words',
+    });
+    await settle();
+    call.end('hangup');
+    const logged = JSON.stringify(h.log.entries);
+    expect(logged).not.toContain('whisper');
+    expect(logged).not.toContain('Secret');
+    expect(h.log.of('web call: over')[0]?.fields).toMatchObject({
+      person: 'anna',
+      reason: 'hangup',
+    });
+  });
+});
+
+describe('the /talk handlers', () => {
+  const deps = {
+    clock: new FakeClock(),
+    log: new RecordingLog(),
+    work: () => null,
+    transcript: () => {},
+  };
+  const request = new Request('http://mate/talk');
+
+  test('answer 503 without the key, in config or on disk', () => {
+    const upgrades: TalkSocketData[] = [];
+    const server = {
+      upgrade: (_: Request, options: { data: TalkSocketData }) => {
+        upgrades.push(options.data);
+        return true;
+      },
+    };
+    const off = talkHandlers({ ...deps, config: null });
+    expect(off.calls).toBeNull();
+    expect(off.available()).toBe(false);
+    expect(off.upgrade(request, server, ANNA, 't')?.status).toBe(503);
+    const missing = talkHandlers({
+      ...deps,
+      config: CONFIG,
+      keyPresent: () => false,
+    });
+    expect(missing.available()).toBe(false);
+    expect(missing.upgrade(request, server, ANNA, 't')?.status).toBe(503);
+    expect(upgrades).toHaveLength(0);
+  });
+
+  test('upgrade with the person and the thread, and run the call over the socket', async () => {
+    const sockets: FakeSpeechSocket[] = [];
+    const handlers = talkHandlers({
+      ...deps,
+      config: CONFIG,
+      keyPresent: () => true,
+      readKey: async () => 'key',
+      connect: (url) => {
+        const socket = new FakeSpeechSocket(url);
+        sockets.push(socket);
+        return socket as unknown as SpeechSocket;
+      },
+    });
+    let data: TalkSocketData | null = null;
+    const answer = handlers.upgrade(
+      request,
+      {
+        upgrade: (_, options) => {
+          data = options.data;
+          return true;
+        },
+      },
+      ANNA,
+      't-anna',
+    );
+    expect(answer).toBeUndefined();
+    expect(handlers.available()).toBe(true);
+    expect(data).toMatchObject({
+      kind: 'talk',
+      person: ANNA,
+      thread: 't-anna',
+    });
+    const sent: (string | Uint8Array)[] = [];
+    let closed: string | null = null;
+    const ws = {
+      data: data as unknown as TalkSocketData,
+      send: (frame: string | Uint8Array) => sent.push(frame),
+      close: (_code: number, reason: string) => {
+        closed = reason;
+      },
+    };
+    handlers.websocket.open?.(ws as never);
+    expect(sent[0]).toBe(JSON.stringify({ type: 'ready', thread: 't-anna' }));
+    handlers.websocket.message(ws as never, '{"type":"hangup"}');
+    expect(closed as string | null).toBe('hangup');
+    handlers.websocket.close?.(ws as never, 1000, 'hangup');
+    expect(handlers.calls?.size).toBe(0);
+  });
+});

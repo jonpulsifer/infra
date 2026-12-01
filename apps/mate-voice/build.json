@@ -9,6 +9,7 @@
     "watch": [
       "apps/mate-voice",
       "packages/mate-voice-protocol",
+      "packages/mate-voice-speech",
       "packages/typescript-config",
       ".dockerignore",
       "package.json",
