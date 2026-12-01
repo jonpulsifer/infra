@@ -289,6 +289,23 @@ button {
   color: var(--warn);
 }
 
+.chat-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-control-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.chat-controls .call-button {
+  margin-left: auto;
+}
+
 .profile-picker {
   border: 1px solid var(--line);
   border-radius: 999px;

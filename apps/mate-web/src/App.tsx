@@ -232,6 +232,22 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               fallback model
             </span>
           )}
+        </header>
+        {flash && (
+          <div className="flash" role="alert">
+            <span>{flash}</span>
+            <button
+              type="button"
+              className="flash-close"
+              aria-label="Dismiss"
+              onClick={() => setFlash(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <div className="chat-controls">
+          <span className="chat-control-label">Profile</span>
           {newChat && profiles.length > 1 ? (
             <select
               className="profile-picker"
@@ -261,20 +277,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               <PhoneIcon />
             </button>
           )}
-        </header>
-        {flash && (
-          <div className="flash" role="alert">
-            <span>{flash}</span>
-            <button
-              type="button"
-              className="flash-close"
-              aria-label="Dismiss"
-              onClick={() => setFlash(null)}
-            >
-              ×
-            </button>
-          </div>
-        )}
+        </div>
         <Chat
           key={currentId ?? 'new'}
           thread={current}
