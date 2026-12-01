@@ -61,7 +61,13 @@ interface Rig {
   fallback: boolean;
   call(
     path: string,
-    init?: { method?: string; body?: unknown; login?: string | null },
+    init?: {
+      method?: string;
+      body?: unknown;
+      login?: string | null;
+      origin?: string | null;
+      type?: string;
+    },
   ): Promise<Response>;
   close(): void;
 }
@@ -159,9 +165,13 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       const headers: Record<string, string> = {};
       const login = init.login === undefined ? JO : init.login;
       if (login !== null) headers[LOGIN_HEADER] = login;
-      if (init.body !== undefined) headers['content-type'] = 'application/json';
+      if (init.body !== undefined)
+        headers['content-type'] = init.type ?? 'application/json';
+      const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
+      const origin = init.origin === undefined ? url : init.origin;
+      if (method !== 'GET' && origin !== null) headers.origin = origin;
       return fetch(`${url}${path}`, {
-        method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+        method,
         headers,
         body:
           init.body === undefined
@@ -799,6 +809,28 @@ test('archive listing bounds platform lookups to the newest interactive rows', a
   expect(listed.threads).toHaveLength(25);
 });
 
+describe('cross-site requests', () => {
+  test('a change from another origin is refused and runs nothing', async () => {
+    const r = await rig();
+    for (const origin of ['https://evil.example', null]) {
+      const res = await r.call('/api/threads', {
+        body: JSON.stringify({ text: 'rm -rf the lab' }),
+        type: 'text/plain;charset=UTF-8',
+        origin,
+      });
+      expect(res.status).toBe(403);
+    }
+    const thread = await opened(r, 'hello');
+    const stop = await r.call(`/api/threads/${thread.id}/stop`, {
+      method: 'POST',
+      origin: 'https://evil.example',
+    });
+    expect(stop.status).toBe(403);
+    const listed = await (await r.call('/api/threads')).json();
+    expect(listed.threads).toHaveLength(1);
+  });
+});
+
 describe('browser calls', () => {
   test('authenticates the proxy, origin and owner before binding a call', async () => {
     const r = await rig();
@@ -905,7 +937,11 @@ describe('the web listener', () => {
       expect(threads.surfaceNames).toEqual(['web']);
       const res = await fetch(`http://127.0.0.1:${listener.port}/api/threads`, {
         method: 'POST',
-        headers: { [LOGIN_HEADER]: JO, 'content-type': 'application/json' },
+        headers: {
+          [LOGIN_HEADER]: JO,
+          'content-type': 'application/json',
+          origin: `http://127.0.0.1:${listener.port}`,
+        },
         body: JSON.stringify({ text: 'hi' }),
       });
       expect(res.status).toBe(201);
@@ -914,7 +950,11 @@ describe('the web listener', () => {
         `http://127.0.0.1:${listener.port}/api/threads`,
         {
           method: 'POST',
-          headers: { [LOGIN_HEADER]: JO, 'content-type': 'application/json' },
+          headers: {
+            [LOGIN_HEADER]: JO,
+            'content-type': 'application/json',
+            origin: `http://127.0.0.1:${listener.port}`,
+          },
           body: JSON.stringify({ text: 'again' }),
         },
       );
