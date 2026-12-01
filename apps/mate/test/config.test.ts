@@ -83,7 +83,7 @@ describe('config from the environment', () => {
       api: 'https://api.elevenlabs.io',
       keyFile: '/run/key',
       voiceId: 'B3MaEpg3jVTwjxbDmLJE',
-      ttsModel: 'eleven_flash_v2_5',
+      ttsModel: 'eleven_v4_turbo',
       connectTimeoutMs: 10_000,
       scribeRedialCap: 5,
       idleMs: 300_000,
