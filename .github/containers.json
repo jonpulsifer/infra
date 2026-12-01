@@ -13,6 +13,7 @@
     "mate",
     "mate-sandbox",
     "mate-voice",
+    "mate-web",
     "smiirl",
     "spire-agent-tpm",
     "spiffe-adc",
@@ -63,6 +64,9 @@
     ],
     "mate-voice": [
       "clusters/offsite/apps/mate/voice-deployment.yaml"
+    ],
+    "mate-web": [
+      "clusters/offsite/apps/mate/web.yaml"
     ],
     "netbench": [
       "clusters/base/apps/iperf3/iperf3-daemonset.yaml",

@@ -1,0 +1,38 @@
+export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
+
+export type Thread = {
+  id: string;
+  title: string;
+  profile: string;
+  state: ThreadState;
+  updatedAt: string;
+};
+
+export type ToolCall = {
+  id: string;
+  title: string;
+  state: 'in_progress' | 'complete' | 'error';
+};
+
+export type Outcome = 'done' | 'stopped' | 'failed';
+
+export type Message = {
+  id: string;
+  role: 'user' | 'assistant' | 'notice';
+  author: string;
+  text: string;
+  tools: ToolCall[];
+  steps: string[];
+  outcome: Outcome | null;
+  createdAt: string;
+};
+
+export type Attachment = { name: string; type: string; text: string };
+
+export type Me = {
+  person: { id: string; name: string; profile: string; voice: boolean };
+  profiles: string[];
+  turnsToday?: number;
+  dailyTurns?: number;
+  fallback?: boolean;
+};

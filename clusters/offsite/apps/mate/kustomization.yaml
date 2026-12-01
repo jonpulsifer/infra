@@ -11,6 +11,7 @@ resources:
   - kthx-deployer.yaml
   - network-policy.yaml
   - voice-network-policy.yaml
+  - web-network-policy.yaml
   - sandbox-network-policy.yaml
   - sandbox-reader-network-policy.yaml
   - database.yaml
@@ -19,4 +20,5 @@ resources:
   - service.yaml
   - deployment.yaml
   - voice-deployment.yaml
+  - web.yaml
   - tailnet-ingress.yaml

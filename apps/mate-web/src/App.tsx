@@ -1,0 +1,307 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CallPanel } from './components/CallPanel.tsx';
+import { Chat } from './components/Chat.tsx';
+import { Sidebar } from './components/Sidebar.tsx';
+import { ApiError, api } from './lib/api.ts';
+import type { Me, Thread } from './lib/types.ts';
+import { Call, type CallState } from './voice/call.ts';
+import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
+
+type Load =
+  | { kind: 'loading' }
+  | { kind: 'ready'; me: Me }
+  | { kind: 'refused' }
+  | { kind: 'failed'; message: string };
+
+type CallView = { state: CallState; transcript: Transcript };
+
+const FLASH_MS = 6000;
+
+export function App() {
+  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+
+  const fetchMe = useCallback(async () => {
+    try {
+      setLoad({ kind: 'ready', me: await api.me() });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setLoad({ kind: 'refused' });
+      } else {
+        setLoad({
+          kind: 'failed',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }, []);
+
+  // A refresh that fails keeps the app up; only the first load shows errors.
+  const refreshMe = useCallback(async () => {
+    try {
+      setLoad({ kind: 'ready', me: await api.me() });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setLoad({ kind: 'refused' });
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchMe();
+  }, [fetchMe]);
+
+  switch (load.kind) {
+    case 'loading':
+      return <div className="splash">mate</div>;
+    case 'refused':
+      return <NotListed />;
+    case 'failed':
+      return (
+        <div className="splash">
+          <p>{load.message}</p>
+          <button type="button" className="new-chat" onClick={fetchMe}>
+            Try again
+          </button>
+        </div>
+      );
+    case 'ready':
+      return <Home me={load.me} refreshMe={refreshMe} />;
+  }
+}
+
+function NotListed() {
+  return (
+    <div className="splash">
+      <h1>Hi there</h1>
+      <p>
+        You are not on mate's household list, so mate cannot chat with you here.
+      </p>
+      <p className="muted">
+        Ask whoever runs mate to add your tailnet login, then reload.
+      </p>
+    </div>
+  );
+}
+
+function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  // The open thread rides in the URL hash, so a reload keeps it; the list
+  // refresh fills in the rest of the placeholder.
+  const [current, setCurrent] = useState<Thread | null>(() => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    return id
+      ? { id, title: '', profile: '', state: 'idle', updatedAt: '' }
+      : null;
+  });
+  const [profile, setProfile] = useState(me.person.profile);
+  const [sidebar, setSidebar] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [call, setCall] = useState<CallView | null>(null);
+  const callRef = useRef<Call | null>(null);
+
+  const refreshThreads = useCallback(async () => {
+    try {
+      const list = await api.threads();
+      setThreads(list);
+      setCurrent((c) => {
+        const listed = c && list.find((t) => t.id === c.id);
+        if (listed) return listed;
+        // A hash naming a thread the list does not hold opens a new chat.
+        return c?.updatedAt === '' ? null : c;
+      });
+    } catch {
+      // The list stays as it was; the next refresh tries again.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshThreads();
+    const onFocus = () => {
+      void refreshThreads();
+      void refreshMe();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshThreads, refreshMe]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const select = useCallback((thread: Thread | null) => {
+    setCurrent(thread);
+    setSidebar(false);
+    const hash = thread ? `#${encodeURIComponent(thread.id)}` : '';
+    history.replaceState(null, '', `${location.pathname}${hash}`);
+  }, []);
+
+  const onCreated = useCallback(
+    (thread: Thread) => {
+      setThreads((list) => [thread, ...list.filter((t) => t.id !== thread.id)]);
+      select(thread);
+      void refreshMe();
+    },
+    [select, refreshMe],
+  );
+
+  const onTurnEnd = useCallback(() => {
+    void refreshThreads();
+    void refreshMe();
+  }, [refreshThreads, refreshMe]);
+
+  const currentId = current?.id ?? null;
+  const currentRef = useRef(currentId);
+  currentRef.current = currentId;
+
+  const startCall = () => {
+    callRef.current = new Call(currentId, {
+      onState: (state, reason) => {
+        if (state !== 'ended') {
+          setCall((c) => c && { ...c, state });
+          return;
+        }
+        callRef.current = null;
+        setCall(null);
+        if (reason && reason !== 'you hung up')
+          setFlash(`Call ended: ${reason}`);
+      },
+      onMessage: (message) => {
+        if (message.type === 'ready' && message.thread !== currentRef.current) {
+          select({
+            id: message.thread,
+            title: 'Call',
+            profile: me.person.profile,
+            state: 'running',
+            updatedAt: new Date().toISOString(),
+          });
+          void refreshThreads();
+        }
+        setCall(
+          (c) => c && { ...c, transcript: transcribe(c.transcript, message) },
+        );
+      },
+    });
+    setCall({ state: 'connecting', transcript: emptyTranscript });
+  };
+
+  useEffect(() => () => callRef.current?.hangup(), []);
+
+  const newChat = current === null;
+  const profiles = me.profiles.length ? me.profiles : [me.person.profile];
+
+  return (
+    <div className="app">
+      <Sidebar
+        me={me}
+        threads={threads}
+        current={currentId}
+        open={sidebar}
+        onSelect={select}
+        onNew={() => select(null)}
+        onClose={() => setSidebar(false)}
+      />
+      <main className="main">
+        <header className="topbar">
+          <button
+            type="button"
+            className="icon-button menu"
+            aria-label="Chats"
+            onClick={() => setSidebar(true)}
+          >
+            <MenuIcon />
+          </button>
+          <h1 className="title">{current?.title || 'New chat'}</h1>
+          {me.fallback && (
+            <span
+              className="badge warn"
+              title="The main model is out of quota; mate is answering with its fallback model."
+            >
+              fallback model
+            </span>
+          )}
+          {newChat && profiles.length > 1 ? (
+            <select
+              className="profile-picker"
+              aria-label="Profile"
+              value={profile}
+              onChange={(event) => setProfile(event.target.value)}
+            >
+              {profiles.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="badge">
+              {newChat ? me.person.profile : current?.profile}
+            </span>
+          )}
+          {me.person.voice && !call && (
+            <button
+              type="button"
+              className="icon-button call-button"
+              aria-label="Call mate"
+              title="Call mate"
+              onClick={startCall}
+            >
+              <PhoneIcon />
+            </button>
+          )}
+        </header>
+        {flash && (
+          <div className="flash" role="alert">
+            <span>{flash}</span>
+            <button
+              type="button"
+              className="flash-close"
+              aria-label="Dismiss"
+              onClick={() => setFlash(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <Chat
+          key={currentId ?? 'new'}
+          thread={current}
+          profile={
+            newChat && profile !== me.person.profile ? profile : undefined
+          }
+          onCreated={onCreated}
+          onTurnEnd={onTurnEnd}
+          onError={setFlash}
+        />
+        {call && (
+          <CallPanel
+            state={call.state}
+            transcript={call.transcript}
+            onHangup={() => callRef.current?.hangup()}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+const MenuIcon = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <path
+      d="M4 7h16M4 12h16M4 17h16"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const PhoneIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <path
+      d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"
+      fill="currentColor"
+    />
+  </svg>
+);
