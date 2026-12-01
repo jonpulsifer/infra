@@ -710,6 +710,62 @@ describe('EventBus', () => {
   });
 });
 
+describe('browser calls', () => {
+  test('authenticates the proxy, origin and owner before binding a call', async () => {
+    const r = await rig();
+    const api = new WebApi({
+      threads: r.threads,
+      rows: r.rows,
+      messages: r.messages,
+      fallback: () => false,
+      surface: r.surface,
+      people: registry(),
+      trustedProxies: LOCAL,
+      clock,
+      log: new RecordingLog(),
+      metrics: r.metrics,
+    });
+    const server = {
+      requestIP: () => ({ address: '127.0.0.1' }),
+    } as unknown as Bun.Server<unknown>;
+    const upgrade = (_person: unknown, thread: string) =>
+      Response.json({ thread });
+    const request = (thread: string, origin = r.url, login = JO) =>
+      new Request(`${r.url}/talk${thread ? `?thread=${thread}` : ''}`, {
+        headers: { [LOGIN_HEADER]: login, origin, upgrade: 'websocket' },
+      });
+    const created = await api.call(request(''), server, upgrade);
+    if (!created) throw new Error('call did not answer');
+    expect(created.status).toBe(200);
+    const id = ((await created.json()) as { thread: string }).thread;
+    expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
+    expect((await api.call(request(id), server, upgrade))?.status).toBe(200);
+    expect(
+      (await api.call(request(id, r.url, KID), server, upgrade))?.status,
+    ).toBe(404);
+    expect(
+      (await api.call(request(id, 'https://other.example'), server, upgrade))
+        ?.status,
+    ).toBe(403);
+    expect(
+      (
+        await api.call(
+          request(id, r.url, 'stranger@example.com'),
+          server,
+          upgrade,
+        )
+      )?.status,
+    ).toBe(403);
+    expect(
+      (await api.call(request('not-a-uuid'), server, upgrade))?.status,
+    ).toBe(400);
+    const plain = new Request(`${r.url}/talk`, {
+      headers: { [LOGIN_HEADER]: JO, origin: r.url },
+    });
+    expect((await api.call(plain, server, upgrade))?.status).toBe(426);
+  });
+});
+
 describe('the web listener', () => {
   test('adds its surface to the threads and serves on its own port', async () => {
     const people = registry();
