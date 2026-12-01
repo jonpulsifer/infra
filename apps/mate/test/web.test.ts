@@ -5,8 +5,14 @@ import { type People, parsePeople } from '../src/people.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { threadKey } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
-import { EventBus, RING_SIZE, WebSurface, webRef } from '../src/web.ts';
-import { LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
+import {
+  BUS_IDLE_MS,
+  EventBus,
+  RING_SIZE,
+  WebSurface,
+  webRef,
+} from '../src/web.ts';
+import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
@@ -104,7 +110,13 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     runGraceMs: 100,
     metrics,
   });
-  const surface = new WebSurface({ people, store: messages, clock, log });
+  const surface = new WebSurface({
+    people,
+    store: messages,
+    clock,
+    log,
+    busy: (id) => busy(threads, id),
+  });
   await threads.add(surface);
   const state = { fallback: false };
   const api = new WebApi({
@@ -597,6 +609,68 @@ describe('the event stream', () => {
       const reset = await readEvents(await events(lost), 1);
       expect(reset).toEqual([{ id: bus.last, event: 'reset', data: {} }]);
     }
+  });
+});
+
+describe('an idle event bus', () => {
+  function surfaceWith(running: Set<string> = new Set()) {
+    return new WebSurface({
+      people: registry(),
+      store: new MemoryWebStore(clock),
+      clock,
+      log: new RecordingLog(),
+      busy: (id) => running.has(id),
+    });
+  }
+
+  test('is dropped once it has had no listener and no event for a while', async () => {
+    const surface = surfaceWith();
+    const bus = surface.bus('t');
+    bus.emit('step', { text: 'one' });
+    await clock.advance(BUS_IDLE_MS - 1_000);
+    bus.emit('step', { text: 'two' });
+    await clock.advance(BUS_IDLE_MS - 1_000);
+    expect(surface.holds('t')).toBe(true);
+    await clock.advance(2_000);
+    expect(surface.holds('t')).toBe(false);
+  });
+
+  test('stays while someone listens, and goes a while after they leave', async () => {
+    const surface = surfaceWith();
+    const unlisten = surface.bus('t').listen(() => {});
+    await clock.advance(3 * BUS_IDLE_MS);
+    expect(surface.holds('t')).toBe(true);
+    unlisten();
+    await clock.advance(BUS_IDLE_MS - 1_000);
+    expect(surface.holds('t')).toBe(true);
+    await clock.advance(1_000);
+    expect(surface.holds('t')).toBe(false);
+  });
+
+  test('stays while its thread has a turn under way', async () => {
+    const running = new Set(['t']);
+    const surface = surfaceWith(running);
+    surface.bus('t');
+    await clock.advance(3 * BUS_IDLE_MS);
+    expect(surface.holds('t')).toBe(true);
+    running.delete('t');
+    await clock.advance(BUS_IDLE_MS);
+    expect(surface.holds('t')).toBe(false);
+  });
+
+  test('a reconnect after the bus is dropped gets a reset, and later ids keep rising', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    await r.surface.post(webRef(thread.id), 'before');
+    const seen = r.surface.bus(thread.id).last;
+    await clock.advance(BUS_IDLE_MS + 1_000);
+    expect(r.surface.holds(thread.id)).toBe(false);
+    const res = await fetch(`${r.url}/api/threads/${thread.id}/events`, {
+      headers: { [LOGIN_HEADER]: JO, 'last-event-id': String(seen) },
+    });
+    const [reset] = await readEvents(res, 1);
+    expect(reset?.event).toBe('reset');
+    expect(reset?.id ?? 0).toBeGreaterThan(seen);
   });
 });
 

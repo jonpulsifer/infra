@@ -4,7 +4,7 @@
  * frames, tool calls and notices go out on an event bus the browser reads as
  * server-sent events.
  */
-import type { Clock } from './clock.ts';
+import type { Clock, Handle } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { type People, WEB_ME } from './people.ts';
 import type {
@@ -25,6 +25,8 @@ import type { WebMessage, WebStore } from './web-store.ts';
 export const WEB_CHANNEL = 'web';
 /** Events a reconnecting browser can catch up on before it must refetch. */
 export const RING_SIZE = 500;
+/** How long a thread's bus outlives its last listener and event, unless a turn runs. */
+export const BUS_IDLE_MS = 10 * 60_000;
 
 export function webRef(id: string): ThreadRef {
   return { surface: 'web', channelId: WEB_CHANNEL, id };
@@ -60,8 +62,16 @@ export class EventBus {
   private readonly listeners = new Set<(event: WebEvent) => void>();
   private head: number;
 
-  constructor(start: number) {
+  /** `quiet` runs whenever the bus is left with no listener: at the last unlisten, and at each event nobody hears. */
+  constructor(
+    start: number,
+    private readonly quiet: () => void = () => {},
+  ) {
     this.head = start;
+  }
+
+  get listening(): number {
+    return this.listeners.size;
   }
 
   emit(event: WebEventName, data: unknown): void {
@@ -72,6 +82,7 @@ export class EventBus {
     this.ring.push(sent);
     if (this.ring.length > RING_SIZE) this.ring.shift();
     for (const listener of this.listeners) listener(sent);
+    if (this.listeners.size === 0) this.quiet();
   }
 
   /** The events after `last`, or a reset when some of them have left the ring. */
@@ -90,7 +101,11 @@ export class EventBus {
 
   listen(listener: (event: WebEvent) => void): () => void {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return () => {
+      if (this.listeners.delete(listener) && this.listeners.size === 0) {
+        this.quiet();
+      }
+    };
   }
 }
 
@@ -99,6 +114,15 @@ export interface WebSurfaceDeps {
   readonly store: WebStore;
   readonly clock: Clock;
   readonly log: Log;
+  /** True while the thread opens, waits for or runs a turn, whose bus stays. */
+  busy?(threadId: string): boolean;
+}
+
+interface Held {
+  readonly bus: EventBus;
+  /** When the bus last emitted or lost its last listener. */
+  quietAt: number;
+  evict: Handle | null;
 }
 
 export class WebSurface implements Surface {
@@ -106,7 +130,7 @@ export class WebSurface implements Surface {
   readonly me = WEB_ME;
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string> = new Set([WEB_CHANNEL]);
-  private readonly buses = new Map<string, EventBus>();
+  private readonly buses = new Map<string, Held>();
 
   constructor(private readonly deps: WebSurfaceDeps) {
     this.allowedUserIds = deps.people.ids;
@@ -116,13 +140,45 @@ export class WebSurface implements Surface {
     return this.deps.people.get(userId);
   }
 
+  /**
+   * The thread's bus, made on first use. One with no listener and no event
+   * for BUS_IDLE_MS, and no turn under way, is dropped; a reconnect after
+   * that gets a reset, as the ring would have moved on.
+   */
   bus(threadId: string): EventBus {
-    let bus = this.buses.get(threadId);
-    if (!bus) {
-      bus = new EventBus(this.deps.clock.now() * 1000);
-      this.buses.set(threadId, bus);
-    }
-    return bus;
+    const held = this.buses.get(threadId);
+    if (held) return held.bus;
+    const { clock } = this.deps;
+    const made: Held = {
+      bus: new EventBus(clock.now() * 1000, () => {
+        made.quietAt = clock.now();
+        if (!made.evict) this.armEviction(threadId, made, BUS_IDLE_MS);
+      }),
+      quietAt: clock.now(),
+      evict: null,
+    };
+    this.buses.set(threadId, made);
+    this.armEviction(threadId, made, BUS_IDLE_MS);
+    return made.bus;
+  }
+
+  /** Whether the thread's bus is in memory. */
+  holds(threadId: string): boolean {
+    return this.buses.has(threadId);
+  }
+
+  private armEviction(threadId: string, held: Held, ms: number): void {
+    const { clock } = this.deps;
+    held.evict = clock.after(ms, () => {
+      held.evict = null;
+      if (held.bus.listening > 0) return;
+      const left = held.quietAt + BUS_IDLE_MS - clock.now();
+      if (left > 0 || this.deps.busy?.(threadId)) {
+        this.armEviction(threadId, held, Math.max(left, BUS_IDLE_MS / 10));
+        return;
+      }
+      if (this.buses.get(threadId) === held) this.buses.delete(threadId);
+    });
   }
 
   /** Stores a message and tells the thread's listeners. */

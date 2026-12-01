@@ -285,12 +285,15 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     )`,
   ],
   // The web surface's transcript (web-store.ts): the web has no history of
-  // its own the way Discord and Slack do. `tools` and `steps` are JSON arrays.
+  // its own the way Discord and Slack do. `thread` is the thread's key, so a
+  // row's delete, by retention or otherwise, takes its messages with it.
+  // `tools` and `steps` are JSON arrays.
   [
     12,
     `CREATE TABLE mate_web_messages (
       id BIGSERIAL PRIMARY KEY,
-      thread TEXT COLLATE "C" NOT NULL,
+      thread TEXT COLLATE "C" NOT NULL
+        REFERENCES mate_threads (key) ON DELETE CASCADE,
       role TEXT NOT NULL,
       author TEXT NOT NULL,
       text TEXT NOT NULL,

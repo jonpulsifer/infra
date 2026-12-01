@@ -65,6 +65,15 @@ export interface WebApiDeps extends WebCore {
   readonly pingMs?: number;
 }
 
+/** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
+export function busy(
+  threads: Pick<WebThreads, 'stateOf'>,
+  id: string,
+): boolean {
+  const state = threads.stateOf(threadKey(webRef(id)));
+  return state === 'opening' || state === 'waiting' || state === 'turn';
+}
+
 export type ThreadView = {
   id: string;
   title: string;
@@ -544,6 +553,7 @@ export function webSide(options: WebSideOptions): WebSide {
         store: core.messages,
         clock,
         log,
+        busy: (id) => busy(core.threads, id),
       });
       const api = new WebApi({
         ...core,

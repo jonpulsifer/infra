@@ -1,11 +1,12 @@
 /**
  * The web surface's transcript in `mate_web_messages`: what a person said,
- * mate's answers with their tool calls and steps, and mate's notices. The web
+ * mate's answers with their tool calls and steps, and mate's notices. Each
+ * message belongs to its thread's `mate_threads` row and goes when it does. The web
  * has no history of its own, so `Surface.history` and the browser both read it.
  */
 import type { SQL } from 'bun';
 import { type Clock, systemClock } from './clock.ts';
-import type { Outcome, ToolCall } from './surface.ts';
+import { type Outcome, type ToolCall, threadKey } from './surface.ts';
 
 export type WebRole = 'user' | 'assistant' | 'notice';
 
@@ -71,6 +72,11 @@ function toMessage(row: Row): WebMessage {
   };
 }
 
+/** The column holds the row's key, which its foreign key cascades from. */
+function keyOf(thread: string): string {
+  return threadKey({ surface: 'web', channelId: 'web', id: thread });
+}
+
 /** A `before` that is not a whole number pages from the newest. */
 function cursor(before: string | undefined): number | null {
   if (before === undefined || !/^\d{1,15}$/.test(before)) return null;
@@ -87,7 +93,7 @@ export class PostgresWebStore implements WebStore {
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_web_messages (thread, role, author, text, tools, steps,
         outcome, created_at)
-      VALUES (${thread}, ${message.role}, ${message.author}, ${message.text},
+      VALUES (${keyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
         ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
         ${this.clock.now()})
@@ -101,7 +107,7 @@ export class PostgresWebStore implements WebStore {
     const before = cursor(query.before);
     const rows: Row[] = await this.sql`
       SELECT * FROM mate_web_messages
-      WHERE thread = ${thread}
+      WHERE thread = ${keyOf(thread)}
         AND (${before}::bigint IS NULL OR id < ${before})
       ORDER BY id DESC
       LIMIT ${query.limit}
@@ -111,12 +117,15 @@ export class PostgresWebStore implements WebStore {
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {
     if (threads.length === 0) return new Map();
+    const byKey = new Map(threads.map((thread) => [keyOf(thread), thread]));
     const rows: { thread: string; text: string }[] = await this.sql`
       SELECT DISTINCT ON (thread) thread, text FROM mate_web_messages
-      WHERE thread IN ${this.sql(threads)} AND role = 'user'
+      WHERE thread IN ${this.sql([...byKey.keys()])} AND role = 'user'
       ORDER BY thread, id
     `;
-    return new Map(rows.map((row) => [row.thread, row.text]));
+    return new Map(
+      rows.map((row) => [byKey.get(row.thread) ?? row.thread, row.text]),
+    );
   }
 }
 

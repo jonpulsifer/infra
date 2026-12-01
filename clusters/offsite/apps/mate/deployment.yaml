@@ -133,8 +133,11 @@ spec:
               value: "30"
             - name: MATE_MAX_TURNS_PER_THREAD
               value: "30"
+            # Interactive turns across every surface in a rolling day, a ceiling
+            # for the whole household; each web person's dailyTurns in the
+            # people registry does the per-person limiting.
             - name: MATE_MAX_TURNS_PER_DAY
-              value: "120"
+              value: "400"
             # Turns running at once; the rest wait in a queue. A turn holds no
             # sandbox until its first tool call.
             - name: MATE_MAX_CONCURRENT
@@ -145,9 +148,14 @@ spec:
             - name: MATE_SANDBOX_NODE_LABEL
               value: lolwtf.ca/sandbox=true
             # Sandboxes leased at once. A turn that finds them all held takes
-            # one idle for five minutes, or waits.
+            # one idle for five minutes, or waits. KubeCPUOvercommit fires when
+            # offsite's requests pass its allocatable less the largest node,
+            # 11.9 CPU and 29.8Gi; requests stood at 4.1 CPU and 12Gi with one
+            # spare up. A sandbox is about 600m and 900Mi with its Kata
+            # overhead, so four leased and the spare add at most 2.4 CPU and
+            # 3.6Gi.
             - name: MATE_MAX_SANDBOXES
-              value: "2"
+              value: "4"
             # A warm spare skips the cold mint. Sandboxes are the largest driver
             # of hotrod's CPU requests, so check KubeCPUOvercommit headroom
             # before raising MATE_MAX_SANDBOXES or spares.
