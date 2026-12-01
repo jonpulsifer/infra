@@ -51,6 +51,7 @@ export const FALLBACK_PERSONA =
 const SURFACES: Record<SurfaceName, string> = {
   discord: 'Discord',
   slack: 'Slack',
+  web: 'web chat',
 };
 
 /** Never rejects: a missing file is logged and left out, so mate still boots. */
@@ -81,7 +82,11 @@ export async function loadSystemPrompts(
       ]
         .filter(Boolean)
         .join('\n\n');
-    return { discord: prompt('discord'), slack: prompt('slack') };
+    return {
+      discord: prompt('discord'),
+      slack: prompt('slack'),
+      web: prompt('web'),
+    };
   };
   return Object.fromEntries(
     [...profiles].map((profile) => [profile.id, prompts(profile)]),

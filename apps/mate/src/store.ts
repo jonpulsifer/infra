@@ -1,6 +1,6 @@
 /**
- * mate-db: pi's sessions, mate's `mate_threads`, `mate_credentials` and
- * `mate_slack_events`, over one pool. A store that cannot be reached leaves
+ * mate-db: pi's sessions, mate's `mate_threads`, `mate_credentials`,
+ * `mate_slack_events` and `mate_web_messages`, over one pool. A store that cannot be reached leaves
  * mate up with every open refused, never in a crash loop.
  */
 
@@ -269,6 +269,38 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
   // keeps the old session's intents, so one identified with other intents
   // is dropped and the pod identifies fresh.
   [10, 'ALTER TABLE mate_gateway_session ADD COLUMN intents INTEGER'],
+  // The registry person a web thread belongs to, written only by the INSERT
+  // as `profile` is; NULL is a Discord or Slack thread. A person's turns are
+  // claimed per UTC day as a profile's are.
+  [
+    11,
+    `ALTER TABLE mate_threads ADD COLUMN person TEXT COLLATE "C" NULL;
+    CREATE INDEX mate_threads_person ON mate_threads (person, updated_at)
+      WHERE person IS NOT NULL;
+    CREATE TABLE mate_person_turns (
+      person TEXT COLLATE "C" NOT NULL,
+      day TEXT COLLATE "C" NOT NULL,
+      turns INTEGER NOT NULL,
+      PRIMARY KEY (person, day)
+    )`,
+  ],
+  // The web surface's transcript (web-store.ts): the web has no history of
+  // its own the way Discord and Slack do. `tools` and `steps` are JSON arrays.
+  [
+    12,
+    `CREATE TABLE mate_web_messages (
+      id BIGSERIAL PRIMARY KEY,
+      thread TEXT COLLATE "C" NOT NULL,
+      role TEXT NOT NULL,
+      author TEXT NOT NULL,
+      text TEXT NOT NULL,
+      tools TEXT NOT NULL DEFAULT '[]',
+      steps TEXT NOT NULL DEFAULT '[]',
+      outcome TEXT NULL,
+      created_at BIGINT NOT NULL
+    );
+    CREATE INDEX mate_web_messages_thread ON mate_web_messages (thread, id)`,
+  ],
 ];
 
 /** mate's own tables beside pi's; idempotent and safe to race. */
@@ -310,6 +342,7 @@ interface Row {
   turn_started_at: string | number | null;
   turn_resumes: number | null;
   profile: string | null;
+  person: string | null;
   created_at: string | number;
   updated_at: string | number;
 }
@@ -351,6 +384,7 @@ function toRow(row: Row): ThreadRow {
     turns: row.turns,
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
+    person: row.person,
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
   };
@@ -392,19 +426,41 @@ export class PostgresThreadStore implements ThreadStore {
     return row ? toRow(row) : undefined;
   }
 
-  async open(ref: ThreadRef, profile: string): Promise<ThreadRow> {
+  async open(
+    ref: ThreadRef,
+    profile: string,
+    person: string | null = null,
+  ): Promise<ThreadRow> {
     const key = threadKey(ref);
     const now = this.clock.now();
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, created_at, updated_at)
+        session_id, profile, person, created_at, updated_at)
       VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'open',
-        ${key}, ${profile}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${now}, ${now})
       ON CONFLICT (key) DO UPDATE SET state = 'open', updated_at = ${now}
       RETURNING *
     `;
     if (!row) throw new Error(`mate_threads refused ${key}`);
     return toRow(row);
+  }
+
+  async create(
+    ref: ThreadRef,
+    profile: string,
+    person: string,
+  ): Promise<boolean> {
+    const key = threadKey(ref);
+    const now = this.clock.now();
+    const rows = await this.sql`
+      INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
+        session_id, profile, person, created_at, updated_at)
+      VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
+        ${key}, ${profile}, ${person}, ${now}, ${now})
+      ON CONFLICT (key) DO NOTHING
+      RETURNING key
+    `;
+    return rows.length > 0;
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {
@@ -417,6 +473,7 @@ export class PostgresThreadStore implements ThreadStore {
       SELECT * FROM mate_threads
       WHERE (${filter.state ?? null}::text IS NULL OR state = ${filter.state ?? null})
         AND (${filter.surface ?? null}::text IS NULL OR surface = ${filter.surface ?? null})
+        AND (${filter.person ?? null}::text IS NULL OR person = ${filter.person ?? null})
       ORDER BY created_at, key
     `;
     return rows.map(toRow);
@@ -432,6 +489,30 @@ export class PostgresThreadStore implements ThreadStore {
       RETURNING turns
     `;
     return rows.length > 0;
+  }
+
+  async claimPersonTurn(
+    person: string,
+    day: string,
+    cap: number,
+  ): Promise<boolean> {
+    const rows = await this.sql`
+      INSERT INTO mate_person_turns (person, day, turns)
+      SELECT ${person}, ${day}, 1 WHERE ${cap} > 0
+      ON CONFLICT (person, day) DO UPDATE
+        SET turns = mate_person_turns.turns + 1
+        WHERE mate_person_turns.turns < ${cap}
+      RETURNING turns
+    `;
+    return rows.length > 0;
+  }
+
+  async personTurns(person: string, day: string): Promise<number> {
+    const [row]: { turns: number }[] = await this.sql`
+      SELECT turns FROM mate_person_turns
+      WHERE person = ${person} AND day = ${day}
+    `;
+    return row?.turns ?? 0;
   }
 
   async closedBefore(
@@ -480,7 +561,11 @@ export class MemoryThreadStore implements ThreadStore {
     return this.rows.get(key);
   }
 
-  async open(ref: ThreadRef, profile: string): Promise<ThreadRow> {
+  async open(
+    ref: ThreadRef,
+    profile: string,
+    person: string | null = null,
+  ): Promise<ThreadRow> {
     const key = threadKey(ref);
     const now = this.clock.now();
     const known = this.rows.get(key);
@@ -497,11 +582,38 @@ export class MemoryThreadStore implements ThreadStore {
           turns: 0,
           turn: null,
           profile,
+          person,
           createdAt: now,
           updatedAt: now,
         };
     this.rows.set(key, row);
     return row;
+  }
+
+  async create(
+    ref: ThreadRef,
+    profile: string,
+    person: string,
+  ): Promise<boolean> {
+    const key = threadKey(ref);
+    if (this.rows.has(key)) return false;
+    const now = this.clock.now();
+    this.rows.set(key, {
+      key,
+      ref,
+      state: 'closed',
+      sessionId: key,
+      quarantined: [],
+      sandbox: null,
+      workspaceReset: null,
+      turns: 0,
+      turn: null,
+      profile,
+      person,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return true;
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {
@@ -517,7 +629,8 @@ export class MemoryThreadStore implements ThreadStore {
     return [...this.rows.values()].filter(
       (row) =>
         (!filter.state || row.state === filter.state) &&
-        (!filter.surface || row.ref.surface === filter.surface),
+        (!filter.surface || row.ref.surface === filter.surface) &&
+        (!filter.person || row.person === filter.person),
     );
   }
 
@@ -527,6 +640,18 @@ export class MemoryThreadStore implements ThreadStore {
     if (turns >= cap) return false;
     this.claimTurns.set(key, turns + 1);
     return true;
+  }
+
+  async claimPersonTurn(
+    person: string,
+    day: string,
+    cap: number,
+  ): Promise<boolean> {
+    return this.claimTurn(`person:${person}`, day, cap);
+  }
+
+  async personTurns(person: string, day: string): Promise<number> {
+    return this.claimTurns.get(`person:${person}\n${day}`) ?? 0;
   }
 
   async closedBefore(

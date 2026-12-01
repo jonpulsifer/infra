@@ -148,6 +148,8 @@ export interface PiBrainDeps {
   wakes?: Wakes | null;
   /** Backs each listing profile's `recall_*` tools; `null` lists none. */
   recall?: RecallSource | null;
+  /** A registry person's display name by id, for the threads they own. */
+  personName?: (person: string) => string | undefined;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
@@ -429,6 +431,11 @@ export function turnEvents(
   return result;
 }
 
+/** The system prompt's line naming who a web thread belongs to, by display name. */
+export function askedBy(name: string): string {
+  return `You are talking with ${name}, who owns this thread. Call them ${name}, and name ${name} as the requester in any pull request body you write for them.`;
+}
+
 export function resetNote(reason: SandboxGoneReason): string {
   return `[mate: this thread's sandbox was deleted (${reason}) since your last turn. The next tool call starts a fresh checkout at /workspace; uncommitted work from earlier turns is gone.]`;
 }
@@ -510,7 +517,7 @@ export class PiBrain implements Brain {
     // Replaces the extension in place: a request under way keeps its tools.
     deps.mcp?.onChange(() => {
       for (const tb of this.threads.values()) {
-        tb.registry.install(this.extension(tb.profile, tb.ref));
+        tb.registry.install(this.extension(tb.profile, tb.row));
       }
     });
     deps.setup.router?.onRoute((event) => this.routed(event));
@@ -1196,7 +1203,7 @@ export class PiBrain implements Brain {
       known?.hands ??
       this.deps.hands.thread(row.ref, this.hooks(row.key), profile.profile);
     const registry = createRegistry();
-    registry.install(this.extension(profile, row.ref));
+    registry.install(this.extension(profile, row));
     const storage = await sessions.open(row.sessionId);
     let harness: Harness | null = null;
     try {
@@ -1271,7 +1278,7 @@ export class PiBrain implements Brain {
       this.subscribe(row.key, opened, events);
       this.threads.set(row.key, tb);
       // A listing that changed while this opened reached no registry.
-      registry.install(this.extension(profile, row.ref));
+      registry.install(this.extension(profile, row));
       return this.sessionOf(tb);
     } catch (error) {
       if (harness) await harness.close(CTX).catch(() => {});
@@ -1279,10 +1286,12 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** The profile's prompt for the thread's surface, and the tools it lists. */
-  private extension(profile: BrainProfile, ref: ThreadRef): Extension {
+  /** The profile's prompt for the thread's surface and asker, and the tools it lists. */
+  private extension(profile: BrainProfile, row: ThreadRow): Extension {
     const { wakes, recall } = this.deps;
+    const { ref } = row;
     const key = threadKey(ref);
+    const name = row.person ? this.deps.personName?.(row.person) : null;
     const wake =
       wakes && lists(profile.profile, WAKE_TOOL)
         ? [wakeTool(ref, () => this.asker(key), wakes)]
@@ -1295,7 +1304,14 @@ export class PiBrain implements Brain {
       name: EXTENSION,
       tools: [...this.listedTools(profile.profile), ...wake, ...recalls],
       sections: [
-        section('mate', () => profile.prompts[ref.surface], { tag: false }),
+        section(
+          'mate',
+          () =>
+            name
+              ? `${profile.prompts[ref.surface]}\n\n${askedBy(name)}`
+              : profile.prompts[ref.surface],
+          { tag: false },
+        ),
       ],
     });
   }

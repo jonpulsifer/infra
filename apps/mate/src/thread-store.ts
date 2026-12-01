@@ -36,6 +36,8 @@ export interface ThreadRow {
   readonly turn: TurnMark | null;
   /** Fixed at birth: only the row's insert writes it. A row from before profiles reads as DEFAULT_PROFILE. */
   readonly profile: string;
+  /** The registry person whose thread it is, fixed at birth; null on Discord and Slack. */
+  readonly person: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -53,14 +55,25 @@ export interface ThreadRowPatch {
 export interface ThreadListFilter {
   readonly state?: ThreadRowState;
   readonly surface?: SurfaceName;
+  readonly person?: string;
 }
 
 export interface ThreadStore {
   get(key: string): Promise<ThreadRow | undefined>;
-  /** Creates the row (session id = key) under `profile`, or marks an existing one open and keeps its own profile; returns it. */
-  open(ref: ThreadRef, profile: string): Promise<ThreadRow>;
+  /** Creates the row (session id = key) under `profile`, or marks an existing one open and keeps its own profile and person; returns it. */
+  open(
+    ref: ThreadRef,
+    profile: string,
+    person?: string | null,
+  ): Promise<ThreadRow>;
+  /** Creates the row closed, so it is listed before its first open; false when it exists. */
+  create(ref: ThreadRef, profile: string, person: string): Promise<boolean>;
   /** Counts one turn of `profile` on the UTC `day` if fewer than `cap` were counted; atomic across processes. */
   claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
+  /** `claimTurn` for a person's own day. */
+  claimPersonTurn(person: string, day: string, cap: number): Promise<boolean>;
+  /** The person's turns counted on the UTC `day`. */
+  personTurns(person: string, day: string): Promise<number>;
   /** Writes only the columns given, and `updatedAt`. */
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
   list(filter: ThreadListFilter): Promise<ThreadRow[]>;

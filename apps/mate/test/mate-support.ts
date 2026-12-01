@@ -136,6 +136,7 @@ export function mateConfig(overrides: ConfigOverrides = {}): Config {
     responderChannel: null,
     dreamsChannel: null,
     alertmanagerTokenFile: '/var/run/mate/alertmanager/token',
+    web: { port: 0, peopleFile: null, trustedProxies: [] },
     ...rest,
   };
 }

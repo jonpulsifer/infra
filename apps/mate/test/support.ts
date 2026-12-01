@@ -35,6 +35,7 @@ import type {
   TurnEnd,
   TurnResumeResult,
   TurnSample,
+  WebMessageKind,
 } from '../src/metrics.ts';
 import type { Lane, Mode } from '../src/profiles.ts';
 import type { Failure, Route, RouteReason } from '../src/route.ts';
@@ -246,6 +247,14 @@ export class RecordingInstruments implements Instruments {
   }
   primaryUp(up: boolean | null): void {
     this.primary = up;
+  }
+  readonly webMessages: { person: string; kind: WebMessageKind }[] = [];
+  webMessage(person: string, kind: WebMessageKind): void {
+    this.webMessages.push({ person, kind });
+  }
+  readonly personCaps: string[] = [];
+  personCapped(person: string): void {
+    this.personCaps.push(person);
   }
   gatewayClosed(code: number, fatal: boolean): void {
     this.closes.push({ code, fatal });

@@ -1,5 +1,10 @@
 import { systemClock } from './clock.ts';
-import { ConfigError, readConfig, type SlackConfig } from './config.ts';
+import {
+  ConfigError,
+  readConfig,
+  type SlackConfig,
+  type WebConfig,
+} from './config.ts';
 import { discordListener, discordOver, subtext } from './discord.ts';
 import { createGateway, INTENTS } from './gateway.ts';
 import { Health } from './health.ts';
@@ -8,6 +13,7 @@ import { discoverKube } from './kube.ts';
 import { jsonLog as log, plain } from './log.ts';
 import { Mate, type SlackSide } from './mate.ts';
 import { getInstruments, lazyInstruments } from './metrics.ts';
+import { type People, readPeople } from './people.ts';
 import { PROFILES, validateProfiles } from './profiles.ts';
 import { RESPONDER_PATH } from './responder.ts';
 import { memorySessionStore, postgresSessionStore } from './session.ts';
@@ -33,6 +39,7 @@ import {
   type VoiceSocketData,
   voiceHandlers,
 } from './voice.ts';
+import { webSide } from './web-api.ts';
 
 const EXIT_CONFIG = 64;
 // Must exceed EXPORT_TIMEOUT_MS, or a slow collector loses the last export,
@@ -50,14 +57,29 @@ function loadConfig() {
   try {
     const config = readConfig(process.env);
     validateProfiles(PROFILES, { turnTimeoutMs: config.sandbox.turnTimeoutMs });
-    return config;
+    return { config, people: loadPeople(config.web) };
   } catch (error) {
     exitOnConfigError(error);
     throw error;
   }
 }
 
-const config = loadConfig();
+/** The registry, or null when the web surface stays off; a bad file is a ConfigError. */
+function loadPeople(web: WebConfig): People | null {
+  if (!web.peopleFile) {
+    log.info('no MATE_PEOPLE_FILE; the web surface is off');
+    return null;
+  }
+  if (web.trustedProxies.length === 0) {
+    log.error(
+      'MATE_WEB_TRUSTED_PROXIES is empty, so no login header can be believed; the web surface is off',
+    );
+    return null;
+  }
+  return readPeople(web.peopleFile, PROFILES);
+}
+
+const { config, people } = loadConfig();
 // Before any meter is used: an instrument created ahead of the SDK stays a
 // no-op for the life of the process.
 startTelemetry(process.env, log);
@@ -316,6 +338,15 @@ const mate = new Mate({
       },
     },
     slack: slack ? () => openSlack(slack) : null,
+    web: people
+      ? webSide({
+          config: config.web,
+          people,
+          clock: systemClock,
+          log,
+          metrics: lazyInstruments(),
+        })
+      : null,
   },
   routes,
   speechEngine,

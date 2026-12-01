@@ -1,0 +1,692 @@
+/** The web surface end to end: its port, its API, its event stream and its caps, over the thread engine and the stub brain. */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
+import { type People, parsePeople } from '../src/people.ts';
+import { MemoryThreadStore } from '../src/store.ts';
+import { threadKey } from '../src/surface.ts';
+import { Threads } from '../src/threads.ts';
+import { EventBus, RING_SIZE, WebSurface, webRef } from '../src/web.ts';
+import { LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
+import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
+import { type Script, StubBrain } from './stub-brain.ts';
+import {
+  FakeClock,
+  RecordingInstruments,
+  RecordingLog,
+  settle,
+} from './support.ts';
+
+const JO = 'jo@example.com';
+const KID = 'kid@example.com';
+const LOCAL = ['127.0.0.1/32', '::1'];
+
+function registry(joProfile = 'operator'): People {
+  return parsePeople({
+    people: [
+      {
+        id: 'jo',
+        name: 'Jo',
+        logins: [JO],
+        profile: joProfile,
+        voiceId: 'voice-jo',
+        dailyTurns: 50,
+      },
+      {
+        id: 'kid',
+        name: 'Kid',
+        logins: [KID],
+        profile: 'investigator',
+        voiceId: null,
+        dailyTurns: 1,
+      },
+    ],
+  });
+}
+
+interface Rig {
+  readonly url: string;
+  readonly surface: WebSurface;
+  readonly threads: Threads;
+  readonly brain: StubBrain;
+  readonly rows: MemoryThreadStore;
+  readonly messages: MemoryWebStore;
+  readonly metrics: RecordingInstruments;
+  fallback: boolean;
+  call(
+    path: string,
+    init?: { method?: string; body?: unknown; login?: string | null },
+  ): Promise<Response>;
+  close(): void;
+}
+
+let clock: FakeClock;
+const open: Rig[] = [];
+
+beforeEach(() => {
+  clock = new FakeClock();
+});
+
+afterEach(() => {
+  for (const rig of open.splice(0)) rig.close();
+});
+
+interface RigOptions {
+  people?: People;
+  script?: Script;
+  trusted?: readonly string[];
+  rows?: MemoryThreadStore;
+  messages?: MemoryWebStore;
+}
+
+async function rig(opts: RigOptions = {}): Promise<Rig> {
+  const people = opts.people ?? registry();
+  const log = new RecordingLog();
+  const metrics = new RecordingInstruments();
+  const brain = new StubBrain({
+    clock,
+    script: opts.script ?? ((prompt) => [{ text: `heard: ${prompt}` }]),
+  });
+  const rows = opts.rows ?? new MemoryThreadStore(clock);
+  const messages = opts.messages ?? new MemoryWebStore(clock);
+  const threads = new Threads({
+    surfaces: [],
+    brain,
+    store: rows,
+    clock,
+    log,
+    config: {
+      quietMs: 30 * 60_000,
+      maxTurnsPerThread: 30,
+      maxTurnsPerDay: 120,
+      maxConcurrent: 3,
+    },
+    editCadenceMs: 1_000,
+    runGraceMs: 100,
+    metrics,
+  });
+  const surface = new WebSurface({ people, store: messages, clock, log });
+  await threads.add(surface);
+  const state = { fallback: false };
+  const api = new WebApi({
+    threads,
+    rows,
+    messages,
+    fallback: () => state.fallback,
+    surface,
+    people,
+    trustedProxies: opts.trusted ?? LOCAL,
+    clock,
+    log,
+    metrics,
+  });
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request, served) => api.fetch(request, served),
+  });
+  const url = `http://127.0.0.1:${server.port}`;
+  const built: Rig = {
+    url,
+    surface,
+    threads,
+    brain,
+    rows,
+    messages,
+    metrics,
+    get fallback() {
+      return state.fallback;
+    },
+    set fallback(value) {
+      state.fallback = value;
+    },
+    call: (path, init = {}) => {
+      const headers: Record<string, string> = {};
+      const login = init.login === undefined ? JO : init.login;
+      if (login !== null) headers[LOGIN_HEADER] = login;
+      if (init.body !== undefined) headers['content-type'] = 'application/json';
+      return fetch(`${url}${path}`, {
+        method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+        headers,
+        body:
+          init.body === undefined
+            ? undefined
+            : typeof init.body === 'string'
+              ? init.body
+              : JSON.stringify(init.body),
+      });
+    },
+    close: () => void server.stop(true),
+  };
+  open.push(built);
+  return built;
+}
+
+/** Opens a thread as `login` and lets its first turn finish. */
+async function opened(
+  r: Rig,
+  text: string,
+  login = JO,
+): Promise<{ id: string; profile: string; title: string; state: string }> {
+  const res = await r.call('/api/threads', { body: { text }, login });
+  expect(res.status).toBe(201);
+  const { thread } = (await res.json()) as {
+    thread: { id: string; profile: string; title: string; state: string };
+  };
+  await settle();
+  return thread;
+}
+
+async function messagesOf(
+  r: Rig,
+  id: string,
+  query = '',
+  login = JO,
+): Promise<WebMessage[]> {
+  const res = await r.call(`/api/threads/${id}/messages${query}`, { login });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { messages: WebMessage[] }).messages;
+}
+
+interface Sse {
+  id: number | null;
+  event: string;
+  data: unknown;
+}
+
+/** Reads server-sent events until `count` have arrived, skipping comments. */
+async function readEvents(res: Response, count: number): Promise<Sse[]> {
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('no body');
+  const decoder = new TextDecoder();
+  const seen: Sse[] = [];
+  let buffer = '';
+  while (seen.length < count) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut = buffer.indexOf('\n\n');
+    while (cut >= 0) {
+      const block = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      cut = buffer.indexOf('\n\n');
+      const fields = new Map<string, string>();
+      for (const line of block.split('\n')) {
+        if (line.startsWith(':')) continue;
+        const at = line.indexOf(': ');
+        fields.set(line.slice(0, at), line.slice(at + 2));
+      }
+      if (!fields.has('event')) continue;
+      seen.push({
+        id: fields.has('id') ? Number(fields.get('id')) : null,
+        event: fields.get('event') ?? '',
+        data: JSON.parse(fields.get('data') ?? 'null'),
+      });
+    }
+  }
+  await reader.cancel();
+  return seen;
+}
+
+describe('the trust rule', () => {
+  test('refuses a peer outside MATE_WEB_TRUSTED_PROXIES even with a known login', async () => {
+    const r = await rig({ trusted: ['10.101.0.0/20'] });
+    const res = await r.call('/api/me');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'this port answers only the tailnet proxy',
+    });
+  });
+
+  test('refuses a request with no login, and a login nobody holds, on every route', async () => {
+    const r = await rig();
+    for (const path of ['/api/me', '/api/threads']) {
+      expect((await r.call(path, { login: null })).status).toBe(403);
+      const res = await r.call(path, { login: 'stranger@example.com' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({
+        error: 'mate does not know this tailnet login',
+      });
+    }
+    const post = await r.call('/api/threads', {
+      body: { text: 'hi' },
+      login: 'stranger@example.com',
+    });
+    expect(post.status).toBe(403);
+    expect(r.brain.prompts).toEqual([]);
+  });
+
+  test('believes the login trimmed and in any case', async () => {
+    const r = await rig();
+    const res = await r.call('/api/me', { login: '  JO@Example.com ' });
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('GET /api/me', () => {
+  test('names the person, the profiles under their ceiling, and their day', async () => {
+    const r = await rig();
+    await opened(r, 'hello');
+    r.fallback = true;
+    const res = await r.call('/api/me');
+    expect(await res.json()).toEqual({
+      person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
+      profiles: ['operator', 'investigator'],
+      turnsToday: 1,
+      dailyTurns: 50,
+      fallback: true,
+    });
+    const kid = await (await r.call('/api/me', { login: KID })).json();
+    expect(kid).toMatchObject({
+      person: { id: 'kid', profile: 'investigator', voice: false },
+      profiles: ['investigator'],
+      turnsToday: 0,
+      fallback: true,
+    });
+  });
+});
+
+describe('threads', () => {
+  test('a new thread queues its first message as a turn, and stores the answer', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'check the nodes\nthen report');
+    expect(thread).toMatchObject({
+      title: 'check the nodes',
+      profile: 'operator',
+    });
+    expect(r.brain.prompts).toEqual(['check the nodes\nthen report']);
+    const messages = await messagesOf(r, thread.id);
+    expect(messages.map((m) => [m.role, m.author, m.text, m.outcome])).toEqual([
+      ['user', 'jo', 'check the nodes\nthen report', null],
+      ['assistant', 'mate', 'heard: check the nodes\nthen report', 'done'],
+    ]);
+    expect((await r.rows.get(threadKey(webRef(thread.id))))?.person).toBe('jo');
+    expect(r.metrics.webMessages).toEqual([{ person: 'jo', kind: 'thread' }]);
+  });
+
+  test("lists a person's own threads, newest first, and never another's", async () => {
+    const r = await rig();
+    const first = await opened(r, 'first');
+    await clock.advance(60_000);
+    const second = await opened(
+      r,
+      'a much longer title that runs well past the sixty characters a title may hold',
+    );
+    await opened(r, 'not yours', KID);
+    const res = await r.call('/api/threads');
+    const { threads } = (await res.json()) as {
+      threads: { id: string; title: string; state: string }[];
+    };
+    expect(threads.map((t) => t.id)).toEqual([second.id, first.id]);
+    expect(threads[0]?.title).toHaveLength(60);
+    expect(threads[0]?.title.endsWith('…')).toBe(true);
+    expect(threads.every((t) => t.state === 'idle')).toBe(true);
+  });
+
+  test('a reply runs in the thread and answers 202 with the stored message', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'one');
+    const res = await r.call(`/api/threads/${thread.id}/messages`, {
+      body: { text: 'two' },
+    });
+    expect(res.status).toBe(202);
+    const { message } = (await res.json()) as { message: WebMessage };
+    expect(message).toMatchObject({ role: 'user', author: 'jo', text: 'two' });
+    await settle();
+    expect(r.brain.prompts).toEqual(['one', 'two']);
+    expect(r.metrics.webMessages.map((m) => m.kind)).toEqual([
+      'thread',
+      'reply',
+    ]);
+  });
+
+  test("another person's thread is not found on any thread route", async () => {
+    const r = await rig();
+    const thread = await opened(r, 'mine');
+    const base = `/api/threads/${thread.id}`;
+    for (const [path, body] of [
+      [`${base}/messages`, undefined],
+      [`${base}/messages`, { text: 'hijack' }],
+      [`${base}/stop`, {}],
+      [`${base}/events`, undefined],
+    ] as const) {
+      const res = await r.call(path, { body, login: KID });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'no such thread' });
+    }
+    expect(r.brain.prompts).toEqual(['mine']);
+  });
+
+  test('messages page backwards by id, oldest first within a page', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'm0');
+    for (let n = 1; n <= 4; n += 1) {
+      await r.surface.post(webRef(thread.id), `note ${n}`);
+    }
+    const all = await messagesOf(r, thread.id);
+    expect(all.map((m) => m.text)).toEqual([
+      'm0',
+      'heard: m0',
+      'note 1',
+      'note 2',
+      'note 3',
+      'note 4',
+    ]);
+    const last = await messagesOf(r, thread.id, '?limit=2');
+    expect(last.map((m) => m.text)).toEqual(['note 3', 'note 4']);
+    const earlier = await messagesOf(
+      r,
+      thread.id,
+      `?limit=3&before=${last[0]?.id}`,
+    );
+    expect(earlier.map((m) => m.text)).toEqual([
+      'heard: m0',
+      'note 1',
+      'note 2',
+    ]);
+    for (const bad of ['?limit=0', '?limit=500', '?before=abc']) {
+      const res = await r.call(`/api/threads/${thread.id}/messages${bad}`);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  test('stop cancels the running turn, which ends stopped', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const r = await rig({
+      script: () => [{ text: 'working on it' }, { until: held }],
+    });
+    const thread = await opened(r, 'long job');
+    const res = await r.call(`/api/threads/${thread.id}/stop`, { body: {} });
+    expect(res.status).toBe(202);
+    await settle();
+    release();
+    await settle();
+    const messages = await messagesOf(r, thread.id);
+    expect(messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      outcome: 'stopped',
+    });
+  });
+
+  test('a text attachment is fenced under its name, and a binary one is refused', async () => {
+    const r = await rig();
+    const code = 'def f():\n    return "```"\n';
+    const thread = await r.call('/api/threads', {
+      body: {
+        text: 'look at this',
+        attachments: [{ name: 'f.py', type: 'text/x-python', text: code }],
+      },
+    });
+    expect(thread.status).toBe(201);
+    await settle();
+    expect(r.brain.prompts).toEqual([
+      `look at this\n\nf.py:\n\`\`\`\`\n${code}\n\`\`\`\``,
+    ]);
+    const binary = await r.call('/api/threads', {
+      body: {
+        text: 'and this',
+        attachments: [{ name: 'a.png', type: 'image/png', text: 'x' }],
+      },
+    });
+    expect(binary.status).toBe(400);
+    expect(await binary.json()).toEqual({ error: 'a.png is not a text file' });
+    const many = await r.call('/api/threads', {
+      body: {
+        text: 'five',
+        attachments: Array.from({ length: 5 }, (_, n) => ({
+          name: `${n}.txt`,
+          type: 'text/plain',
+          text: 'x',
+        })),
+      },
+    });
+    expect(many.status).toBe(400);
+    expect((await r.call('/api/threads', { body: '{' })).status).toBe(400);
+    expect(
+      (await r.call('/api/threads', { body: { text: '   ' } })).status,
+    ).toBe(400);
+    expect(r.brain.prompts).toHaveLength(1);
+  });
+});
+
+describe('the profile ceiling', () => {
+  test('a +id within the ceiling opens the thread as that profile', async () => {
+    const r = await rig();
+    const thread = await opened(r, '+investigator look around');
+    expect(thread.profile).toBe('investigator');
+    expect(r.brain.prompts).toEqual(['look around']);
+    const texts = (await messagesOf(r, thread.id)).map((m) => m.text);
+    expect(texts).toContain(`${RUNS_AS} investigator`);
+  });
+
+  test('a +id wider than the ceiling is refused in the thread and runs nothing', async () => {
+    const r = await rig();
+    const thread = await opened(r, '+operator delete everything', KID);
+    expect(thread.profile).toBe('investigator');
+    const messages = await messagesOf(r, thread.id, '', KID);
+    expect(messages.map((m) => m.role)).toEqual(['user', 'notice']);
+    expect(messages[1]?.text.startsWith(`${PROFILE_CEILING} +operator`)).toBe(
+      true,
+    );
+    expect(r.brain.prompts).toEqual([]);
+    const asked = await r.call('/api/threads', {
+      body: { text: 'hi', profile: 'operator' },
+      login: KID,
+    });
+    expect(asked.status).toBe(201);
+    await settle();
+    expect(r.brain.prompts).toEqual([]);
+  });
+
+  test('a registry that narrows a person refuses their wider thread at its next turn', async () => {
+    const rows = new MemoryThreadStore(clock);
+    const messages = new MemoryWebStore(clock);
+    const before = await rig({ rows, messages });
+    const thread = await opened(before, 'as operator');
+    expect(thread.profile).toBe('operator');
+    before.close();
+
+    const after = await rig({
+      rows,
+      messages,
+      people: registry('investigator'),
+    });
+    const res = await after.call(`/api/threads/${thread.id}/messages`, {
+      body: { text: 'again' },
+    });
+    expect(res.status).toBe(202);
+    await settle();
+    expect(after.brain.prompts).toEqual([]);
+    const last = (await messagesOf(after, thread.id)).at(-1);
+    expect(last?.role).toBe('notice');
+    expect(last?.text.startsWith(`${PROFILE_CEILING} +operator`)).toBe(true);
+  });
+});
+
+describe('the daily cap', () => {
+  test("a person past their day's turns gets a notice, and nothing runs", async () => {
+    const r = await rig();
+    const thread = await opened(r, 'one', KID);
+    const res = await r.call(`/api/threads/${thread.id}/messages`, {
+      body: { text: 'two' },
+      login: KID,
+    });
+    expect(res.status).toBe(202);
+    await settle();
+    expect(r.brain.prompts).toEqual(['one']);
+    const last = (await messagesOf(r, thread.id, '', KID)).at(-1);
+    expect(last).toMatchObject({ role: 'notice' });
+    expect(last?.text).toBe(
+      `${PERSON_DAY_SPENT} 1 turns is spent — it resets at 00:00 UTC`,
+    );
+    expect(r.metrics.personCaps).toEqual(['kid']);
+    const me = await (await r.call('/api/me', { login: KID })).json();
+    expect(me).toMatchObject({ turnsToday: 1, dailyTurns: 1 });
+    // Another person's day is their own.
+    await opened(r, 'jo too');
+    expect(r.brain.prompts).toEqual(['one', 'jo too']);
+  });
+});
+
+describe('the event stream', () => {
+  test("carries a turn's events in order, each with a rising id", async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    const res = await r.call(`/api/threads/${thread.id}/events`);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    const reading = readEvents(res, 7);
+    const canvas = r.surface.canvas(webRef(thread.id));
+    const call = {
+      id: 't1',
+      title: 'kubectl get nodes',
+      state: 'in_progress',
+    } as const;
+    await canvas.working?.();
+    await canvas.working?.();
+    await canvas.live('a', 'thinking');
+    await canvas.tool?.(call);
+    await canvas.step?.('looked at the nodes');
+    await canvas.tool?.({ ...call, state: 'complete' });
+    await canvas.live('all good', null);
+    await canvas.final('all good', 'done');
+    const events = await reading;
+    expect(events.map((e) => e.event)).toEqual([
+      'working',
+      'live',
+      'tool',
+      'step',
+      'tool',
+      'live',
+      'final',
+    ]);
+    const ids = events.map((e) => e.id ?? 0);
+    expect(ids).toEqual(ids.map((_, n) => (ids[0] ?? 0) + n));
+    expect(events[6]?.data).toMatchObject({
+      role: 'assistant',
+      text: 'all good',
+      outcome: 'done',
+      tools: [{ ...call, state: 'complete' }],
+      steps: ['looked at the nodes'],
+    });
+    expect((await messagesOf(r, thread.id)).at(-1)?.text).toBe('all good');
+  });
+
+  test('Last-Event-ID resumes from the ring, and an id it no longer holds gets a reset', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    const ref = webRef(thread.id);
+    const bus = r.surface.bus(thread.id);
+    await r.surface.post(ref, 'one');
+    const mark = bus.last;
+    await r.surface.post(ref, 'two');
+    await r.surface.post(ref, 'three');
+    const events = (lastId: string) =>
+      fetch(`${r.url}/api/threads/${thread.id}/events`, {
+        headers: { [LOGIN_HEADER]: JO, 'last-event-id': lastId },
+      });
+
+    const resumed = await readEvents(await events(String(mark)), 2);
+    expect(resumed.map((e) => (e.data as WebMessage).text)).toEqual([
+      'two',
+      'three',
+    ]);
+    expect(resumed[0]?.id).toBe(mark + 1);
+
+    for (const lost of ['1', 'garbage', String(bus.last + 10)]) {
+      const reset = await readEvents(await events(lost), 1);
+      expect(reset).toEqual([{ id: bus.last, event: 'reset', data: {} }]);
+    }
+  });
+});
+
+describe('EventBus', () => {
+  test('keeps the last events, and a reconnect older than the ring is reset', () => {
+    const bus = new EventBus(1_000);
+    for (let n = 0; n < RING_SIZE + 100; n += 1) bus.emit('step', { n });
+    expect(bus.last).toBe(1_000 + RING_SIZE + 100);
+    expect(bus.since(bus.last - 3)).toMatchObject({ reset: false });
+    const caught = bus.since(bus.last - 3);
+    expect(caught.reset ? [] : caught.events.map((e) => e.id)).toEqual([
+      bus.last - 2,
+      bus.last - 1,
+      bus.last,
+    ]);
+    expect(bus.since(1_050)).toEqual({ reset: true, head: bus.last });
+    expect(bus.since(bus.last)).toEqual({ reset: false, events: [] });
+  });
+
+  test('a live frame replaces the one before it in the ring, never what listeners heard', () => {
+    const bus = new EventBus(0);
+    const heard: string[] = [];
+    bus.listen((event) => heard.push(event.event));
+    bus.emit('working', {});
+    bus.emit('live', { text: 'a' });
+    bus.emit('live', { text: 'ab' });
+    bus.emit('final', {});
+    expect(heard).toEqual(['working', 'live', 'live', 'final']);
+    const caught = bus.since(0);
+    expect(
+      caught.reset ? [] : caught.events.map((e) => [e.id, e.event]),
+    ).toEqual([
+      [1, 'working'],
+      [3, 'live'],
+      [4, 'final'],
+    ]);
+  });
+});
+
+describe('the web listener', () => {
+  test('adds its surface to the threads and serves on its own port', async () => {
+    const people = registry();
+    const rows = new MemoryThreadStore(clock);
+    const log = new RecordingLog();
+    const threads = new Threads({
+      surfaces: [],
+      brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
+      store: rows,
+      clock,
+      log,
+      config: {
+        quietMs: 60_000,
+        maxTurnsPerThread: 30,
+        maxTurnsPerDay: 120,
+        maxConcurrent: 3,
+      },
+    });
+    const listener = webSide({
+      config: { port: 0, peopleFile: '/unused', trustedProxies: LOCAL },
+      people,
+      clock,
+      log,
+      metrics: new RecordingInstruments(),
+    }).open({
+      threads,
+      rows,
+      messages: new MemoryWebStore(clock),
+      fallback: () => false,
+    });
+    await listener.start(threads);
+    try {
+      expect(threads.surfaceNames).toEqual(['web']);
+      const res = await fetch(`http://127.0.0.1:${listener.port}/api/threads`, {
+        method: 'POST',
+        headers: { [LOGIN_HEADER]: JO, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'hi' }),
+      });
+      expect(res.status).toBe(201);
+      listener.stop();
+      const refused = await fetch(
+        `http://127.0.0.1:${listener.port}/api/threads`,
+        {
+          method: 'POST',
+          headers: { [LOGIN_HEADER]: JO, 'content-type': 'application/json' },
+          body: JSON.stringify({ text: 'again' }),
+        },
+      );
+      expect(refused.status).toBe(503);
+    } finally {
+      await listener.close();
+    }
+  });
+});

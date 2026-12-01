@@ -85,7 +85,14 @@ export interface Instruments extends HandsInstruments, McpInstruments {
   primaryFailed(reason: Failure): void;
   /** `null` reports nothing: no fallback, so nothing routes. */
   primaryUp(up: boolean | null): void;
+  /** A message the web surface took, by the registry id of who sent it. */
+  webMessage(person: string, kind: WebMessageKind): void;
+  /** A turn refused because its person's day is spent. */
+  personCapped(person: string): void;
 }
+
+/** A new thread's first message, or a reply in one. */
+export type WebMessageKind = 'thread' | 'reply';
 
 /** Where an ignored message was, never what it said. */
 export interface IgnoredMessage {
@@ -228,6 +235,9 @@ export function getInstruments(): Instruments {
   const primaryFailures = meter.createCounter(
     'mate_model_primary_failures_total',
   );
+  // `person` is the registry id, never a login.
+  const webMessages = meter.createCounter('mate_web_messages_total');
+  const personCaps = meter.createCounter('mate_person_capped_turns_total');
   const firstToken = meter.createHistogram(
     'mate_turn_first_token_milliseconds',
     { unit: 'ms' },
@@ -329,6 +339,8 @@ export function getInstruments(): Instruments {
     primaryUp: (up) => {
       primary = up;
     },
+    webMessage: (person, kind) => webMessages.add(1, { person, kind }),
+    personCapped: (person) => personCaps.add(1, { person }),
   };
   cached = { provider, instruments };
   return instruments;
@@ -370,5 +382,7 @@ export function lazyInstruments(): Instruments {
     modelRouted: (route, reason) => getInstruments().modelRouted(route, reason),
     primaryFailed: (reason) => getInstruments().primaryFailed(reason),
     primaryUp: (up) => getInstruments().primaryUp(up),
+    webMessage: (person, kind) => getInstruments().webMessage(person, kind),
+    personCapped: (person) => getInstruments().personCapped(person),
   };
 }

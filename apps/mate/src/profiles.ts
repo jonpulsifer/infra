@@ -414,6 +414,37 @@ export function sameGrants(a: Grants, b: Grants): boolean {
   );
 }
 
+const KUBE_REACH: Readonly<Record<string, number>> = { admin: 2, reader: 1 };
+
+/** Whether `inner` holds nothing `outer` lacks: admin ⊃ reader ⊃ none, and each true needs a true. */
+export function grantsWithin(inner: Grants, outer: Grants): boolean {
+  const reach = (kube: Grants['kube']) => (kube ? (KUBE_REACH[kube] ?? 0) : 0);
+  const flags = [
+    'github',
+    'ssh',
+    'talos',
+    'kthxSites',
+    'switchboard',
+    'vault',
+  ] as const;
+  return (
+    reach(inner.kube) <= reach(outer.kube) &&
+    flags.every((flag) => !inner[flag] || outer[flag])
+  );
+}
+
+/** The interactive profiles a person whose ceiling is `ceiling` may open a thread as. */
+export function withinCeiling(
+  ceiling: Profile,
+  profiles: ReadonlyMap<string, Profile> = PROFILES,
+): Profile[] {
+  return [...profiles.values()].filter(
+    (profile) =>
+      profile.mode === 'interactive' &&
+      grantsWithin(profile.grants, ceiling.grants),
+  );
+}
+
 /**
  * Profiles whose closed rows retention may delete. A deleted row is born
  * again as the default profile, with its transcript replayed, so only a
