@@ -65,13 +65,19 @@ function Outcome() {
 function Steps() {
   const steps = useAuiState((s) => custom(s.message.metadata).steps);
   if (!steps?.length) return null;
+  if (steps.length === 1) {
+    return <p className="steps steps-current">{steps[0]}</p>;
+  }
   return (
     <details className="steps">
       <summary>
-        {steps.length} step{steps.length === 1 ? '' : 's'}
+        <span className="steps-current">{steps.at(-1)}</span>
+        <span className="steps-count">
+          {steps.length} step{steps.length === 1 ? '' : 's'}
+        </span>
       </summary>
       <ol>
-        {steps.map((step, i) => (
+        {steps.slice(0, -1).map((step, i) => (
           <li key={i}>{step}</li>
         ))}
       </ol>
