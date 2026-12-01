@@ -422,4 +422,3 @@ spec:
             items:
               - key: people.json
                 path: people.json
-
