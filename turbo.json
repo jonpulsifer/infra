@@ -42,6 +42,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/mate-hands/**",
         "$TURBO_ROOT$/packages/mate-voice-protocol/**",
+        "$TURBO_ROOT$/packages/mate-voice-speech/**",
         "$TURBO_ROOT$/packages/pi-store-postgres/**",
         "$TURBO_ROOT$/AGENTS.md",
         "$TURBO_ROOT$/.dockerignore",
