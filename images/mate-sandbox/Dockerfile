@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # renovate: datasource=github-releases depName=FiloSottile/age
 ARG AGE_VERSION=1.3.2
 # renovate: datasource=github-releases depName=sharkdp/bat
-ARG BAT_VERSION=0.26.1
+ARG BAT_VERSION=0.27.0
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.5
 # renovate: datasource=github-releases depName=cilium/cilium-cli
@@ -34,7 +34,7 @@ ARG CONFTEST_VERSION=0.71.1
 # renovate: datasource=github-releases depName=terrastruct/d2
 ARG D2_VERSION=0.10.0
 # renovate: datasource=github-releases depName=dandavison/delta
-ARG DELTA_VERSION=0.22.0
+ARG DELTA_VERSION=0.23.0
 # renovate: datasource=github-releases depName=eza-community/eza
 ARG EZA_VERSION=0.23.5
 # renovate: datasource=github-releases depName=fluxcd/flux2
