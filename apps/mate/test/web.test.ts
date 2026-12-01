@@ -13,6 +13,7 @@ import {
   webRef,
 } from '../src/web.ts';
 import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
+import type { WebArchive } from '../src/web-archive.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
@@ -83,6 +84,7 @@ interface RigOptions {
   rows?: MemoryThreadStore;
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
+  archive?: WebArchive;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -129,6 +131,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     people,
     trustedProxies: opts.trusted ?? LOCAL,
     defaultVoice: () => opts.defaultVoice ?? false,
+    ...(opts.archive ? { archive: opts.archive } : {}),
     clock,
     log,
     metrics,
@@ -715,6 +718,62 @@ describe('EventBus', () => {
       [3, 'live'],
       [4, 'final'],
     ]);
+  });
+});
+
+describe('read-only platform history', () => {
+  test('verifies owner for list and every read, never permits a write or SSE', async () => {
+    let owner = 'jo';
+    const archive: WebArchive = {
+      owns: async (_row, person) => person === owner,
+      title: async () => 'My Slack conversation',
+      page: async () => ({
+        messages: [
+          {
+            id: '1760000000.000001',
+            role: 'user',
+            author: 'jo',
+            text: 'hello',
+            tools: [],
+            steps: [],
+            outcome: null,
+            createdAt: new Date(0).toISOString(),
+          },
+        ],
+        hasEarlier: false,
+      }),
+    };
+    const r = await rig({ archive });
+    const ref = {
+      surface: 'slack' as const,
+      channelId: 'C1',
+      id: '1760000000.000001',
+    };
+    await r.rows.open(ref, 'operator');
+    const key = encodeURIComponent(threadKey(ref));
+    const listed = await (await r.call('/api/threads')).json();
+    expect(listed.threads).toContainEqual(
+      expect.objectContaining({ source: 'slack', id: threadKey(ref) }),
+    );
+    expect(
+      (await (await r.call(`/api/threads/${key}/messages`)).json()).messages[0]
+        .text,
+    ).toBe('hello');
+    expect(
+      (
+        await r.call(`/api/threads/${key}/messages`, {
+          method: 'POST',
+          body: { text: 'no' },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await r.call(`/api/threads/${key}/events`)).status).toBe(404);
+    expect(
+      (await r.call(`/api/threads/${key}/stop`, { method: 'POST' })).status,
+    ).toBe(404);
+    owner = 'nobody';
+    expect((await r.call(`/api/threads/${key}/messages`)).status).toBe(404);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
   });
 });
 

@@ -40,7 +40,10 @@ export function Sidebar({
               aria-current={thread.id === current ? 'page' : undefined}
               onClick={() => onSelect(thread)}
             >
-              <span className="thread-title">{thread.title || 'Untitled'}</span>
+              <span className="thread-title">
+                {thread.source ? `${thread.source} · ` : ''}
+                {thread.title || 'Untitled'}
+              </span>
               <span className="thread-meta">
                 {thread.state === 'running' || thread.state === 'queued' ? (
                   <span className="pulse" role="img" aria-label="working" />

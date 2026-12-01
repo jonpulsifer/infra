@@ -1,6 +1,6 @@
 # The people registry for mate's web surface (apps/mate/src/people.ts): each
-# person's tailnet logins, the profile that bounds their threads, and their
-# daily turns. mate reads it at boot, and Reloader restarts mate on a change.
+# person's tailnet logins, platform identities, profile and daily turns.
+# mate reads it at boot, and Reloader restarts mate on a change.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -11,19 +11,19 @@ metadata:
         app.kubernetes.io/part-of: mate
 type: Opaque
 stringData:
-    people.json: ENC[AES256_GCM,data:zDxL8nb0KCviaUaaPecdE3Al9BWoWjzj2QHZpPH+PJkopt5+pO9/2Lr4NU93P9e0ThRsvB+AFF9pqUPtwEA5ULocGvRxaq47MHNHb9t2O9V/E0W4H7Md6fS76yjC6FPDeXhh4w8glzxs3jVUJaIntDMg62jHuIomjaUk+ZL4lkFaD743sSkNPQ==,iv:6occ+4XblJfeihTcIyJj8xuNyuBAjyEUTDPblYdOmZw=,tag:mdmRim86BuYVFCVZy+xW2Q==,type:str]
+    people.json: ENC[AES256_GCM,data:A03jzU53mHpdfE8ILGat9A2gbR7P9PLcdMcXhGnJkBwk59GPL0s1B50CJI4H8W4iGUuhqK+VrE6cKIGEtbaFa1kgMeHRzoRiZqwMjmBNqEQFVz+ksID+KpBvT9Puf75ohJkaleGf7IAH0AlTLvtnNDu/k33ySLvLHIhVegzxUcLP8DReV96USdQu3iCrPKp8/hII/aWsCP+p41dfLAM7r3tf8WdDJ7qfkmtnxC4ta9q23yF9pAWx90SB5Xqg/Q==,iv:8PQe0KBs1tArocpnsxsIYzWIW33Q0T9+f9yCOvIB9/Q=,tag:n0JNapTiVEDj9lnQmF4EYg==,type:str]
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBlQm1YSUVqSmRwdlA4QStS
-            cStoU2Jvb09wQ2FwVVJSc2VVY1BuTmhjdVFrCkpVNWl3eHEwLzkzVkkyckllbDRQ
-            dWJWOUd3QVhMSnJFVDNFUlJKbjJUQUEKLS0tIGdIN0ZFWlY3cFhrRHJZN0lKY1dv
-            ZEhMVU0rU1l2UGVNR2IwV1Urb1VrbXMKFWXdhCTbvO6uScwco85JrzVCOxb/jf0C
-            WThY8+uowIVI8dEPkILksw3Ce2ZVhl9+SrfG5FouwVfMwGefBn86BQ==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDTHczZVZHNUtja1ZnWFhi
+            NlovQU1Xa2MvNnlOTmNCcHFNemFUdVkrNGdRCi93dXR2RzNUNm9Yc3Z1UCtRN01u
+            YVFnUTRNUWhRcXlxRXc4SGpDMWptaFkKLS0tIFJwd3Bab0x6MnllREh4VVJVMjFE
+            a2hLS0JPS1U1VndtY3NkTEkxNS9yT1UKTYToMWxHYSlNeYFTHYlTvm2Q8SkKjasI
+            O5y/flaCGAtQcS9WqyTWCy7VJP8lSLZ6X54j6SPpZMFzb7jpmyBQEA==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-12-01T02:00:26Z"
-    mac: ENC[AES256_GCM,data:c8+9HmT2sDSfY0l5svS3noL9ojbm3Dqf3rSiYxYJNwK5QGal+Uip8q+tGgBvS6UX0hcGHqXqGgXS/s/0AEHlwA44RV/kcuKMI5JQMXXJ92ILyp1cy3IQtYKLQep6jDLPXaHCCRCmPZcJekqRHBrc4A545LXUOmJMcSgcBQxqGH0=,iv:wQa7Q2UXNsuKetyda7QDjaJSdSF9IwQTjPXi+4Ues94=,tag:ch3aNdFuv4immPFGBmt4ZQ==,type:str]
+    lastmodified: "2026-12-01T04:21:03Z"
+    mac: ENC[AES256_GCM,data:0N70+0iTDgJzTrwH3f+/buPnGhR11g799i227u8Y61MEI9YSoBhv4tnfL+96r5HvCBZYFCZhUQp/7vFCMWFit9deLbKFlvVvuO7gt32rF8FIPwoHwuQjDZquxIrdTQZ1rJafr7TR8hSgdMw1zI7FpAT1j6/tV8+mN51K8Z9dIes=,iv:eDZQDfN5SKAGVPiWfl7/yVgErFH4mv1MWS/4Z9dO4co=,tag:sLGA2VAvJVSB5TjIbC8Sqg==,type:str]
     version: 3.13.3

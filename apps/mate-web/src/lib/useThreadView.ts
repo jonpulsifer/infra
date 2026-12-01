@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, PAGE_SIZE } from './api.ts';
+import { api } from './api.ts';
 import {
   EVENT_TYPES,
   emptyView,
@@ -20,6 +20,7 @@ export function useThreadView(
   thread: string | null,
   busy: boolean,
   onTurnEnd: () => void,
+  readOnly = false,
 ) {
   const [view, setView] = useState<ThreadView>(() => emptyView(busy));
   const [hasEarlier, setHasEarlier] = useState(false);
@@ -27,7 +28,7 @@ export function useThreadView(
   turnEnd.current = onTurnEnd;
 
   useEffect(() => {
-    if (!thread) return;
+    if (!thread || readOnly) return;
     const source = new EventSource(api.eventsUrl(thread));
     for (const type of EVENT_TYPES) {
       source.addEventListener(type, (event) => {
@@ -38,14 +39,14 @@ export function useThreadView(
       });
     }
     return () => source.close();
-  }, [thread]);
+  }, [thread, readOnly]);
 
   const fetchLatest = useCallback(
     async (merge: (view: ThreadView, page: Message[]) => ThreadView) => {
       if (!thread) return;
       const page = await api.messages(thread);
-      setView((current) => merge(current, page));
-      setHasEarlier(page.length >= PAGE_SIZE);
+      setView((current) => merge(current, page.messages));
+      setHasEarlier(page.hasEarlier);
     },
     [thread],
   );
@@ -62,8 +63,8 @@ export function useThreadView(
   const loadEarlier = useCallback(async () => {
     if (!thread || !oldest) return;
     const page = await api.messages(thread, oldest);
-    setView((current) => loaded(current, page));
-    setHasEarlier(page.length >= PAGE_SIZE);
+    setView((current) => loaded(current, page.messages));
+    setHasEarlier(page.hasEarlier);
   }, [thread, oldest]);
 
   const awaiting = useCallback(

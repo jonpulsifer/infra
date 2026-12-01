@@ -32,6 +32,14 @@ const PersonSchema = z.strictObject({
     .min(1),
   profile: z.string(),
   voiceId: z.string().trim().min(1).nullable(),
+  discordId: z
+    .string()
+    .regex(/^\d{15,22}$/)
+    .optional(),
+  slackId: z
+    .string()
+    .regex(/^U[A-Z0-9]+$/)
+    .optional(),
   dailyTurns: z.number().int().min(0),
 });
 
@@ -43,6 +51,8 @@ export interface PersonEntry extends Person {
   readonly logins: readonly string[];
   /** The ElevenLabs voice their calls speak in; null takes the default. */
   readonly voiceId: string | null;
+  readonly discordId?: string;
+  readonly slackId?: string;
 }
 
 export class People {
@@ -87,6 +97,8 @@ export function parsePeople(
   }
   const ids = new Set<string>();
   const logins = new Set<string>();
+  const discordIds = new Set<string>();
+  const slackIds = new Set<string>();
   for (const person of parsed.data.people) {
     const fail = (why: string): never => {
       throw new ConfigError(`MATE_PEOPLE_FILE: person ${person.id} ${why}`);
@@ -94,6 +106,14 @@ export function parsePeople(
     if (person.id === WEB_ME) fail(`may not take mate's own id, ${WEB_ME}`);
     if (ids.has(person.id)) fail('appears twice');
     ids.add(person.id);
+    if (person.discordId) {
+      if (discordIds.has(person.discordId)) fail('shares a Discord id');
+      discordIds.add(person.discordId);
+    }
+    if (person.slackId) {
+      if (slackIds.has(person.slackId)) fail('shares a Slack id');
+      slackIds.add(person.slackId);
+    }
     for (const login of person.logins) {
       if (logins.has(login)) fail('shares a login with another person');
       logins.add(login);

@@ -60,6 +60,38 @@ describe('the people registry', () => {
     refused({ people: [{ ...jo, id: 'mate' }] }, "mate's own id");
   });
 
+  test('requires distinct, well-formed platform identities for archive ownership', () => {
+    const people = parsePeople({
+      people: [
+        { ...jo, discordId: '308072071949320204', slackId: 'UAR78LSKC' },
+      ],
+    });
+    expect(people.get('jo')).toMatchObject({
+      discordId: '308072071949320204',
+      slackId: 'UAR78LSKC',
+    });
+    refused({ people: [{ ...jo, discordId: 'not-a-snowflake' }] }, 'discordId');
+    refused({ people: [{ ...jo, slackId: 'not-a-user' }] }, 'slackId');
+    refused(
+      {
+        people: [
+          { ...jo, slackId: 'UAR78LSKC' },
+          { ...kid, slackId: 'UAR78LSKC' },
+        ],
+      },
+      'shares a Slack id',
+    );
+    refused(
+      {
+        people: [
+          { ...jo, discordId: '308072071949320204' },
+          { ...kid, discordId: '308072071949320204' },
+        ],
+      },
+      'shares a Discord id',
+    );
+  });
+
   test('refuses a malformed entry without echoing a login', () => {
     const run = () =>
       parsePeople({ people: [{ ...jo, logins: ['not a login'] }] });
