@@ -64,6 +64,8 @@ spec:
             # silent.
             - name: MATE_VOICE_ELEVENLABS_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
+            - name: MATE_VOICE_ELEVENLABS_TTS_MODEL
+              value: eleven_v4_turbo
             - name: MATE_VOICE_ELEVENLABS_KEY_FILE
               value: /var/run/mate-voice/elevenlabs/key
             # readOnlyRootFilesystem: /tmp (below) is the only writable path.

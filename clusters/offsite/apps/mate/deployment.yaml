@@ -295,6 +295,8 @@ spec:
               value: /var/run/mate/elevenlabs/key
             - name: MATE_WEB_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
+            - name: MATE_WEB_TTS_MODEL
+              value: eleven_v4_turbo
             # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
