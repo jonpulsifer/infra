@@ -52,6 +52,10 @@ Mate uses its short-lived Kubernetes token to reach a query-only Grafana endpoin
 
    Result: Grafana returns data frames under `results.A.frames`. Check `results.A.error` as well as the HTTP status.
 
+3. For node charts, check each frame's labels and sample count before drawing a series. Several exporter frames can share an `instance`, so selecting one can leave gaps. Aggregate memory metrics by `instance` in the Prometheus expression and check that each node has samples across the range.
+
+   For memory-used percentage, use `max by (instance) (node_memory_MemAvailable_bytes{job="node-exporter"})` and the matching `MemTotal` metric. This uses available memory, not the `kubectl top nodes` working-set percentage.
+
 ## Search retained logs
 
 Use the same command with this payload in `query.json`. Replace the expression with a LogsQL filter for the investigation.
