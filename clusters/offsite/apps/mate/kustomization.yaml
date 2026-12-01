@@ -18,3 +18,4 @@ resources:
   - service.yaml
   - deployment.yaml
   - voice-deployment.yaml
+  - tailnet-ingress.yaml
