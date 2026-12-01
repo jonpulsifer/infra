@@ -122,15 +122,24 @@ export function voiceTools(
   const status: VoiceTool<typeof STATUS_PARAMETERS> = {
     name: TASK_STATUS_TOOL,
     description:
-      'How the work started from this call is going: each task and whether it is still running or finished. Details are in its thread.',
+      'How work started from this call is going. For finished tasks, includes the actual result when available. Tell the owner the result aloud; do not direct them to the thread.',
     parameters: STATUS_PARAMETERS,
     sideEffect: false,
     execute: async () => {
       if (context.started.length === 0)
         return 'No work has been started from this call.';
-      return context.started
-        .map((task) => `- "${clip(task.task)}": ${state(work, task)}`)
-        .join('\n');
+      const lines = await Promise.all(
+        context.started.map(async (task) => {
+          const status = state(work, task);
+          if (status !== 'finished' || !work.recall)
+            return `- "${clip(task.task)}": ${status}`;
+          const result = await lastSaid(work.recall, task.key).catch(
+            () => null,
+          );
+          return `- "${clip(task.task)}": finished${result ? ` — ${result.slice(0, 1_500)}` : ', result unavailable'}`;
+        }),
+      );
+      return lines.join('\n');
     },
   };
   const members: VoiceTool<typeof STATUS_PARAMETERS> = {

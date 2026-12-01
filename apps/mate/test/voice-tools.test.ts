@@ -132,6 +132,31 @@ describe('the voice tools', () => {
     expect(await status.execute({})).toBe('- "check the backups": finished');
   });
 
+  test('task_status reads a finished result aloud from the call thread', async () => {
+    const recall: RecallSource = {
+      threads: async () => [],
+      messages: async () => [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Halifax is 2°C, gusting to 55 km/h.' },
+          ],
+        } as Message,
+      ],
+    };
+    const h = harness({ recall });
+    await h
+      .tool(START_TASK_TOOL)
+      .execute({ task: 'check Halifax weather', readOnly: true });
+    expect(await h.tool(TASK_STATUS_TOOL).execute({})).toContain(
+      'still running',
+    );
+    h.states.set('k1', 'idle');
+    expect(await h.tool(TASK_STATUS_TOOL).execute({})).toBe(
+      '- "check Halifax weather": finished — Halifax is 2°C, gusting to 55 km/h.',
+    );
+  });
+
   test('recall tools come along when mate has a store, answering in text', async () => {
     const recall: RecallSource = {
       threads: async () => [

@@ -119,8 +119,8 @@ export class Talk {
     const { lane, log } = this.options;
     if (this.stopped || !this.options.announce) return;
     const news = result
-      ? `The task "${task}" finished. Its last message was: ${result.slice(0, 1_500)}`
-      : `The task "${task}" finished; its thread has the details.`;
+      ? `The task "${task}" finished. Its result was: ${result.slice(0, 1_500)}`
+      : `The task "${task}" finished, but its result is unavailable.`;
     this.turns.push({ role: 'user', content: `[task result] ${news}` });
     if (this.current || !lane) return;
     const run: Run = { abort: new AbortController(), said: '' };
