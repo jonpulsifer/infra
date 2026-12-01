@@ -1,7 +1,7 @@
 ---
 # mate-web: the household's browser app for mate (`apps/mate-web`), a static
 # bundle that nginx serves. The tailnet Ingress sends `/` here, `/api/` to
-# mate and `/talk` to mate-voice; this pod reaches neither, holds no
+# mate and `/talk` to mate's web port; this pod reaches neither, holds no
 # credential and reads no header. web-network-policy.yaml admits the
 # Ingress's proxy and the kubelet's probes.
 apiVersion: apps/v1
@@ -13,9 +13,7 @@ metadata:
     app.kubernetes.io/name: mate-web
     app.kubernetes.io/part-of: mate
 spec:
-  # Zero until CD pins the first digest main builds: the digest below names no
-  # image yet.
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: mate-web
