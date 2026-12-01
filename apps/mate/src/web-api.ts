@@ -457,8 +457,14 @@ export class WebApi {
       request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
     )
       return failed(426, 'a call needs a WebSocket upgrade');
-    const origin = request.headers.get('origin');
-    if (origin !== new URL(request.url).origin)
+    const url = new URL(request.url);
+    // Tailscale terminates HTTPS and forwards HTTP to mate. Only loopback
+    // development serves the browser over HTTP directly.
+    const expected =
+      url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+        ? url
+        : new URL(`https://${url.hostname}`);
+    if (request.headers.get('origin') !== expected.origin)
       return failed(403, 'a call must come from mate');
     try {
       const raw = new URL(request.url).searchParams.get('thread');
