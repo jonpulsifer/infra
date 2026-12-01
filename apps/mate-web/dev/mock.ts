@@ -176,6 +176,7 @@ async function api(req: Request, url: URL): Promise<Response> {
       : room.messages.length;
     return json({
       messages: room.messages.slice(Math.max(0, end - limit), end),
+      hasEarlier: end > limit,
     });
   }
   if (verb === 'messages' && req.method === 'POST') {

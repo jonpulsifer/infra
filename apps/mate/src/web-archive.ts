@@ -9,7 +9,7 @@ export interface WebArchive {
     row: ThreadRow,
     before: string | undefined,
     limit: number,
-  ): Promise<WebMessage[]>;
+  ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }>;
   title(row: ThreadRow): Promise<string>;
 }
 
@@ -50,16 +50,30 @@ export class OwnerArchive implements WebArchive {
     row: ThreadRow,
     before: string | undefined,
     limit: number,
-  ): Promise<WebMessage[]> {
+  ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }> {
     const source = this.sources.get(row.ref.surface);
     const identity = this.identities.get(row.ref.surface);
-    if (!source || !identity) return [];
-    const messages = await source.messages(row, before, limit);
-    return messages
-      .filter(
-        (message) =>
-          message.authorId === identity || message.authorId === source.botId,
-      )
+    if (!source || !identity) return { messages: [], hasEarlier: false };
+    const selected: HistoryMessage[] = [];
+    let cursor = before;
+    let exhausted = false;
+    for (let page = 0; page < 20 && selected.length <= limit; page += 1) {
+      const batch = await source.messages(row, cursor, 100);
+      selected.push(
+        ...batch.filter(
+          (message) =>
+            message.authorId === identity || message.authorId === source.botId,
+        ),
+      );
+      cursor = batch.at(-1)?.id;
+      if (batch.length < 100 || !cursor) {
+        exhausted = true;
+        break;
+      }
+    }
+    const hasEarlier = selected.length > limit || !exhausted;
+    const messages = selected
+      .slice(0, limit)
       .map((message) => ({
         id: message.id,
         role:
@@ -79,13 +93,17 @@ export class OwnerArchive implements WebArchive {
             : new Date(Number(message.id) * 1_000).toISOString(),
       }))
       .reverse();
+    return { messages, hasEarlier: hasEarlier && messages.length > 0 };
   }
 
   async title(row: ThreadRow): Promise<string> {
     const source = this.sources.get(row.ref.surface);
     if (!source) return row.ref.surface;
     const messages = await source.messages(row, undefined, 100);
-    const first = messages.at(-1);
-    return first?.content.slice(0, 60) || row.ref.surface;
+    const identity = this.identities.get(row.ref.surface);
+    const first = [...messages]
+      .reverse()
+      .find((message) => message.authorId === identity);
+    return first?.content.slice(0, 60) || `${row.ref.surface} conversation`;
   }
 }

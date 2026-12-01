@@ -90,7 +90,15 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   const [current, setCurrent] = useState<Thread | null>(() => {
     const id = decodeURIComponent(location.hash.slice(1));
     return id
-      ? { id, title: '', profile: '', state: 'idle', updatedAt: '' }
+      ? {
+          id,
+          title: '',
+          profile: '',
+          state: 'idle',
+          updatedAt: '',
+          ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
+          ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
+        }
       : null;
   });
   const [profile, setProfile] = useState(me.person.profile);
@@ -212,7 +220,10 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           >
             <MenuIcon />
           </button>
-          <h1 className="title">{current?.title || 'New chat'}</h1>
+          <h1 className="title">
+            {current?.source ? `${current.source} · ` : ''}
+            {current?.title || 'New chat'}
+          </h1>
           {me.fallback && (
             <span
               className="badge warn"
@@ -239,7 +250,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               {newChat ? me.person.profile : current?.profile}
             </span>
           )}
-          {me.person.voice && !call && (
+          {me.person.voice && !call && !current?.source && (
             <button
               type="button"
               className="icon-button call-button"

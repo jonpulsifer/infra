@@ -68,11 +68,15 @@ export const api = {
     thread: string,
     before?: string,
     limit = PAGE_SIZE,
-  ): Promise<Message[]> => {
+  ): Promise<{ messages: Message[]; hasEarlier: boolean }> => {
     const query = new URLSearchParams({ limit: String(limit) });
     if (before) query.set('before', before);
     const path = `/api/threads/${encodeURIComponent(thread)}/messages?${query}`;
-    return messages((await call<{ messages?: unknown }>(path)).messages);
+    const page = await call<{ messages?: unknown; hasEarlier?: boolean }>(path);
+    return {
+      messages: messages(page.messages),
+      hasEarlier: page.hasEarlier === true,
+    };
   },
 
   send: async (

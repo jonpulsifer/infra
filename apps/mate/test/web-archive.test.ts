@@ -70,17 +70,55 @@ describe('the owner archive', () => {
     ).toBe(false);
   });
 
+  test('pages through other participants without exposing their lines', async () => {
+    const all = Array.from({ length: 201 }, (_, i) => ({
+      id: `${1760000200 - i}.000001`,
+      authorId: i % 50 === 0 ? 'OWNER' : 'OTHER',
+      authorName: i % 50 === 0 ? 'Owner' : 'Other',
+      authorIsBot: false,
+      content: i % 50 === 0 ? `Mine ${i}` : 'Not mine',
+    }));
+    const paged: ArchiveSource = {
+      ...source,
+      messages: async (_row, before, limit) => {
+        const start = before
+          ? all.findIndex((item) => item.id === before) + 1
+          : 0;
+        return all.slice(start, start + limit);
+      },
+    };
+    const archive = new OwnerArchive(
+      'owner',
+      new Map([['slack', 'OWNER']]),
+      new Map([['slack', paged]]),
+    );
+    const newest = await archive.page(row, undefined, 2);
+    expect(newest.messages.map((message) => message.text)).toEqual([
+      'Mine 50',
+      'Mine 0',
+    ]);
+    expect(newest.hasEarlier).toBe(true);
+    const older = await archive.page(row, newest.messages[0]?.id, 2);
+    expect(older.messages.map((message) => message.text)).toEqual([
+      'Mine 150',
+      'Mine 100',
+    ]);
+    expect(older.hasEarlier).toBe(true);
+    expect(await archive.title(row)).not.toBe('Not mine');
+  });
+
   test('does not include anyone else’s reply in the owner’s archive', async () => {
     const archive = new OwnerArchive(
       'owner',
       new Map([['slack', 'OWNER']]),
       new Map([['slack', source]]),
     );
-    const messages = await archive.page(row, undefined, 50);
+    const { messages, hasEarlier } = await archive.page(row, undefined, 50);
     expect(messages.map((message) => message.text)).toEqual(['Hi', 'Hello']);
     expect(messages.map((message) => message.role)).toEqual([
       'user',
       'assistant',
     ]);
+    expect(hasEarlier).toBe(false);
   });
 });

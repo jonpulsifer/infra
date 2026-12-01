@@ -64,6 +64,8 @@ export interface Discord {
   directMessage(userId: string, body: OutMessage): Promise<string>;
   /** A thread's messages, newest first, as Discord returns them. */
   history(channelId: string, query: HistoryQuery): Promise<HistoryMessage[]>;
+  /** Who wrote the parent message that started a thread, or null if gone. */
+  rootAuthor?(channelId: string, threadId: string): Promise<string | null>;
   editMessage(
     channelId: string,
     messageId: string,
@@ -203,6 +205,15 @@ export function discordOver(api: API): Discord {
         allowed_mentions: NO_MENTIONS,
       });
       return message.id;
+    },
+    async rootAuthor(channelId, threadId) {
+      try {
+        const message = await api.channels.getMessage(channelId, threadId);
+        return message.author.id;
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return null;
+        throw error;
+      }
     },
     async history(channelId, query) {
       const messages = await api.channels.getMessages(

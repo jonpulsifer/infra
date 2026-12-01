@@ -48,6 +48,7 @@ export function Chat({
     thread?.id ?? null,
     busy,
     onTurnEnd,
+    Boolean(thread?.source),
   );
   const list = useMemo(() => items(view), [view]);
 
@@ -60,6 +61,8 @@ export function Chat({
         onError(refused);
         throw new MessageNotSentError(refused);
       }
+      if (thread?.source)
+        throw new MessageNotSentError('This history is read-only.');
       if (!text && attachments.length === 0) return;
       const body = {
         text,
@@ -88,7 +91,7 @@ export function Chat({
   );
 
   const onCancel = useCallback(async () => {
-    if (!thread) return;
+    if (!thread || thread.source) return;
     try {
       await api.stop(thread.id);
     } catch (error) {
@@ -100,7 +103,7 @@ export function Chat({
     messages: list,
     convertMessage: toThreadMessage,
     isRunning: isRunning(view),
-    isDisabled: thread?.state === 'closed',
+    isDisabled: thread?.state === 'closed' || Boolean(thread?.source),
     hasEarlier,
     onLoadEarlier: loadEarlier,
     onNew,
@@ -134,7 +137,11 @@ export function Chat({
                 {view.notice}
               </p>
             )}
-            {thread?.state === 'closed' ? (
+            {thread?.source ? (
+              <p className="notice-line">
+                This {thread.source} history is read-only.
+              </p>
+            ) : thread?.state === 'closed' ? (
               <p className="notice-line">This thread is closed.</p>
             ) : (
               <Composer onRefuse={onError} />

@@ -6,6 +6,7 @@ export type Thread = {
   profile: string;
   state: ThreadState;
   updatedAt: string;
+  source?: 'slack' | 'discord';
 };
 
 export type ToolCall = {

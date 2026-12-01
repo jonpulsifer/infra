@@ -17,7 +17,14 @@ import { type People, readPeople } from './people.ts';
 import { PROFILES, validateProfiles } from './profiles.ts';
 import { RESPONDER_PATH } from './responder.ts';
 import { memorySessionStore, postgresSessionStore } from './session.ts';
-import { openSocket, slackEvents, slackSurface, slackWeb } from './slack.ts';
+import {
+  decodeSlack,
+  openSocket,
+  slackEvents,
+  slackSurface,
+  slackWeb,
+  spokenSlack,
+} from './slack.ts';
 import { SocketMode } from './socket.ts';
 import {
   refuseSpeechEngine,
@@ -40,6 +47,7 @@ import {
   voiceHandlers,
 } from './voice.ts';
 import { webSide } from './web-api.ts';
+import { type ArchiveSource, OwnerArchive } from './web-archive.ts';
 
 const EXIT_CONFIG = 64;
 // Must exceed EXPORT_TIMEOUT_MS, or a slow collector loses the last export,
@@ -130,6 +138,8 @@ const { client, manager, budget, leave } = createGateway({
   exit: exitAfterFlush,
 });
 
+const archiveSources = new Map<string, ArchiveSource>();
+
 async function openSlack(slack: SlackConfig): Promise<SlackSide> {
   const api = slackWeb(slack.botToken, { clock: systemClock, log });
   const identity = await api.identity();
@@ -143,6 +153,42 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
     userId: identity.userId,
     allowedUsers: slack.allowedUserIds.size,
     allowedChannels: [...slack.allowedChannelIds],
+  });
+  archiveSources.set('slack', {
+    botId: identity.userId,
+    rootAuthor: async (row) => {
+      if (!slack.allowedChannelIds.has(row.ref.channelId)) return null;
+      return (
+        (await api.message(row.ref.channelId, row.ref.id, row.ref.id))?.user ??
+        null
+      );
+    },
+    messages: async (row, before, limit) => {
+      const all = await api.replies(row.ref.channelId, row.ref.id);
+      const end = before
+        ? all.findIndex((message) => message.ts === before)
+        : all.length;
+      return all
+        .slice(0, end < 0 ? 0 : end)
+        .reverse()
+        .slice(0, limit)
+        .map((message) => ({
+          id: message.ts,
+          authorId:
+            message.bot_id === identity.appBotId
+              ? identity.userId
+              : (message.user ?? ''),
+          authorName:
+            message.bot_id === identity.appBotId
+              ? 'mate'
+              : (message.user ?? ''),
+          authorIsBot: message.bot_id === identity.appBotId,
+          content:
+            message.bot_id === identity.appBotId
+              ? spokenSlack(message)
+              : decodeSlack(message.text ?? ''),
+        }));
+    },
   });
   const surface = slackSurface({
     api,
@@ -208,6 +254,43 @@ async function shutdown(signal: string): Promise<void> {
 const kube = await discoverKube();
 const { slack } = config;
 const discordApi = discordOver(client.api);
+const discordIdentity = await discordApi.whoAmI().catch(() => null);
+if (discordIdentity)
+  archiveSources.set('discord', {
+    botId: discordIdentity.userId,
+    rootAuthor: async (row) =>
+      config.allowedChannelIds.has(row.ref.channelId)
+        ? ((await discordApi.rootAuthor?.(row.ref.channelId, row.ref.id)) ??
+          null)
+        : null,
+    messages: (row, before, limit) =>
+      discordApi.history(row.ref.id, { limit, ...(before ? { before } : {}) }),
+  });
+const archivePeople = [...(people?.ids ?? [])]
+  .map((id) => people?.get(id))
+  .filter(
+    (person) =>
+      person &&
+      ((person.discordId && config.allowedUserIds.has(person.discordId)) ||
+        (person.slackId && slack?.allowedUserIds.has(person.slackId))),
+  );
+const archivePerson = archivePeople.length === 1 ? archivePeople[0] : null;
+const archive = archivePerson
+  ? new OwnerArchive(
+      archivePerson.id,
+      new Map([
+        ...(archivePerson.discordId &&
+        config.allowedUserIds.has(archivePerson.discordId)
+          ? [['discord', archivePerson.discordId] as const]
+          : []),
+        ...(archivePerson.slackId &&
+        slack?.allowedUserIds.has(archivePerson.slackId)
+          ? [['slack', archivePerson.slackId] as const]
+          : []),
+      ]),
+      archiveSources,
+    )
+  : undefined;
 const voice = new Voice({
   guildId: config.guildId,
   allowedUserIds: config.allowedUserIds,
@@ -342,6 +425,7 @@ const mate = new Mate({
       ? webSide({
           config: config.web,
           voice: config.voice.web,
+          ...(archive ? { archive } : {}),
           people,
           clock: systemClock,
           log,

@@ -23,6 +23,7 @@ import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
+import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
@@ -68,6 +69,7 @@ export interface WebApiDeps extends WebCore {
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly pingMs?: number;
   readonly defaultVoice?: () => boolean;
+  readonly archive?: WebArchive;
 }
 
 /** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
@@ -85,6 +87,7 @@ export type ThreadView = {
   profile: string;
   state: 'idle' | 'queued' | 'running' | 'closed';
   updatedAt: string;
+  source?: 'slack' | 'discord';
 };
 
 const Attachment = z.strictObject({
@@ -210,7 +213,8 @@ function frame(event: WebEvent): string {
   return `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
-const THREAD_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/(messages|stop|events)$/;
+const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
+const ARCHIVE_KEY = /^(?:discord:\d{15,22}|slack:[A-Z0-9]+:\d+\.\d+)$/;
 
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
@@ -242,8 +246,21 @@ export class WebApi {
       }
       const match = THREAD_PATH.exec(pathname);
       if (match) {
-        const [, id = '', action] = match;
-        const row = await this.owned(who, id);
+        const [, encoded = '', action] = match;
+        let id: string;
+        try {
+          id = decodeURIComponent(encoded);
+        } catch {
+          return failed(404, 'no such thread');
+        }
+        const row = ARCHIVE_KEY.test(id)
+          ? await this.ownedArchive(who, id)
+          : await this.owned(who, id);
+        if (
+          row.ref.surface !== 'web' &&
+          (action !== 'messages' || method !== 'GET')
+        )
+          return failed(404, 'no such route');
         if (action === 'messages' && method === 'GET') {
           return await this.page(row, new URL(request.url).searchParams);
         }
@@ -312,11 +329,41 @@ export class WebApi {
       surface: 'web',
       person: person.id,
     });
-    rows.sort((a, b) => b.updatedAt - a.updatedAt);
     const firsts = await this.deps.messages.firsts(rows.map((r) => r.ref.id));
-    return json({
-      threads: rows.map((row) => this.view(row, firsts.get(row.ref.id) ?? '')),
-    });
+    const views = rows.map((row) =>
+      this.view(row, firsts.get(row.ref.id) ?? ''),
+    );
+    if (this.deps.archive) {
+      const archive = this.deps.archive;
+      const others = await this.deps.rows.list({});
+      const candidates = others.filter((row) => row.ref.surface !== 'web');
+      for (let offset = 0; offset < candidates.length; offset += 4) {
+        const found = await Promise.all(
+          candidates.slice(offset, offset + 4).map(async (row) => {
+            if (
+              row.ref.surface === 'web' ||
+              !(await archive.owns(row, person.id))
+            )
+              return null;
+            const title = await archive
+              .title(row)
+              .catch(() => `${row.ref.surface} conversation`);
+            return {
+              ...this.view(row, title),
+              id: row.key,
+              source: row.ref.surface,
+            };
+          }),
+        );
+        views.push(
+          ...found.filter(
+            (view): view is NonNullable<typeof view> => view !== null,
+          ),
+        );
+      }
+    }
+    views.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return json({ threads: views });
   }
 
   private view(row: ThreadRow, first: string): ThreadView {
@@ -487,6 +534,21 @@ export class WebApi {
     }
   }
 
+  /** A direct archive read rechecks the platform root, even when the row was listed earlier. */
+  private async ownedArchive(
+    person: PersonEntry,
+    key: string,
+  ): Promise<ThreadRow> {
+    const row = await this.deps.rows.get(key);
+    if (
+      !row ||
+      row.key !== key ||
+      !(await this.deps.archive?.owns(row, person.id))
+    )
+      throw new Refusal(404, 'no such thread');
+    return row;
+  }
+
   /** The person's own web thread, or a 404 that says nothing of anyone else's. */
   private async owned(person: PersonEntry, id: string): Promise<ThreadRow> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
@@ -501,7 +563,13 @@ export class WebApi {
     params: URLSearchParams,
   ): Promise<Response> {
     const before = params.get('before') ?? undefined;
-    if (before !== undefined && !/^\d{1,15}$/.test(before)) {
+    const validBefore =
+      row.ref.surface === 'web'
+        ? /^\d{1,15}$/.test(before ?? '')
+        : row.ref.surface === 'slack'
+          ? /^\d+\.\d+$/.test(before ?? '')
+          : /^\d{15,22}$/.test(before ?? '');
+    if (before !== undefined && !validBefore) {
       throw new Refusal(400, 'before must be a message id');
     }
     const rawLimit = params.get('limit');
@@ -512,8 +580,15 @@ export class WebApi {
         `limit must be a whole number from 1 to ${PAGE_MAX}`,
       );
     }
+    if (row.ref.surface !== 'web')
+      return json(
+        (await this.deps.archive?.page(row, before, limit)) ?? {
+          messages: [],
+          hasEarlier: false,
+        },
+      );
     const page = await this.deps.messages.page(row.ref.id, { before, limit });
-    return json({ messages: page.reverse() });
+    return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
 
   private events(id: string, request: Request): Response {
@@ -585,6 +660,7 @@ export interface WebSideOptions {
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
   readonly voice?: WebVoiceConfig | null;
+  readonly archive?: WebArchive;
 }
 
 /** The web surface before the engine exists: the registry, and how to open it on the engine. */
@@ -675,6 +751,7 @@ export function webSide(options: WebSideOptions): WebSide {
         log,
         metrics,
         defaultVoice: () => handlers.available(),
+        ...(options.archive ? { archive: options.archive } : {}),
       });
       active = handlers.calls;
       active?.setLane(lane);
