@@ -214,8 +214,8 @@ export class Voice {
         if (this.engineContext) {
           this.engineContext.news.push(
             result
-              ? `The task "${task.task}" finished. Its last message was: ${result.slice(0, 1_500)}`
-              : `The task "${task.task}" finished; its thread has the details.`,
+              ? `The task "${task.task}" finished. Its result was: ${result.slice(0, 1_500)}`
+              : `The task "${task.task}" finished, but its result is unavailable.`,
           );
         }
       });
