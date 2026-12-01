@@ -199,7 +199,7 @@ describe('config from the environment', () => {
         switchboard: null,
       },
       brain: {
-        model: 'openai-codex/gpt-6-sol',
+        model: 'openai-codex/gpt-6.2-sol',
         thinking: 'medium',
         fallbackModel: 'opencode-go/qwen3.8-max',
         fallbackThinking: null,
@@ -457,8 +457,8 @@ describe('config from the environment', () => {
     );
   });
 
-  test('the model is provider/model, and gpt-6-sol unless told otherwise', () => {
-    expect(readBrainConfig({}).model).toBe('openai-codex/gpt-6-sol');
+  test('the model is provider/model, and the newest catalog Sol unless told otherwise', () => {
+    expect(readBrainConfig({}).model).toBe('openai-codex/gpt-6.2-sol');
     expect(
       readBrainConfig({ MATE_MODEL: ' opencode-go/qwen3.8-flash ' }).model,
     ).toBe('opencode-go/qwen3.8-flash');

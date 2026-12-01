@@ -102,6 +102,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
       : null;
   });
   const [profile, setProfile] = useState(me.person.profile);
+  const [model, setModel] = useState('');
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -257,13 +258,39 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             >
               {profiles.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {p === 'default' ? 'Default' : p}
                 </option>
               ))}
             </select>
           ) : (
             <span className="badge">
-              {newChat ? me.person.profile : current?.profile}
+              {newChat
+                ? me.person.profile
+                : current?.profile === 'default'
+                  ? 'Default'
+                  : current?.profile}
+            </span>
+          )}
+          <span className="chat-control-label">Model</span>
+          {newChat && profile === 'operator' && (me.models?.length ?? 0) > 0 ? (
+            <select
+              className="profile-picker"
+              aria-label="Model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+            >
+              <option value="">
+                {me.profileModels?.[profile] ?? 'Profile default'}
+              </option>
+              {me.models?.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="badge">
+              {newChat ? me.profileModels?.[profile] : current?.model}
             </span>
           )}
           {me.person.voice && !call && !current?.source && (
@@ -283,6 +310,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           thread={current}
           profile={
             newChat && profile !== me.person.profile ? profile : undefined
+          }
+          model={
+            newChat && profile === 'operator' ? model || undefined : undefined
           }
           onCreated={onCreated}
           onTurnEnd={onTurnEnd}

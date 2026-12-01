@@ -323,7 +323,7 @@ describe('loadSystemPrompts', () => {
     );
     // Both read-only profiles read the same sections.
     expect(log.of('owner instructions section missing')).toEqual(
-      ['investigator', 'responder'].map((profile) => ({
+      ['investigator', 'default', 'responder'].map((profile) => ({
         level: 'warn',
         msg: 'owner instructions section missing',
         fields: { profile, section: 'Communicate' },
@@ -378,6 +378,7 @@ describe('each profile', () => {
     const { all } = await load(REPO);
     expect(Object.keys(all).sort()).toEqual([
       'custodian',
+      'default',
       'dreamer',
       'investigator',
       'operator',

@@ -55,6 +55,7 @@ export const api = {
   createThread: async (body: {
     text: string;
     profile?: string;
+    model?: string;
     attachments?: Attachment[];
   }): Promise<Thread> =>
     (

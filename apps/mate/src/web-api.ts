@@ -56,6 +56,8 @@ export interface WebCore {
   readonly messages: WebStore;
   /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
+  readonly models?: readonly string[];
+  readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
 }
 
@@ -88,6 +90,7 @@ export type ThreadView = {
   state: 'idle' | 'queued' | 'running' | 'closed';
   updatedAt: string;
   source?: 'slack' | 'discord';
+  model?: string;
 };
 
 const Attachment = z.strictObject({
@@ -101,7 +104,10 @@ const Post = z.strictObject({
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
 });
 
-const Create = Post.extend({ profile: z.string().optional() });
+const Create = Post.extend({
+  profile: z.string().optional(),
+  model: z.string().optional(),
+});
 
 type PostBody = z.infer<typeof Post>;
 
@@ -340,6 +346,13 @@ export class WebApi {
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
       dailyTurns: person.dailyTurns,
       fallback: this.deps.fallback(),
+      models: person.profile === 'operator' ? (this.deps.models ?? []) : [],
+      profileModels: Object.fromEntries(
+        profilesFor(person, this.profiles).map((id) => [
+          id,
+          this.deps.modelFor?.(id) ?? '',
+        ]),
+      ),
     });
   }
 
@@ -397,6 +410,13 @@ export class WebApi {
       id: row.ref.id,
       title: title(first),
       profile: row.profile,
+      ...(this.deps.modelFor
+        ? {
+            model: row.model
+              ? `openai-codex/${row.model}`
+              : this.deps.modelFor(row.profile),
+          }
+        : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
@@ -462,9 +482,20 @@ export class WebApi {
       person,
       body.profile ?? tag?.id ?? null,
     );
+    if (
+      body.model &&
+      (person.profile !== 'operator' ||
+        profile !== 'operator' ||
+        !this.deps.models?.includes(body.model))
+    ) {
+      throw new Refusal(
+        403,
+        'the selected model is not allowed for this profile',
+      );
+    }
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    await this.deps.rows.create(ref, profile, person.id);
+    await this.deps.rows.create(ref, profile, person.id, body.model ?? null);
     const content = withFiles(body);
     const message = await this.deps.surface.store(id, {
       role: 'user',

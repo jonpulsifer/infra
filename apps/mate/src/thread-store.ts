@@ -37,6 +37,7 @@ export interface ThreadRow {
   /** Fixed at birth: only the row's insert writes it. A row from before profiles reads as DEFAULT_PROFILE. */
   readonly profile: string;
   /** The registry person whose thread it is, fixed at birth; null on Discord and Slack. */
+  readonly model: string | null;
   readonly person: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -67,7 +68,12 @@ export interface ThreadStore {
     person?: string | null,
   ): Promise<ThreadRow>;
   /** Creates the row closed, so it is listed before its first open; false when it exists. */
-  create(ref: ThreadRef, profile: string, person: string): Promise<boolean>;
+  create(
+    ref: ThreadRef,
+    profile: string,
+    person: string,
+    model?: string | null,
+  ): Promise<boolean>;
   /** Counts one turn of `profile` on the UTC `day` if fewer than `cap` were counted; atomic across processes. */
   claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
   /** `claimTurn` for a person's own day. */

@@ -9,7 +9,7 @@
 
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
-import type { Models } from '@earendil-works/pi-ai';
+import { clampThinkingLevel, type Models } from '@earendil-works/pi-ai';
 import {
   type Conversation,
   ConversationBusy,
@@ -1194,10 +1194,24 @@ export class PiBrain implements Brain {
   /** Opens the row's session under a new harness, on its profile's model. */
   private async attach(row: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
-    const profile = this.deps.profiles.get(row.profile);
-    if (!profile) {
+    const base = this.deps.profiles.get(row.profile);
+    if (!base) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
     }
+    const selected =
+      row.model && row.ref.surface === 'web'
+        ? setup.direct.getModel('openai-codex', row.model)
+        : null;
+    if (row.model && (!selected || row.profile !== 'operator')) {
+      throw new BrainUnavailable('this chat model is not available');
+    }
+    const profile = selected
+      ? {
+          ...base,
+          model: selected,
+          thinking: clampThinkingLevel(selected, base.thinking),
+        }
+      : base;
     const known = this.threads.get(row.key);
     const hands =
       known?.hands ??

@@ -274,9 +274,11 @@ describe('grantsWithin', () => {
     expect(withinCeiling(operator).map((p) => p.id)).toEqual([
       'operator',
       'investigator',
+      'default',
     ]);
     expect(withinCeiling(investigator).map((p) => p.id)).toEqual([
       'investigator',
+      'default',
     ]);
   });
 });

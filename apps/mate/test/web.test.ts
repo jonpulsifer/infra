@@ -133,6 +133,11 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     rows,
     messages,
     fallback: () => state.fallback,
+    models: ['gpt-6.2-sol', 'gpt-6.2-astra'],
+    modelFor: (profile) =>
+      profile === 'operator'
+        ? 'openai-codex/gpt-6.2-sol'
+        : 'opencode-go/qwen3.8-max',
     surface,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -302,15 +307,22 @@ describe('GET /api/me', () => {
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
       person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
-      profiles: ['operator', 'investigator'],
+      profiles: ['operator', 'investigator', 'default'],
       turnsToday: 1,
       dailyTurns: 50,
       fallback: true,
+      models: ['gpt-6.2-sol', 'gpt-6.2-astra'],
+      profileModels: {
+        operator: 'openai-codex/gpt-6.2-sol',
+        investigator: 'opencode-go/qwen3.8-max',
+        default: 'opencode-go/qwen3.8-max',
+      },
     });
     const kid = await (await r.call('/api/me', { login: KID })).json();
     expect(kid).toMatchObject({
       person: { id: 'kid', profile: 'investigator', voice: false },
-      profiles: ['investigator'],
+      profiles: ['investigator', 'default'],
+      models: [],
       turnsToday: 0,
       fallback: true,
     });
@@ -318,6 +330,45 @@ describe('GET /api/me', () => {
 });
 
 describe('threads', () => {
+  test('a chosen model is fixed on an operator chat and not available to other profiles', async () => {
+    const r = await rig();
+    const chosen = await r.call('/api/threads', {
+      body: { text: 'hello', model: 'gpt-6.2-astra' },
+    });
+    expect(chosen.status).toBe(201);
+    const { thread } = await chosen.json();
+    expect(thread.model).toBe('openai-codex/gpt-6.2-astra');
+    expect((await r.rows.get(threadKey(webRef(thread.id))))?.model).toBe(
+      'gpt-6.2-astra',
+    );
+    expect(
+      (
+        await r.call('/api/threads', {
+          body: { text: 'hello', model: 'gpt-6.2-astra' },
+          login: KID,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await r.call('/api/threads', {
+          body: {
+            text: 'hello',
+            profile: 'investigator',
+            model: 'gpt-6.2-astra',
+          },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await r.call('/api/threads', {
+          body: { text: 'hello', model: 'not-a-model' },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   test('a new thread queues its first message as a turn, and stores the answer', async () => {
     const r = await rig();
     const thread = await opened(r, 'check the nodes\nthen report');

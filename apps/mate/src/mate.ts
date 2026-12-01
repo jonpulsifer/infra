@@ -379,6 +379,18 @@ export class Mate {
         rows: threadStore,
         messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
         fallback: () => setup.router?.status().now.route === 'fallback',
+        models: setup.direct.getModels('openai-codex').map((model) => model.id),
+        modelFor: (id) => {
+          const model = profiles.get(id)?.model;
+          if (!model) return '';
+          if (
+            setup.router?.status().now.route === 'fallback' &&
+            model.provider === setup.model.provider &&
+            model.id === setup.model.id
+          )
+            return brainConfig.fallbackModel ?? `${model.provider}/${model.id}`;
+          return `${model.provider}/${model.id}`;
+        },
       }) ?? null;
     this.edges.voice?.setWork({ threads, recall });
     void db.ready.then(() => wakes.start());

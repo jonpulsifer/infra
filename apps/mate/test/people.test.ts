@@ -109,8 +109,12 @@ describe('the people registry', () => {
     expect(profilesFor(people.get('jo') ?? jo)).toEqual([
       'operator',
       'investigator',
+      'default',
     ]);
-    expect(profilesFor(people.get('kid') ?? kid)).toEqual(['investigator']);
+    expect(profilesFor(people.get('kid') ?? kid)).toEqual([
+      'investigator',
+      'default',
+    ]);
   });
 });
 
