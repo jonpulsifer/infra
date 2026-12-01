@@ -1,0 +1,39 @@
+---
+# mate-web (web.yaml) serves only the tailnet Ingress `mate`, through the
+# proxy pod the Tailscale operator runs for it, and the node, where the
+# kubelet's probes come from. It dials nothing, not even DNS: `egress: [{}]`
+# admits nothing and makes egress default-deny.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mate-web
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-web
+    app.kubernetes.io/part-of: mate
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mate-web
+  ingress:
+    # The proxy the operator runs for the Ingress `mate`.
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: tailscale
+            tailscale.com/managed: "true"
+            tailscale.com/parent-resource-type: ingress
+            tailscale.com/parent-resource: mate
+            tailscale.com/parent-resource-ns: mate
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # web.yaml's readiness and liveness probes.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - {}
