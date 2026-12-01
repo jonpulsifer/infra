@@ -66,6 +66,23 @@ export interface VoiceConfig {
   readonly fillerMs: number;
   /** Hex SHA-256 of the API key that owns the engine; `null` refuses every connection. */
   readonly speechEngineKeySha256: string | null;
+  /** Browser calls on the web port; `null` answers every `/talk` with 503. */
+  readonly web: WebVoiceConfig | null;
+}
+
+/** ElevenLabs Scribe and text-to-speech for browser calls, run in mate itself. */
+export interface WebVoiceConfig {
+  readonly api: string;
+  /** The read key (speech_to_text, text_to_speech), read on every dial, so a rotated key needs no restart. */
+  readonly keyFile: string;
+  /** The voice for a person with no `voiceId` of their own. */
+  readonly voiceId: string;
+  readonly ttsModel: string;
+  readonly connectTimeoutMs: number;
+  /** Redials of the Scribe session in one call before the call ends. */
+  readonly scribeRedialCap: number;
+  /** Quiet, with nothing heard or said, after which a call hangs up. */
+  readonly idleMs: number;
 }
 
 /** The agent loop in mate's own process: its model, its store and its kthx tools. */
@@ -612,6 +629,36 @@ export function readVoiceConfig(env: Env): VoiceConfig {
     timeoutMs: integer(env, 'MATE_VOICE_TIMEOUT_MS', 20_000, 1_000),
     fillerMs: integer(env, 'MATE_VOICE_FILLER_MS', 1_200, 0),
     speechEngineKeySha256: hash,
+    web: webVoice(env),
+  };
+}
+
+const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
+
+// Off without the key file; the key file without a default voice is a ConfigError.
+function webVoice(env: Env): WebVoiceConfig | null {
+  const keyFile = env.MATE_ELEVENLABS_KEY_FILE?.trim();
+  if (!keyFile) return null;
+  const voiceId = required(env, 'MATE_WEB_VOICE_ID');
+  if (!VOICE_ID.test(voiceId)) {
+    throw new ConfigError(
+      `MATE_WEB_VOICE_ID must be a voice id, got ${voiceId}`,
+    );
+  }
+  const api = text(env, 'MATE_ELEVENLABS_API', 'https://api.elevenlabs.io');
+  if (!URL.canParse(api) || new URL(api).protocol !== 'https:') {
+    throw new ConfigError(
+      `MATE_ELEVENLABS_API must be an https URL, got ${api}`,
+    );
+  }
+  return {
+    api,
+    keyFile,
+    voiceId,
+    ttsModel: text(env, 'MATE_WEB_TTS_MODEL', 'eleven_flash_v2_5'),
+    connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
+    scribeRedialCap: integer(env, 'MATE_WEB_SCRIBE_REDIAL_CAP', 5, 0),
+    idleMs: integer(env, 'MATE_WEB_CALL_IDLE_MS', 5 * 60_000, 1_000),
   };
 }
 

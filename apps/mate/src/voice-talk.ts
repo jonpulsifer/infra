@@ -27,6 +27,8 @@ export interface TalkOptions {
   context?(): string | null;
   /** The call's tools, offered on the owner's turns alone. */
   tools?: readonly VoiceTool[];
+  /** The lane's system prompt for this call; unset keeps the Discord call's. */
+  prompt?: string;
 }
 
 /** Who said a line: the owner, or someone else by name. */
@@ -136,7 +138,10 @@ export class Talk {
         run.abort.signal,
         this.options.callId,
         [],
-        { fillers: false },
+        {
+          fillers: false,
+          ...(this.options.prompt ? { prompt: this.options.prompt } : {}),
+        },
       )) {
         if (this.current !== run) return;
         run.said += delta;
@@ -172,11 +177,13 @@ export class Talk {
         note && last
           ? [...this.turns.slice(0, -1), { role: 'user', content: note }, last]
           : this.turns;
+      const { prompt } = this.options;
       for await (const delta of lane.reply(
         turns,
         run.abort.signal,
         this.options.callId,
         tools,
+        prompt ? { prompt } : undefined,
       )) {
         if (!live()) return;
         run.said += delta;

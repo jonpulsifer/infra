@@ -262,6 +262,15 @@ spec:
             # number and the caps are switchboard's; the sandbox holds neither.
             - name: MATE_SWITCHBOARD_URL
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
+            # Browser calls on the web port hear through Scribe and speak through
+            # text-to-speech with ElevenLabs' read key, mounted below and read
+            # on every dial. A person with no voice of their own gets this one,
+            # the owner's clone the voice bridge speaks in. With no key file
+            # /talk answers 503.
+            - name: MATE_ELEVENLABS_KEY_FILE
+              value: /var/run/mate/elevenlabs/key
+            - name: MATE_WEB_VOICE_ID
+              value: B3MaEpg3jVTwjxbDmLJE
             # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
@@ -291,6 +300,9 @@ spec:
               readOnly: true
             - name: alertmanager
               mountPath: /var/run/mate/alertmanager
+              readOnly: true
+            - name: elevenlabs
+              mountPath: /var/run/mate/elevenlabs
               readOnly: true
           # No liveness probe: /healthz is 503 while the identify-budget guard
           # sleeps, and a restart would burn the budget it protects.
@@ -368,4 +380,10 @@ spec:
         - name: alertmanager
           secret:
             secretName: mate-alertmanager
+            optional: true
+        # Not in Reloader's list: mate reads the key at each dial. `optional`:
+        # until the item is readable the mount is empty and /talk answers 503.
+        - name: elevenlabs
+          secret:
+            secretName: mate-voice-elevenlabs
             optional: true

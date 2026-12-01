@@ -114,6 +114,15 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # Browser calls on the web port: Scribe realtime hears and multi-stream
+    # text-to-speech speaks, both WebSockets on the API host, as the voice
+    # bridge's are (voice-network-policy.yaml).
+    - toFQDNs:
+        - matchName: api.elevenlabs.io
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # mate reaches the API server by the IP in KUBERNETES_SERVICE_HOST, so no
     # FQDN rule can.
     - toEntities:
