@@ -96,7 +96,7 @@ A Stop click, or a reply of `stop`, stops a running turn, then calls `Wakes.canc
 
 ## Inbound messages
 
-The browser's thread list also shows Slack and Discord conversations whose root message names the web person's explicit `discordId` or `slackId` in `clusters/offsite/apps/mate/people.sops.yaml` as author. `apps/mate/src/web-archive.ts` checks the root author before listing and again before reading a thread; a missing root or unavailable platform excludes it. The archive shows only that person's and mate's messages, not other participants' replies. It is read-only: no web send, Stop, event stream or call binds to a history thread. A row must remain in `mate_threads` to appear.
+The browser's thread list also shows Slack and Discord conversations whose root message names the web person's explicit `discordId` or `slackId` in `clusters/offsite/apps/mate/people.sops.yaml` as author. `apps/mate/src/web-archive.ts` checks the root author before listing and again before reading a thread; a missing root or unavailable platform excludes it. The list checks the 25 most recent interactive platform threads per request to stay under Slack's API limit. The archive shows only that person's and mate's messages, not other participants' replies. It is read-only: no web send, Stop, event stream or call binds to a history thread. A row must remain in `mate_threads` to appear.
 
 mate reads only the allowlist's messages. A mention in an allowed channel opens a thread. A reply in a thread with a row in `mate_threads` continues it, whether the row is open, closed for quiet or finished, and across restarts. It runs under the row's profile with its stored session, so a reply to the custodian's report runs as `custodian` in the automation lane.
 

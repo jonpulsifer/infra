@@ -336,7 +336,14 @@ export class WebApi {
     if (this.deps.archive) {
       const archive = this.deps.archive;
       const others = await this.deps.rows.list({});
-      const candidates = others.filter((row) => row.ref.surface !== 'web');
+      const candidates = others
+        .filter(
+          (row) =>
+            row.ref.surface !== 'web' &&
+            this.profiles.get(row.profile)?.mode === 'interactive',
+        )
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 25);
       for (let offset = 0; offset < candidates.length; offset += 4) {
         const found = await Promise.all(
           candidates.slice(offset, offset + 4).map(async (row) => {

@@ -309,6 +309,8 @@ export interface SlackApi {
   ): Promise<void>;
   /** A thread's messages, oldest first. */
   replies(channel: string, threadTs: string): Promise<SlackMessage[]>;
+  /** A root message as Slack stores it in channel history. */
+  rootMessage(channel: string, ts: string): Promise<SlackMessage | null>;
   /** One reply as Slack stored it, or null once it is gone. */
   message(
     channel: string,
@@ -489,6 +491,17 @@ export function slackWeb(
         if (!cursor) break;
       }
       return all;
+    },
+    async rootMessage(channel, ts) {
+      const got = await read('conversations.history', {
+        channel,
+        oldest: ts,
+        latest: ts,
+        inclusive: 'true',
+        limit: 1,
+      });
+      const messages = (got.messages ?? []) as SlackMessage[];
+      return messages.find((message) => message.ts === ts) ?? null;
     },
     // The window holds the one reply, and the parent may come back beside it.
     async message(channel, threadTs, ts) {

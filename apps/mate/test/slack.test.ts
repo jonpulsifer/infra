@@ -1561,6 +1561,26 @@ describe('a Web API call', () => {
     expect(await web().postRoot(CHANNEL, 'daily check')).toBe(TS);
   });
 
+  test('looks up a thread root through channel history without reading its replies', async () => {
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      expect(url).toEndWith('conversations.history');
+      expect(
+        Object.fromEntries(new URLSearchParams(init.body as string)),
+      ).toEqual({
+        channel: CHANNEL,
+        oldest: TS,
+        latest: TS,
+        inclusive: 'true',
+        limit: '1',
+      });
+      return Response.json({
+        ok: true,
+        messages: [{ ts: TS, user: OWNER, text: 'hello' }],
+      });
+    }) as unknown as typeof fetch;
+    expect((await web().rootMessage(CHANNEL, TS))?.user).toBe(OWNER);
+  });
+
   test('a reaction already added or already gone is not an error', async () => {
     const methods: string[] = [];
     globalThis.fetch = (async (url: string, init: RequestInit) => {

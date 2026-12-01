@@ -777,6 +777,28 @@ describe('read-only platform history', () => {
   });
 });
 
+test('archive listing bounds platform lookups to the newest interactive rows', async () => {
+  let checked = 0;
+  const r = await rig({
+    archive: {
+      owns: async () => {
+        checked += 1;
+        return true;
+      },
+      title: async () => 'History',
+      page: async () => ({ messages: [], hasEarlier: false }),
+    },
+  });
+  for (let i = 0; i < 30; i++)
+    await r.rows.open(
+      { surface: 'slack', channelId: 'C1', id: `${1760000000 + i}.000001` },
+      'operator',
+    );
+  const listed = await (await r.call('/api/threads')).json();
+  expect(checked).toBe(25);
+  expect(listed.threads).toHaveLength(25);
+});
+
 describe('browser calls', () => {
   test('authenticates the proxy, origin and owner before binding a call', async () => {
     const r = await rig();
