@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '@earendil-works/pi-ai';
 import {
+  type FauxResponseFactory,
   type FauxResponseStep,
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux';
@@ -183,8 +184,18 @@ export function fauxModel(): {
     provider: faux.provider,
     budgetProvider: budget.provider,
     respond: (...steps) => {
-      faux.setResponses(steps);
-      budget.setResponses(steps);
+      let next = 0;
+      const shared: FauxResponseFactory[] = steps.map(
+        () => (context, options, state, model) => {
+          const step = steps[next++];
+          if (!step) throw new Error('the faux model ran out of responses');
+          return typeof step === 'function'
+            ? step(context, options, state, model)
+            : step;
+        },
+      );
+      faux.setResponses(shared);
+      budget.setResponses(shared);
     },
   };
 }
