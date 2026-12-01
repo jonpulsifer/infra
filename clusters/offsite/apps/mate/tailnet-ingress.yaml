@@ -1,0 +1,51 @@
+---
+# mate's web app, at https://mate.<tailnet>.ts.net. mate decides the person and
+# the profile from Tailscale-User-Login, which a tailscale L7 Ingress sets on
+# each request and overwrites a copy the client sends. A route on a gateway
+# would let any LAN client forge that header. No Funnel: a funnelled request
+# carries no login. The first label of tls.hosts[0] is the tailnet name.
+#
+# The operator mounts each path as a serve proxy to the Service's ClusterIP and
+# keeps the path on the way through, so the backends see /api/... and /talk
+# whole. The tailnet policy must let `tag:k8s-operator` own the tag, or the
+# proxy never joins and the Ingress reports no hostname.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mate
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-web
+    app.kubernetes.io/part-of: mate
+  annotations:
+    tailscale.com/tags: "tag:mate-ingress"
+    external-dns.alpha.kubernetes.io/exclude: "true"
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mate-web
+                port:
+                  number: 8080
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: mate
+                port:
+                  name: web
+          - path: /talk
+            pathType: Prefix
+            backend:
+              service:
+                name: mate
+                port:
+                  name: web
+  tls:
+    - hosts:
+        - mate

@@ -60,6 +60,7 @@
 		"tag:ci":           ["autogroup:admin"],
 		"tag:gcp":          ["autogroup:admin"],
 		"tag:kthx-ingress": ["tag:k8s-operator"],
+		"tag:mate-ingress": ["tag:k8s-operator"],
 		"tag:tsidp":        ["autogroup:admin"],
 	},
 
@@ -122,6 +123,21 @@
 			// grant is only ever useful to a person.
 			"src": ["autogroup:members"],
 			"dst": ["tag:kthx-ingress"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			// The mate web app. The household reaches mate's web app on this
+			// one device and this one port: the Ingress carries
+			// `tag:mate-ingress` and no other device does.
+			//
+			// The source is `autogroup:members` so that no login is written
+			// in this public repo. The tailscale proxy sets
+			// Tailscale-User-Login on each request, and mate decides the
+			// person and the profile from it. Every future member of this
+			// tailnet inherits the same reach to the door; mate's own
+			// person list still decides who gets in.
+			"src": ["autogroup:members"],
+			"dst": ["tag:mate-ingress"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -198,6 +214,13 @@
 			// tag and the port, not the membership grant itself.
 			"src":    "jonathan@pulsifer.ca",
 			"accept": ["tag:kthx-ingress:443"],
+			"proto":  "tcp",
+		},
+		{
+			// Same limit as the builder Ingress: this proves the tag and the
+			// port, not the membership grant itself.
+			"src":    "jonathan@pulsifer.ca",
+			"accept": ["tag:mate-ingress:443"],
 			"proto":  "tcp",
 		},
 		{
