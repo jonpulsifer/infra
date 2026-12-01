@@ -42,7 +42,7 @@
     },
     "tts": {
       "model_id": "eleven_v4_turbo",
-      "voice_id": "B3MaEpg3jVTwjxbDmLJE",
+      "voice_id": "WxSn1mAg3IRQM6KmJoAQ",
       "stability": 0.5,
       "similarity_boost": 0.75,
       "speed": 0.95,
