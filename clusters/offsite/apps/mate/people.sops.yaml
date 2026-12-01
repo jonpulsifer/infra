@@ -1,0 +1,29 @@
+# The people registry for mate's web surface (apps/mate/src/people.ts): each
+# person's tailnet logins, the profile that bounds their threads, and their
+# daily turns. mate reads it at boot, and Reloader restarts mate on a change.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: mate-people
+    namespace: mate
+    labels:
+        app.kubernetes.io/name: mate
+        app.kubernetes.io/part-of: mate
+type: Opaque
+stringData:
+    people.json: ENC[AES256_GCM,data:zDxL8nb0KCviaUaaPecdE3Al9BWoWjzj2QHZpPH+PJkopt5+pO9/2Lr4NU93P9e0ThRsvB+AFF9pqUPtwEA5ULocGvRxaq47MHNHb9t2O9V/E0W4H7Md6fS76yjC6FPDeXhh4w8glzxs3jVUJaIntDMg62jHuIomjaUk+ZL4lkFaD743sSkNPQ==,iv:6occ+4XblJfeihTcIyJj8xuNyuBAjyEUTDPblYdOmZw=,tag:mdmRim86BuYVFCVZy+xW2Q==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBlQm1YSUVqSmRwdlA4QStS
+            cStoU2Jvb09wQ2FwVVJSc2VVY1BuTmhjdVFrCkpVNWl3eHEwLzkzVkkyckllbDRQ
+            dWJWOUd3QVhMSnJFVDNFUlJKbjJUQUEKLS0tIGdIN0ZFWlY3cFhrRHJZN0lKY1dv
+            ZEhMVU0rU1l2UGVNR2IwV1Urb1VrbXMKFWXdhCTbvO6uScwco85JrzVCOxb/jf0C
+            WThY8+uowIVI8dEPkILksw3Ce2ZVhl9+SrfG5FouwVfMwGefBn86BQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T02:00:26Z"
+    mac: ENC[AES256_GCM,data:c8+9HmT2sDSfY0l5svS3noL9ojbm3Dqf3rSiYxYJNwK5QGal+Uip8q+tGgBvS6UX0hcGHqXqGgXS/s/0AEHlwA44RV/kcuKMI5JQMXXJ92ILyp1cy3IQtYKLQep6jDLPXaHCCRCmPZcJekqRHBrc4A545LXUOmJMcSgcBQxqGH0=,iv:wQa7Q2UXNsuKetyda7QDjaJSdSF9IwQTjPXi+4Ues94=,tag:ch3aNdFuv4immPFGBmt4ZQ==,type:str]
+    version: 3.13.3

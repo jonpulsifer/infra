@@ -1,5 +1,5 @@
 ---
-# mate: Rowbutt's Discord and Slack gateway and its agent loop (`apps/mate`).
+# mate: Rowbutt's Discord, Slack and web gateway and its agent loop (`apps/mate`).
 # It holds the model key, keeps each thread's session in mate-db, and runs the
 # agent's tools in a Sandbox of its own per thread.
 apiVersion: apps/v1
@@ -29,8 +29,9 @@ spec:
         # the talosconfig and the database CA once at boot, and the App key
         # file refreshes on the kubelet's schedule, so Reloader rolls the pod
         # when one of these Secrets rotates. mate reads the model key on every
-        # request, so mate-opencode needs no restart.
-        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca
+        # request, so mate-opencode needs no restart. The people registry is
+        # read once at boot too.
+        secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
     spec:
       # On SIGTERM mate lets running turns finish for a while, then closes the
       # rest for the next pod to resume. 45 seconds covers both steps.
@@ -54,6 +55,11 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+              protocol: TCP
+            # The web surface. Only this port believes Tailscale-User-Login,
+            # and only from MATE_WEB_TRUSTED_PROXIES (network-policy.yaml).
+            - name: web
+              containerPort: 8081
               protocol: TCP
           env:
             - name: DISCORD_TOKEN
@@ -132,7 +138,7 @@ spec:
             # Turns running at once; the rest wait in a queue. A turn holds no
             # sandbox until its first tool call.
             - name: MATE_MAX_CONCURRENT
-              value: "2"
+              value: "6"
             # Sandboxes run on hotrod, the sandbox node: they select this label
             # and tolerate the taint of the same key and value that keeps every
             # other pod off it (clusters/offsite/talos/talos.tf).
@@ -149,6 +155,16 @@ spec:
               value: "1"
             - name: MATE_PORT
               value: "8080"
+            # The web surface's port and its people registry (people.sops.yaml).
+            # The port believes the login header only from a peer in the pod
+            # CIDR, where the tailnet Ingress's proxy runs; without the file or
+            # the CIDR the port stays closed and Discord and Slack run as before.
+            - name: MATE_WEB_PORT
+              value: "8081"
+            - name: MATE_PEOPLE_FILE
+              value: /var/run/mate/people/people.json
+            - name: MATE_WEB_TRUSTED_PROXIES
+              value: ${CILIUM_POD_CIDR}
             # Unset, mate registers no OTel SDK.
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
@@ -292,6 +308,9 @@ spec:
             - name: alertmanager
               mountPath: /var/run/mate/alertmanager
               readOnly: true
+            - name: people
+              mountPath: /var/run/mate/people
+              readOnly: true
           # No liveness probe: /healthz is 503 while the identify-budget guard
           # sleeps, and a restart would burn the budget it protects.
           readinessProbe:
@@ -369,3 +388,11 @@ spec:
           secret:
             secretName: mate-alertmanager
             optional: true
+        # Not optional: mate refuses to boot on a registry it cannot read, so
+        # the pod waits for the Secret instead.
+        - name: people
+          secret:
+            secretName: mate-people
+            items:
+              - key: people.json
+                path: people.json

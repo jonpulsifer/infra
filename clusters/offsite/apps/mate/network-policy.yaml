@@ -2,8 +2,8 @@
 # Egress for the bot pod; sandbox-network-policy.yaml covers sandboxes and
 # voice-network-policy.yaml the voice bridge. Cilium admits the node, where
 # the readiness probe comes from, Alertmanager's pods, which post to
-# /alertmanager, and the voice bridge, which dials /voice; nothing else
-# reaches mate.
+# /alertmanager, the voice bridge, which dials /voice, and the tailnet
+# Ingress's proxy, on the web port alone; nothing else reaches mate.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -53,6 +53,19 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    # The web port believes Tailscale-User-Login, so the proxy the operator
+    # runs for Ingress `mate` is its only client.
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: tailscale
+            tailscale.com/managed: "true"
+            tailscale.com/parent-resource-type: ingress
+            tailscale.com/parent-resource: mate
+            tailscale.com/parent-resource-ns: mate
+      toPorts:
+        - ports:
+            - port: "8081"
               protocol: TCP
   egress:
     # toFQDNs only matches names Cilium's DNS proxy saw resolved through this

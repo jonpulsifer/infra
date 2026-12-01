@@ -1,6 +1,7 @@
 ---
-# Mate's one port answers readiness and the inactive alert responder.
-# network-policy.yaml admits the node and Alertmanager pods.
+# Mate's http port answers readiness and the inactive alert responder, and
+# its web port the web surface's API. network-policy.yaml admits the node and
+# Alertmanager pods to the first, and the tailnet Ingress's proxy to the second.
 apiVersion: v1
 kind: Service
 metadata:
@@ -16,4 +17,8 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+      protocol: TCP
+    - name: web
+      port: 8081
+      targetPort: web
       protocol: TCP
