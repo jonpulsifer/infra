@@ -164,6 +164,7 @@ export function testDatabase(sql: SQL | null): TestDatabase {
 /** pi's faux provider, as `faux/faux`. */
 export function fauxModel(): {
   provider: Provider;
+  budgetProvider: Provider;
   respond(...steps: FauxResponseStep[]): void;
 } {
   const faux = fauxProvider({
@@ -172,9 +173,19 @@ export function fauxModel(): {
     tokenSize: { min: 3, max: 3 },
     models: [{ id: 'faux', reasoning: true }],
   });
+  const budget = fauxProvider({
+    api: 'faux',
+    provider: 'opencode-go',
+    tokenSize: { min: 3, max: 3 },
+    models: [{ id: 'qwen3.8-max', reasoning: true }],
+  });
   return {
     provider: faux.provider,
-    respond: (...steps) => faux.setResponses(steps),
+    budgetProvider: budget.provider,
+    respond: (...steps) => {
+      faux.setResponses(steps);
+      budget.setResponses(steps);
+    },
   };
 }
 

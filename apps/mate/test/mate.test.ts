@@ -158,7 +158,7 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   if (options.models !== 'production') {
     const model = fauxModel();
     model.respond(...(options.models ?? []));
-    providers = [model.provider];
+    providers = [model.provider, model.budgetProvider];
   }
   const slackConfig = options.slack
     ? {
