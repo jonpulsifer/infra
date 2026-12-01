@@ -386,12 +386,14 @@ describe('the /talk handlers', () => {
     };
     const off = talkHandlers({ ...deps, config: null });
     expect(off.calls).toBeNull();
+    expect(off.available()).toBe(false);
     expect(off.upgrade(request, server, ANNA, 't')?.status).toBe(503);
     const missing = talkHandlers({
       ...deps,
       config: CONFIG,
       keyPresent: () => false,
     });
+    expect(missing.available()).toBe(false);
     expect(missing.upgrade(request, server, ANNA, 't')?.status).toBe(503);
     expect(upgrades).toHaveLength(0);
   });
@@ -422,6 +424,7 @@ describe('the /talk handlers', () => {
       't-anna',
     );
     expect(answer).toBeUndefined();
+    expect(handlers.available()).toBe(true);
     expect(data).toMatchObject({
       kind: 'talk',
       person: ANNA,

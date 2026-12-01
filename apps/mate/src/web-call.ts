@@ -521,6 +521,8 @@ export interface TalkDeps {
 export interface TalkHandlers {
   /** null while browser calls are off. */
   readonly calls: WebCalls | null;
+  /** Whether a call can open now: browser calls are on and the key file is there. */
+  available(): boolean;
   readonly websocket: Bun.WebSocketHandler<TalkSocketData>;
   /**
    * Upgrades a `/talk` request for a person the web listener resolved and a
@@ -551,10 +553,12 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
     : null;
   const keyPresent =
     deps.keyPresent ?? (() => (config ? existsSync(config.keyFile) : false));
+  const available = () => calls !== null && keyPresent();
   return {
     calls,
+    available,
     upgrade(request, server, person, thread) {
-      if (!calls || !keyPresent()) {
+      if (!available()) {
         return Response.json(
           { error: 'Voice calls are off: mate has no ElevenLabs key.' },
           { status: 503 },
