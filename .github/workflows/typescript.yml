@@ -47,6 +47,7 @@ jobs:
             apps/kthx-engine/**
             apps/mate/**
             apps/mate-voice/**
+            apps/mate-web/**
             apps/slingshot/**
             apps/switchboard/**
             apps/weather/**
