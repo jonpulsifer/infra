@@ -45,6 +45,16 @@ export interface Config {
   readonly dreamsChannel: string | null;
   /** The file holding the bearer Alertmanager's webhook carries to `/alertmanager`, read at each request. */
   readonly alertmanagerTokenFile: string;
+  readonly web: WebConfig;
+}
+
+/** The web surface's own port, which alone believes `Tailscale-User-Login`. */
+export interface WebConfig {
+  readonly port: number;
+  /** The people registry; `null` leaves the web surface off. */
+  readonly peopleFile: string | null;
+  /** Peers whose login header is believed; empty leaves the web surface off. */
+  readonly trustedProxies: readonly string[];
 }
 
 export interface SlackConfig {
@@ -615,6 +625,17 @@ export function readVoiceConfig(env: Env): VoiceConfig {
   };
 }
 
+export function readWebConfig(env: Env): WebConfig {
+  return {
+    port: integer(env, 'MATE_WEB_PORT', 8081),
+    peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
+    trustedProxies: (env.MATE_WEB_TRUSTED_PROXIES ?? '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  };
+}
+
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
   const custodianChannel = slackChannel(env, 'MATE_CUSTODIAN_CHANNEL');
@@ -647,5 +668,6 @@ export function readConfig(env: Env): Config {
       'MATE_ALERTMANAGER_TOKEN_FILE',
       '/var/run/mate/alertmanager/token',
     ),
+    web: readWebConfig(env),
   };
 }

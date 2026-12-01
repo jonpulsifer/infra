@@ -58,6 +58,8 @@ import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
+import type { WebListener, WebSide } from './web-api.ts';
+import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
@@ -77,6 +79,8 @@ export interface MateSurfaces {
   readonly discord: SurfaceListener;
   /** Opens Slack, or `null` when mate answers on Discord alone. */
   readonly slack: (() => Promise<SlackSide>) | null;
+  /** The people registry and the web port, or absent when the web surface is off. */
+  readonly web?: WebSide | null;
 }
 
 /** Test-only timings and sandbox layout; production leaves every one out. */
@@ -136,6 +140,7 @@ interface Running {
   chatgpt: Chatgpt | null;
   githubApp: GithubApp | null;
   slack: SlackSide | null;
+  web: WebListener | null;
   custodian: Custodian | null;
   responder: Responder | null;
   dreams: Dreams | null;
@@ -182,6 +187,7 @@ export class Mate {
       allowedUsers: config.allowedUserIds.size,
       allowedChannels: [...config.allowedChannelIds],
       slack: Boolean(config.slack),
+      web: running.web?.port ?? null,
       model: config.brain.model,
       thinking: config.brain.thinking,
       fallback: config.brain.fallbackModel,
@@ -319,6 +325,7 @@ export class Mate {
           exclude: [DREAMER_PROFILE],
         })
       : null;
+    const { surfaces } = this.edges;
     const brain = new PiBrain({
       db,
       store: threadStore,
@@ -329,6 +336,7 @@ export class Mate {
       mcp,
       wakes,
       recall,
+      personName: (person) => surfaces.web?.people.get(person)?.name,
       log,
       clock,
       metrics,
@@ -336,7 +344,6 @@ export class Mate {
     });
     const chatgpt = credentials ? this.openChatgpt(setup, credentials) : null;
     // A Slack failure is not fatal: a crash loop would take Discord down with it.
-    const { surfaces } = this.edges;
     const slack = surfaces.slack
       ? await surfaces.slack().catch((error) => {
           log.error('slack could not be opened; answering on Discord alone', {
@@ -361,6 +368,13 @@ export class Mate {
       ...tuning?.threads,
     });
     wakes.bind(threads);
+    const web =
+      surfaces.web?.open({
+        threads,
+        rows: threadStore,
+        messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
+        fallback: () => setup.router?.status().now.route === 'fallback',
+      }) ?? null;
     this.edges.voice?.setWork({ threads, recall });
     void db.ready.then(() => wakes.start());
     chatgpt?.keeper.start(db.ready);
@@ -426,6 +440,18 @@ export class Mate {
     // Before the gateway: a revoked or rate-limited Discord token, or a wait on
     // the identify budget, must not hold Slack back.
     if (slack) await slack.listener.start(threads);
+    // Not fatal either: a port that cannot be bound leaves Discord and Slack up.
+    const webUp = web
+      ? await web.start(threads).then(
+          () => web,
+          (error) => {
+            log.error('the web surface could not start', {
+              error: plain(error),
+            });
+            return null;
+          },
+        )
+      : null;
     return {
       threads,
       hands,
@@ -434,6 +460,7 @@ export class Mate {
       chatgpt,
       githubApp,
       slack,
+      web: webUp,
       custodian,
       responder,
       dreams,
@@ -493,6 +520,7 @@ export class Mate {
       hands,
       chatgpt,
       slack,
+      web,
       custodian,
       responder,
       dreams,
@@ -502,6 +530,7 @@ export class Mate {
     // First: envelopes are acked on receipt, so one taken during the drain is
     // lost for good.
     slack?.listener.stop();
+    web?.stop();
     // The gateway closes keeping its session, so what arrives during the drain
     // is replayed to the next process; posting is REST and still works.
     surfaces.discord.stop();
@@ -527,6 +556,7 @@ export class Mate {
       log.warn('gateway destroy failed', { error: plain(error) });
     }
     await slack?.listener.close();
+    await web?.close();
     await mcp?.close().catch(() => {});
     // Before the pool closes: a refresh still running saves its rotated token,
     // and one that did not save gets a last try.

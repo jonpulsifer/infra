@@ -1,9 +1,9 @@
 /**
- * The interface Discord and Slack adapt to. Surfaces in one process share the
- * concurrency cap, the turn budgets and the quiet timer.
+ * The interface Discord, Slack and the web adapt to. Surfaces in one process
+ * share the concurrency cap, the turn budgets and the quiet timer.
  */
 
-export type SurfaceName = 'discord' | 'slack';
+export type SurfaceName = 'discord' | 'slack' | 'web';
 
 export interface ThreadRef {
   readonly surface: SurfaceName;
@@ -13,11 +13,24 @@ export interface ThreadRef {
 }
 
 // A Slack thread's ts is unique only within its channel, so the key includes
-// the channel. A Discord thread id stands alone.
+// the channel. A Discord or web thread id stands alone.
 export function threadKey(thread: ThreadRef): string {
-  return thread.surface === 'discord'
-    ? `discord:${thread.id}`
-    : `${thread.surface}:${thread.channelId}:${thread.id}`;
+  return thread.surface === 'slack'
+    ? `slack:${thread.channelId}:${thread.id}`
+    : `${thread.surface}:${thread.id}`;
+}
+
+/**
+ * Someone the people registry names: on the web, `Inbound.authorId` is their
+ * id. Their profile is the widest their threads may run as.
+ */
+export interface Person {
+  readonly id: string;
+  /** What the agent calls them. */
+  readonly name: string;
+  readonly profile: string;
+  /** Turns per UTC day across their threads. */
+  readonly dailyTurns: number;
 }
 
 export interface Inbound {
@@ -162,6 +175,11 @@ export interface Surface {
   archive?(thread: ThreadRef): Promise<void>;
   /** Clears a working sign that outlives the process, like Slack's session. */
   settle?(thread: ThreadRef): Promise<void>;
+  /**
+   * On a surface whose users are people from the registry: the person behind
+   * `userId`, whose profile bounds every turn and whose day caps their turns.
+   */
+  person?(userId: string): Person | undefined;
   /** Reacts on the message: 👀 when taken, then ✅, ⚠️ or ⏹️ when the turn ends. */
   mark?(message: MessageRef, mark: Mark): Promise<void>;
   /**

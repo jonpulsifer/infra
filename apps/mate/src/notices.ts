@@ -34,6 +34,12 @@ export const RECORD_GONE =
 export const PROFILE_PLACE = '🚫 put the profile first:';
 /** A job row restored with no turn run and none marked. */
 export const UNRUN = '⚠️ this assignment never started — reply here to run it';
+/** A profile wider than the person's own, on a surface that knows people. */
+export const PROFILE_CEILING = '🚫 your profile does not reach';
+/** A turn for someone the people registry no longer names. */
+export const NOT_A_PERSON = '🚫 mate does not know who is asking';
+/** A person's own day of turns, `dailyTurns` in the people registry. */
+export const PERSON_DAY_SPENT = '🛑 your daily budget of';
 /** A typed `stop` with no turn running and no wake pending. */
 export const NOTHING_TO_STOP = '✋ nothing to stop here';
 
@@ -108,6 +114,9 @@ const PREFIXES: readonly string[] = [
   PROFILE_GONE,
   RECORD_GONE,
   PROFILE_PLACE,
+  PROFILE_CEILING,
+  NOT_A_PERSON,
+  PERSON_DAY_SPENT,
   UNRUN,
   NOTHING_TO_STOP,
   WAITING,

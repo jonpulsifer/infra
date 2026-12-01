@@ -581,6 +581,26 @@ describe('the alert responder', () => {
     MATE_SLACK_ALLOWED_CHANNEL_IDS: 'C062BS4GADR',
   };
 
+  test('leaves the web surface off without a people file, and reads its trusted peers as a list', () => {
+    const off = readConfig(minimal);
+    expect(off.web).toEqual({
+      port: 8081,
+      peopleFile: null,
+      trustedProxies: [],
+    });
+    const on = readConfig({
+      ...minimal,
+      MATE_WEB_PORT: '9091',
+      MATE_PEOPLE_FILE: ' /var/run/mate/people/people.json ',
+      MATE_WEB_TRUSTED_PROXIES: ' 10.101.0.0/20 , ,127.0.0.1 ',
+    });
+    expect(on.web).toEqual({
+      port: 9091,
+      peopleFile: '/var/run/mate/people/people.json',
+      trustedProxies: ['10.101.0.0/20', '127.0.0.1'],
+    });
+  });
+
   test('is opt-in to an allowed Slack channel, with the webhook bearer in a file', () => {
     const off = readConfig(minimal);
     expect(off.responderChannel).toBeNull();

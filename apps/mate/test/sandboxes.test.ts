@@ -592,6 +592,16 @@ describe('the manifest', () => {
       /not a snowflake/,
     );
   });
+
+  test('names a web thread by its id, and refuses one that is not a web id', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    expect(sandboxName({ surface: 'web', channelId: 'web', id })).toBe(
+      `mate-web-${id}`,
+    );
+    expect(() =>
+      sandboxName({ surface: 'web', channelId: 'web', id: '../escape' }),
+    ).toThrow(/not a web thread/);
+  });
 });
 
 describe('the mint', () => {

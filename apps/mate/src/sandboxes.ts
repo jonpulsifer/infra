@@ -188,6 +188,7 @@ type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
 const SNOWFLAKE = /^\d{15,22}$/;
 const SLACK_CHANNEL = /^[A-Z][A-Z0-9]{1,20}$/;
 const SLACK_TS = /^\d{10}\.\d{6}$/;
+const WEB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Every part is also a label value, so each surface's ids are validated first.
 export function sandboxName(thread: ThreadRef): string {
@@ -196,6 +197,14 @@ export function sandboxName(thread: ThreadRef): string {
       throw new Error(`thread id ${thread.id} is not a snowflake`);
     }
     return `mate-${thread.id}`;
+  }
+  if (thread.surface === 'web') {
+    if (thread.channelId !== 'web' || !WEB_ID.test(thread.id)) {
+      throw new Error(
+        `thread ${thread.channelId}/${thread.id} is not a web thread`,
+      );
+    }
+    return `mate-web-${thread.id}`;
   }
   if (!SLACK_CHANNEL.test(thread.channelId) || !SLACK_TS.test(thread.id)) {
     throw new Error(

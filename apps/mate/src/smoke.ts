@@ -144,6 +144,8 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     responderChannel: null,
     dreamsChannel: null,
     alertmanagerTokenFile: '/var/run/mate/alertmanager/token',
+    // No people file: the smoke opens no web port.
+    web: { port: 0, peopleFile: null, trustedProxies: [] },
   };
 }
 

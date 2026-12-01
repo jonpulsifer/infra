@@ -1,0 +1,101 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConfigError } from '../src/config.ts';
+import { parsePeople, profilesFor, readPeople } from '../src/people.ts';
+
+const jo = {
+  id: 'jo',
+  name: 'Jo',
+  logins: ['Jo@Example.com'],
+  profile: 'operator',
+  voiceId: null,
+  dailyTurns: 200,
+};
+const kid = {
+  id: 'kid',
+  name: 'Kid',
+  logins: ['kid@example.com', 'kid@github'],
+  profile: 'investigator',
+  voiceId: 'voice-1',
+  dailyTurns: 20,
+};
+
+function refused(raw: unknown, message: string): void {
+  const run = () => parsePeople(raw);
+  expect(run).toThrow(ConfigError);
+  expect(run).toThrow(message);
+}
+
+describe('the people registry', () => {
+  test('finds a person by any of their logins, trimmed and in any case', () => {
+    const people = parsePeople({ people: [jo, kid] });
+    expect(people.signedIn('  jo@example.COM ')?.id).toBe('jo');
+    expect(people.signedIn('kid@github')?.id).toBe('kid');
+    expect(people.signedIn('stranger@example.com')).toBeUndefined();
+    expect(people.get('kid')).toMatchObject({
+      name: 'Kid',
+      profile: 'investigator',
+      voiceId: 'voice-1',
+      dailyTurns: 20,
+    });
+    expect([...people.ids]).toEqual(['jo', 'kid']);
+  });
+
+  test('refuses a profile that is not interactive, naming the ones that are', () => {
+    refused(
+      { people: [{ ...jo, profile: 'custodian' }] },
+      'person jo names profile custodian, which must be one of operator, investigator',
+    );
+    refused({ people: [{ ...jo, profile: 'nope' }] }, 'names profile nope');
+  });
+
+  test('refuses a repeated id, a shared login and mate’s own id', () => {
+    refused({ people: [jo, { ...kid, id: 'jo' }] }, 'person jo appears twice');
+    refused(
+      { people: [jo, { ...kid, logins: ['jo@example.com'] }] },
+      'person kid shares a login with another person',
+    );
+    refused({ people: [{ ...jo, id: 'mate' }] }, "mate's own id");
+  });
+
+  test('refuses a malformed entry without echoing a login', () => {
+    const run = () =>
+      parsePeople({ people: [{ ...jo, logins: ['not a login'] }] });
+    expect(run).toThrow('people.0.logins.0');
+    expect(run).not.toThrow('not a login');
+    refused({ people: [{ ...jo, extra: true }] }, 'people.0');
+    refused({ people: [{ ...jo, id: 'Jo' }] }, 'people.0.id');
+    refused({ people: [{ ...jo, dailyTurns: -1 }] }, 'people.0.dailyTurns');
+    refused({ people: [{ ...jo, logins: [] }] }, 'people.0.logins');
+    refused({ folks: [] }, 'MATE_PEOPLE_FILE');
+  });
+
+  test('offers a person their own profile first, then the narrower ones', () => {
+    const people = parsePeople({ people: [jo, kid] });
+    expect(profilesFor(people.get('jo') ?? jo)).toEqual([
+      'operator',
+      'investigator',
+    ]);
+    expect(profilesFor(people.get('kid') ?? kid)).toEqual(['investigator']);
+  });
+});
+
+describe('readPeople', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mate-people-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('reads the file at boot', () => {
+    const path = join(dir, 'people.json');
+    writeFileSync(path, JSON.stringify({ people: [jo] }));
+    expect(readPeople(path).get('jo')?.name).toBe('Jo');
+  });
+
+  test('refuses a missing or unparsable file', () => {
+    expect(() => readPeople(join(dir, 'absent.json'))).toThrow(ConfigError);
+    const path = join(dir, 'bad.json');
+    writeFileSync(path, '{ people: ');
+    expect(() => readPeople(path)).toThrow('is not JSON');
+  });
+});

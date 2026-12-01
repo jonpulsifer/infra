@@ -25,7 +25,10 @@ import {
   GAVE_UP_WAITING,
   HARNESS_FAILED,
   NEVER_STARTED,
+  NOT_A_PERSON,
   NOTHING_TO_STOP,
+  PERSON_DAY_SPENT,
+  PROFILE_CEILING,
   PROFILE_GONE,
   PROFILE_PLACE,
   PROFILE_UNKNOWN,
@@ -43,6 +46,7 @@ import {
 import {
   AUTOMATION_CONCURRENCY,
   DEFAULT_PROFILE,
+  grantsWithin,
   LANES,
   type Lane,
   laneOf,
@@ -62,6 +66,7 @@ import {
   type Mark,
   type MessageRef,
   type Outcome,
+  type Person,
   type Surface,
   type SurfaceName,
   type ThreadRef,
@@ -236,7 +241,12 @@ function keeps(profile: string, asked: string): string {
   return `${RUNS_AS} ${profile} — a thread keeps the profile it opened with; start a new thread for +${asked}`;
 }
 
-function utcDay(now: number): string {
+/** A `+id` wider than the asker's own profile, which bounds their threads. */
+export function ceilingRefusal(asked: string, ceiling: string): string {
+  return `${PROFILE_CEILING} +${asked} — your threads run as ${ceiling} or narrower`;
+}
+
+export function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
@@ -417,7 +427,11 @@ export class Threads {
     }
     if (await this.deps.store.get(thread.key)) return false;
     thread.profile = profile;
-    const row = await this.deps.store.open(ref, profile.id);
+    const row = await this.deps.store.open(
+      ref,
+      profile.id,
+      surface.person?.(asker)?.id ?? null,
+    );
     thread.row = row;
     thread.turns = row.turns;
     // In the thread, so a replay after the session is set aside still has it.
@@ -451,7 +465,11 @@ export class Threads {
       this.backlog.push(message);
       return;
     }
-    const stripped = stripMention(message.content, surface.me);
+    // The web has no mentions, and its attachments keep their indentation.
+    const stripped =
+      surface.name === 'web'
+        ? message.content.trim()
+        : stripMention(message.content, surface.me);
     // The tag rides this prompt, so no later message changes what it asked for.
     const tag = profileTag(stripped);
     const prompt: Prompt = {
@@ -1032,6 +1050,9 @@ export class Threads {
       if (!profile) {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
+      const asker = thread.pending[0]?.authorId ?? null;
+      const beyond = asker ? this.beyond(thread.surface, asker, profile) : null;
+      if (beyond) return await this.refuseProfile(thread, beyond);
       // Only `start` births a non-interactive row; chat never does, even for
       // a thread whose row was swept.
       if (!stored && profile.mode !== 'interactive') {
@@ -1045,7 +1066,11 @@ export class Threads {
         this.pumpWaiting();
         return await this.pump(thread);
       }
-      const row = await store.open(thread.ref, profile.id);
+      const row = await store.open(
+        thread.ref,
+        profile.id,
+        asker ? (thread.surface.person?.(asker)?.id ?? null) : null,
+      );
       if (thread.removed) {
         // The delete ran while the row opened, so the open wrote it back.
         await store
@@ -1217,7 +1242,8 @@ export class Threads {
     const refusal =
       prompt.asked && prompt.asked !== thread.profile.id
         ? keeps(thread.profile.id, prompt.asked)
-        : this.budgetRefusal(thread);
+        : (this.beyond(thread.surface, prompt.authorId, thread.profile) ??
+          this.budgetRefusal(thread));
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
       this.drop(thread);
@@ -1243,21 +1269,15 @@ export class Threads {
     if (!session) return;
     const { profile } = thread;
     const cap = profile.budget.turnsPerDay;
+    const person = thread.surface.person?.(prompt.authorId);
     // The first await after the budget check and dayTurns push, so two turns
     // starting at once cannot both pass a cap with room for one. A profile's
-    // own day cap is claimed in the store, atomic across processes.
-    if (cap !== null) {
+    // and a person's own day caps are claimed in the store, atomic across
+    // processes.
+    if (cap !== null || person) {
       let refusal: string | null = null;
       try {
-        if (
-          !(await this.deps.store.claimTurn(
-            profile.id,
-            utcDay(clock.now()),
-            cap,
-          ))
-        ) {
-          refusal = `${DAY_SPENT} ${cap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
-        }
+        refusal = await this.claimDay(profile, person, utcDay(clock.now()));
       } catch (error) {
         this.storeFailed(thread, 'rows', error);
         refusal = STORE_DOWN;
@@ -1309,6 +1329,44 @@ export class Threads {
     if (result.reset) thread.replay = true;
     await this.ended(thread, reply, [prompt.message], result);
     await this.turnDone(thread);
+  }
+
+  /** Claims the turn against each day cap that applies; the refusal, or null when it runs. */
+  private async claimDay(
+    profile: Profile,
+    person: Person | undefined,
+    day: string,
+  ): Promise<string | null> {
+    const { store } = this.deps;
+    if (
+      person &&
+      !(await store.claimPersonTurn(person.id, day, person.dailyTurns))
+    ) {
+      this.metrics.personCapped(person.id);
+      return `${PERSON_DAY_SPENT} ${person.dailyTurns} turns is spent — it resets at 00:00 UTC`;
+    }
+    const cap = profile.budget.turnsPerDay;
+    if (cap !== null && !(await store.claimTurn(profile.id, day, cap))) {
+      return `${DAY_SPENT} ${cap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
+    }
+    return null;
+  }
+
+  /**
+   * On a surface whose users are people: why `profile` may not run for
+   * `asker`, whose own profile is the ceiling, or null when it may.
+   */
+  private beyond(
+    surface: Surface,
+    asker: string,
+    profile: Profile,
+  ): string | null {
+    if (!surface.person) return null;
+    const person = surface.person(asker);
+    if (!person) return NOT_A_PERSON;
+    const ceiling = this.profiles.get(person.profile);
+    if (ceiling && grantsWithin(profile.grants, ceiling.grants)) return null;
+    return ceilingRefusal(profile.id, person.profile);
   }
 
   private reply(thread: Thread, asker: string): Reply {

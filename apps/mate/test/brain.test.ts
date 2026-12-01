@@ -22,6 +22,7 @@ import { openStorage, storageExists } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { Type } from 'typebox';
 import {
+  askedBy,
   NO_TEXT,
   PiBrain,
   type PiBrainDeps,
@@ -158,13 +159,26 @@ const DREAMER = PROFILES.get('dreamer') as Profile;
 /** Operator's powers, with a turn cut at 300ms. */
 const SHORT: Profile = { ...OPERATOR, id: 'short' };
 const PROMPTS: Record<string, SystemPrompts> = {
-  operator: { discord: 'You help on Discord.', slack: 'You help on Slack.' },
+  operator: {
+    discord: 'You help on Discord.',
+    slack: 'You help on Slack.',
+    web: 'You help on the web.',
+  },
   investigator: {
     discord: 'You look on Discord.',
     slack: 'You look on Slack.',
+    web: 'You look on the web.',
   },
-  dreamer: { discord: 'You dream on Discord.', slack: 'You dream on Slack.' },
-  short: { discord: 'You hurry on Discord.', slack: 'You hurry on Slack.' },
+  dreamer: {
+    discord: 'You dream on Discord.',
+    slack: 'You dream on Slack.',
+    web: 'You dream on the web.',
+  },
+  short: {
+    discord: 'You hurry on Discord.',
+    slack: 'You hurry on Slack.',
+    web: 'You hurry on the web.',
+  },
 };
 
 function brainProfile(
@@ -1639,6 +1653,24 @@ describe('profiles', () => {
     expect(built.hands.profiles).toEqual([
       { key: investigating.row.key, profile: 'investigator' },
       { key: operating.row.key, profile: 'operator' },
+    ]);
+  });
+
+  test("a web thread's prompt names its person by display name, and a person-less one names nobody", async () => {
+    const model = faux();
+    const asked = seen(model);
+    const built = build(model, {
+      personName: (id) => (id === 'jo' ? 'Jo' : undefined),
+    });
+    const web: ThreadRef = { surface: 'web', channelId: 'web', id: 'w-1' };
+    const row = await built.store.open(web, 'operator', 'jo');
+    const session = await built.brain.open(row);
+    await built.brain.prompt(session, 'hi', new Recorder(), ASKER);
+    const other = await opened(built);
+    await built.brain.prompt(other.session, 'hi', new Recorder(), ASKER);
+    expect(asked.map((one) => one.systemPrompt)).toEqual([
+      `You help on the web.\n\n${askedBy('Jo')}`,
+      'You help on Discord.',
     ]);
   });
 

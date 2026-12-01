@@ -374,7 +374,7 @@ describe('loadSystemPrompts', () => {
 });
 
 describe('each profile', () => {
-  test('has a prompt for both surfaces', async () => {
+  test('has a prompt for every surface', async () => {
     const { all } = await load(REPO);
     expect(Object.keys(all).sort()).toEqual([
       'custodian',
@@ -384,8 +384,11 @@ describe('each profile', () => {
       'responder',
     ]);
     for (const prompts of Object.values(all)) {
-      expect(Object.keys(prompts).sort()).toEqual(['discord', 'slack']);
+      expect(Object.keys(prompts).sort()).toEqual(['discord', 'slack', 'web']);
     }
+    expect(all.operator?.web).toContain(
+      'You are answering in a web chat thread.',
+    );
   });
 
   test('starts with the persona and its own preamble, and shares AGENTS.md and the skills', async () => {
@@ -520,6 +523,7 @@ describe('brainProfiles', () => {
         {
           discord: `${profile.id} on Discord`,
           slack: `${profile.id} on Slack`,
+          web: `${profile.id} on the web`,
         },
       ]),
     );

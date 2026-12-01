@@ -233,6 +233,69 @@ for (const [kind, storeOf] of stores) {
   });
 }
 
+for (const [kind, storeOf] of stores) {
+  describe(`people in the ${kind} store`, () => {
+    const web = (): ThreadRef => ({
+      surface: 'web',
+      channelId: 'web',
+      id: crypto.randomUUID(),
+    });
+
+    test('a web row is created closed under its person, who it keeps when it opens', async () => {
+      const store = storeOf(new FakeClock());
+      const thread = web();
+      const person = `jo${++serial}`;
+      expect(await store.create(thread, 'investigator', person)).toBe(true);
+      expect(await store.create(thread, 'operator', 'kid')).toBe(false);
+      const created = await store.get(`web:${thread.id}`);
+      expect(created).toMatchObject({
+        state: 'closed',
+        profile: 'investigator',
+        person,
+        turns: 0,
+      });
+      const opened = await store.open(thread, 'operator', 'kid');
+      expect(opened).toMatchObject({
+        state: 'open',
+        profile: 'investigator',
+        person,
+      });
+      expect((await store.open(ref(), 'operator')).person).toBeNull();
+    });
+
+    test("lists one person's web rows", async () => {
+      const store = storeOf(new FakeClock());
+      const person = `jo${++serial}`;
+      const mine = [web(), web()];
+      for (const thread of mine) await store.create(thread, 'operator', person);
+      await store.create(web(), 'operator', `${person}-other`);
+      const listed = await store.list({ surface: 'web', person });
+      expect(listed.map((row) => row.ref.id).sort()).toEqual(
+        mine.map((thread) => thread.id).sort(),
+      );
+    });
+
+    test("a person's day grants its turns, counts them, and refuses past the cap", async () => {
+      const store = storeOf(new FakeClock());
+      const person = `jo${++serial}`;
+      expect(await store.personTurns(person, '2026-10-01')).toBe(0);
+      const granted = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          store.claimPersonTurn(person, '2026-10-01', 3),
+        ),
+      );
+      expect(granted.filter(Boolean)).toHaveLength(3);
+      expect(await store.personTurns(person, '2026-10-01')).toBe(3);
+      expect(await store.claimPersonTurn(person, '2026-10-02', 3)).toBe(true);
+      expect(await store.claimPersonTurn(`${person}-b`, '2026-10-01', 0)).toBe(
+        false,
+      );
+      // A person's day is apart from any profile's of the same name.
+      expect(await store.claimTurn(person, '2026-10-01', 1)).toBe(true);
+    });
+  });
+}
+
 describe('a Slack event claim', () => {
   test('is won once across processes, and forgotten a day later', async () => {
     const clock = new FakeClock();

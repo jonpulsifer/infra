@@ -4,6 +4,7 @@ import {
   type BaseTool,
   effectiveGrants,
   type Grants,
+  grantsWithin,
   investigatorPreamble,
   lists,
   type Network,
@@ -14,6 +15,7 @@ import {
   strayTag,
   sweepable,
   validateProfiles,
+  withinCeiling,
 } from '../src/profiles.ts';
 
 const LIMITS = { turnTimeoutMs: 45 * 60_000 };
@@ -224,6 +226,58 @@ describe('the declared profiles', () => {
 
   test('retention sweeps only the profiles with the default grants', () => {
     expect(sweepable()).toEqual(['operator', 'custodian']);
+  });
+});
+
+describe('grantsWithin', () => {
+  const none: Grants = {
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: false,
+    switchboard: false,
+    vault: false,
+  };
+
+  test('kube reaches admin over reader over none', () => {
+    const kube = (k: Grants['kube']): Grants => ({ ...none, kube: k });
+    expect(grantsWithin(kube('reader'), kube('admin'))).toBe(true);
+    expect(grantsWithin(kube(null), kube('reader'))).toBe(true);
+    expect(grantsWithin(kube('admin'), kube('admin'))).toBe(true);
+    expect(grantsWithin(kube('admin'), kube('reader'))).toBe(false);
+    expect(grantsWithin(kube('reader'), kube(null))).toBe(false);
+  });
+
+  test('each true needs a true above it, and a false fits under anything', () => {
+    for (const flag of [
+      'github',
+      'ssh',
+      'talos',
+      'kthxSites',
+      'switchboard',
+      'vault',
+    ] as const) {
+      const on: Grants = { ...none, [flag]: true };
+      expect(grantsWithin(on, none)).toBe(false);
+      expect(grantsWithin(on, on)).toBe(true);
+      expect(grantsWithin(none, on)).toBe(true);
+    }
+  });
+
+  test('investigator fits under operator, and not the other way', () => {
+    expect(grantsWithin(investigator.grants, operator.grants)).toBe(true);
+    expect(grantsWithin(operator.grants, investigator.grants)).toBe(false);
+  });
+
+  test('a ceiling offers only the interactive profiles under it', () => {
+    expect(withinCeiling(operator).map((p) => p.id)).toEqual([
+      'operator',
+      'investigator',
+    ]);
+    expect(withinCeiling(investigator).map((p) => p.id)).toEqual([
+      'investigator',
+    ]);
   });
 });
 
