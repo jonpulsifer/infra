@@ -67,6 +67,7 @@ export interface WebApiDeps extends WebCore {
   readonly metrics: Pick<Instruments, 'webMessage'>;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly pingMs?: number;
+  readonly defaultVoice?: () => boolean;
 }
 
 /** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
@@ -297,7 +298,7 @@ export class WebApi {
         id: person.id,
         name: person.name,
         profile: person.profile,
-        voice: person.voiceId !== null,
+        voice: person.voiceId !== null || this.deps.defaultVoice?.() === true,
       },
       profiles: profilesFor(person, this.profiles),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
@@ -610,15 +611,6 @@ export function webSide(options: WebSideOptions): WebSide {
         log,
         busy: (id) => busy(core.threads, id),
       });
-      const api = new WebApi({
-        ...core,
-        surface,
-        people,
-        trustedProxies: config.trustedProxies,
-        clock,
-        log,
-        metrics,
-      });
       const handlers = talkHandlers({
         config: options.voice ?? null,
         clock,
@@ -667,6 +659,16 @@ export function webSide(options: WebSideOptions): WebSide {
             page.find((message) => message.role === 'assistant')?.text ?? null
           );
         },
+      });
+      const api = new WebApi({
+        ...core,
+        surface,
+        people,
+        trustedProxies: config.trustedProxies,
+        clock,
+        log,
+        metrics,
+        defaultVoice: () => handlers.available(),
       });
       active = handlers.calls;
       active?.setLane(lane);

@@ -82,6 +82,7 @@ interface RigOptions {
   trusted?: readonly string[];
   rows?: MemoryThreadStore;
   messages?: MemoryWebStore;
+  defaultVoice?: boolean;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -127,6 +128,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     surface,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
+    defaultVoice: () => opts.defaultVoice ?? false,
     clock,
     log,
     metrics,
@@ -274,6 +276,12 @@ describe('the trust rule', () => {
 });
 
 describe('GET /api/me', () => {
+  test('offers the configured fallback voice to a person without a voice id', async () => {
+    const r = await rig({ defaultVoice: true });
+    const me = await (await r.call('/api/me', { login: KID })).json();
+    expect(me.person.voice).toBe(true);
+  });
+
   test('names the person, the profiles under their ceiling, and their day', async () => {
     const r = await rig();
     await opened(r, 'hello');
