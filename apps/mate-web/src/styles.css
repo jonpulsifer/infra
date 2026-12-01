@@ -504,6 +504,20 @@ button {
   color: var(--muted);
 }
 
+.steps summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.steps-current {
+  color: var(--text);
+}
+
+.steps-count {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
 .steps ol {
   margin: 4px 0;
   padding-left: 20px;
