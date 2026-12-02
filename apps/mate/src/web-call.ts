@@ -30,6 +30,7 @@ import type { Clock, Handle } from './clock.ts';
 import type { WebVoiceConfig } from './config.ts';
 import { type Log, plain } from './log.ts';
 import type { VoiceLane } from './speech-engine.ts';
+import { VOICE_PROFILES, type VoiceProfile } from './voice-profiles.ts';
 import { Talk } from './voice-talk.ts';
 import {
   CHANNEL_MEMBERS_TOOL,
@@ -96,28 +97,28 @@ export interface SpeechTimers {
   clearTicker?: typeof clearInterval;
 }
 
-export interface WebCallOptions {
-  person: TalkPerson;
-  thread: string;
+export interface WebCallOptions extends CallRequest {
   config: WebVoiceConfig;
-  socket: CallSocket;
   connect: Connect;
   readKey(): Promise<string>;
   lane: VoiceLane | null;
-  work: CallWork | null;
   clock: Clock;
   log: Log;
-  /** Each committed line of the call, for its thread. */
-  transcript(role: 'user' | 'agent', text: string): void;
   /** Called once, when the call ends for any reason. */
   onEnd(reason: string): void;
   timers?: SpeechTimers;
 }
 
 /** The lane's system prompt for a browser call with `name`. */
-export function webVoicePrompt(name: string): string {
+export function webVoicePrompt(
+  name: string,
+  voiceProfile?: VoiceProfile | null,
+): string {
+  const direction = voiceProfile
+    ? ` ${VOICE_PROFILES[voiceProfile].direction}`
+    : '';
   return `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
-Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
+Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.${direction}
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
@@ -228,7 +229,7 @@ export class WebCall {
       callId: `web:${person.id}:${clock.now()}`,
       lane: options.lane,
       log,
-      prompt: webVoicePrompt(person.name),
+      prompt: webVoicePrompt(person.name, options.voiceProfile),
       speak: (text, final) => this.speak(text, final),
       announce: (text) => this.say(text),
       transcript: (role, text) => options.transcript(role, text),
@@ -409,8 +410,10 @@ export interface WebCallsOptions {
 export interface CallRequest {
   person: TalkPerson;
   thread: string;
+  voiceProfile?: VoiceProfile | null;
   socket: CallSocket;
   work: CallWork | null;
+  /** Each committed line of the call, for its thread. */
   transcript(role: 'user' | 'agent', text: string): void;
 }
 
@@ -447,17 +450,13 @@ export class WebCalls {
       this.options.readKey ??
       (async () => (await Bun.file(config.keyFile).text()).trim());
     const call: WebCall = new WebCall({
-      person,
-      thread: request.thread,
+      ...request,
       config,
-      socket: request.socket,
       connect: this.options.connect ?? connectWithHeaders,
       readKey,
       lane: this.lane,
-      work: request.work,
       clock,
       log,
-      transcript: request.transcript,
       onEnd: () => {
         if (this.calls.get(person.id) === call) this.calls.delete(person.id);
       },
@@ -486,6 +485,7 @@ export class WebCalls {
 /** What a `/talk` socket carries from the upgrade to its handlers. */
 export interface TalkSocketData {
   kind: 'talk';
+  voiceProfile: VoiceProfile | null;
   person: TalkPerson;
   thread: string;
   call: WebCall | null;
@@ -534,6 +534,7 @@ export interface TalkHandlers {
     server: Upgrader,
     person: TalkPerson,
     thread: string,
+    voiceProfile?: VoiceProfile | null,
   ): Response | undefined;
 }
 
@@ -557,14 +558,20 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
   return {
     calls,
     available,
-    upgrade(request, server, person, thread) {
+    upgrade(request, server, person, thread, voiceProfile = null) {
       if (!available()) {
         return Response.json(
           { error: 'Voice calls are off: mate has no ElevenLabs key.' },
           { status: 503 },
         );
       }
-      const data: TalkSocketData = { kind: 'talk', person, thread, call: null };
+      const data: TalkSocketData = {
+        kind: 'talk',
+        person,
+        thread,
+        voiceProfile,
+        call: null,
+      };
       return server.upgrade(request, { data })
         ? undefined
         : Response.json(
@@ -579,10 +586,11 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1011, 'off');
           return;
         }
-        const { person, thread } = ws.data;
+        const { person, thread, voiceProfile } = ws.data;
         ws.data.call = calls.open({
           person,
           thread,
+          voiceProfile,
           socket: {
             send: (data) => {
               ws.send(data);

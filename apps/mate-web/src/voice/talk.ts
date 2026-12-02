@@ -40,10 +40,14 @@ export function parseTalk(data: string): TalkMessage | null {
 export function talkUrl(
   location: { protocol: string; host: string },
   thread: string | null,
+  voiceProfile = '',
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  const query = thread ? `?thread=${encodeURIComponent(thread)}` : '';
-  return `${scheme}://${location.host}/talk${query}`;
+  const query = [];
+  if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
+  if (voiceProfile)
+    query.push(`voiceProfile=${encodeURIComponent(voiceProfile)}`);
+  return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
 }
 
 /** What the call panel shows of the conversation. */

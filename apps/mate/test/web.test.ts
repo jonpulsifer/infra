@@ -297,6 +297,10 @@ describe('GET /api/me', () => {
     const r = await rig({ defaultVoice: true });
     const me = await (await r.call('/api/me', { login: KID })).json();
     expect(me.person.voice).toBe(true);
+    expect(me.voiceProfiles).toEqual([
+      { id: 'village-quebecer', label: 'Village Quebecer' },
+      { id: 'newfoundlander', label: 'Newfoundlander' },
+    ]);
   });
 
   test('names the person, the profiles under their ceiling, and their day', async () => {
@@ -898,18 +902,51 @@ describe('browser calls', () => {
     const server = {
       requestIP: () => ({ address: '127.0.0.1' }),
     } as unknown as Bun.Server<unknown>;
-    const upgrade = (_person: unknown, thread: string) =>
-      Response.json({ thread });
-    const request = (thread: string, origin = r.url, login = JO) =>
-      new Request(`${r.url}/talk${thread ? `?thread=${thread}` : ''}`, {
+    const upgrade = (
+      _person: unknown,
+      thread: string,
+      voiceProfile: string | null,
+    ) => Response.json({ thread, voiceProfile });
+    const request = (
+      thread: string,
+      origin = r.url,
+      login = JO,
+      voiceProfile?: string,
+    ) => {
+      const url = new URL('/talk', r.url);
+      if (thread) url.searchParams.set('thread', thread);
+      if (voiceProfile !== undefined)
+        url.searchParams.set('voiceProfile', voiceProfile);
+      return new Request(url, {
         headers: { [LOGIN_HEADER]: login, origin, upgrade: 'websocket' },
       });
-    const created = await api.call(request(''), server, upgrade);
+    };
+    const bad = await api.call(
+      request('', r.url, JO, 'constructor'),
+      server,
+      upgrade,
+    );
+    expect(bad?.status).toBe(400);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+    const created = await api.call(
+      request('', r.url, JO, 'newfoundlander'),
+      server,
+      upgrade,
+    );
     if (!created) throw new Error('call did not answer');
     expect(created.status).toBe(200);
-    const id = ((await created.json()) as { thread: string }).thread;
+    const { thread: id, voiceProfile } = (await created.json()) as {
+      thread: string;
+      voiceProfile: string;
+    };
+    expect(voiceProfile).toBe('newfoundlander');
     expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
-    expect((await api.call(request(id), server, upgrade))?.status).toBe(200);
+    const defaultCall = await api.call(request(id), server, upgrade);
+    expect(defaultCall?.status).toBe(200);
+    expect(await defaultCall?.json()).toEqual({
+      thread: id,
+      voiceProfile: null,
+    });
     const proxied = (origin: string) =>
       new Request(`http://mate.example:8081/talk?thread=${id}`, {
         headers: { [LOGIN_HEADER]: JO, origin, upgrade: 'websocket' },

@@ -225,36 +225,46 @@ describe('a browser call', () => {
     expect(call.counts.bargeIns).toBe(0);
   });
 
-  test('the lane speaks to the person by name, with the thread’s tools and no channel roster', async () => {
-    const seen: { tools: string[]; prompt?: string }[] = [];
-    const h = harness({
-      async *reply(_turns, _signal, _id, tools = [], say = {}) {
-        seen.push({
-          tools: tools.map((tool) => tool.name),
-          ...(say.prompt ? { prompt: say.prompt } : {}),
-        });
-        yield 'Okay. ';
-      },
-    });
-    const browser = new Browser();
-    h.calls.open({
-      person: ANNA,
-      thread: 't-anna',
-      socket: browser,
-      work: {
-        startTask: async () => 't-anna',
-        threadState: () => 'idle',
-        recall: null,
-        now: () => h.clock.now(),
-      },
-      transcript: () => {},
-    });
-    await settle();
-    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
-    await settle();
-    expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
-    expect(seen[0]?.prompt).toContain('browser voice call with Anna');
-  });
+  test.each([
+    [null, 'plain spoken English'],
+    ['village-quebecer', 'heavily French-influenced English'],
+    ['newfoundlander', 'hooks in your line'],
+  ] as const)(
+    'the lane gets voice profile %s and retains the thread’s tools',
+    async (voiceProfile, direction) => {
+      const seen: { tools: string[]; prompt?: string }[] = [];
+      const h = harness({
+        async *reply(_turns, _signal, _id, tools = [], say = {}) {
+          seen.push({
+            tools: tools.map((tool) => tool.name),
+            ...(say.prompt ? { prompt: say.prompt } : {}),
+          });
+          yield 'Okay. ';
+        },
+      });
+      const browser = new Browser();
+      h.calls.open({
+        person: ANNA,
+        thread: 't-anna',
+        socket: browser,
+        voiceProfile,
+        work: {
+          startTask: async () => 't-anna',
+          threadState: () => 'idle',
+          recall: null,
+          now: () => h.clock.now(),
+        },
+        transcript: () => {},
+      });
+      await settle();
+      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+      await settle();
+      expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
+      expect(seen[0]?.prompt).toContain('browser voice call with Anna');
+      expect(seen[0]?.prompt).toContain(direction);
+      if (!voiceProfile) expect(seen[0]?.prompt).not.toContain('playful');
+    },
+  );
 
   test('says how work it started went once the thread settles', async () => {
     let round = 0;
@@ -424,6 +434,7 @@ describe('the /talk handlers', () => {
       },
       ANNA,
       't-anna',
+      'village-quebecer',
     );
     expect(answer).toBeUndefined();
     expect(handlers.available()).toBe(true);
@@ -431,6 +442,7 @@ describe('the /talk handlers', () => {
       kind: 'talk',
       person: ANNA,
       thread: 't-anna',
+      voiceProfile: 'village-quebecer',
     });
     const sent: (string | Uint8Array)[] = [];
     let closed: string | null = null;

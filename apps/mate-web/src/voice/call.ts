@@ -26,6 +26,7 @@ export class Call {
 
   constructor(
     private readonly thread: string | null,
+    private readonly voiceProfile: string,
     private readonly handlers: CallHandlers,
   ) {
     this.context = new AudioContext({ latencyHint: 'interactive' });
@@ -64,7 +65,9 @@ export class Call {
       .connect(sink)
       .connect(this.context.destination);
 
-    const socket = new WebSocket(talkUrl(location, this.thread));
+    const socket = new WebSocket(
+      talkUrl(location, this.thread, this.voiceProfile),
+    );
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
