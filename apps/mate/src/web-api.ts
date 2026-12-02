@@ -22,6 +22,11 @@ import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
+import {
+  isVoiceProfile,
+  VOICE_PROFILES,
+  type VoiceProfile,
+} from './voice-profiles.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
 import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
@@ -335,13 +340,21 @@ export class WebApi {
 
   private async me(person: PersonEntry): Promise<Response> {
     const { rows, clock } = this.deps;
+    const defaultVoice = this.deps.defaultVoice?.() === true;
     return json({
       person: {
         id: person.id,
         name: person.name,
         profile: person.profile,
-        voice: person.voiceId !== null || this.deps.defaultVoice?.() === true,
+        voice: person.voiceId !== null || defaultVoice,
       },
+      ...(defaultVoice
+        ? {
+            voiceProfiles: Object.entries(VOICE_PROFILES).map(
+              ([id, { label }]) => ({ id, label }),
+            ),
+          }
+        : {}),
       profiles: profilesFor(person, this.profiles),
       models: this.deps.models ?? [],
       ...(this.deps.modelFor
@@ -541,7 +554,11 @@ export class WebApi {
   async call(
     request: Request,
     server: Bun.Server<unknown>,
-    upgrade: (person: PersonEntry, thread: string) => Response | undefined,
+    upgrade: (
+      person: PersonEntry,
+      thread: string,
+      voiceProfile: VoiceProfile | null,
+    ) => Response | undefined,
   ): Promise<Response | undefined> {
     const who = this.identify(request, server);
     if (who instanceof Response) return who;
@@ -553,7 +570,11 @@ export class WebApi {
       return failed(426, 'a call needs a WebSocket upgrade');
     if (!fromMate(request)) return failed(403, 'a call must come from mate');
     try {
-      const raw = new URL(request.url).searchParams.get('thread');
+      const params = new URL(request.url).searchParams;
+      const voiceProfile = params.get('voiceProfile');
+      if (voiceProfile !== null && !isVoiceProfile(voiceProfile))
+        return failed(400, 'invalid voice profile');
+      const raw = params.get('thread');
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
         return failed(400, 'invalid thread');
       let thread = raw;
@@ -562,7 +583,7 @@ export class WebApi {
         thread = crypto.randomUUID();
         await this.deps.rows.create(webRef(thread), who.profile, who.id);
       }
-      return upgrade(who, thread);
+      return upgrade(who, thread, voiceProfile);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -808,8 +829,14 @@ export function webSide(options: WebSideOptions): WebSide {
             fetch: (request, served) =>
               new URL(request.url).pathname === TALK_PATH
                 ? handlers.available()
-                  ? api.call(request, served, (person, thread) =>
-                      handlers.upgrade(request, served, person, thread),
+                  ? api.call(request, served, (person, thread, voiceProfile) =>
+                      handlers.upgrade(
+                        request,
+                        served,
+                        person,
+                        thread,
+                        voiceProfile,
+                      ),
                     )
                   : Response.json(
                       { error: 'Voice calls are off.' },

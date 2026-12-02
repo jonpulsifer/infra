@@ -19,6 +19,16 @@ describe('the talk socket', () => {
     );
   });
 
+  test('sends the selected voice profile with or without a thread', () => {
+    const page = { protocol: 'https:', host: 'mate.example.ts.net' };
+    expect(talkUrl(page, null, 'village-quebecer')).toBe(
+      'wss://mate.example.ts.net/talk?voiceProfile=village-quebecer',
+    );
+    expect(talkUrl(page, 'th 1', 'newfoundlander')).toBe(
+      'wss://mate.example.ts.net/talk?thread=th%201&voiceProfile=newfoundlander',
+    );
+  });
+
   test('parses the server frames and drops anything else', () => {
     expect(parseTalk('{"type":"ready","thread":"t1"}')).toEqual({
       type: 'ready',

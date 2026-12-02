@@ -103,6 +103,12 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   });
   const [profile, setProfile] = useState(me.person.profile);
   const [model, setModel] = useState('');
+  const [voiceProfile, setVoiceProfile] = useState('');
+  const selectedVoiceProfile = me.voiceProfiles?.some(
+    ({ id }) => id === voiceProfile,
+  )
+    ? voiceProfile
+    : '';
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -165,7 +171,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   currentRef.current = currentId;
 
   const startCall = () => {
-    callRef.current = new Call(currentId, {
+    callRef.current = new Call(currentId, selectedVoiceProfile, {
       onState: (state, reason) => {
         if (state !== 'ended') {
           setCall((c) => c && { ...c, state });
@@ -237,6 +243,24 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               fallback model
             </span>
           )}
+          {me.person.voice &&
+            !call &&
+            !current?.source &&
+            !!me.voiceProfiles?.length && (
+              <select
+                className="profile-picker"
+                aria-label="Voice profile"
+                value={selectedVoiceProfile}
+                onChange={(event) => setVoiceProfile(event.target.value)}
+              >
+                <option value="">Default voice</option>
+                {me.voiceProfiles.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
           {me.person.voice && !call && !current?.source && (
             <button
               type="button"

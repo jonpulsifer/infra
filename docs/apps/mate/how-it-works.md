@@ -128,6 +128,8 @@ The bridge can hear and speak itself, when `MATE_VOICE_ELEVENLABS_VOICE_ID` name
 
 Both files are Discord wrappers, Opus in and the 48 kHz stereo player out, around `packages/mate-voice-speech/`, which holds the Scribe and dialogue sessions, their URLs and message schemas, and the clause splitter. mate's browser calls in `apps/mate/src/web-call.ts` run the same sessions on raw PCM.
 
+Before starting a browser call, choose a **Voice profile** beside the call button. The options in `apps/mate/src/voice-profiles.ts` change how mate phrases its spoken replies for that call, not which ElevenLabs voice reads them. **Default voice** adds no style instructions. Discord calls and text replies are unchanged.
+
 `playback.ts` plays each utterance as one stream through the same player as the join tone, in its turn in the queue: the stream starts once it holds `JITTER_MS` of audio, the chunks after it join the same resource, the player fills an underrun of up to `MAX_MISSED_FRAMES` frames with silence, and the context's final message ends the stream.
 
 `native.ts` holds the floor between them: the owner speaking while mate speaks is a barge-in, which closes the context, stops the player and tells mate how many characters were voiced; a transcript made mostly of mate's own words from the last eight seconds is echo through the owner's speakers and is dropped.

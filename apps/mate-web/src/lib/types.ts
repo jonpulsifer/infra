@@ -34,6 +34,7 @@ export type Attachment = { name: string; type: string; text: string };
 export type Me = {
   person: { id: string; name: string; profile: string; voice: boolean };
   profiles: string[];
+  voiceProfiles?: { id: string; label: string }[];
   models?: string[];
   profileModels?: Record<string, string>;
   turnsToday?: number;
