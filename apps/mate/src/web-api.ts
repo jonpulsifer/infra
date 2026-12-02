@@ -56,6 +56,7 @@ export interface WebCore {
   readonly messages: WebStore;
   /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
+  readonly models?: readonly string[];
   readonly recall?: RecallSource | null;
 }
 
@@ -85,6 +86,7 @@ export type ThreadView = {
   id: string;
   title: string;
   profile: string;
+  model?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   updatedAt: string;
   source?: 'slack' | 'discord';
@@ -101,7 +103,10 @@ const Post = z.strictObject({
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
 });
 
-const Create = Post.extend({ profile: z.string().optional() });
+const Create = Post.extend({
+  profile: z.string().optional(),
+  model: z.string().optional(),
+});
 
 type PostBody = z.infer<typeof Post>;
 
@@ -337,6 +342,7 @@ export class WebApi {
         voice: person.voiceId !== null || this.deps.defaultVoice?.() === true,
       },
       profiles: profilesFor(person, this.profiles),
+      models: this.deps.models ?? [],
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
       dailyTurns: person.dailyTurns,
       fallback: this.deps.fallback(),
@@ -397,6 +403,7 @@ export class WebApi {
       id: row.ref.id,
       title: title(first),
       profile: row.profile,
+      model: row.model,
       state: viewState(this.deps.threads.stateOf(row.key), row),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
@@ -464,7 +471,10 @@ export class WebApi {
     );
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    await this.deps.rows.create(ref, profile, person.id);
+    if (body.model && !(this.deps.models ?? []).includes(body.model)) {
+      throw new Refusal(400, 'this model is not available');
+    }
+    await this.deps.rows.create(ref, profile, person.id, body.model);
     const content = withFiles(body);
     const message = await this.deps.surface.store(id, {
       role: 'user',

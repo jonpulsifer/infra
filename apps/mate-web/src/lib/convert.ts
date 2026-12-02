@@ -13,6 +13,7 @@ export type Custom = {
   outcome?: Outcome | null;
   status?: string | null;
   steps?: string[];
+  tools?: ToolCall[];
 };
 
 export const LIVE_ID = 'live';
@@ -26,20 +27,8 @@ export function items(view: ThreadView): Item[] {
   return [...stored, { kind: 'live', id: LIVE_ID, turn: view.turn }];
 }
 
-const toolPart = (tool: ToolCall) =>
-  ({
-    type: 'tool-call',
-    toolCallId: tool.id,
-    toolName: tool.title,
-    args: { state: tool.state },
-    result: tool.state === 'in_progress' ? undefined : tool.state,
-    isError: tool.state === 'error',
-  }) as const;
-
-const assistantContent = (text: string, tools: readonly ToolCall[]) => [
-  ...tools.map(toolPart),
-  ...(text ? [{ type: 'text' as const, text }] : []),
-];
+const assistantContent = (text: string) =>
+  text ? [{ type: 'text' as const, text }] : [];
 
 function status(outcome: Outcome | null): ThreadMessageLike['status'] {
   switch (outcome) {
@@ -64,11 +53,12 @@ export function toThreadMessage(item: Item): ThreadMessageLike {
     const custom: Custom = {
       status: item.turn.status,
       steps: item.turn.steps,
+      tools: item.turn.tools,
     };
     return {
       id: item.id,
       role: 'assistant',
-      content: assistantContent(item.turn.text, item.turn.tools),
+      content: assistantContent(item.turn.text),
       status: { type: 'running' },
       metadata: { custom },
     };
@@ -91,11 +81,15 @@ export function toThreadMessage(item: Item): ThreadMessageLike {
         content: [{ type: 'text', text: message.text }],
       };
     case 'assistant': {
-      const custom: Custom = { outcome: message.outcome, steps: message.steps };
+      const custom: Custom = {
+        outcome: message.outcome,
+        steps: message.steps,
+        tools: message.tools,
+      };
       return {
         ...base,
         role: 'assistant',
-        content: assistantContent(message.text, message.tools),
+        content: assistantContent(message.text),
         status: status(message.outcome),
         metadata: { custom },
       };

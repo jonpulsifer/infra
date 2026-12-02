@@ -463,6 +463,20 @@ button {
   color: var(--accent);
 }
 
+.tools-summary {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tools-summary summary {
+  cursor: pointer;
+}
+
+.tools-list {
+  margin-top: 6px;
+}
+
 .tool {
   display: flex;
   align-items: center;

@@ -91,6 +91,7 @@ interface RigOptions {
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
   archive?: WebArchive;
+  models?: string[];
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -133,6 +134,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     rows,
     messages,
     fallback: () => state.fallback,
+    models: opts.models,
     surface,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -303,6 +305,7 @@ describe('GET /api/me', () => {
     expect(await res.json()).toEqual({
       person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
       profiles: ['operator', 'investigator'],
+      models: [],
       turnsToday: 1,
       dailyTurns: 50,
       fallback: true,
@@ -318,6 +321,26 @@ describe('GET /api/me', () => {
 });
 
 describe('threads', () => {
+  test('a selected model is fixed at birth and unavailable models are refused', async () => {
+    const r = await rig({ models: ['opencode-go/gpt-6-luna'] });
+    const res = await r.call('/api/threads', {
+      body: { text: 'hello', model: 'opencode-go/gpt-6-luna' },
+    });
+    expect(res.status).toBe(201);
+    const { thread } = (await res.json()) as {
+      thread: { id: string; model: string };
+    };
+    expect(thread.model).toBe('opencode-go/gpt-6-luna');
+    expect((await r.rows.get(threadKey(webRef(thread.id))))?.model).toBe(
+      thread.model,
+    );
+    const bad = await r.call('/api/threads', {
+      body: { text: 'hello', model: 'unlisted/expensive' },
+    });
+    expect(bad.status).toBe(400);
+    expect(r.brain.prompts).toEqual(['hello']);
+  });
+
   test('a new thread queues its first message as a turn, and stores the answer', async () => {
     const r = await rig();
     const thread = await opened(r, 'check the nodes\nthen report');

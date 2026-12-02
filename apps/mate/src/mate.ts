@@ -32,6 +32,7 @@ import {
   chatgptModel,
   createModelSetup,
   profileModel,
+  webModels,
 } from './model.ts';
 import { brainProfiles, loadSystemPrompts } from './profile.ts';
 import { DEFAULT_PROFILE, PROFILES } from './profiles.ts';
@@ -335,6 +336,7 @@ export class Mate {
       hands,
       setup,
       profiles,
+      webModels: webModels(setup, brainConfig.fallbackModel),
       mcp,
       wakes,
       recall,
@@ -379,6 +381,7 @@ export class Mate {
         rows: threadStore,
         messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
         fallback: () => setup.router?.status().now.route === 'fallback',
+        models: webModels(setup, brainConfig.fallbackModel),
       }) ?? null;
     this.edges.voice?.setWork({ threads, recall });
     void db.ready.then(() => wakes.start());

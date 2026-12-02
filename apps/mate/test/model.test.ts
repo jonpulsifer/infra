@@ -14,6 +14,7 @@ import {
   createModelSetup,
   MODEL_KEY_ENV,
   profileModel,
+  webModels,
 } from '../src/model.ts';
 import { RecordingLog } from './support.ts';
 
@@ -63,6 +64,17 @@ async function apiKey(made: ReturnType<typeof setup>) {
 }
 
 describe('createModelSetup', () => {
+  test('web choices include the configured fallback and only catalog models', () => {
+    const made = setup();
+    expect(webModels(made, 'opencode-go/qwen3.8-flash')).toContain(
+      'opencode-go/qwen3.8-flash',
+    );
+    expect(webModels(made, 'opencode-go/no-such-model')).not.toContain(
+      'opencode-go/no-such-model',
+    );
+    expect(webModels(made)).toContain(SPEC);
+  });
+
   test('resolves qwen3.8-max on the OpenCode Go endpoint, with nothing routed', () => {
     const made = setup();
     expect(made.model.provider).toBe('opencode-go');
