@@ -297,7 +297,7 @@ const archive = archivePerson
 const voice = new Voice({
   guildId: config.guildId,
   voiceGuildIds: config.voiceGuildIds,
-  transcriptReplies: config.voiceTranscriptReplies,
+  transcripts: config.voiceTranscripts,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   gateway: {
