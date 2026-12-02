@@ -1,6 +1,8 @@
 import type { ApplicationCommandsAPI } from '@discordjs/core';
 import {
+  ApplicationCommandOptionType,
   ApplicationCommandType,
+  ChannelType,
   type RESTPutAPIApplicationGuildCommandsJSONBody,
 } from 'discord-api-types/v10';
 import type { Log } from './log.ts';
@@ -19,12 +21,33 @@ export const GUILD_COMMANDS: RESTPutAPIApplicationGuildCommandsJSONBody = [
   {
     type: ApplicationCommandType.ChatInput,
     name: 'join',
-    description: 'Join the voice channel you are in',
+    description: 'Join a voice channel',
+    options: [
+      {
+        type: ApplicationCommandOptionType.Channel,
+        name: 'channel',
+        description: 'Voice channel (defaults to yours)',
+        channel_types: [ChannelType.GuildVoice],
+      },
+    ],
   },
   {
     type: ApplicationCommandType.ChatInput,
     name: 'leave',
     description: 'Leave the voice channel',
+  },
+  {
+    type: ApplicationCommandType.ChatInput,
+    name: 'voice-transcript',
+    description:
+      'Show or change whether spoken replies are copied to the call thread',
+    options: [
+      {
+        type: ApplicationCommandOptionType.Boolean,
+        name: 'enabled',
+        description: 'Copy spoken replies to the call thread',
+      },
+    ],
   },
 ];
 

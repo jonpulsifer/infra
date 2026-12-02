@@ -82,6 +82,8 @@ export type LeaveResult =
 
 export interface VoiceOptions {
   guildId: string;
+  voiceGuildIds?: ReadonlySet<string>;
+  transcriptReplies?: boolean;
   allowedUserIds: ReadonlySet<string>;
   /** The text channels a call's words and work may go to; voice channels are not gated. */
   allowedChannelIds: ReadonlySet<string>;
@@ -94,7 +96,7 @@ export interface VoiceOptions {
    * Where a member is, asked of the API when the gateway has not said: a
    * resumed session replays no GUILD_CREATE, so the map starts cold.
    */
-  voiceChannelOf?(userId: string): Promise<string | null>;
+  voiceChannelOf?(userId: string, guildId: string): Promise<string | null>;
   /** Posts a message in a text channel or thread and resolves to its id. */
   rootMessage?(channelId: string, content: string): Promise<string>;
   /** Opens a thread off a message and resolves to the thread's id. */
@@ -104,7 +106,7 @@ export interface VoiceOptions {
     name: string,
   ): Promise<string>;
   /** A guild member's names and roles, for who is in the channel. */
-  member?(userId: string): Promise<Member>;
+  member?(userId: string, guildId: string): Promise<Member>;
   heartbeatMs?: number;
 }
 
@@ -160,7 +162,34 @@ export class Voice {
   private call: Call | null = null;
   private me = '';
   /** Who is in which voice channel of the guild, from the gateway. */
-  private readonly channels = new Map<string, string | null>();
+  private readonly guildChannels = new Map<
+    string,
+    Map<string, string | null>
+  >();
+  private transcriptOverride: boolean | undefined;
+
+  transcriptReplies(enabled?: boolean): string {
+    if (enabled !== undefined) this.transcriptOverride = enabled;
+    return (this.transcriptOverride ?? this.options.transcriptReplies)
+      ? 'Spoken replies are copied to the home call thread.'
+      : 'Spoken replies are not copied.';
+  }
+
+  private channels(guildId: string): Map<string, string | null> {
+    let channels = this.guildChannels.get(guildId);
+    if (!channels) {
+      channels = new Map();
+      this.guildChannels.set(guildId, channels);
+    }
+    return channels;
+  }
+
+  private allowsGuild(guildId: string): boolean {
+    return (
+      guildId === this.options.guildId ||
+      (this.options.voiceGuildIds?.has(guildId) ?? false)
+    );
+  }
   private beat: Handle | null = null;
   private lastHeard = 0;
   private readonly heartbeatMs: number;
@@ -173,7 +202,7 @@ export class Voice {
   private started: StartedTask[] = [];
   private engineContext: EngineCallContext | null = null;
   /** The call's thread being opened, so two first lines open one thread. */
-  private opening: Promise<string | null> | null = null;
+  private readonly opening = new WeakMap<Call, Promise<string | null>>();
   /** Who transmitted when, from the bridge; the owner included. */
   private readonly spoke = new Map<string, { at: number; now: boolean }>();
   private readonly members = new Map<string, Member | null>();
@@ -205,10 +234,12 @@ export class Voice {
     );
     if (!task) return;
     this.announced.add(task);
+    const call = this.call;
     const recall = this.work?.recall ?? null;
     void (recall ? lastSaid(recall, task.key) : Promise.resolve(null))
       .catch(() => null)
       .then((result) => {
+        if (this.call !== call) return;
         const talk = this.talk;
         if (talk) return talk.announce(task.task, result);
         if (this.engineContext) {
@@ -270,18 +301,24 @@ export class Voice {
   }
 
   /** The guild's voice states as GUILD_CREATE lists them. */
-  onGuildCreate(states: readonly APIBaseVoiceState[] | undefined): void {
-    this.channels.clear();
-    for (const state of states ?? [])
-      this.channels.set(state.user_id, state.channel_id);
+  onGuildCreate(
+    states: readonly APIBaseVoiceState[] | undefined,
+    guildId = this.options.guildId,
+  ): void {
+    if (!this.allowsGuild(guildId)) return;
+    this.guildChannels.set(
+      guildId,
+      new Map((states ?? []).map((state) => [state.user_id, state.channel_id])),
+    );
   }
 
   async onVoiceStateUpdate(
     data: APIBaseVoiceState & { guild_id?: string },
   ): Promise<void> {
-    if (data.guild_id !== undefined && data.guild_id !== this.options.guildId)
-      return;
-    this.channels.set(data.user_id, data.channel_id);
+    const guildId = data.guild_id ?? this.options.guildId;
+    if (!this.allowsGuild(guildId)) return;
+    this.channels(guildId).set(data.user_id, data.channel_id);
+    if (guildId !== (this.call?.guildId ?? this.options.guildId)) return;
     if (data.user_id === this.me) {
       this.send({ type: 'voice_state', data: data as never });
     }
@@ -291,13 +328,13 @@ export class Voice {
       await this.leaveCall('the owner left the channel');
       return;
     }
-    if (this.others(call.channelId) === 0) {
+    if (this.inChannel(call).length === 0) {
       await this.leaveCall('the channel is empty');
     }
   }
 
   onVoiceServerUpdate(data: GatewayVoiceServerUpdateDispatchData): void {
-    if (data.guild_id !== this.options.guildId) return;
+    if (data.guild_id !== (this.call?.guildId ?? this.options.guildId)) return;
     this.send({ type: 'voice_server', data: data as never });
   }
 
@@ -305,31 +342,39 @@ export class Voice {
   async join(
     userId: string,
     originChannelId: string | null,
+    guildId = this.options.guildId,
+    targetChannel?: string,
   ): Promise<JoinResult> {
-    const { allowedUserIds, guildId, log } = this.options;
-    if (!allowedUserIds.has(userId))
+    const { allowedUserIds, log } = this.options;
+    if (!allowedUserIds.has(userId) || !this.allowsGuild(guildId))
       return { ok: false, reason: 'not_allowed' };
     if (!this.ready) return { ok: false, reason: 'bridge_not_ready' };
-    let channelId = this.channels.get(userId) ?? null;
-    if (!this.channels.has(userId) && this.options.voiceChannelOf) {
+    const channels = this.channels(guildId);
+    let channelId = targetChannel ?? channels.get(userId) ?? null;
+    if (
+      !targetChannel &&
+      !channels.has(userId) &&
+      this.options.voiceChannelOf
+    ) {
       try {
-        channelId = await this.options.voiceChannelOf(userId);
-        this.channels.set(userId, channelId);
+        channelId = await this.options.voiceChannelOf(userId, guildId);
+        channels.set(userId, channelId);
       } catch (error) {
         log.warn('voice: the API would not say where the owner is', {
           error: plain(error),
         });
       }
     }
-    // Any voice channel the owner is in: the owner is the gate, not the room.
     if (!channelId) return { ok: false, reason: 'not_in_voice' };
     if (this.call?.channelId === channelId && this.call.status !== 'destroyed')
       return { ok: false, reason: 'already_there' };
+    this.endTalk();
     this.call = {
       guildId,
       channelId,
       ownerId: userId,
-      originChannelId,
+      originChannelId:
+        guildId === this.options.guildId ? originChannelId : null,
       threadId: null,
       status: 'joining',
     };
@@ -463,8 +508,8 @@ export class Voice {
         // was already in the channel is unknown until they move; a packet
         // from them is proof enough that they are here.
         const call = this.call;
-        if (call && !this.channels.has(message.userId))
-          this.channels.set(message.userId, call.channelId);
+        if (call && !this.channels(call.guildId).has(message.userId))
+          this.channels(call.guildId).set(message.userId, call.channelId);
         if (message.speaking) this.learn(message.userId);
         return;
       }
@@ -497,7 +542,7 @@ export class Voice {
   private toolsFor(call: Call, lastHeard: () => string): VoiceTool[] {
     const work = this.work;
     const { rootMessage } = this.options;
-    if (!work) return [];
+    if (!work || call.guildId !== this.options.guildId) return [];
     const context: VoiceToolContext = {
       lastHeard,
       started: this.started,
@@ -537,7 +582,7 @@ export class Voice {
   /** Everyone in the call's channel but mate, the owner first. */
   private inChannel(call: Call): string[] {
     const ids: string[] = [];
-    for (const [userId, channelId] of this.channels) {
+    for (const [userId, channelId] of this.channels(call.guildId)) {
       if (channelId === call.channelId && userId !== this.me) ids.push(userId);
     }
     return ids.sort((a, b) =>
@@ -547,10 +592,16 @@ export class Voice {
 
   private learn(userId: string): void {
     const { member } = this.options;
-    if (!member || this.members.has(userId) || this.fetching.has(userId))
+    const guildId = this.call?.guildId;
+    if (
+      !guildId ||
+      !member ||
+      this.members.has(userId) ||
+      this.fetching.has(userId)
+    )
       return;
     this.fetching.add(userId);
-    void member(userId)
+    void member(userId, guildId)
       .then((found) => this.members.set(userId, found))
       .catch((error) => {
         this.members.set(userId, null);
@@ -600,7 +651,7 @@ export class Voice {
         let found = this.members.get(id) ?? null;
         if (found === null && !this.members.has(id) && member) {
           try {
-            found = await member(id);
+            found = await member(id, call.guildId);
           } catch {
             found = null;
           }
@@ -628,14 +679,15 @@ export class Voice {
    */
   private callThread(call: Call): Promise<string | null> {
     if (call.threadId) return Promise.resolve(call.threadId);
-    if (this.opening) return this.opening;
+    const pending = this.opening.get(call);
+    if (pending) return pending;
     const { rootMessage, openThread, clock, log } = this.options;
     const work = this.work;
     if (!call.originChannelId || !rootMessage || !openThread || !work) {
       return Promise.resolve(null);
     }
     const channelId = call.originChannelId;
-    this.opening = (async () => {
+    const opening = (async () => {
       const when = new Date(clock.now())
         .toISOString()
         .slice(0, 16)
@@ -659,14 +711,15 @@ export class Voice {
         log.warn('voice: the call thread could not be adopted', {
           error: plain(error),
         });
-        this.opening = null;
+        this.opening.delete(call);
         return null;
       }
       if (this.call === call) call.threadId = threadId;
-      this.opening = null;
+      this.opening.delete(call);
       return threadId;
     })();
-    return this.opening;
+    this.opening.set(call, opening);
+    return opening;
   }
 
   /** A line of the call, in its thread. Never throws. */
@@ -677,7 +730,12 @@ export class Voice {
     speaker?: string,
   ): void {
     const { rootMessage } = this.options;
-    if (!rootMessage) return;
+    if (
+      !rootMessage ||
+      (role === 'agent' &&
+        !(this.transcriptOverride ?? this.options.transcriptReplies))
+    )
+      return;
     void this.callThread(call)
       .then((threadId) => {
         if (!threadId) return;
@@ -714,6 +772,13 @@ export class Voice {
       }
       return;
     }
+    if (
+      !this.allowsGuild(state.guildId) ||
+      !this.options.allowedUserIds.has(state.ownerId)
+    ) {
+      if (!this.call) this.send({ type: 'leave' });
+      return;
+    }
     const call = this.call;
     // The old call's last state, when a join replaced it on the bridge.
     if (
@@ -733,8 +798,8 @@ export class Voice {
         guildId: state.guildId,
         channelId: state.channelId,
         ownerId: state.ownerId,
-        originChannelId: call?.originChannelId ?? null,
-        threadId: call?.threadId ?? null,
+        originChannelId: null,
+        threadId: null,
         status: state.status,
       };
       return;
@@ -764,15 +829,6 @@ export class Voice {
     }
     this.call = null;
     await this.sendVoiceState(call.guildId, null);
-  }
-
-  /** Members of the channel other than mate. */
-  private others(channelId: string): number {
-    let count = 0;
-    for (const [userId, inChannel] of this.channels) {
-      if (inChannel === channelId && userId !== this.me) count += 1;
-    }
-    return count;
   }
 
   private async sendVoiceState(

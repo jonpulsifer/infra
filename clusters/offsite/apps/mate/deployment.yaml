@@ -71,6 +71,8 @@ spec:
             # may open a thread in (#general and the General voice channel).
             - name: MATE_GUILD_ID
               value: "1509024936717455381"
+            - name: MATE_VOICE_GUILD_IDS
+              value: "359844006676660234"
             - name: MATE_ALLOWED_USER_IDS
               value: "308072071949320204"
             # ElevenLabs Speech Engine's JWT key (the hash alone); mate refuses

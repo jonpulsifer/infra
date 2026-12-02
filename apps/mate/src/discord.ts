@@ -9,7 +9,9 @@ import {
   type APIButtonComponentWithCustomId,
   type APIMessageTopLevelComponent,
   type APITextDisplayComponent,
+  ApplicationCommandOptionType,
   ButtonStyle,
+  ChannelType,
   ComponentType,
   GatewayDispatchEvents,
   InteractionType,
@@ -606,6 +608,8 @@ export interface DiscordListenerOptions {
   log: Log;
   /** The voice bridge's side; without it the voice commands answer that there is none. */
   voice?: Voice;
+  voiceGuildIds?: ReadonlySet<string>;
+  ownerId?: string;
 }
 
 /** The gateway: the surface joins the threads on Ready, then its events follow. */
@@ -617,20 +621,37 @@ export function discordListener(
   let delivering = false;
   let leaving: Promise<void> | null = null;
   let me = '';
+  const voiceGuilds = new Set([guildId, ...(options.voiceGuildIds ?? [])]);
+  const ownerId =
+    options.ownerId ??
+    (options.allowedUserIds.size === 1
+      ? [...options.allowedUserIds][0]
+      : undefined);
 
   async function onVoiceCommand(
     command: 'join' | 'leave',
     userId: string,
     channelId: string,
     answer: (line: string) => Promise<void>,
+    targetGuild = guildId,
+    targetChannel?: string,
   ): Promise<void> {
+    if (userId !== ownerId || !options.allowedUserIds.has(userId)) {
+      await answer(refusalLine('not_allowed'));
+      return;
+    }
     if (!voice) {
       await answer(refusalLine('bridge_not_ready'));
       return;
     }
     const result =
       command === 'join'
-        ? await voice.join(userId, channelId)
+        ? await voice.join(
+            userId,
+            targetGuild === guildId ? channelId : null,
+            targetGuild,
+            targetChannel,
+          )
         : await voice.leave(userId);
     if (result.ok) {
       await answer(command === 'join' ? 'on my way' : 'leaving');
@@ -673,18 +694,21 @@ export function discordListener(
       } catch (error) {
         log.warn('global command cleanup failed', { error: plain(error) });
       }
-      try {
-        await registerGuildCommands(
-          options.commands,
-          who.applicationId,
-          guildId,
-          log,
-        );
-      } catch (error) {
-        log.warn('guild command registration failed', {
-          error: plain(error),
-        });
-      }
+      await Promise.all(
+        [...voiceGuilds].map((id) =>
+          registerGuildCommands(
+            options.commands,
+            who.applicationId,
+            id,
+            log,
+          ).catch((error) => {
+            log.warn('guild command registration failed', {
+              guildId: id,
+              error: plain(error),
+            });
+          }),
+        ),
+      );
     }
 
     client.on(GatewayDispatchEvents.Ready, ({ data }) => {
@@ -725,10 +749,12 @@ export function discordListener(
 
     client.on(GatewayDispatchEvents.GuildCreate, ({ data }) => {
       if (!delivering) return;
-      if (data.id !== guildId) {
+      if (!voiceGuilds.has(data.id)) {
         log.warn("ignoring a guild that is not mate's", { guildId: data.id });
         return;
       }
+      voice?.onGuildCreate(data.voice_states, data.id);
+      if (data.id !== guildId) return;
       for (const channel of data.channels) {
         if (options.allowedChannelIds.has(channel.id)) {
           log.info('allowed channel', {
@@ -742,7 +768,6 @@ export function discordListener(
           threads.adopt(discordThread(thread.id, thread.parent_id));
         }
       }
-      voice?.onGuildCreate(data.voice_states);
       log.info('guild ready', {
         guildId: data.id,
         activeThreads: data.threads.length,
@@ -826,10 +851,62 @@ export function discordListener(
       if (!delivering) return;
       if (data.type === InteractionType.ApplicationCommand) {
         const name = data.data.name;
-        if (name !== 'join' && name !== 'leave') return;
-        const userId = data.member?.user.id ?? data.user?.id ?? '';
-        void onVoiceCommand(name, userId, data.channel.id, (line) =>
-          api.whisperBack(data.id, data.token, line),
+        if (name !== 'join' && name !== 'leave' && name !== 'voice-transcript')
+          return;
+        const userId = data.member?.user.id ?? data.user?.id;
+        const answer = (line: string) =>
+          api.whisperBack(data.id, data.token, line);
+        if (
+          !data.guild_id ||
+          !voiceGuilds.has(data.guild_id) ||
+          !userId ||
+          userId !== ownerId ||
+          !options.allowedUserIds.has(userId)
+        ) {
+          void answer(refusalLine('not_allowed'));
+          return;
+        }
+        const command = data.data;
+        const args = 'options' in command ? command.options : undefined;
+        if (name === 'voice-transcript') {
+          const enabled = args?.find(
+            (arg) =>
+              arg.name === 'enabled' &&
+              arg.type === ApplicationCommandOptionType.Boolean,
+          );
+          void answer(
+            voice
+              ? voice.transcriptReplies(
+                  enabled?.type === ApplicationCommandOptionType.Boolean
+                    ? enabled.value
+                    : undefined,
+                )
+              : refusalLine('bridge_not_ready'),
+          );
+          return;
+        }
+        const target = args?.find((arg) => arg.name === 'channel');
+        if (
+          target &&
+          (target.type !== ApplicationCommandOptionType.Channel ||
+            !(
+              'resolved' in command &&
+              command.resolved &&
+              'channels' in command.resolved
+            ) ||
+            command.resolved?.channels?.[target.value]?.type !==
+              ChannelType.GuildVoice)
+        ) {
+          void answer('Choose a voice channel in this server.');
+          return;
+        }
+        void onVoiceCommand(
+          name,
+          userId,
+          data.channel.id,
+          answer,
+          data.guild_id,
+          target?.value,
         );
         return;
       }

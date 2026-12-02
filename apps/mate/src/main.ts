@@ -1,3 +1,4 @@
+import { GatewayOpcodes } from 'discord-api-types/v10';
 import { systemClock } from './clock.ts';
 import {
   ConfigError,
@@ -295,13 +296,16 @@ const archive = archivePerson
   : undefined;
 const voice = new Voice({
   guildId: config.guildId,
+  voiceGuildIds: config.voiceGuildIds,
+  transcriptReplies: config.voiceTranscriptReplies,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   gateway: {
     send: async (payload) => {
+      if (payload.op !== GatewayOpcodes.VoiceStateUpdate) return;
       const shards = await manager.getShardCount();
       await manager.send(
-        Number((BigInt(config.guildId) >> 22n) % BigInt(shards)),
+        Number((BigInt(payload.d.guild_id) >> 22n) % BigInt(shards)),
         payload,
       );
     },
@@ -312,14 +316,18 @@ const voice = new Voice({
     discordApi
       .createMessage(channelId, { content: subtext(line) })
       .then(() => {}),
-  voiceChannelOf: (userId) => discordApi.voiceChannelOf(config.guildId, userId),
+  voiceChannelOf: (userId, guildId) =>
+    discordApi.voiceChannelOf(guildId, userId),
   rootMessage: (channelId, content) =>
     discordApi.createMessage(channelId, { content }),
   openThread: (channelId, messageId, name) =>
     discordApi.createThread(channelId, messageId, name),
-  member: async (userId) => {
-    const found = await client.api.guilds.getMember(config.guildId, userId);
-    const roles = await guildRoles();
+  member: async (userId, guildId) => {
+    const found = await client.api.guilds.getMember(guildId, userId);
+    const roles =
+      guildId === config.guildId
+        ? await guildRoles()
+        : new Map<string, string>();
     return {
       name: found.nick ?? found.user.global_name ?? found.user.username,
       username: found.user.username,
@@ -399,6 +407,8 @@ const discord = discordListener({
   commands: client.api.applicationCommands,
   voice,
   guildId: config.guildId,
+  voiceGuildIds: config.voiceGuildIds,
+  ownerId: config.discordOwnerId,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   clock: systemClock,

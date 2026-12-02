@@ -114,7 +114,11 @@ mate downloads no file on a message. The prompt ends with a line naming each fil
 
 `apps/mate-voice/` is the bridge that holds Rowbutt's Discord voice connection, and `packages/mate-voice-protocol/` is the JSON protocol the two speak. mate stays the only gateway session: the bridge dials mate's `/voice` WebSocket on its port, asks mate to send each voice state update on the gateway, and mate relays the bot's own `VOICE_STATE_UPDATE` and the `VOICE_SERVER_UPDATE` back. Both sides heartbeat every five seconds, and three missed beats end the link. A second bridge that dials in replaces the first.
 
-`/join`, `/leave`, and a mention that says only `join` or `leave`, are the voice commands. mate registers the two slash commands on its guild at every READY, and the guild's Discord settings decide who sees them. Every path checks `MATE_ALLOWED_USER_IDS`: another user is refused. mate joins whichever voice channel the owner is in; `MATE_ALLOWED_CHANNEL_IDS` gates the text channels, not the voice ones.
+Use `/join` to join your current voice channel, `/join channel:` to choose a voice channel in the same server, and `/leave` to leave. Only the Discord owner can use the commands (`MATE_DISCORD_OWNER_ID`, or the sole entry in `MATE_ALLOWED_USER_IDS`). The owner must be allowlisted. Discord settings control who sees the commands; mate checks who runs them.
+
+To add a voice-only server, install the Discord app there with application commands and grant it View Channel, Connect, and Speak in the desired rooms. Add the server ID to the comma-separated `MATE_VOICE_GUILD_IDS` and restart mate to register its commands. Extra servers have no text tasks, call threads, or transcript posts.
+
+Spoken replies are not copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This does not disable transcription of what people say, or change what the speech provider retains.
 
 A slash command is answered where only its user sees it; a mention is answered in its channel, and that channel gets the call's status lines. mate holds one call. It leaves when the owner leaves the channel, when the channel has nobody else in it, when asked, and when the bridge stalls.
 
@@ -142,9 +146,9 @@ The other mode is ElevenLabs Speech Engine, when `MATE_VOICE_ELEVENLABS_ENGINE_I
 
 Each spoken turn arrives as the whole transcript so far. `speech-engine.ts` streams the voice lane's reply back in chunks tagged with the turn's id, and a newer turn aborts the reply under way. The voice lane in `voice-lane.ts` answers each turn on `MATE_VOICE_MODEL` at `MATE_VOICE_THINKING`, with a spoken-style prompt, within `MATE_VOICE_TIMEOUT_MS` for the whole turn, tool rounds included.
 
-A turn with no word from the model after `MATE_VOICE_FILLER_MS` opens with one short flat filler such as "One sec.", and a tool round the model starts before saying anything opens with "On it."; each is said at most once a turn, is part of the reply that the transcript records, and `0` turns the filler off.
+A turn with no word from the model after `MATE_VOICE_FILLER_MS` opens with one short flat filler such as "One sec.", and a tool round the model starts before saying anything opens with "On it."; each is said at most once a turn, is part of the spoken reply, and `0` turns the filler off.
 
-Its tools are in `voice-tools.ts` and run in mate's own process. A call has one thread in the text channel the join came from, opened at the call's first spoken line and registered with the threads; the owner's committed words and mate's replies are posted there as the call goes.
+Its tools are in `voice-tools.ts` and run in mate's own process. A home call has one thread in the text channel the join came from, opened at the call's first spoken line and registered with the threads; committed words are posted there, and spoken replies are copied only when enabled.
 
 `start_task` posts the task in that thread and runs it there as a typed message would, with the thread's sandbox, cards and Stop button, one task after another; `task_status` says whether each task started from the call still runs; `channel_members` lists who is in the voice channel by display name, username and roles, and who is talking, from the speaking events the bridge relays; `recall_threads` and `recall_thread` read mate's other threads.
 

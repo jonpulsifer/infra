@@ -204,6 +204,15 @@ describe('loadSystemPrompts', () => {
     expect(log.of('owner instructions section missing')).toEqual([]);
   });
 
+  test('keeps simple chat brief on every surface', async () => {
+    const { prompts } = await load(REPO);
+    for (const [, prompt] of each(prompts)) {
+      expect(prompt).toContain(
+        'For simple chat, answer in one sentence or two short lines.',
+      );
+    }
+  });
+
   test('includes AGENTS.md', async () => {
     const agents = (await Bun.file(join(REPO, AGENTS_FILE)).text()).trim();
     const { prompts } = await load(REPO);

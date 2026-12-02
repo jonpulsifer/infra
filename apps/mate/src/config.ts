@@ -13,6 +13,9 @@ export class ConfigError extends Error {
 export interface Config {
   readonly token: string;
   readonly guildId: string;
+  readonly voiceGuildIds?: ReadonlySet<string>;
+  readonly discordOwnerId?: string;
+  readonly voiceTranscriptReplies?: boolean;
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string>;
   readonly quietMs: number;
@@ -704,6 +707,13 @@ export function readConfig(env: Env): Config {
   return {
     token: required(env, 'DISCORD_TOKEN'),
     guildId: required(env, 'MATE_GUILD_ID'),
+    ...(env.MATE_VOICE_GUILD_IDS?.trim()
+      ? { voiceGuildIds: ids(env, 'MATE_VOICE_GUILD_IDS') }
+      : {}),
+    ...(env.MATE_DISCORD_OWNER_ID?.trim()
+      ? { discordOwnerId: env.MATE_DISCORD_OWNER_ID.trim() }
+      : {}),
+    voiceTranscriptReplies: env.MATE_VOICE_TRANSCRIPT_REPLIES === 'true',
     allowedUserIds: ids(env, 'MATE_ALLOWED_USER_IDS'),
     allowedChannelIds: ids(env, 'MATE_ALLOWED_CHANNEL_IDS'),
     quietMs: integer(env, 'MATE_QUIET_MINUTES', 30) * 60_000,
