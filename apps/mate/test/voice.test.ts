@@ -424,6 +424,7 @@ describe('a mention', () => {
     const posts: [string, string][] = [];
     const threadsOpened: [string, string, string][] = [];
     const adopted: string[] = [];
+    const complete: ((result: string | null) => void)[] = [];
     const inbound: {
       threadId: string | null;
       content: string;
@@ -451,6 +452,7 @@ describe('a mention', () => {
     voice.setWork({
       threads: {
         onMessage: async (message) => {
+          if (message.onResult) complete.push(message.onResult);
           inbound.push({
             threadId: message.threadId,
             content: message.content,
@@ -509,7 +511,7 @@ describe('a mention', () => {
     expect(inbound).toEqual([
       { threadId: 't1', content: 'look up the backups', mentionsMe: false },
     ]);
-    voice.onThreadSettled({ surface: 'discord', channelId: TEXT, id: 't1' });
+    complete[0]?.('All backups are current.');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(socket.frames.filter((f) => f.type === 'announce')).toHaveLength(1);
     expect(log.of('voice: call thread open')).toHaveLength(1);

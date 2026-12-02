@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CallPanel } from './components/CallPanel.tsx';
 import { Chat } from './components/Chat.tsx';
+import { Instructions } from './components/Instructions.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me, Thread } from './lib/types.ts';
@@ -109,6 +110,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   )
     ? voiceProfile
     : '';
+  const [showInstructions, setShowInstructions] = useState(false);
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -221,7 +223,14 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
         onSelect={select}
         onNew={() => select(null)}
         onClose={() => setSidebar(false)}
+        onInstructions={() => {
+          setSidebar(false);
+          setShowInstructions(true);
+        }}
       />
+      {showInstructions && (
+        <Instructions onClose={() => setShowInstructions(false)} />
+      )}
       <main className="main">
         <header className="topbar">
           <button

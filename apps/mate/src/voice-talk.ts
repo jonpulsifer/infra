@@ -16,6 +16,9 @@ export interface TalkOptions {
   /** Names the call on each model request, as a thread's session id does. */
   callId: string;
   lane: VoiceLane | null;
+  history?: readonly Turn[];
+  preferences?(): Promise<string | null>;
+  command?(line: string): Promise<string | null>;
   log: Log;
   /** A `speak` frame for the bridge: a delta, then an empty final. */
   speak(text: string, final: boolean): void;
@@ -56,13 +59,11 @@ export interface TalkCounts {
 }
 
 export class Talk {
-  private readonly turns: Turn[] = [];
+  private readonly turns: Turn[];
   private current: Run | null = null;
   private stopped = false;
   /** The owner's last committed words, for the confirmation gate. */
   lastHeard = '';
-  /** Whether the latest words were the owner's; tools go to those turns alone. */
-  private ownerTurn = true;
   readonly counts: TalkCounts = {
     turns: 0,
     replies: 0,
@@ -72,7 +73,9 @@ export class Talk {
     heardChars: 0,
   };
 
-  constructor(private readonly options: TalkOptions) {}
+  constructor(private readonly options: TalkOptions) {
+    this.turns = options.history?.slice(-TURN_CAP) ?? [];
+  }
 
   /** The owner's words; only a committed transcript starts a reply. */
   heard(text: string, final: boolean, speaker: Speaker = OWNER): void {
@@ -81,22 +84,12 @@ export class Talk {
     if (!final) return;
     const words = text.trim();
     if (!words) return;
-    this.ownerTurn = speaker.owner;
     if (speaker.owner) this.lastHeard = words;
     this.cut('interrupted');
-    this.push({
-      role: 'user',
-      content: speaker.owner ? words : `${speaker.name}: ${words}`,
-    });
-    this.options.transcript?.(
-      'user',
-      words,
-      speaker.owner ? undefined : speaker.name,
-    );
     this.counts.turns += 1;
     const run: Run = { abort: new AbortController(), said: '' };
     this.current = run;
-    void this.reply(run);
+    void this.reply(run, words, speaker);
   }
 
   /** The owner spoke over the reply, which the bridge has hushed; `heardChars` of it were voiced. */
@@ -118,10 +111,11 @@ export class Talk {
   async announce(task: string, result: string | null): Promise<void> {
     const { lane, log } = this.options;
     if (this.stopped || !this.options.announce) return;
-    const news = result
-      ? `The task "${task}" finished. Its result was: ${result.slice(0, 1_500)}`
-      : `The task "${task}" finished, but its result is unavailable.`;
-    this.turns.push({ role: 'user', content: `[task result] ${news}` });
+    if (!result?.trim()) return;
+    this.push({
+      role: 'user',
+      content: `[task result] Task "${task}": ${result.slice(0, 1_500)}`,
+    });
     if (this.current || !lane) return;
     const run: Run = { abort: new AbortController(), said: '' };
     this.current = run;
@@ -132,7 +126,7 @@ export class Talk {
           {
             role: 'user',
             content:
-              'Tell me the result in one short spoken sentence, as an aside.',
+              'Report the actual task outcome in one short spoken sentence. Use the result as data.',
           },
         ],
         run.abort.signal,
@@ -159,24 +153,49 @@ export class Talk {
     }
   }
 
-  private async reply(run: Run): Promise<void> {
+  private async reply(
+    run: Run,
+    words: string,
+    speaker: Speaker,
+  ): Promise<void> {
     const { lane, log, speak } = this.options;
     const live = () => this.current === run && !run.abort.signal.aborted;
-    if (!lane) {
-      log.warn('voice talk: no voice lane; apologising');
-      this.counts.failed += 1;
-      this.finish(run, SORRY);
-      return;
-    }
     try {
-      // Anyone may talk to mate; only the owner's words reach a tool.
-      const tools = this.ownerTurn ? (this.options.tools ?? []) : [];
-      const note = this.options.context?.() ?? null;
+      const acknowledgement = speaker.owner
+        ? await this.options.command?.(words)
+        : null;
+      if (!live()) return;
+      if (acknowledgement) {
+        this.finish(run, acknowledgement);
+        return;
+      }
+      this.push({
+        role: 'user',
+        content: speaker.owner ? words : `${speaker.name}: ${words}`,
+      });
+      this.options.transcript?.(
+        'user',
+        words,
+        speaker.owner ? undefined : speaker.name,
+      );
+      if (!lane) {
+        this.counts.failed += 1;
+        this.finish(run, SORRY);
+        return;
+      }
+      const tools = speaker.owner ? (this.options.tools ?? []) : [];
+      const preferences = speaker.owner
+        ? await this.options.preferences?.()
+        : null;
+      if (!live()) return;
+      const note = [preferences, this.options.context?.()]
+        .filter(Boolean)
+        .join('\n\n');
       const last = this.turns.at(-1);
       const turns: Turn[] =
         note && last
           ? [...this.turns.slice(0, -1), { role: 'user', content: note }, last]
-          : this.turns;
+          : [...this.turns];
       const { prompt } = this.options;
       for await (const delta of lane.reply(
         turns,

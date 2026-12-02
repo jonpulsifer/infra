@@ -177,7 +177,7 @@ describe('a spoken conversation', () => {
     expect(h.spoken.length).toBe(before);
   });
 
-  test("hands the call's tools to the lane, and announces a settled task as an aside, without a filler", async () => {
+  test("hands the call's tools to the lane, and announces a settled task, without a filler", async () => {
     const { lane, heard, toolNames, fillers } = scriptedLane([
       'done, ',
       'fence up',
@@ -191,6 +191,8 @@ describe('a spoken conversation', () => {
     expect(fillers).toEqual([undefined, false]);
     expect(heard[1]?.at(-1)?.content).toContain('one short spoken sentence');
     expect(heard[1]?.at(-2)?.content).toContain('[task result]');
+    await h.talk.announce('another task', null);
+    expect(heard).toHaveLength(2);
     expect(h.spoken.filter(([, final]) => !final)).toHaveLength(2);
     expect(h.log.of('voice talk: announced')).toHaveLength(1);
   });

@@ -28,8 +28,9 @@ import {
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
 import type { WebVoiceConfig } from './config.ts';
+import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
-import type { VoiceLane } from './speech-engine.ts';
+import type { Turn, VoiceLane } from './speech-engine.ts';
 import { VOICE_PROFILES, type VoiceProfile } from './voice-profiles.ts';
 import { Talk } from './voice-talk.ts';
 import {
@@ -106,6 +107,7 @@ export interface WebCallOptions extends CallRequest {
   log: Log;
   /** Called once, when the call ends for any reason. */
   onEnd(reason: string): void;
+  onTaskResult(task: string, result: string): void;
   timers?: SpeechTimers;
 }
 
@@ -171,7 +173,6 @@ export class WebCall {
   private readonly tts: TtsSession;
   private readonly talk: Talk;
   private readonly started: StartedTask[] = [];
-  private readonly announced = new Set<StartedTask>();
   /** Bytes of a frame the browser split across messages. */
   private partial: Buffer = Buffer.alloc(0);
   private saying = '';
@@ -228,6 +229,11 @@ export class WebCall {
     talk = new Talk({
       callId: `web:${person.id}:${clock.now()}`,
       lane: options.lane,
+      history: options.history ?? [],
+      preferences: async () =>
+        (await options.instructions?.context('web', person.id)) ?? null,
+      command: async (line) =>
+        (await options.instructions?.command('web', person.id, line)) ?? null,
       log,
       prompt: webVoicePrompt(person.name, options.voiceProfile),
       speak: (text, final) => this.speak(text, final),
@@ -279,21 +285,8 @@ export class WebCall {
     this.counts.ignored += 1;
   }
 
-  /** Work started from this call settled in `key`: the call says so. */
-  settled(key: string, result: string | null): void {
-    const task = this.started.find(
-      (one) => one.key === key && !this.announced.has(one),
-    );
-    if (!task || this.ended) return;
-    this.announced.add(task);
-    void this.talk.announce(task.task, result);
-  }
-
-  /** Whether work from this call runs in `key` and has not been announced. */
-  awaits(key: string): boolean {
-    return this.started.some(
-      (one) => one.key === key && !this.announced.has(one),
-    );
+  taskResult(thread: string, task: string, result: string): void {
+    if (thread === this.options.thread) void this.talk.announce(task, result);
   }
 
   /** Ends the call: tells the browser why and closes its socket. Idempotent. */
@@ -325,7 +318,11 @@ export class WebCall {
     if (!work) return [];
     return voiceTools(
       { ...work, people: async () => `Only ${person.name} is on this call.` },
-      { lastHeard, started: this.started },
+      {
+        lastHeard,
+        started: this.started,
+        settled: this.options.onTaskResult,
+      },
     ).filter((tool) => tool.name !== CHANNEL_MEMBERS_TOOL);
   }
 
@@ -402,14 +399,14 @@ export interface WebCallsOptions {
   log: Log;
   connect?: Connect;
   readKey?: () => Promise<string>;
-  /** Reads the last assistant line of a thread, for an announcement; null for none. */
-  lastLine?: (key: string) => Promise<string | null>;
   timers?: SpeechTimers;
 }
 
 export interface CallRequest {
   person: TalkPerson;
   thread: string;
+  history?: readonly Turn[];
+  instructions?: PersonalInstructions;
   voiceProfile?: VoiceProfile | null;
   socket: CallSocket;
   work: CallWork | null;
@@ -457,6 +454,8 @@ export class WebCalls {
       lane: this.lane,
       clock,
       log,
+      onTaskResult: (task, result) =>
+        this.calls.get(person.id)?.taskResult(request.thread, task, result),
       onEnd: () => {
         if (this.calls.get(person.id) === call) this.calls.delete(person.id);
       },
@@ -465,15 +464,6 @@ export class WebCalls {
     this.calls.set(person.id, call);
     call.start();
     return call;
-  }
-
-  /** A thread's turn ended: a call whose work ran there says how it went. */
-  onThreadSettled(key: string): void {
-    for (const call of this.calls.values()) {
-      if (!call.awaits(key)) continue;
-      const read = this.options.lastLine?.(key) ?? Promise.resolve(null);
-      void read.catch(() => null).then((result) => call.settled(key, result));
-    }
   }
 
   /** Ends every call, as mate stops. */
@@ -488,6 +478,7 @@ export interface TalkSocketData {
   voiceProfile: VoiceProfile | null;
   person: TalkPerson;
   thread: string;
+  history: readonly Turn[];
   call: WebCall | null;
 }
 
@@ -497,6 +488,7 @@ export interface Upgrader {
 }
 
 export interface TalkDeps {
+  instructions?: PersonalInstructions;
   /** null: browser calls are off, and `/talk` answers 503. */
   config: WebVoiceConfig | null;
   clock: Clock;
@@ -510,7 +502,6 @@ export interface TalkDeps {
     role: 'user' | 'agent',
     text: string,
   ): void;
-  lastLine?: (key: string) => Promise<string | null>;
   connect?: Connect;
   readKey?: () => Promise<string>;
   /** Whether the key file is there; a missing one answers 503 too. */
@@ -535,6 +526,7 @@ export interface TalkHandlers {
     person: TalkPerson,
     thread: string,
     voiceProfile?: VoiceProfile | null,
+    history?: readonly Turn[],
   ): Response | undefined;
 }
 
@@ -548,7 +540,6 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         log,
         ...(deps.connect ? { connect: deps.connect } : {}),
         ...(deps.readKey ? { readKey: deps.readKey } : {}),
-        ...(deps.lastLine ? { lastLine: deps.lastLine } : {}),
         ...(deps.timers ? { timers: deps.timers } : {}),
       })
     : null;
@@ -558,7 +549,14 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
   return {
     calls,
     available,
-    upgrade(request, server, person, thread, voiceProfile = null) {
+    upgrade(
+      request,
+      server,
+      person,
+      thread,
+      voiceProfile = null,
+      history = [],
+    ) {
       if (!available()) {
         return Response.json(
           { error: 'Voice calls are off: mate has no ElevenLabs key.' },
@@ -570,6 +568,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         person,
         thread,
         voiceProfile,
+        history,
         call: null,
       };
       return server.upgrade(request, { data })
@@ -586,11 +585,13 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1011, 'off');
           return;
         }
-        const { person, thread, voiceProfile } = ws.data;
+        const { person, thread, voiceProfile, history } = ws.data;
         ws.data.call = calls.open({
           person,
           thread,
           voiceProfile,
+          history,
+          ...(deps.instructions ? { instructions: deps.instructions } : {}),
           socket: {
             send: (data) => {
               ws.send(data);

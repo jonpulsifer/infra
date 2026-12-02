@@ -23,14 +23,14 @@ import type {
   GatewayVoiceServerUpdateDispatchData,
 } from 'discord-api-types/v10';
 import type { Clock, Handle } from './clock.ts';
+import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
-import type { Inbound, ThreadRef } from './surface.ts';
+import { type Inbound, type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadState } from './threads.ts';
 import { Talk } from './voice-talk.ts';
 import {
-  lastSaid,
   type StartedTask,
   type VoiceTool,
   type VoiceToolContext,
@@ -128,6 +128,8 @@ export interface EngineCallContext {
   readonly heard: { value: string };
   /** Results of work started from the call, told on the next turn. */
   readonly news: string[];
+  preferences?(): Promise<string | null>;
+  command?(line: string): Promise<string | null>;
   transcript(role: 'user' | 'agent', text: string): void;
   /** A line about the channel, before the owner's latest words; null for nothing to say. */
   context(): string | null;
@@ -142,6 +144,7 @@ export interface VoiceWorkDeps {
     adopt(ref: ThreadRef): void;
   };
   recall: RecallSource | null;
+  instructions?: PersonalInstructions;
 }
 
 const REFUSALS: Record<JoinRefusal | 'no_call', string> = {
@@ -207,7 +210,6 @@ export class Voice {
   private readonly spoke = new Map<string, { at: number; now: boolean }>();
   private readonly members = new Map<string, Member | null>();
   private readonly fetching = new Set<string>();
-  private readonly announced = new Set<StartedTask>();
 
   constructor(private readonly options: VoiceOptions) {
     this.heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
@@ -219,37 +221,6 @@ export class Voice {
 
   setWork(work: VoiceWorkDeps | null): void {
     this.work = work;
-  }
-
-  /**
-   * A thread's turn ended; work started from the call is announced: by the
-   * talk when the bridge speaks itself, else as news the Speech Engine's
-   * next turn carries.
-   */
-  onThreadSettled(ref: ThreadRef): void {
-    if (ref.surface !== 'discord') return;
-    // Tasks run in the call's thread one after another; each settle tells the next.
-    const task = this.started.find(
-      (one) => one.key === ref.id && !this.announced.has(one),
-    );
-    if (!task) return;
-    this.announced.add(task);
-    const call = this.call;
-    const recall = this.work?.recall ?? null;
-    void (recall ? lastSaid(recall, task.key) : Promise.resolve(null))
-      .catch(() => null)
-      .then((result) => {
-        if (this.call !== call) return;
-        const talk = this.talk;
-        if (talk) return talk.announce(task.task, result);
-        if (this.engineContext) {
-          this.engineContext.news.push(
-            result
-              ? `The task "${task.task}" finished. Its result was: ${result.slice(0, 1_500)}`
-              : `The task "${task.task}" finished, but its result is unavailable.`,
-          );
-        }
-      });
   }
 
   /**
@@ -271,6 +242,7 @@ export class Voice {
         tools: this.toolsFor(call, () => heard.value),
         heard,
         news: [],
+        ...this.instructionHooks(call),
         transcript: (role, text) => this.note(call, role, text),
         context: () => this.channelNote(call),
       };
@@ -525,6 +497,7 @@ export class Voice {
     talk = new Talk({
       callId: `voice:${call.channelId}:${clock.now()}`,
       lane: this.lane,
+      ...this.instructionHooks(call),
       log,
       speak: (text, final) => {
         this.send({ type: 'speak', text, final });
@@ -546,10 +519,19 @@ export class Voice {
     const context: VoiceToolContext = {
       lastHeard,
       started: this.started,
+      settled: (task, result) => {
+        if (this.call !== call || !this.privateCall(call)) return;
+        if (this.talk) void this.talk.announce(task, result);
+        else
+          this.engineContext?.news.push(
+            `Task "${task}": ${result.slice(0, 1_500)}`,
+          );
+      },
     };
     return voiceTools(
       {
-        startTask: async (task) => {
+        startTask: async (task, onResult) => {
+          if (!this.privateCall(call)) throw new Error('the call is shared');
           const threadId = await this.callThread(call);
           if (!threadId || !call.originChannelId || !rootMessage) {
             throw new Error('the call has no text channel');
@@ -566,9 +548,14 @@ export class Voice {
             authorId: call.ownerId,
             authorIsBot: false,
             content: task,
+            onResult,
             mentionsMe: false,
           });
-          return threadId;
+          return threadKey({
+            surface: 'discord',
+            channelId: threadId,
+            id: threadId,
+          });
         },
         threadState: (key) => work.threads.stateOf(key),
         recall: work.recall,
@@ -576,10 +563,48 @@ export class Voice {
         people: () => this.people(call),
       },
       context,
+    ).map((tool) =>
+      tool.name === 'channel_members'
+        ? tool
+        : {
+            ...tool,
+            execute: (args) =>
+              this.privateCall(call)
+                ? tool.execute(args)
+                : Promise.resolve(
+                    'That tool is available when the owner is alone.',
+                  ),
+          },
     );
   }
 
   /** Everyone in the call's channel but mate, the owner first. */
+  private instructionHooks(call: Call) {
+    return {
+      preferences: async () => {
+        if (!this.privateCall(call)) return null;
+        const note = await this.work?.instructions?.context(
+          'discord',
+          call.ownerId,
+        );
+        return this.privateCall(call) ? (note ?? null) : null;
+      },
+      command: async (line: string) =>
+        this.privateCall(call)
+          ? ((await this.work?.instructions?.command(
+              'discord',
+              call.ownerId,
+              line,
+            )) ?? null)
+          : null,
+    };
+  }
+
+  private privateCall(call: Call): boolean {
+    const members = this.inChannel(call);
+    return members.length === 1 && members[0] === call.ownerId;
+  }
+
   private inChannel(call: Call): string[] {
     const ids: string[] = [];
     for (const [userId, channelId] of this.channels(call.guildId)) {
@@ -751,7 +776,6 @@ export class Voice {
 
   private endTalk(): void {
     this.engineContext = null;
-    this.announced.clear();
     this.spoke.clear();
     const talk = this.talk;
     if (!talk) return;

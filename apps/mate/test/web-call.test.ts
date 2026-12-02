@@ -266,10 +266,11 @@ describe('a browser call', () => {
     },
   );
 
-  test('says how work it started went once the thread settles', async () => {
+  test('a restarted call on the same thread hears the exact pending task result', async () => {
     let round = 0;
+    const complete: ((result: string | null) => void)[] = [];
     const h = harness({
-      async *reply(_turns, _signal, _id, tools = []) {
+      async *reply(turns, _signal, _id, tools = []) {
         round += 1;
         if (round === 1) {
           await tools
@@ -278,6 +279,11 @@ describe('a browser call', () => {
           yield 'Started. ';
           return;
         }
+        expect(
+          turns.some((turn) =>
+            turn.content.includes('Clear skies in Halifax.'),
+          ),
+        ).toBe(true);
         yield 'It is sunny.';
       },
     });
@@ -287,7 +293,10 @@ describe('a browser call', () => {
       thread: 't-anna',
       socket: browser,
       work: {
-        startTask: async () => 't-anna',
+        startTask: async (_task, result) => {
+          complete.push(result);
+          return 't-anna';
+        },
         threadState: () => 'idle',
         recall: null,
         now: () => h.clock.now(),
@@ -300,12 +309,18 @@ describe('a browser call', () => {
       text: 'check the weather',
     });
     await settle();
-    h.calls.onThreadSettled('elsewhere');
-    await settle();
     expect(round).toBe(1);
-    h.calls.onThreadSettled('t-anna');
+    const replacement = new Browser();
+    h.calls.open({
+      person: ANNA,
+      thread: 't-anna',
+      socket: replacement,
+      work: null,
+      transcript: () => {},
+    });
+    complete[0]?.('Clear skies in Halifax.');
     await settle();
-    expect(browser.of('saying').at(-1)).toEqual({
+    expect(replacement.of('saying').at(-1)).toEqual({
       type: 'saying',
       text: 'It is sunny.',
     });

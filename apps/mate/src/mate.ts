@@ -22,6 +22,7 @@ import { Custodian, PostgresCustodianLedger } from './custodian.ts';
 import { DREAMER_PROFILE, Dreams, PostgresDreamsLedger } from './dreams.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
+import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
 import { Kube, type KubeConfig } from './kube.ts';
 import { type KubeHandsDeps, WORKSPACE } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -53,7 +54,7 @@ import {
   MemoryThreadStore,
   PostgresThreadStore,
 } from './store.ts';
-import type { SurfaceListener, ThreadRef } from './surface.ts';
+import type { SurfaceListener } from './surface.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
@@ -121,7 +122,6 @@ export interface MateEdges {
   readonly voice?: {
     setLane(lane: VoiceLane | null): void;
     setWork(work: VoiceWorkDeps | null): void;
-    onThreadSettled(ref: ThreadRef): void;
   };
   readonly tuning?: MateTuning;
 }
@@ -329,11 +329,20 @@ export class Mate {
         })
       : null;
     const { surfaces } = this.edges;
+    const instructions =
+      db.sql && surfaces.web
+        ? new PersonalInstructions(
+            new PostgresInstructions(db.sql),
+            surfaces.web.people,
+            log,
+          )
+        : undefined;
     const brain = new PiBrain({
       db,
       store: threadStore,
       sessions,
       hands,
+      ...(instructions ? { instructions } : {}),
       setup,
       profiles,
       webModels: webModels(setup, brainConfig.fallbackModel),
@@ -367,11 +376,8 @@ export class Mate {
       config,
       metrics,
       commands: chatgpt?.account,
+      ...(instructions ? { instructions } : {}),
       wakes,
-      onSettled: (ref) => {
-        this.edges.voice?.onThreadSettled(ref);
-        surfaces.web?.onThreadSettled(ref);
-      },
       ...tuning?.threads,
     });
     wakes.bind(threads);
@@ -379,6 +385,7 @@ export class Mate {
       surfaces.web?.open({
         threads,
         rows: threadStore,
+        ...(instructions ? { instructions } : {}),
         messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: webModels(setup, brainConfig.fallbackModel),
@@ -392,7 +399,11 @@ export class Mate {
             : model;
         },
       }) ?? null;
-    this.edges.voice?.setWork({ threads, recall });
+    this.edges.voice?.setWork({
+      threads,
+      recall,
+      ...(instructions ? { instructions } : {}),
+    });
     void db.ready.then(() => wakes.start());
     chatgpt?.keeper.start(db.ready);
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';

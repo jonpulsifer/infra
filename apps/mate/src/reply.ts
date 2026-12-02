@@ -71,6 +71,13 @@ export class Reply implements PromptSink {
     private readonly graceMs = RUN_GRACE_MS,
   ) {}
 
+  get result(): string | null {
+    if (this.outcome === 'stopped') return 'The task was stopped.';
+    if (this.outcome === 'failed')
+      return 'The task failed. Details are in the chat.';
+    return this.answer.trim() || null;
+  }
+
   /** Shows the surface's "working" sign until the first visible frame is sent. */
   startWorking(): void {
     if (!this.canvas.working) return;

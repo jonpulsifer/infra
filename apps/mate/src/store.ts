@@ -305,6 +305,10 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     CREATE INDEX mate_web_messages_thread ON mate_web_messages (thread, id)`,
   ],
   [13, 'ALTER TABLE mate_threads ADD COLUMN model TEXT COLLATE "C" NULL'],
+  [
+    14,
+    'CREATE TABLE mate_instructions (person TEXT PRIMARY KEY, text TEXT NOT NULL)',
+  ],
 ];
 
 /** mate's own tables beside pi's; idempotent and safe to race. */

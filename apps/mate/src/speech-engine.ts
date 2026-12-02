@@ -63,6 +63,8 @@ export interface EngineSocket {
 
 /** The call behind a conversation, for tools; absent, a reply has none. */
 export interface EngineCall {
+  preferences?(): Promise<string | null>;
+  command?(line: string): Promise<string | null>;
   readonly tools: readonly VoiceTool[];
   readonly heard: { value: string };
   /** Results to tell; taken on the next turn. */
@@ -297,6 +299,14 @@ export class SpeechEngine {
       const call = this.options.call?.() ?? null;
       const last = turns.at(-1);
       if (call && last?.role === 'user') {
+        const acknowledgement = await call.command?.(last.content);
+        if (!live()) return;
+        if (acknowledgement) {
+          say(acknowledgement, false);
+          say('', true);
+          session.replies += 1;
+          return;
+        }
         call.heard.value = last.content;
         call.transcript?.('user', last.content);
       }
@@ -305,7 +315,11 @@ export class SpeechEngine {
       // News of finished work, and a word on the channel, go in just before
       // the owner's latest words.
       const news = call?.news.splice(0) ?? [];
-      const note = call?.context?.() ?? null;
+      const preferences = await call?.preferences?.();
+      if (!live()) return;
+      const note = [preferences, call?.context?.()]
+        .filter(Boolean)
+        .join('\n\n');
       const inserted: Turn[] = [
         ...(note ? [{ role: 'user' as const, content: note }] : []),
         ...news.map(

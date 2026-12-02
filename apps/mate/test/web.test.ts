@@ -1,5 +1,6 @@
 /** The web surface end to end: its port, its API, its event stream and its caps, over the thread engine and the stub brain. */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { MemoryThreadStore } from '../src/store.ts';
@@ -36,6 +37,8 @@ function registry(joProfile = 'operator'): People {
         logins: [JO],
         profile: joProfile,
         voiceId: 'voice-jo',
+        discordId: '123456789012345678',
+        slackId: 'UJO',
         dailyTurns: 50,
       },
       {
@@ -58,6 +61,7 @@ interface Rig {
   readonly rows: MemoryThreadStore;
   readonly messages: MemoryWebStore;
   readonly metrics: RecordingInstruments;
+  readonly instructions: PersonalInstructions;
   fallback: boolean;
   call(
     path: string,
@@ -99,6 +103,17 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const people = opts.people ?? registry();
   const log = new RecordingLog();
   const metrics = new RecordingInstruments();
+  const prefs = new Map<string, string>();
+  const instructions = new PersonalInstructions(
+    {
+      read: async (person) => prefs.get(person) ?? '',
+      write: async (person, text) => {
+        prefs.set(person, text);
+      },
+    },
+    people,
+    log,
+  );
   const brain = new StubBrain({
     clock,
     script: opts.script ?? ((prompt) => [{ text: `heard: ${prompt}` }]),
@@ -135,6 +150,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     rows,
     messages,
     fallback: () => state.fallback,
+    instructions,
     models: opts.models,
     modelFor: opts.modelFor,
     surface,
@@ -153,6 +169,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const url = `http://127.0.0.1:${server.port}`;
   const built: Rig = {
     url,
+    instructions,
     surface,
     threads,
     brain,
@@ -289,6 +306,52 @@ describe('the trust rule', () => {
     const r = await rig();
     const res = await r.call('/api/me', { login: '  JO@Example.com ' });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('personal instructions', () => {
+  test('shares updates across linked identities while isolating household members', async () => {
+    const r = await rig();
+    const path = '/api/instructions';
+    expect(await (await r.call(path)).json()).toEqual({ text: '' });
+    const saved = await r.call(path, {
+      method: 'PUT',
+      body: { text: 'Use Atlantic time.' },
+    });
+    expect(saved.status).toBe(200);
+    expect(
+      await r.instructions.context('discord', '123456789012345678'),
+    ).toContain('Use Atlantic time.');
+    expect(
+      await r.instructions.command(
+        'discord',
+        '123456789012345678',
+        'Mate, instructions set, lead with the outcome.',
+      ),
+    ).toBe('Instructions saved.');
+    expect(await (await r.call(path)).json()).toEqual({
+      text: 'lead with the outcome.',
+    });
+    expect(await (await r.call(path, { login: KID })).json()).toEqual({
+      text: '',
+    });
+    expect(
+      (
+        await r.call(path, {
+          method: 'PUT',
+          body: { text: 'No' },
+          origin: 'https://elsewhere.example',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await r.call(path, { method: 'PUT', body: { text: 'x'.repeat(2001) } }))
+        .status,
+    ).toBe(400);
+    expect(
+      await r.instructions.command('slack', 'UJO', 'instructions clear.'),
+    ).toBe('Instructions cleared.');
+    expect(await (await r.call(path)).json()).toEqual({ text: '' });
   });
 });
 
@@ -941,11 +1004,30 @@ describe('browser calls', () => {
     };
     expect(voiceProfile).toBe('newfoundlander');
     expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
-    const defaultCall = await api.call(request(id), server, upgrade);
+    await r.messages.add(id, {
+      role: 'user',
+      author: 'jo',
+      text: 'Check the backups.',
+    });
+    await r.messages.add(id, {
+      role: 'assistant',
+      author: 'mate',
+      text: 'The backups are current.',
+    });
+    const defaultCall = await api.call(
+      request(id),
+      server,
+      (_who, thread, profile, history) =>
+        Response.json({ thread, voiceProfile: profile, history }),
+    );
     expect(defaultCall?.status).toBe(200);
     expect(await defaultCall?.json()).toEqual({
       thread: id,
       voiceProfile: null,
+      history: [
+        { role: 'user', content: 'Check the backups.' },
+        { role: 'agent', content: 'The backups are current.' },
+      ],
     });
     const proxied = (origin: string) =>
       new Request(`http://mate.example:8081/talk?thread=${id}`, {

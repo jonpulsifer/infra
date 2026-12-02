@@ -12,6 +12,7 @@ import {
 } from './brain-port.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { Config } from './config.ts';
+import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import {
@@ -110,6 +111,7 @@ interface Prompt {
   message: MessageRef;
   /** The profile this message's own `+id` asked for, checked against the row. */
   readonly asked: string | null;
+  readonly onResult?: NonNullable<Inbound['onResult']>;
 }
 
 interface Thread {
@@ -211,8 +213,8 @@ export interface ThreadsDeps {
   profiles?: ReadonlyMap<string, Profile>;
   /** A Stop cancels the thread's pending wake. */
   wakes?: Pick<Wakes, 'cancel'> | null;
-  /** A turn ended, for whoever waits on the thread; never awaited. */
-  onSettled?(ref: ThreadRef): void;
+  /** Personal preference commands from authenticated users. */
+  instructions?: PersonalInstructions;
 }
 
 /** An owner message of exactly this, in a thread mate holds, is a Stop. */
@@ -478,6 +480,7 @@ export class Threads {
       authorId: message.authorId,
       message: { channelId: message.channelId, id: message.id },
       asked: tag?.id ?? null,
+      ...(message.onResult ? { onResult: message.onResult } : {}),
     };
     const stray = tag ? null : strayTag(prompt.text, this.profiles.keys());
     const command = this.deps.commands?.parse(prompt.text) ?? null;
@@ -491,17 +494,39 @@ export class Threads {
     const refusal = inside && this.refused.get(threadKey(inside));
     if (inside && refusal) {
       await this.refuse(surface, inside, prompt.message, refusal);
+      prompt.onResult?.(refusal);
       return;
     }
     const known = inside
       ? (this.threads.get(threadKey(inside)) ??
         (await this.recall(surface, inside)))
       : undefined;
+    if (
+      known ||
+      (message.mentionsMe && surface.allowedChannelIds.has(message.channelId))
+    ) {
+      const line = await this.deps.instructions?.command(
+        surface.name,
+        message.authorId,
+        stripped,
+      );
+      if (line) {
+        const destination = inside ?? {
+          surface: surface.name,
+          channelId: message.channelId,
+          id: surface.name === 'discord' ? message.channelId : message.id,
+        };
+        await this.say(surface, destination, line);
+        message.onResult?.(line);
+        return;
+      }
+    }
     if (known) {
       const line = this.knownRefusal(known, tag?.id ?? null, stray);
       if (line) {
         this.mark(known, [prompt.message], 'failed');
         await this.say(known.surface, known.ref, line);
+        prompt.onResult?.(line);
         return;
       }
       if (prompt.text.trim().toLowerCase() === STOP_WORD) {
@@ -514,6 +539,7 @@ export class Threads {
     }
     if (!message.mentionsMe) {
       this.ignored(message, 'no-mention');
+      prompt.onResult?.(NEVER_STARTED);
       return;
     }
     if (!surface.allowedChannelIds.has(message.channelId)) {
@@ -915,6 +941,7 @@ export class Threads {
     if (this.quiesced) {
       this.mark(thread, [prompt.message], 'failed');
       void this.tell(thread, NEVER_STARTED);
+      prompt.onResult?.(NEVER_STARTED);
       return;
     }
     thread.pending.push(prompt);
@@ -1248,6 +1275,7 @@ export class Threads {
       this.mark(thread, [prompt.message], 'failed');
       this.drop(thread);
       await this.tell(thread, refusal);
+      prompt.onResult?.(refusal);
       this.to(thread, 'idle');
       this.pumpWaiting();
       this.rest(thread);
@@ -1287,6 +1315,7 @@ export class Threads {
         this.mark(thread, [prompt.message], 'failed');
         this.drop(thread);
         await this.tell(thread, refusal);
+        prompt.onResult?.(refusal);
         await this.turnDone(thread);
         return;
       }
@@ -1311,6 +1340,7 @@ export class Threads {
         thread.stopRequested = false;
         this.metrics.turnEnded('cancelled', {});
         await this.deliver(thread, reply, 'stopped');
+        prompt.onResult?.(reply.result);
         this.mark(thread, [prompt.message], 'stopped');
         await this.turnDone(thread);
         return;
@@ -1322,12 +1352,14 @@ export class Threads {
     } catch (error) {
       if (error instanceof TurnAbandoned) return;
       await this.brainFailed(thread, reply, [prompt.message], error);
+      prompt.onResult?.(reply.result);
       await this.turnDone(thread);
       return;
     }
     thread.session = { ...session, resumed: !result.reset };
     if (result.reset) thread.replay = true;
     await this.ended(thread, reply, [prompt.message], result);
+    prompt.onResult?.(reply.result);
     await this.turnDone(thread);
   }
 
@@ -1429,11 +1461,6 @@ export class Threads {
     await this.patch(thread, { turn: null });
     this.to(thread, 'idle');
     this.pumpWaiting();
-    try {
-      this.deps.onSettled?.(thread.ref);
-    } catch (error) {
-      this.deps.log.warn('a settle listener failed', { error: plain(error) });
-    }
     await this.pump(thread);
   }
 
@@ -1491,6 +1518,7 @@ export class Threads {
       thread.pending.map((prompt) => prompt.message),
       'failed',
     );
+    for (const prompt of thread.pending) prompt.onResult?.(NEVER_STARTED);
     thread.pending = [];
   }
 

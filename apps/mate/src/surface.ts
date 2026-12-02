@@ -43,6 +43,7 @@ export interface Inbound {
   readonly authorIsBot: boolean;
   readonly content: string;
   readonly mentionsMe: boolean;
+  readonly onResult?: (result: string | null) => void;
 }
 
 /** A file on an inbound message, described but never fetched. */
