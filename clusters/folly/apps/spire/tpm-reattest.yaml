@@ -128,7 +128,7 @@ spec:
         - name: renew
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # whole `ghcr.io/…/tink-attest@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/tink-attest@sha256:c31c21761aca945cbe735ff306d150dd3bb1b5f3b812d74471080b3da3f84079
+          image: ghcr.io/jonpulsifer/tink-attest@sha256:d5e246920c07c9b318a597bfe972869a408f185b0dfe327d7a46c9fbd83ec258
           imagePullPolicy: IfNotPresent
           command: ["/usr/local/bin/tink-attest"]
           # Each run reads the CA bundle again, so a rotated CA needs no restart.
