@@ -47,6 +47,7 @@ function harness(
   const posts: { channelId: string; line: string }[] = [];
   const voice = new Voice({
     guildId: GUILD,
+    transcriptReplies: true,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set(overrides.allowedChannels ?? [TEXT, VOICE]),
     gateway: {
@@ -537,6 +538,7 @@ describe('a mention', () => {
       },
       recall: null,
     });
+    voice.transcriptReplies(false);
     voice.setLane({
       async *reply() {
         yield 'hi';
@@ -555,10 +557,8 @@ describe('a mention', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(adopted).toEqual([TEXT]);
     expect(voice.current?.threadId).toBe(TEXT);
-    expect(posts.slice(1)).toEqual([
-      [TEXT, 'you: hello'],
-      [TEXT, 'mate: hi'],
-    ]);
+    expect(posts.slice(1)).toEqual([[TEXT, 'you: hello']]);
+    expect(socket.frames.some((frame) => frame.type === 'speak')).toBe(true);
     expect(log.of('voice: the call keeps to its channel')).toHaveLength(1);
   });
 

@@ -225,9 +225,7 @@ export class SpeechEngine {
         socket.close(1000, 'closed');
         return;
       case 'error':
-        this.options.log.warn('speech engine: error from ElevenLabs', {
-          message: message.message,
-        });
+        this.options.log.warn('speech engine: error from ElevenLabs');
         return;
     }
   }

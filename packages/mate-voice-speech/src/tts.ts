@@ -436,7 +436,6 @@ export class TtsSession {
         this.hushed.clear();
         log.info('tts: socket closed', {
           code: event.code,
-          reason: event.reason.slice(0, 120) || null,
           ...this.logCounts(),
         });
         resolve(false);
@@ -476,9 +475,7 @@ export class TtsSession {
     }
     if (message.error || message.message) {
       this.counts.failures += 1;
-      this.options.log.warn('tts: error', {
-        error: (message.error ?? message.message ?? '').slice(0, 120),
-      });
+      this.options.log.warn('tts: error');
     }
   }
 

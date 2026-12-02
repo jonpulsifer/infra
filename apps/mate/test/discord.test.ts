@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { API } from '@discordjs/core';
 import {
   type APIMessageTopLevelComponent,
+  ApplicationCommandOptionType,
+  ChannelType,
   ComponentType,
   GatewayDispatchEvents,
   InteractionType,
@@ -290,6 +292,7 @@ class RecordingInbox implements Inbox {
 
 const BOT = '1509024936717455000';
 const APP = '1509024936717455001';
+const EXTRA_GUILD = '1509024936717455002';
 const VOICE_CHANNEL = '1509024937422356999';
 
 /** A bridge on the other end of the voice link, already through its hello. */
@@ -314,13 +317,18 @@ const slash = (name: string, userId = OWNER) => ({
   id: 'i-2',
   token: 'tok',
   type: InteractionType.ApplicationCommand,
+  guild_id: GUILD,
   data: { name },
   channel: { id: CHANNEL },
   member: { user: { id: userId } },
 });
 
 async function listening(
-  options: { commands?: string[]; failCommands?: Error } = {},
+  options: {
+    commands?: string[];
+    failCommands?: Error;
+    extraGuild?: boolean;
+  } = {},
 ) {
   const gateway = new FakeGateway();
   const discord = new FakeDiscord(BOT);
@@ -331,6 +339,7 @@ async function listening(
   const clock = new FakeClock();
   const voice = new Voice({
     guildId: GUILD,
+    voiceGuildIds: options.extraGuild ? new Set([EXTRA_GUILD]) : undefined,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set([CHANNEL, VOICE_CHANNEL]),
     gateway: { send: async () => {} },
@@ -361,6 +370,7 @@ async function listening(
       },
     },
     guildId: GUILD,
+    voiceGuildIds: options.extraGuild ? new Set([EXTRA_GUILD]) : undefined,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set([CHANNEL]),
     clock,
@@ -479,7 +489,7 @@ describe('the gateway listener', () => {
     await settle();
     expect(inbox.surfaceNames).toEqual(['discord']);
     expect(inbox.surfaces[0]?.me).toBe(BOT);
-    expect(guildCommands).toEqual([['join', 'leave']]);
+    expect(guildCommands).toEqual([['join', 'leave', 'voice-transcript']]);
     expect(log.of('ready')[0]?.fields).toMatchObject({
       how: 'resumed',
       userId: BOT,
@@ -708,7 +718,78 @@ describe('the voice commands', () => {
   test('are registered as guild commands at every READY', async () => {
     const { guildCommands, ready } = await listening();
     await ready();
-    expect(guildCommands).toEqual([['join', 'leave']]);
+    expect(guildCommands).toEqual([['join', 'leave', 'voice-transcript']]);
+  });
+
+  test('the owner can select a voice channel on a configured second server without opening a text thread', async () => {
+    const { gateway, guildCommands, voice, ready, discord } = await listening({
+      extraGuild: true,
+    });
+    await ready();
+    const bridge = await bridged(voice);
+    expect(guildCommands).toHaveLength(2);
+    const join = {
+      ...slash('join'),
+      guild_id: EXTRA_GUILD,
+      data: {
+        name: 'join',
+        options: [
+          {
+            type: ApplicationCommandOptionType.Channel,
+            name: 'channel',
+            value: VOICE_CHANNEL,
+          },
+        ],
+        resolved: {
+          channels: { [VOICE_CHANNEL]: { type: ChannelType.GuildVoice } },
+        },
+      },
+    };
+    gateway.dispatch(GatewayDispatchEvents.InteractionCreate, {
+      ...join,
+      guild_id: 'unconfigured',
+    });
+    gateway.dispatch(GatewayDispatchEvents.InteractionCreate, join);
+    await settle();
+    expect(discord.whispers.map((w) => w.line)).toEqual([
+      'voice is for the owner',
+      'on my way',
+    ]);
+    expect(voice.current).toMatchObject({
+      guildId: EXTRA_GUILD,
+      channelId: VOICE_CHANNEL,
+      originChannelId: null,
+    });
+    expect(bridge.sent()).toEqual(['hello', 'join']);
+  });
+
+  test('only the owner can turn on spoken-reply transcripts, which default off', async () => {
+    const { gateway, discord, voice, ready } = await listening();
+    await ready();
+    const setting = (userId: string) => ({
+      ...slash('voice-transcript', userId),
+      data: {
+        name: 'voice-transcript',
+        options: [
+          {
+            type: ApplicationCommandOptionType.Boolean,
+            name: 'enabled',
+            value: true,
+          },
+        ],
+      },
+    });
+    gateway.dispatch(
+      GatewayDispatchEvents.InteractionCreate,
+      setting('stranger'),
+    );
+    expect(voice.transcriptReplies()).toBe('Spoken replies are not copied.');
+    gateway.dispatch(GatewayDispatchEvents.InteractionCreate, setting(OWNER));
+    await settle();
+    expect(discord.whispers.map((w) => w.line)).toEqual([
+      'voice is for the owner',
+      'Spoken replies are copied to the home call thread.',
+    ]);
   });
 
   test('/join refuses a non-owner, and the owner outside a voice channel', async () => {
