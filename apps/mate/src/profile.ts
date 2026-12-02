@@ -73,6 +73,7 @@ export async function loadSystemPrompts(
       [
         persona ?? FALLBACK_PERSONA,
         profile.preamble(SURFACES[surface], options),
+        'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
         `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured))}`,
