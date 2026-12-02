@@ -347,6 +347,22 @@ run = "go -C apps/fml-pki run . sign-ca"
 description = "Docs contract: renderer validation, referenced paths exist, no archaeology, references into the wiki resolve"
 run = "bash .github/scripts/docs-contract.sh"
 
+[tasks."comments:check"]
+description = "Comment ratchet: fail if a file gains a comment line, or sheds one without tightening packages/comments/baseline.json"
+run = "bun packages/comments/cli.ts check"
+
+[tasks."comments:update"]
+description = "Tighten the comment ratchet's baseline to the current counts; it never loosens"
+run = "bun packages/comments/cli.ts update"
+
+[tasks."comments:list"]
+description = "List the comments the ratchet counts, as JSON (args: paths)"
+run = "bun packages/comments/cli.ts list"
+
+[tasks."comments:strip"]
+description = "Delete every comment the ratchet counts under the given paths, keeping tool directives (args: paths)"
+run = "bun packages/comments/cli.ts strip"
+
 [tasks."tf:plan"]
 description = "Run Terraform plan for one module (set TF_DIR)"
 run = [
