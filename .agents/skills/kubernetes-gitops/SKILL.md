@@ -91,4 +91,9 @@ beyond them.
   path before changing RBAC. After Flux applies a fix, check the next
   scheduled backup's phase and pod-volume results on both clusters; an
   earlier failed backup does not become healthy.
+- For Talos node uptime, use the node addresses from
+  `docs/runbooks/verify-a-talos-cluster.md`. Run
+  `talosctl --context <site> --nodes <addr> get bootid -o yaml` for each node.
+  Use the boot ID resource's `metadata.created` as an estimate of boot time.
+  Kubernetes node age measures registration age; check `Ready` separately.
 - For a change under `clusters/base/`, also use the `multi-cluster` skill.

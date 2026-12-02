@@ -34,6 +34,14 @@ what an agent needs beyond it.
   `kubernetes-gitops` skill names the command that does.
 - `mise run docs:check` also resolves every `docs/…md` path and wiki URL named
   in a skill or an alert rule. Run it after you rename a page.
+- In a fresh checkout, run `bun install --frozen-lockfile` from the root
+  before TypeScript checks if workspace dependencies are absent and registry
+  access is allowed. `mise run check` covers shell scripts, not TypeScript.
+- When a mate profile changes its model, check `apps/mate/test/mate-support.ts`.
+  Startup resolves every profile model, including in the faux integration rigs.
+  Their providers share one scripted reply sequence. Run the affected integration
+  tests with a disposable Postgres server through `MATE_TEST_DATABASE_URL`;
+  use CI for those tests if no test server is available locally.
 - A rerun of a TypeScript job can replay Turbo's cached output, so a green
   rerun proves nothing new.
 - Report the checks that ran and the checks you skipped.
