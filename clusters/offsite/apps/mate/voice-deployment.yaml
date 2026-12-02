@@ -38,7 +38,7 @@ spec:
         - name: mate-voice
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # whole `ghcr.io/…/mate-voice…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:3b273c9b84ded795627f08af11fd6a351ba0f6130e5c6d1dbdfe250f04e6854c
+          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:ecd14cd61e810b1913d680cc698027dcbe7c0dc084193afea7237259efb61208
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
