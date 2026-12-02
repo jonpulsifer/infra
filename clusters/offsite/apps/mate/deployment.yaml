@@ -181,11 +181,8 @@ spec:
             # while a rollback can reach such an image.
             - name: MATE_SANDBOXES
               value: kube
-            # The model, on the owner's ChatGPT subscription through pi-ai's
-            # `openai-codex` provider, and its reasoning level. mate refuses a
-            # level the model does not support.
-            - name: MATE_MODEL
-              value: openai-codex/gpt-6-sol
+            # Without MATE_MODEL, mate chooses the newest catalog Sol on the
+            # owner's ChatGPT subscription. mate refuses unsupported reasoning.
             - name: MATE_THINKING
               value: medium
             # Answers a request ChatGPT cannot, through pi-ai's `opencode-go`

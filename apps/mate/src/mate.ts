@@ -382,6 +382,15 @@ export class Mate {
         messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: webModels(setup, brainConfig.fallbackModel),
+        modelFor: (id) => {
+          const profile = profiles.get(id);
+          if (!profile) return '';
+          const model = `${profile.model.provider}/${profile.model.id}`;
+          return setup.router?.status().now.route === 'fallback' &&
+            model === `${setup.model.provider}/${setup.model.id}`
+            ? (brainConfig.fallbackModel ?? model)
+            : model;
+        },
       }) ?? null;
     this.edges.voice?.setWork({ threads, recall });
     void db.ready.then(() => wakes.start());

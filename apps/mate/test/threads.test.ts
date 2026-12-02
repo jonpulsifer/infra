@@ -669,7 +669,7 @@ describe('profiles in chat', () => {
       await clock.advance(5_000);
       const threadId = discord.threads[0]!.id;
       expect(discord.contentsIn(threadId)).toEqual([
-        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator`,
+        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator, +default`,
       ]);
       expect(await store.get(key(threadId))).toBeUndefined();
       expect(brain.prompts).toEqual([]);
@@ -689,7 +689,7 @@ describe('profiles in chat', () => {
     const again = inThread(threadId, 'hello?');
     await threads.onMessage(again);
     await clock.advance(5_000);
-    const line = `${PROFILE_UNKNOWN} +nope — open one with +operator, +investigator`;
+    const line = `${PROFILE_UNKNOWN} +nope — open one with +operator, +investigator, +default`;
     expect(discord.contentsIn(threadId)).toEqual([line, line]);
     expect(discord.reactionsOn(threadId, again.id)).toEqual(['⚠️']);
     expect(await store.get(key(threadId))).toBeUndefined();
@@ -749,7 +749,7 @@ describe('profiles in chat', () => {
       await threads.onMessage(asked);
       await clock.advance(5_000);
       expect(discord.contentsIn('thread-old')).toEqual([
-        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator`,
+        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator, +default`,
       ]);
       expect(discord.reactionsOn('thread-old', asked.id)).toEqual(['⚠️']);
       expect(await store.get(key('thread-old'))).toBeUndefined();
@@ -884,7 +884,7 @@ describe('profiles in chat', () => {
     await clock.advance(5_000);
     expect(slack.linesIn('1758.1').slice(0, 2)).toEqual([
       `${PROFILE_PLACE} start the message with +investigator`,
-      `${PROFILE_UNKNOWN} +lgtm — open one with +operator, +investigator`,
+      `${PROFILE_UNKNOWN} +lgtm — open one with +operator, +investigator, +default`,
     ]);
     expect(brain.prompts).toEqual(['never mind, just fix it']);
     expect(await store.get(threadKey(thread))).toMatchObject({

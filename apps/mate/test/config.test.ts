@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import {
   readBrainConfig,
   readConfig,
   readSandboxConfig,
 } from '../src/config.ts';
 import { TTL_MS } from '../src/lease.ts';
+
+const catalogSol = openaiCodexProvider()
+  .getModels()
+  .map((model) => model.id)
+  .filter((id) => /^gpt-\d+(?:\.\d+)*-sol$/.test(id))
+  .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+const expectedSol = `openai-codex/${catalogSol[0]}`;
 
 const minimal = {
   DISCORD_TOKEN: 'token',
@@ -199,7 +207,7 @@ describe('config from the environment', () => {
         switchboard: null,
       },
       brain: {
-        model: 'openai-codex/gpt-6-sol',
+        model: expectedSol,
         thinking: 'medium',
         fallbackModel: 'opencode-go/qwen3.8-max',
         fallbackThinking: null,
@@ -457,8 +465,9 @@ describe('config from the environment', () => {
     );
   });
 
-  test('the model is provider/model, and gpt-6-sol unless told otherwise', () => {
-    expect(readBrainConfig({}).model).toBe('openai-codex/gpt-6-sol');
+  test('the model is provider/model, and the newest catalog Sol unless told otherwise', () => {
+    expect(catalogSol.length).toBeGreaterThan(0);
+    expect(readBrainConfig({}).model).toBe(expectedSol);
     expect(
       readBrainConfig({ MATE_MODEL: ' opencode-go/qwen3.8-flash ' }).model,
     ).toBe('opencode-go/qwen3.8-flash');

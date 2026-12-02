@@ -258,13 +258,17 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             >
               {profiles.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {p === 'default' ? 'Default' : p}
                 </option>
               ))}
             </select>
           ) : (
             <span className="badge">
-              {newChat ? me.person.profile : current?.profile}
+              {newChat
+                ? me.person.profile
+                : current?.profile === 'default'
+                  ? 'Default'
+                  : current?.profile}
             </span>
           )}
           <span className="chat-control-label">Model</span>
@@ -275,7 +279,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               value={model}
               onChange={(event) => setModel(event.target.value)}
             >
-              <option value="">Profile default</option>
+              <option value="">
+                {me.profileModels?.[profile] ?? 'Profile default'}
+              </option>
               {me.models?.map((m) => (
                 <option key={m} value={m}>
                   {m}
@@ -285,8 +291,10 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           ) : (
             <span className="badge">
               {newChat
-                ? 'Profile default'
-                : current?.model || 'Profile default'}
+                ? me.profileModels?.[profile] || 'Profile default'
+                : current?.model ||
+                  me.profileModels?.[current?.profile ?? ''] ||
+                  'Profile default'}
             </span>
           )}
           {me.person.voice && !call && !current?.source && (
