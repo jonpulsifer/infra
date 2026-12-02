@@ -10,6 +10,7 @@
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
 import type { Models } from '@earendil-works/pi-ai';
+import { clampThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type Conversation,
   ConversationBusy,
@@ -66,6 +67,7 @@ import {
   lazyInstruments,
   type ProviderErrorKind,
 } from './metrics.ts';
+import { profileModel, webModels } from './model.ts';
 import { lists, type Profile, sweepable } from './profiles.ts';
 import {
   RECALL_THREAD_TOOL,
@@ -143,6 +145,7 @@ export interface PiBrainDeps {
   setup: ModelSetup;
   /** By profile id; a row naming an absent one opens nothing. */
   profiles: ReadonlyMap<string, BrainProfile>;
+  webModels?: readonly string[];
   mcp: McpBridge | null;
   /** Backs each listing profile's `wake` tool; `null` lists no `wake`. */
   wakes?: Wakes | null;
@@ -1194,10 +1197,29 @@ export class PiBrain implements Brain {
   /** Opens the row's session under a new harness, on its profile's model. */
   private async attach(row: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
-    const profile = this.deps.profiles.get(row.profile);
-    if (!profile) {
+    const base = this.deps.profiles.get(row.profile);
+    if (!base) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
     }
+    if (
+      row.model &&
+      (row.ref.surface !== 'web' ||
+        !(this.deps.webModels ?? webModels(setup)).includes(row.model))
+    ) {
+      throw new BrainUnavailable('thread model is no longer available');
+    }
+    const selected =
+      row.model &&
+      setup.direct.getModel(...(row.model.split('/') as [string, string]));
+    const choice =
+      selected &&
+      profileModel(
+        setup,
+        'thread model',
+        row.model!,
+        clampThinkingLevel(selected, base.thinking),
+      );
+    const profile = choice ? { ...base, ...choice } : base;
     const known = this.threads.get(row.key);
     const hands =
       known?.hands ??

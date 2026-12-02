@@ -102,6 +102,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
       : null;
   });
   const [profile, setProfile] = useState(me.person.profile);
+  const [model, setModel] = useState('');
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -266,6 +267,28 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               {newChat ? me.person.profile : current?.profile}
             </span>
           )}
+          <span className="chat-control-label">Model</span>
+          {newChat && (me.models?.length ?? 0) > 0 ? (
+            <select
+              className="profile-picker"
+              aria-label="Model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+            >
+              <option value="">Profile default</option>
+              {me.models?.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="badge">
+              {newChat
+                ? 'Profile default'
+                : current?.model || 'Profile default'}
+            </span>
+          )}
           {me.person.voice && !call && !current?.source && (
             <button
               type="button"
@@ -284,6 +307,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           profile={
             newChat && profile !== me.person.profile ? profile : undefined
           }
+          model={newChat && model ? model : undefined}
           onCreated={onCreated}
           onTurnEnd={onTurnEnd}
           onError={setFlash}

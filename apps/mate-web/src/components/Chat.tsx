@@ -20,6 +20,7 @@ type Props = {
   thread: Thread | null;
   /** The profile a new thread asks for, or undefined for the person's own. */
   profile: string | undefined;
+  model: string | undefined;
   onCreated: (thread: Thread) => void;
   onTurnEnd: () => void;
   onError: (message: string) => void;
@@ -39,6 +40,7 @@ const reason = (error: unknown): string =>
 export function Chat({
   thread,
   profile,
+  model,
   onCreated,
   onTurnEnd,
   onError,
@@ -74,6 +76,7 @@ export function Chat({
             await api.createThread({
               ...body,
               ...(profile ? { profile } : {}),
+              ...(model ? { model } : {}),
             }),
           );
           return;
@@ -87,7 +90,7 @@ export function Chat({
         throw new MessageNotSentError(reason(error));
       }
     },
-    [thread, profile, onCreated, onError, awaiting, add],
+    [thread, profile, model, onCreated, onError, awaiting, add],
   );
 
   const onCancel = useCallback(async () => {

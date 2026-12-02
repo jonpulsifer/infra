@@ -189,3 +189,20 @@ function keyReader(file: string, log: Log): () => Promise<string | undefined> {
     return undefined;
   };
 }
+
+/** Curated web choices, limited to models present in the configured catalog. */
+export function webModels(
+  setup: ModelSetup,
+  fallback?: string | null,
+): string[] {
+  const choices = [
+    spec(setup.model),
+    ...(fallback ? [fallback] : []),
+    'opencode-go/gpt-6-luna',
+    'openai-codex/gpt-6-sol',
+  ];
+  return [...new Set(choices)].filter((choice) => {
+    const [provider, id] = choice.split('/');
+    return !!setup.direct.getModel(provider ?? '', id ?? '');
+  });
+}

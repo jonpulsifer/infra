@@ -304,6 +304,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_web_messages_thread ON mate_web_messages (thread, id)`,
   ],
+  [12, 'ALTER TABLE mate_threads ADD COLUMN model TEXT COLLATE "C" NULL'],
 ];
 
 /** mate's own tables beside pi's; idempotent and safe to race. */
@@ -345,6 +346,7 @@ interface Row {
   turn_started_at: string | number | null;
   turn_resumes: number | null;
   profile: string | null;
+  model: string | null;
   person: string | null;
   created_at: string | number;
   updated_at: string | number;
@@ -387,6 +389,7 @@ function toRow(row: Row): ThreadRow {
     turns: row.turns,
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
+    model: row.model,
     person: row.person,
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
@@ -452,14 +455,15 @@ export class PostgresThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string,
+    model: string | null = null,
   ): Promise<boolean> {
     const key = threadKey(ref);
     const now = this.clock.now();
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, created_at, updated_at)
+        session_id, profile, person, model, created_at, updated_at)
       VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
-        ${key}, ${profile}, ${person}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${model}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
     `;
@@ -585,6 +589,7 @@ export class MemoryThreadStore implements ThreadStore {
           turns: 0,
           turn: null,
           profile,
+          model: null,
           person,
           createdAt: now,
           updatedAt: now,
@@ -597,6 +602,7 @@ export class MemoryThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string,
+    model: string | null = null,
   ): Promise<boolean> {
     const key = threadKey(ref);
     if (this.rows.has(key)) return false;
@@ -612,6 +618,7 @@ export class MemoryThreadStore implements ThreadStore {
       turns: 0,
       turn: null,
       profile,
+      model,
       person,
       createdAt: now,
       updatedAt: now,
