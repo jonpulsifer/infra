@@ -70,7 +70,7 @@ func (it *installTest) serve(t *testing.T, writeTimeout time.Duration, useTLS bo
 	return s
 }
 
-// get fetches the config and waits for the handler and what it started.
+// get reads the response without waiting for the handler to return.
 func (s *bootServer) get() (int, []byte, error) {
 	resp, err := s.Client().Get(s.URL + configPath)
 	if err != nil {
@@ -79,9 +79,6 @@ func (s *bootServer) get() (int, []byte, error) {
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, err
-	}
-	if err := s.wait(handlerWait); err != nil {
 		return 0, nil, err
 	}
 	return resp.StatusCode, body, nil
@@ -93,6 +90,9 @@ func (s *bootServer) mustGet(t *testing.T) (int, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.wait(handlerWait); err != nil {
+		t.Fatal(err)
+	}
 	return code, body
 }
 
@@ -101,14 +101,25 @@ func (s *bootServer) mustGet(t *testing.T) (int, []byte) {
 // to a peer that reads nothing.
 const handlerWait = 20 * time.Second
 
-// wait waits for a handler to return, then for the NetBox writes it started.
+// wait waits for one handler to return, then for the NetBox writes it started.
 func (s *bootServer) wait(within time.Duration) error {
-	select {
-	case <-s.done:
-	case <-time.After(within):
-		return fmt.Errorf("the handler did not return within %s", within)
+	if err := s.waitHandlers(1, within); err != nil {
+		return err
 	}
 	s.in.Drain()
+	return nil
+}
+
+func (s *bootServer) waitHandlers(count int, within time.Duration) error {
+	timer := time.NewTimer(within)
+	defer timer.Stop()
+	for range count {
+		select {
+		case <-s.done:
+		case <-timer.C:
+			return fmt.Errorf("not all %d handlers returned within %s", count, within)
+		}
+	}
 	return nil
 }
 
@@ -319,7 +330,8 @@ func TestConcurrentFetchesBurnOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	codes := map[int]int{}
-	for range 8 {
+	const fetches = 8
+	for range fetches {
 		wg.Go(func() {
 			code, body, err := s.get()
 			if err != nil {
@@ -334,8 +346,11 @@ func TestConcurrentFetchesBurnOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if err := s.waitHandlers(fetches, handlerWait); err != nil {
+		t.Fatal(err)
+	}
 	it.in.Drain()
-	if codes[http.StatusOK] != 1 || codes[http.StatusNotFound] != 7 || it.in.Metrics.Released.Load() != 1 {
+	if codes[http.StatusOK] != 1 || codes[http.StatusNotFound] != fetches-1 || it.in.Metrics.Released.Load() != 1 {
 		t.Fatalf("answers %v, releases %d", codes, it.in.Metrics.Released.Load())
 	}
 }
