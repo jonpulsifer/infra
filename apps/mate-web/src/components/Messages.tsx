@@ -1,7 +1,6 @@
 import {
   AttachmentPrimitive,
   MessagePrimitive,
-  type ToolCallMessagePartComponent,
   useAuiState,
 } from '@assistant-ui/react';
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
@@ -21,18 +20,16 @@ const TOOL_STATE: Record<ToolCall['state'], string> = {
   error: 'failed',
 };
 
-export const ToolCard: ToolCallMessagePartComponent<{
-  state?: ToolCall['state'];
-}> = ({ toolName, args }) => {
-  const state = args?.state ?? 'in_progress';
+function ToolCard({ tool }: { tool: ToolCall }) {
+  const state = tool.state;
   return (
     <div className="tool" data-state={state}>
       <span className="tool-dot" aria-hidden="true" />
-      <span className="tool-title">{toolName}</span>
+      <span className="tool-title">{tool.title}</span>
       <span className="tool-state">{TOOL_STATE[state]}</span>
     </div>
   );
-};
+}
 
 const custom = (metadata: { custom?: Record<string, unknown> }): Custom =>
   (metadata.custom ?? {}) as Custom;
@@ -60,6 +57,27 @@ function Outcome() {
     return <p className="outcome failed">This turn failed.</p>;
   }
   return null;
+}
+
+function Tools() {
+  const tools = useAuiState((s) => custom(s.message.metadata).tools);
+  if (!tools?.length) return null;
+  const running = tools.filter((tool) => tool.state === 'in_progress').length;
+  const failed = tools.filter((tool) => tool.state === 'error').length;
+  return (
+    <details className="tools-summary">
+      <summary>
+        {tools.length} tool {tools.length === 1 ? 'call' : 'calls'}
+        {running > 0 ? ` · ${running} running` : ''}
+        {failed > 0 ? ` · ${failed} failed` : ''}
+      </summary>
+      <div className="tools-list">
+        {tools.map((tool) => (
+          <ToolCard key={tool.id} tool={tool} />
+        ))}
+      </div>
+    </details>
+  );
 }
 
 function Steps() {
@@ -109,9 +127,8 @@ export function UserMessage() {
 export function AssistantMessage() {
   return (
     <MessagePrimitive.Root className="msg assistant">
-      <MessagePrimitive.Parts
-        components={{ Text: Markdown, tools: { Fallback: ToolCard } }}
-      />
+      <Tools />
+      <MessagePrimitive.Parts components={{ Text: Markdown }} />
       <LiveStatus />
       <Steps />
       <Outcome />
