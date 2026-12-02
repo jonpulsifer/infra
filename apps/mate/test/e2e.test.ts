@@ -203,7 +203,7 @@ async function boot(
     kube: cluster.fake.config(),
     database: testDatabase(database().sql),
     surfaces: { discord: discord.listener, slack: null },
-    providers: [model.provider],
+    providers: [model.provider, model.budgetProvider],
     tuning: {
       threads: { editCadenceMs: 20, runGraceMs: 20 },
       brain: {
