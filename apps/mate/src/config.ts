@@ -1,4 +1,5 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import { TTL_MS } from './lease.ts';
 
 // Installation tokens live 60 minutes, less the 5 the token cache reserves
@@ -422,9 +423,20 @@ function mcpServers(env: Env): McpServerConfig[] {
   ];
 }
 
+function newestCodexSol(): string {
+  const versions = openaiCodexProvider()
+    .getModels()
+    .map((model) => model.id)
+    .filter((id) => /^gpt-\d+(?:\.\d+)*-sol$/.test(id));
+  versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const latest = versions[0];
+  if (!latest) throw new ConfigError('the Codex catalog has no Sol model');
+  return `openai-codex/${latest}`;
+}
+
 export function readBrainConfig(env: Env): BrainConfig {
   refuseRenamed(env);
-  const model = modelSpec(env, 'MATE_MODEL', 'openai-codex/gpt-6-sol');
+  const model = modelSpec(env, 'MATE_MODEL', newestCodexSol());
   const fallbackModel =
     text(env, 'MATE_FALLBACK_MODEL', '') === 'none'
       ? null

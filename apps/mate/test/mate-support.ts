@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '@earendil-works/pi-ai';
 import {
+  type FauxResponseFactory,
   type FauxResponseStep,
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux';
@@ -161,9 +162,10 @@ export function testDatabase(sql: SQL | null): TestDatabase {
   return db;
 }
 
-/** pi's faux provider, as `faux/faux`. */
+/** Faux providers share a response stream across operator and budget turns. */
 export function fauxModel(): {
   provider: Provider;
+  budgetProvider: Provider;
   respond(...steps: FauxResponseStep[]): void;
 } {
   const faux = fauxProvider({
@@ -172,9 +174,29 @@ export function fauxModel(): {
     tokenSize: { min: 3, max: 3 },
     models: [{ id: 'faux', reasoning: true }],
   });
+  const budget = fauxProvider({
+    api: 'faux',
+    provider: 'opencode-go',
+    tokenSize: { min: 3, max: 3 },
+    models: [{ id: 'qwen3.8-max', reasoning: true }],
+  });
   return {
     provider: faux.provider,
-    respond: (...steps) => faux.setResponses(steps),
+    budgetProvider: budget.provider,
+    respond: (...steps) => {
+      let next = 0;
+      const shared: FauxResponseFactory[] = steps.map(
+        () => (context, options, state, model) => {
+          const step = steps[next++];
+          if (!step) throw new Error('the faux model ran out of responses');
+          return typeof step === 'function'
+            ? step(context, options, state, model)
+            : step;
+        },
+      );
+      faux.setResponses(shared);
+      budget.setResponses(shared);
+    },
   };
 }
 

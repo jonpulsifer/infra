@@ -64,6 +64,13 @@ async function apiKey(made: ReturnType<typeof setup>) {
 }
 
 describe('createModelSetup', () => {
+  test('the catalog-selected default Sol resolves with the configured thinking level', () => {
+    const config = readBrainConfig({});
+    const made = setup({ spec: config.model, thinking: config.thinking });
+    expect(`${made.model.provider}/${made.model.id}`).toBe(config.model);
+    expect(made.thinking).toBe(config.thinking);
+  });
+
   test('web choices include the configured fallback and only catalog models', () => {
     const made = setup();
     expect(webModels(made, 'opencode-go/qwen3.8-flash')).toContain(

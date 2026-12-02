@@ -92,6 +92,7 @@ interface RigOptions {
   defaultVoice?: boolean;
   archive?: WebArchive;
   models?: string[];
+  modelFor?: (profile: string) => string;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -135,6 +136,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     messages,
     fallback: () => state.fallback,
     models: opts.models,
+    modelFor: opts.modelFor,
     surface,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -304,7 +306,7 @@ describe('GET /api/me', () => {
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
       person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
-      profiles: ['operator', 'investigator'],
+      profiles: ['operator', 'investigator', 'default'],
       models: [],
       turnsToday: 1,
       dailyTurns: 50,
@@ -313,7 +315,7 @@ describe('GET /api/me', () => {
     const kid = await (await r.call('/api/me', { login: KID })).json();
     expect(kid).toMatchObject({
       person: { id: 'kid', profile: 'investigator', voice: false },
-      profiles: ['investigator'],
+      profiles: ['investigator', 'default'],
       turnsToday: 0,
       fallback: true,
     });
@@ -321,6 +323,30 @@ describe('GET /api/me', () => {
 });
 
 describe('threads', () => {
+  test('shows each profile default and the chosen model on its thread', async () => {
+    const r = await rig({
+      models: ['openai-codex/gpt-6-sol'],
+      modelFor: (profile) =>
+        profile === 'operator'
+          ? 'openai-codex/gpt-6.2-sol'
+          : 'opencode-go/qwen3.8-max',
+    });
+    const me = await (await r.call('/api/me')).json();
+    expect(me.profileModels).toMatchObject({
+      operator: 'openai-codex/gpt-6.2-sol',
+      default: 'opencode-go/qwen3.8-max',
+    });
+    const first = await opened(r, 'hello');
+    const selected = await r.call('/api/threads', {
+      body: { text: 'another', model: 'openai-codex/gpt-6-sol' },
+    });
+    expect((await selected.json()).thread.model).toBe('openai-codex/gpt-6-sol');
+    const threads = (await (await r.call('/api/threads')).json()).threads;
+    expect(
+      threads.find((thread: { id: string }) => thread.id === first.id).model,
+    ).toBe('openai-codex/gpt-6.2-sol');
+  });
+
   test('a selected model is fixed at birth and unavailable models are refused', async () => {
     const r = await rig({ models: ['opencode-go/gpt-6-luna'] });
     const res = await r.call('/api/threads', {

@@ -335,12 +335,15 @@ const investigator: Profile = {
   preamble: investigatorPreamble,
   ownerSections: ['Protect', 'Communicate'],
   overrides: investigatorOverrides,
-  model: null,
+  model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
   tools: { base: BASE_TOOLS, mcp: ['weather_*'], wake: false, recall: false },
   grants: READER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
   budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: null },
 };
+
+// A read-only household profile with the same grants and model as investigator.
+const household: Profile = { ...investigator, id: 'default' };
 
 // The nightly dream (dreams.ts): reads the day's threads with the recall
 // tools and opens one pull request with what it learned. Its pod differs from
@@ -372,10 +375,9 @@ const responder: Profile = {
 };
 
 export const PROFILES: ReadonlyMap<string, Profile> = new Map(
-  [operator, custodian, investigator, responder, dreamer].map((profile) => [
-    profile.id,
-    profile,
-  ]),
+  [operator, custodian, investigator, household, responder, dreamer].map(
+    (profile) => [profile.id, profile],
+  ),
 );
 
 export function laneOf(profile: Profile): Lane {

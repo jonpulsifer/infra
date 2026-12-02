@@ -57,6 +57,7 @@ export interface WebCore {
   /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
   readonly models?: readonly string[];
+  readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
 }
 
@@ -343,6 +344,16 @@ export class WebApi {
       },
       profiles: profilesFor(person, this.profiles),
       models: this.deps.models ?? [],
+      ...(this.deps.modelFor
+        ? {
+            profileModels: Object.fromEntries(
+              profilesFor(person, this.profiles).map((id) => [
+                id,
+                this.deps.modelFor?.(id) ?? '',
+              ]),
+            ),
+          }
+        : {}),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
       dailyTurns: person.dailyTurns,
       fallback: this.deps.fallback(),
@@ -403,7 +414,7 @@ export class WebApi {
       id: row.ref.id,
       title: title(first),
       profile: row.profile,
-      model: row.model,
+      model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
