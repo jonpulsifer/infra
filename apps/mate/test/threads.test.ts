@@ -1155,6 +1155,30 @@ describe('starting a thread', () => {
     ).toHaveLength(2);
   });
 
+  test('completion callbacks belong to the incoming message that ran the turn', async () => {
+    const { threads } = build({
+      script: (prompt) => [{ text: `Result for ${prompt}` }],
+    });
+    await threads.onMessage(mention('opening message'));
+    await clock.advance(5_000);
+    const thread = discord.threads[0]!.id;
+    const results: [string, string | null][] = [];
+    await threads.onMessage({
+      ...inThread(thread, 'first task'),
+      onResult: (result) => results.push(['first', result]),
+    });
+    await threads.onMessage(inThread(thread, 'unrelated typed message'));
+    await threads.onMessage({
+      ...inThread(thread, 'second task'),
+      onResult: (result) => results.push(['second', result]),
+    });
+    await clock.advance(5_000);
+    expect(results).toEqual([
+      ['first', 'Result for first task'],
+      ['second', 'Result for second task'],
+    ]);
+  });
+
   test('a reply from anyone else in a mate thread is silence', async () => {
     const { threads, brain } = build({ script: streaming('ok') });
     await threads.onMessage(mention('start'));

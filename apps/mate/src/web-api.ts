@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -17,7 +18,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
-import type { VoiceLane } from './speech-engine.ts';
+import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
@@ -59,6 +60,7 @@ export interface WebCore {
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
+  readonly instructions?: PersonalInstructions;
   /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
   readonly models?: readonly string[];
@@ -270,6 +272,26 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/instructions') {
+        const store = this.deps.instructions?.store;
+        if (!store) return failed(503, STORE_DOWN);
+        if (method === 'GET') return json({ text: await store.read(who.id) });
+        if (method === 'PUT') {
+          if (this.stopped) return failed(503, 'mate is restarting');
+          const body: unknown = await request.json().catch(() => null);
+          const text =
+            typeof body === 'object' &&
+            body !== null &&
+            'text' in body &&
+            typeof body.text === 'string'
+              ? body.text.trim()
+              : null;
+          if (text === null || text.length > INSTRUCTIONS_MAX)
+            return failed(400, `Enter up to ${INSTRUCTIONS_MAX} characters.`);
+          await store.write(who.id, text);
+          return json({ text });
+        }
+      }
       if (pathname === '/api/threads') {
         if (method === 'GET') return await this.list(who);
         if (method === 'POST') return await this.create(who, request);
@@ -558,6 +580,7 @@ export class WebApi {
       person: PersonEntry,
       thread: string,
       voiceProfile: VoiceProfile | null,
+      history: readonly Turn[],
     ) => Response | undefined,
   ): Promise<Response | undefined> {
     const who = this.identify(request, server);
@@ -583,7 +606,21 @@ export class WebApi {
         thread = crypto.randomUUID();
         await this.deps.rows.create(webRef(thread), who.profile, who.id);
       }
-      return upgrade(who, thread, voiceProfile);
+      const history: Turn[] = raw
+        ? (await this.deps.messages.page(thread, { limit: 30 }))
+            .reverse()
+            .filter(
+              (line) =>
+                line.text.trim() &&
+                line.role !== 'notice' &&
+                (line.role !== 'user' || line.author === who.id),
+            )
+            .map((line) => ({
+              role: line.role === 'user' ? 'user' : 'agent',
+              content: line.text.slice(0, 1_500),
+            }))
+        : [];
+      return upgrade(who, thread, voiceProfile, history);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -728,7 +765,6 @@ export interface WebSide {
   readonly people: People;
   open(core: WebCore): WebListener;
   setLane(lane: VoiceLane | null): void;
-  onThreadSettled(ref: { surface: string; id: string }): void;
 }
 
 export function webSide(options: WebSideOptions): WebSide {
@@ -740,10 +776,6 @@ export function webSide(options: WebSideOptions): WebSide {
     setLane(next) {
       lane = next;
       active?.setLane(next);
-    },
-    onThreadSettled(ref) {
-      if (ref.surface === 'web')
-        active?.onThreadSettled(threadKey(webRef(ref.id)));
     },
     open(core) {
       const surface = new WebSurface({
@@ -757,8 +789,9 @@ export function webSide(options: WebSideOptions): WebSide {
         config: options.voice ?? null,
         clock,
         log,
+        ...(core.instructions ? { instructions: core.instructions } : {}),
         work: (person, thread) => ({
-          startTask: async (task) => {
+          startTask: async (task, onResult) => {
             const message = await surface.store(thread, {
               role: 'user',
               author: person.id,
@@ -772,6 +805,7 @@ export function webSide(options: WebSideOptions): WebSide {
               authorId: person.id,
               authorIsBot: false,
               content: task,
+              onResult,
               mentionsMe: false,
             });
             return threadKey(webRef(thread));
@@ -793,13 +827,6 @@ export function webSide(options: WebSideOptions): WebSide {
                 error: plain(error),
               }),
             );
-        },
-        lastLine: async (key) => {
-          const id = key.slice('web:'.length);
-          const page = await core.messages.page(id, { limit: 20 });
-          return (
-            page.find((message) => message.role === 'assistant')?.text ?? null
-          );
         },
       });
       const api = new WebApi({
@@ -829,14 +856,18 @@ export function webSide(options: WebSideOptions): WebSide {
             fetch: (request, served) =>
               new URL(request.url).pathname === TALK_PATH
                 ? handlers.available()
-                  ? api.call(request, served, (person, thread, voiceProfile) =>
-                      handlers.upgrade(
-                        request,
-                        served,
-                        person,
-                        thread,
-                        voiceProfile,
-                      ),
+                  ? api.call(
+                      request,
+                      served,
+                      (person, thread, voiceProfile, history) =>
+                        handlers.upgrade(
+                          request,
+                          served,
+                          person,
+                          thread,
+                          voiceProfile,
+                          history,
+                        ),
                     )
                   : Response.json(
                       { error: 'Voice calls are off.' },

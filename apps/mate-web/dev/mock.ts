@@ -135,11 +135,17 @@ function events(room: Room, lastId: number): Response {
   });
 }
 
+let instructions = '';
+
 async function api(req: Request, url: URL): Promise<Response> {
   if (process.env.MOCK_FORBIDDEN === '1') {
     return json({ error: 'You are not on the household list.' }, 403);
   }
   const parts = url.pathname.split('/').filter(Boolean); // api, threads, id, verb
+  if (url.pathname === '/api/instructions') {
+    if (req.method === 'PUT') instructions = (await req.json()).text;
+    return json({ text: instructions });
+  }
   if (url.pathname === '/api/me') return json(me);
   if (url.pathname === '/api/threads' && req.method === 'GET') {
     const threads = [...rooms.values()]

@@ -35,13 +35,16 @@ export interface StartedTask {
   /** The thread key: the call's thread, which every task of the call runs in. */
   readonly key: string;
   readonly task: string;
-  readonly startedAt: number;
+  result: string | null | undefined;
 }
 
 /** What the tools need of the call and of mate. */
 export interface VoiceWork {
   /** Posts the task in the call's thread and runs it there; resolves to the thread key. */
-  startTask(task: string): Promise<string>;
+  startTask(
+    task: string,
+    onResult: (result: string | null) => void,
+  ): Promise<string>;
   threadState(key: string): ThreadState | undefined;
   recall: RecallSource | null;
   now(): number;
@@ -53,6 +56,7 @@ export interface VoiceToolContext {
   /** The owner's last committed words. */
   lastHeard(): string;
   started: StartedTask[];
+  settled?(task: string, result: string): void;
 }
 
 const START_PARAMETERS = Type.Object({
@@ -110,12 +114,19 @@ export function voiceTools(
       const confirmed = pending;
       pending = null;
       let key: string;
+      let result: string | null | undefined;
+      let started: StartedTask | undefined;
       try {
-        key = await work.startTask(confirmed);
+        key = await work.startTask(confirmed, (answer) => {
+          result = answer;
+          if (started) started.result = answer;
+          if (answer) context.settled?.(confirmed, answer);
+        });
       } catch (error) {
         return `The thread could not be started: ${(error as Error).message}. Tell the owner to type it instead.`;
       }
-      context.started.push({ key, task: confirmed, startedAt: work.now() });
+      started = { key, task: confirmed, result };
+      context.started.push(started);
       return "Started in the call's thread. Tell the owner in a few words that it is under way and that you will say when it is done.";
     },
   };
@@ -128,18 +139,14 @@ export function voiceTools(
     execute: async () => {
       if (context.started.length === 0)
         return 'No work has been started from this call.';
-      const lines = await Promise.all(
-        context.started.map(async (task) => {
-          const status = state(work, task);
-          if (status !== 'finished' || !work.recall)
-            return `- "${clip(task.task)}": ${status}`;
-          const result = await lastSaid(work.recall, task.key).catch(
-            () => null,
-          );
-          return `- "${clip(task.task)}": finished${result ? ` — ${result.slice(0, 1_500)}` : ', result unavailable'}`;
-        }),
-      );
-      return lines.join('\n');
+      return context.started
+        .map((task) => {
+          const progress =
+            task.result === undefined ? state(work, task) : 'finished';
+          const detail = task.result?.slice(0, 1_500);
+          return `- "${clip(task.task)}": ${progress}${detail ? ` — ${detail}` : ''}`;
+        })
+        .join('\n');
     },
   };
   const members: VoiceTool<typeof STATUS_PARAMETERS> = {
@@ -178,23 +185,4 @@ function fromRegistration(tool: ToolRegistration): VoiceTool {
         .trim();
     },
   };
-}
-
-/** The last assistant text of a thread's transcript, for an announcement. */
-export async function lastSaid(
-  recall: RecallSource,
-  key: string,
-): Promise<string | null> {
-  const messages = await recall.messages(key);
-  if (!messages) return null;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message?.role !== 'assistant') continue;
-    const text = message.content
-      .map((part) => (part.type === 'text' ? part.text : ''))
-      .join('')
-      .trim();
-    if (text) return text;
-  }
-  return null;
 }

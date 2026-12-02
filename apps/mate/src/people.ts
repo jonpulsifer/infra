@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { ConfigError } from './config.ts';
 import { PROFILES, type Profile, withinCeiling } from './profiles.ts';
-import type { Person } from './surface.ts';
+import type { Person, SurfaceName } from './surface.ts';
 
 /** mate's own author id on the web, so no person may take it. */
 export const WEB_ME = 'mate';
@@ -74,6 +74,15 @@ export class People {
 
   get(id: string): PersonEntry | undefined {
     return this.byId.get(id);
+  }
+
+  onSurface(surface: SurfaceName, author: string): PersonEntry | undefined {
+    if (surface === 'web') return this.get(author);
+    for (const person of this.byId.values()) {
+      if (surface === 'discord' && person.discordId === author) return person;
+      if (surface === 'slack' && person.slackId === author) return person;
+    }
+    return undefined;
   }
 
   /** The person a login header names; trimmed and lowercased first. */

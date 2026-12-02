@@ -1,3 +1,4 @@
+import type { PersonalInstructions } from './instructions.ts';
 /**
  * The brain: one pi-durable harness per open thread, over the thread's own
  * session in mate-db, in mate's own process, with the prompt, model, tools
@@ -9,7 +10,7 @@
 
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
-import type { Models } from '@earendil-works/pi-ai';
+import type { Context as ModelContext, Models } from '@earendil-works/pi-ai';
 import { clampThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type Conversation,
@@ -138,6 +139,7 @@ export interface BrainTimeouts {
 }
 
 export interface PiBrainDeps {
+  instructions?: PersonalInstructions;
   db: Pick<Database, 'up'>;
   store: ThreadStore;
   sessions: SessionSource;
@@ -162,6 +164,7 @@ export interface PiBrainDeps {
 }
 
 interface Turn {
+  preferences: string | null;
   readonly translator: TurnTranslator;
   /** Whose message the turn answers. */
   readonly asker: string;
@@ -242,15 +245,41 @@ function isClosed(error: unknown): boolean {
  * `models` with the session id on every request: pi-durable sends none, and
  * the router names a request's thread by it. Methods stay bound to `models`.
  */
-function withSession(models: Models, sessionId: string): Models {
+function withSession(
+  models: Models,
+  sessionId: string,
+  preferences: () => string | null,
+): Models {
+  const personalize = (context: ModelContext): ModelContext => {
+    const note = preferences();
+    if (!note) return context;
+    let index = context.messages.length - 1;
+    while (index >= 0 && context.messages[index]?.role !== 'user') index -= 1;
+    if (index < 0) return context;
+    const messages = context.messages.map((message, at) => {
+      if (at !== index || message.role !== 'user') return message;
+      const content =
+        typeof message.content === 'string'
+          ? [{ type: 'text' as const, text: message.content }]
+          : message.content;
+      return {
+        ...message,
+        content: [
+          { type: 'text' as const, text: `${note}\n\nCurrent request:` },
+          ...content,
+        ],
+      };
+    });
+    return { ...context, messages };
+  };
   const tagged = {
     streamSimple: ((model, context, options) =>
-      models.streamSimple(model, context, {
+      models.streamSimple(model, personalize(context), {
         ...options,
         sessionId,
       })) satisfies Models['streamSimple'],
     completeSimple: ((model, context, options) =>
-      models.completeSimple(model, context, {
+      models.completeSimple(model, personalize(context), {
         ...options,
         sessionId,
       })) satisfies Models['completeSimple'],
@@ -724,6 +753,12 @@ export class PiBrain implements Brain {
     const turn = this.startTurn(tb, sink, context.asker);
     let result: PromptResult | null = null;
     try {
+      if (tb.profile.profile.mode === 'interactive')
+        turn.preferences =
+          (await this.deps.instructions?.context(
+            tb.ref.surface,
+            context.asker,
+          )) ?? null;
       result = await body(turn);
     } catch (error) {
       result = await this.failed(tb, turn, error);
@@ -763,6 +798,7 @@ export class PiBrain implements Brain {
     poisoned.catch(() => {});
     const turn: Turn = {
       asker,
+      preferences: null,
       translator: new TurnTranslator(
         sink,
         this.clock,
@@ -1233,7 +1269,12 @@ export class PiBrain implements Brain {
       const opened: Harness = await Harness.open(
         storage,
         {
-          models: withSession(setup.models, row.sessionId),
+          models: withSession(setup.models, row.sessionId, () => {
+            const thread = this.threads.get(row.key);
+            return thread?.row.sessionId === row.sessionId
+              ? (thread.turn?.preferences ?? null)
+              : null;
+          }),
           registry,
           settings: {
             stream: { timeoutMs: PROVIDER_TIMEOUT_MS },

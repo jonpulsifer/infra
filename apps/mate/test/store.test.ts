@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CommitOutcomeUnknownError, migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
+import { PostgresInstructions } from '../src/instructions.ts';
 import { silentLog } from '../src/log.ts';
 import {
   composeUrl,
@@ -43,6 +44,19 @@ describe('the migrations', () => {
     const [row] = await sql`SELECT count(*)::int AS n FROM mate_migrations`;
     expect(row.n).toBe(MIGRATIONS.length);
   });
+});
+
+test('instructions persist across store instances and clear independently', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  await store.write('anna', 'Use Atlantic time.');
+  await store.write('jo', 'Keep replies short.');
+  await store.write('anna', 'Lead with the result.');
+  const reopened = new PostgresInstructions(sql);
+  expect(await reopened.read('anna')).toBe('Lead with the result.');
+  await reopened.write('anna', '');
+  expect(await store.read('anna')).toBe('');
+  expect(await store.read('jo')).toBe('Keep replies short.');
 });
 
 describe('a thread row', () => {

@@ -9,6 +9,7 @@ type Props = {
   onSelect: (thread: Thread) => void;
   onNew: () => void;
   onClose: () => void;
+  onInstructions: () => void;
 };
 
 export function Sidebar({
@@ -19,6 +20,7 @@ export function Sidebar({
   onSelect,
   onNew,
   onClose,
+  onInstructions,
 }: Props) {
   const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
   return (
@@ -53,6 +55,13 @@ export function Sidebar({
             </button>
           ))}
         </nav>
+        <button
+          type="button"
+          className="instructions-link"
+          onClick={onInstructions}
+        >
+          Instructions
+        </button>
         <footer className="sidebar-foot">
           <span className="person">{me.person.name}</span>
           {capped && (
