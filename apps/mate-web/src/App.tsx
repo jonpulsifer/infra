@@ -199,6 +199,11 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
 
   const newChat = current === null;
   const profiles = me.profiles.length ? me.profiles : [me.person.profile];
+  const title = `${current?.source ? `${current.source} · ` : ''}${current?.title || 'New chat'}`;
+  const threadProfile = newChat ? me.person.profile : current.profile;
+  const profileLabel = threadProfile === 'default' ? 'Default' : threadProfile;
+  const defaultModel = me.profileModels?.[newChat ? profile : threadProfile];
+  const modelLabel = current?.model || defaultModel || 'Profile default';
 
   return (
     <div className="app">
@@ -221,9 +226,8 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           >
             <MenuIcon />
           </button>
-          <h1 className="title">
-            {current?.source ? `${current.source} · ` : ''}
-            {current?.title || 'New chat'}
+          <h1 className="title" title={title}>
+            {title}
           </h1>
           {me.fallback && (
             <span
@@ -232,6 +236,17 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             >
               fallback model
             </span>
+          )}
+          {me.person.voice && !call && !current?.source && (
+            <button
+              type="button"
+              className="icon-button call-button"
+              aria-label="Call mate"
+              title="Call mate"
+              onClick={startCall}
+            >
+              <PhoneIcon />
+            </button>
           )}
         </header>
         {flash && (
@@ -248,66 +263,49 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           </div>
         )}
         <div className="chat-controls">
-          <span className="chat-control-label">Profile</span>
-          {newChat && profiles.length > 1 ? (
-            <select
-              className="profile-picker"
-              aria-label="Profile"
-              value={profile}
-              onChange={(event) => setProfile(event.target.value)}
-            >
-              {profiles.map((p) => (
-                <option key={p} value={p}>
-                  {p === 'default' ? 'Default' : p}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="badge">
-              {newChat
-                ? me.person.profile
-                : current?.profile === 'default'
-                  ? 'Default'
-                  : current?.profile}
-            </span>
-          )}
-          <span className="chat-control-label">Model</span>
-          {newChat && (me.models?.length ?? 0) > 0 ? (
-            <select
-              className="profile-picker"
-              aria-label="Model"
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-            >
-              <option value="">
-                {me.profileModels?.[profile] ?? 'Profile default'}
-              </option>
-              {me.models?.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="badge">
-              {newChat
-                ? me.profileModels?.[profile] || 'Profile default'
-                : current?.model ||
-                  me.profileModels?.[current?.profile ?? ''] ||
-                  'Profile default'}
-            </span>
-          )}
-          {me.person.voice && !call && !current?.source && (
-            <button
-              type="button"
-              className="icon-button call-button"
-              aria-label="Call mate"
-              title="Call mate"
-              onClick={startCall}
-            >
-              <PhoneIcon />
-            </button>
-          )}
+          <div className="chat-control">
+            <span className="chat-control-label">Profile</span>
+            {newChat && profiles.length > 1 ? (
+              <select
+                className="profile-picker"
+                aria-label="Profile"
+                value={profile}
+                onChange={(event) => setProfile(event.target.value)}
+              >
+                {profiles.map((p) => (
+                  <option key={p} value={p}>
+                    {p === 'default' ? 'Default' : p}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="badge" title={profileLabel}>
+                {profileLabel}
+              </span>
+            )}
+          </div>
+          <div className="chat-control">
+            <span className="chat-control-label">Model</span>
+            {newChat && (me.models?.length ?? 0) > 0 ? (
+              <select
+                className="profile-picker"
+                aria-label="Model"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+              >
+                <option value="">{modelLabel}</option>
+                {me.models?.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="badge" title={modelLabel}>
+                {modelLabel}
+              </span>
+            )}
+          </div>
         </div>
         <Chat
           key={currentId ?? 'new'}
