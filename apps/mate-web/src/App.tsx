@@ -247,9 +247,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           {me.fallback && (
             <span
               className="badge warn"
-              title="The main model is out of quota; mate is answering with its fallback model."
+              title="Requests for the main ChatGPT model use its fallback. Other model choices are unaffected."
             >
-              fallback model
+              ChatGPT fallback active
             </span>
           )}
           {me.person.voice &&
@@ -275,7 +275,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
               type="button"
               className="icon-button call-button"
               aria-label="Call mate"
-              title="Call mate"
+              title="Call mate (uses a separate voice model)"
               onClick={startCall}
             >
               <PhoneIcon />
@@ -318,11 +318,12 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             )}
           </div>
           <div className="chat-control">
-            <span className="chat-control-label">Model</span>
+            <span className="chat-control-label">Chat model</span>
             {newChat && (me.models?.length ?? 0) > 0 ? (
               <select
                 className="profile-picker"
-                aria-label="Model"
+                aria-label="Chat model"
+                title="Applies when you send the first message"
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
               >
@@ -334,7 +335,14 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
                 ))}
               </select>
             ) : (
-              <span className="badge" title={modelLabel}>
+              <span
+                className="badge"
+                title={
+                  newChat
+                    ? modelLabel
+                    : `${modelLabel} · Set when this chat starts`
+                }
+              >
                 {modelLabel}
               </span>
             )}

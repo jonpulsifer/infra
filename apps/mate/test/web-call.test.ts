@@ -17,6 +17,7 @@ const CONFIG: WebVoiceConfig = {
   api: 'https://api.test',
   keyFile: '/nonexistent/key',
   voiceId: 'DefaultVoice0001',
+  profileVoiceIds: { newfoundlander: 'NewfoundlandVoice01' },
   ttsModel: 'eleven_v4_turbo',
   connectTimeoutMs: 50,
   scribeRedialCap: 0,
@@ -182,6 +183,33 @@ describe('a browser call', () => {
     expect(h.tts()?.url).toContain('/v1/text-to-dialogue/multi-stream-input');
   });
 
+  test.each([
+    ['newfoundlander', 'NewfoundlandVoice01'],
+    ['village-quebecer', BEN.voiceId],
+    [null, BEN.voiceId],
+  ] as const)(
+    'voice profile %s selects audio voice %s',
+    async (voiceProfile, voiceId) => {
+      const h = harness();
+      h.calls.open({
+        person: BEN,
+        thread: 't-ben',
+        socket: new Browser(),
+        voiceProfile,
+        work: null,
+        transcript: () => {},
+      });
+      await settle();
+      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+      await settle();
+      expect(h.tts()?.sent).toContainEqual(
+        expect.objectContaining({
+          inputs: [{ text: 'Sure. ', voice_id: voiceId }],
+        }),
+      );
+    },
+  );
+
   test('words over mate hush the browser and the voice, and the call keeps only what was voiced', async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -227,7 +255,7 @@ describe('a browser call', () => {
 
   test.each([
     [null, 'plain spoken English'],
-    ['village-quebecer', 'heavily French-influenced English'],
+    ['village-quebecer', 'Never switch to a fully French sentence or reply'],
     ['newfoundlander', 'hooks in your line'],
   ] as const)(
     'the lane gets voice profile %s and retains the thread’s tools',

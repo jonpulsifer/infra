@@ -391,12 +391,7 @@ export class Mate {
         models: webModels(setup, brainConfig.fallbackModel),
         modelFor: (id) => {
           const profile = profiles.get(id);
-          if (!profile) return '';
-          const model = `${profile.model.provider}/${profile.model.id}`;
-          return setup.router?.status().now.route === 'fallback' &&
-            model === `${setup.model.provider}/${setup.model.id}`
-            ? (brainConfig.fallbackModel ?? model)
-            : model;
+          return profile ? `${profile.model.provider}/${profile.model.id}` : '';
         },
       }) ?? null;
     this.edges.voice?.setWork({
