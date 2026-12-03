@@ -13,12 +13,10 @@ let
     "spore"
   ];
   others = lib.remove name anchors;
-  prefixOf = cidr: lib.last (lib.splitString "/" cidr);
   networks = {
     lab = {
       interface = "end0";
       hosts = lab.hosts;
-      prefix = prefixOf lab.cidr;
     };
   };
   peersOn = network: map (anchor: network.hosts.${anchor}) others;
@@ -94,7 +92,7 @@ in
       priority = priority v.order;
       unicastSrcIp = v.network.hosts.${name};
       unicastPeers = peersOn v.network;
-      virtualIps = [ { addr = "${v.addr}/${v.network.prefix}"; } ];
+      virtualIps = [ { addr = "${v.addr}/32"; } ];
       trackScripts = [ v.track ];
     }) vips;
   };
