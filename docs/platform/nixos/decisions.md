@@ -22,6 +22,7 @@ These are the constraints behind the NixOS flake, each with the file it governs.
 ## Anchors
 
 - Anchors bind addresses they do not hold yet (`net.ipv4.ip_nonlocal_bind`). nginx and Garage bind the anchor's Anchor network address, and a host that boots before its DHCP lease arrives would otherwise fail them: nginx at its start limit, Garage with a panic. `nix/profiles/anchor.nix`
+- keepalived adds each VIP as a /32. A VIP that took the network's prefix before the DHCP lease arrived became the primary address, every connection to another anchor left from it, and the peers' firewalls, which admit only anchor addresses, dropped Garage's RPC. `nix/services/anchor-vips.nix`
 
 ## Raspberry Pi hardware
 
