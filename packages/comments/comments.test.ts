@@ -96,6 +96,12 @@ describe('findComments', () => {
     expect(texts('m.toml', 'run = """\n# no\n"""\n# yes')).toEqual(['# yes']);
   });
 
+  test('c#: skips raw and verbatim strings', () => {
+    const src =
+      'var a = $"""\n  <a href="http://x">\n  """; // yes\nvar b = @"c:\\// no";';
+    expect(texts('a.cs', src)).toEqual(['// yes']);
+  });
+
   test('ignores excluded paths', () => {
     expect(texts('apps/x/db/migrations/0001.sql', '-- note')).toEqual([]);
     expect(texts('docs/a.md', '<!-- x -->')).toEqual([]);

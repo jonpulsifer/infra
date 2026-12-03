@@ -128,6 +128,11 @@ export function cLikeComments(
       const end = blockEnd(text, i, '*/', opts.nested);
       out.push({ start: i, end });
       i = end;
+    } else if (opts.verbatim && /^\$*"""/.test(text.slice(i, i + 8))) {
+      const quotes = /^\$*("{3,})/.exec(text.slice(i, i + 16))?.[1] ?? '"""';
+      const open = text.indexOf(quotes, i) + quotes.length;
+      const close = text.indexOf(quotes, open);
+      i = close === -1 ? text.length : close + quotes.length;
     } else if (
       opts.verbatim &&
       (text.startsWith('@"', i) ||
