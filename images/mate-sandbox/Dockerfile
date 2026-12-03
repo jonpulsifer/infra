@@ -22,7 +22,7 @@ ARG CNPG_VERSION=1.30.2
 # renovate: datasource=github-releases depName=open-policy-agent/conftest
 ARG CONFTEST_VERSION=0.71.1
 # renovate: datasource=github-releases depName=terrastruct/d2
-ARG D2_VERSION=0.10.0
+ARG D2_VERSION=0.10.1
 # renovate: datasource=github-releases depName=dandavison/delta
 ARG DELTA_VERSION=0.23.0
 # renovate: datasource=github-releases depName=eza-community/eza
