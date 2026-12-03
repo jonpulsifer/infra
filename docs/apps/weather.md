@@ -42,3 +42,4 @@ No alert rule is specific to the Weather API. `GET /healthz` is the readiness pr
 - Places: `WEATHER_PLACES` in `clusters/offsite/apps/weather/deployment.yaml`
 - Agent notes: `.agents/skills/weather/SKILL.md`
 - Image: `ghcr.io/jonpulsifer/weather`
+- Decisions: [Weather API decisions](weather/decisions.md)

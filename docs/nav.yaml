@@ -3,57 +3,110 @@ sections:
     index: apps/index.md
     items:
       - path: apps/kthx.md
-        children: [apps/kthx/sites.md, apps/kthx/built-apps.md, apps/kthx/security.md]
+        children: [{path: apps/kthx/sites.md, children: [apps/kthx/sites/decisions.md]}, {path: apps/kthx/built-apps.md, children: [apps/kthx/built-apps/decisions.md]}, {path: apps/kthx/security.md, children: [apps/kthx/security/decisions.md]}, apps/kthx/decisions.md]
       - path: apps/mate.md
-        children: [apps/mate/how-it-works.md]
-      - apps/clankerbanker.md
-      - apps/flameboss.md
-      - apps/pbx.md
-      - apps/elevenlabs.md
+        children: [{path: apps/mate/how-it-works.md, children: [apps/mate/how-it-works/decisions.md]}, apps/mate/decisions.md]
+      - path: apps/clankerbanker.md
+        children:
+          - apps/clankerbanker/decisions.md
+      - path: apps/flameboss.md
+        children:
+          - apps/flameboss/decisions.md
+      - path: apps/pbx.md
+        children:
+          - apps/pbx/decisions.md
+      - path: apps/elevenlabs.md
+        children:
+          - apps/elevenlabs/decisions.md
       - path: apps/switchboard.md
-        children: [apps/switchboard/board.md]
+        children: [{path: apps/switchboard/board.md, children: [apps/switchboard/board/decisions.md]}, apps/switchboard/decisions.md]
       - apps/pulsifer-ca.md
-      - apps/slingshot.md
-      - apps/smiirl.md
-      - apps/tidbyt.md
-      - apps/hub.md
-      - apps/weather.md
-      - apps/wiki.md
-      - apps/lookout.md
+      - path: apps/slingshot.md
+        children:
+          - apps/slingshot/decisions.md
+      - path: apps/smiirl.md
+        children:
+          - apps/smiirl/decisions.md
+      - path: apps/tidbyt.md
+        children:
+          - apps/tidbyt/decisions.md
+      - path: apps/hub.md
+        children:
+          - apps/hub/decisions.md
+      - path: apps/weather.md
+        children:
+          - apps/weather/decisions.md
+      - path: apps/wiki.md
+        children:
+          - apps/wiki/decisions.md
+      - path: apps/lookout.md
+        children:
+          - apps/lookout/decisions.md
       - group: Internal tools
         items:
-          - apps/netbench.md
+          - path: apps/netbench.md
+            children:
+              - apps/netbench/decisions.md
           - path: apps/fleetd.md
-            children: [apps/fleetd/lifecycle.md, apps/fleetd/attestation.md, apps/fleetd/operations.md]
+            children: [{path: apps/fleetd/lifecycle.md, children: [apps/fleetd/lifecycle/decisions.md]}, {path: apps/fleetd/attestation.md, children: [apps/fleetd/attestation/decisions.md]}, {path: apps/fleetd/operations.md, children: [apps/fleetd/operations/decisions.md]}, apps/fleetd/decisions.md]
           - apps/keylime.md
-          - apps/slinky.md
+          - path: apps/slinky.md
+            children:
+              - apps/slinky/decisions.md
       - group: Parked
-        items: [apps/bosun.md]
+        items: [{path: apps/bosun.md, children: [apps/bosun/decisions.md]}]
   - title: Platform
     index: platform/index.md
     items:
-      - platform/how-changes-ship.md
+      - path: platform/how-changes-ship.md
+        children:
+          - platform/how-changes-ship/decisions.md
       - path: platform/nixos.md
-        children: [platform/nixos/netboot.md, platform/nixos/talos-boot.md, platform/nixos/fleet-boot.md, platform/nixos/kea.md, platform/nixos/tinkerbell.md, platform/nixos/node-image.md, platform/nixos/build-host-and-cache.md]
+        children: [{path: platform/nixos/netboot.md, children: [platform/nixos/netboot/decisions.md]}, {path: platform/nixos/talos-boot.md, children: [platform/nixos/talos-boot/decisions.md]}, {path: platform/nixos/fleet-boot.md, children: [platform/nixos/fleet-boot/decisions.md]}, {path: platform/nixos/kea.md, children: [platform/nixos/kea/decisions.md]}, {path: platform/nixos/tinkerbell.md, children: [platform/nixos/tinkerbell/decisions.md]}, {path: platform/nixos/node-image.md, children: [platform/nixos/node-image/decisions.md]}, {path: platform/nixos/build-host-and-cache.md, children: [platform/nixos/build-host-and-cache/decisions.md]}, platform/nixos/decisions.md]
       - path: platform/kubernetes.md
-        children: [platform/kubernetes/talos.md]
-      - platform/workloads.md
+        children: [{path: platform/kubernetes/talos.md, children: [platform/kubernetes/talos/decisions.md]}, platform/kubernetes/decisions.md]
+      - path: platform/workloads.md
+        children:
+          - platform/workloads/decisions.md
       - path: platform/network.md
         children:
-          - platform/network/routing-and-firewall.md
-          - platform/network/ingress-and-dns.md
-          - platform/network/remote-access.md
-      - platform/secrets.md
-      - platform/backups.md
-      - platform/netbox.md
+          - path: platform/network/routing-and-firewall.md
+            children:
+              - platform/network/routing-and-firewall/decisions.md
+          - path: platform/network/ingress-and-dns.md
+            children:
+              - platform/network/ingress-and-dns/decisions.md
+          - path: platform/network/remote-access.md
+            children:
+              - platform/network/remote-access/decisions.md
+          - platform/network/decisions.md
+      - path: platform/secrets.md
+        children:
+          - platform/secrets/decisions.md
+      - path: platform/backups.md
+        children:
+          - platform/backups/decisions.md
+      - path: platform/netbox.md
+        children:
+          - platform/netbox/decisions.md
       - platform/pki.md
-      - platform/identity.md
-      - platform/node-lifecycle.md
-      - platform/opentofu.md
-      - platform/build-and-release.md
-      - platform/cloud.md
+      - path: platform/identity.md
+        children:
+          - platform/identity/decisions.md
+      - path: platform/node-lifecycle.md
+        children:
+          - platform/node-lifecycle/decisions.md
+      - path: platform/opentofu.md
+        children:
+          - platform/opentofu/decisions.md
+      - path: platform/build-and-release.md
+        children:
+          - platform/build-and-release/decisions.md
+      - path: platform/cloud.md
+        children:
+          - platform/cloud/decisions.md
       - path: platform/observability.md
-        children: [platform/observability/alerting.md, platform/observability/network-sensor.md]
+        children: [{path: platform/observability/alerting.md, children: [platform/observability/alerting/decisions.md]}, {path: platform/observability/network-sensor.md, children: [platform/observability/network-sensor/decisions.md]}, platform/observability/decisions.md]
   - title: Hosts
     index: hosts/index.md
     items:

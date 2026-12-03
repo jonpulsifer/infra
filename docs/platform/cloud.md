@@ -55,3 +55,4 @@ The Workspace root declares the `pulsifer.ca` domain, its alias `pulsifer.dev`, 
 
 - [OpenTofu and Atlantis](opentofu.md)
 - [PKI](pki.md)
+- Decisions: [Cloud accounts decisions](cloud/decisions.md)

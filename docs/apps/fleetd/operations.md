@@ -101,3 +101,4 @@ The disk check trusts the serial that the disk reports. Duplicate serials cause 
 ## Related
 
 - [fleetd overview](../fleetd.md)
+- Decisions: [Operate fleetd decisions](operations/decisions.md)

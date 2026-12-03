@@ -87,3 +87,4 @@ Two callers on offsite are declared for it. mate gives each Rowbutt sandbox `SWI
 - Agent: `clusters/offsite/apps/elevenlabs/desired/agents/pbx-switchboard.json`; the mission agent is `pbx-mission` in the same directory, and a persona snapshot writes to these files
 - Items in the `homelab` vault: `switchboard`, `mission targets`, `switchboard personas` (field `token`), and the GitHub App key mate's ExternalSecret names
 - Image: `ghcr.io/jonpulsifer/switchboard`
+- Decisions: [Switchboard decisions](switchboard/decisions.md)

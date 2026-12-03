@@ -42,3 +42,4 @@ The switch port that `sensor_port` names in `bootstrap.tf` is in mirror mode wit
 
 - [Observability](../observability.md)
 - [Network](../network.md)
+- Decisions: [Network sensor decisions](network-sensor/decisions.md)

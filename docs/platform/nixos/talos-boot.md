@@ -117,6 +117,7 @@ The cluster cannot reach the bootstrap VLAN, so spore's node exporter carries `t
 
 ## Related
 
+- Decisions: [Talos boot decisions](talos-boot/decisions.md)
 - [Tinkerbell](tinkerbell.md)
 - [fleet-boot](fleet-boot.md)
 - [fleetd](../../apps/fleetd.md)

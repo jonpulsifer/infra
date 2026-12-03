@@ -109,3 +109,4 @@ fleetd has no SPIRE credential and never calls the server. The root unit `spire-
 ## Related
 
 - [fleetd overview](../fleetd.md)
+- Decisions: [fleetd attestation decisions](attestation/decisions.md)

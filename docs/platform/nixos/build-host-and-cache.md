@@ -47,3 +47,4 @@ forge's harmonia signs with `harmonia-cache-key` from `nix/secrets/forge.sops.ya
 - [NixOS](../nixos.md)
 - [Netboot](netboot.md)
 - [Manage SOPS secrets](../../runbooks/manage-sops-secrets.md)
+- Decisions: [Build host and cache decisions](build-host-and-cache/decisions.md)

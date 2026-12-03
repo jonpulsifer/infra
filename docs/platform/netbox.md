@@ -96,3 +96,4 @@ To restore, stop `netbox.service`, run `pg_restore --clean --if-exists -d netbox
 - [Secrets](secrets.md)
 - [Hardware inventory](../reference/inventory.md)
 - [Switch a NetBox token to its own user](../runbooks/switch-a-netbox-token.md)
+- Decisions: [NetBox decisions](netbox/decisions.md)

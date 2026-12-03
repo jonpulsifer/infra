@@ -99,5 +99,6 @@ A path that no workflow lists runs no checks, and its PR still passes. `.github/
 
 ## Related
 
+- Decisions: [Build and release decisions](build-and-release/decisions.md)
 - [How changes ship](how-changes-ship.md)
 - [Test a change](../runbooks/test-a-change.md)

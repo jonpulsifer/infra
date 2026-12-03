@@ -49,6 +49,7 @@ The install writes `fleet-seed.json` on the ESP: fleetd's seed URL, the machine'
 
 ## Related
 
+- Decisions: [NixOS node image decisions](node-image/decisions.md)
 - [fleetd attestation and installation](../../apps/fleetd/attestation.md)
 - [Talos boot](talos-boot.md)
 - [Tinkerbell](tinkerbell.md)

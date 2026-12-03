@@ -45,3 +45,4 @@ Flux deploys quick sites from `packages/charts/kthx/` in git. It deploys the eng
 - Quick sites: `apps/kthx/`, `packages/kthx/`, `packages/charts/kthx/` and `clusters/offsite/apps/kthx/`. Image `ghcr.io/jonpulsifer/kthx`.
 - Built apps: `apps/kthx-engine/`, `packages/charts/kthx-engine/`, `packages/charts/kthx-app/`, `clusters/offsite/apps/kthx-engine/` and `clusters/base/platform/kthx-engine-target/`. Image `ghcr.io/jonpulsifer/kthx-engine`.
 - Cloud: `terraform/network/cloudflare/kthx.dev.tf`, `terraform/network/cloudflare/kthx-engine.tf` and `terraform/gcp/projects/bluenose/`
+- Decisions: [kthx decisions](kthx/decisions.md)

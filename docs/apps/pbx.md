@@ -58,6 +58,7 @@ On offsite, `PBXDown` and `PBXTrunkNotRegistered` are warnings, because that sit
 
 - Manifests: `clusters/base/apps/pbx/`, `clusters/folly/apps/pbx/` and `clusters/offsite/apps/pbx/`
 - Agents and number: [ElevenLabs](elevenlabs.md)
+- Decisions: [PBX decisions](pbx/decisions.md)
 - Image: `nix/images/asterisk.nix`, built by `.github/workflows/nix-images.yml` and published as `ghcr.io/jonpulsifer/asterisk`
 - Alerts: `clusters/folly/monitoring/pbx-rules.yaml` and `clusters/offsite/monitoring/pbx-rules.yaml`
 - Addresses: `CATHY_IP` and `PBX_SIP_VIP` in `clusters/folly/config/cluster-settings.yaml`, a divergence that [Topology](../reference/topology.md#rules) records

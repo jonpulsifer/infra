@@ -29,3 +29,7 @@ Alertmanager's API has no authentication. On offsite, its network policy admits 
 - `clusters/<site>/monitoring/kube-prometheus.yaml`: the selector and the inhibit rules
 - `clusters/offsite/monitoring/alertmanager-switchboard.yaml`: the switchboard receiver
 - `clusters/offsite/monitoring/alertmanager-network-policy.yaml`: who reaches Alertmanager on offsite
+
+## Reference
+
+- Decisions: [Alerting decisions](alerting/decisions.md)

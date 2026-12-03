@@ -44,3 +44,4 @@ No alert watches the board. [Operate the office phone](../../runbooks/operate-th
 - Manifests: `clusters/folly/apps/pbx/switchboard.yaml`
 - ARI user: `clusters/folly/apps/pbx/config/ari.conf`
 - Image: `ghcr.io/jonpulsifer/switchboard`
+- Decisions: [Switchboard board decisions](board/decisions.md)

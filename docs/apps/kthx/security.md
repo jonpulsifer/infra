@@ -64,3 +64,7 @@ Quick sites run as `kthx-server@bluenose`, which reaches only bucket `bluenose-k
 - Kyverno reads the image signature from GHCR. A private package without registry access prevents pod admission.
 - On Cloud Run, the Vessel's Binary Authorization policy admits only attested images.
 - `github-actions` builds reach GCP through the `homelab` workload identity pool as the workflow `kthx-engine-build.yml` on `main`.
+
+## Reference
+
+- Decisions: [Ownership and security decisions](security/decisions.md)

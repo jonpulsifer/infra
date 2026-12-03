@@ -69,3 +69,7 @@ Only deleting the App releases names in kthx: those its placed Components still 
 kthx writes config values to Secret Manager in bluenose, and each Target reads them from there ([Secrets](../../platform/secrets.md)).
 
 Function env values are write-only, but Cloud Run shows them to bluenose readers. Workers Functions need the Cloudflare token scopes in `terraform/network/cloudflare/kthx-engine.tf`.
+
+## Reference
+
+- Decisions: [Built apps decisions](built-apps/decisions.md)

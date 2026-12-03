@@ -86,3 +86,4 @@ ssh spore.lolwtf.ca sudo kubectl --kubeconfig /etc/tinkerbell/kubeconfig -n tink
 - [Provision a node](../../runbooks/provision-a-node.md)
 - [Reprovision a node](../../runbooks/reprovision-a-node.md)
 - [Retire a node](../../runbooks/retire-a-node.md)
+- Decisions: [Tinkerbell decisions](tinkerbell/decisions.md)

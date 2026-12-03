@@ -48,3 +48,4 @@ No alert rule is specific to the hub. The default kube-prometheus-stack rules on
 - Chart: `packages/charts/app/`
 - Kiosk URL: `hubUrl` in `nix/lib/fleet.nix`
 - Image: `ghcr.io/jonpulsifer/hub`
+- Decisions: [Weather Hub decisions](hub/decisions.md)

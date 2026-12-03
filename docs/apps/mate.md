@@ -170,3 +170,4 @@ To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to
 - Manifests: `clusters/offsite/apps/mate/`, and the alert route in `clusters/base/monitoring/alertmanager-slack.yaml`
 - Items in the `homelab` vault: `mate alertmanager token`, the bearer Alertmanager's posts carry
 - Images: `ghcr.io/jonpulsifer/mate`, `ghcr.io/jonpulsifer/mate-sandbox`
+- Decisions: [Rowbutt decisions](mate/decisions.md)

@@ -60,3 +60,4 @@ The directory `/var/lib/kea/fleet` is group-writable and setgid `kea`, and Kea's
 - [Talos boot](talos-boot.md)
 - [Tinkerbell](tinkerbell.md)
 - [Routing and firewall](../network/routing-and-firewall.md#dhcp-for-installation)
+- Decisions: [Kea decisions](kea/decisions.md)

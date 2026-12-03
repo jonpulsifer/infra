@@ -301,3 +301,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `clusters/offsite/apps/mate/database.yaml`: the session store
 - `clusters/offsite/monitoring/mate-rules.yaml`: alerts, tested by `mise run k8s:check-rules`
 - `.github/containers.json`: the CD entries for both images
+
+## Reference
+
+- Decisions: [How Rowbutt works decisions](how-it-works/decisions.md)
