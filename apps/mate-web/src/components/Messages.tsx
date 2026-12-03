@@ -7,10 +7,16 @@ import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Custom } from '../lib/convert.ts';
 import { Activity } from './Activity.tsx';
+import { CodeHeader } from './CodeHeader.tsx';
+import { References } from './References.tsx';
 
 function Markdown() {
   return (
-    <MarkdownTextPrimitive className="markdown" remarkPlugins={[remarkGfm]} />
+    <MarkdownTextPrimitive
+      className="markdown"
+      components={{ CodeHeader }}
+      remarkPlugins={[remarkGfm]}
+    />
   );
 }
 
@@ -86,6 +92,7 @@ export function UserMessage() {
           components={{ Attachment: SentAttachment }}
         />
         <MessagePrimitive.Parts />
+        <References />
       </div>
     </MessagePrimitive.Root>
   );
@@ -96,6 +103,7 @@ export function AssistantMessage() {
     <MessagePrimitive.Root className="msg assistant">
       <Tools />
       <MessagePrimitive.Parts components={{ Text: Markdown }} />
+      <References />
       <LiveStatus />
       <Steps />
       <Outcome />
