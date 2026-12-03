@@ -229,6 +229,16 @@ function spareName(): string {
   return `mate-spare-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+// Kubelet can rerun init containers while the workspace emptyDir survives.
+// Only a finished clone can skip checkout; never clean a populated workspace.
+const CHECKOUT_SCRIPT = `set -e
+workspace=$1
+shift
+marker="$workspace/.git/mate-checkout-complete"
+if [ -f "$marker" ]; then exit 0; fi
+git clone "$@" "$workspace"
+: > "$marker"`;
+
 // Reset, since a pull would merge into a shallow history. The ref arrives as
 // "$1" so the shell never parses a branch name.
 function refreshScript(): string {
@@ -576,14 +586,16 @@ export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
               image,
               imagePullPolicy: pullPolicy(image),
               command: [
-                'git',
-                'clone',
+                '/bin/sh',
+                '-c',
+                CHECKOUT_SCRIPT,
+                'mate-checkout',
+                WORKSPACE,
                 '--depth',
                 String(CHECKOUT_DEPTH),
                 '--branch',
                 config.checkoutRef,
                 config.checkoutRepo,
-                WORKSPACE,
               ],
               env: gitEnv(false),
               volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
