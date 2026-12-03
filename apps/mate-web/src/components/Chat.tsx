@@ -106,7 +106,7 @@ export function Chat({
     messages: list,
     convertMessage: toThreadMessage,
     isRunning: isRunning(view),
-    isDisabled: thread?.state === 'closed' || Boolean(thread?.source),
+    isDisabled: Boolean(thread?.source),
     hasEarlier,
     onLoadEarlier: loadEarlier,
     onNew,
@@ -144,10 +144,15 @@ export function Chat({
               <p className="notice-line">
                 This {thread.source} history is read-only.
               </p>
-            ) : thread?.state === 'closed' ? (
-              <p className="notice-line">This thread is closed.</p>
             ) : (
-              <Composer onRefuse={onError} />
+              <>
+                {thread?.state === 'closed' && (
+                  <p className="notice-line">
+                    Send a message to reopen this thread.
+                  </p>
+                )}
+                <Composer onRefuse={onError} />
+              </>
             )}
           </ThreadPrimitive.ViewportFooter>
         </ThreadPrimitive.Viewport>

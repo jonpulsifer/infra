@@ -436,6 +436,23 @@ describe('a turn', () => {
 });
 
 describe('opening a thread', () => {
+  test('the web model override reaches the provider instead of the profile default', async () => {
+    const model = faux('faux-new');
+    model.script(fauxAssistantMessage('hello'));
+    const built = build(model, { webModels: ['faux/faux-old'] });
+    const ref: ThreadRef = { ...thread(), surface: 'web' };
+    await built.store.create(ref, 'operator', 'u1', 'faux/faux-old');
+    const { session } = await opened(built, ref);
+    const result = await built.brain.prompt(
+      session,
+      'hi',
+      new Recorder(),
+      ASKER,
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(model.options.map((option) => option.model)).toEqual(['faux-old']);
+  });
+
   test('a fresh session is not resumed; after a release and a reopen it is', async () => {
     const model = faux();
     model.script(fauxAssistantMessage('one'));

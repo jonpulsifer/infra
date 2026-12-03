@@ -1,6 +1,11 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import { TTL_MS } from './lease.ts';
+import {
+  isVoiceProfile,
+  VOICE_PROFILES,
+  type VoiceProfile,
+} from './voice-profiles.ts';
 
 // Installation tokens live 60 minutes, less the 5 the token cache reserves
 // for the final push.
@@ -91,6 +96,7 @@ export interface WebVoiceConfig {
   readonly keyFile: string;
   /** The voice for a person with no `voiceId` of their own. */
   readonly voiceId: string;
+  readonly profileVoiceIds: Partial<Record<VoiceProfile, string>>;
   readonly ttsModel: string;
   readonly connectTimeoutMs: number;
   /** Redials of the Scribe session in one call before the call ends. */
@@ -670,6 +676,16 @@ function webVoice(env: Env): WebVoiceConfig | null {
       `MATE_WEB_VOICE_ID must be a voice id, got ${voiceId}`,
     );
   }
+  const profileVoiceIds: WebVoiceConfig['profileVoiceIds'] = {};
+  for (const id of Object.keys(VOICE_PROFILES).filter(isVoiceProfile)) {
+    const key = VOICE_PROFILES[id].voiceEnv;
+    const value = env[key]?.trim();
+    if (!value) continue;
+    if (!VOICE_ID.test(value)) {
+      throw new ConfigError(`${key} must be a voice id, got ${value}`);
+    }
+    profileVoiceIds[id] = value;
+  }
   const api = text(env, 'MATE_ELEVENLABS_API', 'https://api.elevenlabs.io');
   if (!URL.canParse(api) || new URL(api).protocol !== 'https:') {
     throw new ConfigError(
@@ -680,6 +696,7 @@ function webVoice(env: Env): WebVoiceConfig | null {
     api,
     keyFile,
     voiceId,
+    profileVoiceIds,
     ttsModel: text(env, 'MATE_WEB_TTS_MODEL', 'eleven_v4_turbo'),
     connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
     scribeRedialCap: integer(env, 'MATE_WEB_SCRIBE_REDIAL_CAP', 5, 0),

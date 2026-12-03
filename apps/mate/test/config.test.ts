@@ -91,6 +91,7 @@ describe('config from the environment', () => {
       api: 'https://api.elevenlabs.io',
       keyFile: '/run/key',
       voiceId: 'B3MaEpg3jVTwjxbDmLJE',
+      profileVoiceIds: {},
       ttsModel: 'eleven_v4_turbo',
       connectTimeoutMs: 10_000,
       scribeRedialCap: 5,
@@ -106,6 +107,24 @@ describe('config from the environment', () => {
         MATE_ELEVENLABS_API: 'http://api.test',
       }),
     ).toThrow('MATE_ELEVENLABS_API');
+  });
+
+  test('reads and validates independent browser call voice IDs', () => {
+    const env = {
+      ...minimal,
+      MATE_ELEVENLABS_KEY_FILE: '/run/key',
+      MATE_WEB_VOICE_ID: 'DefaultVoice0001',
+      MATE_WEB_NEWFOUNDLANDER_VOICE_ID: 'NewfoundlandVoice01',
+    };
+    expect(readConfig(env).voice.web?.profileVoiceIds).toEqual({
+      newfoundlander: 'NewfoundlandVoice01',
+    });
+    expect(() =>
+      readConfig({
+        ...env,
+        MATE_WEB_VILLAGE_QUEBECER_VOICE_ID: 'not an id',
+      }),
+    ).toThrow('MATE_WEB_VILLAGE_QUEBECER_VOICE_ID must be a voice id');
   });
 
   test('refuses a non-positive number', () => {

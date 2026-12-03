@@ -29,6 +29,10 @@ Open **Instructions** in the web sidebar to view or edit your response preferenc
 
 In a Mate thread on Discord or Slack, send `instructions set` followed by the full text to replace your saved preferences. On a private web or Discord call, say “Mate, instructions set” followed by the text. Use `instructions clear` to remove them.
 
+Send a message to reopen a closed web chat while its history is still available. Choose the **Chat model** before sending the first message of a new chat. That choice stays with the thread and does not change the separate model that talks on calls.
+
+The browser call's **Voice profile** sets its speaking style. Set `MATE_WEB_NEWFOUNDLANDER_VOICE_ID` or `MATE_WEB_VILLAGE_QUEBECER_VOICE_ID` on mate to use a separate ElevenLabs voice for that profile. Without a profile voice ID, the call uses the person's voice or the configured default.
+
 Start a web call from an existing web thread to continue with its recent conversation. If you hang up and call back in the same thread while a voice task runs, Mate can report the result on the new call.
 
 ## Profiles

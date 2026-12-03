@@ -487,6 +487,31 @@ describe('threads', () => {
     ]);
   });
 
+  test('a reply reopens a quiet web thread without changing its model', async () => {
+    const model = 'opencode-go/gpt-6-luna';
+    const r = await rig({ models: [model] });
+    const created = await r.call('/api/threads', {
+      body: { text: 'one', model },
+    });
+    const { thread } = await created.json();
+    await settle();
+    await clock.advance(30 * 60_000 + 1);
+    const list = async () =>
+      (await (await r.call('/api/threads')).json()).threads;
+    expect(await list()).toMatchObject([
+      { id: thread.id, state: 'closed', model },
+    ]);
+    const reply = await r.call(`/api/threads/${thread.id}/messages`, {
+      body: { text: 'two' },
+    });
+    expect(reply.status).toBe(202);
+    await settle();
+    expect(r.brain.prompts).toEqual(['one', 'two']);
+    expect(await list()).toMatchObject([
+      { id: thread.id, state: 'idle', model },
+    ]);
+  });
+
   test("another person's thread is not found on any thread route", async () => {
     const r = await rig();
     const thread = await opened(r, 'mine');

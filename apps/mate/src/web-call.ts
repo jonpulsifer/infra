@@ -212,7 +212,12 @@ export class WebCall {
     });
     this.tts = new TtsSession({
       api: config.api,
-      voiceId: person.voiceId ?? config.voiceId,
+      voiceId:
+        (options.voiceProfile
+          ? config.profileVoiceIds[options.voiceProfile]
+          : undefined) ??
+        person.voiceId ??
+        config.voiceId,
       modelId: config.ttsModel,
       readKey,
       connect,
