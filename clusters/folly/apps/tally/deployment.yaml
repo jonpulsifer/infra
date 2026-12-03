@@ -42,7 +42,7 @@ spec:
         - name: tally
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # whole `ghcr.io/…/tally…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/tally:latest@sha256:e3a55788d10cbca5d018d102ce46abf2544e748168f668ae480ff4474d3cd87b
+          image: ghcr.io/jonpulsifer/tally:latest@sha256:726042c2950839e147b20003bbdbae4a2d730b4adf81866802602767da366a9d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

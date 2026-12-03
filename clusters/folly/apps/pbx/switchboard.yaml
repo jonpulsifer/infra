@@ -43,7 +43,7 @@ spec:
         - name: switchboard
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # full `ghcr.io/…/switchboard…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:a62dfc854249c77bd11ad60b29d86d5ff4066a86cf7ea19217d62fc5e04e9093
+          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:cadd4e0358edda6e831e944ac00ed3f94accef1df6fc2a387b550d13b59348de
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
