@@ -350,6 +350,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
         </div>
         <Chat
           key={currentId ?? 'new'}
+          personName={me.person.name}
           thread={current}
           profile={
             newChat && profile !== me.person.profile ? profile : undefined
