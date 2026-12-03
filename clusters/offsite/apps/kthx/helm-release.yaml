@@ -21,7 +21,7 @@ spec:
       name: kthx-apps
       namespace: kthx-apps
     # CD rewrites this digest on each kthx build on main (`.github/containers.json`).
-    image: ghcr.io/jonpulsifer/kthx:latest@sha256:5c29a47f88316e30c48163e8e121797af99d42908468c258ada7dd3bf8cb8339
+    image: ghcr.io/jonpulsifer/kthx:latest@sha256:90fee3d1318079323eb3211e29134da0f48427e65497894dd94ff1fbbceed8df
     zone: kthx.dev
     # Claiming and site control answer on this host only. The tunnel does not
     # serve it: it is reachable from the lab, the offsite LAN and the tailnet.
