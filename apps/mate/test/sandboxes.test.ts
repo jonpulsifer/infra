@@ -1,6 +1,12 @@
 /** KubeHands' sandboxes against a fake apiserver: the manifest, the mint and the pool. */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
@@ -223,14 +229,16 @@ describe('the manifest', () => {
     });
     expect(pod.initContainers[0].name).toBe('checkout');
     expect(pod.initContainers[0].command).toEqual([
-      'git',
-      'clone',
+      '/bin/sh',
+      '-c',
+      expect.any(String),
+      'mate-checkout',
+      WORKSPACE,
       '--depth',
       '50',
       '--branch',
       'main',
       'https://github.com/jonpulsifer/infra',
-      WORKSPACE,
     ]);
     // The clone runs as the harness uid so the agent owns every file;
     // safe.directory covers the mount root.
@@ -303,6 +311,67 @@ describe('the manifest', () => {
     expect([...image.settings.disable_tools].sort()).toEqual(
       Object.keys(repo.tools).sort(),
     );
+  });
+
+  test('reruns checkout without touching a finished workspace', async () => {
+    const r = rig();
+    await mint(r);
+    const { command } = podTemplate(r).initContainers[0];
+    const dir = mkdtempSync(join(tmpdir(), 'mate-checkout-'));
+    try {
+      const source = join(dir, 'source');
+      const workspace = join(dir, 'workspace');
+      const tracked = join(workspace, 'tracked');
+      const untracked = join(workspace, 'untracked');
+      const run = (args: string[], cwd = dir) => Bun.spawnSync(args, { cwd });
+      const checkout = () =>
+        run(
+          command.map((arg: string) => {
+            if (arg === WORKSPACE) return workspace;
+            if (arg === SANDBOX_CONFIG.checkoutRepo) return `file://${source}`;
+            return arg;
+          }),
+        );
+
+      expect(run(['git', 'init', '-b', 'main', source]).exitCode).toBe(0);
+      writeFileSync(join(source, 'tracked'), 'original');
+      expect(run(['git', 'add', 'tracked'], source).exitCode).toBe(0);
+      expect(
+        run(
+          [
+            'git',
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.test',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-m',
+            'initial checkout',
+          ],
+          source,
+        ).exitCode,
+      ).toBe(0);
+
+      mkdirSync(workspace);
+      writeFileSync(untracked, 'existing content');
+      expect(checkout().exitCode).not.toBe(0);
+      expect(readFileSync(untracked, 'utf8')).toBe('existing content');
+      rmSync(untracked);
+
+      expect(checkout().exitCode).toBe(0);
+      expect(readFileSync(tracked, 'utf8')).toBe('original');
+      writeFileSync(tracked, 'local edit');
+      writeFileSync(untracked, 'thread work');
+      rmSync(source, { recursive: true });
+
+      expect(checkout().exitCode).toBe(0);
+      expect(readFileSync(tracked, 'utf8')).toBe('local edit');
+      expect(readFileSync(untracked, 'utf8')).toBe('thread work');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('hands both containers the git config the checkout needs', async () => {
