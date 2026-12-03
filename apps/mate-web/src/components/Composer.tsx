@@ -35,7 +35,7 @@ function ReferencePicker() {
       return;
     }
     const composer = aui.composer();
-    const draft = composer.getState().text.trimEnd();
+    const draft = composer.getState().text;
     composer.setText(draft ? `${draft}\n\n${reference.href}` : reference.href);
     dialog.current?.close();
     dialog.current?.closest('.composer')?.querySelector('textarea')?.focus();
