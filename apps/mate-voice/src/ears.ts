@@ -1,15 +1,3 @@
-/**
- * The ears: one receive stream per person in the channel, each frame tagged
- * with who sent it. The owner's stream opens with the call; anyone else's
- * opens the first time Discord says they are transmitting. Attribution is
- * Discord's SSRC map, not authentication: whatever a microphone picks up
- * comes through its owner's stream.
- *
- * The library ends a receive stream when a decrypt error passes its
- * tolerance; the owner's is rebuilt a bounded number of times and then the
- * ears stall, while anyone else's is simply dropped past the cap.
- */
-
 import type { Readable } from 'node:stream';
 import { EndBehaviorType } from '@discordjs/voice';
 import type { Log } from './log.ts';
@@ -19,7 +7,6 @@ export interface Receiver {
     userId: string,
     options?: { end: { behavior: EndBehaviorType.Manual } },
   ): Readable;
-  /** Who is transmitting, by user id: metadata the library keeps for every speaker. */
   speaking?: {
     on(event: 'start' | 'end', listener: (userId: string) => void): unknown;
   };
@@ -29,10 +16,8 @@ export interface EarsOptions {
   receiver: Receiver;
   ownerId: string;
   log: Log;
-  /** Rebuilds of one person's stream before the ears give up on it. */
   resubscribeCap: number;
   onFrame(userId: string, opus: Buffer): void;
-  /** The owner's stream is gone for good. */
   onStall(): void;
 }
 
@@ -43,18 +28,14 @@ interface Subscription {
 }
 
 export class Ears {
-  /** The owner's frames, for the call state. */
   frames = 0;
-  /** Everyone else's frames. */
   otherFrames = 0;
-  /** Rebuilds of the owner's stream. */
   resubscribes = 0;
   private readonly streams = new Map<string, Subscription>();
   private listening = false;
 
   constructor(private readonly options: EarsOptions) {}
 
-  /** People with a stream open. */
   get speakers(): number {
     return this.streams.size;
   }

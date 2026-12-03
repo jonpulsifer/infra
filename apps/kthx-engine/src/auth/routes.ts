@@ -1,7 +1,3 @@
-/**
- * Auth HTTP routes, outside the command registry because enrolment and sign-in
- * run before a `Principal` exists. Handlers hold no domain logic.
- */
 import { z } from 'zod';
 import type { Principal } from '../commands/types.ts';
 import {
@@ -39,15 +35,11 @@ import {
 } from './session.ts';
 import { type AuthFailureCode, type AuthResult, authOk } from './types.ts';
 
-// Defined in web/auth-path.ts so browser code need not import this module.
 export type { AuthAct };
 export { AUTH_ACTS, AUTH_PATH_PREFIX, authPathFor };
 
-/** Total over every code, so a new code needs an explicit status. */
 const STATUS = {
-  // 401: the token is the proof of identity being asked for.
   TOKEN_INVALID: 401,
-  // 409: the token may be right, but the installation is already claimed.
   TOKEN_SPENT: 409,
   CHALLENGE_UNKNOWN: 400,
   CEREMONY_REFUSED: 401,
@@ -93,8 +85,6 @@ function answer<Value>(
   }
 
   const session = cookieFrom(result.value);
-  // The token travels only in the `HttpOnly` cookie, never the body, so no
-  // script can read it.
   return Response.json(
     { ok: true, value: { principal: session.principal } },
     {
@@ -147,7 +137,6 @@ const removePasskeyInput = z
   })
   .strict();
 
-/** The handler map is exhaustive over `AuthAct`, so every route is one act. */
 export function authRoutes(
   deps: EnrolmentDeps & CredentialAdminDeps,
 ): Record<string, (request: Request) => Promise<Response>> {
@@ -179,8 +168,6 @@ export function authRoutes(
       return Response.json({ ok: true, value: null }, { status: 200, headers });
     },
 
-    // `claimed` rides with the principal so the shell picks its first screen
-    // in one round trip, with no flash of the wrong one.
     session: async (request) => {
       if (request.method !== 'GET') {
         return refuse('METHOD_NOT_ALLOWED', 'reading the session is a GET');

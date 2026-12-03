@@ -1,8 +1,3 @@
-/**
- * A release document for fixtures that insert a Deploy row directly. Pass what
- * a test asserts on as an override, so it agrees with the rows the test inserts.
- */
-
 import type { DesiredDocument } from '../../src/domain/desired-state.ts';
 import { DEFAULT_PLATFORM } from '../../src/domain/placement.ts';
 

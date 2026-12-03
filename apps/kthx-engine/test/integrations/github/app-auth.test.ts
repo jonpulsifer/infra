@@ -1,7 +1,3 @@
-/**
- * The App's JWT, installation tokens and manifest-flow setup. The private key
- * never appears in anything the module returns, and identity is read per mint.
- */
 import { describe, expect, test } from 'bun:test';
 import { base64urlEncode } from '@repo/archive/bytes';
 import {
@@ -99,7 +95,6 @@ describe('the App’s own JWT', () => {
     const payload = decodeSegment(claims ?? '');
     const issuedAt = Math.floor(now().getTime() / 1000);
     expect(payload.iss).toBe(CLIENT_ID);
-    // Backdated a minute, as GitHub documents, to absorb clock drift.
     expect(payload.iat).toBe(issuedAt - 60);
     expect(payload.exp).toBeLessThanOrEqual(issuedAt + 600);
 
@@ -116,7 +111,6 @@ describe('the App’s own JWT', () => {
   });
 
   test('accepts the PKCS#1 key GitHub actually hands out', async () => {
-    // GitHub's conversion endpoint and key generator both emit PKCS#1.
     const keyring = ring();
     const { pem, publicKey } = await testAppKey('pkcs1');
     expect(pem).toContain('BEGIN RSA PRIVATE KEY');
@@ -147,7 +141,6 @@ describe('the App’s own JWT', () => {
   });
 
   test('an App created mid-flight is visible with no reconstruction', async () => {
-    // Built before the row exists, like a pod the setup route writes into.
     const keyring = ring();
     const now = () => new Date('2026-08-13T12:00:00.000Z');
     const auth = agent(new FakeGitHub({ now }), keyring, now);
@@ -195,8 +188,6 @@ describe('installation tokens', () => {
     const ref = { installationId: fake.installationId };
 
     await auth.authorization(ref);
-    // The fake's tokens live an hour, so 56 minutes in is inside the
-    // five-minute refresh margin.
     clock = new Date(clock.getTime() + 56 * 60 * 1000);
     await auth.authorization(ref);
 
@@ -214,7 +205,6 @@ describe('installation tokens', () => {
     const now = () => new Date('2026-08-13T12:00:00.000Z');
     const fake = new FakeGitHub({ now });
 
-    // Mints succeed; every other request is a 401.
     let reads = 0;
     const refusing: Fetcher = async (request) => {
       if (new URL(request.url).pathname.includes('/access_tokens')) {
@@ -250,7 +240,6 @@ describe('installation tokens', () => {
       fake.fullName,
     );
     await expect(read).rejects.toMatchObject({ code: 'ACCESS_LOST' });
-    // Exactly one retry, with a fresh mint.
     expect(reads).toBe(2);
     expect(
       fake.requests.filter((request) =>
@@ -338,12 +327,9 @@ describe('the manifest-flow setup', () => {
       },
       default_events: ['push'],
     });
-    // GitHub's servers cannot reach the control plane's LAN name.
     expect(manifest.hook_attributes.url).not.toContain(
       'spindrift.example.test',
     );
-    // Administration is for bosun, which shares the App. GHCR refuses App
-    // tokens, so Packages would authorize nothing.
     expect(manifest.default_permissions).toEqual({
       contents: 'write',
       pull_requests: 'write',
@@ -388,7 +374,6 @@ describe('the manifest-flow setup', () => {
     await expect(githubAppWebhookSecret(database().db, keyring)).resolves.toBe(
       'a-webhook-secret',
     );
-    // Nothing makes user-to-server calls, so the client secret is not stored.
     expect(JSON.stringify(row)).not.toContain('discarded-client-secret');
   });
 
@@ -407,7 +392,6 @@ describe('the manifest-flow setup', () => {
       state,
       userId: 'user-1',
     });
-    // The identity exists, but deliveries are refused as if there were no App.
     await expect(auth.status()).resolves.toMatchObject({
       state: 'authorized',
     });
@@ -433,7 +417,6 @@ describe('the manifest-flow setup', () => {
     });
     await expect(refused).rejects.toBeInstanceOf(GitHubAppSetupError);
     await expect(refused).rejects.toMatchObject({ status: 409 });
-    // Refused before GitHub is asked; a resubmitted form never replaces the App.
     expect(host.conversions).toEqual([]);
   });
 
@@ -522,8 +505,6 @@ describe('an adopted App, from the installation Secret', () => {
   }
 
   test('works with no keyring and no row: the Secret is the whole identity', async () => {
-    // A hand-registered App: the Secret carries the id and key, and `appSlug`
-    // names it.
     const { auth, fake, publicKey } = await adoptedAgent();
 
     await expect(auth.status()).resolves.toEqual({
@@ -533,8 +514,6 @@ describe('an adopted App, from the installation Secret', () => {
     });
 
     const [header, claims, signature] = (await auth.appJwt()).split('.');
-    // An adopted identity has no client id, and the docs accept the app id
-    // as the issuer.
     expect(decodeSegment(claims ?? '').iss).toBe('4576122');
     const verified = await crypto.subtle.verify(
       'RSASSA-PKCS1-v1_5',
@@ -553,7 +532,6 @@ describe('an adopted App, from the installation Secret', () => {
   });
 
   test('names its principal on a source receipt', async () => {
-    // An adopted App has no row, so the id comes from the Secret.
     const { auth, fake } = await adoptedAgent();
 
     await expect(

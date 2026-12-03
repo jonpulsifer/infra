@@ -15,24 +15,16 @@ import {
   setCachedWebhooks,
 } from '@/lib/webhook-cache';
 
-// A project's live webhook feed: the local-first cache, the freshness poll and
-// the selection.
-
 const POLL_INTERVAL_MS = 2000;
 
 export interface WebhookFeed {
   webhooks: Webhook[];
-  /** The webhook being inspected, or null when the feed is empty. */
   selected: Webhook | null;
   select: (webhook: Webhook) => void;
-  /** Deletes the project's webhooks on the server and in the cache. */
   clear: () => Promise<void>;
   refresh: () => void;
-  /** True until the first list (cached or fetched) is in hand. */
   isLoading: boolean;
-  /** False when the poll is erroring. */
   isConnected: boolean;
-  /** True when the list came from a cache entry past its stale age. */
   isStale: boolean;
 }
 
@@ -45,8 +37,6 @@ export function useWebhookFeed(projectSlug: string): WebhookFeed {
   const [isLoading, setIsLoading] = useState(true);
   const [isStale, setIsStale] = useState(false);
 
-  // The newest id at the last update. A new arrival takes the selection only
-  // when the user was on the newest one.
   const headIdRef = useRef<string | null>(null);
 
   const applyList = useCallback((next: Webhook[]) => {
@@ -118,8 +108,6 @@ export function useWebhookFeed(projectSlug: string): WebhookFeed {
     };
   }, [projectSlug, applyList]);
 
-  // The etag is read from the cache on each call, so a poll never sends one the
-  // cache has moved past.
   const {
     data: poll,
     mutate,
@@ -151,7 +139,6 @@ export function useWebhookFeed(projectSlug: string): WebhookFeed {
     setIsLoading(false);
   }, [poll, projectSlug, applyList]);
 
-  // A ?webhook= id overrides the auto-advance once that webhook has arrived.
   useEffect(() => {
     if (!selectedIdFromQuery) {
       return;
@@ -164,7 +151,6 @@ export function useWebhookFeed(projectSlug: string): WebhookFeed {
   const select = useCallback(
     (webhook: Webhook) => {
       setSelectedId(webhook.id);
-      // Detached from the head, so a new arrival leaves the selection alone.
       headIdRef.current = null;
       writeSelectionToUrl(projectSlug, webhook.id);
     },

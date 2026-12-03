@@ -10,7 +10,6 @@ import (
 	"math/big"
 )
 
-// TPM 2.0 Part 2 constants for the TPMT_PUBLIC fields this reads.
 const (
 	algRSA    = 0x0001
 	algNull   = 0x0010
@@ -57,7 +56,6 @@ func (r *reader) u32() uint32 {
 
 func (r *reader) sized() []byte { return r.next(int(r.u16())) }
 
-// alg reads an algorithm ID and its details when it is not TPM_ALG_NULL.
 func (r *reader) alg(details func(uint16) int) {
 	if a := r.u16(); a != algNull {
 		r.next(details(a))
@@ -66,15 +64,13 @@ func (r *reader) alg(details func(uint16) int) {
 
 func hashOnly(uint16) int { return 2 }
 
-// parsePublic reads the signing key out of a TPMT_PUBLIC, the public blob that
-// SPIRE's tpm_devid plugin loads.
 func parsePublic(b []byte) (any, error) {
 	r := &reader{b: b}
 	typ := r.u16()
-	r.u16() // nameAlg
+	r.u16()
 	attrs := r.u32()
-	r.sized()                            // authPolicy
-	r.alg(func(uint16) int { return 4 }) // symmetric: keyBits, mode
+	r.sized()
+	r.alg(func(uint16) int { return 4 })
 	var key any
 	switch typ {
 	case algRSA:
@@ -84,7 +80,7 @@ func parsePublic(b []byte) (any, error) {
 			}
 			return 2
 		})
-		r.u16() // keyBits
+		r.u16()
 		exp := r.u32()
 		mod := r.sized()
 		if exp == 0 {
@@ -99,7 +95,7 @@ func parsePublic(b []byte) (any, error) {
 			return 2
 		})
 		curveID := r.u16()
-		r.alg(hashOnly) // kdf
+		r.alg(hashOnly)
 		x, y := r.sized(), r.sized()
 		if r.err != nil {
 			return nil, r.err

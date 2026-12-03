@@ -1,9 +1,4 @@
 ---
-# Copies this site's Garage buckets to its GCS bucket, encrypted. Garage holds
-# the backups and this is the off-site copy: rclone's crypt remote encrypts
-# names and contents on the way out, and cryptcheck compares the result with
-# the source. BACKUP_PUSH_SCHEDULE in each cluster's cluster-settings sets the
-# day: folly's Starlink uplink pushes once a week.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -18,11 +13,9 @@ spec:
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
-  # A missed run is skipped; the next one copies everything it missed.
   startingDeadlineSeconds: 3600
   jobTemplate:
     spec:
-      # A week to read a failed run, the gap between folly's pushes.
       ttlSecondsAfterFinished: 604800
       backoffLimit: 2
       template:
@@ -31,8 +24,6 @@ spec:
             app.kubernetes.io/name: backup-push
             app.kubernetes.io/part-of: backups
         spec:
-          # OnFailure deletes the retried pod when `backoffLimit` is spent, so no
-          # log survives. Never keeps each failed attempt.
           restartPolicy: Never
           serviceAccountName: backup-push
           automountServiceAccountToken: false
@@ -46,8 +37,6 @@ spec:
           containers:
             - name: push
               image: docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
-              # sync mirrors each bucket, so a deletion at the source reaches
-              # GCS and the bucket's object versioning keeps the old copy.
               command:
                 - sh
                 - -c
@@ -72,7 +61,6 @@ spec:
                     rclone cryptcheck "garage:$bucket" "crypt:$bucket" --files-from-raw /tmp/synced-files
                   done
               env:
-                # Bucket and account: terraform/gcp/projects/homelab-ng.
                 - name: GOOGLE_PROJECT_ID
                   value: homelab-ng
                 - name: GOOGLE_APPLICATION_CREDENTIALS

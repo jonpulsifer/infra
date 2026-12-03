@@ -1,19 +1,13 @@
-/**
- * Slack Socket Mode on Bun's WebSocket. Everything inbound arrives here, so
- * mate needs no public HTTP endpoint and no request-signature check.
- */
 import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 
 export interface SocketLike {
   addEventListener(type: string, listener: (event: unknown) => void): void;
   send(data: string): void;
-  /** A WebSocket ping frame; Slack answers each with a pong. */
   ping(): void;
   close(code?: number, reason?: string): void;
 }
 
-/** The outer event_callback Slack wraps an event in. */
 export interface EventPayload {
   event_id?: string;
   event_time?: number;
@@ -22,65 +16,35 @@ export interface EventPayload {
 }
 
 export interface SocketModeDeps {
-  /** Opens a connection and hands back the `wss://` url to dial. */
   open(): Promise<string>;
   connect(url: string): SocketLike;
   clock: Clock;
   log: Log;
-  /** One events_api payload, already acknowledged. */
   onEvent(payload: EventPayload): void;
-  /**
-   * Records the event as handled, in mate-db so it holds across restarts and
-   * replicas: false when a process already handled it. Throws when the store
-   * cannot answer.
-   */
   claim?(eventId: string, eventTime: number): Promise<boolean>;
-  /**
-   * False for an event that can change nothing, such as mate's own edits, so
-   * it skips the claim and never waits on the store. Every event is claimed
-   * without it.
-   */
   answers?(payload: EventPayload): boolean;
-  /** Epoch ms: this process's start, the cutoff while no claim can answer. */
   since: number;
-  /** An event dropped for its age, already acknowledged. */
   onStale?(payload: EventPayload): void;
-  /** How many connections this app should have. More than one splits events. */
   expected?: number;
 }
 
-/** Event ids kept to recognise a redelivery, bounded so the set cannot grow. */
 export const SEEN_LIMIT = 512;
 export const RECONNECT_MS = 1_000;
 export const RECONNECT_MAX_MS = 30_000;
-/**
- * Slack retries an event it could not deliver for about six minutes, so an
- * event sent while mate restarts arrives late. One older than this is not
- * answered: claims are kept a day, and an hour-old prompt is stale news.
- */
 export const REPLAY_WINDOW_MS = 60 * 60_000;
-/** A claim that takes longer falls back to the start-time cutoff. */
 export const CLAIM_TIMEOUT_MS = 3_000;
-/**
- * mate pings this often and drops a socket that has not answered the last
- * ping. A connection whose peer vanished, say when a router forgets its NAT
- * state, never closes on its own: mate only ever sends acks, so nothing
- * would notice.
- */
 export const PING_MS = 30_000;
 
 export class SocketMode {
   private readonly seen = new Set<string>();
   private readonly order: string[] = [];
   private socket: SocketLike | null = null;
-  /** Events are admitted one at a time, so a claim never reorders them. */
   private admitting = Promise.resolve();
   private stopped = false;
   private backoff = RECONNECT_MS;
 
   constructor(private readonly deps: SocketModeDeps) {}
 
-  /** Connects, and keeps connecting: Slack recycles a socket every few hours. */
   async run(): Promise<void> {
     while (!this.stopped) {
       try {
@@ -138,7 +102,6 @@ export class SocketMode {
     this.socket = null;
   }
 
-  /** False when the ping cannot be sent, as on a socket that never opened. */
   private ping(socket: SocketLike): boolean {
     try {
       socket.ping();
@@ -167,8 +130,6 @@ export class SocketMode {
       this.socket?.close(1000, 'reconnecting');
       return;
     }
-    // First: Slack redelivers any envelope not acked within three seconds,
-    // including ones mate ignores.
     if (typeof frame.envelope_id === 'string') this.ack(frame.envelope_id);
     if (frame.type === 'events_api') this.event(frame.payload as EventPayload);
   }
@@ -181,8 +142,6 @@ export class SocketMode {
       connections,
       appId: info?.app_id ?? null,
     });
-    // Slack splits payloads across an app's connections, so each mate sharing
-    // the token sees only some of them.
     const expected = this.deps.expected ?? 1;
     if (connections !== expected) {
       this.deps.log.warn('slack is splitting events across connections', {
@@ -209,11 +168,6 @@ export class SocketMode {
       );
   }
 
-  /**
-   * Answers an event no process has handled, however late Slack's retry
-   * brings it. Without a claim only events since this process started are
-   * answered, since one from before may already have been.
-   */
   private async admit(payload: EventPayload, id: string): Promise<void> {
     const { clock, log } = this.deps;
     const at = (payload.event_time ?? 0) * 1000;
@@ -241,7 +195,6 @@ export class SocketMode {
     this.deps.onEvent(payload);
   }
 
-  /** Null when the store cannot answer in time. */
   private async claim(id: string, at: number): Promise<boolean | null> {
     const { claim, clock, log } = this.deps;
     if (!claim) return null;
@@ -269,7 +222,6 @@ export class SocketMode {
     this.deps.onStale?.(payload);
   }
 
-  /** True when this event has already been handled. */
   private remember(id: string): boolean {
     if (this.seen.has(id)) return true;
     this.seen.add(id);

@@ -1,5 +1,3 @@
-# Project-level org-policy overrides every Firebase project needs.
-
 resource "google_org_policy_policy" "allow_service_accounts" {
   name   = "projects/${var.project}/policies/iam.disableServiceAccountCreation"
   parent = "projects/${var.project}"

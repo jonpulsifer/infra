@@ -1,10 +1,3 @@
-/**
- * An in-process apiserver: the Sandbox REST shape mate uses, pods behind the
- * controller's `status.selector` carrying the pod template's labels, each
- * pod's CiliumEndpoint, and a `pods/exec` WebSocket that speaks
- * `v4.channel.k8s.io` framing. In hands mode an exec of the mate-hands binary
- * runs the real daemon; any other command is a one-shot shell.
- */
 import {
   existsSync,
   mkdirSync,
@@ -35,16 +28,12 @@ export function frame(channel: number, text: string | Uint8Array): Uint8Array {
   return out;
 }
 
-/** Where every fake pod keeps the checkout, the agent's home and the daemon's ledger. */
 export interface FakeHands {
   workspace: string;
-  /** The daemon's `$HOME`, where credentials land. */
   home: string;
-  /** Each pod's daemons keep their ledger under `<stateRoot>/<pod>`. */
   stateRoot: string;
 }
 
-/** What the kubelet reports for an exit code. */
 function exitStatus(code: number): unknown {
   return code === 0
     ? { status: 'Success' }
@@ -63,9 +52,7 @@ export interface ExecRecord {
   protocol: string | null;
   authorization: string | null;
   stdin: string[];
-  /** Set when the client closes: proof the harness's stdin was never half-closed. */
   clientClosed: boolean;
-  /** The pod's labels when the exec opened. */
   podLabels: Record<string, string>;
 }
 
@@ -75,7 +62,6 @@ interface SocketData {
   exec: ExecRecord;
   buffer: string;
   daemon: Daemon | null;
-  /** Answers `hello` for a protocol mate no longer speaks. */
   old: boolean;
 }
 
@@ -101,7 +87,6 @@ function status(code: number, message: string, reason: string): Response {
 
 const SET_TERM = /^\s*(\S+)\s+in\s+\(([^)]*)\)\s*$/;
 
-// `key=value` and `key in (a,b)` terms; a set's commas do not split terms.
 function matches(object: Json, labelSelector: string | null): boolean {
   if (!labelSelector) return true;
   const labels = ((object.metadata as Json).labels ?? {}) as Record<
@@ -126,7 +111,6 @@ function labelsOf(object: Json): Record<string, string> {
   return ((object.metadata as Json).labels ?? {}) as Record<string, string>;
 }
 
-// What the controller copies onto the pod: the template's labels, and its own.
 function podLabels(sandbox: Json, name: string): Record<string, string> {
   const template = ((sandbox.spec as Json | undefined)?.podTemplate ??
     {}) as Json;
@@ -171,45 +155,25 @@ export class FakeKube {
   readonly sandboxes = new Map<string, Json>();
   readonly pods = new Map<string, Json>();
   readonly secrets = new Map<string, Json>();
-  /** Without hands: what `printf … > path` wrote and `cat path` reads. */
   readonly files = new Map<string, string>();
   readonly execs: ExecRecord[] = [];
   readonly patches: Patched[] = [];
   readonly requests: { method: string; path: string; query: string }[] = [];
-  /** Every mate-hands daemon started, by pod. */
   readonly daemons = new Map<string, Daemon[]>();
-  /** Fails every mate-hands exec with this status, as an image without the binary does. */
   handsFails: string | null = null;
-  /** mate-hands answers `hello` for protocol 1. */
   oldHands = false;
-  /** Refuses every mate-hands exec before it opens, as a missing RBAC rule does. */
   refuseHands = false;
-  /** When false, a minted Sandbox stays not-Ready until `markReady` is called. */
   readyOnCreate = true;
-  /** Answers every PATCH 403, the way a Role without `patch` does. */
   patchFails = false;
-  /** Holds every Sandbox PATCH this long, as a slow apiserver does. */
   patchDelayMs = 0;
-  /** Answers a Secret PATCH 403 while every other patch still lands. */
   secretPatchFails = false;
-  /** This many Secret reads are answered, then the object moves on, as another writer would move it. */
   secretMovesAfterRead = 0;
-  /** Answers every DELETE 500. */
   deleteFails = false;
-  /** Fails every one-shot exec with this message. */
   commandFails: string | null = null;
-  /** Fails only the one-shot execs that write files, so a read still answers. */
   writeFails: string | null = null;
-  /** Refuses every TokenRequest 403 with this message, as a missing RBAC rule does. */
   tokenRequestFails: string | null = null;
-  /**
-   * This many CiliumEndpoint reads serve the labels the last read served,
-   * or the pod's first ones, as a Cilium agent that has not caught up does.
-   */
   cepLags = 0;
-  /** This many CiliumEndpoint reads answer 500, as an apiserver mid-restart does. */
   cepFails = 0;
-  /** Every CiliumEndpoint's state, as `regenerating` while its agent restarts. */
   cepState = 'ready';
   private readonly cepSeen = new Map<string, Record<string, string>>();
   readonly tokenRequests: {
@@ -229,7 +193,6 @@ export class FakeKube {
   constructor(private readonly opts: { hands?: FakeHands } = {}) {
     const fake = this;
     this.server = Bun.serve<SocketData>({
-      // Bun's fetch resolves AAAA first with no fallback, so bind IPv4 loopback.
       hostname: '127.0.0.1',
       port: 0,
       idleTimeout: 60,
@@ -242,7 +205,6 @@ export class FakeKube {
             fake.startHands(ws);
             return;
           }
-          // Any other command is one-shot: it exits and the stream closes.
           const said =
             fake.commandFails ??
             (ws.data.exec.command.some((word) => word.includes('printf %s'))
@@ -265,7 +227,6 @@ export class FakeKube {
         message(ws, message) {
           fake.onStdin(ws, message);
         },
-        // The daemon keeps running: a pods/exec stream to kata delivers no EOF.
         close(ws) {
           ws.data.exec.clientClosed = true;
         },
@@ -285,19 +246,16 @@ export class FakeKube {
     };
   }
 
-  /** Stops the server and every daemon, which kills what each started. */
   stop(): void {
     this.server.stop(true);
     for (const daemons of this.daemons.values()) {
       for (const daemon of daemons) {
         daemon.kill('SIGTERM');
-        // A test may have left it stopped.
         daemon.kill('SIGCONT');
       }
     }
   }
 
-  /** `stop`, then waits for every daemon to exit. */
   async close(): Promise<void> {
     this.stop();
     await Promise.all(
@@ -305,7 +263,6 @@ export class FakeKube {
     );
   }
 
-  /** The mate-hands execs, oldest first. */
   get handsExecs(): ExecRecord[] {
     return this.execs.filter((e) => e.command[0] === HANDS_BINARY);
   }
@@ -329,7 +286,6 @@ export class FakeKube {
     this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
   }
 
-  /** Marks a Sandbox terminating without removing it, the way a finalizer does. */
   terminating(name: string): void {
     const sandbox = this.sandboxes.get(name);
     if (!sandbox) throw new Error(`no sandbox ${name}`);
@@ -348,10 +304,6 @@ export class FakeKube {
     this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
   }
 
-  /**
-   * The controller makes the pod again from the current template, as after an
-   * eviction or a crash: the Sandbox is not Ready until `markReady`.
-   */
   recreatePod(name: string): void {
     const sandbox = this.sandboxes.get(name);
     if (!sandbox) throw new Error(`no sandbox ${name}`);
@@ -360,7 +312,6 @@ export class FakeKube {
     this.addPod(name, (sandbox.metadata as Json).uid as string, 'Pending');
   }
 
-  /** Deletes the pod under a live Sandbox, as a node eviction would, and every process in it. */
   killPod(name: string): void {
     for (const daemon of this.daemons.get(name) ?? []) daemon.kill('SIGTERM');
     const pod = this.pods.get(name);
@@ -393,7 +344,6 @@ export class FakeKube {
     this.emit(this.podWatchers, 'ADDED', pod);
   }
 
-  /** A pod's CiliumEndpoint, its identity from the pod's labels. */
   private endpoint(name: string): Response {
     const pod = this.pods.get(name);
     if (!pod) {
@@ -424,7 +374,6 @@ export class FakeKube {
     });
   }
 
-  /** A Secret as the apiserver holds it: `data` values base64. */
   putSecret(name: string, data: Record<string, string>): void {
     const secret: Json = {
       apiVersion: 'v1',
@@ -448,7 +397,6 @@ export class FakeKube {
     return (secret.metadata as Json).resourceVersion as string;
   }
 
-  /** One `data` value, decoded; `undefined` when the Secret or key is absent. */
   secretValue(name: string, key: string): string | undefined {
     const data = (this.secrets.get(name)?.data ?? {}) as Record<string, string>;
     const raw = data[key];
@@ -457,10 +405,6 @@ export class FakeKube {
       : Buffer.from(raw, 'base64').toString('utf8');
   }
 
-  // Enough of `sh -c` for the one-shot scripts mate runs: every
-  // `printf %s "$n" > path` stores an argument, and `cat path` or `head -c n
-  // path` reads one back; an absent path reads as nothing. With hands they are
-  // real files, where the daemon reads and writes them too.
   private shell(command: string[]): string {
     const [shell, flag, script, ...argv] = command;
     if (shell !== '/bin/sh' || flag !== '-c' || !script) return '';
@@ -492,10 +436,6 @@ export class FakeKube {
       : '';
   }
 
-  /**
-   * The real daemon, on the checkout and home the test gave, under a
-   * permissive umask so the modes it sets are its own doing.
-   */
   private startHands(ws: ServerWebSocket<SocketData>): void {
     const { exec } = ws.data;
     const hands = this.opts.hands;
@@ -589,7 +529,6 @@ export class FakeKube {
     for (const watcher of watchers) watcher.push(type, object);
   }
 
-  /** Records the requested `expirationSeconds`, so a test can check a turn cannot outlive its token. */
   private async tokenRequest(
     request: Request,
     account: string,
@@ -734,7 +673,6 @@ export class FakeKube {
         query: url.searchParams.toString(),
         body,
       });
-      // A merge patch carrying a stale resourceVersion is a 409, as on the apiserver.
       const want = ((body.metadata ?? {}) as Json).resourceVersion;
       if (want && want !== (sandbox.metadata as Json).resourceVersion) {
         return status(
@@ -793,8 +731,6 @@ export class FakeKube {
         watchers.add(watcher);
         setTimeout(finish, seconds * 1000).unref?.();
       },
-      // The runtime has closed the stream; the timer above must not close it
-      // again, or it throws into whatever test is running by then.
       cancel: () => {
         open = false;
         watchers.delete(watcher);

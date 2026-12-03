@@ -28,7 +28,6 @@ describe('a Component’s repository', () => {
       app: 'infra',
       component: 'web',
     });
-    // GHCR answers NAME_INVALID to a single-segment path such as the namespace.
     expect(repository).not.toContain(REGISTRY);
     expect(repository?.[0]?.slice(REGISTRY.length)).toBe('/infra/web');
   });
@@ -39,7 +38,6 @@ describe('a Component’s repository', () => {
   });
 
   test('nests rather than joining, so a hyphen in either half is unambiguous', () => {
-    // Flattened, both would be my-app-web-api.
     const first = componentRepositories({
       registries: [REGISTRY],
       app: 'my-app',
@@ -54,8 +52,6 @@ describe('a Component’s repository', () => {
   });
 
   test('folds to two levels on Docker Hub, which holds no nested namespaces', () => {
-    // Docker Hub refuses a nested path with "push access denied, repository
-    // does not exist", after the build has run.
     expect(
       componentRepositories({
         registries: ['docker.io/jonpulsifer', REGISTRY],
@@ -69,8 +65,6 @@ describe('a Component’s repository', () => {
   });
 
   test('refuses a name no registry would accept rather than projecting it', () => {
-    // Projecting could push two Components to one repository, where the second
-    // build overwrites the first's tag.
     expect(
       componentRepositories({
         registries: [REGISTRY],
@@ -95,7 +89,6 @@ describe('a Component’s repository', () => {
   });
 
   test('composes one repository per registry, in the manifest’s order', () => {
-    // The first is what a Target that declares no reachable registry pulls.
     expect(
       componentRepositories({
         registries: [
@@ -145,7 +138,6 @@ describe('what a path segment may be', () => {
 
 describe('the tags one build pushes', () => {
   test('names what was built, from the digest both routes carry', () => {
-    // A tag may not contain a colon, and an upload has no commit to tag by.
     expect(bundleTag(DIGEST)).toBe(`sha256-${DIGEST.slice('sha256:'.length)}`);
     expect(bundleTag(DIGEST)).not.toContain(':');
   });
@@ -153,7 +145,6 @@ describe('the tags one build pushes', () => {
   test('carries an immutable tag as well as the moving one', () => {
     const tags = artifactTags(DIGEST);
     expect(tags).toEqual([bundleTag(DIGEST), MOVING_TAG]);
-    // Retention counts the immutable tags, and a rollback names one.
     expect(tags.filter((tag) => tag !== MOVING_TAG)).toHaveLength(1);
   });
 

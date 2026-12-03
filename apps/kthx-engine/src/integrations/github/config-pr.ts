@@ -1,9 +1,3 @@
-/**
- * The configuration pull request: one per repository, one commit holding each
- * scope's kthx file and one CI caller. Nothing takes effect until it is merged
- * to the default branch.
- */
-
 import { declarationPath } from '../../domain/detection/kthx-file.ts';
 import type { DetectionProposal } from '../../domain/detection/ladder.ts';
 import {
@@ -18,24 +12,16 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/**
- * What a dispatch addresses. The same in every repository, including the
- * platform's own, which commits its caller by hand.
- */
 export const CALLER_WORKFLOW_FILE = fileName(WORKFLOW_PATH);
 
-/** The caller stamps it into the run name, and the build route matches on it. */
 export const RUN_NAME_PREFIX = 'kthx';
 
-/** Read only: a legacy caller still stamps this one. */
 export const LEGACY_RUN_NAME_PREFIX = 'spindrift';
 
-/** The run name the caller stamps for this correlation. */
 export function correlatedRunName(correlation: string): string {
   return `${RUN_NAME_PREFIX} ${correlation}`;
 }
 
-/** Whether a caller stamped this run name for this correlation. */
 export function isCorrelatedRunName(
   name: string | null,
   correlation: string,
@@ -47,26 +33,21 @@ export function isCorrelatedRunName(
 
 export const CONFIG_BRANCH = 'kthx/configure';
 
-/** Read only: an open pull request on it is rewritten, never duplicated. */
 export const LEGACY_CONFIG_BRANCH = 'spindrift/configure';
 
 export interface ConfigurationScope {
-  /** Repo-relative directory; `.` is the root. */
   readonly scope: string;
   readonly proposal: DetectionProposal;
-  /** The repo-relative kthx file the proposal was read from; written back there. */
   readonly declaration?: string;
 }
 
 export interface ConfigurationFile {
-  /** Repo-relative. */
   readonly path: string;
   readonly contents: string;
 }
 
 export interface ConfigurationTransaction {
   readonly branch: string;
-  /** Written instead of `branch` while an open pull request stands on it. */
   readonly legacyBranch: string;
   readonly title: string;
   readonly body: string;
@@ -74,13 +55,8 @@ export interface ConfigurationTransaction {
   readonly files: readonly ConfigurationFile[];
 }
 
-/** Anything outside this needs quoting for YAML to read it as written. */
 const PLAIN = /^[A-Za-z0-9][\w./-]*$/;
 
-/**
- * Plain scalars YAML reads as a boolean, null or number. Left bare, a
- * `buildCommand` of `true` parses back as a boolean and the file is refused.
- */
 const TYPED =
   /^(?:true|false|null|~|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/i;
 
@@ -90,12 +66,7 @@ function scalar(value: string): string {
     : JSON.stringify(value);
 }
 
-/**
- * Parses back through `parseKthxFile` to the same proposal. `kinds` is
- * left out because it records what detection considered.
- */
 export function serializeKthxFile(
-  // Narrowed so the creation screen can preview the file from an inspection.
   proposal: Pick<DetectionProposal, 'kind' | 'build' | 'watchPaths'>,
 ): string {
   const lines = [
@@ -128,10 +99,6 @@ export function serializeKthxFile(
   return `${lines.join('\n')}\n`;
 }
 
-/**
- * One opaque `spec` input, so a new build parameter never touches the caller.
- * A called workflow can only narrow the token, so permissions are granted here.
- */
 export function buildWorkflowCaller(buildWorkflow: string): string {
   return `# Managed by kthx.
 #
@@ -183,7 +150,6 @@ Each scope's kthx file is yours to edit, here or later. Once it is on the defaul
 `;
 }
 
-/** Pure: nothing is sent. */
 export function configurationTransaction(input: {
   readonly scopes: readonly ConfigurationScope[];
   readonly buildWorkflow: string;

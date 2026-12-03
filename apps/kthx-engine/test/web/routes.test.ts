@@ -1,5 +1,3 @@
-// The served route table, where a hand-authored route would appear, and the
-// dependency boundary that keeps the build toolchain out of production.
 import { describe, expect, test } from 'bun:test';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -34,7 +32,6 @@ const noSession = {
   },
 };
 
-// Every dep below throws if reached: this file asserts only the table's shape.
 const noAuth: EnrolmentDeps & GatewayDeps = {
   db: new Proxy(
     {},
@@ -95,7 +92,6 @@ const noBosun: BosunRouteDeps = {
   secret: null,
 };
 
-// A stand-in, so this file never needs a client build.
 const CLIENT = { '/': new Response('the client document') };
 
 const noGitHubSetup = {
@@ -122,14 +118,11 @@ const served = webRoutes(
   noBosun,
   noGitHubSetup,
   noStatus,
-  // `/mcp` takes the dispatch deps shape.
   noSession,
 );
 
 const AUTH_PATHS = AUTH_ACTS.map(authPathFor);
 
-// The console shares its host with kthx, and the Gateway sends these first
-// segments to kthx, so a console route under one would never be reached.
 const KTHX_SEGMENTS = ['api', 'cli'];
 
 function underKthx(path: string): boolean {
@@ -158,8 +151,6 @@ describe('what the web process serves', () => {
   });
 
   test('the hand-authored surface is the probes and auth, and stops there', () => {
-    // Auth is generated from `AUTH_ACTS`, a tuple written by hand, so it counts.
-    // This list grows only with `routes.ts`.
     const generated = new Set<string>(commandNames.map(pathFor));
     const handAuthored = Object.keys(served).filter(
       (path) => !generated.has(path) && !(path in CLIENT),
@@ -175,7 +166,6 @@ describe('what the web process serves', () => {
         WEBHOOK_PATH,
         ...BOSUN_PATHS,
         GITHUB_SETUP_PATH,
-        // The endpoint is hand-authored; its tools come from `commandNames`.
         MCP_PATH,
         STATUS_PATH,
       ].sort(),
@@ -183,7 +173,6 @@ describe('what the web process serves', () => {
   });
 
   test('pre-session acts remain on the closed auth surface', () => {
-    // Auth gates credential acts; every product route is a command gated by `dispatch.ts`.
     for (const path of AUTH_PATHS) {
       expect(path.startsWith('/internal/auth/')).toBe(true);
     }
@@ -191,7 +180,6 @@ describe('what the web process serves', () => {
   });
 
   test('the health probe reaches nothing', async () => {
-    // A constant `Response` cannot consult anything.
     const probe = served[HEALTH_PATH];
     expect(probe).toBeInstanceOf(Response);
     expect(await (probe as Response).clone().text()).toBe('ok\n');
@@ -207,8 +195,6 @@ describe('what the web process serves', () => {
   });
 
   test('the client is served at the root and nowhere else', () => {
-    // The client routes by hash, so no screen has a server route. `STATUS_PATH`
-    // is a catch-all for App status pages and never serves the client.
     expect(served['/']).toBe(CLIENT['/']);
     expect(served[STATUS_PATH]).not.toBe(CLIENT['/']);
   });
@@ -216,8 +202,6 @@ describe('what the web process serves', () => {
 
 describe('the production client comes from a built bundle', () => {
   test('a missing bundle is a named failure, not a 404 at request time', async () => {
-    // An image built without the build step would answer the probe and serve
-    // nothing; refusing at boot keeps that pod from going ready.
     await expect(
       bundleRoutes(join(APP, 'dist-does-not-exist')),
     ).rejects.toThrow(BundleMissingError);
@@ -230,7 +214,6 @@ describe('the production client comes from a built bundle', () => {
       recursive: true,
     }).catch(() => null);
     if (entries === null) {
-      // No build has run; the test above covers the missing bundle.
       return;
     }
     const files = entries
@@ -241,7 +224,6 @@ describe('the production client comes from a built bundle', () => {
     expect(Object.keys(routes)).toHaveLength(
       entries.filter((entry) => entry.isFile()).length,
     );
-    // The document's relative `./chunk-….js` references resolve to the hashed names.
     expect(routes['/']).toBeDefined();
     for (const file of files.filter((name) => name !== 'index.html')) {
       expect(routes[`/${file}`]).toBeDefined();
@@ -269,10 +251,7 @@ describe('the production client comes from a built bundle', () => {
   });
 });
 
-// The Dockerfile runs `server.ts` without devDependencies.
 describe('the production entry carries no build toolchain', () => {
-  // What `bun install --production` leaves out, plus the client's libraries,
-  // which belong in `dist/`.
   const ABSENT_FROM_PRODUCTION = [
     'tailwindcss',
     'bun-plugin-tailwind',
@@ -284,8 +263,6 @@ describe('the production entry carries no build toolchain', () => {
     'monaco-editor',
   ];
 
-  // `packages: 'external'` leaves every package import standing. Specifiers are
-  // parsed, not grepped: `bundle.ts` names `index.html` as a plain string.
   async function importsOf(entry: string): Promise<string[]> {
     const built = await Bun.build({
       entrypoints: [join(APP, entry)],
@@ -304,7 +281,6 @@ describe('the production entry carries no build toolchain', () => {
   }
 
   test('server.ts imports no HTML module', async () => {
-    // An HTML import is a bundler directive that pulls the toolchain in at import.
     const specifiers = await importsOf('src/web/server.ts');
     expect(specifiers.filter((s) => s.endsWith('.html'))).toEqual([]);
   });
@@ -321,7 +297,6 @@ describe('the production entry carries no build toolchain', () => {
   });
 
   test('the graph it does have is small and boring', async () => {
-    // A graph that reached nothing would pass the two tests above.
     const specifiers = await importsOf('src/web/server.ts');
     expect(specifiers).toContain('zod');
     expect(specifiers.some((s) => s.startsWith('drizzle-orm'))).toBe(true);

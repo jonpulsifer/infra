@@ -10,7 +10,6 @@ interface Seen {
   readonly request: Request;
 }
 
-/** A fake far side: a route table keyed on `METHOD /path`, plus a log of calls. */
 function api(routes: Readonly<Record<string, () => Response>> = {}): {
   fetch: (request: Request) => Promise<Response>;
   calls: Seen[];
@@ -69,14 +68,12 @@ describe('WorkersFunctions.deploy', () => {
     );
 
     expect(result.url).toBe('https://hello.fn.example.test');
-    // The domain call needs the zone id and a script to point at.
     expect(far.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       'GET /client/v4/zones',
       'PUT /client/v4/accounts/account-1/workers/scripts/fn-hello',
       'PUT /client/v4/accounts/account-1/workers/domains',
       'GET /client/v4/accounts/account-1/workers/scripts/fn-hello/secrets',
     ]);
-    // Listed by account, so the account decides which declared zone it holds.
     expect(
       new URL(far.calls[0]!.request.url).searchParams.get('account.id'),
     ).toBe('account-1');
@@ -84,7 +81,6 @@ describe('WorkersFunctions.deploy', () => {
       'Bearer edge-token',
     );
 
-    // Read off the wire: formData() re-infers a part's type from its filename.
     const wire = await far.calls[1]!.request.clone().text();
     expect(wire).toContain('Content-Type: application/javascript+module');
     const form = await far.calls[1]!.request.formData();
@@ -95,7 +91,6 @@ describe('WorkersFunctions.deploy', () => {
       logs: { enabled: true, invocation_logs: true },
     });
     expect(typeof metadata.compatibility_date).toBe('string');
-    // Old secrets survive even an empty list; the deploy deletes them by name.
     expect(metadata.bindings).toEqual([]);
     expect(await (form.get('index.mjs') as File).text()).toContain(
       'export default',
@@ -192,7 +187,6 @@ describe('WorkersFunctions.remove', () => {
     });
     await deployer(far.fetch).remove('hello');
     expect(far.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-      // The domain is looked up by hostname, which needs the zone first.
       'GET /client/v4/zones',
       'GET /client/v4/accounts/account-1/workers/domains',
       'DELETE /client/v4/accounts/account-1/workers/domains/domain-1',

@@ -1,13 +1,10 @@
 ---
-# promtool tests for etcd-snapshot-rules.yaml, run by `mise run k8s:check-rules`.
-# rule_files names the rendered PrometheusRule; kustomization.yaml omits this file.
 rule_files:
   - etcd-snapshot.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # The labelled CronJob reports: quiet.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="backups",cronjob="etcd-snapshot",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -17,7 +14,6 @@ tests:
         alertname: EtcdSnapshotMissing
         exp_alerts: []
 
-  # No CronJob at all: pending for the hour, then firing.
   - interval: 1m
     input_series: []
     alert_rule_test:

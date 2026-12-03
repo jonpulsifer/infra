@@ -1,8 +1,4 @@
 ---
-# Cloudflare terminates TLS and the folly tunnel forwards plain HTTP here
-# (terraform/network/cloudflare/lolwtf.ca.tf), so the documents always name
-# https URLs. The issuer equals the SPIRE server's jwt_issuer and the
-# fml-pool provider's issuer_uri.
 apiVersion: v1
 kind: ConfigMap
 metadata:

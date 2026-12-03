@@ -1,7 +1,3 @@
-/**
- * The attempt screen: state and URL first, then diagnosis, the release, its
- * resources and the logs. A Build with no Deploy renders here with a null `id`.
- */
 import {
   ArrowLeft,
   Ban,
@@ -49,18 +45,12 @@ import { notify } from '../../ui/toast.tsx';
 import { cn, normaliseUrl } from '../../ui/utils.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 
-/** `busy` names the act in flight, so only one button reads as working. */
 export interface AttemptActions {
-  /** Deploys the Component's newest artifact, or builds one if there is none. */
   readonly onRedeploy?: () => void;
   readonly onRollback?: () => void;
   readonly onDeployBuild?: () => void;
   readonly onCancel?: () => void;
   readonly onCancelDeploy?: () => void;
-  /**
-   * A cancel already asked of the running Build, which its route answers at
-   * its next poll.
-   */
   readonly cancelRequested?: boolean;
   readonly busy?: 'redeploy' | 'rollback' | 'deploy' | 'cancel' | null;
 }
@@ -87,7 +77,6 @@ export function DeployDetail({
         />
       ) : null}
 
-      {/* On a faulty release, drift repeats the diagnosis, so it is hidden. */}
       {view.drift && view.faultyAt === undefined ? (
         <DriftPanel
           drift={view.drift}
@@ -153,13 +142,8 @@ function Chrome({
   );
 }
 
-/**
- * The build route with its platform. `Logo` is hidden from assistive
- * technology, so the platform is named in words too.
- */
 function Builder({ view }: { view: DeployView }) {
   const build = view.build;
-  // A supplied artifact: no builder ran.
   if (build === null) return <>none · extracted</>;
 
   const platform =
@@ -188,7 +172,6 @@ function sourceRef(source: SourceView): string {
     : `archive ${shorten(source.digest)}`;
 }
 
-/** A digest or commit, cut to the length a human compares by eye. */
 function shorten(ref: string): string {
   const bare = ref.startsWith('sha256:') ? ref.slice('sha256:'.length) : ref;
   return bare.length > 12 ? bare.slice(0, 12) : bare;
@@ -246,10 +229,6 @@ function Hero({
   );
 }
 
-/**
- * The four legs of a release. Live is separate from Deploy because a failed
- * deploy leaves the previous release serving.
- */
 function stagesOf(view: DeployView): readonly ProgressStage[] {
   const build = view.build;
 
@@ -265,15 +244,13 @@ function stagesOf(view: DeployView): readonly ProgressStage[] {
             : 'running';
 
   return [
-    // Always settled: the bytes were staged before any of this was written.
     {
       name: 'Source',
       status: 'done',
       detail: sourceRef(view.source),
     },
     build === null
-      ? // A supplied artifact: nothing to build.
-        { name: 'Build', status: 'done', detail: 'extracted' }
+      ? { name: 'Build', status: 'done', detail: 'extracted' }
       : {
           name: 'Build',
           status: build.status,
@@ -282,20 +259,17 @@ function stagesOf(view: DeployView): readonly ProgressStage[] {
     {
       name: 'Deploy',
       status: deployStatus,
-      // While moving, the usual duration from history stands in for progress.
       detail:
         view.id !== null && isInFlight(view.phase) && view.expectedDuration
           ? `usually about ${formatDuration(view.expectedDuration.p90Ms)}, from ${view.expectedDuration.samples} deploys`
           : view.target,
     },
-    // Faulty: the release went live, then the platform reported it failed.
     view.faultyAt !== undefined
       ? { name: 'Live', status: 'failed', detail: 'faulty' }
       : view.urlLive
         ? { name: 'Live', status: 'done', detail: 'serving' }
         : view.previousReleaseServing
-          ? // The App is up, on the previous release.
-            { name: 'Live', status: 'waiting', detail: 'previous release' }
+          ? { name: 'Live', status: 'waiting', detail: 'previous release' }
           : {
               name: 'Live',
               status: view.phase === 'FAILED' ? 'failed' : 'waiting',
@@ -303,10 +277,6 @@ function stagesOf(view: DeployView): readonly ProgressStage[] {
   ];
 }
 
-/**
- * Only the acts this attempt admits; an act that becomes possible later shows
- * disabled.
- */
 function Actions({
   view,
   actions,
@@ -325,8 +295,6 @@ function Actions({
   } = actions;
   const buttons = [];
 
-  // Keyed on the artifact: a Build the supply chain refused is failed but still
-  // has an image to place. A failed Build with no artifact gets Build again.
   const nothingToPlace =
     view.artifactDigest === null && view.build?.status === 'failed';
 
@@ -338,7 +306,6 @@ function Actions({
         size="sm"
         onClick={onDeployBuild}
         disabled={!placeable || (busy !== null && busy !== undefined)}
-        // Disabled while the Build runs, so the next act stays visible.
         title={placeable ? undefined : 'Available once an artifact exists'}
       >
         <Rocket aria-hidden="true" className="size-3.5" />
@@ -385,8 +352,6 @@ function Actions({
     );
   }
 
-  // A running Build ends only when its route writes the verdict, so the button
-  // stays pressed until then.
   if (
     onCancel &&
     (view.build?.status === 'waiting' || view.build?.status === 'running')
@@ -412,7 +377,6 @@ function Actions({
     );
   }
 
-  // A requested cancel shows as pressed until the attempt honours it.
   if (onCancelDeploy && view.id !== null && isInFlight(view.phase)) {
     const requested = view.cancelRequestedBy !== undefined;
     buttons.push(
@@ -438,13 +402,10 @@ function Actions({
   return <div className="flex flex-wrap gap-2 self-start">{buttons}</div>;
 }
 
-/** Serving this attempt, serving the previous release, or reserved. */
 function UrlBlock({ view }: { view: DeployView }) {
   const serving = view.urlLive;
   const previous = !serving && view.previousReleaseServing;
 
-  // Latched, so a stream re-render mid-animation cannot undo it. Seeded from
-  // the first render, so an attempt already live on first paint plays nothing.
   const wasServing = useRef(serving);
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
@@ -521,7 +482,6 @@ function Provenance({
           <Fact label="Artifact" value={view.artifactDigest} copy />
           <Fact label="Config version" value={view.configVersion} copy />
           <Fact label="Created" value={view.at} />
-          {/* A Build with no Deploy has no requester; an older Deploy shows a dash. */}
           {view.id === null ? null : (
             <Fact label="Requested by" value={view.requestedBy ?? null} />
           )}
@@ -541,7 +501,6 @@ function Provenance({
   );
 }
 
-/** A dash stands for a value that was never recorded. */
 function Fact({
   label,
   value,
@@ -577,10 +536,6 @@ function Fact({
   );
 }
 
-/**
- * Open while the build runs or after it fails. Keyed on the build's status,
- * since a deploy can fail on a good build; a status change resets it.
- */
 function BuildDrawer({ view }: { view: DeployView }) {
   const build = view.build;
   const autoOpen = build?.status === 'failed' || build?.status === 'running';
@@ -594,7 +549,6 @@ function BuildDrawer({ view }: { view: DeployView }) {
     setOpen(status !== null && status !== 'done');
   }, [build?.status]);
 
-  // A supplied artifact: no build ran, so a notice replaces the log pane.
   if (build === null) {
     return (
       <Notice label="NO BUILD">
@@ -620,10 +574,6 @@ function BuildDrawer({ view }: { view: DeployView }) {
   );
 }
 
-/**
- * One numbered pipeline leg. Build and Deploy render as peers, because either
- * can fail while the other is fine.
- */
 function Stage({
   ordinal,
   name,
@@ -672,10 +622,6 @@ function Stage({
   );
 }
 
-/**
- * The build log, or a notice when the runner withholds text until it finishes,
- * with a link to the runner's own page when it reports one.
- */
 function BuildOutput({ view }: { view: DeployView }) {
   const build = view.build;
   if (build === null) return null;
@@ -715,10 +661,6 @@ function BuildOutput({ view }: { view: DeployView }) {
   );
 }
 
-/**
- * The runner's log tail, open only on a failed build. A `LIVE_TEXT` runner
- * sends text while running, so a status change re-derives `open`.
- */
 function Transcript({
   build,
   buildId,
@@ -771,10 +713,6 @@ function Transcript({
   );
 }
 
-/**
- * The attempt log as plain text: both legs with a `deployId`, the build's
- * without. The browser sends the session cookie itself.
- */
 function PlainTextLink({
   buildId,
   deployId,
@@ -797,7 +735,6 @@ function PlainTextLink({
   );
 }
 
-/** Only from a URL the backend reported, never one composed from a run id. */
 function RunLink({ url, inline }: { url: string | null; inline?: boolean }) {
   if (url === null) return null;
   return (
@@ -816,7 +753,6 @@ function RunLink({ url, inline }: { url: string | null; inline?: boolean }) {
   );
 }
 
-/** The deploy leg, which reads only its own phase whatever the Build did. */
 function DeployDrawer({ view }: { view: DeployView }) {
   const autoOpen = view.phase !== 'LIVE';
   const [open, setOpen] = useState(autoOpen);
@@ -862,10 +798,6 @@ function DeployDrawer({ view }: { view: DeployView }) {
   );
 }
 
-/**
- * Whether this attempt just reached LIVE. `previous` is undefined until the tab
- * has seen a phase, so an attempt already live on load never counts.
- */
 export function enteredLive(
   previous: DeployPhase | undefined,
   next: DeployPhase,
@@ -873,17 +805,11 @@ export function enteredLive(
   return previous !== undefined && previous !== 'LIVE' && next === 'LIVE';
 }
 
-/**
- * Deploys the Component this attempt is of, on its Target: this attempt's
- * Build for `build`, otherwise the Component's newest. A Build of an unplaced
- * Component has an empty `targetId`.
- */
 export function deployRequestOf(
   view: DeployView,
   act: 'build' | 'newest' = 'newest',
 ): InputOf<'deployApp'> {
   return {
-    // The App's id, since two Apps can share a name.
     name: view.appId,
     component: view.componentId,
     ...(view.targetId === '' ? {} : { target: view.targetId }),
@@ -891,7 +817,6 @@ export function deployRequestOf(
   };
 }
 
-/** One Deploy, re-read on each attempt stream event instead of on a timer. */
 export function DeployScreen({
   deployId,
   onNavigate,
@@ -910,7 +835,6 @@ export function DeployScreen({
     null,
   );
   const [reloadToken, setReloadToken] = useState(0);
-  // Seeded by the first read, so a deploy LIVE on open never flies over.
   const priorPhase = useRef<DeployPhase | undefined>(undefined);
 
   useEffect(() => {
@@ -937,7 +861,6 @@ export function DeployScreen({
           stopStream = subscribeAttempt(
             {
               buildId: result.value.deploy.buildId,
-              // Never null: `getDeployDetail` always answers about a Deploy.
               deployId: result.value.deploy.id ?? parsedId,
             },
             () => {
@@ -1044,10 +967,6 @@ export function DeployScreen({
     }
   };
 
-  /**
-   * Re-reads instead of navigating: a queued Deploy fails at once, and one in
-   * flight comes back still moving, with the request on it.
-   */
   const handleCancel = async () => {
     if (state.type !== 'success' || state.deploy.id === null) return;
     setBusy('cancel');
@@ -1110,7 +1029,6 @@ export function DeployScreen({
   );
 }
 
-/** One Build, which links to its related Deploy once placed. */
 export function BuildScreen({
   buildId,
   onNavigate,
@@ -1154,7 +1072,6 @@ export function BuildScreen({
         attempt: result.value.attempt,
         deployId: result.value.deployId,
       });
-      // A cancel request lasts only for the run it was made on.
       if (result.value.attempt.build?.status !== 'running') {
         setCancelRequested(false);
       }
@@ -1191,8 +1108,6 @@ export function BuildScreen({
           : 'Redeploy';
     setBusy(kind);
     try {
-      // Deploy places this Build. Redeploy places the Component's newest
-      // artifact, or starts a Build when there is none.
       const result = await command(
         'deployApp',
         deployRequestOf(state.attempt, kind === 'deploy' ? 'build' : 'newest'),
@@ -1221,10 +1136,6 @@ export function BuildScreen({
     }
   };
 
-  /**
-   * Re-reads instead of navigating. A running Build's verdict arrives a poll
-   * later, from the route that was stopped.
-   */
   const cancel = async () => {
     const parsedId = Number.parseInt(buildId, 10);
     setBusy('cancel');

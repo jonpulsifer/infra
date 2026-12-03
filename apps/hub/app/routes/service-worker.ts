@@ -1,7 +1,3 @@
-// The offline shell, served from /sw.js. The cache name carries the build ID, so
-// each deploy installs a new worker and drops the old caches. Everything outside
-// /assets/ is network-first, so kiosks still see a new build.
-
 const script = `
 const CACHE = 'hub-${__BUILD_ID__}';
 

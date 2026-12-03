@@ -3,7 +3,6 @@ import { SORRY, type Turn, type VoiceLane } from '../src/speech-engine.ts';
 import { Talk, TURN_CAP } from '../src/voice-talk.ts';
 import { RecordingLog } from './support.ts';
 
-/** A lane that speaks its script one word at a time, waiting on a gate between words. */
 function scriptedLane(words: string[], gate?: () => Promise<void>) {
   const heard: Turn[][] = [];
   const calls: string[] = [];

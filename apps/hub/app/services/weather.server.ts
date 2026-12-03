@@ -15,15 +15,12 @@ import type {
   WeatherSnapshot,
 } from '~/lib/weatherflow/types';
 
-// A hub (HB) reports no weather, so asking it for observations wastes a request.
 const WEATHER_DEVICE_TYPES = new Set(['ST', 'AR', 'SK']);
 
 type Station = {
   id: number;
   name: string;
   token: string;
-  // The 24 h window's sources. An older station splits its metrics across an
-  // AIR and a SKY.
   deviceIds: number[];
 };
 type PressureSample = { t: number; p: number };
@@ -53,13 +50,8 @@ function computeTrend(history: PressureSample[]): BarometricTrend {
   return 'steady';
 }
 
-/**
- * Keeps the in-memory snapshot /api/weather serves. Upstream traffic stays one
- * request per station per POLL_INTERVAL, whatever the client count.
- */
 class WeatherPoller {
   private tokens: string[];
-  // Retried every tick until discovery succeeds or the token is rejected.
   private undiscovered: Set<string>;
   private ignoreStationIds: Set<number>;
   private stations: Station[] = [];
@@ -91,8 +83,6 @@ class WeatherPoller {
       setInterval(() => {
         this.tick();
       }, WEATHERFLOW_CONFIG.POLL_INTERVAL);
-      // Not awaited: the first snapshot must not wait on a day of samples per
-      // device.
       this.firstTick.then(() => {
         this.historyTick();
         setInterval(() => {
@@ -128,8 +118,6 @@ class WeatherPoller {
     return undefined;
   }
 
-  // Never rejects: each step catches its own errors, so a failed tick keeps the
-  // previous snapshot.
   private async tick(): Promise<void> {
     for (const token of [...this.undiscovered]) {
       await this.discover(token);
@@ -166,8 +154,6 @@ class WeatherPoller {
           `Discovered station ${station.station_id} (${station.name ?? 'unnamed'}) with ${deviceIds.length} weather device(s)`,
         );
         if (deviceIds.length === 0) {
-          // No device means no 24 h window, which would otherwise look like a
-          // fetch that never finished.
           console.warn(
             `Station ${station.station_id} reports no ST/AR/SK device; it will have no 24h history.`,
           );
@@ -178,7 +164,6 @@ class WeatherPoller {
     } catch (error) {
       const status = (error as { status?: number }).status;
       if (status === 401 || status === 403) {
-        // A rejected token needs the user; retrying cannot help.
         this.undiscovered.delete(token);
         this.tokenErrors.set(
           token,
@@ -189,7 +174,6 @@ class WeatherPoller {
     }
   }
 
-  // Never rejects: a failed history fetch keeps the station's previous window.
   private async historyTick(): Promise<void> {
     await Promise.all(this.stations.map((s) => this.pollHistory(s)));
   }
@@ -255,7 +239,6 @@ class WeatherPoller {
         `Failed to poll station ${station.id} (${station.name}):`,
         error,
       );
-      // Keep the last good observation; the UI shows staleness from its age.
       this.snapshots.set(station.id, {
         stationId: station.id,
         name: station.name,
@@ -274,7 +257,6 @@ class WeatherPoller {
       return undefined;
     }
     const history = this.pressureHistories.get(stationId) ?? [];
-    // Polls outpace the station's ~1/min reports; only record new observations.
     if (history[history.length - 1]?.t !== observation.timestamp) {
       history.push({ t: observation.timestamp, p: observation.pressure });
       const cutoff =
@@ -288,7 +270,6 @@ class WeatherPoller {
   }
 }
 
-// One poller per process, kept across dev-server module reloads.
 declare global {
   var __weatherPoller: WeatherPoller | undefined;
 }

@@ -1,9 +1,3 @@
-/**
- * `/api/engine/*`: the kthx engine's read of every site and its name
- * reservations. It answers on the control host only, to a projected
- * ServiceAccount token whose issuer, audience and subject the config names.
- * The engine never carries a login, so nothing here opens a site or the zone.
- */
 import { type Bytes, base64urlDecode } from '@repo/archive/bytes';
 import type { SQL } from 'bun';
 import type { EngineConfig } from './env.ts';
@@ -26,23 +20,13 @@ import {
   siteForEngine,
 } from './sites.ts';
 
-/** Matches the token's `expirationSeconds`. */
 export const KEYS_TTL_MS = 60 * 60 * 1000;
-/** How long a key set outlives failed reloads before every token is a 503. */
 export const KEYS_STALE_MS = 24 * 60 * 60 * 1000;
-/** An unknown `kid` reloads the keys at most this often. */
 export const KID_RELOAD_MS = 60 * 1000;
-/** After a failed load, so a down issuer does not cost every request a fetch. */
 export const FAILED_RELOAD_MS = 10 * 1000;
-/**
- * How long a request holding a set past {@link KEYS_TTL_MS} waits on its
- * reload before it verifies with that set. Well under the engine's client
- * timeouts, so a hung issuer never makes held keys look like an outage.
- */
 export const RELOAD_WAIT_MS = 1000;
 const FETCH_MS = 5000;
 const MAX_ISSUER_BYTES = 64 * 1024;
-/** Either side of `exp` and `nbf`. */
 const SKEW_SECONDS = 30;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -52,18 +36,12 @@ export type Verdict =
   | {
       readonly ok: false;
       readonly code: 'NOT_ENGINE' | 'ISSUER_UNREACHABLE';
-      /** The check that failed, for the log only. */
       readonly check: string;
       readonly claims?: Readonly<Record<'kid' | 'iss' | 'sub', unknown>>;
     };
 
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
 
-/**
- * The issuer's signing keys, loaded from its discovery document. A load
- * replaces the whole set, so a key the issuer retires stops verifying within
- * {@link KEYS_TTL_MS}.
- */
 export class EngineKeys {
   readonly #engine: EngineConfig;
   readonly #fetch: Fetch;
@@ -84,7 +62,6 @@ export class EngineKeys {
     this.#now = options.now ?? Date.now;
   }
 
-  /** Starts a load without waiting for it, so the first request finds keys. */
   warm(): void {
     void this.#load();
   }
@@ -161,8 +138,6 @@ export class EngineKeys {
     if (due && (this.#loading !== null || now >= this.#retryAt)) {
       const load = this.#load();
       if (held === null) await load;
-      // A healthy issuer answers inside the wait, so a retired key stops at
-      // the TTL; one that just failed is not waited on at all.
       else if (!this.#failed)
         await Promise.race([load, Bun.sleep(RELOAD_WAIT_MS)]);
     }
@@ -176,7 +151,6 @@ export class EngineKeys {
     return this.#keys;
   }
 
-  /** One load at a time; every caller shares the one in flight. */
   #load(): Promise<void> {
     this.#loading ??= this.#read()
       .then(
@@ -208,7 +182,6 @@ export class EngineKeys {
     if (typeof discovery.jwks_uri !== 'string') {
       throw new Error('the discovery document has no jwks_uri');
     }
-    // `origin` carries the scheme, so an https issuer cannot point at http.
     const jwksUri = new URL(discovery.jwks_uri);
     if (jwksUri.origin !== new URL(issuer).origin) {
       throw new Error('jwks_uri is not on the issuer origin');
@@ -227,8 +200,6 @@ export class EngineKeys {
         .catch(() => null);
       if (imported !== null) keys.set(kid, imported);
     }
-    // An issuer serving no key can sign nothing: that is an outage, not a
-    // rotation, so the last good set stays.
     if (keys.size === 0) throw new Error('the JWKS has no RS256 signing key');
     return keys;
   }
@@ -282,7 +253,6 @@ function jsonOf(segment: string): Record<string, unknown> | null {
   }
 }
 
-/** `null` past `maxBytes`. */
 async function within(
   response: Response,
   maxBytes: number,
@@ -304,12 +274,10 @@ async function within(
   return new Uint8Array(Buffer.concat(parts));
 }
 
-/** At most this much of an unverified claim reaches the log, quoted. */
 function logged(value: unknown): string {
   return typeof value === 'string' ? JSON.stringify(value.slice(0, 128)) : '-';
 }
 
-/** A DNS label: what an engine hostname puts in front of the zone. */
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const HOLDER = /^[a-z0-9-]{1,64}$/;
 const MAX_RESERVE_BYTES = 16 * 1024;
@@ -326,7 +294,6 @@ function isHolder(value: unknown): value is string {
   return typeof value === 'string' && HOLDER.test(value);
 }
 
-/** `segments` is the split pathname, starting `['', 'api', 'engine']`. */
 export async function engineApi(
   request: Request,
   ctx: Ctx,
@@ -335,7 +302,6 @@ export async function engineApi(
   if (ctx.engine === null || ctx.caller.door !== 'control') {
     return refuse('NOT_FOUND', ctx.id);
   }
-  // No browser has a reason to be here.
   if (request.headers.has('origin')) return refuse('FORBIDDEN', ctx.id);
   const verdict = await ctx.engine.verify(ctx.caller.bearer);
   if (!verdict.ok) {
@@ -368,10 +334,6 @@ export async function engineApi(
   return refuse('NOT_FOUND', ctx.id);
 }
 
-/**
- * A site serves whatever its folder holds, so it is always release 1 and never
- * held; `created` is the last deploy, the only time the bucket keeps.
- */
 function listed(ctx: Ctx, row: EngineSite): Record<string, unknown> {
   const at = row.deployed ?? new Date(0).toISOString();
   return {
@@ -392,7 +354,6 @@ async function list(request: Request, ctx: Ctx): Promise<Response> {
   if (after !== null && nameProblem(after) === 'INVALID_NAME') {
     return refuse('INVALID_QUERY', ctx.id);
   }
-  // An empty `?limit=` means the default, not zero.
   const raw = query.get('limit');
   const asked = raw ? Number(raw) : ENGINE_PAGE;
   const limit = Number.isFinite(asked)
@@ -465,15 +426,10 @@ async function reserve(request: Request, ctx: Ctx): Promise<Response> {
   }
   const sorted = [...names].sort();
 
-  // `tx` throughout: a statement on `ctx.sql` would wait on a pool this
-  // transaction may be holding the last connection of.
   const taken = await ctx.sql.begin(async (tx: SQL) => {
     const conflicts: Taken[] = [];
     for (const name of sorted) {
-      // Its own statement, so the reads after it see what a racing
-      // reservation committed while this waited.
       await tx`select pg_advisory_xact_lock(${NAME_LOCK}::int, hashtext(${name}))`;
-      // Read past the cache: a site claimed seconds ago conflicts.
       if ((await ctx.sites.marker(name, true)) !== null) {
         conflicts.push({ name, by: 'site' });
         continue;

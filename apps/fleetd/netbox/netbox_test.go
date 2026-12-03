@@ -134,7 +134,6 @@ func TestTokenSchemeAndErrorStatus(t *testing.T) {
 	}
 }
 
-// The strict lookup demands exactly one hit; none is no device.
 func TestSoleBySerial(t *testing.T) {
 	f := &netboxtest.Fake{Devices: []map[string]any{
 		device(1, "a", "ONE", "active", nil),
@@ -208,8 +207,6 @@ func TestSwitchesNameTheirInterfaceMACs(t *testing.T) {
 	}
 }
 
-// A MAC write stands only when the interface ends up holding that one MAC
-// as its primary: two anchors binding one stub cannot both win.
 func TestSetMACRefusesASharedInterface(t *testing.T) {
 	f := &netboxtest.Fake{
 		Devices: []map[string]any{device(7, "swell", "SW-1", "planned", nil), device(8, "drift", "SW-2", "planned", nil)},
@@ -246,8 +243,6 @@ func TestSetMACMakesAnInterfaceWhenThereIsNone(t *testing.T) {
 	}
 }
 
-// The attestation read fails closed: a security field that is not a string,
-// and a last_updated that does not parse, are errors, never empty values.
 func TestSoleBySerialFailsClosed(t *testing.T) {
 	for name, cf := range map[string]map[string]any{
 		"verdict is a list":         {"attest_verdict": []string{"quarantined: pcr"}},
@@ -275,7 +270,6 @@ func TestSoleBySerialFailsClosed(t *testing.T) {
 	if _, _, err := newClient(t, &netboxtest.Fake{Devices: []map[string]any{str}}).SoleBySerial(context.Background(), "ONE"); err == nil {
 		t.Error("a status that is not an object read as a device")
 	}
-	// null and absent stay empty, and the lenient read keeps its tolerance.
 	ok := device(1, "a", "ONE", "active", map[string]any{"attest_verdict": nil})
 	if d, found, err := newClient(t, &netboxtest.Fake{Devices: []map[string]any{ok}}).SoleBySerial(context.Background(), "ONE"); err != nil || !found || d.Verdict != "" {
 		t.Errorf("null verdict: %+v %v %v", d, found, err)

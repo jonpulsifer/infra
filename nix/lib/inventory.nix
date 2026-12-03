@@ -1,17 +1,9 @@
-# clusters/folly/inventory/nodes.yaml, the nodes file, as an attrset of nodes, each with its
-# model's disk, tpm, amt and secure_boot unless it sets its own. Nix reads no YAML, and an import
-# from a derivation would build on the evaluating host, so this reads the file's own shape: the
-# top-level `models:` and `nodes:`, each entry's name two spaces in, and its scalar keys four
-# spaces in. A key with a nested block is left out. Values are strings, booleans or null. Any
-# line inside either section outside that shape throws, so a change to the file's shape fails
-# evaluation instead of dropping or merging nodes.
 {
   lib,
   path ? ../../clusters/folly/inventory/nodes.yaml,
 }:
 let
   name = "[A-Za-z0-9_.-]+";
-  # A key, bare or quoted; group 1, 2 or 3 holds it.
   keyRe = "(${name})|\"(${name})\"|'(${name})'";
   comment = "([[:space:]]+#.*)?";
   keyOf = groups: lib.findFirst (g: g != null) null (lib.take 3 groups);
@@ -20,16 +12,13 @@ let
     n: line:
     throw "nix/lib/inventory.nix: ${toString path} line ${toString n} is outside the shape this reader takes: ${builtins.toJSON line}";
 
-  # A value after `key:`, or null when the key opens a nested block.
   value =
     n: line: raw:
     let
       v = lib.trim raw;
       double = builtins.match "\"([^\"]*)\"${comment}" v;
       single = builtins.match "'([^']*)'${comment}" v;
-      # A YAML comment needs whitespace before its #, so a SKU such as V0B22UP#ABA keeps its #.
       bare = lib.trim (lib.head (builtins.split "[[:space:]]#" v));
-      # Flow collections, block scalars, anchors, tags and the like are not this export's shape.
       special = builtins.match "[][\"'{}|>&*!%@`].*" bare != null;
     in
     if v == "" || lib.hasPrefix "#" v then
@@ -54,8 +43,7 @@ let
       };
 
   step =
-    section:
-    state: entry:
+    section: state: entry:
     let
       n = entry.n;
       line = entry.line;
@@ -76,7 +64,6 @@ let
           inMachines = true;
           seen = true;
         }
-    # The export of an empty fleet.
     else if noMachines != null then
       if state.seen then
         fail n line
@@ -155,8 +142,9 @@ let
       throw "nix/lib/inventory.nix: ${toString path} has no top-level ${key}: key";
 
   models = section "models";
-  # The model fields a node takes unless it sets its own.
-  defaults = model: lib.getAttrs (lib.intersectLists [ "disk" "tpm" "amt" "secure_boot" ] (lib.attrNames model)) model;
+  defaults =
+    model:
+    lib.getAttrs (lib.intersectLists [ "disk" "tpm" "amt" "secure_boot" ] (lib.attrNames model)) model;
 in
 lib.mapAttrs (
   node: n:

@@ -1,7 +1,3 @@
-/**
- * Who a red hosted run blames. A failed step other than the App's own build
- * step is the platform's.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   BuildEvent,
@@ -134,7 +130,6 @@ describe('blame on a red hosted run', () => {
   });
 
   test('a run reporting no steps keeps the developer verdict', async () => {
-    // With no steps to read there is no evidence against the platform.
     const result = await verdict(hostWithSteps([]));
 
     expect(result.status).toBe('FAILED');
@@ -143,7 +138,6 @@ describe('blame on a red hosted run', () => {
   });
 
   test('a skipped step is not a failed one', async () => {
-    // GitHub marks every step after a failure `skipped`.
     const result = await verdict(
       hostWithSteps([
         { name: DEVELOPER_BUILD_STEP, ...broke },

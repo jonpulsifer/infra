@@ -1,6 +1,3 @@
-# The policy of the token that openbao-config.service runs with: the PKI mounts, the policies
-# and the auth methods that git declares, and its own renewal. scripts/openbao-config-token.sh
-# writes it with the root token once; the service keeps it current afterwards.
 path "sys/mounts" {
   capabilities = ["read"]
 }

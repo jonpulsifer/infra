@@ -16,8 +16,6 @@ const DSN = { name: 'DSN', secret: { key: 'item/dsn', version: '1' } };
 
 describe('the hash is over references, in one order', () => {
   test('row order does not change the version', async () => {
-    // Reads return rows in any order, and an order-sensitive hash would make
-    // every pass of the loop look like a change.
     expect(await configVersionOf([TOKEN, DSN])).toBe(
       await configVersionOf([DSN, TOKEN]),
     );
@@ -31,7 +29,6 @@ describe('the hash is over references, in one order', () => {
   });
 
   test('the empty document has a version', async () => {
-    // A Deploy can pin no config, and null already means unrecorded.
     expect(await configVersionOf([])).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
@@ -45,8 +42,6 @@ describe('the hash is over references, in one order', () => {
 
 describe('a half-written pin is dropped, never delivered', () => {
   test('a row with no version does not become an entry', () => {
-    // No version means the floating latest, which can hand a workload another
-    // release's secret.
     expect(
       documentOf([
         { key: 'TOKEN', storeRef: 'item/token', storeVersion: null },
@@ -79,7 +74,6 @@ describe('the store of record is a Target property', () => {
     expect(sharesStoreOfRecord('onepassword', 'gcp-secret-manager')).toBe(
       false,
     );
-    // Two Targets with no store of record share nothing.
     expect(sharesStoreOfRecord(null, null)).toBe(false);
   });
 });

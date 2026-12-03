@@ -4,7 +4,6 @@ set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/validation-impact.sh"
 
-# Routes paths from the repository root, or from an optional fixture tree.
 assert_targets() {
   local name="$1" paths="$2" expected="$3" tree="${4:-.}" actual
   actual=$(cd "$tree" && printf '%s\n' "$paths" | "$script" targets)
@@ -91,9 +90,6 @@ for root in clusters/folly/bootstrap clusters/offsite/bootstrap; do
   fi
 done
 
-# A Talos root under clusters/<site>/talos is a validation root, and its
-# site's topology ConfigMap validates it. A fixture tree with a root for folly
-# and none for offsite stands in for the repository.
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture"/clusters/{folly,offsite}/{bootstrap,config} \

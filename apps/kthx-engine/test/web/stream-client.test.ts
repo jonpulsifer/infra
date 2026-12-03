@@ -50,12 +50,10 @@ describe('resumable browser stream', () => {
       terminal: false,
     });
     sockets[0]!.drop();
-    // Not on the first drop: a reconnect inside one backoff is a blip.
     expect(isReconnecting()).toBe(false);
     await Bun.sleep(1);
     expect(urls[1]).toContain('after=41');
 
-    // The second consecutive drop marks the flag, before the reconnect resolves.
     sockets[1]!.drop();
     expect(isReconnecting()).toBe(true);
     await Bun.sleep(1);
@@ -67,7 +65,6 @@ describe('resumable browser stream', () => {
       cursor: 42,
       terminal: true,
     });
-    // Only a message clears it; an opened socket has not yet heard back.
     expect(isReconnecting()).toBe(false);
     sockets[2]!.drop();
     await Bun.sleep(1);
@@ -130,8 +127,6 @@ describe('resumable browser stream', () => {
       },
     );
 
-    // With nothing to tail, the server sends `none` and closes. The workspace's
-    // own re-read notices when that changes.
     sockets[0]!.message({
       kind: 'none',
       because: 'Nothing runs on that Target',
@@ -165,8 +160,6 @@ describe('resumable browser stream', () => {
       },
     );
 
-    // Only a `stream` page resets the count, so three error frames reach the
-    // session check.
     for (let i = 0; i < 3; i++) {
       sockets.at(-1)!.message({ kind: 'error', message: 'read failed' });
       sockets.at(-1)!.drop();
@@ -181,8 +174,6 @@ describe('resumable browser stream', () => {
 });
 
 describe('a drop the socket cannot explain', () => {
-  // A refused upgrade and a network blip fire the same `onerror`/`onclose` pair;
-  // the browser hides the 401. `checkSession` stands in for `readSession()`.
   function harness(checkSession: () => Promise<boolean>) {
     const urls: string[] = [];
     const sockets: FakeSocket[] = [];

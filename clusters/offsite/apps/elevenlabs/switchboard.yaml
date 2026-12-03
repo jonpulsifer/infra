@@ -1,13 +1,4 @@
 ---
-# Switchboard (`apps/switchboard`) rings the owner's cell through the
-# pbx-switchboard agent and the phone number's outbound trunk, which the
-# reconciler builds from the existing sub-account 168847_elevenlabs
-# (external-secret.yaml). The item `switchboard` (to-number, ring-token,
-# alert-token) in the 1Password vault `homelab` fills the Secret
-# switchboard-config below. To park it, drop `switchboard` from offsite's
-# alertmanagerConfigSelector first, then set replicas to 0 here. The image must
-# be a build that resolves the agent by name (apps/switchboard/src/agent.ts):
-# an older build exits 64 for want of SWITCHBOARD_AGENT_ID.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,8 +7,6 @@ metadata:
     app.kubernetes.io/name: switchboard
 spec:
   replicas: 1
-  # The daily caps and the cooldown live in the process, so two pods would
-  # double them.
   strategy:
     type: Recreate
   selector:
@@ -28,13 +17,9 @@ spec:
       labels:
         app.kubernetes.io/name: switchboard
       annotations:
-        # The tokens and the key are env vars, so Reloader rolls the pod when
-        # either Secret rotates.
         secret.reloader.stakater.com/reload: switchboard-config,switchboard-mission,switchboard-persona,switchboard-github-app,elevenlabs-write-key
     spec:
       automountServiceAccountToken: false
-      # toFQDNs only matches names Cilium's DNS proxy saw resolved through the
-      # policy's rule; ndots 1 keeps the search domains off api.elevenlabs.io.
       dnsConfig:
         options:
           - {name: ndots, value: "1"}
@@ -46,8 +31,6 @@ spec:
           type: RuntimeDefault
       containers:
         - name: switchboard
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # full `ghcr.io/…/switchboard…@sha256:` string, so keep it one literal.
           image: ghcr.io/jonpulsifer/switchboard:latest@sha256:cadd4e0358edda6e831e944ac00ed3f94accef1df6fc2a387b550d13b59348de
           imagePullPolicy: IfNotPresent
           ports:
@@ -55,24 +38,15 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
-            # outbound-call needs the convai write key the reconciler holds.
             - name: ELEVENLABS_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: elevenlabs-write-key
                   key: ELEVENLABS_WRITE_KEY
-            # desired/agents/pbx-switchboard.json declares the agent; the pod
-            # resolves its id from the agents list at boot.
             - name: SWITCHBOARD_AGENT_NAME
               value: pbx-switchboard
-            # The outbound number: a SIP-trunk number at ElevenLabs whose
-            # number string is the voip.ms sub-account 168847_elevenlabs, so
-            # the INVITE's From user is that sub-account, which voip.ms
-            # requires. desired/outbound-number.json declares it; the DID
-            # number stays the inbound one.
             - name: SWITCHBOARD_PHONE_NUMBER_ID
               value: phnum_4201m4h39fxnezvt2zq1e2htnm1y
-            # The only number switchboard dials; no request can name another.
             - name: SWITCHBOARD_TO_NUMBER
               valueFrom:
                 secretKeyRef:
@@ -88,9 +62,6 @@ spec:
                 secretKeyRef:
                   name: switchboard-config
                   key: SWITCHBOARD_ALERT_TOKEN
-            # The mission route (Jonathan, the pbx-mission agent) is on only when
-            # the item `mission targets` has a token and a target; the pod then
-            # resolves the agent's id at boot like the ringer's.
             - name: SWITCHBOARD_MISSION_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -99,10 +70,6 @@ spec:
                   optional: true
             - name: SWITCHBOARD_TARGETS_DIR
               value: /targets
-            # The persona routes are on only with this token, from the item
-            # `switchboard personas`. Each edit is snapshotted into git through
-            # the GitHub App mate pushes as (the same key, Secret
-            # switchboard-github-app); without the key an edit is live only.
             - name: SWITCHBOARD_PERSONA_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -113,12 +80,8 @@ spec:
               value: "5027196"
             - name: SWITCHBOARD_GITHUB_APP_KEY_FILE
               value: /var/run/switchboard/github-app/private-key
-            # The caps (3 a day per caller class, 5 for missions, a 10 minute
-            # cooldown) and the quiet hours (23:00-08:00 America/Halifax) are
-            # the image's defaults.
             - name: SWITCHBOARD_PORT
               value: "8080"
-            # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -132,8 +95,6 @@ spec:
             - name: github-app
               mountPath: /var/run/switchboard/github-app
               readOnly: true
-          # The port opens only once the agent id is resolved, so a pod that
-          # cannot name its agent never reports ready.
           readinessProbe:
             httpGet:
               path: /healthz
@@ -156,14 +117,10 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
-        # One file per mission target, so a missing Secret leaves the dir
-        # absent and missions off, not the pod unready.
         - name: targets
           secret:
             secretName: switchboard-mission
             optional: true
-        # Optional too: the file is absent until the Secret syncs, and the pod
-        # then logs `personas on` with snapshot false.
         - name: github-app
           secret:
             secretName: switchboard-github-app
@@ -184,10 +141,6 @@ spec:
       targetPort: http
       protocol: TCP
 ---
-# Only mate's sandboxes and Alertmanager reach switchboard, and switchboard
-# reaches only the ElevenLabs API and, for the persona snapshots, GitHub's.
-# Every other pod on the cluster would otherwise be able to spend the daily
-# caps.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -202,14 +155,11 @@ spec:
     ingress: true
     egress: true
   ingress:
-    # The readinessProbe comes from the node.
     - fromEntities:
         - host
       toPorts:
         - ports:
             - {port: "8080", protocol: TCP}
-    # Each caller class by its pod labels: sandboxes.ts sets the mate label,
-    # and the prometheus-operator sets the Alertmanager one.
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: mate
@@ -221,8 +171,6 @@ spec:
         - ports:
             - {port: "8080", protocol: TCP}
   egress:
-    # toFQDNs only matches names Cilium's DNS proxy saw resolved through this
-    # rule. The proxy refuses every other name, so the pod sets ndots to 1.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system
@@ -242,9 +190,6 @@ spec:
         - ports:
             - {port: "443", protocol: TCP}
 ---
-# The cell number and the two bearer tokens, from the 1Password item
-# `switchboard`. Until the item has all three fields this ExternalSecret
-# errors and the pod waits for the Secret.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -265,12 +210,6 @@ spec:
     - secretKey: SWITCHBOARD_ALERT_TOKEN
       remoteRef: {key: switchboard, property: alert-token}
 ---
-# The mission allow-list and its bearer token, from the 1Password item
-# `mission targets` in the vault `homelab`. Each field label is a target key
-# and its value that person's number as E.164; the field `token` is the
-# mission bearer token and no target. Every field becomes a file in the
-# Secret, mounted at /targets. Until the item exists this ExternalSecret
-# errors, the mount stays empty and POST /mission answers 503.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -287,9 +226,6 @@ spec:
     - extract:
         key: mission targets
 ---
-# The persona bearer token, from the item `switchboard personas` in the vault
-# `homelab`. Until the item exists the Secret is absent and the persona routes
-# answer 503.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -306,9 +242,6 @@ spec:
     - secretKey: token
       remoteRef: {key: switchboard personas, property: token}
 ---
-# The GitHub App's private key, the same item mate's `mate-github-app` reads:
-# a persona snapshot is a pull request from the App. The PEM is stored as
-# `base64 -w0` in a concealed field, so it decodes here.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:

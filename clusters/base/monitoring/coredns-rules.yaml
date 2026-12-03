@@ -1,5 +1,3 @@
-# A CoreDNS that loses its API-server watches stays Ready on a stale snapshot.
-# `code="<error>"` is a transport failure; a wedged CoreDNS logs them nonstop.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

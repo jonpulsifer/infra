@@ -1,15 +1,6 @@
-# Multi-document (Talos 1.14) strategic-merge patches. A patch document that
-# the generated config lacks is appended; a matching kind is merged; a
-# singleton kind may appear once per patch file, so every KubeNodeConfig
-# field for a node lives in that node's own patch.
-
 locals {
-  # The public DNS zone, from the fleet facts file (nix/lib/fleet.nix reads
-  # the same file). Never a literal.
   dns_zone = jsondecode(file("${path.module}/../../network/tailscale/fleet.tf.json")).locals.fleet.dns_zone
 
-  # Every node: no Flannel, CIDRs and the kubelet resolver address from the
-  # topology ConfigMap.
   cluster_patch = join("\n---\n", concat([
     yamlencode({
       apiVersion = "v1alpha1"
@@ -32,10 +23,6 @@ locals {
       kind              = "SecurityProfileConfig"
       workloadIsolation = var.workload_isolation
     }),
-    # CoreDNS forwards to ROUTER_IP itself, so no pod resolves through the
-    # host DNS proxy, whose BPF-masquerade trap then never applies. A node
-    # with a static address takes its resolvers and search domain from here,
-    # as a DHCP lease would give them.
     var.static_addresses ? yamlencode(merge(local.resolver, {
       nameservers   = [for a in var.nameservers : { address = a }]
       searchDomains = { domains = [local.dns_zone] }
@@ -51,12 +38,6 @@ locals {
     }
   }
 
-  # A static address goes on the node's one onboard NIC, which Talos names
-  # by this alias whatever the kernel calls it. The selector matches the
-  # links on PCI domain 0000, where every onboard NIC is; a USB NIC's bus
-  # path is its port path, such as 2-8:1.0, and the network sensor's capture
-  # NIC on shale is one. A fixed alias whose selector matches two links
-  # names neither, and the node has no address.
   node_link          = "net0"
   node_prefix_length = tonumber(split("/", local.topology.K8S_NODE_CIDR)[1])
   node_link_alias = var.static_addresses ? [yamlencode({
@@ -66,11 +47,6 @@ locals {
     selector   = { match = "glob(\"0000:*\", link.bus_path)" }
   })] : []
 
-  # Control plane: no kube-proxy and no Talos CoreDNS (the bootstrap root's
-  # kube-dns Service at CLUSTER_DNS is the resolver); Talos rejects both kinds
-  # on a worker. Serving-cert SANs are the node and API
-  # server names. Issuer, federation and apiserver
-  # extraArgs arrive through var.controlplane_patches.
   controlplane_patch = join("\n---\n", [
     yamlencode({
       apiVersion = "v1alpha1"
@@ -97,22 +73,12 @@ locals {
     }),
   ])
 
-  # The control plane drops its taint (one schedulable control plane per
-  # cluster); a node's own taints are added. One map per node keeps the
-  # conditional below to a single shape, which OpenTofu's type unification
-  # of a conditional requires. Talos passes a taint to the kubelet, which
-  # applies it when it registers the Node, and NodeRestriction refuses the
-  # kubelet's later change: a taint declared for a registered node is applied
-  # once by hand with kubectl taint.
   node_taints = { for name, n in var.nodes : name => merge(
     n.role == "controlplane" ? { "node-role.kubernetes.io/control-plane" = { "$patch" = "delete" } } : {},
     n.taints,
   ) }
 
-  # Per node: hostname, install target, its labels and taints, and its
-  # static address. The control plane drops its LB-exclusion label too.
   node_docs = { for name, n in var.nodes : name => concat([
-    # The generator emits auto: stable, and Talos rejects auto beside hostname.
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "HostnameConfig"
@@ -128,9 +94,6 @@ locals {
         wipe         = true
       }
     }),
-    # The Talos API certificate names the hostname and addresses by itself;
-    # the public name is what talosctl --nodes is given. machine.certSANs has
-    # no 1.14 document, so it stays a v1alpha1 fragment.
     yamlencode({
       machine = { certSANs = ["${name}.${local.dns_zone}"] }
     }),
@@ -149,8 +112,6 @@ locals {
     )),
   ], local.node_link_config[name]) }
 
-  # The node's address on its NIC and the default route through the gateway,
-  # where Talos would otherwise run DHCP on the unconfigured link.
   node_link_config = { for name, n in var.nodes : name => var.static_addresses ? [yamlencode({
     apiVersion = "v1alpha1"
     kind       = "LinkConfig"
@@ -160,10 +121,6 @@ locals {
     routes     = [{ gateway = local.topology.ROUTER_IP }]
   })] : [] }
 
-  # A fresh install formats STATE and EPHEMERAL, so the install render of a
-  # TPM node encrypts them. A running node keeps the volumes it was installed
-  # with: Talos refuses to mount a plain volume that its config calls
-  # encrypted, so only a node reinstalled encrypted carries the documents.
   node_patch_install = { for name, n in var.nodes : name => join("\n---\n", concat(
     local.node_docs[name],
     contains(var.tpm_nodes, name) ? concat(local.tpm_volume_patches, [local.tpm_no_kexec_patch]) : [],
@@ -174,17 +131,12 @@ locals {
     contains(var.encrypted_nodes, name) ? local.tpm_volume_patches : [],
   )) }
 
-  # A kexec skips systemd-stub, which puts the UKI's PCR signing key in
-  # /.extra, so the TPM cannot unseal STATE and the boot loops. With kexec off,
-  # every reboot, the one after install included, goes through the firmware.
   tpm_no_kexec_patch = yamlencode({
     apiVersion = "v1alpha1"
     kind       = "SysctlConfig"
     params     = { "kernel.kexec_load_disabled" = "1" }
   })
 
-  # A TPM node's STATE and EPHEMERAL are LUKS2 volumes whose key the TPM seals
-  # to PCR 7 and to the PCR 11 policy signed by the UKI's PCR signing key.
   tpm_volume_patches = [for volume in ["STATE", "EPHEMERAL"] : yamlencode({
     apiVersion = "v1alpha1"
     kind       = "VolumeConfig"

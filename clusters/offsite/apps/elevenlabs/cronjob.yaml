@@ -1,7 +1,4 @@
 ---
-# Makes the ElevenLabs agents and phone number match desired/. The script is
-# reconcile.sh, in a ConfigMap that Flux does not substitute. A failed run
-# fires KubeJobFailed, and the TTL clears the failed Job ten minutes later.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -38,8 +35,6 @@ spec:
             - name: reconcile
               image: jonpulsifer/bashcurljq:latest
               command: [/bin/bash, /scripts/reconcile.sh]
-              # A ConfigMap key holds no slash, so the agents mount beside
-              # desired/ instead of under it, and AGENTS_DIR names that path.
               env:
                 - {name: AGENTS_DIR, value: /desired-agents}
                 - {name: SPEECH_ENGINES_DIR, value: /desired-speech-engines}
@@ -75,7 +70,6 @@ spec:
             - name: speech-engines
               configMap:
                 name: elevenlabs-desired-speech-engines
-            # bash writes a large here-string to a temporary file.
             - name: tmp
               emptyDir:
                 medium: Memory

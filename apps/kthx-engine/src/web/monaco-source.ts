@@ -1,8 +1,3 @@
-/**
- * Monaco's `min/vs` tree in the installed package. The package is a build
- * input, so only `build.ts`, `dev.ts` and tests read this; `server.ts` serves
- * the copy in `dist/`.
- */
 import { dirname, join } from 'node:path';
 import { MONACO_VERSION } from './monaco-path.ts';
 

@@ -1,5 +1,3 @@
-// Static renders only. The shell's `localStorage`, `navigator` and keydown use
-// must not run at module scope or on first paint, and a server render proves it.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
@@ -60,7 +58,6 @@ describe('the shell names where it goes', () => {
   test('every rail destination is a word, not only a glyph', () => {
     const markup = shell('/builds');
 
-    // "Apps" is the group eyebrow, checked below; its fallback row is "All apps".
     for (const label of ['Overview', 'All apps', 'Supply chain', 'Deploys']) {
       expect(markup).toContain(`>${label}</span>`);
     }
@@ -137,8 +134,6 @@ describe('the active-entry rule: the most specific matching root wins', () => {
   });
 
   test('every entry lights itself: navigating to its own path lands on its own key', () => {
-    // `FOOTER_SETTINGS` is left out: its `path` is one section, `/settings/connections`,
-    // while its `roots` cover all of `/settings`.
     for (const entry of [...WORKSPACE, ...DEVELOPER]) {
       expect(activeKey(entry.path, ALL)).toBe(entry.key);
     }
@@ -146,8 +141,6 @@ describe('the active-entry rule: the most specific matching root wins', () => {
 });
 
 describe('the phone bar answers for every workspace destination', () => {
-  // `PHONE_NAV` folds several `WORKSPACE` entries into one, so this asks only
-  // that some entry lights.
   test('every WORKSPACE root lights some phone-bar entry', () => {
     for (const entry of WORKSPACE) {
       for (const root of entry.roots) {
@@ -158,8 +151,6 @@ describe('the phone bar answers for every workspace destination', () => {
 });
 
 describe('exactly one row lights, in the desktop rail, for a sample of paths', () => {
-  // The whole `<aside>`: Settings is pinned in the rail's footer, outside the
-  // scrollable `<nav>`.
   function withinAside(markup: string): string {
     const start = markup.indexOf('<aside');
     return markup.slice(start, markup.indexOf('</aside>', start));
@@ -219,8 +210,6 @@ describe('the Apps group draws the rows it is given', () => {
     app({ id: 'a2', name: 'api', phase: 'APPLYING', deployId: 2 }),
     app({ id: 'a3', name: 'wiki', phase: 'FAILED', deployId: 3 }),
     app({ id: 'a4', name: 'stale', phase: 'LIVE', faulty: true, deployId: 4 }),
-    // No `deployId`: never deployed, which `PENDING` alone cannot tell from a
-    // queued second release.
     app({ id: 'a5', name: 'fresh', phase: 'PENDING' }),
   ];
 
@@ -231,7 +220,6 @@ describe('the Apps group draws the rows it is given', () => {
     expect(markup).toContain('text-status-live');
     expect(markup).toContain('text-status-building');
     expect(markup).toContain('text-status-failed');
-    // The idle tone is a hollow ring: a stroke, not a fill.
     expect(markup).toContain('text-status-idle');
     expect(markup).toContain('border border-current');
   });
@@ -269,7 +257,6 @@ describe('the Apps group draws the rows it is given', () => {
   });
 
   test('an absent list renders the rail without it, not broken', () => {
-    // No `apps` prop is also what a loading or failed read looks like here.
     expect(() => shell('/')).not.toThrow();
     expect(shell('/')).toContain('All apps');
   });
@@ -277,7 +264,6 @@ describe('the Apps group draws the rows it is given', () => {
 
 describe('the footer says what is running', () => {
   test('the version the deployment states, verbatim', () => {
-    // Digest-pinned pods have no typed version; this line names the image serving.
     const markup = renderToStaticMarkup(
       <AppShell
         path="/"

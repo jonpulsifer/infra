@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// BIP-173 Bech32 with checksum constant 1, not Bech32m: age encodes identities
-// and recipients with it.
-
 const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 func bech32Polymod(values []byte) uint32 {
@@ -37,8 +34,6 @@ func hrpExpand(hrp string) []byte {
 	return out
 }
 
-// With pad, a trailing partial group is zero-filled (encoding 8 to 5). Without
-// it, leftover bits must be zero (decoding 5 to 8).
 func convertBits(data []byte, from, to uint, pad bool) ([]byte, error) {
 	var acc uint32
 	var bits uint
@@ -70,8 +65,6 @@ func convertBits(data []byte, from, to uint, pad bool) ([]byte, error) {
 	return out, nil
 }
 
-// bech32Encode returns the lowercase encoding. The checksum covers the lowercase
-// HRP, so a caller that wants age's uppercase form uppercases the result.
 func bech32Encode(hrp string, data []byte) (string, error) {
 	hrp = strings.ToLower(hrp)
 	conv, err := convertBits(data, 8, 5, true)
@@ -97,8 +90,6 @@ func bech32Decode(s string) (hrp string, data []byte, err error) {
 		return "", nil, fmt.Errorf("bech32: mixed case")
 	}
 	lower := strings.ToLower(s)
-	// BIP-173: the separator is the last "1", because the human-readable part
-	// may contain one.
 	sep := strings.LastIndexByte(lower, '1')
 	if sep < 1 || sep+7 > len(lower) {
 		return "", nil, fmt.Errorf("bech32: no separator")

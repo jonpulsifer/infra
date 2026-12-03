@@ -1,6 +1,4 @@
 ---
-# Tempo stores OTLP traces from the local OpenTelemetry Collector for this
-# cluster's Grafana.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -36,9 +34,6 @@ spec:
               endpoint: 0.0.0.0:4317
             http:
               endpoint: 0.0.0.0:4318
-      # The default local trace storage and WAL sit under the PVC's /var/tempo.
-    # No node is tainted, so this term alone keeps trace writes off the
-    # control-plane node's disk, which etcd shares.
     affinity:
       nodeAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:

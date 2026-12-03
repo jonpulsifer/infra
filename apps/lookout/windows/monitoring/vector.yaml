@@ -1,12 +1,9 @@
-# Ships the Windows Event Log to the folly cluster's VictoriaLogs through the loki
-# sink that clusters/base/monitoring/vector.yaml uses. Install-Monitoring.ps1 installs it.
 data_dir: C:\ProgramData\vector
 
 sources:
   windows_events:
     type: windows_event_log
     channels: [System, Application]
-    # true replays the whole log every time the checkpoint is lost.
     read_existing_events: false
 
 transforms:
@@ -25,7 +22,6 @@ sinks:
   victoria_logs:
     type: loki
     inputs: [identify]
-    # The loki sink appends /loki/api/v1/push itself.
     endpoint: https://logs.lolwtf.ca/insert
     tenant_id: "1"
     encoding:

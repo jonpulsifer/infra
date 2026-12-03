@@ -1,14 +1,8 @@
-/**
- * Whether a Function answers yet: any HTTP response is ready, a thrown fetch is
- * not. A new Workers custom domain throws until its TLS certificate issues.
- */
 import type { Fetcher } from '../adapters/deploy/cloud/http.ts';
 
 export interface FunctionProbe {
   readonly ready: boolean;
-  /** A sentence an operator reads as-is. */
   readonly detail: string;
-  /** ISO 8601, when this probe ran. */
   readonly checkedAt: string;
 }
 
@@ -19,7 +13,6 @@ const CERTIFICATE_DETAIL =
 
 const TIMEOUT_DETAIL = 'no answer within 8s';
 
-/** A certificate error is named apart: the operator can only wait it out. */
 export async function probeUrl(
   url: string,
   options: {

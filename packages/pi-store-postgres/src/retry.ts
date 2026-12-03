@@ -1,8 +1,3 @@
-/**
- * Which failures are worth another attempt: a lost or refused connection, or
- * a server that asked the client to try again. Anything else, such as a
- * constraint or a pi validation error, fails the same way every time.
- */
 const CONNECTION_CODES = new Set([
   'ERR_POSTGRES_CONNECTION_CLOSED',
   'ERR_POSTGRES_CONNECTION_REFUSED',
@@ -17,21 +12,16 @@ const CONNECTION_CODES = new Set([
 ]);
 
 const RETRYABLE_STATES = new Set([
-  '40001', // serialization_failure
-  '40P01', // deadlock_detected
-  '53300', // too_many_connections
-  '57P01', // admin_shutdown
-  '57P02', // crash_shutdown
-  '57P03', // cannot_connect_now
+  '40001',
+  '40P01',
+  '53300',
+  '57P01',
+  '57P02',
+  '57P03',
 ]);
 
 const ATTEMPTS = 4;
 const BACKOFF_MS = [100, 300, 900];
-/**
- * No attempt starts later than this after the first began. An attempt at a
- * server that never answers waits out the pool's connectionTimeout, so a
- * failure that slow is not tried again.
- */
 export const RETRY_WINDOW_MS = 2_000;
 
 export function isTransient(error: unknown): boolean {
@@ -42,7 +32,6 @@ export function isTransient(error: unknown): boolean {
   return errno.startsWith('08') || RETRYABLE_STATES.has(errno);
 }
 
-/** Runs an idempotent operation until it succeeds or fails for good. */
 export async function retrying<T>(operation: () => Promise<T>): Promise<T> {
   const deadline = performance.now() + RETRY_WINDOW_MS;
   for (let attempt = 1; ; attempt++) {

@@ -1,5 +1,3 @@
-// The merge of a polled workspace read with the log lines a socket appended.
-// Called directly, because `test/harness/dom.ts` simulates no clicks.
 import { describe, expect, test } from 'bun:test';
 import type { WorkspaceView } from '../../src/commands/views.ts';
 import { refreshedWorkspace } from '../../src/web/views/apps/workspace.tsx';
@@ -7,7 +5,6 @@ import { WORKSPACE_SCENARIOS } from '../fixtures/scenarios.ts';
 
 const SERVICE: WorkspaceView = WORKSPACE_SCENARIOS.service;
 
-/** A fresh read of the workspace, before the socket appends any lines. */
 function firstPage(view: WorkspaceView): WorkspaceView {
   if (view.runtime.kind !== 'stream') throw new Error('not a stream runtime');
   return { ...view, runtime: { ...view.runtime, lines: [] } };
@@ -23,8 +20,6 @@ describe('refreshing the App workspace', () => {
   });
 
   test('drops them when the refresh is about a different Component', () => {
-    // The selection moved while the read was in flight. The socket refills the
-    // lines on its next page.
     const other = firstPage({
       ...SERVICE,
       componentId: 'component-beacon-worker',
@@ -69,8 +64,6 @@ describe('refreshing the App workspace', () => {
   });
 
   test('keeps the socket’s "nothing is running" over the read that cannot tell', () => {
-    // `getAppWorkspace` answers `stream` for any placed Component without
-    // asking the adapter, so only the socket can report `none`.
     const silent: WorkspaceView = {
       ...SERVICE,
       runtime: { kind: 'none', because: 'No replicas are running.' },
@@ -85,7 +78,6 @@ describe('refreshing the App workspace', () => {
   });
 
   test('lets the read win once the release has moved', () => {
-    // A Deploy changes what is running, so it makes the socket's `none` stale.
     const silent: WorkspaceView = {
       ...SERVICE,
       runtime: { kind: 'none', because: 'No replicas are running.' },

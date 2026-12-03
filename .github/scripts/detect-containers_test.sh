@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Tests detect-containers.sh against a commit graph on disk. Each case runs in
-# a depth-2 clone of its head, the way the detect job checks out, and the
-# fixture carries the real containers.yml so the build-shape read sees the
-# workflow that ships. bunx is a stub on PATH that answers
-# `turbo ls --affected` from a fixture and logs each call.
 
 set -euo pipefail
 
@@ -47,7 +42,6 @@ export TURBO_CALLS="$work/turbo-calls" TURBO_FAILS="$work/turbo-fails" TURBO_LIS
 
 remote="$work/remote.git"
 git init -q --bare -b main "$remote"
-# So a shallow clone can fetch its base by sha, as it can from GitHub.
 git -C "$remote" config uploadpack.allowAnySHA1InWant true
 
 seed="$work/seed"
@@ -87,7 +81,6 @@ git -C "$seed" commit -q -m seed
 git -C "$seed" push -q origin main
 base=$(git -C "$seed" rev-parse HEAD)
 
-# Starts a case's head from the base commit.
 from_base() { git -C "$seed" checkout -q -B head "$base"; }
 
 edit_workflow() { yq -i "$1" "$seed/.github/workflows/containers.yml"; }
@@ -97,9 +90,6 @@ edit_manifest() {
   mv "$work/manifest" "$seed/.github/containers.json"
 }
 
-# Commits the head, then prints the images detect builds for it, sorted and
-# space separated. The changed files are tj-actions' list, with the trailing
-# backslash its safe_output leaves on all but the last.
 detect() {
   local event="$1" base_sha="$2" wt="$work/run" changed out depth="${DEPTH:-2}"
   git -C "$seed" add -A
@@ -110,8 +100,6 @@ detect() {
   git clone -q --depth="$depth" --branch head "file://$remote" "$wt" || return 1
   out="$work/output"
   : >"$out"
-  # Checked by hand, because errexit does not reach a command substitution or
-  # an `if` condition, and an empty answer is a case's expected output.
   (
     cd "$wt"
     EVENT_NAME="$event" BASE_SHA="$base_sha" CHANGED_FILES="$changed" \
@@ -176,8 +164,6 @@ assert_equal 'a push that changes a watch path builds the image that watches it'
 assert_equal 'a pull request that changes a watch path builds the image that watches it' \
   bar "$(detect pull_request "$base")"
 
-# ws names its workspace, so a change to the root files alone builds it only
-# when turbo names it.
 from_base
 echo two >>"$seed/bun.lock"
 rm -f "$TURBO_CALLS"

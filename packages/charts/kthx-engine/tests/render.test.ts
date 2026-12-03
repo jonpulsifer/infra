@@ -210,7 +210,6 @@ describe('migration Job identity', () => {
 
 describe('ui-driven installation configuration', () => {
   test('renders deployments with no installation manifest to read at all', async () => {
-    // The installation manifest lives in the database; no chart key can declare one.
     const objects = await render({
       reconciler: { enabled: true },
       envFromSecret: 'spindrift-env',
@@ -321,7 +320,6 @@ describe('the credential is the only copy of the federation', () => {
       'ConfigMap',
       'spindrift-federated-identity',
     );
-    // Rendered from release values alone, so no second copy can disagree.
     expect(JSON.parse(credential.data?.['gcp-credentials.json'] ?? '')).toEqual(
       {
         type: 'external_account',
@@ -333,7 +331,6 @@ describe('the credential is the only copy of the federation', () => {
       },
     );
 
-    // ADC finds the credential through this path.
     const web = one(objects, 'Deployment', 'spindrift-web');
     expect(web.spec.template.spec.containers[0].env).toContainEqual({
       name: 'GOOGLE_APPLICATION_CREDENTIALS',
@@ -363,7 +360,6 @@ const envOf = (objects: RenderedObject[], name: string) =>
 describe('the relying party is the front door', () => {
   test('is the hostname this release serves, not a manifest key', async () => {
     const objects = await render({ hostname: 'spindrift.example.test' });
-    // The relying party and the HTTPRoute both come from `hostname`.
     expect(
       envOf(objects, 'spindrift-web').find(
         (item) => item.name === 'KTHX_ENGINE_HOSTNAME',
@@ -375,7 +371,6 @@ describe('the relying party is the front door', () => {
   });
 
   test('is unset for a release that serves no origin', async () => {
-    // An empty `hostname` is a valid installation with no origin, which enrols nobody.
     const objects = await render();
     expect(objects.some((object) => object.kind === 'HTTPRoute')).toBe(false);
     expect(
@@ -432,8 +427,6 @@ describe('the trust store', () => {
       ).projected.sources;
 
   test('the projected ca.crt follows the configured ConfigMap', async () => {
-    // `NODE_EXTRA_CA_CERTS` names one file, and a projected volume cannot merge two sources
-    // onto one path, so the configured ConfigMap replaces the default.
     const objects = await render(federated('spindrift-ca-bundle'));
     for (const name of ['spindrift-web', 'spindrift-reconciler']) {
       expect(trustSource(objects, name)).toContainEqual({
@@ -445,8 +438,6 @@ describe('the trust store', () => {
     }
   });
 
-  // Read from the rendered pod spec: the guarded failure is the Reloader annotation
-  // disagreeing with the projected ConfigMap.
   const projectedBundle = (objects: RenderedObject[], name: string) =>
     trustSource(objects, name)?.find(
       (source: { configMap?: { items?: { path: string }[] } }) =>
@@ -461,11 +452,8 @@ describe('the trust store', () => {
     ];
 
   test('both processes roll when the bundle they project changes', async () => {
-    // `NODE_EXTRA_CA_CERTS` is read once at start, so only a restart applies a changed bundle,
-    // including `kube-root-ca.crt` after a cluster CA rotation.
     for (const values of [federated(), federated('spindrift-ca-bundle')]) {
       const objects = await render(values);
-      // `toBeString` keeps an unrendered pod spec from passing as undefined on both sides.
       for (const name of ['spindrift-web', 'spindrift-reconciler']) {
         expect(projectedBundle(objects, name)).toBeString();
         expect(reloadsFor(objects, name)).toBe(projectedBundle(objects, name));
@@ -474,7 +462,6 @@ describe('the trust store', () => {
   });
 
   test('it defaults to the cluster’s own published root', async () => {
-    // Enough for in-cluster Targets when the cluster's root is self-signed.
     expect(
       trustSource(await render(federated()), 'spindrift-web'),
     ).toContainEqual({

@@ -1,15 +1,4 @@
 ---
-# Attests each TPM node every hour and renews its LDevID before it expires. A
-# CronJob cannot pin one pod to each node, so a DaemonSet runs `tink-attest
-# renew -every 1h`. Each run signs a quote over PCRs 0 to 7 and the event log
-# with the LAK. When the LDevID in NV 0x01c90000 expires within 30 days, the
-# attest service certifies the LDevID key again on its DevID listener, the run
-# stores the new certificate in NV and deletes the node's spire-agent pod,
-# whose devid-init then fetches the new certificate; the answer must chain to a
-# DevID CA in spire-devid-ca (devid-ca.yaml). Otherwise the run is the hourly
-# check: the service judges the same evidence, records the verdict and PCR 0 in
-# NetBox, and issues nothing. TalosAttestNotChecked and TalosAttestLDevIDExpiring
-# are the backstops.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -49,9 +38,6 @@ subjects:
     name: tpm-reattest
     namespace: spire
 ---
-# RBAC cannot name a DaemonSet's pods, so this narrows the Role's delete to the
-# spire-agent pod on the caller's own node. A pod's bound token names its node
-# in the authentication.kubernetes.io/node-name extra.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -121,17 +107,13 @@ spec:
         app.kubernetes.io/part-of: spire
     spec:
       serviceAccountName: tpm-reattest
-      # The nodes the spire-agent DaemonSet runs on.
       nodeSelector:
         lolwtf.ca/tpm: "true"
       containers:
         - name: renew
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/tink-attest@sha256:` string, so keep it one literal.
           image: ghcr.io/jonpulsifer/tink-attest@sha256:d5e246920c07c9b318a597bfe972869a408f185b0dfe327d7a46c9fbd83ec258
           imagePullPolicy: IfNotPresent
           command: ["/usr/local/bin/tink-attest"]
-          # Each run reads the CA bundle again, so a rotated CA needs no restart.
           args:
             - renew
             - -every=1h
@@ -143,7 +125,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            # fleetd's DevID listener on spore, which the agents' devid-init reads.
             - name: ATTEST_URL
               valueFrom:
                 configMapKeyRef:
@@ -153,10 +134,6 @@ spec:
               value: spire
             - name: RESTART_SELECTOR
               value: app.kubernetes.io/name=spire-agent
-          # The device cgroup refuses /dev/tpmrm0 to anything less than
-          # privileged, and the node, the NV indexes and product_serial are
-          # root's. bios_version, under which the service records PCR 0, is
-          # read from the same sysfs directory.
           securityContext:
             privileged: true
             runAsUser: 0
@@ -171,11 +148,9 @@ spec:
           volumeMounts:
             - name: tpmrm0
               mountPath: /dev/tpmrm0
-            # The TCG event log of this boot, for the quote's replay.
             - name: securityfs
               mountPath: /sys/kernel/security
               readOnly: true
-            # The issuing DevID CAs, which a renewed certificate must chain to.
             - name: devid-ca
               mountPath: /etc/devid-ca
               readOnly: true

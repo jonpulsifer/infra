@@ -1,7 +1,3 @@
-/**
- * Reaps each config key's store versions beyond the retention depth. Reads the
- * store's own newest-first list, and never deletes a `config_items` row.
- */
 import { eq } from 'drizzle-orm';
 import type { SecretStore } from '../adapters/store/contract.ts';
 import type { Database } from '../db/client.ts';
@@ -63,7 +59,6 @@ export async function runConfigPass(
         destroyed += 1;
       }
     } catch {
-      // A refusing store skips this key; the next pass retries it.
       continue;
     }
     reports.push({
@@ -82,8 +77,6 @@ export interface ConfigLoopOptions {
   readonly onPass?: (reports: readonly ReapReport[]) => void;
 }
 
-// Hourly: a pass costs one `versions` call per configured key, and nothing
-// waits on a reap.
 export const DEFAULT_REAP_INTERVAL_MS = 60 * 60_000;
 
 export async function runConfigLoop(

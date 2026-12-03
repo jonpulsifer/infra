@@ -1,5 +1,3 @@
-// Build secrets live outside the pinned config document, are resolved by core
-// at dispatch, and are recorded on the Build by name only.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -386,8 +384,6 @@ describe('dispatch resolves, refuses, and records', () => {
   });
 
   test('without a placement there are no secrets to resolve', async () => {
-    // Declarations are keyed on (Component, Target), so with no placement there
-    // is nothing to resolve.
     const { component, target } = await fixture();
     const ctx = await context(
       registry(new FakeDeployAdapter({ adapter: 'kubernetes' })),

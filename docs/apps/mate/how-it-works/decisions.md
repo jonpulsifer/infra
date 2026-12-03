@@ -69,6 +69,7 @@ These are the constraints behind [how Rowbutt works](../how-it-works.md). Each b
 
 - Every sandbox carries its guild id label, Slack threads included, so two mates in one namespace never list each other's sandboxes. `apps/mate/src/sandboxes.ts`
 - mate finds a sandbox's pod through the Sandbox status selector, because the agent-sandbox controller sets no pod-name annotation. `apps/mate/src/sandboxes.ts`
+- The kubelet can rerun the checkout init container while the workspace emptyDir survives, so only a finished clone's marker skips the checkout, and the script never cleans a populated workspace. `apps/mate/src/sandboxes.ts`
 - The spare pool metric counts only spares a thread could adopt now. A pool that stopped refilling would otherwise look healthy while threads still get answers. `apps/mate/src/sandboxes.ts`
 - A spare's pod template carries the same labels as the Sandbox, including `app.kubernetes.io/name`. The network policy selects on it, and a spare without it could reach the LAN. `apps/mate/test/sandboxes.test.ts`
 - A spare has its own short TTL, because only the pool sweep renews it. Renewal and condemn patches carry the `resourceVersion`, so a stale write cannot land on a spare a thread just claimed. `apps/mate/test/sandboxes.test.ts`
@@ -122,6 +123,7 @@ These are the constraints behind [how Rowbutt works](../how-it-works.md). Each b
 
 ## Threads and profiles
 
+- A personal-instructions command runs only from a line the authenticated user sent, never from model output. `apps/mate/src/instructions.ts`
 - A profile id is never renamed or removed while a row names it, because a row naming an unknown id opens nothing. Code enforces every grant, and the preamble only explains them. `apps/mate/src/profiles.ts`
 - The persona file is shared with the owner's local pi package, so it makes no claims about capabilities. Each profile's preamble and grants state what a thread can do. `apps/mate/src/profile.ts`
 - Retention deletes closed rows only for profiles with the default profile's grants. A deleted row is born again as that profile with its transcript replayed. `apps/mate/src/profiles.ts`

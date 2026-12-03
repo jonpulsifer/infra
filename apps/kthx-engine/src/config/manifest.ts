@@ -1,8 +1,3 @@
-/**
- * Parsing, validating and resolving the installation manifest. Validation
- * reports every offending key at once.
- */
-
 import { loadDeploymentFederation } from '@repo/archive/federation-credential';
 import { engineEnvVar, readEnv } from './env.ts';
 import {
@@ -12,32 +7,20 @@ import {
 } from './manifest.schema.ts';
 import { upgradeManifestDocument } from './manifest-upgrade.ts';
 
-/**
- * Set by the chart only when it renders a default-deny NetworkPolicy admitting
- * the configured trusted Gateway peers.
- */
 export const TRUSTED_GATEWAY_BOUNDARY_VAR = engineEnvVar(
   'KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY',
 );
 
-/** Set by the chart from the `hostname` that renders the Gateway. */
 export const HOSTNAME_VAR = engineEnvVar('KTHX_ENGINE_HOSTNAME');
 
-/** The public name a tunnel forwards the machine routes on. */
 export const PUBLIC_HOSTNAME_VAR = engineEnvVar('KTHX_ENGINE_PUBLIC_HOSTNAME');
 
-/** Comma-separated names served on the Apps gateway that no App may take. */
 export const RESERVED_HOSTNAMES_VAR = engineEnvVar(
   'KTHX_ENGINE_RESERVED_HOSTNAMES',
 );
 
-/** Also telemetry's `service.version`. Unset resolves to `null` here. */
 export const VERSION_VAR = engineEnvVar('KTHX_ENGINE_VERSION');
 
-/**
- * The relying party of an in-cluster-only deployment, which serves no origin.
- * A browser refuses a passkey ceremony against it, so nobody can enrol.
- */
 export const UNSERVED_HOSTNAME = 'spindrift.example.com';
 
 export class ManifestError extends Error {
@@ -46,7 +29,6 @@ export class ManifestError extends Error {
 
 type Env = Record<string, string | undefined>;
 
-/** Accepts YAML, and therefore JSON. `source` names the document in errors. */
 export function parseManifest(
   document: string,
   source: string,
@@ -63,10 +45,6 @@ export function parseManifest(
   return validateManifest(parsed, source);
 }
 
-/**
- * Upgrades before validating, so a stored row or a restored export written
- * under an older schema still parses.
- */
 export function validateManifest(
   manifest: unknown,
   source: string,
@@ -88,7 +66,6 @@ export function validateManifest(
   return result.data;
 }
 
-/** Seeded into an installation that has no stored manifest yet. */
 export const DEFAULT_PLACEHOLDER_MANIFEST: AuthoredManifest = {
   installation: {
     name: 'default',
@@ -116,16 +93,10 @@ export const DEFAULT_PLACEHOLDER_MANIFEST: AuthoredManifest = {
   github: {
     webBaseUrl: 'https://github.com',
     apiBaseUrl: 'https://api.github.com',
-    // Never a placeholder: `connectRepository` writes this into connected
-    // repositories. Null makes connect refuse until an operator states one.
     buildWorkflow: null,
   },
   build: {
     routes: [{ name: 'github', adapter: 'github-actions' }],
-    // A real image: a build pulls it whenever a scope has no Dockerfile. Pinned
-    // so rebuilding a bundle digest cannot silently change what built it.
-    // GHCR refuses to serve railwayapp/railpack; the frontend is its own
-    // repository.
     zeroConfigFrontend: 'ghcr.io/railwayapp/railpack-frontend:v0.35.0',
   },
   secretStore: {
@@ -183,10 +154,6 @@ export const DEFAULT_PLACEHOLDER_MANIFEST: AuthoredManifest = {
   ],
 };
 
-/**
- * True while the name, the store adapter and the registry all still equal the
- * placeholder's. All three, not any: `onepassword` is also a real choice.
- */
 export function isUnconfiguredInstallation(
   manifest: AuthoredManifest,
 ): boolean {
@@ -198,10 +165,6 @@ export function isUnconfiguredInstallation(
   );
 }
 
-/**
- * Joins the deployment's facts onto an authored document. Runs on every read:
- * the credential is a projected volume the kubelet can re-render.
- */
 export async function resolveManifest(
   manifest: AuthoredManifest,
   env: Env = Bun.env,
@@ -224,10 +187,6 @@ export async function resolveManifest(
   };
 }
 
-/**
- * Refuses `auth.gateway` unless the deployment attests the NetworkPolicy, which
- * the pod cannot observe. A sentence, so `configureInstallation` can show it.
- */
 export function trustedGatewayRefusal(
   manifest: Pick<InstallationManifest, 'auth' | 'boundary'>,
 ): string | null {

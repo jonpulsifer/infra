@@ -1,24 +1,15 @@
-/**
- * A thin Kubernetes REST client over an injected `fetch` and token. Writes are
- * server-side apply, so fields another manager sets survive the next deploy.
- */
-
 export type Fetcher = (request: Request) => Promise<Response>;
 
-/** Mints a bearer token per request. Never a stored credential. */
 export type TokenProvider = () => string | Promise<string>;
 
 export interface KubernetesEndpoint {
-  /** Without a trailing slash. */
   readonly apiServer: string;
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
 }
 
-/** The same in every installation, so two sharing a cluster never contend. */
 export const FIELD_MANAGER = 'spindrift';
 
-/** A non-2xx answer. A transport failure throws from `fetch` instead. */
 export class KubernetesRequestError extends Error {
   override readonly name = 'KubernetesRequestError';
 
@@ -46,9 +37,7 @@ export interface KubernetesObject {
 }
 
 export interface ResourceRef {
-  /** `apps/v1`, or `v1` for the core group. */
   apiVersion: string;
-  /** The lowercase plural the path uses, such as `helmreleases`. */
   plural: string;
   namespace?: string;
   name?: string;
@@ -71,14 +60,12 @@ export interface KubernetesList<Item = KubernetesObject> {
 export class KubernetesApi {
   constructor(private readonly endpoint: KubernetesEndpoint) {}
 
-  /** `null` when the object does not exist. */
   async get(ref: ResourceRef): Promise<KubernetesObject | null> {
     return this.json<KubernetesObject>('GET', resourcePath(ref), {
       tolerate: [404],
     });
   }
 
-  /** `null` when the kind is not served, which differs from an empty list. */
   async list(
     ref: ResourceRef,
     query?: Record<string, string>,
@@ -92,10 +79,6 @@ export class KubernetesApi {
     return list === null ? null : (list.items ?? []);
   }
 
-  /**
-   * `force` takes conflicting fields, or a field another manager once set would
-   * fail every later deploy with a conflict.
-   */
   async apply(object: KubernetesObject, plural: string): Promise<void> {
     const path = resourcePath({
       apiVersion: object.apiVersion,
@@ -113,10 +96,6 @@ export class KubernetesApi {
     );
   }
 
-  /**
-   * A 404 here is a fault: the namespace is gone or the group is not served,
-   * so nothing was created.
-   */
   async create(
     ref: ResourceRef,
     object: KubernetesObject,
@@ -126,17 +105,12 @@ export class KubernetesApi {
       resourcePath(ref),
       { body: object },
     );
-    // Unreachable: no status is tolerated, so `send` never answers `null`.
     if (created === null) {
       throw new Error(`POST ${resourcePath(ref)} returned no object`);
     }
     return created;
   }
 
-  /**
-   * Idempotent. Pass `propagation` to stop what the object runs: the API's
-   * default for a `batch/v1` Job orphans its pods, which keep running.
-   */
   async delete(
     ref: ResourceRef,
     options: { readonly propagation?: 'Background' | 'Foreground' } = {},
@@ -150,10 +124,6 @@ export class KubernetesApi {
     });
   }
 
-  /**
-   * `null` before the pod starts (400) or after it is collected (404). Never
-   * followed: a caller polls again for new lines.
-   */
   async logs(
     namespace: string,
     pod: string,
@@ -195,7 +165,6 @@ export class KubernetesApi {
     const resources = await this.json<{ resources?: { kind: string }[] }>(
       'GET',
       path,
-      // An unserved group has no discovery document.
       { tolerate: [404] },
     );
     return (resources?.resources ?? []).some(
@@ -222,10 +191,6 @@ export class KubernetesApi {
     options: {
       body?: unknown;
       contentType?: string;
-      /**
-       * Statuses answered as `null`. Never 404 for `create`: a create that 404s
-       * created nothing, and must not report success.
-       */
       tolerate?: readonly number[];
     } = {},
   ): Promise<Response | null> {

@@ -1,9 +1,3 @@
-/**
- * `discoverInstallationFacts` asks the cloud for manifest values an operator
- * would otherwise type, and proposes each at its manifest path. The browser
- * bundle imports this module, so it takes no server-only import.
- */
-
 import type { FederationConfig } from '@repo/archive/federation';
 import { z } from 'zod';
 import type {
@@ -14,9 +8,7 @@ import { type Command, failed, ok } from '../types.ts';
 
 export const discoverInstallationFactsInput = z
   .object({
-    /** Absent on the first pass, while the project is being discovered. */
     project: z.string().trim().min(1).optional(),
-    /** Cloud KMS lists key rings per location, so one must be named. */
     kmsLocation: z.string().trim().min(1).optional(),
   })
   .strict();
@@ -25,29 +17,17 @@ export type DiscoverInstallationFactsInput = z.infer<
   typeof discoverInstallationFactsInput
 >;
 
-/** One value an operator may confirm: what they read, and what gets written. */
 export interface DiscoveredCandidate {
   readonly label: string;
-  /**
-   * Written verbatim at the fact's path: `sources.buckets` takes `[name]`,
-   * while `shared.sourceBucket` takes the name bare.
-   */
   readonly value: unknown;
 }
 
-/**
- * Stands in for the home vessel's index in `vessels`, which can move while the
- * form edits the array. {@link placementOf} resolves it at confirm time.
- */
 export const HOME_VESSEL = 'homeVessel';
 
-/** One manifest path, and what discovery could say about it. */
 export type DiscoveredFact = {
-  /** May hold {@link HOME_VESSEL}, which {@link placementOf} resolves. */
   readonly path: readonly (string | number)[];
 } & Discovered<DiscoveredCandidate>;
 
-/** Resolves {@link HOME_VESSEL} in `document`; `null` without a home vessel. */
 export function placementOf(
   fact: DiscoveredFact,
   document: unknown,
@@ -73,14 +53,9 @@ function homeVesselIndex(document: unknown): number | null {
 }
 
 export interface DiscoverInstallationFactsResult {
-  /** In display order. */
   readonly facts: readonly DiscoveredFact[];
 }
 
-/**
- * ponytail: a heuristic, only ever suggested: an identity from another project
- * yields a wrong one. GCP project ids are 6 to 30 characters, letter first.
- */
 const SERVICE_ACCOUNT_PROJECT =
   /@([a-z][a-z0-9-]{5,29})\.iam\.gserviceaccount\.com/;
 
@@ -103,8 +78,6 @@ export const discoverInstallationFacts: Command<
   }
 
   const { project, kmsLocation } = input;
-  // GcpDiscovery returns failures instead of throwing, so each read stands
-  // alone.
   const [projects, buckets, signers] = await Promise.all([
     discovery.projects(),
     project === undefined
@@ -131,8 +104,6 @@ export const discoverInstallationFacts: Command<
         projects,
         plain,
       ),
-      // One read answers both bucket paths: a sourceBucket not among
-      // sources.buckets validates and then stages nowhere.
       mapped(['sources', 'buckets'], buckets, (name) => ({
         label: name,
         value: [name],
@@ -158,10 +129,6 @@ function needsProject(what: string): Promise<Discovered<string>> {
   });
 }
 
-/**
- * Signing keys, or why they cannot be read yet. Without a location, the key
- * locations call lists the choices, and its refusal is the real reason.
- */
 async function signingKeysIn(
   discovery: GcpDiscovery,
   project: string,
@@ -193,10 +160,6 @@ function mapped(
   };
 }
 
-/**
- * Puts the credential's own project first. It can turn a refused listing into
- * an answer, so its label names where it came from.
- */
 function withSuggestion(
   fact: DiscoveredFact,
   suggested: DiscoveredCandidate | null,
@@ -214,7 +177,6 @@ function withSuggestion(
   };
 }
 
-/** The project this deployment's own identity lives in, labelled as such. */
 function credentialProject(
   federation: FederationConfig,
 ): DiscoveredCandidate | null {

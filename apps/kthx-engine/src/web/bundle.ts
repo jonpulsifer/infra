@@ -1,36 +1,23 @@
-/**
- * Serves the client bundle the image builds into `dist/`, so production ships
- * no compiler. Routes come from the directory listing, one per emitted file.
- */
 import { readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { MONACO_BASE } from './monaco-path.ts';
 
-/** The bundle is absent because a build step was skipped. */
 export class BundleMissingError extends Error {
   override readonly name = 'BundleMissingError';
 }
 
-// `Bun.build` content-hashes every name except `index.html`, and Monaco's path
-// carries its version, so every other file is immutable and only the document
-// revalidates.
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const NEVER = 'no-cache';
 
 const DOCUMENT = 'index.html';
 const MONACO_LOADER = 'loader.js';
 
-// `Bun.serve` clones this per request; the lazy `Bun.file` holds no bytes.
 function fileResponse(path: string, cacheControl: string): Response {
   return new Response(Bun.file(path), {
     headers: { 'cache-control': cacheControl },
   });
 }
 
-/**
- * `index.html` is served at `/`, where its relative asset paths resolve to the
- * sibling routes. Monaco's tree sits in `dist/` at the path it is served from.
- */
 export async function bundleRoutes(
   directory: string,
 ): Promise<Record<string, Response>> {
@@ -61,10 +48,6 @@ export async function bundleRoutes(
   return { ...routes, ...(await monacoRoutes(join(directory, MONACO_BASE))) };
 }
 
-/**
- * One route per file of Monaco's `min/vs` tree, under `MONACO_BASE`. The build
- * copies the tree into `dist/`; the dev server reads it from the package.
- */
 export async function monacoRoutes(
   directory: string,
 ): Promise<Record<string, Response>> {

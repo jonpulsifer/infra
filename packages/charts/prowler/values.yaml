@@ -1,12 +1,8 @@
-# The API, the Celery worker and beat share one image with different entrypoint
-# arguments; the UI has its own.
 image:
   api: prowlercloud/prowler-api:5.39.0
   ui: prowlercloud/prowler-ui:5.39.0
-  # DozerDB: Attack Paths runs `CREATE DATABASE` per tenant, which Neo4j Community Edition lacks.
   neo4j: graphstack/dozerdb:5.26.27.0
 
-# gVisor adds syscall latency to every Postgres and Neo4j query.
 sandbox: false
 
 hostname: ""
@@ -20,8 +16,6 @@ ingress:
 api:
   replicas: 1
   port: 8080
-  # Unset, gunicorn starts `cpu_count() * 2 + 1` workers, each loading the full SDK,
-  # which overruns the 2Gi limit.
   workers: 2
   resources:
     requests: {memory: 1Gi, cpu: 50m}
@@ -29,7 +23,6 @@ api:
 
 worker:
   replicas: 1
-  # Unset, Celery starts a child per visible CPU, each loading the full SDK, and OOMKills the pod.
   concurrency: 2
   resources:
     requests: {memory: 1Gi, cpu: 100m}
@@ -51,36 +44,22 @@ database:
   instances: 1
   size: 20Gi
   name: prowler
-  # The API's role for tenant-scoped tables, created by the first migration. It must
-  # differ from `name`, the owner role CNPG bootstraps.
   user: prowler_api
-  # Empty uses the cluster's default storage class.
   storageClass: ""
 
-# WAL archive and a daily base backup to Garage through the CNPG barman-cloud plugin.
 backup:
-  # Empty endpointURL renders no backup objects.
   endpointURL: ""
   bucket: cnpg
-  # 6-field, seconds first, in UTC: 01:00-04:00 in Halifax.
   schedule: "0 10 6 * * *"
   retention: 30d
   region: garage
-  # Renders the `garage-cnpg` ExternalSecret. Off when something else writes it.
   externalSecret: true
   secretStore: onepassword-connect
-  # 1Password item holding the Garage keys, e.g. garage-offsite.
   item: ""
-  # The prefix under the namespace's path that the Cluster archives to. Empty uses the
-  # Cluster's name. A re-created Cluster takes a new one, such as `<cluster>-2`: the plugin
-  # refuses to archive into a prefix that holds WAL.
   serverName: ""
-  # A prefix of the same store to recover from in place of `initdb`: the serverName the
-  # Cluster had before it was re-created. Read at creation only; drop it once recovered.
   recoverFrom: ""
 
 valkey:
-  # A plain Valkey; `templates/valkey.yaml` says why the cluster operator cannot serve Celery.
   image: valkey/valkey:9.2.1
   size: 1Gi
   storageClass: ""
@@ -89,7 +68,6 @@ valkey:
     limits: {memory: 512Mi, cpu: 500m}
 
 neo4j:
-  # The API reads `NEO4J_*` at import with no defaults, so disabling this stops it starting.
   enabled: true
   size: 10Gi
   storageClass: ""
@@ -97,14 +75,10 @@ neo4j:
     requests: {memory: 1Gi, cpu: 100m}
     limits: {memory: 2Gi, cpu: "1"}
 
-# Keyless GCP through a projected token and an ADC `external_account` document. The
-# organization policy forbids service-account keys.
 gcp:
   audience: ""
   impersonationUrl: ""
   tokenMountPath: /var/run/secrets/gcp
   expirationSeconds: 3600
 
-# Required. DJANGO_SECRETS_ENCRYPTION_KEY is the only key to the stored cloud credentials,
-# and a chart-generated one would rotate on every upgrade.
 envFromSecret: ""

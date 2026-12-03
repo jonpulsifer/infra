@@ -25,15 +25,12 @@ import (
 
 var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
 
-// EKRoots holds the pinned TPM manufacturer certificates: the self-signed
-// ones anchor a chain, the rest may sit between an anchor and an EK.
 type EKRoots struct {
 	roots         *x509.CertPool
 	intermediates *x509.CertPool
 	Count         int
 }
 
-// LoadEKRoots reads every PEM certificate in dir.
 func LoadEKRoots(dir string) (*EKRoots, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, "*.pem"))
 	if err != nil {
@@ -64,7 +61,6 @@ func LoadEKRoots(dir string) (*EKRoots, error) {
 	return r, nil
 }
 
-// Add pins one manufacturer certificate.
 func (r *EKRoots) Add(c *x509.Certificate) {
 	if bytes.Equal(c.RawSubject, c.RawIssuer) && c.CheckSignatureFrom(c) == nil {
 		r.roots.AddCert(c)
@@ -74,9 +70,6 @@ func (r *EKRoots) Add(c *x509.Certificate) {
 	r.Count++
 }
 
-// VerifiedEK is an endorsement key whose certificate chains to a pinned
-// manufacturer, or whose hash the inventory pins when the TPM has no
-// certificate.
 type VerifiedEK struct {
 	Public crypto.PublicKey
 	Alg    string
@@ -84,8 +77,6 @@ type VerifiedEK struct {
 	Issuer string
 }
 
-// EKHash is the lowercase hex SHA-256 of the key's DER SubjectPublicKeyInfo,
-// the value the SPIRE TPM plugin and the inventory use.
 func EKHash(pub crypto.PublicKey) (string, error) {
 	der, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
@@ -115,8 +106,6 @@ func ekAlg(pub crypto.PublicKey) (string, error) {
 	}
 }
 
-// Verify checks one endorsement key. A certificate must chain to a pinned
-// manufacturer and hold the presented public key.
 func (r *EKRoots) Verify(ek protocol.EK, now time.Time) (VerifiedEK, error) {
 	if len(ek.Public) == 0 {
 		return VerifiedEK{}, fail(reasonEKMissing, "an EK has no public key")
@@ -143,8 +132,6 @@ func (r *EKRoots) Verify(ek protocol.EK, now time.Time) (VerifiedEK, error) {
 	if err != nil || !bytes.Equal(der, ek.Public) {
 		return VerifiedEK{}, fail(reasonEKMismatch, "the EK certificate names another key")
 	}
-	// Go does not process the TCG directory name in an EK certificate's
-	// critical subjectAltName; it names the TPM's maker and model only.
 	unhandled := cert.UnhandledCriticalExtensions[:0]
 	for _, oid := range cert.UnhandledCriticalExtensions {
 		if !oid.Equal(oidSubjectAltName) {
@@ -164,10 +151,6 @@ func (r *EKRoots) Verify(ek protocol.EK, now time.Time) (VerifiedEK, error) {
 	return v, nil
 }
 
-// Failure is a refusal with a stable reason. Unauthenticated marks one that
-// nothing the machine's TPM signed led to; it is answered as a refusal and
-// recorded against no machine. Unquarantined marks a control-plane node's
-// failed check, which is recorded and alerts but leaves the node in place.
 type Failure struct {
 	Reason          string
 	Detail          string

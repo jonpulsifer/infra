@@ -11,10 +11,6 @@ import {
 import { SQL } from 'bun';
 import { migrate } from '../src/index.ts';
 
-/**
- * The server the suite builds its database on. A run without one fails: a
- * skipped suite would pass CI while testing nothing.
- */
 export function serverUrl(): string {
   const url =
     Bun.env.PI_STORE_TEST_DATABASE_URL?.trim() || Bun.env.DATABASE_URL?.trim();
@@ -36,7 +32,6 @@ export interface EmptyDatabase {
   drop(): Promise<void>;
 }
 
-/** A new database on the test server, with no schema in it. */
 export async function createDatabase(): Promise<EmptyDatabase> {
   const server = serverUrl();
   const name = `pi_store_test_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -58,7 +53,6 @@ export async function createDatabase(): Promise<EmptyDatabase> {
   };
 }
 
-/** A migrated database of its own for one test file, dropped after it. */
 export function withDatabase(): () => TestDatabase {
   let empty: EmptyDatabase | undefined;
   let current: TestDatabase | undefined;
@@ -88,7 +82,6 @@ export function sessionId(label: string): string {
 
 export const ctx = BACKGROUND_CONTEXT;
 
-/** Single-batch test helper: preserve the seq and surface a validation refusal. */
 export async function commitOne(
   storage: Storage,
   writes: readonly StorageWrite[],
@@ -106,7 +99,6 @@ export async function commitOne(
   return seq;
 }
 
-/** A root conversation entry the tests append to. */
 export function note(
   id: number,
   data: JsonValue = { id },

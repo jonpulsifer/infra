@@ -1,7 +1,3 @@
-/**
- * Dispatches PENDING Builds, and RUNNING ones whose lease expired, and runs
- * each runner stream to completion, so no HTTP request stays open for a build.
- */
 import { and, asc, eq, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import {
   type BuildDispatchContext,
@@ -24,8 +20,6 @@ import {
 } from '../telemetry/index.ts';
 import { AUTO_DEPLOY_PRINCIPAL, currentStateOf } from './auto-deploy.ts';
 
-// Idle is seconds: it is the wait between pressing Deploy and a runner
-// starting, and a scan is one select over the queued rows.
 export const DEFAULT_BUILD_INTERVALS = {
   activeMs: 500,
   idleMs: 1_500,
@@ -44,7 +38,6 @@ export async function runBuildPass(
   context: BuildDispatchContext,
 ): Promise<number> {
   const now = context.clock?.now() ?? new Date();
-  // Left joins: an unplaced Component's Build still needs a refusal recorded.
   const rows = await context.db
     .select({
       buildId: builds.id,
@@ -71,7 +64,6 @@ export async function runBuildPass(
       and(
         or(
           eq(builds.status, 'PENDING'),
-          // Claimed by a reconciler that stopped; `dispatchBuild` reclaims it.
           and(
             eq(builds.status, 'RUNNING'),
             isNotNull(builds.leasedAt),
@@ -81,8 +73,6 @@ export async function runBuildPass(
             ),
           ),
         ),
-        // A refused row waits out its backoff, so a Build that cannot succeed
-        // costs one attempt per backoff interval, not one per tick.
         or(isNull(builds.nextDispatchAt), lte(builds.nextDispatchAt, now)),
       ),
     )
@@ -91,7 +81,6 @@ export async function runBuildPass(
   let dispatched = 0;
   for (const row of rows) {
     if (row.targetId === null || row.adapter === null || row.vessel === null) {
-      // Stays PENDING and says why; placing the Component unblocks it.
       await recordDispatchWait(
         context,
         {
@@ -114,8 +103,6 @@ export async function runBuildPass(
       },
     };
     if (!takesShape(row.kind, row.targetShape, placement)) {
-      // Staged for a placement the Component has since left. Closed at once:
-      // no configuration change clears a shape mismatch, only a rebuild.
       const shapeTaken = artifactTypeFor(row.kind, placement);
       await recordDispatchClose(
         context,
@@ -135,8 +122,6 @@ export async function runBuildPass(
     }
     const selection = await buildRouteFor(row.targetId, context, row.appId);
     if (selection.route === null) {
-      // Stays PENDING until a route qualifies. Each candidate's reason is
-      // carried, because an App may name a route the Target does not admit.
       const reasons = selection.candidates
         .filter((candidate) => !candidate.eligible)
         .map((candidate) => `${candidate.route} (${candidate.reason})`)
@@ -159,7 +144,6 @@ export async function runBuildPass(
       continue;
     }
     const route = selection.route;
-    // `dispatchBuild` runs the whole build, so this times the build.
     const startedAt = Date.now();
     const result = await dispatchBuild(
       {
@@ -169,7 +153,6 @@ export async function runBuildPass(
       },
       context,
     );
-    // `refused`: an attempt with no verdict (a wait, a close, a lost claim).
     reconcilerAttemptDuration.record((Date.now() - startedAt) / 1000, {
       kind: 'build',
       outcome: result.ok ? result.value.status : 'refused',
@@ -181,9 +164,6 @@ export async function runBuildPass(
         { kind: 'build' },
       );
 
-      // `deployOnSuccess`, not `apps.autoDeploy`, so a Rebuild never ships
-      // itself; `createDeploy`, since `deployApp` may pick a later Build.
-      // `ran`, so of two overlapping passes only the one that built it deploys.
       if (
         row.deployOnSuccess &&
         result.value.status === 'SUCCEEDED' &&
@@ -205,7 +185,6 @@ export async function runBuildPass(
         const refusal =
           stale ?? (placed?.ok === false ? placed.failure.message : null);
         if (refusal !== null) {
-          // On this Build's attempt log, where a push sends the developer.
           await recordBuildEvent(
             context.db,
             {
@@ -223,15 +202,10 @@ export async function runBuildPass(
       }
     }
   }
-  // The backlog this pass found, dispatched or not.
   reconcilerQueueDepth.record(rows.length, { kind: 'build' });
   return dispatched;
 }
 
-/**
- * Why a finished Build must not be deployed where the pass read it was going,
- * or `null`. A build can outlast a move or a newer push.
- */
 async function staleness(
   context: BuildDispatchContext,
   row: {

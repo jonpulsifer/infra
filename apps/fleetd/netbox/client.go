@@ -1,6 +1,3 @@
-// Package netbox is fleetd's one adapter for the NetBox device record: the
-// HTTP transport, paging, the device decoder and the writes that fleet and
-// attest share.
 package netbox
 
 import (
@@ -16,14 +13,12 @@ import (
 	"strings"
 )
 
-// Client is one NetBox API.
 type Client struct {
 	URL   string
 	Token string
 	HTTP  *http.Client
 }
 
-// Error is a NetBox answer that is not a 2xx, with its HTTP status kept.
 type Error struct {
 	Status int
 	Msg    string
@@ -31,8 +26,6 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-// StatusOf is the HTTP status of a NetBox refusal in err's chain, 0 when err
-// holds none.
 func StatusOf(err error) int {
 	var e *Error
 	if errors.As(err, &e) {
@@ -41,8 +34,6 @@ func StatusOf(err error) int {
 	return 0
 }
 
-// Do sends one request. NetBox 4.5's v2 tokens start nbt_ and go as Bearer;
-// older tokens as Token.
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -80,8 +71,6 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// List follows a list endpoint's next links. The link names whatever host the
-// request claimed to be, so only its path and query are used.
 func (c *Client) List(ctx context.Context, path string, out *[]json.RawMessage) error {
 	sep := "?"
 	if strings.Contains(path, "?") {
@@ -112,14 +101,11 @@ func (c *Client) List(ctx context.Context, path string, out *[]json.RawMessage) 
 	return nil
 }
 
-// Page is one page of a list. A page without count or results is not an
-// answer: a 200 with {} or null never reads as "no such device".
 type Page[T any] struct {
 	Count   *int `json:"count"`
 	Results *[]T `json:"results"`
 }
 
-// Items are the page's results.
 func (p Page[T]) Items() ([]T, error) {
 	if p.Count == nil || p.Results == nil {
 		return nil, errors.New("NetBox answered a page without count or results")
@@ -127,7 +113,6 @@ func (p Page[T]) Items() ([]T, error) {
 	return *p.Results, nil
 }
 
-// Devices lists the devices a query selects, without their interfaces.
 func (c *Client) Devices(ctx context.Context, q url.Values) ([]Device, error) {
 	var raws []json.RawMessage
 	if err := c.List(ctx, "/api/dcim/devices/?"+q.Encode(), &raws); err != nil {
@@ -144,11 +129,6 @@ func (c *Client) Devices(ctx context.Context, q url.Values) ([]Device, error) {
 	return devices, nil
 }
 
-// SoleBySerial is the one device with this serial, whatever its site or role.
-// This is the strict lookup: NetBox must report exactly one hit, and two
-// hits, or a count that disagrees with the results, are an error. No hit is
-// ok == false. The match is NetBox's own, so it is as loose as NetBox's
-// serial filter. The read fails closed: see ParseDeviceStrict.
 func (c *Client) SoleBySerial(ctx context.Context, serial string) (Device, bool, error) {
 	var page Page[json.RawMessage]
 	if err := c.Do(ctx, http.MethodGet, "/api/dcim/devices/?limit=2&serial="+url.QueryEscape(serial), nil, &page); err != nil {
@@ -171,8 +151,6 @@ func (c *Client) SoleBySerial(ctx context.Context, serial string) (Device, bool,
 	return d, true, nil
 }
 
-// WithInterfaces fills in each device's MAC from its first physical
-// interface that has a primary MAC.
 func (c *Client) WithInterfaces(ctx context.Context, devices []Device) error {
 	if len(devices) == 0 {
 		return nil
@@ -219,15 +197,12 @@ func (c *Client) WithInterfaces(ctx context.Context, devices []Device) error {
 	return nil
 }
 
-// Switch is a NetBox device with the role switch and the MACs of its
-// interfaces, one of which is the chassis ID its LLDP frames carry.
 type Switch struct {
 	ID   int
 	Name string
 	MACs map[string]bool
 }
 
-// Switches lists the site's switches.
 func (c *Client) Switches(ctx context.Context, site string) ([]Switch, error) {
 	var raws []json.RawMessage
 	if err := c.List(ctx, "/api/dcim/devices/?site="+url.QueryEscape(site)+"&role=switch", &raws); err != nil {
@@ -277,8 +252,6 @@ func (c *Client) Switches(ctx context.Context, site string) ([]Switch, error) {
 	return switches, nil
 }
 
-// Patch writes a device's status and custom fields. Nothing to write is no
-// request.
 func (c *Client) Patch(ctx context.Context, id int, status string, fields map[string]any) error {
 	patch := map[string]any{}
 	if status != "" {
@@ -293,7 +266,6 @@ func (c *Client) Patch(ctx context.Context, id int, status string, fields map[st
 	return c.Do(ctx, http.MethodPatch, fmt.Sprintf("/api/dcim/devices/%d/", id), patch, nil)
 }
 
-// Journal adds a journal entry to a device.
 func (c *Client) Journal(ctx context.Context, id int, kind, comment string) error {
 	return c.Do(ctx, http.MethodPost, "/api/extras/journal-entries/", map[string]any{
 		"assigned_object_type": "dcim.device",

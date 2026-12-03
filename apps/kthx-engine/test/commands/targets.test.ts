@@ -1,8 +1,3 @@
-/**
- * Connecting and disconnecting Targets. Connect always leaves a Target, healthy
- * or not; disconnect orphans live Deploys and destroys nothing; reconnect
- * re-adopts what the adapter's `observe` still sees.
- */
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -63,14 +58,12 @@ const manifest = await fixtureManifest();
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
 const clock: Clock = { now: () => FROZEN };
 
-/** One fake per adapter type, so a test can reach the one it connected. */
 function fakes(
   options: Partial<Record<TargetAdapter, FakeDeployAdapterOptions | null>> = {},
 ) {
   const made = new Map<TargetAdapter, FakeDeployAdapter>();
   const registry: AdapterRegistry = {
     deploy(adapter) {
-      // `null` means the installation ships no such adapter.
       if (options[adapter] === null) return null;
       let fake = made.get(adapter);
       if (!fake) {
@@ -124,7 +117,6 @@ async function targetRow(
   return rows[0]?.targets;
 }
 
-/** An App -> Component -> Build -> Deploy chain, live on one Target. */
 async function seedLiveDeploy(targetId: string, ref: string) {
   const db = database().db;
   const [app] = await db
@@ -159,7 +151,6 @@ async function seedLiveDeploy(targetId: string, ref: string) {
   return { app: app!, component: component!, deploy: deploy! };
 }
 
-/** Writes the stored manifest, then loads it the way boot does. */
 async function seedStoredManifest(
   document: AuthoredManifest,
 ): Promise<InstallationManifest> {
@@ -231,8 +222,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
     ]);
     expect(result.value.targets.map((t) => t.rank)).toEqual([0, 1]);
 
-    // Each Target keeps only its own adapter's endpoint, and only Cloud Run
-    // carries the runtime identity.
     expect((await targetRow('vessel', 'cloudrun'))?.connection).toEqual({
       adapter: 'cloudrun',
       region: 'here',
@@ -258,7 +247,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
 
     if (!first.ok || !again.ok) throw new Error('connect refused');
     expect(again.value.targets[0]?.id).toBe(first.value.targets[0]!.id);
-    // Rank is one global list, and a reconnect keeps the Target's place in it.
     expect(again.value.targets[0]?.rank).toBe(2);
     const rows = await database().db.select().from(targets);
     expect(rows).toHaveLength(3);
@@ -269,8 +257,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
     await connectTarget(clusterInput({ vessel: 'cluster' }), context(registry));
     expect((await targetRow('cluster'))?.reaches).toBeNull();
 
-    // The connect screen derives `reaches` and `authReaches` and posts them
-    // with every submission, so a reconnect must store them.
     await connectTarget(
       clusterInput({
         vessel: 'cluster',
@@ -286,8 +272,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
   });
 
   test('a reconnect keeps the network the manifest seeded', async () => {
-    // `network` comes from the manifest, never the connect screen, and carries
-    // the postgres and valkey capabilities.
     const { registry } = fakes();
     const input = cloudInput({ vessel: 'vessel', project: 'p', region: 'r' });
     await connectTarget(input, context(registry));
@@ -324,7 +308,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
 
   test('connect fills a manifest-seeded Target without changing its rank', async () => {
     const { registry } = fakes();
-    // A manifest-seeded vessel, which connect must reuse by name.
     const vessel = await insertVessel(database().db, 'kubernetes', {
       name: 'cluster',
     });
@@ -376,8 +359,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
   });
 
   test('but a surface it could not settle is registered, unhealthy', async () => {
-    // A refused read proves no absence, and the row lets the loop re-check
-    // once the grant exists.
     const { registry } = fakes({
       cloudrun: { unreachable: 'the federated identity may not act here' },
     });
@@ -398,8 +379,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
   });
 
   test('the surfaces on a vessel are its rows, not its kind', async () => {
-    // The probe list names both surfaces; the rows say which this project
-    // carries.
     const { registry } = fakes({
       cloudrun: { surfaceAbsent: 'the Cloud Run API is not enabled on p' },
     });
@@ -427,7 +406,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
     );
     const before = await targetRow('vessel', 'static');
 
-    // The API is enabled and connect runs again.
     const on = fakes();
     const result = await connectTarget(
       cloudInput({ vessel: 'vessel', project: 'p' }),
@@ -438,14 +416,11 @@ describe('the act is credential-shaped though the noun is flat', () => {
     expect(await targetRow('vessel', 'static')).toEqual(before);
     const added = await targetRow('vessel', 'cloudrun');
     expect(added?.health).toBe('healthy');
-    // It joins the end of the global rank list.
     expect(added?.rank).toBe(1);
     expect(before?.rank).toBe(0);
   });
 
   test('a surface that stops answering keeps its Target rather than losing it', async () => {
-    // An existing Target may carry placements, so a probe never deletes it; the
-    // absence shows as an unmet checklist.
     await connectTarget(
       cloudInput({ vessel: 'vessel', project: 'p' }),
       context(fakes().registry),
@@ -467,8 +442,6 @@ describe('the act is credential-shaped though the noun is flat', () => {
   });
 
   test('and the screen keeps the act that asks again once it is switched on', async () => {
-    // The absence is not stored, so the connected surface keeps an edit that
-    // asks the vessel again.
     await connectTarget(
       cloudInput({ vessel: 'elsewhere', project: 'other' }),
       context(fakes().registry),
@@ -493,16 +466,10 @@ describe('the act is credential-shaped though the noun is flat', () => {
     if (edit?.kind !== 'gcp-project') {
       throw new Error('the surface that answered offers no edit');
     }
-    // The edit carries the project id, which a fresh connect never proposes,
-    // and the installation-wide region.
     expect(edit.project).toBe('p');
     expect(edit.proposal.region).toBe(cloudInput().region);
-    // Values the form has no field for travel in `carried`, or the edit would
-    // delete them.
     expect(edit.carried.servedHosts).toEqual(['hosting.example.test']);
 
-    // Resubmit what the screen holds; each adapter applies its default
-    // endpoint.
     const on = fakes();
     const again = await connectTarget(
       {
@@ -567,18 +534,12 @@ describe('the act is credential-shaped though the noun is flat', () => {
   });
 });
 
-/**
- * `loadStoredManifest` runs on every boot, and an operator's correction to a
- * declared Target survives it: the row wins and the divergence is reported.
- */
 describe('an operator’s Target correction outlives the next boot', () => {
-  /** The declared manifest, with this gateway on its one Target. */
   function declaredWithGateway(gateway: { name: string; namespace: string }) {
     const input = clusterInput({ vessel: 'cluster' });
     const platform = input.chartValues?.platform as Record<string, unknown>;
     return {
       ...toAuthoredManifest(manifest),
-      // One vessel is both control plane and home, so it must carry `shared`.
       installation: {
         ...manifest.installation,
         controlPlaneVessel: 'cluster',
@@ -627,18 +588,13 @@ describe('an operator’s Target correction outlives the next boot', () => {
     );
     expect(connected.ok).toBe(true);
 
-    // A restart: the reconciler and web process each load the manifest at
-    // startup.
     const booted = await loadStoredManifest(database().db, {});
 
     const row = await targetRow('cluster');
     expect(row?.connection).toEqual(connectionFor('kubernetes'));
-    // A boot declares nothing, so it keeps the Target's assessment.
     expect(row?.health).toBe('healthy');
     expect(row?.inspectedAt).not.toBeNull();
 
-    // Saving Settings writes the full document back, so the Target lists the
-    // paths that would revert, never their values.
     const listed = await listTargets(
       {},
       { ...context(registry), manifest: booted },
@@ -653,7 +609,6 @@ describe('an operator’s Target correction outlives the next boot', () => {
       'gateway-that-moved',
     );
 
-    // The edit carries the API server, which a fresh connect never proposes.
     expect(cluster?.edit).toMatchObject({
       kind: 'cluster',
       apiServer: clusterInput().apiServer,
@@ -663,7 +618,6 @@ describe('an operator’s Target correction outlives the next boot', () => {
 
   test('a Target whose row matches its manifest entry reports no divergence', async () => {
     const { registry } = fakes();
-    // What `clusterInput` connects, so the two agree.
     const declared = declaredWithGateway({
       name: 'cluster-gateway',
       namespace: 'gateway',
@@ -741,8 +695,6 @@ describe('disconnect strands rather than stops', () => {
       .from(deploys)
       .where(eq(deploys.targetId, target.id));
     expect(row?.orphanedAt).toEqual(FROZEN);
-    // The phase keeps the platform's last report; the workload is only out of
-    // sight.
     expect(row?.phase).toBe('LIVE');
     expect(
       deployState({
@@ -771,8 +723,6 @@ describe('disconnect strands rather than stops', () => {
   });
 
   test('a vessel the installation is built on cannot be disconnected', async () => {
-    // Neither installation pointer is a foreign key, so only this guard stops
-    // the control plane disconnecting the vessel it runs on.
     const { registry } = fakes();
     await connectTarget(clusterInput({ vessel: 'cluster' }), context(registry));
 
@@ -790,7 +740,6 @@ describe('disconnect strands rather than stops', () => {
       expect(result.failure.message).toContain('built on');
     }
 
-    // Refused at review too, so the impact screen offers no dead button.
     const review = await disconnectTarget(
       { vessel: 'cluster', adapter: 'kubernetes', confirm: false },
       context(registry),
@@ -824,7 +773,6 @@ describe('reconnect re-adopts via observe', () => {
       context(registry),
     );
 
-    // The adapter still sees the workload after the disconnect.
     const adapter: DeployAdapter = of('kubernetes');
     (adapter as FakeDeployAdapter).place('ref-1', {
       ref: 'ref-1',
@@ -862,7 +810,6 @@ describe('reconnect re-adopts via observe', () => {
       context(registry),
     );
 
-    // The fake never placed `ref-1`, so `observe` reports nothing.
     const result = await connectTarget(input, context(registry));
     if (!result.ok) throw new Error('connect refused');
     expect(result.value.readopted).toEqual([]);
@@ -961,7 +908,7 @@ describe('listTargets', () => {
     );
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value.targets).toHaveLength(3); // 1 k8s + 2 cloud (cloudrun, static)
+      expect(result.value.targets).toHaveLength(3);
       expect(result.value.targets[0]?.vessel).toBe('folly-k8s');
       expect(result.value.targets[0]?.health).toBe('healthy');
       expect(result.value.options.length).toBeGreaterThan(0);
@@ -981,8 +928,6 @@ describe('listTargets', () => {
       context(registry),
     );
 
-    // The static Target serves only `website`, so one call makes it a
-    // candidate.
     const asWebsite = await listTargets(
       { kind: 'website', reach: 'public', auth: 'none' },
       context(registry),
@@ -1010,8 +955,6 @@ describe('listTargets', () => {
       context(registry),
     );
 
-    // Placement needs kind, reach and auth, so a partial triple resolves
-    // nothing.
     const result = await listTargets({ kind: 'website' }, context(registry));
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -1035,15 +978,12 @@ describe('listTargets', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    // Core mints names only on `kubernetes`, under the fixture's real zones.
     const k8s = result.value.targets.find((t) => t.adapter === 'kubernetes');
     expect(k8s?.canonical).toBe(
       `*.${zoneFor('private', manifest.dns.zones)} (private) · *.${zoneFor('public', manifest.dns.zones)} (public)`,
     );
     expect(k8s?.canonical).not.toContain('apps.internal');
 
-    // `cloudrun` and `static` name their own workloads (`coreMintsCanonical` is
-    // false).
     const cloudrun = result.value.targets.find((t) => t.adapter === 'cloudrun');
     const staticTarget = result.value.targets.find(
       (t) => t.adapter === 'static',
@@ -1058,7 +998,6 @@ describe('listTargets', () => {
   });
 
   test('collapses the boundary to one zone when private and public agree', async () => {
-    // An installation may point both reaches at one zone.
     const { registry } = fakes();
     await connectTarget(
       clusterInput({ vessel: 'folly-k8s' }),
@@ -1100,8 +1039,6 @@ describe('listTargets', () => {
   });
 
   test('a vessel’s health is derived from its rows, not read off one', async () => {
-    // Health is derived, never stored: any unmet row makes the vessel
-    // unhealthy.
     const { registry } = fakes();
     await connectTarget(cloudInput({ vessel: 'cloud' }), context(registry));
 
@@ -1162,7 +1099,6 @@ describe('a Cloudflare account is a connection, not a Pages connection', () => {
       .from(vessels)
       .where(eq(vessels.name, input.vessel));
 
-    // The account inventory lives once, on the vessel row.
     expect(vessel?.discovery).toEqual({
       kind: 'cloudflare-account',
       zones: [{ name: 'example.test', id: 'zone-1', status: 'active' }],
@@ -1177,8 +1113,6 @@ describe('a Cloudflare account is a connection, not a Pages connection', () => {
   });
 
   test('an installation with no Cloudflare credential records that nobody looked', async () => {
-    // With no reader, zones stay null, so the row never claims an empty
-    // account.
     const { registry } = fakes();
     await connectTarget(
       cloudflareInput({ vessel: 'unread' }),

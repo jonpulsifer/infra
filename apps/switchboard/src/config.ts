@@ -4,35 +4,26 @@ export class ConfigError extends Error {
 
 export interface Config {
   readonly elevenlabsApiKey: string;
-  /** The agent to look up at boot, when no id overrides it. */
   readonly agentName: string;
-  /** From SWITCHBOARD_AGENT_ID: skips the lookup by name. */
   readonly agentId?: string;
   readonly phoneNumberId: string;
-  /** The only number switchboard ever dials. No request can override it. */
   readonly toNumber: string;
   readonly ringToken: string;
   readonly alertToken: string;
   readonly ringDailyCap: number;
   readonly alertDailyCap: number;
   readonly cooldownMs: number;
-  /** From SWITCHBOARD_MISSION_TOKEN: absent means missions are off. */
   readonly missionToken?: string;
   readonly missionAgentName: string;
-  /** One file per mission target: the name is the key, the content E.164. */
   readonly targetsDir: string;
   readonly missionDailyCap: number;
   readonly quietStart: string;
   readonly quietEnd: string;
   readonly quietTz: string;
   readonly port: number;
-  /** From SWITCHBOARD_PERSONA_TOKEN: absent means the persona routes are off. */
   readonly personaToken?: string;
-  /** The agents whose persona the routes edit, by name. */
   readonly personaAgentNames: readonly string[];
-  /** Where the desired agent files live in the repo, for the snapshot. */
   readonly personaDir: string;
-  /** Without an App id and key file, a persona edit is live only, no snapshot. */
   readonly githubAppId?: string;
   readonly githubAppKeyFile?: string;
   readonly githubOwner: string;
@@ -40,7 +31,6 @@ export interface Config {
   readonly githubBase: string;
 }
 
-/** A Config once boot has settled the agent id. */
 export type ResolvedConfig = Config & { readonly agentId: string };
 
 type Env = Record<string, string | undefined>;
@@ -67,8 +57,6 @@ function integer(env: Env, key: string, fallback: number, min: number): number {
   return value;
 }
 
-// A leading +, then 8-15 digits total: loose E.164, tight enough to catch a
-// local-format or punctuated number pasted in by mistake.
 export const E164 = /^\+[1-9]\d{7,14}$/;
 
 function readToNumber(env: Env): string {

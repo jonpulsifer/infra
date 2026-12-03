@@ -15,7 +15,6 @@ export const GUILD = '444444444444444444';
 export const CHANNEL = '333333333333333333';
 export const OWNER = '222222222222222222';
 
-/** What the library would do with the adapter: take it, then ask for op 4. */
 export class FakeConnection extends EventEmitter implements Connection {
   state: VoiceConnectionState;
   rejoinAttempts = 0;
@@ -112,7 +111,6 @@ export function fakeConnect(): {
   return { connect, connections };
 }
 
-/** A player that plays nothing: the test drives its state and reads what it was given. */
 export class FakePlayer extends EventEmitter {
   state: { status: AudioPlayerStatus } = {
     status: 'idle' as AudioPlayerStatus,
@@ -137,7 +135,6 @@ export class FakePlayer extends EventEmitter {
   }
 }
 
-/** Reads every Opus frame a resource has ready, one a step as the player would, and counts them. */
 export async function readyFrames(
   resource: AudioResource | undefined,
 ): Promise<number> {

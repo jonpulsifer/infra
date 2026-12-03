@@ -1,5 +1,3 @@
-// Mounts the Build and Deploy screens and presses their buttons, since which
-// Component a press deploys is decided in the screen's handler.
 import {
   afterAll,
   beforeAll,
@@ -23,7 +21,6 @@ import {
   installDomShim,
 } from '../harness/dom.ts';
 
-// The App's second Component, so a request that names none deploys the wrong one.
 const SECOND: DeployView = {
   ...DEPLOY_SCENARIOS.live,
   id: 92,
@@ -73,7 +70,6 @@ function findButton(root: FakeNode, label: string): FakeNode | null {
   return null;
 }
 
-/** The shim dispatches no events, so this calls the handler React attached. */
 async function press(container: FakeNode, label: string): Promise<void> {
   const button = findButton(container, label);
   if (!button) throw new Error(`no button reads ${label}`);

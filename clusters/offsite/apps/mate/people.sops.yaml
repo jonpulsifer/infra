@@ -1,6 +1,3 @@
-# The people registry for mate's web surface (apps/mate/src/people.ts): each
-# person's tailnet logins, platform identities, profile and daily turns.
-# mate reads it at boot, and Reloader restarts mate on a change.
 apiVersion: v1
 kind: Secret
 metadata:

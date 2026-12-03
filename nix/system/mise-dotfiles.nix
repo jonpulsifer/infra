@@ -7,10 +7,8 @@
 }:
 let
   user = config.users.users.jawn;
-  # The dotfiles flake input is a store path, so mise applies with no network clone.
   dotfilesSource = inputs.dotfiles;
   mise = pkgs.callPackage ../lib/mise.nix { };
-  # Activation's PATH has no shell and no mise, and the task runs under sh and calls mise.
   path = lib.makeBinPath [
     mise
     pkgs.bash
@@ -19,11 +17,6 @@ let
     pkgs.gnugrep
     pkgs.gnused
   ];
-  # The template detects WSL by a non-empty WSL_DISTRO_NAME, which activation does not inherit, so
-  # the WSL image sets a placeholder. wsl.enable exists only when nixos-wsl is imported. The env
-  # comes after sudo so that sudo's environment policy cannot drop it. Offline, quiet and with
-  # auto-install off, `mise run` neither resolves nor installs the global config's tools, which
-  # would stall activation on the network, and prints only errors and what the deploy moved.
   asUser = lib.concatStringsSep " " (
     [
       "${pkgs.sudo}/bin/sudo -u ${user.name} -- ${pkgs.coreutils}/bin/env"
@@ -43,9 +36,6 @@ lib.mkIf (config.homelab.fleet.miseDotfiles && (user.isNormalUser or false)) {
       "users"
       "groups"
     ];
-    # A dotfiles failure must not fail activation and strand the host, so neither command can fail
-    # the snippet. A failed deploy leaves its errors and a closing line in the switch output and the
-    # journal. `--cd` goes before `run`: after the task name it is an argument to the task.
     text = ''
       ${asUser} ${mise}/bin/mise trust -y ${dotfilesSource} || true
       ${asUser} ${mise}/bin/mise --cd ${dotfilesSource} run dotfiles:deploy \

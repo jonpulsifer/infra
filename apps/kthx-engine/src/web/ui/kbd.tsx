@@ -1,7 +1,3 @@
-/**
- * A key the reader is meant to press. The caller supplies the glyph, since the
- * modifier depends on the reader's platform.
- */
 import type { ReactNode } from 'react';
 import { cn } from './utils.ts';
 

@@ -1,12 +1,3 @@
-/**
- * Evals over the session store. The ledger says what the recorded turns show
- * about each model that answered: steps, tool calls, failed tools, errors,
- * latency and cost. The decision replay asks a candidate model what it would
- * have done at each recorded tool call, with the context the recorded model
- * saw in front of it, and scores whether it picked the same tool and the same
- * action. Both read mate-db alone and touch no thread; `evals-cli.ts` prints
- * them.
- */
 import type {
   Api,
   AssistantMessage,
@@ -22,12 +13,8 @@ import { plain } from './log.ts';
 
 export const DEFAULT_THREADS = 200;
 export const DEFAULT_DECISIONS = 40;
-/** pi-durable's root conversation, the one a thread's turns run in. */
 const ROOT_CONVERSATION = 1;
-/** The paths mate's base tools name are under the sandbox workspace. */
 const WORKSPACE = '/workspace/';
-// What pi-durable leaves out of a model context, and the text it puts in
-// for a call whose result the history lacks (its harness/context).
 const EXCLUDED_STOP_REASONS: ReadonlySet<string> = new Set([
   'aborted',
   'error',
@@ -35,7 +22,6 @@ const EXCLUDED_STOP_REASONS: ReadonlySet<string> = new Set([
 ]);
 const MISSING_RESULT_TEXT =
   'Tool result unavailable: history ends before this call completed.';
-/** Words a command may start with before the one that says what it does. */
 const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
   'sudo',
   'env',
@@ -44,7 +30,6 @@ const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
   'nohup',
 ]);
 
-/** A context edit as pi-durable stores it: an earlier entry omitted from the model context, or replaced. */
 export type RecordedEdit =
   | { readonly target: number; readonly action: 'omit' }
   | {
@@ -53,10 +38,8 @@ export type RecordedEdit =
       readonly messages: readonly Message[];
     };
 
-/** One `pi_entries` record of the root conversation, as the replay needs it. */
 export interface RecordedEntry {
   readonly id: number;
-  /** Set on a head marker: the entry the active context starts at. */
   readonly head: number | null;
   readonly edits: readonly RecordedEdit[];
   readonly messages: readonly Message[];
@@ -66,11 +49,9 @@ export interface RecordedThread {
   readonly key: string;
   readonly profile: string;
   readonly updatedAt: number;
-  /** The root conversation's entries, oldest first. */
   readonly entries: readonly RecordedEntry[];
 }
 
-/** Every model message of the thread in order, heads and edits ignored: the ledger's view. */
 export function allMessages(thread: RecordedThread): Message[] {
   return thread.entries.flatMap((entry) => entry.messages);
 }
@@ -89,7 +70,6 @@ interface ThreadRow {
   session_id: string;
 }
 
-/** The threads of a window, newest first, each with its root conversation's entries. */
 export async function readThreads(
   sql: SQL,
   { since, until, limit, profile }: ThreadFilter,
@@ -121,7 +101,6 @@ export async function readThreads(
   return threads;
 }
 
-/** An entry from its stored record; one that is not JSON contributes nothing. */
 export function recordedEntry(id: number, record: string): RecordedEntry {
   try {
     const entry = JSON.parse(record) as Partial<EntryRecord>;
@@ -150,21 +129,15 @@ export function specOf(message: AssistantMessage): string {
 
 export interface LedgerRow {
   readonly model: string;
-  /** Assistant messages. */
   steps: number;
   toolCalls: number;
-  /** Tool results flagged as errors, charged to the model that called. */
   toolErrors: number;
-  /** Steps that ended in an error. */
   errors: number;
   aborted: number;
-  /** Dollars, from pi-ai's usage. */
   cost: number;
-  /** Milliseconds from the message before each step to the step. */
   latencies: number[];
 }
 
-/** What the recorded steps show about each model that answered, by `provider/model`. */
 export function ledger(threads: readonly RecordedThread[]): LedgerRow[] {
   const rows = new Map<string, LedgerRow>();
   const rowFor = (model: string): LedgerRow => {
@@ -218,14 +191,6 @@ export function median(values: readonly number[]): number | null {
     : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
 }
 
-/**
- * The model context at the tail `entries[tail]`, derived as pi-durable's
- * harness derives it: the newest head marker at or before the tail starts
- * the range, the newest edit per target wins, the marker leads the range's
- * non-marker entries, an omitted entry contributes nothing, a replaced one
- * its replacement, an aborted, errored or deferred step is left out, and
- * each step's tool results follow it in call order.
- */
 export function contextAt(
   entries: readonly RecordedEntry[],
   tail: number,
@@ -259,7 +224,6 @@ export function contextAt(
   return orderToolResults(contributions);
 }
 
-/** Each step's tool results right after it, in call order; a missing one is synthesized and an unmatched one dropped. */
 export function orderToolResults(messages: readonly Message[]): Message[] {
   const ordered: Message[] = [];
   let index = 0;
@@ -293,25 +257,15 @@ export function orderToolResults(messages: readonly Message[]): Message[] {
   return ordered;
 }
 
-/** A recorded tool call with what the model saw before it. */
 export interface Decision {
   readonly thread: string;
   readonly profile: string;
-  /** The id of the entry holding the recorded step. */
   readonly entry: number;
   readonly context: Message[];
-  /** The step's first tool call; a step that called several in parallel is scored by it. */
   readonly recorded: ToolCall;
-  /** The model that made the recorded call. */
   readonly by: string;
 }
 
-/**
- * Each step of the thread that called a tool, oldest first, with the context
- * pi sent for it. A context with no system message, and so no prompt and no
- * tool definitions, yields no decision: the candidate would not see what
- * the recorded model saw.
- */
 export function decisions(thread: RecordedThread): Decision[] {
   const found: Decision[] = [];
   thread.entries.forEach((entry, index) => {
@@ -335,7 +289,6 @@ export function decisions(thread: RecordedThread): Decision[] {
   return found;
 }
 
-/** Up to `limit` decisions, the newest of each thread in turn, so one long thread never fills the sample. */
 export function sample(
   threads: readonly RecordedThread[],
   limit: number,
@@ -360,7 +313,6 @@ function field(args: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** The word of a command that says what it does: past `cd … &&`, variable assignments, sudo and the like. */
 export function commandWord(command: string): string {
   let rest = command.trim();
   for (;;) {
@@ -376,10 +328,6 @@ export function commandWord(command: string): string {
   return '';
 }
 
-/**
- * What a call does, coarsely: `bash` by its command's word, a file tool by
- * its path under the workspace, any other tool by its name alone.
- */
 export function action(call: ToolCall): string {
   if (call.name === 'bash') {
     const word = commandWord(field(call.arguments, 'command') ?? '');
@@ -397,7 +345,6 @@ export function action(call: ToolCall): string {
 
 export interface Verdict {
   readonly decision: Decision;
-  /** The candidate's first tool call, or null when it answered with text alone. */
   readonly proposed: ToolCall | null;
   readonly tool: boolean;
   readonly action: boolean;
@@ -406,14 +353,11 @@ export interface Verdict {
 }
 
 export interface ReplayOptions {
-  /** The candidate's reasoning level; `off` or absent sends none. */
   readonly thinking?: ThinkingLevel;
   readonly signal?: AbortSignal;
-  /** Called after each decision, for progress. */
   readonly onVerdict?: (verdict: Verdict, done: number, total: number) => void;
 }
 
-/** Asks `model` each decision in turn, with the recorded context, and scores its first tool call. */
 export async function replay(
   models: Models,
   model: Model<Api>,
@@ -470,11 +414,9 @@ export async function replay(
 export interface Summary {
   readonly model: string;
   readonly decisions: number;
-  /** Decisions the candidate answered without an error. */
   readonly answered: number;
   readonly sameTool: number;
   readonly sameAction: number;
-  /** Answered with text and no tool call. */
   readonly noTool: number;
   readonly errors: number;
   readonly cost: number;
@@ -576,7 +518,6 @@ export function renderSummaries(rows: readonly Summary[]): string {
   );
 }
 
-/** The decisions the candidate disagreed with, one line each, naming the thread to read. */
 export function renderDisagreements(verdicts: readonly Verdict[]): string {
   const lines = verdicts
     .filter((v) => v.error === null && !v.action)

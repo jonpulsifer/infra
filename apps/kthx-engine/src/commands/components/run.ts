@@ -1,8 +1,3 @@
-/**
- * Starts one run of a placed job from the ref its newest Deploy stored, and
- * writes nothing: runs live on the platform. Parameters add env vars and never
- * override delivered config, which would put a sealed value inline.
- */
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { JobExecution } from '../../adapters/deploy/contract.ts';
@@ -16,17 +11,12 @@ import {
 } from '../../domain/target.ts';
 import { type Command, failed, ok } from '../types.ts';
 
-/** A parameter is a snapshot name or a date, never a document. */
 export const RUN_PARAMETER_LIMIT = 4_096;
 
 export const runComponentInput = z
   .object({
     componentId: z.uuid(),
     targetId: z.uuid(),
-    /**
-     * Names are checked in the handler, so a bad one gets config's sentence
-     * instead of zod's record-key error.
-     */
     env: z.record(z.string(), z.string().max(RUN_PARAMETER_LIMIT)).optional(),
   })
   .strict();
@@ -48,8 +38,6 @@ export const runComponent: Command<
   if (!component) {
     return failed('NOT_FOUND', 'that Component does not exist');
   }
-  // Checked here as well as by the adapter, so the refusal names the Component
-  // instead of the object a ref names.
   if (component.kind !== 'job') {
     return failed(
       'NOT_RUNNABLE',
@@ -73,8 +61,6 @@ export const runComponent: Command<
         eq(deploys.targetId, input.targetId),
       ),
     )
-    // The newest Deploy only: an older ref may name a workload a re-place has
-    // since moved.
     .orderBy(desc(deploys.id))
     .limit(1);
 
@@ -109,7 +95,6 @@ export const runComponent: Command<
       `${misnamed.join(', ')} must be an environment variable name`,
     );
   }
-  // Read off the placed document, not the config rows, which may have moved since.
   const delivered = new Set([
     ...placed.desired.config.map((entry) => entry.name),
     ...(placed.desired.datastores ?? []).map((entry) => entry.name),

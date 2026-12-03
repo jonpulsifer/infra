@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests pbx-inbound-walk.awk against `dialplan show` text written the way
-# Asterisk 22 prints it. AWK picks the interpreter, so CI can run it under
-# mawk as well as gawk.
 # shellcheck disable=SC2016 # every ${...} in a fixture is Asterisk's
 
 set -euo pipefail
@@ -9,9 +6,6 @@ set -euo pipefail
 walker="$(cd "$(dirname "$0")" && pwd)/pbx-inbound-walk.awk"
 awk_bin=${AWK:-awk}
 
-# A context header, then one "exten|priority|app" or "include:<context>" row
-# per argument. The leading newline survives command substitution; a trailing
-# one would not.
 context() {
   local name=$1 row exten prio app last=""
   shift

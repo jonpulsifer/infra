@@ -1,5 +1,3 @@
-// The estimate counts only earlier releases of this Component@Target that
-// reached LIVE, and is withheld under three samples.
 import { describe, expect, test } from 'bun:test';
 import { getDeployDetail } from '../../src/commands/deploys/get-detail.ts';
 import type {
@@ -48,7 +46,6 @@ function context(): CommandContext {
   };
 }
 
-/** An App, a Component, one Build, and two connected Targets. */
 async function scaffold() {
   const db = database().db;
   const [app] = await db
@@ -64,8 +61,6 @@ async function scaffold() {
     .insert(targets)
     .values(targetValues({ vesselId: vessel.id }))
     .returning();
-  // A Target is unique per vessel and adapter, so "elsewhere" is a second
-  // cluster.
   const other = await insertVessel(db, 'kubernetes', { name: 'other' });
   const [elsewhere] = await db
     .insert(targets)
@@ -92,8 +87,6 @@ async function scaffold() {
 
 type Scaffold = Awaited<ReturnType<typeof scaffold>>;
 
-// One Deploy at `startedAt` and, given `seconds`, the LIVE event that many
-// seconds later.
 async function release(
   seeded: Scaffold,
   options: {
@@ -150,22 +143,17 @@ describe('expected duration', () => {
 
   test('is the p90 of what reached LIVE here before this one, and nothing else', async () => {
     const seeded = await scaffold();
-    // Four vote: 60s, 120s, 180s, 300s. The p90 by nearest rank is the fourth.
     await release(seeded, { startedAt: at(1), seconds: 60 });
     await release(seeded, { startedAt: at(2), seconds: 120 });
     await release(seeded, { startedAt: at(3), seconds: 180 });
     await release(seeded, { startedAt: at(4), seconds: 300 });
-    // Never reached LIVE: no event, no vote.
     await release(seeded, { startedAt: at(5), phase: 'FAILED' });
-    // Reached LIVE somewhere else: not this Component@Target's history.
     await release(seeded, {
       startedAt: at(6),
       seconds: 9_000,
       targetId: seeded.elsewhere.id,
     });
-    // The subject's own event is not evidence about itself.
     const subject = await release(seeded, { startedAt: at(7), seconds: 9_000 });
-    // Newer than the subject: what came after is not what came before.
     await release(seeded, { startedAt: at(8), seconds: 9_000 });
 
     const result = await getDeployDetail({ id: subject.id }, context());

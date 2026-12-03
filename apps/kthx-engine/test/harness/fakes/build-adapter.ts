@@ -1,5 +1,3 @@
-/** A `BuildAdapter` that records each build and replays a scripted result. */
-
 import { createHash } from 'node:crypto';
 import type {
   BuildAdapter,
@@ -16,13 +14,11 @@ import type { RegistryFlavour } from '../../../src/domain/artifact-name.ts';
 export interface RecordedBuild {
   source: BuildSource;
   spec: BuildSpec;
-  /** `null` when the route is called without a dispatch id. */
   dispatchId: string | null;
 }
 
 export interface ScriptedBuild {
   events?: readonly BuildEvent[];
-  /** The fake adds `logs`, and a success echoes the bundle digest. */
   result:
     | { status: 'SUCCEEDED'; digest?: string; baseDigest?: string | null }
     | {
@@ -120,7 +116,6 @@ export class FakeBuildAdapter implements BuildAdapter {
       },
       logs,
       provenance: {
-        // Verification joins the artifact to its source on this digest.
         bundleDigest: source.bundleDigest,
         claimedLevel: this.buildLevel,
         statement: fakeStatement({
@@ -136,7 +131,6 @@ export class FakeBuildAdapter implements BuildAdapter {
     };
   }
 
-  /** The last scripted build repeats once the script is exhausted. */
   private nextBuild(): ScriptedBuild {
     const index = Math.min(this.builds, this.script.length - 1);
     this.builds += 1;
@@ -144,15 +138,10 @@ export class FakeBuildAdapter implements BuildAdapter {
   }
 }
 
-/** A deterministic digest that passes `DIGEST_PATTERN`. */
 export function fakeDigest(label: string): string {
   return `sha256:${createHash('sha256').update(label).digest('hex')}`;
 }
 
-/**
- * An in-toto v1 statement with the bundle digest at the path `SlsaVerifier` and
- * `apps/kthx-engine-verifier` read it from.
- */
 export function fakeStatement(input: {
   builderId: string;
   bundleDigest: string;

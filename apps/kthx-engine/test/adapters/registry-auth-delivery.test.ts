@@ -1,8 +1,3 @@
-/**
- * A registry credential reaches the builder on the container's environment,
- * never in the BuildKit program, which is stored in API objects anyone with
- * `get` can read.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   buildKitProgram,
@@ -21,10 +16,6 @@ const AUTH: readonly RegistryAuth[] = [
 ];
 
 describe('the Docker config a builder is handed', () => {
-  /**
-   * BuildKit reads Docker Hub credentials only under the legacy index URL;
-   * under either hostname the push fails with `push access denied`.
-   */
   test('files Docker Hub under the key BuildKit reads it from', () => {
     const config = dockerConfigFor(AUTH);
     expect(config).not.toBeNull();
@@ -35,7 +26,6 @@ describe('the Docker config a builder is handed', () => {
         },
       },
     });
-    // `docker.io`, as operators store it, maps to the same key.
     expect(
       JSON.parse(dockerConfigFor([{ ...AUTH[0]!, host: 'docker.io' }]) ?? '{}'),
     ).toEqual(JSON.parse(config ?? '{}'));
@@ -50,7 +40,6 @@ describe('the Docker config a builder is handed', () => {
     });
   });
 
-  /** Null, so a route with no credential sets no variable at all. */
   test('is absent entirely when there is no credential', () => {
     expect(dockerConfigFor([])).toBeNull();
   });
@@ -78,19 +67,11 @@ describe('the BuildKit program', () => {
     expect(program).toContain(`unset ${REGISTRY_AUTH_VAR}`);
   });
 
-  /**
-   * Only the environment varies, so a build object never shows whether a
-   * credential exists.
-   */
   test('is the same program either way', () => {
     expect(program).toContain(`if [ -n "\${${REGISTRY_AUTH_VAR}:-}" ]`);
   });
 });
 
-/**
- * The cloud builder pushes with its metadata-server identity and with stored
- * credentials at once, and both must be written to one Docker config.
- */
 describe('the cloud build route', () => {
   async function stepFor(registryAuth: readonly RegistryAuth[]) {
     let submitted: unknown;
@@ -124,7 +105,6 @@ describe('the cloud build route', () => {
         artifactType: 'image',
         kind: 'service',
         platform: { os: 'linux', arch: 'amd64' },
-        // One of each: a host the metadata token covers, and one it does not.
         destinations: [
           'a-region-docker.pkg.dev/a-project/i/an-app/web',
           'registry-1.docker.io/an-owner/web',
@@ -137,7 +117,6 @@ describe('the cloud build route', () => {
         buildSecrets: [],
       },
     )) {
-      // drained for the submit; the route reports the 500 as a failure
     }
 
     const body = submitted as {
@@ -160,13 +139,7 @@ describe('the cloud build route', () => {
     expect(step.args.join('\n')).not.toContain(TOKEN);
   });
 
-  /**
-   * The prelude adds to the variable the program reads, since the program's
-   * `DOCKER_CONFIG=$(mktemp -d)` hides any config written before it.
-   */
   test('mints its own credential into the same document, never over it', async () => {
-    // The build service turns the route's `$$` escape back into `$` before sh
-    // sees it.
     const program = (await stepFor(AUTH)).args.join('\n').replaceAll('$$', '$');
 
     expect(program).toContain(`${REGISTRY_AUTH_VAR}="{\\"auths\\":{`);
@@ -174,10 +147,6 @@ describe('the cloud build route', () => {
     expect(program.split('DOCKER_CONFIG=$(mktemp -d)')).toHaveLength(2);
   });
 
-  /**
-   * The build service reads `$UPPERCASE` and `${UPPERCASE}` in step fields as
-   * substitutions and refuses unknown ones, so those must arrive `$$`-escaped.
-   */
   test('submits no unescaped dollar the service reads as a substitution', async () => {
     const step = await stepFor(AUTH);
 
@@ -209,13 +178,11 @@ describe('the in-cluster route', () => {
       api: {
         apply: async (object: KubernetesObject) => {
           applied.push(object);
-          // The route yields this as a refusal, before polling for a pod.
           throw new Error('caught after the Job was composed');
         },
       } as never,
     });
 
-    // One step is enough: the Job is applied before the first yield.
     await route
       .build(
         {

@@ -1,6 +1,4 @@
 ---
-# The TestRun the CronJob recreates. Declared directly, it would run only when
-# Flux recreated it.
 apiVersion: v1
 kind: ConfigMap
 metadata:

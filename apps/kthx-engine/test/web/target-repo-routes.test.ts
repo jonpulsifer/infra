@@ -95,7 +95,6 @@ describe('listTargets and listRepositories over route boundary', () => {
     await connectTarget(clusterInput({ vessel: 'folly-cluster' }), ctx);
 
     const routes = serve(ctx, true);
-    // `options` come back only when the payload states what is being placed.
     const res = await routes[pathFor('listTargets')]!(
       post(pathFor('listTargets'), {
         kind: 'service',

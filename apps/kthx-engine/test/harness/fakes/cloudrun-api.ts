@@ -1,54 +1,29 @@
-/**
- * The Cloud Run v2, admission-policy and Cloud Scheduler APIs behind the real
- * adapter. A write answers with an `Operation`, readiness arrives on a later
- * read, and a field the v2 schema does not define is refused.
- */
 import type { Fetcher } from '../../../src/adapters/deploy/cloud/http.ts';
 import { CLOUD_ENDPOINTS } from '../installation.ts';
 
 export interface RecordedCloudRequest {
   method: string;
-  /** Path and query. */
   url: string;
   path: string;
   body: unknown;
 }
 
-/** Status fields merged into a resource on its nth read, or `null` for none. */
 export type ServiceScript = (reads: number) => Record<string, unknown> | null;
 
 export interface FakeCloudRunOptions {
   readonly project?: string;
   readonly region?: string;
   readonly service?: ServiceScript;
-  /** When set, every Cloud Run `PATCH` answers with this. */
   readonly refuse?: { status: number; body: unknown };
-  /** When set, listing a collection answers with this. */
   readonly refuseList?: { status: number; body: unknown };
-  /** When set, `:setIamPolicy` answers with this. */
   readonly refuseIam?: { status: number; body: unknown };
-  /** When set, every Cloud Scheduler request answers with this. */
   readonly refuseScheduler?: { status: number; body: unknown };
-  /** The admission policy the project reports; `null` or absent answers 404. */
   readonly admissionPolicy?: Record<string, unknown> | null;
-  /**
-   * Each Job's existing runs, in the order the API lists them. `executions.list`
-   * documents no order, so seed oldest-first to hold an adapter to sorting.
-   */
   readonly executions?: Readonly<Record<string, readonly unknown[]>>;
-  /**
-   * How many reads of a new resource answer 404 before it is visible, 1 by
-   * default: it is created behind the `Operation`, so a first deploy's next read
-   * loses the race.
-   */
   readonly createLatencyReads?: number;
   readonly token?: string;
 }
 
-/**
- * `true` accepts anything under a member, an object descends, and a one-element
- * array applies to every element. Google's parsers refuse unlisted members too.
- */
 type ServiceSchema =
   | true
   | { [member: string]: ServiceSchema }
@@ -118,10 +93,6 @@ const SERVICE_SCHEMA: ServiceSchema = {
   threatDetectionEnabled: true,
 };
 
-/**
- * A Job's inner template: a revision's container one level deeper, without
- * `scaling`, `revision`, `sessionAffinity` or `healthCheckDisabled`.
- */
 const TASK_TEMPLATE: ServiceSchema = {
   containers: [CONTAINER],
   volumes: true,
@@ -135,7 +106,6 @@ const TASK_TEMPLATE: ServiceSchema = {
   gpuZonalRedundancyDisabled: true,
 };
 
-/** A Job's outer template, which holds no container itself. */
 const EXECUTION_TEMPLATE: ServiceSchema = {
   labels: true,
   annotations: true,
@@ -166,10 +136,6 @@ const SCHEMAS: Record<string, ServiceSchema> = {
   jobs: JOB_SCHEMA,
 };
 
-/**
- * A Cloud Scheduler v1 `Job`. `pubsubTarget` and `oidcToken` pass the schema but
- * fail {@link FakeCloudRun.tick}, which fires only an `oauthToken` HTTP target.
- */
 const SCHEDULER_JOB_SCHEMA: ServiceSchema = {
   name: true,
   description: true,
@@ -189,21 +155,14 @@ const SCHEDULER_JOB_SCHEMA: ServiceSchema = {
   },
 };
 
-/** Five unix-cron fields, checked only for shape; the real API parses each. */
 const CRON = /^\S+(\s+\S+){4}$/;
 
-/**
- * A bearer token of this prefix plus an email calls as that service account,
- * which is how a scheduled fire differs from the controller.
- */
 const SERVICE_ACCOUNT_TOKEN = 'sa:';
 
 const INVOKER = 'roles/run.invoker';
 
-/** `:run` is refused outside this collection. */
 const JOBS_COLLECTION = 'jobs';
 
-/** The path of the first member the schema does not name, or `null`. */
 function unknownMember(
   document: unknown,
   schema: ServiceSchema,
@@ -233,7 +192,6 @@ function unknownMember(
   return null;
 }
 
-/** The v2 API rejects labels in these namespaces. */
 const RESERVED_LABEL_NAMESPACES = [
   'run.googleapis.com',
   'cloud.googleapis.com',
@@ -263,7 +221,6 @@ function labelProblem(labels: unknown, where: string): string | null {
   return null;
 }
 
-/** The default: ready on the second read after apply. */
 const READY: ServiceScript = (reads) =>
   reads < 2
     ? { terminalCondition: { type: 'Ready', state: 'CONDITION_RECONCILING' } }
@@ -282,18 +239,13 @@ export class FakeCloudRun {
   readonly requests: RecordedCloudRequest[] = [];
   readonly operations: { name: string; done: boolean }[] = [];
 
-  /** Keyed by `<collection>/<id>`, since a Service and a Job may share a name. */
   private readonly resources = new Map<string, Record<string, unknown>>();
-  /** Scheduler jobs by full resource name, which can equal a Cloud Run Job's. */
   private readonly schedules = new Map<string, Record<string, unknown>>();
-  /** `:setIamPolicy` bodies, by `<collection>/<id>`. */
   private readonly policies = new Map<string, unknown>();
   private readonly reads = new Map<string, number>();
-  /** 404 reads a just-created resource still owes. */
   private readonly creating = new Map<string, number>();
   private nextOperation = 1;
   private nextRun = 1;
-  /** Each Job's runs in list order; `:run` prepends. */
   private readonly executions = new Map<string, unknown[]>();
   private readonly options: FakeCloudRunOptions;
 
@@ -320,7 +272,6 @@ export class FakeCloudRun {
     return this.options.region ?? 'somewhere';
   }
 
-  /** The adapter's token provider, the controller's own token. */
   token = (): string => this.options.token ?? 'federated-token';
 
   service(id: string): Record<string, unknown> | undefined {
@@ -349,7 +300,6 @@ export class FakeCloudRun {
     return this.schedules.get(`${this.parent()}/jobs/${id}`);
   }
 
-  /** Deletes the schedule out of band. */
   deschedule(id: string): void {
     this.schedules.delete(`${this.parent()}/jobs/${id}`);
   }
@@ -358,10 +308,6 @@ export class FakeCloudRun {
     return [...this.schedules.keys()].sort();
   }
 
-  /**
-   * Fires every scheduler job once through `fetch` as the account it names, so a
-   * fire needs `roles/run.invoker` on the Job. Returns statuses in name order.
-   */
   async tick(): Promise<number[]> {
     const fired: number[] = [];
     for (const name of this.scheduled()) {
@@ -400,7 +346,6 @@ export class FakeCloudRun {
 
   fetch: Fetcher = async (request) => {
     const url = new URL(request.url);
-    // A scheduled `jobs.run` has an empty body, which reads as `null`.
     const sent =
       request.method === 'GET' || request.method === 'DELETE'
         ? ''
@@ -413,7 +358,6 @@ export class FakeCloudRun {
       body,
     });
 
-    // Only a scheduled fire sets `caller`; every other call is the controller's.
     const authorization = request.headers.get('authorization') ?? '';
     const caller = authorization.startsWith(`Bearer ${SERVICE_ACCOUNT_TOKEN}`)
       ? authorization.slice(`Bearer ${SERVICE_ACCOUNT_TOKEN}`.length)
@@ -437,8 +381,6 @@ export class FakeCloudRun {
       });
     }
 
-    // A ref naming the wrong collection 404s instead of reading the other
-    // collection's resource of the same name.
     const [collection, ...segments] = url.pathname
       .slice(parent.length)
       .split('/');
@@ -459,7 +401,6 @@ export class FakeCloudRun {
       return json(200, { [collection]: [...this.held(collection)] });
     }
 
-    // Before the `<name>[:verb]` split, which would read `executions` as a name.
     const runs = rest.match(/^([^/:]+)\/executions$/);
     if (runs !== null) {
       if (request.method !== 'GET') {
@@ -470,7 +411,6 @@ export class FakeCloudRun {
       if (!this.resources.has(`${collection}/${runs[1]}`)) {
         return json(404, notFound());
       }
-      // `executions.list` documents a page size and no order.
       const page = Number(url.searchParams.get('pageSize') ?? '0');
       const held = this.runsOf(runs[1] as string);
       return json(200, {
@@ -482,14 +422,10 @@ export class FakeCloudRun {
     if (name === undefined || name === '') return json(404, notFound());
     const key = `${collection}/${name}`;
 
-    // `jobs.run` answers with an `Operation` whose metadata is the new
-    // Execution, which then appears in the Job's runs.
     if (verb === 'run') {
       if (collection !== JOBS_COLLECTION || !this.resources.has(key)) {
         return json(404, notFound());
       }
-      // The controller holds `roles/run.admin` on the project. Any other caller
-      // needs `roles/run.invoker` on this Job's current policy.
       if (caller !== null && !this.mayRun(key, caller)) {
         return json(permissionDenied().status, permissionDenied().body);
       }
@@ -512,8 +448,6 @@ export class FakeCloudRun {
       if (this.options.refuseIam !== undefined) {
         return json(this.options.refuseIam.status, this.options.refuseIam.body);
       }
-      // Domain-restricted sharing refuses `allUsers` with this message. Public
-      // reach goes through the Service's `invokerIamDisabled` instead.
       const bindings =
         (body as { policy?: { bindings?: { members?: string[] }[] } })?.policy
           ?.bindings ?? [];
@@ -567,10 +501,6 @@ export class FakeCloudRun {
     );
   }
 
-  /**
-   * Cloud Scheduler has no upsert: `jobs.create` answers 409 for an existing name
-   * and `jobs.patch` answers 404 for a missing one.
-   */
   private schedulerResponse(method: string, url: URL, body: unknown): Response {
     if (this.options.refuseScheduler !== undefined) {
       return json(
@@ -589,7 +519,6 @@ export class FakeCloudRun {
       this.schedules.delete(addressed);
       return json(200, {});
     }
-    // Never scheduled and deleted out of band both answer 404, as they do live.
     if (method === 'GET') {
       const held =
         addressed === null ? undefined : this.schedules.get(addressed);
@@ -597,7 +526,6 @@ export class FakeCloudRun {
         ? json(404, notFound())
         : json(200, { ...held, state: 'ENABLED' });
     }
-    // `patch` addresses the job and `create` addresses its parent.
     if (method === 'PATCH') {
       if (addressed === null || !this.schedules.has(addressed)) {
         return json(404, notFound());
@@ -664,7 +592,6 @@ export class FakeCloudRun {
   }
 
   private readResponse(key: string): Response {
-    // The resource is created behind its `Operation`, so an early read 404s.
     const owed = this.creating.get(key) ?? 0;
     if (owed > 0) {
       this.creating.set(key, owed - 1);
@@ -673,7 +600,6 @@ export class FakeCloudRun {
     const held = this.resources.get(key);
     if (held === undefined) return json(404, notFound());
 
-    // The terminal condition arrives after the resource exists, so `apply` polls.
     const script = this.options.service ?? READY;
     const reads = (this.reads.get(key) ?? 0) + 1;
     this.reads.set(key, reads);
@@ -691,8 +617,6 @@ export class FakeCloudRun {
     if (this.options.refuse !== undefined) {
       return json(this.options.refuse.status, this.options.refuse.body);
     }
-    // A masked write replaces only the named fields. Any template change is a
-    // new revision, so the read count starts over.
     const mask = url.searchParams.get('updateMask');
     if (mask !== null) {
       const held = this.resources.get(key);
@@ -708,7 +632,6 @@ export class FakeCloudRun {
       this.reads.set(key, 0);
       return json(200, this.operation(name, false));
     }
-    // Only `allowMissing=true` lets a `PATCH` create.
     if (
       !this.resources.has(key) &&
       url.searchParams.get('allowMissing') !== 'true'
@@ -722,7 +645,6 @@ export class FakeCloudRun {
     const stored = {
       ...document,
       name,
-      // Only a Service is addressable.
       ...(collection === 'services'
         ? { uri: `https://${name}.run.example.test` }
         : {}),
@@ -735,7 +657,6 @@ export class FakeCloudRun {
     return json(200, this.operation(name, false));
   }
 
-  /** Why the API would refuse this document, or `null` if it would not. */
   private schemaProblem(
     collection: string,
     document: Record<string, unknown>,
@@ -772,7 +693,6 @@ export class FakeCloudRun {
     return null;
   }
 
-  /** A real operation always carries the `name` it is polled by. */
   private operation(id: string, done: boolean): unknown {
     const name = `projects/${this.project}/locations/${this.region}/operations/op-${this.nextOperation++}`;
     this.operations.push({ name, done });
@@ -815,17 +735,12 @@ function setPath(
   setPath(next, rest, value);
 }
 
-/** The `@type` of a `google.rpc.ErrorInfo` detail. */
 const ERROR_INFO = 'type.googleapis.com/google.rpc.ErrorInfo';
 
 function notFound(): unknown {
   return { error: { message: 'not found', status: 'NOT_FOUND' } };
 }
 
-/**
- * The API is switched off in the project. It serves every API here: the adapter
- * reads the ErrorInfo `reason`, which is the same whichever service is off.
- */
 export function serviceDisabled(consumer?: string): {
   status: number;
   body: unknown;
@@ -840,7 +755,6 @@ export function serviceDisabled(consumer?: string): {
           {
             '@type': ERROR_INFO,
             reason: 'SERVICE_DISABLED',
-            // The consumer project, which may differ from the one in the URL.
             ...(consumer === undefined
               ? {}
               : { metadata: { consumer: `projects/${consumer}` } }),

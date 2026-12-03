@@ -1,10 +1,3 @@
-/**
- * The owner's words, from ElevenLabs Scribe over one realtime WebSocket per
- * call: `@repo/mate-voice-speech` runs the session, and this wrapper turns
- * each Discord Opus frame into the 48 kHz mono it hears. Discord sends
- * nothing in silence, so the session's ticker fills the gaps. Logs carry
- * counts, never audio or words.
- */
 import {
   ScribeSession,
   type ScribeSessionOptions,
@@ -25,11 +18,9 @@ export {
 } from '@repo/mate-voice-speech';
 
 export interface ScribeOptions extends Omit<ScribeSessionOptions, 'decoder'> {
-  /** Opus to s16le 48 kHz stereo, made when the session opens. */
   decoder(): Decoder;
 }
 
-/** A Scribe session fed Discord's Opus frames. */
 export class ScribeEars extends ScribeSession {
   constructor(options: ScribeOptions) {
     super({

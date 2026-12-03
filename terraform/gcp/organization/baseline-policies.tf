@@ -1,6 +1,3 @@
-# Cloud Security Baseline org policies: https://cloud.google.com/resource-manager/docs/manage-baseline-constraints
-# Google defines and updates what each managed (.managed.) constraint enforces.
-
 resource "google_org_policy_policy" "managed_disableServiceAccountKeyCreation" {
   name   = "${data.google_organization.org.name}/policies/iam.managed.disableServiceAccountKeyCreation"
   parent = data.google_organization.org.name

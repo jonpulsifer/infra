@@ -1,6 +1,3 @@
-// Mounted, because detection runs from an effect. The creation screen asks
-// `inspectRepository` on open, lists every directory it read, picks none of
-// several, and does not re-apply a proposal when a draft is reopened.
 import {
   afterAll,
   beforeAll,
@@ -57,7 +54,6 @@ const unsupported = (scope: string, detail: string): InspectedScope => ({
   detail,
 });
 
-// What `inspectRepository` answers.
 let scopes: readonly InspectedScope[] = [];
 let called: string[] = [];
 let saved: Draft[] = [];
@@ -84,7 +80,6 @@ beforeAll(() => {
         };
       }
       if (name === 'saveCreationDraft') {
-        // What the screen decided alone shows only in what it wrote back.
         saved.push((JSON.parse(init.body) as { draft: Draft }).draft);
         return {
           json: async () => ({
@@ -93,7 +88,6 @@ beforeAll(() => {
           }),
         };
       }
-      // `listTargets` re-resolves placement when detection moves the kind.
       return {
         json: async () => ({ ok: true, value: { options: TARGET_OPTIONS } }),
       };
@@ -129,8 +123,6 @@ async function mount(draft: Draft) {
       />,
     );
   });
-  // The read is issued from a first-render effect, so its answer lands on the
-  // turn after the mount.
   await act(async () => {});
   return {
     text: () => container.textContent,
@@ -178,7 +170,6 @@ describe('the screen reads the repository it opens on', () => {
   });
 
   test('a draft nobody has pointed anywhere reads nothing, and asks', async () => {
-    // `startCreationDraft` preselects no repository.
     const screen = await mount({
       ...clean,
       source: { kind: 'repo', repo: '', url: '', subpath: '.' },
@@ -187,9 +178,7 @@ describe('the screen reads the repository it opens on', () => {
     expect(called).not.toContain('inspectRepository');
     const text = screen.text();
     expect(text).toContain('Import your code');
-    // Both tiles are on this page, so the header names neither.
     expect(text).toContain('Upload an archive');
-    // None of the plan rows is on screen yet.
     for (const row of ['Code', 'Type', 'Where it runs']) {
       expect(text).not.toContain(row);
     }
@@ -226,7 +215,6 @@ describe('every directory it read is on the screen', () => {
       expect(text).toContain(scope);
     }
     expect(text).toContain('no package.json, go.mod or Dockerfile');
-    // Not even the alphabetically first candidate is chosen.
     expect(text).toContain('Nothing is chosen to deploy from example/almanac');
     expect(text).toContain('to fix above');
 
@@ -252,7 +240,6 @@ describe('every directory it read is on the screen', () => {
 
     expect(text).toContain('go.mod is in this directory');
     expect(text).not.toContain('Nothing is chosen');
-    // The proposed Component is named after its scope.
     expect(text).toContain('only');
 
     screen.unmount();
@@ -272,7 +259,6 @@ describe('every directory it read is on the screen', () => {
     });
     const text = screen.text();
 
-    // The row opens itself, so the directory list is on screen.
     expect(text).toContain('does not know how to build . in example/almanac');
     expect(text).toContain('just prose in this directory.');
     expect(text).toContain('Directories in this repo');
@@ -304,8 +290,6 @@ describe('every directory it read is on the screen', () => {
   });
 });
 
-// Drafts reopen by URL, so the read that fills a fresh draft runs again.
-// Re-applying its proposal would revert, and then save, what someone decided.
 describe('a draft somebody already answered', () => {
   test('a corrected kind and a typed Component survive the read on open', async () => {
     scopes = [
@@ -335,15 +319,12 @@ describe('a draft somebody already answered', () => {
     const text = screen.text();
     expect(text).toContain('TypeJob');
     expect(text).toContain('corrected');
-    // Applying the read would rename `api-worker` after the scope and save, so
-    // no save means the typed name stands.
     expect(saved).toEqual([]);
 
     screen.unmount();
   });
 
   test('a directory the operator typed is not swapped for the one candidate', async () => {
-    // The sole candidate is proposed only for a draft nobody has answered.
     scopes = [
       detected('apps/hub', 'service', 'Bun — a start script is declared'),
     ];
@@ -366,8 +347,6 @@ describe('a draft somebody already answered', () => {
   });
 
   test('but choosing another repository is not a reopen', async () => {
-    // The guard is stored on the draft, so it must reset with the repository or
-    // the new repository's read would apply nothing.
     const answered = draftReducer(clean, {
       type: 'detect',
       scope: 'apps/api',
@@ -393,7 +372,6 @@ describe('a draft somebody already answered', () => {
   });
 
   test('a reason read elsewhere says which directory it is about', async () => {
-    // The draft names `docs`, but the reason was read in `apps/api`.
     scopes = [
       detected('apps/api', 'service', 'Bun — a start script is declared'),
     ];
@@ -423,8 +401,6 @@ describe('a draft somebody already answered', () => {
   });
 });
 
-// A settled edit to the root directory field reads that one path. Tested as a
-// decision, because the DOM shim has no event system.
 describe('a read about one directory', () => {
   const repo: Draft = {
     ...clean,
@@ -507,7 +483,6 @@ describe('a read about one directory', () => {
   });
 
   test('a sole candidate elsewhere is not an answer about the named directory', () => {
-    // Falling through to the sole candidate would rewrite the typed path.
     const found = [unsupported('docs', 'just prose in this directory.')];
 
     expect(

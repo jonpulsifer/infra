@@ -1,5 +1,3 @@
-# Native arm64 build, OCI image build and binary-cache role. forge imports it and builds for the
-# Pi fleet, including the armv6l cross configurations.
 {
   config,
   lib,
@@ -69,7 +67,6 @@ in
       distributedBuilds = cfg.serveRemoteBuilders;
     };
 
-    # Remote builds arrive over sshd; the tailnet and the lab VLAN firewall are the network gate.
     services.openssh.openFirewall = mkIf cfg.serveRemoteBuilders true;
 
     virtualisation.docker.enable = cfg.ociBuilder;
@@ -77,8 +74,6 @@ in
       pkgs.docker-buildx
     ];
 
-    # Clients pin the public half of the signing key, nix/secrets/<host>-harmonia-cache.pub.
-    # An nginx vhost in the host config fronts this localhost listener.
     services.harmonia.cache = mkIf (cfg.binaryCache == "harmonia") {
       enable = true;
       signKeyPaths = [ cfg.binaryCacheSigningKeyPath ];

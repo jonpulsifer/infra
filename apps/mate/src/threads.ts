@@ -1,9 +1,3 @@
-/**
- * The thread state machine. The concurrency caps, the queues and the daily turn
- * budgets span every surface, one lane for interactive profiles and one for
- * the rest. Each thread's memory lives in the brain's store; this engine owns
- * its row in `mate_threads` and the turns it runs.
- */
 import {
   type Brain,
   type BrainSession,
@@ -84,12 +78,9 @@ import type { Wakes } from './wakes.ts';
 
 export type { Inbound };
 
-/** A trusted trigger's thread. */
 export interface Start {
   readonly ref: ThreadRef;
-  /** An automation or job profile. */
   readonly profile: string;
-  /** On the surface's allowlist: Slack's stream recipient and the turn mark's asker. */
   readonly asker: string;
   readonly text: string;
 }
@@ -109,17 +100,14 @@ interface Prompt {
   raw: string;
   authorId: string;
   message: MessageRef;
-  /** The profile this message's own `+id` asked for, checked against the row. */
   readonly asked: string | null;
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
 
 interface Thread {
-  /** Unique across every surface. */
   key: string;
   ref: ThreadRef;
   surface: Surface;
-  /** The row's once it loads; until then the profile the thread was created under. */
   profile: Profile;
   state: ThreadState;
   row: ThreadRow | null;
@@ -127,41 +115,25 @@ interface Thread {
   pending: Prompt[];
   turns: number;
   quiet: Handle | null;
-  /** The status line shown while the thread waits for a turn. */
   progress: Progress | null;
-  /** Set when the session did not resume; the next prompt carries the transcript. */
   replay: boolean;
-  /** Catches a Stop that arrives before the prompt reaches the brain. */
   stopRequested: boolean;
-  /**
-   * Serializes marks: a turn refused on arrival marks its message twice in
-   * one tick, and applied out of order the stale mark would stay.
-   */
   marks: Promise<void>;
-  /** The running turn or resume, with every write after it. */
   task: Promise<void> | null;
   restoreAttempts: number;
-  /** Set once the thread is deleted, so a turn ending late writes nothing. */
   removed: boolean;
-  /** A job restored before its first turn: its release says so. */
   unrun: boolean;
 }
 
 export const THREAD_NAME_MAX = 100;
-/** Resumes of one turn before a restart discards it instead. */
 export const MAX_RESUMES = 2;
 export const RESTORE_RETRY_MS = 30_000;
 export const RESTORE_ATTEMPTS = 10;
-/** SIGTERM: how long running turns may take to finish on their own. */
 export const DRAIN_MS = 20_000;
 export const ABANDON_MS = 8_000;
 export const ABANDON_WAIT_MS = 3_000;
 const DAY_MS = 86_400_000;
 
-/**
- * A turn slot is held while a thread opens or runs a turn, and while a thread
- * restored at boot still has a cut-off turn to resume or settle.
- */
 function holdsSlot(thread: Thread): boolean {
   return (
     thread.state === 'opening' ||
@@ -170,7 +142,6 @@ function holdsSlot(thread: Thread): boolean {
   );
 }
 
-/** Where a command came from, and so where its answers go. */
 export interface CommandContext {
   readonly surface: Surface;
   readonly thread: ThreadRef;
@@ -181,9 +152,7 @@ export interface Command {
   run(context: CommandContext): Promise<void>;
 }
 
-/** Commands to mate itself, which never reach the brain or take a turn. */
 export interface Commands {
-  /** The command a whole message names, its mention stripped, or null for a prompt. */
   parse(text: string): Command | null;
 }
 
@@ -196,28 +165,21 @@ export interface ThreadsDeps {
   surfaces: readonly Surface[];
   brain: Brain;
   store: ThreadStore;
-  /** Resolves when the store comes up; a failed rehydrate runs again then. */
   storeReady?: Promise<void>;
-  /** Threads whose pre-cutover sandbox had a turn in flight. */
   inherited?: readonly ThreadRef[];
   clock: Clock;
   log: Log;
   config: ThreadsConfig;
   editCadenceMs?: number;
-  /** How long a run of text is a step before it becomes the answer. */
   runGraceMs?: number;
   progressCadenceMs?: number;
   metrics?: Instruments;
   commands?: Commands;
-  /** Tests add an automation profile; PROFILES otherwise. */
   profiles?: ReadonlyMap<string, Profile>;
-  /** A Stop cancels the thread's pending wake. */
   wakes?: Pick<Wakes, 'cancel'> | null;
-  /** Personal preference commands from authenticated users. */
   instructions?: PersonalInstructions;
 }
 
-/** An owner message of exactly this, in a thread mate holds, is a Stop. */
 export const STOP_WORD = 'stop';
 
 export function stripMention(content: string, me: string): string {
@@ -243,7 +205,6 @@ function keeps(profile: string, asked: string): string {
   return `${RUNS_AS} ${profile} — a thread keeps the profile it opened with; start a new thread for +${asked}`;
 }
 
-/** A `+id` wider than the asker's own profile, which bounds their threads. */
 export function ceilingRefusal(asked: string, ceiling: string): string {
   return `${PROFILE_CEILING} +${asked} — your threads run as ${ceiling} or narrower`;
 }
@@ -266,10 +227,6 @@ export class Threads {
     string,
     Promise<ThreadRow | undefined>
   >();
-  /**
-   * Threads mate opened only to refuse a `+id`, with the refusal: never
-   * adopted, and a message in one is refused again.
-   */
   private readonly refused = new Map<string, string>();
   private readonly metrics: Instruments;
   private readonly profiles: ReadonlyMap<string, Profile>;
@@ -277,9 +234,7 @@ export class Threads {
   private hydrating = 0;
   private storeUp = false;
   private draining = false;
-  /** SIGTERM answered the queue; a message from here on is answered at once. */
   private quiesced = false;
-  /** Slots of deleted threads whose turn the brain has not let go of yet. */
   private readonly forgetting: Record<Lane, number> = {
     interactive: 0,
     automation: 0,
@@ -311,26 +266,17 @@ export class Threads {
     return [...this.surfaces.keys()];
   }
 
-  /** Registers a thread from before a restart, so a reply in it needs no mention. */
   adopt(ref: ThreadRef): void {
     if (this.refused.has(threadKey(ref))) return;
     const surface = this.surfaces.get(ref.surface);
     if (surface) this.ensure(surface, ref);
   }
 
-  /**
-   * Surfaces connect independently, so each rehydrates only its own threads.
-   * Returns once the rows are in memory; opens and resumes run behind it.
-   */
   async add(surface: Surface, options: AddOptions = {}): Promise<void> {
     this.surfaces.set(surface.name, surface);
     if (options.rehydrate ?? true) await this.rehydrate(surface.name);
   }
 
-  /**
-   * Loads the open rows, `only` one surface's when given, then opens each in
-   * the background. Messages that arrive meanwhile wait until the rows are in.
-   */
   async rehydrate(only?: SurfaceName): Promise<void> {
     const { store, log } = this.deps;
     this.hydrating += 1;
@@ -357,7 +303,6 @@ export class Threads {
             threadId: row.ref.id,
             profile: row.profile,
           });
-          // Logged once: a reply reopens it under an image that declares it.
           await store.patch(row.key, { state: 'closed' }).catch((error) => {
             this.metrics.storeFailed('rows');
             log.warn('a thread row could not be written', {
@@ -378,7 +323,6 @@ export class Threads {
         thread.profile = profile;
         thread.row = row;
         thread.turns = row.turns;
-        // A start cut off between its row and its turn.
         thread.unrun = profile.mode === 'job' && row.turns === 0 && !row.turn;
         this.to(thread, 'rehydrating');
         restoring.push(thread);
@@ -402,13 +346,6 @@ export class Threads {
     }
   }
 
-  /**
-   * A trusted internal trigger: opens a thread under an automation or job
-   * profile and queues `text`. The row is the attempt: once it exists no
-   * trigger starts this thread again, so a refused or failed first turn is
-   * told once in the thread, never on every tick. Bot-authored Slack events
-   * must never enter onMessage. False when the thread exists.
-   */
   async start({ ref, profile: id, asker, text }: Start): Promise<boolean> {
     const surface = this.surfaces.get(ref.surface);
     if (
@@ -436,7 +373,6 @@ export class Threads {
     );
     thread.row = row;
     thread.turns = row.turns;
-    // In the thread, so a replay after the session is set aside still has it.
     await surface.post(ref, assignmentPost(text)).catch((error) =>
       this.deps.log.warn('the assignment could not be posted', {
         threadId: ref.id,
@@ -458,21 +394,16 @@ export class Threads {
     const { log } = this.deps;
     const surface = this.surfaces.get(message.surface);
     if (!surface || message.authorIsBot) return;
-    // Read back as a human's, mate's own post would answer itself. Not every
-    // Slack message shape flags a bot.
     if (message.authorId === surface.me) return;
-    // A reply in a thread mate owns needs no mention, so this is its only gate.
     if (!surface.allowedUserIds.has(message.authorId)) return;
     if (this.hydrating > 0) {
       this.backlog.push(message);
       return;
     }
-    // The web has no mentions, and its attachments keep their indentation.
     const stripped =
       surface.name === 'web'
         ? message.content.trim()
         : stripMention(message.content, surface.me);
-    // The tag rides this prompt, so no later message changes what it asked for.
     const tag = profileTag(stripped);
     const prompt: Prompt = {
       text: tag ? tag.text : stripped,
@@ -571,13 +502,10 @@ export class Threads {
       return;
     }
     if (line) {
-      // A Slack mention inside a thread mate holds no Thread for, perhaps one
-      // with a closed row: refuse this message, not the thread.
       if (message.threadId && ref.id === message.threadId) {
         await this.refuse(surface, ref, prompt.message, line);
         return;
       }
-      // Before any await: Discord's ThreadCreate can adopt the thread first.
       const key = threadKey(ref);
       this.refused.set(key, line);
       const early = this.threads.get(key);
@@ -585,7 +513,6 @@ export class Threads {
         this.threads.delete(key);
       }
       await this.refuse(surface, ref, prompt.message, line);
-      // So a restarted mate does not adopt it.
       await surface
         .archive?.(ref)
         .catch((error) =>
@@ -594,19 +521,11 @@ export class Threads {
       return;
     }
     const thread = this.ensure(surface, ref, profile);
-    // Discord's ThreadCreate can adopt the thread first, under the default.
     if (!thread.row && thread.pending.length === 0) thread.profile = profile;
     if (command) this.command(command, thread, message.authorId);
     else this.accept(thread, prompt);
   }
 
-  /**
-   * A thread mate has a row for and holds no Thread for: one closed or
-   * finished before a restart, or whose Discord thread was archived. It
-   * continues under its row's profile, as it would without the restart.
-   * Concurrent lookups of one thread share a read, so its messages keep
-   * their order.
-   */
   private async recall(
     surface: Surface,
     inside: ThreadRef,
@@ -633,7 +552,6 @@ export class Threads {
     const held = this.threads.get(key);
     if (held || !row) return held;
     const profile = this.profiles.get(row.profile);
-    // An undeclared profile is refused at the open, as for a mention.
     if (!profile) return this.ensure(surface, row.ref);
     const thread = this.ensure(surface, row.ref, profile);
     thread.row = row;
@@ -655,7 +573,6 @@ export class Threads {
     );
   }
 
-  /** Why a message in a known thread runs nothing: its `+id` cannot run here. */
   private knownRefusal(
     thread: Thread,
     asked: string | null,
@@ -683,7 +600,6 @@ export class Threads {
     return `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`;
   }
 
-  /** A thread that holds no Thread: the line, and its message marked failed. */
   private async refuse(
     surface: Surface,
     ref: ThreadRef,
@@ -700,7 +616,6 @@ export class Threads {
     );
   }
 
-  /** Posts one line and leaves any status line where it is. */
   private async say(
     surface: Surface,
     ref: ThreadRef,
@@ -714,7 +629,6 @@ export class Threads {
     );
   }
 
-  /** Runs beside any turn, and a failure is only logged. */
   private command(command: Command, thread: Thread, authorId: string): void {
     void command
       .run({ surface: thread.surface, thread: thread.ref, authorId })
@@ -740,15 +654,9 @@ export class Threads {
     await this.stop(thread, false);
   }
 
-  /**
-   * Cancels the running turn, then the pending wake, so neither a slow store
-   * nor the dying turn's own `wake` call outlives the Stop. `say` answers a
-   * typed stop that found neither.
-   */
   private async stop(thread: Thread, say: boolean): Promise<void> {
     const running = thread.state === 'turn';
     if (running) {
-      // A turn still building its prompt has nothing in the brain to cancel.
       thread.stopRequested = true;
       if (thread.session) await this.deps.brain.cancel(thread.session);
     }
@@ -758,11 +666,6 @@ export class Threads {
     }
   }
 
-  /**
-   * A wake (wakes.ts): continues a thread mate has a row for under the row's
-   * profile, as `asker`'s reply would. `text` is posted first, so the thread
-   * shows why it moved, and replays as history. False when there is no row.
-   */
   async wake({ ref, asker, text }: Omit<Start, 'profile'>): Promise<boolean> {
     const surface = this.surfaces.get(ref.surface);
     if (!surface?.allowedUserIds.has(asker)) return false;
@@ -783,7 +686,6 @@ export class Threads {
     return true;
   }
 
-  /** Posts a line in a thread on its surface. Never throws. */
   async post(ref: ThreadRef, text: string): Promise<void> {
     const surface = this.surfaces.get(ref.surface);
     if (surface) await this.say(surface, ref, text);
@@ -796,7 +698,6 @@ export class Threads {
       await this.release(thread, 'archived', { line: null, archive: true });
     } else if (thread.state === 'waiting') {
       await this.leaveQueue(thread, 'archived');
-      // The thread is archived, so nobody would read a closing sentence.
       await this.endProgress(thread, null);
     }
   }
@@ -812,7 +713,6 @@ export class Threads {
     const lane = laneOf(thread.profile);
     if (held) this.forgetting[lane] += 1;
     this.disarmQuiet(thread);
-    // The line's redraw timer outlives the thread, so end it here.
     await this.endProgress(thread, null);
     this.unqueue(key);
     this.report();
@@ -832,11 +732,6 @@ export class Threads {
     });
   }
 
-  /**
-   * SIGTERM: lets running turns finish within `ms`, then has the brain
-   * abandon the rest, whose runs stay open for the next process to resume.
-   * Queued prompts are told they never started.
-   */
   async drain(ms: number): Promise<void> {
     this.draining = true;
     await this.within(this.tasks(), ms);
@@ -845,10 +740,6 @@ export class Threads {
     await this.quiesce();
   }
 
-  /**
-   * Answers every prompt still queued, so no line claims mate is about to
-   * start. A kill skips this, which is why no line promises an answer.
-   */
   async quiesce(): Promise<void> {
     this.quiesced = true;
     for (const thread of this.threads.values()) {
@@ -868,7 +759,6 @@ export class Threads {
     return Promise.allSettled(running);
   }
 
-  /** Waits for `work`, or `ms` on the clock, whichever is first. */
   private async within(work: Promise<unknown>, ms: number): Promise<void> {
     if (ms <= 0) return;
     const { clock } = this.deps;
@@ -880,7 +770,6 @@ export class Threads {
     if (timer) clock.cancel(timer);
   }
 
-  /** `profile` is the thread's only when this creates it. */
   private ensure(
     surface: Surface,
     ref: ThreadRef,
@@ -914,7 +803,6 @@ export class Threads {
     return thread;
   }
 
-  /** The only place a thread changes state, so every change is logged. */
   private to(thread: Thread, state: ThreadState): void {
     thread.state = state;
     this.deps.log.info('thread state', {
@@ -980,7 +868,6 @@ export class Threads {
     }
   }
 
-  /** A slot of the thread's lane is free and nobody is ahead in its queue. */
   private canStart(thread: Thread): boolean {
     const lane = laneOf(thread.profile);
     return this.freeSlots(lane) > 0 && this.waiting[lane].length === 0;
@@ -998,7 +885,6 @@ export class Threads {
     return slots - held - this.forgetting[lane];
   }
 
-  /** Runs after every event that frees a turn slot; each queue's head goes first. */
   private pumpWaiting(): void {
     if (this.draining) return;
     for (const lane of LANES) {
@@ -1048,18 +934,12 @@ export class Threads {
       await this.release(thread, reason, { line: null, archive: false });
       return;
     }
-    // A started job's row, opened before its turn could.
     if (thread.row?.state === 'open') {
       await this.patch(thread, { state: 'closed' });
     }
     this.to(thread, 'closed');
   }
 
-  /**
-   * A slot is held from here: the row, then the session. A store that is down
-   * is one plain line, and the thread goes back to `new`. The stored row's
-   * profile wins, so a refused open never marks a row open.
-   */
   private async open(thread: Thread): Promise<void> {
     const { brain, store } = this.deps;
     this.to(thread, 'opening');
@@ -1080,14 +960,10 @@ export class Threads {
       const asker = thread.pending[0]?.authorId ?? null;
       const beyond = asker ? this.beyond(thread.surface, asker, profile) : null;
       if (beyond) return await this.refuseProfile(thread, beyond);
-      // Only `start` births a non-interactive row; chat never does, even for
-      // a thread whose row was swept.
       if (!stored && profile.mode !== 'interactive') {
         if (!sweepable(this.profiles).includes(id)) {
           return await this.refuseProfile(thread, RECORD_GONE);
         }
-        // Swept with the default's grants: born again as the default, in its
-        // lane, as after a restart.
         thread.profile = this.byDefault;
         this.to(thread, 'new');
         this.pumpWaiting();
@@ -1099,7 +975,6 @@ export class Threads {
         asker ? (thread.surface.person?.(asker)?.id ?? null) : null,
       );
       if (thread.removed) {
-        // The delete ran while the row opened, so the open wrote it back.
         await store
           .delete(thread.key)
           .catch((error) => this.storeFailed(thread, 'rows', error));
@@ -1110,10 +985,8 @@ export class Threads {
       thread.turns = row.turns;
       if (asked && asked !== DEFAULT_PROFILE && row.turns === 0) {
         await this.tell(thread, `${RUNS_AS} ${profile.id}`);
-        // The delete ran during the post, and its forget found no open to wait on.
         if (thread.removed) return;
       }
-      // A delete from here on forgets the thread after this open settles.
       session = await brain.open(row);
     } catch (error) {
       if (!thread.removed) await this.storeDown(thread, error);
@@ -1137,7 +1010,6 @@ export class Threads {
     await this.tell(thread, STORE_DOWN);
   }
 
-  /** Like `storeDown`: the row's profile is not the one asked for, or cannot open here. */
   private async refuseProfile(thread: Thread, line: string): Promise<void> {
     this.drop(thread);
     this.to(thread, 'new');
@@ -1145,15 +1017,9 @@ export class Threads {
     await this.tell(thread, line);
   }
 
-  /**
-   * The open rule, at boot and for every later open: resume a run a restart
-   * cut off while its budget lasts, else discard it; an answer lost with no
-   * run to resume is said so.
-   */
   private opened(thread: Thread, session: BrainSession): void {
     thread.session = session;
     thread.replay = !session.resumed;
-    // SIGTERM: the row and its mark stay as they are for the next mate's rule.
     if (this.draining) {
       this.to(thread, 'idle');
       return;
@@ -1168,7 +1034,6 @@ export class Threads {
     }
   }
 
-  /** An open that held a turn slot runs its prompt at once; any other waits its turn. */
   private async settled(thread: Thread, opening: boolean): Promise<void> {
     this.to(thread, 'idle');
     if (opening && thread.pending.length > 0) {
@@ -1207,7 +1072,6 @@ export class Threads {
     if (!thread.removed) await this.settled(thread, opening);
   }
 
-  /** Drives the interrupted run into a fresh card for the person it answers. */
   private async resume(
     thread: Thread,
     session: BrainSession,
@@ -1217,7 +1081,6 @@ export class Threads {
     this.to(thread, 'turn');
     this.disarmQuiet(thread);
     thread.stopRequested = false;
-    // Before the resume runs, so one that crashes mate is not retried forever.
     await this.patch(thread, { turn: { ...mark, resumes: mark.resumes + 1 } });
     await this.tell(thread, RESUMING);
     await thread.surface.settle?.(thread.ref).catch((error) =>
@@ -1238,8 +1101,6 @@ export class Threads {
       result = await running;
     } catch (error) {
       if (error instanceof TurnAbandoned) {
-        // SIGTERM stopped this resume, so it gets its try back: the budget
-        // counts only the resumes that took mate down with them.
         await this.patch(thread, { turn: mark });
         return;
       }
@@ -1260,12 +1121,10 @@ export class Threads {
 
   private async runTurn(thread: Thread): Promise<void> {
     const { clock } = this.deps;
-    // SIGTERM: the prompt stays queued for `quiesce` to answer.
     if (this.draining) return;
     const prompt = thread.pending.shift();
     if (!prompt || !thread.session) return;
     thread.unrun = false;
-    // A tagged prompt queued while the thread opened or before its row loaded.
     const refusal =
       prompt.asked && prompt.asked !== thread.profile.id
         ? keeps(thread.profile.id, prompt.asked)
@@ -1298,10 +1157,6 @@ export class Threads {
     const { profile } = thread;
     const cap = profile.budget.turnsPerDay;
     const person = thread.surface.person?.(prompt.authorId);
-    // The first await after the budget check and dayTurns push, so two turns
-    // starting at once cannot both pass a cap with room for one. A profile's
-    // and a person's own day caps are claimed in the store, atomic across
-    // processes.
     if (cap !== null || person) {
       let refusal: string | null = null;
       try {
@@ -1363,7 +1218,6 @@ export class Threads {
     await this.turnDone(thread);
   }
 
-  /** Claims the turn against each day cap that applies; the refusal, or null when it runs. */
   private async claimDay(
     profile: Profile,
     person: Person | undefined,
@@ -1384,10 +1238,6 @@ export class Threads {
     return null;
   }
 
-  /**
-   * On a surface whose users are people: why `profile` may not run for
-   * `asker`, whose own profile is the ceiling, or null when it may.
-   */
   private beyond(
     surface: Surface,
     asker: string,
@@ -1454,7 +1304,6 @@ export class Threads {
     );
   }
 
-  /** Every turn and resume ends here, unless SIGTERM abandoned it. */
   private async turnDone(thread: Thread): Promise<void> {
     thread.task = null;
     if (thread.removed) return;
@@ -1464,7 +1313,6 @@ export class Threads {
     await this.pump(thread);
   }
 
-  /** Prefixes the thread's transcript to the first prompt of a session that did not resume. */
   private async withHistory(thread: Thread, prompt: Prompt): Promise<string> {
     if (!thread.replay) return prompt.text;
     thread.replay = false;
@@ -1522,7 +1370,6 @@ export class Threads {
     thread.pending = [];
   }
 
-  /** Never awaited and never fatal: a turn neither waits for a reaction nor fails on one. */
   private mark(
     thread: Thread,
     messages: readonly MessageRef[],
@@ -1543,7 +1390,6 @@ export class Threads {
     }
   }
 
-  /** Best effort: the row is bookkeeping, and a failed write never fails a turn. */
   private async patch(thread: Thread, patch: ThreadRowPatch): Promise<void> {
     if (thread.removed) return;
     try {
@@ -1569,7 +1415,6 @@ export class Threads {
     if (thread.turns >= perThread) {
       return `${THREAD_SPENT} ${perThread} turns — start a new thread`;
     }
-    // Other profiles claim their own day in `turn`.
     if (thread.profile.mode !== 'interactive') return null;
     const floor = clock.now() - DAY_MS;
     while (this.dayTurns.length > 0 && (this.dayTurns[0] ?? 0) < floor) {
@@ -1581,7 +1426,6 @@ export class Threads {
     return null;
   }
 
-  /** An idle thread with nothing queued: a job is done, any other waits for quiet. */
   private rest(thread: Thread): void {
     if (thread.profile.mode !== 'job') {
       this.armQuiet(thread);
@@ -1617,7 +1461,6 @@ export class Threads {
     }
   }
 
-  /** Gives the sandbox back and closes the row; the stored session stays. */
   private async release(
     thread: Thread,
     reason: TeardownReason,
@@ -1643,7 +1486,6 @@ export class Threads {
     if (thread.pending.length > 0) await this.pump(thread);
   }
 
-  /** A thread with a row that is still open is retried; one with no mark is left for its next message. */
   private async restore(threads: readonly Thread[]): Promise<void> {
     for (const thread of threads) await this.restoreOne(thread);
   }
@@ -1698,7 +1540,6 @@ export class Threads {
     this.deps.clock.after(RESTORE_RETRY_MS, again);
   }
 
-  /** A pre-cutover sandbox had a turn in flight here; its answer is lost. */
   private async restarted(ref: ThreadRef): Promise<void> {
     const surface = this.surfaces.get(ref.surface);
     if (!surface) return;
@@ -1712,7 +1553,6 @@ export class Threads {
     );
   }
 
-  /** Posts one line, or rewrites the status line into it when one is up. */
   private async tell(thread: Thread, content: string): Promise<void> {
     if (await this.endProgress(thread, content)) return;
     await thread.surface.post(thread.ref, content).catch((error) =>
@@ -1723,10 +1563,6 @@ export class Threads {
     );
   }
 
-  /**
-   * A sentence replaces the status line; null removes it. False when there was
-   * no line or the surface refused the rewrite, and the caller must post instead.
-   */
   private async endProgress(
     thread: Thread,
     line: string | null,

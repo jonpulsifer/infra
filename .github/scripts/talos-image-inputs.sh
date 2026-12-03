@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Prints, as JSON, the Talos version, extensions and baked kernel arguments
-# that a clusters/<site>/talos/talos.tf passes to the talos-cluster module.
 
 set -euo pipefail
 
@@ -10,8 +8,6 @@ if [[ $# -ne 1 ]]; then
 fi
 file=$1
 
-# The quoted strings of `<name> = [ ... ]`, one per line. A `#` or `//`
-# outside a string ends the line, since kernel arguments hold `//`.
 list() {
   awk -v name="$1" '
     function scan(text,   i, c, s, inq) {

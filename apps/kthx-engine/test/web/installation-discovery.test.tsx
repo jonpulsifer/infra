@@ -1,5 +1,3 @@
-// The discovery panel shows cloud facts to confirm, not type. Headings are
-// humanized schema keys, and a value lands at the path the command gave.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type {
@@ -21,7 +19,6 @@ import { fixtureManifest } from '../harness/installation.ts';
 
 const FACTS: readonly DiscoveredFact[] = [
   {
-    // Addressed through the home-vessel pointer; the document resolves its position.
     path: ['vessels', HOME_VESSEL, 'location', 'project'],
     kind: 'found',
     candidates: [{ label: 'example-home', value: 'example-home' }],
@@ -80,7 +77,6 @@ describe('confirming a value edits the document at the path it came with', () =>
 
   test('the value lands at the path, and nothing else moves', () => {
     const fact = FACTS[0]!;
-    // Only the `found` arm has `candidates`, and the compiler holds that.
     if (fact.kind !== 'found') throw new Error('the fixture lost its arm');
     expect(applyDiscovered(document, fact, fact.candidates[0]!)).toEqual({
       installation: { homeVessel: 'home' },
@@ -93,8 +89,6 @@ describe('confirming a value edits the document at the path it came with', () =>
   });
 
   test('the vessel is found by name, not at the position the answer carried', () => {
-    // An entry removed between the ask and the press shifts positions, and
-    // `location.project` has no refinement to refuse a misplaced value.
     const fact = FACTS[0]!;
     if (fact.kind !== 'found') throw new Error('the fixture lost its arm');
     const shifted = { ...document, vessels: [document.vessels[1]!] };
@@ -128,8 +122,6 @@ describe('confirming a value edits the document at the path it came with', () =>
   });
 
   test('a list-valued key takes the shape its candidate carried', () => {
-    // A candidate carries its own value: `sources.buckets` is a list and the
-    // home vessel's `shared.sourceBucket` is not.
     const bucket: DiscoveredCandidate = {
       label: 'a-bucket',
       value: ['a-bucket'],
@@ -168,7 +160,6 @@ describe('a row is a reconciliation, not a row of buttons', () => {
   }
 
   test('confirming a value is visible, because the row reads the document', () => {
-    // The pressed state reads the document, not `fact.suggested`, which a press never changes.
     const before = row(withProject('typed-by-hand'));
     const after = row(withProject('example-home'));
     expect(before).not.toEqual(after);
@@ -183,7 +174,6 @@ describe('a row is a reconciliation, not a row of buttons', () => {
   });
 
   test('the whole path is on the row, because the tail is ambiguous', () => {
-    // `Project` and `Artifacts project` end in the same word.
     expect(row(withProject('example-home'))).toContain(
       'vessels.homeVessel.location.project',
     );
@@ -200,7 +190,6 @@ describe('a row is a reconciliation, not a row of buttons', () => {
 
 describe('the narrowing inputs are seeded from the document', () => {
   test('a project the document already names arrives in the box', () => {
-    // Without a project, discovery cannot list buckets or signing keys.
     expect(
       narrowingFrom({
         installation: { homeVessel: 'home' },
@@ -210,7 +199,6 @@ describe('the narrowing inputs are seeded from the document', () => {
   });
 
   test('the key location is read out of the signer this installation holds', () => {
-    // The KMS location is a segment of the signer URI, not a key of its own.
     expect(
       narrowingFrom({
         supplyChain: {
@@ -243,7 +231,6 @@ describe('the panel is part of the settings surface', () => {
   );
 
   test('the screen an operator edits the manifest on offers the ask', () => {
-    // `manifestFields()` makes no `discovery.` key, so only the panel renders these.
     expect(markup).toContain('name="discovery.project"');
     expect(markup).toContain('name="discovery.kmsLocation"');
   });
@@ -262,7 +249,6 @@ interface Sent {
 
 const realFetch = globalThis.fetch;
 
-// Stubs `fetch` under the real typed client, so the request that leaves is checked.
 async function ask(
   narrowing: { project: string; kmsLocation: string },
   respond: () => Response,
@@ -297,8 +283,6 @@ describe('what the panel asks the cloud', () => {
       NO_FACTS,
     );
 
-    // The command's input is strict, so an empty `kmsLocation` would be refused;
-    // an untrimmed project names nothing in the cloud.
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toEqual({ project: 'example-home' });
     expect(answer).toEqual({ facts: [] });
@@ -333,8 +317,6 @@ describe('what the panel asks the cloud', () => {
   });
 
   test('a transport that never reached the command layer is a sentence too', async () => {
-    // `command` throws when the server did not answer. As `facts: []` it would
-    // read as a cloud that has nothing.
     const { answer } = await ask(
       { project: '', kmsLocation: '' },
       () => new Response('<html>a proxy</html>', { status: 502 }),
@@ -360,7 +342,6 @@ describe('a refusal is shown as a fact about the installation', () => {
 });
 
 describe('an answer arrives; a refusal does not', () => {
-  // An animated refusal would make a disabled API look like it is still landing.
   const markup = renderToStaticMarkup(
     <DiscoveredFactList facts={FACTS} onApply={() => undefined} />,
   );

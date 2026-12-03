@@ -1,4 +1,3 @@
-/** `mate_web_messages`, and the memory store that keeps the same contract. */
 import { describe, expect, test } from 'bun:test';
 import { PostgresThreadStore } from '../src/store.ts';
 import { webRef } from '../src/web.ts';
@@ -12,7 +11,6 @@ import { FakeClock } from './support.ts';
 
 const database = withDatabase();
 
-/** A web thread with its `mate_threads` row, which its messages hang from. */
 async function webThread(clock?: FakeClock): Promise<string> {
   const id = crypto.randomUUID();
   await new PostgresThreadStore(database().sql, clock).create(

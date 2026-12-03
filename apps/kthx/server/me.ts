@@ -1,8 +1,3 @@
-/**
- * The visitor: an anonymous id in a cookie signed over site and id, so it
- * cannot be chosen. `__Host-` forbids a `Domain`, so one site host cannot set a
- * cookie its siblings would send; the zone is not on the Public Suffix List.
- */
 import { createHmac } from 'node:crypto';
 
 import { timingSafeEquals } from './http.ts';
@@ -13,7 +8,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface Me {
   readonly id: string;
-  /** `null` when the request carried a cookie signed by the live key. */
   readonly setCookie: string | null;
 }
 
@@ -23,7 +17,6 @@ function sign(key: string, site: string, id: string): string {
     .digest('base64url');
 }
 
-/** Every value under this name: a duplicated cookie mints a new visitor. */
 function cookies(request: Request, name: string): string[] {
   const found: string[] = [];
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
@@ -33,10 +26,6 @@ function cookies(request: Request, name: string): string[] {
   return found;
 }
 
-/**
- * `previous` verifies but never signs, so rotating `KTHX_ME_KEY` re-signs each
- * visitor's cookie on their next call and keeps their id.
- */
 export function meOf(
   request: Request,
   site: string,

@@ -1,8 +1,3 @@
-/**
- * A Postgres schema per test, migrated from the committed SQL and reached over
- * connections whose `search_path` names only that schema.
- */
-
 import { afterEach, beforeEach } from 'bun:test';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,19 +17,10 @@ import {
 
 const MIGRATIONS = join(import.meta.dir, '../../src/db/migrations');
 
-/** drizzle-kit's statement separator. */
 const BREAKPOINT = '--> statement-breakpoint';
 
-/**
- * drizzle-kit qualifies `CREATE TYPE` and `REFERENCES` with this, bypassing
- * `search_path`. The quotes and dot spare the bare word `public` elsewhere.
- */
 const QUALIFIER = '"public".';
 
-/**
- * Read once per process and sent as one simple query, which Postgres runs in one
- * implicit transaction. A round trip per statement times out the hook under load.
- */
 let committedDdl: string | null = null;
 
 async function migrationDdl(): Promise<string> {
@@ -58,10 +44,6 @@ async function migrationScript(schema: string): Promise<string> {
   return (await migrationDdl()).replaceAll(QUALIFIER, `"${schema}".`);
 }
 
-/**
- * One pool for the process creates and drops schemas: a pool per test churns
- * connections until Postgres answers `too many clients`. Never closed.
- */
 let admin: SQL | null = null;
 
 function adminSession(): SQL {
@@ -69,15 +51,10 @@ function adminSession(): SQL {
   return admin;
 }
 
-/** Random, so test processes running side by side cannot collide. */
 function schemaName(): string {
   return `kthx_engine_test_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
-/**
- * `options` rides the startup handshake, so it binds every pooled connection.
- * `public` stays off the path, so a missing table fails instead of resolving.
- */
 function schemaUrl(schema: string): string {
   const url = new URL(databaseUrl());
   url.searchParams.set('options', `-c search_path=${schema}`);
@@ -88,16 +65,10 @@ export interface IsolatedDatabase {
   readonly schema: string;
   readonly db: Database;
   readonly client: SQL;
-  /** Another session into the same schema, for tests of contending sessions. */
   connect(): SQL;
-  /** Closes every session handed out and drops the schema. */
   close(): Promise<void>;
 }
 
-/**
- * One seeded vessel per kind, since `targets.vessel_id` is NOT NULL. Set by
- * {@link createIsolatedDatabase}; `targetValues()` reads it synchronously.
- */
 let defaultVessels: Readonly<Record<VesselKind, string>> | null = null;
 
 export function defaultVesselId(kind: VesselKind): string {
@@ -113,7 +84,6 @@ export function defaultVesselName(kind: VesselKind): string {
   return `fixture-${kind}`;
 }
 
-/** A switch, so the compiler flags a new vessel kind with no location. */
 function fixtureLocation(kind: VesselKind): VesselLocation {
   switch (kind) {
     case 'cluster':
@@ -127,7 +97,6 @@ function fixtureLocation(kind: VesselKind): VesselLocation {
   }
 }
 
-/** For a test that needs two schemas at once. */
 export async function createIsolatedDatabase(): Promise<IsolatedDatabase> {
   const schema = schemaName();
 
@@ -136,8 +105,6 @@ export async function createIsolatedDatabase(): Promise<IsolatedDatabase> {
   const url = schemaUrl(schema);
   const opened: SQL[] = [];
   const connect = (): SQL => {
-    // One connection each: idle pool members exhaust `max_connections` when test
-    // files run in parallel. A concurrent session is another `connect()`.
     const client = new SQL(url, { max: 1 });
     opened.push(client);
     return client;
@@ -173,10 +140,6 @@ export async function createIsolatedDatabase(): Promise<IsolatedDatabase> {
   };
 }
 
-/**
- * A fresh schema around every test in the enclosing scope. Returns an accessor,
- * since the database exists only inside a test.
- */
 export function withIsolatedDatabase(): () => IsolatedDatabase {
   let current: IsolatedDatabase | null = null;
 

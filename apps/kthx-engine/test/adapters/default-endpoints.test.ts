@@ -1,7 +1,3 @@
-/**
- * Every other adapter test passes `endpoint` explicitly, so this file omits it
- * and checks that each adapter falls back to its own default API root.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_ENDPOINT as CLOUDRUN_DEFAULT_ENDPOINT,
@@ -143,7 +139,6 @@ describe('a secretStore with no stated endpoint', () => {
       { ...manifest, secretStore: { adapter: 'gcp-secret-manager' } },
       TOKEN,
     );
-    // `baseUrl` is not observable from outside; a missing default would throw.
     expect(store).toBeInstanceOf(SecretManagerStore);
   });
 

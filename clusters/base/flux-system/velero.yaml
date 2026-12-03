@@ -1,6 +1,4 @@
 ---
-# Both clusters install Velero against their own Garage. The endpoint and
-# timezone come from cluster-settings, the 1Password item from the topology.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
@@ -14,9 +12,7 @@ spec:
     kind: GitRepository
     name: infra
   dependsOn:
-    # Serves the ClusterSecretStore the ExternalSecrets read.
     - name: onepassword-connect
-    # Holds KUBELET_ROOT, so the node agent never renders an old path.
     - name: config
   postBuild:
     substituteFrom:

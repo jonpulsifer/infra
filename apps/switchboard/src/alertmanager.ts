@@ -17,10 +17,6 @@ function alerts(payload: AlertmanagerPayload): readonly AlertmanagerAlert[] {
   return Array.isArray(payload.alerts) ? payload.alerts : [];
 }
 
-/**
- * Firing, `severity: critical`, and never the synthetic `Watchdog` alert that
- * a cluster fires continuously to prove the alerting pipeline is alive.
- */
 export function criticalFiringAlerts(
   payload: AlertmanagerPayload,
 ): FiringAlert[] {

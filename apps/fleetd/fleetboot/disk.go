@@ -12,9 +12,6 @@ import (
 
 var serialPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// serialOf is the serial a whole disk under /sys/block reports: an NVMe or
-// MMC controller's, a virtio disk's, or a SCSI or SATA disk's unit serial
-// number page past its 4-byte header, with blanks and NULs dropped.
 func serialOf(dir string) string {
 	var b []byte
 	var err error
@@ -35,18 +32,12 @@ func serialOf(dir string) string {
 	}, string(b))
 }
 
-// Disk is the install disk once checkDisk accepts it: its device path, its
-// kernel name and its logical sector size.
 type Disk struct {
 	Path       string
 	Name       string
 	SectorSize int
 }
 
-// checkDisk accepts the disk at path only when it is a whole block disk
-// that reports serial, no other disk reports serial, and it is neither
-// removable nor on USB, the Templates' check word for word. why ends each
-// refusal, such as "nothing wiped".
 func (e *Executor) checkDisk(path, serial, why string) (Disk, error) {
 	switch {
 	case serial == "":
@@ -104,14 +95,12 @@ var usbPattern = regexp.MustCompile(`/usb[0-9]`)
 
 func onUSB(sysPath string) bool { return usbPattern.MatchString(sysPath) }
 
-// part is one partition the kernel lists for a disk.
 type part struct {
 	Name          string
 	Number        int
-	Start, Length int64 // in 512-byte sectors, as sysfs counts
+	Start, Length int64
 }
 
-// partitions lists the disk's partitions from sysfs, in number order.
 func (e *Executor) partitions(d Disk) ([]part, error) {
 	dir := filepath.Join(e.Sys, "block", d.Name)
 	entries, err := os.ReadDir(dir)
@@ -132,8 +121,6 @@ func (e *Executor) partitions(d Disk) ([]part, error) {
 	return out, nil
 }
 
-// partDevice is the device node of partition number n of the disk, which
-// the kernel names with or without a p.
 func (e *Executor) partDevice(d Disk, n int) (string, bool) {
 	parts, err := e.partitions(d)
 	if err != nil {
@@ -156,7 +143,6 @@ func readInt(path string) (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 }
 
-// diskSize is the disk's size in bytes.
 func diskSize(path string) (int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -166,10 +152,6 @@ func diskSize(path string) (int64, error) {
 	return f.Seek(0, 2)
 }
 
-// Inventory describes each whole disk under sys/block that sits on a
-// device: its kernel name, model, serial, size, and whether it is removable
-// or on USB, one line each, so a new machine's log names its install disk's
-// serial.
 func Inventory(sys string) []string {
 	block := filepath.Join(sys, "block")
 	entries, err := os.ReadDir(block)

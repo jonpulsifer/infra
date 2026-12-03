@@ -1,5 +1,3 @@
-// The Datastore commands against a real Postgres: the unique key fires before
-// the adapter, and `destroy` never reaches the adapter for an external row.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { attachDatastore } from '../../src/commands/datastores/attach.ts';
@@ -37,7 +35,6 @@ const database = withIsolatedDatabase();
 const manifest = await fixtureManifest();
 const clock: Clock = { now: () => new Date('2024-06-01T00:00:00.000Z') };
 
-/** `contextWith` at a given time. */
 function contextAt(
   datastore: FakeDatastoreAdapter | null,
   at: string,
@@ -66,8 +63,6 @@ function contextWith(datastore: FakeDatastoreAdapter | null): CommandContext {
   };
 }
 
-// A connected, capable cluster Target, on its own vessel since (vessel_id,
-// adapter) is unique.
 async function aTarget(overrides: Partial<NewTarget> = {}) {
   const vessel = await insertVessel(database().db, 'kubernetes');
   const [target] = await database()
@@ -111,7 +106,6 @@ describe('createDatastore', () => {
       .db.select()
       .from(datastores)
       .where(eq(datastores.name, 'orders'));
-    // One prefix for this generation: the name and the row id's first eight.
     expect(row?.serverName).toBe(`orders-${row!.id.slice(0, 8)}`);
     expect(row?.serverName).toMatch(/^orders-[0-9a-f]{8}$/);
     expect(backend.provisioned).toEqual([
@@ -124,7 +118,6 @@ describe('createDatastore', () => {
     ]);
     expect(row?.ref).toBe('postgres/fixture/orders');
     expect(row?.provenance).toBe('managed');
-    // PENDING until the loop learns the object came up.
     expect(row?.phase).toBe('PENDING');
     expect(row?.connectionRef).toBeNull();
     expect(row?.appId).toBeNull();
@@ -145,8 +138,6 @@ describe('createDatastore', () => {
 
     expect(second.ok).toBe(false);
     expect(second.ok === false && second.failure.code).toBe('NOT_DEPLOYABLE');
-    // The row goes in first, so the second call created nothing on the far
-    // side.
     expect(backend.provisioned).toHaveLength(1);
   });
 
@@ -405,7 +396,6 @@ describe('attachDatastore', () => {
     );
 
     expect(result.ok).toBe(false);
-    // Placement's own words, so a developer meets one system.
     expect(result.ok === false && result.failure.message).toContain(
       'an attached datastore is cluster-local and lives elsewhere',
     );
@@ -514,7 +504,6 @@ describe('destroyDatastore', () => {
 
     expect(result.ok).toBe(true);
     expect(result.ok && result.value.destroyed).toBe(false);
-    // Somebody else authored that URL; the record goes, their database stays.
     expect(backend.destroyed).toEqual([]);
     expect(await database().db.select().from(datastores)).toEqual([]);
   });
@@ -585,7 +574,6 @@ describe('listDatastores', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Newest first: 'cache' was created after 'orders'.
     expect(result.value.datastores.map((row) => row.id)).toEqual([
       secondId,
       firstId,
@@ -634,11 +622,9 @@ describe('listDatastores', () => {
     );
     expect(row).toBeDefined();
     expect(row).not.toHaveProperty('connectionRef');
-    // The value must not appear anywhere in the payload.
     expect(JSON.stringify(row)).not.toContain('secret://elsewhere/analytics');
   });
 
-  // The Create picker offers only what createDatastore would accept.
   test('offers only the engines the Target serves', async () => {
     const both = await aTarget();
     const cacheOnly = await aTarget({
@@ -702,8 +688,6 @@ describe('listDatastores', () => {
   });
 });
 
-// One Datastore, with the far side's object beside its stored facts. An
-// unreachable Target still shows the facts.
 describe('getDatastore', () => {
   async function aDatastore(backend: FakeDatastoreAdapter) {
     const target = await aTarget();
@@ -737,14 +721,11 @@ describe('getDatastore', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Asked for by the handle `provision` returned, not by the name beside it.
     expect(backend.described).toEqual([created.ref]);
     expect(JSON.parse(result.value.datastore.object ?? 'null')).toEqual(object);
     expect(result.value.datastore.objectError).toBeUndefined();
     expect(result.value.datastore.name).toBe('orders');
     expect(result.value.datastore.provisioned).toBeTrue();
-    // An external row's value is whatever a human pasted in, so it is never
-    // shown.
     expect(result.value.datastore).not.toHaveProperty('connectionRef');
   });
 

@@ -1,7 +1,3 @@
-/**
- * The optional authenticated-Gateway adapter, from its request boundary. The
- * Gateway's normalized headers are its verdict; no provider token is involved.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import {
   assertedGatewayIdentity,

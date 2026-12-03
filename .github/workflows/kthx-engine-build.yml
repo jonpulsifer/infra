@@ -1,7 +1,3 @@
-# The hosted build route's workflow. Generated callers in connected repositories run
-# it, ordinarily at main, with one opaque `spec`, so new parameters go in `spec`.
-# `workflow_dispatch` builds uploaded archives here. Its last two lines carry the
-# build report, once under each marker the engine reads.
 name: kthx-build
 run-name: kthx ${{ inputs.correlation }}
 
@@ -13,11 +9,8 @@ on:
         required: true
         type: string
     secrets:
-      # Optional: without it, "Resolve the seal key" reads the same key from
-      # Secret Manager. Only this repository's own caller can pass it.
       KTHX_ENGINE_BUILD_SEAL_KEY:
         required: false
-      # The same key under its old name, read when the new one is unset.
       SPINDRIFT_BUILD_SEAL_KEY:
         required: false
   workflow_dispatch:
@@ -34,7 +27,6 @@ on:
 permissions:
   contents: read
   packages: write
-  # The job federates to Google Cloud as itself and holds no stored credential.
   id-token: write
 
 jobs:
@@ -144,8 +136,6 @@ jobs:
             printf 'vercelFramework=%s\n' "$(read_key '.vercelFramework // ""')"
           } >> "$GITHUB_OUTPUT"
 
-      # The staged bundle, not a fresh clone, is the tree the source receipt
-      # describes.
       - name: Fetch the staged bundle
         id: bundle
         env:
@@ -170,8 +160,6 @@ jobs:
           fi
           printf 'root=%s\n' "$root" >> "$GITHUB_OUTPUT"
 
-      # Without a Dockerfile, the file is a railpack plan, which the frontend
-      # image generates itself so that plan and frontend are one release.
       - name: Choose the frontend
         id: frontend
         env:
@@ -428,8 +416,6 @@ jobs:
             printf 'buildArgs=BUILDKIT_SYNTAX=%s\n' "$FRONTEND"
           } >> "$GITHUB_OUTPUT"
 
-      # railpack builds a library-root Go module to a non-executable `out` and
-      # exits 0, so `test -x` on a bare `./path` start command fails that build.
       - name: Make the plan check its own start command
         if: steps.frontend.outputs.plan != ''
         env:
@@ -454,8 +440,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      # Before the push: signing, an Artifact Registry push and the Secret
-      # Manager read of the seal key all use this identity.
       - name: Authenticate to Google Cloud
         if: >-
           steps.request.outputs.signer != '' ||
@@ -468,7 +452,6 @@ jobs:
           project_id: homelab-ng
           create_credentials_file: true
 
-      # GHCR accepts the run's own token, so no registry credential is stored.
       - name: Log in to GitHub Container Registry
         if: steps.request.outputs.ghcrHosts != ''
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -477,16 +460,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Writes the same Docker config as the GHCR login, so one push reaches both
-      # registries and cosign finds a credential for either.
       - name: Log in to Artifact Registry
         if: steps.request.outputs.googleHosts != ''
         env:
           HOSTS: ${{ steps.request.outputs.googleHosts }}
         run: gcloud auth configure-docker --quiet "$HOSTS"
 
-      # This repository's secret, or else Secret Manager through the federated
-      # identity. Only the key file's path reaches $GITHUB_OUTPUT, never its bytes.
       - name: Resolve the seal key
         id: sealkey
         if: >-
@@ -508,8 +487,6 @@ jobs:
           chmod 600 "$file"
           printf 'file=%s\n' "$file" >> "$GITHUB_OUTPUT"
 
-      # Sealed because workflow_dispatch shows every input in the run header. The
-      # opened credential goes only to `docker login` on stdin.
       - name: Log in with sealed credentials
         if: steps.request.outputs.sealedRegistryAuth != ''
         env:
@@ -580,8 +557,6 @@ jobs:
           }
           SPINDRIFT_SEAL_SCRIPT
 
-      # Each opened secret becomes a file under RUNNER_TEMP. Later steps see only
-      # `name=path` lines for `RUN --mount=type=secret,id=<name>`.
       - name: Stage sealed build secrets
         id: buildsecrets
         if: steps.request.outputs.sealedBuildSecrets != ''
@@ -654,8 +629,6 @@ jobs:
         with:
           bun-version: ${{ steps.frontend.outputs.vercelbun }}
 
-      # `vercel build` needs no token: it reads a written .vercel/project.json as
-      # if `vercel pull` ran, and takes build args as environment variables.
       - name: Build with the platform's own builder
         id: vercel
         if: steps.frontend.outputs.vercelscope != ''
@@ -810,8 +783,6 @@ jobs:
             printf 'file=%s\n' "$SCRATCHFILE"
           } >> "$GITHUB_OUTPUT"
 
-      # Builds the app as usual with --load, then copies out the declared
-      # directory. A relative path resolves against the image's WorkingDir.
       - name: Lift the site out of the build
         id: lift
         if: steps.frontend.outputs.lift != ''
@@ -878,15 +849,11 @@ jobs:
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          # At most one of lift and the platform builder runs, so this is a fallback.
           context: ${{ steps.lift.outputs.context || steps.vercel.outputs.context || steps.frontend.outputs.context }}
           file: ${{ steps.lift.outputs.file || steps.vercel.outputs.file || steps.frontend.outputs.file }}
-          # Empty for a lifted or platform-built tree, which BUILDKIT_SYNTAX would
-          # send to railpack. `a && b || c` yields c when b is empty, so c is ''.
           build-args: |
             ${{ steps.lift.outputs.context == '' && steps.vercel.outputs.context == '' && steps.request.outputs.buildArgs || '' }}
             ${{ steps.lift.outputs.context == '' && steps.vercel.outputs.context == '' && steps.frontend.outputs.buildArgs || '' }}
-          # Empty for a lifted or platform-built tree, which mounts nothing.
           secret-files: |
             ${{ steps.lift.outputs.context == '' && steps.vercel.outputs.context == '' && steps.buildsecrets.outputs.secretFiles || '' }}
           push: true
@@ -895,20 +862,15 @@ jobs:
             type=gha,scope=spindrift-build
             type=gha,scope=spindrift-push
           cache-to: type=gha,mode=max,scope=spindrift-build
-          # BuildKit provenance with materials, which records the base image digest.
           provenance: mode=max
           sbom: true
 
-      # cosign 3 refuses --tlog-upload=false, and this trust model has no
-      # transparency log; the admission policy sets ignoreTlog to match.
       - name: Install cosign
         if: steps.request.outputs.signer != ''
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.4
 
-      # Signed here because the controller holds no registry write credential, and admission
-      # reads each destination's own repository. A signing failure fails before the report.
       - name: Sign the artifact
         if: steps.request.outputs.signer != ''
         env:
@@ -933,8 +895,6 @@ jobs:
               --key "$SIGNER" "${destination}@${DIGEST}" > /dev/null
           done <<< "$DESTINATIONS"
 
-      # Binary Authorization reads an attestation, not the registry signature. The key
-      # version comes from KMS, else `1`, the only version of the unrotated signer key.
       - name: Attest the artifact
         if: steps.request.outputs.attestor != '' && steps.request.outputs.signer != ''
         env:
@@ -942,8 +902,6 @@ jobs:
           SIGNER: ${{ steps.request.outputs.signer }}
           DESTINATIONS: ${{ steps.request.outputs.destinations }}
           DIGEST: ${{ steps.push.outputs.digest }}
-          # sign-and-create is a beta command; without this, gcloud prompts to install
-          # the beta component and the run hangs.
           CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
         run: |
           set -euo pipefail
@@ -1043,8 +1001,6 @@ jobs:
             done
           done <<< "$DESTINATIONS"
 
-      # The one line core reads, base64 so log processing cannot fold it. Core
-      # verifies `statement`; build-report-statement.test.ts checks its builder id.
       - name: Report what was built
         env:
           BUNDLE_DIGEST: ${{ steps.request.outputs.bundleDigest }}

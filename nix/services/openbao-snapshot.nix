@@ -1,6 +1,3 @@
-# A Raft snapshot of OpenBao each night into the site's Garage bucket `openbao`, which backup-push
-# copies to GCS. The snapshot is the whole PKI and every secret; with the escrowed unseal key it
-# restores onto a new forge, as docs/runbooks/restore-openbao.md describes.
 {
   config,
   lib,
@@ -11,11 +8,9 @@ let
   cfg = config.homelab.openbao;
   snap = cfg.snapshot;
   backups = import ../lib/backups.nix { inherit pkgs; };
-  # The anchor's Garage site: the store this host is part of.
   site = lib.attrByPath [ "homelab" "garage" "site" ] "folly" config;
   secret = name: config.sops.secrets.${name}.path;
   service = "openbao-snapshot";
-  # The AppRole secret ID, an environment line the unit reads.
   approleSecret = "openbao/snapshot-approle";
   script = pkgs.writeShellScript "openbao-snapshot" ''
     set -euo pipefail
@@ -68,14 +63,12 @@ in
       wants = [ "network-online.target" ];
       path = [
         config.services.openbao.package
-        # The CLI's token helper runs sh to find ~/.vault-token before a login, even with no token.
         pkgs.bash
         pkgs.coreutils
         pkgs.rclone
       ];
       environment = {
         BAO_ADDR = config.environment.variables.BAO_ADDR;
-        # A DynamicUser has no home; the token helper needs one to look in.
         HOME = "/run/${service}";
         RCLONE_CONFIG_GARAGE_TYPE = "s3";
         RCLONE_CONFIG_GARAGE_PROVIDER = "Other";

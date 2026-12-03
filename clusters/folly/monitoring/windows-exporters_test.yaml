@@ -1,6 +1,4 @@
 ---
-# promtool tests for windows-exporters.yaml, run by `mise run k8s:check-rules`.
-# rule_files names the rendered PrometheusRule; kustomization.yaml omits this file.
 rule_files:
   - windows-exporters.yaml
 
@@ -9,22 +7,18 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      # tallboy: C: at 5% free, low but not critical.
       - series: 'windows_logical_disk_free_bytes{instance="tallboy",volume="C:",job="windows-exporter"}'
         values: 5e9x40
       - series: 'windows_logical_disk_size_bytes{instance="tallboy",volume="C:",job="windows-exporter"}'
         values: 1e11x40
-      # The EFI partition at 1% free, which the volume filter must keep out.
       - series: 'windows_logical_disk_free_bytes{instance="tallboy",volume="HarddiskVolume1",job="windows-exporter"}'
         values: 1e6x40
       - series: 'windows_logical_disk_size_bytes{instance="tallboy",volume="HarddiskVolume1",job="windows-exporter"}'
         values: 1e8x40
-      # atomic: 1% free.
       - series: 'windows_logical_disk_free_bytes{instance="atomic",volume="C:",job="windows-exporter"}'
         values: 1e9x40
       - series: 'windows_logical_disk_size_bytes{instance="atomic",volume="C:",job="windows-exporter"}'
         values: 1e11x40
-      # tallboy is out of RAM; atomic has plenty.
       - series: 'windows_memory_available_bytes{instance="tallboy",job="windows-exporter"}'
         values: 1e9x40
       - series: 'windows_memory_physical_total_bytes{instance="tallboy",job="windows-exporter"}'
@@ -33,7 +27,6 @@ tests:
         values: 5e10x40
       - series: 'windows_memory_physical_total_bytes{instance="atomic",job="windows-exporter"}'
         values: 1e11x40
-      # One collector failing while the rest of the scrape succeeds.
       - series: 'windows_exporter_collector_success{instance="tallboy",collector="gpu",job="windows-exporter"}'
         values: 0x40
       - series: 'windows_exporter_collector_success{instance="tallboy",collector="cpu",job="windows-exporter"}'
@@ -61,7 +54,6 @@ tests:
             exp_annotations:
               message: "tallboy volume C: is 5% free"
               description: "Windows gets unpleasant below about 10% free on the system volume — search indexing, update staging and hibernation all need headroom."
-      # Only atomic is below 3%; tallboy's EFI partition stays out.
       - eval_time: 16m
         alertname: WindowsDiskCritical
         exp_alerts:
@@ -95,10 +87,8 @@ tests:
               message: "tallboy: windows_exporter collector gpu is failing"
               description: "Usually a missing or corrupted performance counter. `lodctr /R` from an elevated prompt rebuilds the counter registry."
 
-  # OhmGraphite sensors.
   - interval: 1m
     input_series:
-      # tallboy is cooking, with a dead CPU fan.
       - series: 'ohm_cpu_celsius{instance="tallboy",hardware="AMD Ryzen 9",sensor="CPU Package",hw_instance="0",job="windows-exporter"}'
         values: 95x40
       - series: 'ohm_gpunvidia_celsius{instance="tallboy",hardware="NVIDIA RTX",sensor="GPU Hot Spot",hw_instance="0",job="windows-exporter"}'
@@ -107,13 +97,10 @@ tests:
         values: 0x40
       - series: 'ohm_hdd_celsius{instance="tallboy",hardware="Samsung 990 PRO",sensor="Temperature",hw_instance="0",job="windows-exporter"}'
         values: 75x40
-      # Static SMART thresholds in the same family, above 70; the sensor filter
-      # must keep them out.
       - series: 'ohm_hdd_celsius{instance="tallboy",hardware="Samsung 990 PRO",sensor="Critical Temperature",hw_instance="0",job="windows-exporter"}'
         values: 85x40
       - series: 'ohm_hdd_celsius{instance="tallboy",hardware="Samsung 990 PRO",sensor="Warning Temperature",hw_instance="0",job="windows-exporter"}'
         values: 82x40
-      # atomic idles with a semi-passive curve, so its stopped fan is normal.
       - series: 'ohm_cpu_celsius{instance="atomic",hardware="Intel Core i7",sensor="CPU Package",hw_instance="0",job="windows-exporter"}'
         values: 40x40
       - series: 'ohm_superio_revolutions_per_minute{instance="atomic",hardware="ITE",sensor="Fan #1",hw_instance="0",job="windows-exporter"}'
@@ -130,8 +117,6 @@ tests:
             exp_annotations:
               message: tallboy CPU is at 95C
               description: "Sustained above 90C. Expect thermal throttling; check the fan curve and the dust."
-      # A __name__ regex finds ohm_gpunvidia_celsius; a wildcard metric name is
-      # not valid PromQL.
       - eval_time: 11m
         alertname: WindowsGpuTempHigh
         exp_alerts:
@@ -141,7 +126,6 @@ tests:
             exp_annotations:
               message: tallboy GPU is at 92C
               description: "Sustained above 88C. Hot Spot runs well above Core — a widening gap between them is degraded thermal paste."
-      # Both hosts have a stopped fan; only the hot one is a fault.
       - eval_time: 11m
         alertname: WindowsFanStopped
         exp_alerts:
@@ -166,7 +150,6 @@ tests:
               message: tallboy drive Samsung 990 PRO is at 75C
               description: "NVMe drives throttle around 70C and shorten their life well before that."
 
-  # Agent liveness. tallboy is on with OhmGraphite stopped; atomic never answers.
   - interval: 1m
     input_series:
       - series: 'up{instance="tallboy",endpoint="http-metrics",job="windows-exporter"}'
@@ -181,7 +164,6 @@ tests:
       - eval_time: 14m
         alertname: WindowsAgentDown
         exp_alerts: []
-      # atomic is off, which is not an agent fault.
       - eval_time: 16m
         alertname: WindowsAgentDown
         exp_alerts:
@@ -208,7 +190,6 @@ tests:
               message: "atomic has not answered a scrape in 7 days"
               description: "The desktop has another address, or no agents. Do Check a desktop in the Install Windows monitoring runbook, or remove it from the EndpointSlice."
 
-  # A desktop switched off after it answered stays quiet.
   - interval: 1m
     input_series:
       - series: 'up{instance="atomic",endpoint="http-metrics",job="windows-exporter"}'
@@ -225,13 +206,10 @@ tests:
 
   - interval: 1m
     input_series:
-      # tallboy last synced at the epoch, so time() runs away from it.
       - series: 'lookout_last_sync_timestamp_seconds{instance="tallboy",job="windows-exporter"}'
         values: 0x3000
-      # atomic syncs every hour.
       - series: 'lookout_last_sync_timestamp_seconds{instance="atomic",job="windows-exporter"}'
         values: 0+3600x3000
-      # Vector drifted on tallboy and stopped on atomic.
       - series: 'lookout_component_current{instance="tallboy",component="vector",job="windows-exporter"}'
         values: 0x3000
       - series: 'lookout_component_healthy{instance="tallboy",component="vector",job="windows-exporter"}'

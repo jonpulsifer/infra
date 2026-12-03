@@ -17,14 +17,9 @@ spec:
     - name: node-feature-discovery
   values:
     fullnameOverride: intel-device-plugin-operator
-    # Only the GPU plugin runs here; otherwise the operator watches all eight
-    # device types.
     manager:
       devices:
         gpu: true
-  # The chart renders every device's webhooks whatever manager.devices says, so
-  # these patches delete the unused ones by name. Remove a device's pair here
-  # when enabling it above.
   postRenderers:
     - kustomize:
         patches:

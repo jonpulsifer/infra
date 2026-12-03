@@ -1,13 +1,8 @@
-/**
- * Creates an App. It writes one row: Components, detection and placement are
- * separate commands.
- */
 import { z } from 'zod';
 import { apps } from '../db/schema.ts';
 import { digestSchema } from '../domain/digest.ts';
 import { type Command, ok } from './types.ts';
 
-/** A DNS label, because the name appears in canonical hostnames. */
 const appName = z
   .string()
   .trim()
@@ -20,10 +15,6 @@ const appName = z
 
 const archiveDigest = digestSchema;
 
-/**
- * No vessel input: placement picks the boundary, one Component at a time. No
- * name either: each Component sets its own with `setComponentVanity`.
- */
 const common = {
   name: appName,
 };
@@ -51,11 +42,9 @@ export type CreateAppInput = z.infer<typeof createAppInput>;
 export interface CreateAppResult {
   readonly appId: string;
   readonly name: string;
-  /** From the context clock, never the database's `now()`. */
   readonly createdAt: Date;
 }
 
-/** No duplicate-name refusal: `apps.name` has no unique key to enforce it. */
 export const createApp: Command<CreateAppInput, CreateAppResult> = async (
   input,
   context,

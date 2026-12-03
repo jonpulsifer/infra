@@ -40,4 +40,4 @@ def test_net_worth_counts_a_usd_plan_in_canadian_dollars():
         ),
     )
     points = net_worth_series(ledger)
-    assert points and points[-1].investments == Decimal("1370")  # js_round, as the web shows it
+    assert points and points[-1].investments == Decimal("1370")

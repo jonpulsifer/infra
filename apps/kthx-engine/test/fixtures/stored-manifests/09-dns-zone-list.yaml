@@ -1,21 +1,3 @@
-# A stored manifest as this build writes one: `08` with `dns.zones` as the list
-# of zones that replaced the object naming one zone per reach.
-#
-# The document `08` holds is the split-horizon reading — a private zone and a
-# public one — so it upgrades into two entries of one reach each, which is what
-# `listDnsZones` produces and what this file states. An installation that
-# pointed both reaches at one name upgrades into a single entry serving both.
-#
-# **The newest file in this corpus, and the test asserts this build needs no
-# upgrade to read it.** That is the forcing function: change the manifest schema
-# in any way that stops accepting this document, and the assertion fails. The
-# fix is never to edit this file — it is to copy it to the next number, edit
-# *that* to the new shape, and teach `manifest-upgrade.ts` how to get from here
-# to there. Doing it the other way round is exactly how a schema change reaches
-# production able to discard a configured installation.
-#
-# `installation.name` differs from every declaration this suite mounts, for the
-# reason `01` gives.
 installation:
   name: stored-with-dns-zone-list
   controlPlaneVessel: cluster
@@ -80,8 +62,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

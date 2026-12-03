@@ -1,8 +1,3 @@
-# HookOS's syslog on spore: rsyslog listens on UDP 514 at spore's bootstrap address, where HookOS's
-# signed command line sends it (../images/hookos-folly.nix), and writes each line to the journal
-# under the identifier hookos, with the sender's address in HOOKOS_HOST and its program in
-# HOOKOS_PROGRAM. Smee's receiver (./tinkerbell.nix) did this while Smee ran; the two cannot share
-# the port.
 {
   config,
   lib,
@@ -33,7 +28,6 @@ in
 
     services.rsyslogd = {
       enable = true;
-      # spore's own logs stay in the journal: no local files, and no forwarding from journald below.
       defaultConfig = "";
       extraConfig = ''
         module(load="imudp")

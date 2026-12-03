@@ -1,7 +1,3 @@
-/**
- * A database per site: that first use makes one, that one site's role cannot
- * reach another's, and what `/api/db` does on top. Real Postgres throughout.
- */
 import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
 import { diskDepot } from '../../server/depot.ts';
@@ -89,8 +85,6 @@ describe('provisioning', () => {
     `) as { provisioned_at: Date | null }[];
     expect(row?.provisioned_at).not.toBeNull();
 
-    // The boundary is `REVOKE CONNECT, TEMP … FROM PUBLIC` plus one `GRANT
-    // CONNECT`; a database ACL is not copied from the template.
     const url = new URL(kthx().config.databaseUrl);
     url.search = '';
     url.pathname = `/${b.name}`;
@@ -116,7 +110,6 @@ describe('provisioning', () => {
 
   test('a row whose database never finished is provisioned on the way in', async () => {
     const site = await claimed('unprovisioned');
-    // As a provisioning that died between the row and the database leaves it.
     await kthx().sql`insert into sites (name) values (${site.name})`;
     expect((await at(site, '/api/db')).status).toBe(200);
   });
@@ -145,8 +138,6 @@ describe('provisioning', () => {
       ask(`/api/sites/${site.name}`, { method: 'DELETE', token: site.token }),
     );
 
-    // As a `drop()` that threw between its statements leaves it: database gone,
-    // role kept. `leaving` is cleared, so only the row prevents a rebuild.
     const password = sitePassword(kthx().config.pgKey, site.name);
     await kthx().sql.unsafe(
       `create role "${site.name}" login password '${password}'`,
@@ -166,7 +157,6 @@ describe('provisioning', () => {
     expect((await at(site, '/api/db')).status).toBe(200);
     await kthx().sql`delete from sites where name = ${site.name}`;
 
-    // Confined to this file's names: an unfiltered sweep takes the cluster.
     const ours = kthx().name('');
     const dropped = await kthx().pg.sweep((name) => name.startsWith(ours));
     expect(dropped).toContain(site.name);
@@ -178,8 +168,6 @@ describe('provisioning', () => {
     expect(left?.any).toBe(false);
     expect((await kthx().sql`select 1 as ok`)[0]).toEqual({ ok: 1 });
 
-    // A non-site login with a site-shaped name: only group membership makes a
-    // role a site's.
     const bystander = `${ours}keepme`;
     await kthx().sql.unsafe(`create role "${bystander}" login`);
     const second = await kthx().pg.sweep((name) => name.startsWith(ours));
@@ -212,7 +200,6 @@ describe('the marker sweep', () => {
     await seed(site, 'notes', [{ a: 1 }]);
     expect(await sweep()).toEqual([]);
 
-    // As `kthx rm` by someone the server could not ask leaves it.
     kthx().gcs.buckets.get(kthx().bucket)?.delete(`${site.name}/.kthx`);
     expect(await sweep()).toEqual([site.name]);
     expect(await database(site.name)).toBe(false);
@@ -225,7 +212,6 @@ describe('the marker sweep', () => {
   test('a row no sweep has seen a marker for is kept', async () => {
     const site = await claimed('older');
     await seed(site, 'notes', [{ a: 1 }]);
-    // A row from before the bucket: its site is not moved into it yet.
     kthx().gcs.buckets.get(kthx().bucket)?.delete(`${site.name}/.kthx`);
     expect(await sweep()).toEqual([]);
     expect(await database(site.name)).toBe(true);
@@ -333,7 +319,6 @@ describe('documents', () => {
       })
     ).json()) as Record<string, unknown>;
     expect(merged.a).toBe(2);
-    // Nested objects replace whole, and null is stored as a value.
     expect(merged.nested).toEqual({ keep: false });
     expect(merged.nulled).toBeNull();
     expect(merged.gone).toBe('yes');
@@ -357,7 +342,6 @@ describe('documents', () => {
       await write(site, 'POST', '/api/db/notes', { id: 'x', n: 0 })
     ).json()) as { etag: string };
 
-    // Quoted as in the etag header, and bare as in the body.
     const stale = await write(
       site,
       'PATCH',
@@ -541,7 +525,6 @@ describe('queries', () => {
     expect(
       ids(await found(site, 'items', { where: { 'meta.rank': 1 } })),
     ).toEqual(['b']);
-    // `data @> {tags:"x"}` is true for `["x","y"]`; the exact check refuses it.
     expect(await found(site, 'items', { where: { tags: 'x' } })).toEqual([]);
     expect(
       ids(await found(site, 'items', { where: { tags: ['x', 'y'] } })),
@@ -565,7 +548,6 @@ describe('queries', () => {
     expect(
       ids(await found(site, 'items', { where: { n: { $lte: 2 } } })),
     ).toEqual(['a', 'b']);
-    // `$ne` is IS DISTINCT FROM, so a document without the path matches.
     expect(
       ids(await found(site, 'items', { where: { 'meta.rank': { $ne: 1 } } })),
     ).toEqual(['a', 'c']);
@@ -581,14 +563,12 @@ describe('queries', () => {
     expect(
       ids(await found(site, 'items', { where: { name: { $like: 'A%' } } })),
     ).toEqual(['a']);
-    // An absent field never matches either.
     expect(
       ids(await found(site, 'items', { where: { name: { $ilike: 'g%' } } })),
     ).toEqual(['c']);
     expect(
       await found(site, 'items', { where: { nothing: { $like: '%' } } }),
     ).toEqual([]);
-    // A JSON null counts as present.
     expect(
       ids(await found(site, 'items', { where: { empty: { $exists: true } } })),
     ).toEqual(['c']);
@@ -622,8 +602,6 @@ describe('queries', () => {
         })
       ).length,
     ).toBe(3);
-    // One statement gives every row the same `created_at`, so only the
-    // tiebreak orders them.
     expect(
       (await found(site, 'items', { orderBy: 'created_at desc' })).map(
         (i) => i.id,
@@ -689,7 +667,6 @@ describe('queries', () => {
         JSON.stringify(query),
       ]);
     }
-    // The injection attempt above dropped nothing.
     expect(await found(site, 'items', {})).toHaveLength(3);
   });
 });
@@ -700,7 +677,6 @@ describe('quotas', () => {
     const made = await write(site, 'POST', '/api/db/notes', { id: 'x', a: 1 });
     expect(made.status).toBe(201);
 
-    // An empty clone is several MiB, so this ceiling is already full.
     (kthx().config as { maxDbBytes: number }).maxDbBytes = 1;
     for (const attempt of [
       write(site, 'POST', '/api/db/notes', { b: 1 }),
@@ -741,7 +717,6 @@ describe('quotas', () => {
     expect(
       (await write(site, 'POST', '/api/db/notes', { id: 'x', a: 1 })).status,
     ).toBe(201);
-    // Under the ceiling alone, over it once merged into what is stored.
     const grown = await write(site, 'PATCH', '/api/db/notes/x', {
       big: 'y'.repeat(1024 * 1000),
       more: 'z'.repeat(60_000),
@@ -757,7 +732,6 @@ describe('quotas', () => {
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls += 1;
-        // Far past the ceiling, and it must not all be read.
         if (pulls > 200) controller.close();
         else controller.enqueue(chunk);
       },
@@ -771,7 +745,6 @@ describe('quotas', () => {
     });
     const response = await kthx().fetch(request);
     expect(response.status).toBe(413);
-    // The 2 MiB ceiling is crossed on the ninth chunk; the rest is never read.
     expect(pulls).toBeLessThan(16);
   });
 });
@@ -796,8 +769,6 @@ describe('the visitor', () => {
     expect(((await again.json()) as { id: string }).id).toBe(body.id);
     expect(again.headers.get('set-cookie')).toBeNull();
 
-    // A sibling host's correctly signed cookie is still not this site's: the
-    // site name is signed. It and a tampered one are replaced.
     const elsewhere = await at(b, '/api/me');
     const theirs = (await elsewhere.json()) as { id: string };
     const theirCookie = (elsewhere.headers.get('set-cookie') ?? '').split(
@@ -852,7 +823,6 @@ describe('the visitor', () => {
         })
       ).status,
     ).toBe(200);
-    // The owner's bearer is trusted without an `Origin`.
     expect(
       (
         await write(

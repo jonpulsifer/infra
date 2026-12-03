@@ -1,7 +1,3 @@
-/**
- * Runs the hosted workflow's "Choose the frontend" step over the tree detection
- * reads, and checks it picks the same context as `dockerfileBuildContext`.
- */
 import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -122,7 +118,6 @@ describe('the Dockerfile arm of “Choose the frontend”', () => {
   });
 
   test('`COPY ./` names the whole context and decides nothing', async () => {
-    // `./` normalizes to an empty source, a directory both roots have.
     expect(
       await contextChosen({
         [`${SUBPATH}/Dockerfile`]: 'FROM golang:1.24\nCOPY ./ /app\n',

@@ -1,7 +1,3 @@
-/**
- * Authentication through an optional trusted Gateway's identity header. The
- * header never creates a User; it must match an identity the operator linked.
- */
 import { eq } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import type { GatewayAuthConfig } from '../config/manifest.ts';
@@ -19,7 +15,6 @@ export interface GatewayDeps extends AuthDeps {
   readonly gateway: GatewayAuthConfig | null;
 }
 
-/** JSON-encoded so punctuation in a field cannot make two tuples collide. */
 export function gatewayIdentityKey(
   config: GatewayAuthConfig,
   subject: string,
@@ -34,10 +29,6 @@ function gatewaySubject(
   return request.headers.get(gateway.subjectHeader)?.trim() || null;
 }
 
-/**
- * A local session wins, so an operator behind a newly configured Gateway can
- * still reach Settings to link it. An unlinked asserted identity is forbidden.
- */
 export async function authenticateRequest(
   request: Request,
   deps: GatewayDeps,
@@ -77,7 +68,6 @@ export async function authenticateRequest(
 export type SessionState = {
   readonly principal: Principal | null;
   readonly claimed: boolean;
-  /** The Gateway asserted an unlinked identity; protected requests get 403. */
   readonly gatewayUnlinked: boolean;
 };
 
@@ -95,7 +85,6 @@ export async function readSessionState(
   };
 }
 
-/** Call only after a fresh passkey assertion, as `linkGatewayIdentity` does. */
 export function assertedGatewayIdentity(
   deps: GatewayDeps,
   request: Request,

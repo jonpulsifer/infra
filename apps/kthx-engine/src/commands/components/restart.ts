@@ -1,7 +1,3 @@
-/**
- * Restarts a placed service's process without writing a Deploy row. Only a LIVE
- * newest release is bounced, and the restart is logged on that Deploy.
- */
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { deploys, targets, vessels } from '../../db/schema.ts';
@@ -17,7 +13,6 @@ import { type Command, failed, ok } from '../types.ts';
 export const restartComponentInput = z
   .object({
     componentId: z.uuid(),
-    /** Optional while the Component is placed once; required once there are two. */
     targetId: z.uuid().optional(),
   })
   .strict();
@@ -25,11 +20,8 @@ export const restartComponentInput = z
 export type RestartComponentInput = z.infer<typeof restartComponentInput>;
 
 export interface RestartComponentResult {
-  /** The release whose log records the restart. */
   readonly deployId: number;
-  /** As `<vessel>/<adapter>`. */
   readonly target: string;
-  /** The adapter's sentence about what rolls. */
   readonly detail: string;
 }
 
@@ -72,8 +64,6 @@ export const restartComponent: Command<
     )
     .orderBy(desc(deploys.id));
 
-  // The newest Deploy on each Target says what is there now. An older LIVE row
-  // behind a newer intent is about to be replaced.
   const newest = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
     if (!newest.has(row.target.id)) newest.set(row.target.id, row);

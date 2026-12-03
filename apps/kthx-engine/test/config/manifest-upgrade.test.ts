@@ -1,7 +1,3 @@
-/**
- * Every stored manifest shape in `test/fixtures/stored-manifests/` must boot.
- * A snapshot is never edited, and the newest one must need no upgrade.
- */
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +16,6 @@ const SNAPSHOTS = readdirSync(CORPUS)
   .filter((name) => name.endsWith('.yaml'))
   .sort();
 
-/** Parsed per call, so one test's mutation never reaches the next. */
 function snapshot(name: string): Record<string, unknown> {
   return Bun.YAML.parse(readFileSync(join(CORPUS, name), 'utf8')) as Record<
     string,
@@ -49,7 +44,6 @@ describe('every stored manifest this project has ever written', () => {
       console.warn = original;
     }
 
-    // Older snapshots store `installation` as a bare name string.
     expect(loaded.installation.name).toBe(
       typeof document.installation === 'string'
         ? document.installation
@@ -59,7 +53,6 @@ describe('every stored manifest this project has ever written', () => {
       [],
     );
 
-    // The row is rewritten as a current document, so the upgrade runs once.
     const [row] = await database()
       .db.select({ manifest: installation.manifest })
       .from(installation);
@@ -74,15 +67,11 @@ describe('every stored manifest this project has ever written', () => {
     if (newest === undefined) throw new Error('the corpus is empty');
     const document = snapshot(newest);
 
-    // On failure, copy the newest snapshot to the next number, edit the copy,
-    // and add the step to `manifest-upgrade.ts`. Never edit a snapshot in
-    // place.
     expect(upgradeManifestDocument(document)).toEqual(document);
     expect(() => validateManifest(document, newest)).not.toThrow();
   });
 
   test('the oldest snapshot is genuinely refused without the upgrade', () => {
-    // Otherwise the corpus would prove no upgrade step is needed.
     const oldest = SNAPSHOTS.at(0);
     if (oldest === undefined) throw new Error('the corpus is empty');
     expect(upgradeManifestDocument(snapshot(oldest))).not.toEqual(
@@ -95,8 +84,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   const document = snapshot('01-suffix-paired-vessels.yaml');
 
   test('are the ones the seeding path used to derive on every boot', () => {
-    // The names and locations of the existing vessel rows, so no second set
-    // appears.
     const upgraded = upgradeManifestDocument(document) as {
       vessels: unknown[];
     };
@@ -112,11 +99,8 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
         name: 'cloud',
         kind: 'gcp-project',
         location: { project: 'example-vessel' },
-        // The union of the hosts both surfaces stated.
         servedHosts: ['hosting.example.test', 'run.example.test'],
         reachableRegistries: ['mirror.example.test'],
-        // The snapshot's `cloud.homeVesselProject` names no declared vessel, so
-        // the first cloud vessel takes the home role.
         shared: {
           sourceBucket: 'example-source-bucket',
           artifactsProject: 'example-artifacts',
@@ -127,7 +111,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('leave the Targets in order, carrying only their own surface', () => {
-    // Rank is array order. The chained upgrade also drops each entry's `name`.
     const upgraded = upgradeManifestDocument(document) as {
       targets: { vessel: string; adapter: string; connection?: object }[];
     };
@@ -150,8 +133,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('take their kind from the address stated, not from the adapter', () => {
-    // A `kubernetes` surface can sit in a project, so the kind comes from the
-    // address.
     const upgraded = upgradeManifestDocument({
       targets: [
         {
@@ -171,8 +152,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('and a boundary no address was stated for keeps the row it has', () => {
-    // With no address to read, the kind matches the row `0022_vessels.sql`
-    // created, and the location is omitted.
     const upgraded = upgradeManifestDocument({
       targets: [{ name: 'nowhere', adapter: 'kubernetes' }],
     }) as { vessels: unknown[] };
@@ -180,8 +159,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('and one address-less seed does not take the whole document down', () => {
-    // `vessels` is required, so an upgrade that dropped it would fail
-    // validation.
     const seeded = snapshot('01-suffix-paired-vessels.yaml') as {
       targets: Record<string, unknown>[];
     };
@@ -199,8 +176,6 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('and a cluster keeps its whole name, suffix and all', () => {
-    // Only project surfaces carry a suffix. `reconcileManifestVessels` matches
-    // by name, so stripping one here would create a second vessel.
     const upgraded = upgradeManifestDocument({
       targets: [
         {
@@ -222,20 +197,13 @@ describe('the vessels a pre-declaration document is upgraded into', () => {
   });
 
   test('is a no-op on a document that already declares them', () => {
-    // `13` needs no upgrade.
     const current = snapshot('13-kthx-engine-build-workflow.yaml');
     expect(upgradeManifestDocument(current)).toEqual(current);
   });
 });
 
-/**
- * `cloud.homeVesselProject`, `cloud.artifactsProject`, `sources.defaultBucket`
- * and `secretStore.container` move onto the home vessel.
- */
 describe('the two vessels an installation is built on, recovered once', () => {
   test('the home vessel is the boundary the old project id named', () => {
-    // `03` names `example-home`, which no vessel declares, so the first cloud
-    // vessel takes the role.
     const upgraded = upgradeManifestDocument(
       snapshot('03-target-is-vessel-and-surface.yaml'),
     ) as {
@@ -252,7 +220,6 @@ describe('the two vessels an installation is built on, recovered once', () => {
 
     expect(upgraded.installation).toEqual({
       name: 'stored-without-target-names',
-      // The rank-0 Target's vessel.
       controlPlaneVessel: 'cluster',
       homeVessel: 'cloud',
     });
@@ -263,19 +230,16 @@ describe('the two vessels an installation is built on, recovered once', () => {
       artifactsProject: 'example-artifacts',
       secretStoreContainer: 'example-secrets',
     });
-    // The schema lets only one vessel carry them.
     expect(
       upgraded.vessels.filter((vessel) => vessel.shared !== undefined),
     ).toHaveLength(1);
 
-    // The source keys are removed, so no value lives in two places.
     expect(upgraded.cloud).toBeUndefined();
     expect(upgraded.sources).not.toHaveProperty('defaultBucket');
     expect(upgraded.secretStore).not.toHaveProperty('container');
   });
 
   test('a document whose home project is a declared boundary keeps that one', () => {
-    // `cloud.homeVesselProject` matches a declared vessel's `location.project`.
     const document = snapshot('03-target-is-vessel-and-surface.yaml') as Record<
       string,
       unknown
@@ -289,8 +253,6 @@ describe('the two vessels an installation is built on, recovered once', () => {
   });
 
   test('a document with no staging default takes the first declared bucket', () => {
-    // `sources.defaultBucket` is optional in old documents, and
-    // `sources.buckets` always has at least one entry.
     const document = snapshot('03-target-is-vessel-and-surface.yaml') as Record<
       string,
       unknown
@@ -314,7 +276,6 @@ describe('the zones a reach-keyed document is upgraded into', () => {
       .zones;
 
   test('one zone at both reaches becomes one entry serving both', () => {
-    // One entry keeps a reach flip a record re-point with a stable hostname.
     expect(
       zonesOf({
         dns: {
@@ -325,7 +286,6 @@ describe('the zones a reach-keyed document is upgraded into', () => {
   });
 
   test('two zones become two entries of one reach each', () => {
-    // Split horizon, where changing reach is a rename.
     expect(
       zonesOf({
         dns: {
@@ -339,7 +299,6 @@ describe('the zones a reach-keyed document is upgraded into', () => {
   });
 
   test('a document already holding the list is left exactly as it arrived', () => {
-    // A third zone an operator added in the UI must survive the upgrade.
     const current = {
       dns: {
         zones: [

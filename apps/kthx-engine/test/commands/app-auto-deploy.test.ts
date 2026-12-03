@@ -131,7 +131,6 @@ describe('deploy on push, turned on and off', () => {
       expect(result.failure.code).toBe('INVALID_INPUT');
       expect(result.failure.message).toContain('uploaded archive');
     }
-    // Refused before any write.
     expect(await autoDeployOf(archiveAppId)).toBe(false);
   });
 
@@ -156,12 +155,10 @@ describe('deploy on push, turned on and off', () => {
         repositoryId: repositoryId,
       })
       .returning();
-    // The pass's commit must still govern its repository.
     await db
       .update(repositories)
       .set({ authoritativeCommit: 'feedbeef' })
       .where(eq(repositories.id, repositoryId));
-    // A push deploys only placed Components.
     const vessel = await insertVessel(db, 'kubernetes', { name: 'cluster' });
     const [target] = await db
       .insert(targets)

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Lists every PersistentVolumeClaim on a cluster with how it is backed up, and
-# fails when one has no backup and no entry in scripts/backup-coverage.exclusions.
-# `mise run backup:coverage [context]`; the context defaults to folly.
 set -euo pipefail
 
 readonly CTX=${1:-folly}

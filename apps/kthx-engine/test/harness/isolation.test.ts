@@ -20,7 +20,6 @@ describe('two isolated databases', () => {
 
     expect(left.schema).not.toBe(right.schema);
 
-    // Interleaved, so one shared schema truncated between tests would fail.
     await left.db.insert(apps).values({ name: 'left', sourceKind: 'archive' });
     await right.db
       .insert(apps)

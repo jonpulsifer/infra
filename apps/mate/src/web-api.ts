@@ -1,8 +1,3 @@
-/**
- * The web surface's HTTP API, on a port of its own. Only this port believes
- * `Tailscale-User-Login`, and only from a peer in MATE_WEB_TRUSTED_PROXIES:
- * the tailnet Ingress's proxy, which overwrites any copy a client sends.
- */
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
@@ -41,14 +36,11 @@ export const PAGE_MAX = 200;
 export const TEXT_MAX = 32_000;
 export const ATTACHMENT_MAX_BYTES = 256 * 1024;
 export const ATTACHMENTS_MAX = 4;
-// Four attachments, the text and the JSON around them.
 const BODY_MAX = 2 * 1024 * 1024;
-// Longer than the ping, so an event stream outlives the idle timer.
 const IDLE_TIMEOUT_S = 60;
 const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
 
-/** What the engine gives the web surface: `Threads`, as the API sees it. */
 export interface WebThreads {
   add(surface: Surface): Promise<void>;
   onMessage(message: Inbound): Promise<void>;
@@ -61,7 +53,6 @@ export interface WebCore {
   readonly rows: ThreadStore;
   readonly messages: WebStore;
   readonly instructions?: PersonalInstructions;
-  /** True while ChatGPT is out of reach and the fallback model answers. */
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly modelFor?: (profile: string) => string;
@@ -81,7 +72,6 @@ export interface WebApiDeps extends WebCore {
   readonly archive?: WebArchive;
 }
 
-/** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
 export function busy(
   threads: Pick<WebThreads, 'stateOf'>,
   id: string,
@@ -161,7 +151,6 @@ function viewState(
   }
 }
 
-/** A run of backticks longer than any inside `text`, so the block cannot end early. */
 function fence(text: string): string {
   const longest = Math.max(
     0,
@@ -170,7 +159,6 @@ function fence(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** The message as the agent reads it: the text, then each attachment fenced under its name. */
 export function withFiles(body: PostBody): string {
   const blocks = (body.attachments ?? []).map((file) => {
     const marks = fence(file.text);
@@ -191,8 +179,6 @@ function checkFiles(body: PostBody): void {
   if (!withFiles(body)) throw new Refusal(400, 'the message is empty');
 }
 
-// ponytail: CIDRs are IPv4 only and an IPv6 entry must match exactly, as in
-// kthx; widen when the pod network goes dual-stack.
 export function trustedPeer(peer: string, trusted: readonly string[]): boolean {
   const address = peer.startsWith('::ffff:') ? peer.slice(7) : peer;
   return trusted.some((entry) => {
@@ -226,14 +212,6 @@ function frame(event: WebEvent): string {
   return `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
-/**
- * The tailnet login is ambient: the proxy adds it to whatever the person's
- * browser sends, so a page on any other site could post to mate as them. A
- * browser names the page's origin on every non-GET request and every
- * WebSocket upgrade, and no page can forge it, so those must come from mate's
- * own origin. Tailscale terminates HTTPS and forwards HTTP to mate; only
- * loopback development serves the browser over HTTP directly.
- */
 export function fromMate(request: Request): boolean {
   const url = new URL(request.url);
   const expected =
@@ -255,7 +233,6 @@ export class WebApi {
     this.profiles = deps.profiles ?? PROFILES;
   }
 
-  /** Takes no more messages; reads and event streams still answer. */
   stop(): void {
     this.stopped = true;
   }
@@ -473,7 +450,6 @@ export class WebApi {
     return parsed.data;
   }
 
-  /** The profile a new thread runs as, or the line that refuses the one asked for. */
   private choose(
     person: PersonEntry,
     asked: string | null,
@@ -572,7 +548,6 @@ export class WebApi {
     });
   }
 
-  /** Authenticate a call exactly as an API request, then bind it to its owner's thread. */
   async call(
     request: Request,
     server: Bun.Server<unknown>,
@@ -631,7 +606,6 @@ export class WebApi {
     }
   }
 
-  /** A direct archive read rechecks the platform root, even when the row was listed earlier. */
   private async ownedArchive(
     person: PersonEntry,
     key: string,
@@ -646,7 +620,6 @@ export class WebApi {
     return row;
   }
 
-  /** The person's own web thread, or a 404 that says nothing of anyone else's. */
   private async owned(person: PersonEntry, id: string): Promise<ThreadRow> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
     if (!row || row.person !== person.id) {
@@ -746,7 +719,6 @@ export class WebApi {
 }
 
 export interface WebListener extends SurfaceListener {
-  /** The port it listens on once started. */
   readonly port: number | null;
 }
 
@@ -760,7 +732,6 @@ export interface WebSideOptions {
   readonly archive?: WebArchive;
 }
 
-/** The web surface before the engine exists: the registry, and how to open it on the engine. */
 export interface WebSide {
   readonly people: People;
   open(core: WebCore): WebListener;

@@ -1,9 +1,3 @@
-/**
- * mate end to end: the whole process as `Mate` composes it, on pi-ai's faux
- * model, with its sessions in Postgres, its Discord listener on a fake
- * gateway, and its sandboxes on a fake apiserver whose pods run the real
- * mate-hands daemon.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -65,12 +59,10 @@ import {
 const database = withDatabase();
 const INTERRUPTED = 'was interrupted and may have partially run';
 const TOKEN = 'kthx_agent_0123456789abcdef0123456789abcdef';
-// Every e2e test runs real daemons, Postgres and several turns.
 const SLOW = 30_000;
 
 let snowflake = 1509024937422357000n;
 
-/** Discord whose threads get snowflake ids, which a Sandbox's name is built from. */
 class SnowflakeDiscord extends FakeDiscord {
   override async createThread(
     channelId: string,
@@ -84,7 +76,6 @@ class SnowflakeDiscord extends FakeDiscord {
   }
 }
 
-/** GitHub's App endpoints, minting `ghs-token-<n>` and recording revokes. */
 class FakeGitHub {
   minted = 0;
   readonly revoked: string[] = [];
@@ -126,7 +117,6 @@ class FakeGitHub {
   }
 }
 
-/** The App's id and key file, and the SSH key file, as mate's pod mounts them. */
 function keys(): Pick<ConfigOverrides, 'githubApp' | 'sshKeyFile'> {
   const dir = tempDir('keys');
   const app = generateKeyPairSync('rsa', {
@@ -161,7 +151,6 @@ const tool = (
     stopReason: 'toolUse',
   });
 
-/** One mate process over a shared cluster and database. */
 interface Booted {
   readonly mate: Mate;
   readonly discord: DiscordDriver;
@@ -233,10 +222,8 @@ async function boot(
   return one;
 }
 
-/** SIGTERM as main runs it, with no time left for turns to finish. */
 const sigterm = (one: Booted) => one.mate.stop();
 
-/** Opens a thread with a mention and returns the message and where it lives. */
 async function start(one: Booted, content: string) {
   const before = one.discord.api.threads.length;
   const message = one.discord.mention(content);
@@ -255,7 +242,6 @@ async function row(key: string): Promise<ThreadRow> {
   return found;
 }
 
-/** The turn is marked on its message, and every write after it is done. */
 async function settled(
   api: FakeDiscord,
   where: { channelId: string; message: string },
@@ -270,7 +256,6 @@ async function settled(
   );
 }
 
-/** What the thread shows, message by message. */
 function shown(discord: FakeDiscord, threadId: string) {
   return discord.inThread(threadId).map((message) => ({
     id: message.id,
@@ -281,7 +266,6 @@ function shown(discord: FakeDiscord, threadId: string) {
   }));
 }
 
-/** The JSON-RPC methods mate wrote to one mate-hands exec, in order. */
 function methods(exec: ExecRecord): string[] {
   return exec.stdin.map(
     (line) => (JSON.parse(line) as { method?: string }).method ?? '',
@@ -352,7 +336,6 @@ describe('a turn', () => {
           githubApiBase: github.base,
         },
       );
-      // The boot preflight mints a token distinct from the turn's.
       await eventually(
         () => mate.log.of('github app ready').length > 0,
         'the preflight',
@@ -366,7 +349,6 @@ describe('a turn', () => {
       expect(r.fake.handsExecs).toHaveLength(1);
       const [name] = [...r.fake.sandboxes.keys()];
       expect((await row(key)).sandbox).toBe(name ?? null);
-      // The command saw the token the turn stamped.
       const said = await transcript(database().sql, (await row(key)).sessionId);
       expect(toolText(said, 'c-cat')).toContain('ghs-token-2');
 
@@ -412,17 +394,14 @@ describe('a restart mid-turn', () => {
           ),
         'the bash card',
       );
-      // Past the edit cadence, so no repaint is still due.
       await Bun.sleep(200);
       const card = shown(discord, threadId);
 
       const stopping = Date.now();
       await sigterm(first);
-      // Inside the wait for abandoned turns: the prompt settled, not hung.
       expect(Date.now() - stopping).toBeLessThan(ABANDON_WAIT_MS);
       await Bun.sleep(200);
 
-      // Nothing posted, and the card keeps its partial state and Stop button.
       expect(shown(discord, threadId)).toEqual(card);
       expect(card.at(-1)?.hasStop).toBe(true);
       expect(discord.reactionsOn(CHANNEL, message)).toEqual(['👀']);
@@ -432,8 +411,6 @@ describe('a restart mid-turn', () => {
         message: { channelId: CHANNEL, id: message },
         resumes: 0,
       });
-      // The daemon was told to cancel before the link closed, and nothing
-      // reconnected once the lease was abandoned.
       expect(r.fake.handsExecs).toHaveLength(1);
       const link = r.fake.handsExecs[0] as ExecRecord;
       const sent = methods(link);
@@ -452,7 +429,6 @@ describe('a restart mid-turn', () => {
       expect(discord.reactionsOn(CHANNEL, message)).toEqual(['✅']);
       expect(second.metrics.resumes).toEqual(['resumed']);
       expect(second.metrics.turns).toEqual(['end_turn']);
-      // The new mate reconnected with a newer epoch, and no sleep survived.
       expect(r.fake.handsExecs).toHaveLength(2);
       const [old, fresh] = r.fake.handsExecs as [ExecRecord, ExecRecord];
       expect(fresh.pod).toBe(old.pod);
@@ -531,7 +507,6 @@ describe('a restart mid-turn', () => {
         (await row(key)).sessionId,
       );
       expect(toolText(stored, 'c-kthx')).toContain(INTERRUPTED);
-      // The turn never needed a sandbox.
       expect(r.fake.sandboxes.size).toBe(0);
     },
     SLOW,
@@ -555,7 +530,6 @@ describe('Stop', () => {
       const [name] = [...r.fake.sandboxes.keys()] as [string];
 
       mate.discord.stop(key);
-      // Well inside the 4 s wait for Ready: Stop never waits out a mint.
       await eventually(
         async () =>
           discord.reactionsOn(CHANNEL, message).includes('⏹️') &&
@@ -594,7 +568,6 @@ describe('profiles', () => {
   const ORIGIN = 'https://kthx.example.test';
   const BASE = ['bash', 'edit', 'read', 'write'];
 
-  /** The tool names pi sent the model, replayed from the system messages in order. */
   function toolsHeard(messages: readonly Message[]): string[] {
     const tools = new Set<string>();
     for (const message of messages) {
@@ -715,7 +688,6 @@ describe('profiles', () => {
           /^(SWITCHBOARD_|OP_|KTHX_ORIGIN$|MATE_GITHUB_TOKEN_FILE$)/,
         );
       }
-      // The window was shut before mate ran anything in the pod.
       const readerExecs = r.fake.execs.filter((e) => e.pod === readerName);
       expect(readerExecs[0]?.command[0]).toBe(HANDS_BINARY);
       for (const exec of readerExecs) {
@@ -728,7 +700,6 @@ describe('profiles', () => {
           audiences: expect.any(Array),
         },
       ]);
-      // Only the boot preflight minted, and nothing was revoked.
       expect(github.minted).toBe(1);
       expect(github.revoked).toEqual([]);
       const said = toolText(
@@ -738,7 +709,6 @@ describe('profiles', () => {
         ),
         'c-look',
       );
-      // The command ran with the reader's kubeconfig and nothing else.
       expect(said).toContain('sa-token-1');
       expect(said).not.toContain('ghs-token');
       expect(said).not.toContain('OPENSSH PRIVATE KEY');
@@ -780,10 +750,8 @@ describe('profiles', () => {
         'mate-sandbox-reader',
         'mate-sandbox-admin',
       ]);
-      // The operator turn mints and revokes its own token, not preflight's.
       expect(github.minted).toBe(2);
       expect(github.revoked).toEqual(['ghs-token-2']);
-      // With a database the operator lists the recall tools too.
       expect(heard[1]).toEqual(
         [
           ...BASE,

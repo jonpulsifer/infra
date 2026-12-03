@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Renders each line of clusters/folly/apps/pbx/sounds/lines.yaml to <id>.ulaw
-# beside it with ElevenLabs text-to-speech, as 8 kHz mu-law Asterisk plays as is.
-#
-# Usage: pbx-voices.sh [--all | <id>...]. With no argument it renders the lines
-# that have no .ulaw yet. PBX_VOICES_KEY_REF overrides the 1Password reference
-# of the API key, which reaches curl on a file descriptor, never on argv.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,8 +7,6 @@ LINES="$DIR/lines.yaml"
 KUSTOMIZATION="$ROOT/clusters/folly/apps/pbx/kustomization.yaml"
 MODEL=eleven_flash_v2
 KEY_REF=${PBX_VOICES_KEY_REF:-op://homelab/rowbutt elevenlabs api key/password}
-# Every prompt shares the pbx-sounds ConfigMap, and Kubernetes refuses one over
-# 1 MiB; this leaves room to grow.
 BUDGET=$((700 * 1024))
 
 die() {

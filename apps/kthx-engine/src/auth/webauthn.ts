@@ -1,8 +1,3 @@
-/**
- * WebAuthn verification without CBOR: the browser sends the SPKI key from
- * `getPublicKey()` and the raw authenticator data. Attestation is not verified;
- * the enrolment token is what a first passkey is trusted on.
- */
 import { type Bytes, base64urlDecode, equalBytes } from '@repo/archive/bytes';
 
 export {
@@ -11,10 +6,6 @@ export {
   base64urlEncode,
 } from '@repo/archive/bytes';
 
-/**
- * COSE ids: ES256 for platform authenticators, RS256 for Windows Hello. Any
- * other algorithm, Ed25519 included, is refused before it reaches WebCrypto.
- */
 export const ES256 = -7;
 export const RS256 = -257;
 
@@ -50,7 +41,6 @@ export type CeremonyType = 'webauthn.create' | 'webauthn.get';
 export interface ClientDataExpectation {
   readonly clientDataJSON: Bytes;
   readonly type: CeremonyType;
-  /** The challenge this server issued, base64url. */
   readonly challenge: string;
   readonly origin: string;
 }
@@ -76,8 +66,6 @@ export function verifyClientData(expectation: ClientDataExpectation): Checked {
     return { ok: false, rejection: 'CLIENT_DATA_MALFORMED' };
   }
 
-  // Compared as bytes: base64url padding is not canonical, so equal
-  // challenges can differ as text.
   const offered = base64urlDecode(parsed.challenge);
   const issued = base64urlDecode(expectation.challenge);
   if (offered === null || issued === null || !equalBytes(offered, issued)) {
@@ -90,7 +78,6 @@ export function verifyClientData(expectation: ClientDataExpectation): Checked {
   return { ok: true };
 }
 
-/** The fixed header: 32 bytes of RP hash, one of flags, four of counter. */
 const AUTHENTICATOR_DATA_HEADER = 37;
 const FLAG_USER_PRESENT = 0x01;
 const FLAG_USER_VERIFIED = 0x04;
@@ -102,7 +89,6 @@ export interface AuthenticatorData {
   readonly signCount: number;
 }
 
-/** Reads only the header; the public key arrives separately. */
 export function parseAuthenticatorData(bytes: Bytes): AuthenticatorData | null {
   if (bytes.length < AUTHENTICATOR_DATA_HEADER) return null;
   const flags = bytes[32]!;
@@ -117,10 +103,6 @@ export function parseAuthenticatorData(bytes: Bytes): AuthenticatorData | null {
   };
 }
 
-/**
- * A synced passkey reports a counter of zero forever, so the clone check binds
- * only once an authenticator counts.
- */
 export function isNewerSignCount(stored: number, offered: number): boolean {
   if (stored === 0 && offered === 0) return true;
   return offered > stored;
@@ -182,20 +164,17 @@ async function verifyCeremonyEnvelope(args: {
 }
 
 export interface ExpectedCeremony {
-  /** The challenge this server issued, base64url. */
   readonly challenge: string;
   readonly origin: string;
   readonly rpId: string;
 }
 
 export interface RegistrationCeremony {
-  /** `AuthenticatorAttestationResponse.getAuthenticatorData()`, base64url. */
   readonly authenticatorData: string;
   readonly clientDataJSON: string;
   readonly expected: ExpectedCeremony;
 }
 
-/** Attestation is not read, so there is no signature to verify here. */
 export async function verifyRegistration(
   ceremony: RegistrationCeremony,
 ): Promise<CeremonyResult> {
@@ -210,9 +189,7 @@ export async function verifyRegistration(
 }
 
 export interface StoredCredential {
-  /** SPKI from `getPublicKey()` at enrolment, base64url. */
   readonly publicKey: string;
-  /** COSE algorithm id. */
   readonly algorithm: number;
 }
 
@@ -224,10 +201,6 @@ export interface AssertionCeremony {
   readonly expected: ExpectedCeremony;
 }
 
-/**
- * The signature covers `authenticatorData || SHA-256(clientDataJSON)`, binding
- * it to both the relying party and the challenge.
- */
 export async function verifyAssertion(
   ceremony: AssertionCeremony,
 ): Promise<CeremonyResult> {
@@ -294,7 +267,6 @@ async function verifySignature(
       );
     }
 
-    // Authenticators emit DER; WebCrypto verifies ES256 as raw `r || s`.
     const raw = derToRawEcdsa(signature);
     if (raw === null) return false;
 
@@ -312,22 +284,15 @@ async function verifySignature(
       signed,
     );
   } catch {
-    // A key that will not import cannot have made this signature.
     return false;
   }
 }
 
-/** P-256 `r` and `s` are 32 bytes each once the DER framing is off. */
 const P256_COORDINATE = 32;
 
-/**
- * DER `SEQUENCE { INTEGER r, INTEGER s }` to raw `r || s`. DER integers are
- * signed and minimal, so each may carry a zero sign byte or lack leading zeros.
- */
 export function derToRawEcdsa(der: Bytes): Bytes | null {
   if (der.length < 8 || der[0] !== 0x30) return null;
 
-  // A P-256 signature is under 128 bytes, so its DER length is short-form.
   if (der[1]! !== der.length - 2) return null;
 
   const raw = new Uint8Array(P256_COORDINATE * 2);

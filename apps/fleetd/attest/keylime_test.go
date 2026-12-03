@@ -9,11 +9,6 @@ import (
 	"testing"
 )
 
-// The cases Keylime's fleetd-profile policy asserts too
-// (apps/keylime-policy/testdata/cases.json): each replaces keys of the talos
-// profile as the running node sees it and names the verdict. The same file
-// drives test_lolwtf_mb_policy.py, so a wording change here that misses the
-// Python side fails one of the two.
 func TestKeylimePolicyAgreesWithFleetd(t *testing.T) {
 	path := inRepo(t, "apps/keylime-policy/testdata/cases.json")
 	var file struct {
@@ -71,7 +66,6 @@ func TestKeylimePolicyAgreesWithFleetd(t *testing.T) {
 	}
 }
 
-// The committed reference states are a fresh render of the profiles.
 func TestKeylimeRefstatesAreRendered(t *testing.T) {
 	dir := inRepo(t, "clusters/folly/apps/keylime/policies")
 	profiles, err := LoadPolicies("policy")

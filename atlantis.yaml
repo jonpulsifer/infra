@@ -1,15 +1,6 @@
-# The Talos roots read files outside their directory with file(), and a PR
-# that changes only one of those files matches nothing in
-# ATLANTIS_AUTOPLAN_FILE_LIST, so Atlantis planned nothing and the merge
-# changed no node. Each project lists the files its root reads, relative to
-# the root (docs/platform/opentofu.md). Listing projects here turns the
-# directory autodiscovery off, and `enabled` turns it back on for every other
-# root, which plans as before.
 version: 3
 autodiscover:
   mode: enabled
-  # terraform/pki holds certificates and OIDC documents, not a root; its last .tf files left
-  # with an emptied state, and Atlantis must not plan the directory again.
   ignore_paths:
     - terraform/pki
 projects:

@@ -19,7 +19,6 @@ import {
 import { RecordingLog } from './support.ts';
 
 const SPEC = 'opencode-go/qwen3.8-max';
-/** A catalog model that takes only some thinking levels. */
 const LIMITED = 'opencode-go/glm-5.3';
 const dirs: string[] = [];
 
@@ -91,8 +90,6 @@ describe('createModelSetup', () => {
       'https://opencode.ai/inference/go/anthropic',
     );
     expect(made.thinking).toBe('medium');
-    // `none` is the rollback: nothing routes, and a request drops another
-    // model's reasoning, as the fallback's does.
     expect(made.router).toBeNull();
     expect(made.models).not.toBe(made.direct);
     expect(made.models.getModel(CHATGPT_PROVIDER, 'gpt-6-sol')?.cost).toEqual({
@@ -168,7 +165,6 @@ describe('createModelSetup', () => {
     },
   );
 
-  // Raising MATE_THINKING must never make mate refuse to boot over the fallback.
   test("an unset fallback level is the fallback's nearest to MATE_THINKING", () => {
     const made = setup({
       spec: CODEX,

@@ -1,8 +1,3 @@
-/**
- * The Kubernetes adapter's chart values. `Chart.yaml` is in `kthx-engine#test`'s
- * turbo inputs, so a chart-only change reruns the contract check.
- */
-
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import {
@@ -53,8 +48,6 @@ describe('a connection reference becomes an env entry (§11)', () => {
   }
 
   test('a secret reference names the operator-owned Secret and its own key', () => {
-    // `uri` is CloudNativePG's key for the full connection string in the
-    // `<cluster>-app` Secret it generates.
     const values = appValues(
       desiredWith([
         {
@@ -72,8 +65,6 @@ describe('a connection reference becomes an env entry (§11)', () => {
   });
 
   test('a secret reference into another namespace is mirrored, not refused', () => {
-    // A `secretKeyRef` cannot cross a namespace, so `remoteSecretName` has the
-    // chart render an ExternalSecret against the datastore namespace's store.
     const values = appValues(
       desiredWith([
         {

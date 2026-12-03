@@ -23,7 +23,6 @@ export default async function EnvironmentPage() {
     'VERCEL_GIT_PULL_REQUEST_ID',
   ];
 
-  // NEXT_PUBLIC_* variables belong to the client tab, read in the browser.
   const allServerEnv = Object.fromEntries(
     Object.entries(process.env)
       .filter(([key]) => !key.startsWith('NEXT_PUBLIC_'))

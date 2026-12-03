@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseMetrics } from '../src/board/metrics.ts';
 
-// Shaped like the folly PBX's /metrics, trimmed.
 const SAMPLE = `# HELP asterisk_endpoints_state Individual endpoint states. 0=unknown; 1=offline; 2=online.
 # TYPE asterisk_endpoints_state gauge
 asterisk_endpoints_state{eid="02:00:00:00:00:01",id="PJSIP/line4",tech="PJSIP",resource="line4"} 2

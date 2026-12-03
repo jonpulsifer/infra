@@ -1,6 +1,4 @@
 ---
-# ESO CRDs and controller. Each ClusterSecretStore has its own Kustomization so
-# its dry-run runs after these CRDs exist.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

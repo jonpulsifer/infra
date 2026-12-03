@@ -24,7 +24,4 @@
       ];
     };
   };
-
-  # No hostName here: mkHost sets the registry name, which nixos-upgrade needs
-  # to find this host's flake output.
 }

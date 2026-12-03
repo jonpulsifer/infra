@@ -91,7 +91,6 @@ describe('planning from what a project declares', () => {
       }),
     });
 
-    // Railpack reads package.json itself; a command here would override it.
     expect(result).toMatchObject({ buildCommand: null });
   });
 
@@ -104,8 +103,6 @@ describe('planning from what a project declares', () => {
   });
 
   test('a directory of pages is a website with nothing to build', async () => {
-    // A null outputDirectory ships the scope as the site; naming one would send
-    // it through the zero-config builder.
     expect(
       await plan({ 'index.html': '<h1>hi</h1>', 'style.css': 'body{}' }),
     ).toMatchObject({
@@ -210,7 +207,6 @@ describe('discovering what is in a repository', () => {
   });
 
   test('a declared workspace does not hide what is beside it', async () => {
-    // A workspace declaration covers one ecosystem, not the whole repository.
     const found = await discoverScopes(
       memoryTree({
         'package.json': PACKAGE({ workspaces: ['apps/*'] }),
@@ -223,7 +219,6 @@ describe('discovering what is in a repository', () => {
       }),
     );
 
-    // Declared packages first, then what the walk found.
     expect(found).toEqual(['apps/web', 'apps/ddnsd', 'apps/rackstat']);
   });
 
@@ -249,8 +244,6 @@ describe('discovering what is in a repository', () => {
       }),
     );
 
-    // The walk goes two levels deep and skips vendor and node_modules; a deeper
-    // scope is reachable by naming it.
     expect(found).toEqual(['services/api']);
   });
 

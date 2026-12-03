@@ -17,24 +17,15 @@ import (
 	"time"
 )
 
-// CA is the DevID CA: its key, and its chain from itself up to the FML root.
-// Issuers are every CA whose leaves fleetd accepts: its own, and the others
-// in the bundle, whose LDevIDs stay trusted until their nodes renew them from
-// this CA.
 type CA struct {
 	Cert     *x509.Certificate
 	Chain    []*x509.Certificate
 	Issuers  []*x509.Certificate
 	key      crypto.Signer
 	Validity time.Duration
-	// Site is the subject's O of every leaf.
-	Site string
+	Site     string
 }
 
-// AddIssuers admits more issuing CAs, from a bundle such as
-// terraform/pki/certs/folly-devid-ca.pem. Each must chain to the root of
-// this CA's chain through its intermediates or the bundle; a self-signed
-// certificate is never admitted. On any failure none is.
 func (c *CA) AddIssuers(certs []*x509.Certificate) error {
 	candidate := *c
 	candidate.Issuers = slices.Clone(c.Issuers)
@@ -60,9 +51,6 @@ func (c *CA) AddIssuers(certs []*x509.Certificate) error {
 	return nil
 }
 
-// pools are the trust anchor and the intermediates for verifying a leaf:
-// the chain's last certificate is the only root, and the rest of the chain
-// and every issuing CA are intermediates.
 func (c *CA) pools() (roots, intermediates *x509.CertPool) {
 	roots, intermediates = x509.NewCertPool(), x509.NewCertPool()
 	roots.AddCert(c.root())
@@ -76,16 +64,12 @@ func (c *CA) root() *x509.Certificate { return c.Chain[len(c.Chain)-1] }
 
 func selfSigned(cert *x509.Certificate) bool { return cert.CheckSignatureFrom(cert) == nil }
 
-// Subject is what a leaf names: the IEEE 802.1AR DevID subject, with the
-// lifecycle's class as OU and the site as O, so SPIRE can select on either.
 type Subject struct {
 	Machine string
 	Serial  string
 	Class   string
 }
 
-// LoadCA reads the CA's private key and its chain. The chain file holds the
-// DevID CA first and then each issuer up to the root.
 func LoadCA(keyPath, chainPath string, validity time.Duration) (*CA, error) {
 	kb, err := os.ReadFile(keyPath)
 	if err != nil {
@@ -102,7 +86,6 @@ func LoadCA(keyPath, chainPath string, validity time.Duration) (*CA, error) {
 	return NewCA(key, chain, validity)
 }
 
-// readChain reads a PEM chain file in order, the DevID CA first.
 func readChain(chainPath string) ([]*x509.Certificate, error) {
 	cb, err := os.ReadFile(chainPath)
 	if err != nil {
@@ -124,9 +107,6 @@ func readChain(chainPath string) ([]*x509.Certificate, error) {
 	return chain, nil
 }
 
-// NewCA checks that key belongs to chain[0], that chain[0] may issue, that
-// each certificate in the chain is signed by the next, and that the last is
-// a self-signed root.
 func NewCA(key crypto.Signer, chain []*x509.Certificate, validity time.Duration) (*CA, error) {
 	if len(chain) == 0 {
 		return nil, errors.New("the DevID CA chain is empty")
@@ -181,10 +161,6 @@ func parseKey(b []byte) (crypto.Signer, error) {
 	return s, nil
 }
 
-// Issue signs a leaf for a TPM-resident key. role is "LDevID" or "LAK": the
-// LDevID gets the client-auth EKU, the LAK none. The subject is
-// CN=<machine>, serialNumber=<serial>, OU=<class>, O=<site>; OU is left out
-// when the machine has no class yet.
 func (c *CA) Issue(pub crypto.PublicKey, s Subject, role string, now time.Time) (*x509.Certificate, error) {
 	sn, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
@@ -220,9 +196,6 @@ func (c *CA) Issue(pub crypto.PublicKey, s Subject, role string, now time.Time) 
 	return x509.ParseCertificate(der)
 }
 
-// VerifyLeaf parses the first certificate of a PEM chain and checks that an
-// issuing CA fleetd accepts issued it, that it chains to the root and
-// is valid at now, and that it names machine and serial.
 func (c *CA) VerifyLeaf(pemChain, machine, serial string, now time.Time) (*x509.Certificate, error) {
 	blk, _ := pem.Decode([]byte(pemChain))
 	if blk == nil || blk.Type != "CERTIFICATE" {
@@ -253,7 +226,6 @@ func (c *CA) issuerNames() string {
 	return strings.Join(names, ", ")
 }
 
-// ChainPEM is the DevID CA up to the root.
 func (c *CA) ChainPEM() []byte {
 	var b bytes.Buffer
 	for _, cert := range c.Chain {
@@ -262,7 +234,6 @@ func (c *CA) ChainPEM() []byte {
 	return b.Bytes()
 }
 
-// LeafPEM is a leaf followed by the DevID CA.
 func (c *CA) LeafPEM(leaf *x509.Certificate) []byte {
 	var b bytes.Buffer
 	_ = pem.Encode(&b, &pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})

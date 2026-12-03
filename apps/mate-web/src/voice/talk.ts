@@ -1,4 +1,3 @@
-/** The talk port's JSON text frames. */
 export type TalkMessage =
   | { type: 'ready'; thread: string }
   | { type: 'heard'; text: string; final: boolean }
@@ -50,7 +49,6 @@ export function talkUrl(
   return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
 }
 
-/** What the call panel shows of the conversation. */
 export type Transcript = {
   heard: string;
   heardFinal: boolean;
@@ -70,7 +68,6 @@ export function transcribe(
   switch (message.type) {
     case 'heard':
       return { ...current, heard: message.text, heardFinal: message.final };
-    // Each `saying` is the whole reply so far, like SSE `live`.
     case 'saying':
       return { ...current, saying: message.text };
     case 'hush':

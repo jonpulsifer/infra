@@ -9,17 +9,11 @@ using Color = System.Windows.Media.Color;
 
 namespace Lookout.Tray;
 
-/// <summary>
-/// The panel above the tray, in the manner of the Wi-Fi and battery flyouts:
-/// one card per agent, the last sync, and the actions. It hides when it loses
-/// focus. Windows draws its acrylic backdrop and rounded corners.
-/// </summary>
 public partial class Flyout : Window
 {
     private const string GrafanaBase = "https://grafana.lolwtf.ca/d/windows-desktops";
     private const int Gap = 12;
 
-    // A click on the tray icon deactivates an open flyout before the click arrives.
     private static readonly TimeSpan ClickSlack = TimeSpan.FromMilliseconds(400);
 
     private readonly Func<PipeRequest, Task> send;
@@ -97,7 +91,6 @@ public partial class Flyout : Window
 
     private void Place()
     {
-        // The corner of the work area that the taskbar sits against.
         var area = SystemParameters.WorkArea;
         var screen = SystemParameters.PrimaryScreenHeight;
         var height = ActualHeight > 0 ? ActualHeight : 320;
@@ -116,7 +109,6 @@ public partial class Flyout : Window
     protected override void OnContentRendered(EventArgs e)
     {
         base.OnContentRendered(e);
-        // The theme applies its own backdrop on first render; ours goes on after it.
         Dwm.Dress(new WindowInteropHelper(this).Handle);
     }
 
@@ -142,14 +134,12 @@ public partial class Flyout : Window
         }
         catch (Exception)
         {
-            // A missing status file or a box without a browser is not the tray's problem.
         }
     }
 
     private sealed record ComponentRow(string Name, Brush Dot, string Detail, string State);
 }
 
-/// <summary>The four state colours, shared by the icon badge and the flyout.</summary>
 public static class StatusColors
 {
     public static readonly Color Healthy = Color.FromRgb(0x2E, 0xA0, 0x43);
@@ -173,7 +163,6 @@ public static class StatusColors
     }
 }
 
-/// <summary>The Desktop Window Manager attributes a flyout needs on Windows 11.</summary>
 public static class Dwm
 {
     private const int UseImmersiveDarkMode = 20;
@@ -190,21 +179,18 @@ public static class Dwm
         var dark = Theme.AppsAreDark ? 1 : 0;
         var round = CornerRound;
         var backdrop = BackdropTransient;
-        // Each call fails harmlessly on a Windows that lacks the attribute.
         _ = DwmSetWindowAttribute(hwnd, UseImmersiveDarkMode, ref dark, sizeof(int));
         _ = DwmSetWindowAttribute(hwnd, WindowCornerPreference, ref round, sizeof(int));
         _ = DwmSetWindowAttribute(hwnd, SystemBackdropType, ref backdrop, sizeof(int));
     }
 }
 
-/// <summary>What Settings says about light and dark, for the parts WPF does not theme.</summary>
 public static class Theme
 {
     private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     public static bool AppsAreDark => Read("AppsUseLightTheme") == 0;
 
-    /// <summary>The taskbar follows the system colour, not the app colour.</summary>
     public static bool TaskbarIsDark => Read("SystemUsesLightTheme") == 0;
 
     private static int Read(string value)

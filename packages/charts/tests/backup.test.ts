@@ -1,8 +1,3 @@
-/**
- * Every chart's database backup meets the same contract: the Garage ObjectStore,
- * the `garage-cnpg` Secret's keys, the barman-cloud plugin on the Cluster and the
- * ScheduledBackup that takes the base backups.
- */
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -180,7 +175,6 @@ describe.each(CASES)('the $chart database backup', (c) => {
     const fields = backupObject.spec.schedule.split(' ');
     expect(fields).toHaveLength(6);
     const hour = Number(fields[2]);
-    // UTC; 01:00-04:00 in Halifax.
     expect(hour).toBeGreaterThanOrEqual(5);
     expect(hour).toBeLessThan(7);
   });

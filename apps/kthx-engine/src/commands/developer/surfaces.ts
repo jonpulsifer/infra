@@ -1,8 +1,3 @@
-/**
- * `getDeveloperSurfaces`: where a developer points a tool. Read from the
- * deployment's facts alone, so it reaches nothing and the browser never calls
- * kthx to draw the Developer pages.
- */
 import { z } from 'zod';
 import { UNSERVED_HOSTNAME } from '../../config/manifest.ts';
 import { type Command, ok } from '../types.ts';
@@ -19,12 +14,9 @@ export type GetDeveloperSurfacesInput = z.infer<
 
 export interface DeveloperSurfaces {
   readonly adminMcp: {
-    /** `null` when the deployment names no host of its own. */
     readonly private: string | null;
-    /** `null` without a public host for the machine routes. */
     readonly public: string | null;
   };
-  /** `null` when the installation names no kthx. */
   readonly kthx: { readonly origin: string; readonly zone: string } | null;
 }
 

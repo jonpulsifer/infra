@@ -1,5 +1,3 @@
-// Enrolment end to end over the real route table: a POST, a `Set-Cookie`, and a
-// command request that carries it.
 import { describe, expect, test } from 'bun:test';
 import type { EnrolmentDeps } from '../../src/auth/enrol.ts';
 import {
@@ -29,11 +27,8 @@ const RELYING_PARTY = {
 
 const SHIPPED_TOKEN = 'the-token-in-the-installation-secret';
 
-// A stand-in, so this file never needs a client build.
 const CLIENT = { '/': new Response('the client document') };
 
-// Assembled as `serve.ts` does, with the command context built from the same
-// auth deps, so every principal here came out of the auth surface.
 function serve() {
   const auth: EnrolmentDeps & GatewayDeps = {
     db: database().db,
@@ -70,7 +65,6 @@ function serve() {
     {
       db: auth.db,
       clock: auth.clock,
-      // No secret, so the webhook route never reaches `current`.
       secret: async () => null,
       current: () => {
         throw new Error('an auth-route test reached installation state');
@@ -127,7 +121,6 @@ function cookieFrom(response: Response): string | null {
   return null;
 }
 
-// Widened once: `webRoutes`' precise type suits `Bun.serve`, not lookup by path.
 type Routes = Record<string, unknown>;
 
 async function enrolOverHttp(routes: Routes): Promise<Response> {
@@ -180,7 +173,6 @@ describe('enrolling over the route table', () => {
     const header = response.headers.get('set-cookie') ?? '';
     expect(header).toContain('HttpOnly');
 
-    // Only in the HttpOnly cookie: any script, injected or not, can read the body.
     const body = await response.text();
     const value = cookie!.slice(`${SESSION_COOKIE}=`.length);
     expect(body).not.toContain(value);
@@ -196,7 +188,6 @@ describe('enrolling over the route table', () => {
       commandNames[0]!;
     const response = await call(routes, pathFor(name), {}, cookie!);
 
-    // 422, not 401: the session check passed and the empty input failed validation.
     expect(response.status).toBe(422);
     const body = (await response.json()) as { failure: { code: string } };
     expect(body.failure.code).toBe('INVALID_INPUT');
@@ -226,7 +217,6 @@ describe('the session route', () => {
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as { value: { principal: unknown } };
-    // A read, not a refusal: the client picks its screen from this answer.
     expect(body.value.principal).toBeNull();
   });
 
@@ -288,7 +278,6 @@ describe('signing out over the route table', () => {
     const out = await call(routes, authPathFor('signout'), {}, cookie!);
     expect(out.headers.getSetCookie()).toEqual([...clearedSessionCookies()]);
 
-    // The session is dead on the server too, not only cleared in the browser.
     const name = commandNames[0]!;
     const after = await call(routes, pathFor(name), {}, cookie!);
     expect(after.status).toBe(401);
@@ -330,7 +319,6 @@ describe('the auth surface refuses what it should', () => {
   });
 
   test('a second enrolment reads as a conflict, not as bad input', async () => {
-    // 409: the installation is claimed, so the caller has nothing to fix.
     const { routes } = serve();
     await enrolOverHttp(routes);
 

@@ -1,7 +1,3 @@
-/**
- * Starting a job run, and the App workspace listing runs read from the deploy
- * backend, including runs the schedule started.
- */
 import { describe, expect, test } from 'bun:test';
 import { getAppWorkspace } from '../../src/commands/apps/workspace.ts';
 import { createComponent } from '../../src/commands/components/create.ts';
@@ -47,18 +43,12 @@ function context(deploy: FakeDeployAdapter | null): CommandContext {
   };
 }
 
-/**
- * One App with one job Component, placed and deployed. The fake backend holds
- * the workload too, since it refuses a run against a ref with nothing behind
- * it.
- */
 async function scaffold(
   ctx: CommandContext,
   backend: FakeDeployAdapter,
   options: {
     kind?: 'job' | 'service';
     ref?: string | null;
-    /** Variable names the placed release already delivers as config. */
     delivering?: readonly string[];
   } = {},
 ) {
@@ -87,7 +77,6 @@ async function scaffold(
           appId: app.value.appId,
           name: 'nightly',
           kind: 'job',
-          // Nothing routes to a job, so it takes the no-route pair.
           reach: 'none',
           auth: 'none',
         },
@@ -137,7 +126,6 @@ async function scaffold(
   };
 }
 
-/** A green Build, because a Deploy row references one. */
 async function buildFor(
   ctx: CommandContext,
   componentId: string,
@@ -239,7 +227,6 @@ describe('runComponent', () => {
   });
 
   test('a parameter that is not a variable name is refused in a sentence, and never reaches the backend', async () => {
-    // Config keys follow the same rule, since both end up in one environment.
     const backend = new FakeDeployAdapter();
     const ctx = context(backend);
     const { componentId, targetId } = await scaffold(ctx, backend);
@@ -259,8 +246,6 @@ describe('runComponent', () => {
   });
 
   test('a parameter that would shadow delivered config is refused, and never reaches the backend', async () => {
-    // Config is a sealed reference. An inline override would put the value in
-    // a Job spec that anyone who can read Jobs can read.
     const backend = new FakeDeployAdapter();
     const ctx = context(backend);
     const { componentId, targetId } = await scaffold(ctx, backend, {
@@ -304,7 +289,6 @@ describe('runComponent', () => {
 describe('the App screen lists the runs that happened', () => {
   test('reads them from the platform, newest first, with when and outcome', async () => {
     const backend = new FakeDeployAdapter();
-    // A run the schedule started, which core never recorded.
     backend.ran('fake-deploy-1', {
       name: 'nightly-scheduled',
       outcome: 'failed',
@@ -329,7 +313,6 @@ describe('the App screen lists the runs that happened', () => {
         when: '1h ago',
       },
     ]);
-    // Without these ids the card can offer no Run button and open no log.
     expect(runtime.componentId).toBe(componentId);
     expect(runtime.targetId).toBe(targetId);
     expect(runtime.retained).toBe(10);
@@ -384,7 +367,6 @@ describe('the App screen lists the runs that happened', () => {
   });
 
   test('a backend that will not answer is one empty card, not a failed screen', async () => {
-    // The runs card must not take down the phase, URL and timeline beside it.
     const backend = new FakeDeployAdapter({
       noRuns: 'this backend keeps no runs',
     });
@@ -402,8 +384,6 @@ describe('the App screen lists the runs that happened', () => {
   });
 
   test('a read that failed still says the job can be run', async () => {
-    // A Role without `list` on jobs makes the read 403 while runs still start.
-    // The placing Deploy makes it runnable, so the ids keep the Run now button.
     const backend = new FakeDeployAdapter({
       executionsThrows: 'jobs.batch is forbidden: User cannot list jobs',
     });

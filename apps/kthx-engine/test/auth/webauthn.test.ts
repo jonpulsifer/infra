@@ -1,7 +1,3 @@
-/**
- * The WebAuthn crypto under enrolment and sign-in, driven by keypairs minted in
- * the test. ECDSA signatures are DER-encoded, as an authenticator emits them.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   type Bytes,
@@ -17,14 +13,12 @@ import {
 const RP_ID = 'spindrift.example.test';
 const ORIGIN = `https://${RP_ID}`;
 
-/** The `r || s` WebCrypto emits, as the DER `SEQUENCE` an authenticator emits. */
 function derEncode(raw: Bytes): Bytes {
   const half = raw.length / 2;
   const integer = (bytes: Uint8Array): number[] => {
     let start = 0;
     while (start < bytes.length - 1 && bytes[start] === 0) start += 1;
     const body = [...bytes.slice(start)];
-    // DER integers are signed, so a leading 1 bit needs a zero byte in front.
     if ((body[0]! & 0x80) !== 0) body.unshift(0);
     return [0x02, body.length, ...body];
   };
@@ -32,7 +26,6 @@ function derEncode(raw: Bytes): Bytes {
   return new Uint8Array([0x30, parts.length, ...parts]);
 }
 
-/** `authenticatorData`: 32-byte RP hash, flags, then a 4-byte counter. */
 async function authenticatorData(
   options: {
     rpId?: string;
@@ -71,7 +64,6 @@ function clientData(
   );
 }
 
-/** A credential, and a signer that emits what a browser would pass on. */
 async function credentialOf(algorithm: -7 | -257) {
   const params =
     algorithm === -7
@@ -111,7 +103,6 @@ async function credentialOf(algorithm: -7 | -257) {
           signed,
         ),
       );
-      // WebCrypto emits ECDSA as raw `r || s`; PKCS#1 v1.5 needs no conversion.
       return base64urlEncode(algorithm === -7 ? derEncode(raw) : raw);
     },
   };
@@ -131,7 +122,6 @@ describe('base64url', () => {
   });
 
   test('refuses input that is not base64url rather than returning garbage', () => {
-    // Empty bytes from a failed decode would compare equal to another failure.
     expect(base64urlDecode('not base64!')).toBeNull();
   });
 });
@@ -150,7 +140,6 @@ describe('client data', () => {
   });
 
   test('refuses a challenge that is not the one issued', () => {
-    // Only the challenge prevents a replay; the rest of a ceremony is public.
     const result = verifyClientData({
       clientDataJSON: clientData({ challenge }),
       type: 'webauthn.get',
@@ -171,7 +160,6 @@ describe('client data', () => {
   });
 
   test('refuses a registration response offered as a sign-in', () => {
-    // A `create` response carries no user gesture for the `get` that was asked.
     const result = verifyClientData({
       clientDataJSON: clientData({ challenge, type: 'webauthn.create' }),
       type: 'webauthn.get',
@@ -209,8 +197,6 @@ describe('authenticator data', () => {
 });
 
 describe('sign counts', () => {
-  // A synced passkey reports a counter of zero forever, so the clone check
-  // binds only when both sides count.
   test('a counter that never moves is a passkey, not a clone', () => {
     expect(isNewerSignCount(0, 0)).toBe(true);
   });
@@ -269,8 +255,6 @@ describe.each([
   });
 
   test('is refused when the signed authenticator data is not the one sent', async () => {
-    // The signature covers `authenticatorData || SHA-256(clientDataJSON)`, so
-    // swapping either half after signing must break it.
     const challenge = base64urlEncode(
       crypto.getRandomValues(new Uint8Array(32)),
     );
@@ -307,7 +291,6 @@ describe.each([
       expected: { challenge, origin: ORIGIN, rpId: RP_ID },
     });
 
-    // The signature is genuine, so the rejection names the relying party.
     expect(result).toEqual({
       ok: false,
       rejection: 'RELYING_PARTY_MISMATCH',
@@ -355,7 +338,6 @@ describe.each([
 
 describe('an algorithm outside the two supported', () => {
   test('is refused rather than passed to WebCrypto', async () => {
-    // Ed25519 (-8) is legal WebAuthn, but enrolment never offers it.
     const challenge = base64urlEncode(new Uint8Array([4, 5, 6]));
     const result = await verifyAssertion({
       credential: {
@@ -373,8 +355,6 @@ describe('an algorithm outside the two supported', () => {
 });
 
 describe('registration', () => {
-  // Registration verifies the ceremony, not an attestation: the trust anchor is
-  // the shipped enrolment token, so the browser-parsed SPKI key is enough.
   test('accepts a ceremony that matches the challenge it was issued', async () => {
     const challenge = base64urlEncode(
       crypto.getRandomValues(new Uint8Array(32)),

@@ -1,8 +1,3 @@
-/**
- * `readStoredManifest` validates the stored row against the `.strict()` schema,
- * so a key dropped from the schema must be migrated out of stored documents or
- * every process fails at boot.
- */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { AuthoredManifest } from '../../src/config/manifest.schema.ts';
@@ -18,7 +13,6 @@ const MIGRATION = join(
   '../../src/db/migrations/0024_drop_chart_contract.sql',
 );
 
-/** The placeholder manifest plus the `chartContract` key the schema dropped. */
 function legacyDocument(): Record<string, unknown> {
   const document = structuredClone(
     DEFAULT_PLACEHOLDER_MANIFEST,
@@ -35,7 +29,6 @@ const database = withIsolatedDatabase();
 
 describe('a manifest written under the previous schema', () => {
   test('is refused by the strict schema while it still carries chartContract', () => {
-    // Without this refusal the next test proves nothing.
     expect(() => validateManifest(legacyDocument(), 'legacy document')).toThrow(
       /chartContract/,
     );
@@ -59,7 +52,6 @@ describe('a manifest written under the previous schema', () => {
   });
 
   test('keeps every Target, in order, because rank is read from that order', async () => {
-    // `reconcileManifestTargets` ranks Targets by their order in this array.
     const { db, client } = database();
     const document = legacyDocument();
     const before = (document.targets as { name: string }[]).map((t) => t.name);

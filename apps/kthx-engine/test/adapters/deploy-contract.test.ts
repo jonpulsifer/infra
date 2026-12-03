@@ -1,7 +1,3 @@
-/**
- * The deploy contract's closed vocabulary: the eight reasons, their blame, and
- * a stream that ends on a verdict carrying one.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   BLAME,

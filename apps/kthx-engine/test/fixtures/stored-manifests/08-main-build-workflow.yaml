@@ -1,14 +1,3 @@
-# A stored manifest as this build writes one: `07` after
-# `movePinnedBuildWorkflowToMain`, which is also what the seed declarations
-# state — `github.buildWorkflow` at `@main`, so every caller written into a
-# connected repository stays current with the platform repository's merge gate.
-#
-# It states `dns.zones` as the object naming one zone per reach, which `09`
-# replaces with the list — so this document upgrades, and `listDnsZones` is what
-# carries it across.
-#
-# `installation.name` differs from every declaration this suite mounts, for the
-# reason `01` gives.
 installation:
   name: stored-with-main-build-workflow
   controlPlaneVessel: cluster
@@ -71,8 +60,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

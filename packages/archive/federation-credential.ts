@@ -1,22 +1,12 @@
-/**
- * Federation settings, read from the `external_account` credential the chart
- * mounts so that no manifest repeats them.
- */
 import { z } from 'zod';
 import type { FederationConfig } from './federation.ts';
 
-/** Google's ADC variable, so every client in the process finds this file. */
 export const GCP_CREDENTIALS_VAR = 'GOOGLE_APPLICATION_CREDENTIALS';
 
-/** The named credential file is missing or unusable. */
 export class FederationCredentialError extends Error {
   override readonly name = 'FederationCredentialError';
 }
 
-/**
- * Not strict: a third-party format may add fields. `type` is checked because a
- * service account key file, which is never allowed here, would otherwise parse.
- */
 const externalAccountSchema = z.object({
   type: z.literal('external_account'),
   audience: z.string().trim().min(1),
@@ -32,10 +22,6 @@ const externalAccountSchema = z.object({
 
 type Env = Record<string, string | undefined>;
 
-/**
- * `null` when no credential is named, which means no cloud access. A named file
- * that is missing throws: a broken mount is not the same as no cloud.
- */
 export async function loadDeploymentFederation(
   env: Env = Bun.env,
 ): Promise<FederationConfig | null> {
@@ -52,7 +38,6 @@ export async function loadDeploymentFederation(
   return parseFederationCredential(await file.text(), path);
 }
 
-/** Exported so a test needs no file on disk. */
 export function parseFederationCredential(
   document: string,
   source: string,
@@ -83,8 +68,6 @@ export function parseFederationCredential(
   return {
     audience: credential.audience,
     tokenUrl: credential.token_url,
-    // The pool-audience projected token, not the default service account
-    // token, which a cloud API refuses.
     tokenPath: credential.credential_source.file,
     impersonationUrl: credential.service_account_impersonation_url ?? null,
   };

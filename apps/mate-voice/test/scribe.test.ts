@@ -35,7 +35,6 @@ class FakeWebSocket {
   receive(message: Record<string, unknown>) {
     this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
   }
-  /** The server went away. */
   drop(code = 1006) {
     this.readyState = 3;
     this.onclose?.({ code, reason: '' } as CloseEvent);
@@ -165,7 +164,6 @@ describe('the Scribe ears', () => {
     const socket = h.sockets[0];
     socket?.open();
     expect(h.ticks).toHaveLength(1);
-    // Nothing sent yet and no time passed: no filler.
     h.ticks[0]?.();
     expect(socket?.sent).toHaveLength(0);
     h.advance(FRAMES_PER_CHUNK * 20);
@@ -175,13 +173,11 @@ describe('the Scribe ears', () => {
     const pcm = Buffer.from(silent?.audio_base_64 as string, 'base64');
     expect(pcm.length).toBe(FRAMES_PER_CHUNK * 960 * 2);
     expect(pcm.every((byte) => byte === 0)).toBe(true);
-    // Speech within the span holds the filler back.
     h.advance(50);
     for (let i = 0; i < FRAMES_PER_CHUNK; i++) h.ears.hear(Buffer.from([10]));
     h.advance(60);
     h.ticks[0]?.();
     expect(socket?.sent).toHaveLength(2);
-    // A short tail of speech is flushed by the ticker rather than held.
     h.ears.hear(Buffer.from([10]));
     h.advance(100);
     h.ticks[0]?.();

@@ -16,26 +16,15 @@ import (
 	"time"
 )
 
-// QuarantinedVerdict starts fleetd's attest_verdict for a node whose
-// identity it revoked on a policy miss: "quarantined: <reason>". A control
-// plane's failed-no-quarantine is not one.
 const QuarantinedVerdict = "quarantined"
 
-// Cluster is a client for the site's own Kubernetes API, as the account in
-// clusters/folly/tinkerbell-access/fleet-controller-cordon.yaml: it cordons a
-// quarantined node, creates each worker install's bootstrap token, approves
-// the kubelet client certificate that token asks for, and takes a retired
-// node out of the cluster.
 type Cluster struct {
 	Server string
 	Token  string
 	Client *http.Client
-	// Ledger holds the bootstrap tokens Mint made, which the approval of a
-	// kubelet's first client certificate checks. A nil ledger approves none.
 	Ledger *JoinLedger
 }
 
-// NewCluster reads the cluster's CA and the ServiceAccount's token.
 func NewCluster(server, caFile, tokenFile string) (*Cluster, error) {
 	ca, err := os.ReadFile(caFile)
 	if err != nil {
@@ -63,18 +52,12 @@ func NewCluster(server, caFile, tokenFile string) (*Cluster, error) {
 	}, nil
 }
 
-// Cordon marks the node unschedulable, as kubectl cordon does. A node the
-// cluster does not know is ErrNotFound.
 func (c *Cluster) Cordon(ctx context.Context, node string) error {
 	return c.do(ctx, http.MethodPatch, "/api/v1/nodes/"+url.PathEscape(node), "application/merge-patch+json", json.RawMessage(`{"spec":{"unschedulable":true}}`), nil)
 }
 
-// errEvictionBlocked is a 429 from an eviction: a PodDisruptionBudget does
-// not allow it now.
 var errEvictionBlocked = errors.New("429 Too Many Requests")
 
-// do sends one request with the account's token. A 404 is ErrNotFound, a 409
-// ErrConflict and a 429 errEvictionBlocked.
 func (c *Cluster) do(ctx context.Context, method, path, contentType string, body, out any) error {
 	var payload io.Reader
 	if body != nil {
@@ -117,13 +100,6 @@ func (c *Cluster) do(ctx context.Context, method, path, contentType string, body
 	return nil
 }
 
-// cordonQuarantined cordons a node whose attest_verdict is a quarantine, on
-// every pass while the verdict stands, so an uncordon by hand before the
-// owner clears the verdict does not hold. fleetd never uncordons: the
-// owner clears the verdict, then uncordons the node. A device the cluster
-// has no node for is left alone. A control plane is never cordoned, whatever
-// its verdict says: it serves the cluster's API, and fleetd only alerts
-// on one.
 func (r *Reconciler) cordonQuarantined(ctx context.Context, d Device) error {
 	if !strings.HasPrefix(d.Verdict, QuarantinedVerdict) || r.Config.IsControlPlane(d.Class) {
 		return nil

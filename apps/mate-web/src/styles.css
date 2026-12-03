@@ -102,7 +102,6 @@ button {
   overflow: hidden;
 }
 
-/* Sidebar: a drawer on phones, a column from 900px. */
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -226,7 +225,6 @@ button {
   color: var(--muted);
 }
 
-/* Main column */
 .main {
   position: relative;
   display: flex;
@@ -384,7 +382,6 @@ button {
   line-height: 1;
 }
 
-/* Thread */
 .thread {
   display: flex;
   flex: 1;
@@ -688,7 +685,6 @@ button {
   outline: none;
   background: none;
   padding: 8px 6px;
-  /* 16px keeps iOS Safari from zooming on focus. */
   font-size: 16px;
 }
 
@@ -714,7 +710,6 @@ button {
   color: var(--bg);
 }
 
-/* Voice call */
 .call {
   position: absolute;
   inset: auto 0 0;

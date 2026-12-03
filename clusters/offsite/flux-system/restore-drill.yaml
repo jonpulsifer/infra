@@ -1,6 +1,4 @@
 ---
-# The monthly restore drill. It owns the `restore-drill` namespace and recovers
-# kthx's database from Garage into a throwaway CNPG Cluster there.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
@@ -9,16 +7,12 @@ metadata:
 spec:
   interval: 1h0m0s
   path: ./clusters/offsite/apps/restore-drill
-  # Off while this moves into another Kustomization, so the hand-over deletes
-  # nothing. The next change removes this file.
   prune: false
   sourceRef:
     kind: GitRepository
     name: infra
   dependsOn:
-    # The ObjectStore and Cluster kinds the drill creates.
     - name: barman-cloud
-    # Serves the ClusterSecretStore the ExternalSecret reads.
     - name: onepassword-connect
   postBuild:
     substituteFrom:

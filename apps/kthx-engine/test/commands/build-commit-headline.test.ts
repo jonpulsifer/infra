@@ -1,5 +1,3 @@
-// Staging writes the commit's headline, author and time onto the Build, and a
-// rerun or an adoption inherits them.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -47,7 +45,6 @@ const HEADLINE: CommitHeadline = {
   authoredAt: new Date('2026-07-27T09:30:00.000Z'),
 };
 
-/** Stages nothing; answers with a bundle that knows its commit. */
 class FakeSourceStager implements RepositorySourceStager {
   readonly staged: string[] = [];
   async stageRepository(input: {
@@ -67,7 +64,6 @@ describe('the commit headline on a Build', () => {
   let ctx: CommandContext;
   let stager: FakeSourceStager;
 
-  /** A repo App with one placed Component and, optionally, a previous Build. */
   async function seed(previous: {
     location: string;
     headline?: CommitHeadline;
@@ -207,7 +203,6 @@ describe('the commit headline on a Build', () => {
       commitAuthoredAt: '2026-07-27T09:30:00.000Z',
     });
 
-    // The attempt screen reads the same row through `sourceViewOf`.
     const detail = await getBuildDetail({ id: result.value.buildId }, ctx);
     expect(detail.ok).toBe(true);
     if (!detail.ok) return;
@@ -227,7 +222,6 @@ describe('the commit headline on a Build', () => {
     const result = await deployApp({ name: seeded.app.name }, ctx);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Nothing was staged, so the headline came from the inherited row.
     expect(stager.staged).toEqual([]);
 
     const [row] = await ctx.db

@@ -55,7 +55,6 @@ describe('kthxNamesOf', () => {
         [
           { component: 'web', reach: 'public', adapter: 'kubernetes' },
           { component: 'api', reach: 'public', adapter: 'kubernetes' },
-          // The platform names its own, so only the vanity name is minted.
           { component: 'docs', reach: 'public', adapter: 'vercel' },
           { component: 'cron', reach: 'none', adapter: 'kubernetes' },
         ],

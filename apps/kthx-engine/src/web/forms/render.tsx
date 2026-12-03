@@ -1,7 +1,3 @@
-/**
- * Renders a {@link FormNode} tree as controls. It names no manifest key, and
- * each error shows beside the control at the path it is keyed by.
- */
 import { ChevronRight, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '../ui/badge.tsx';
@@ -25,14 +21,12 @@ import {
 } from './document.ts';
 import type { FormField, FormNode } from './schema.ts';
 
-/** Messages keyed by {@link pathKey}. */
 export type FieldErrors = ReadonlyMap<string, readonly string[]>;
 
 export interface FormProps {
   readonly document: unknown;
   readonly errors: FieldErrors;
   readonly disabled: boolean;
-  /** Text and number inputs honour it; selects do not. */
   readonly autoFocus?: boolean;
   onChange(document: unknown): void;
 }
@@ -60,10 +54,6 @@ export function SchemaFields({
   );
 }
 
-/**
- * Optional and nullable keys get a switch, since an empty input cannot say
- * that a key is absent.
- */
 function SchemaFieldControl({
   field,
   at,
@@ -136,7 +126,6 @@ function SchemaFieldControl({
   );
 }
 
-/** The control a node's kind calls for. */
 export function SchemaControl({
   node,
   at,
@@ -224,10 +213,6 @@ export function SchemaControl({
   }
 }
 
-/**
- * An array entry's header, found by shape: the first non-empty string field is
- * the title, and the first enum or literal is the tag.
- */
 export function summarize(
   node: FormNode,
   value: unknown,
@@ -291,7 +276,6 @@ function ArrayControl({
   return <RecordListControl node={node} at={at} form={form} />;
 }
 
-/** Written back in schema order, so a toggle never reorders the list. */
 function EnumSetControl({
   values,
   at,
@@ -356,8 +340,6 @@ function ScalarListControl({
     <div className="flex flex-col gap-1.5">
       {items.map((_, index) => (
         <div
-          // Rows have no id of their own and order is meaningful (targets order
-          // is the admin rank), so the index is the identity.
           key={`${pathKey(at)}.${index}`}
           className="flex items-center gap-1.5"
         >
@@ -431,9 +413,6 @@ function RecordListControl({
 }) {
   const value = valueAt(form.document, at);
   const items = Array.isArray(value) ? value : [];
-  // Entries start closed. A new entry opens, having nothing to summarize, and
-  // an entry with an error under it cannot close. Keyed by index: order is
-  // meaningful, so entries are never re-sorted.
   const [opened, setOpened] = useState<readonly number[]>([]);
 
   return (
@@ -490,8 +469,6 @@ function RecordListControl({
                 <Trash2 aria-hidden="true" />
               </Button>
             </div>
-            {/* Radix unmounts closed content, which would take a shut entry's
-                fields out of find-in-page and static renders. */}
             <CollapsibleContent
               forceMount
               className="border-t border-border/70 p-3 data-[state=closed]:hidden"
@@ -553,7 +530,6 @@ function UnionControl({
       )}
       {active === undefined || active.node.kind !== 'object' ? null : (
         <SchemaFields
-          // The selector above already shows the discriminator.
           fields={active.node.fields.filter(
             (field) => field.key !== node.discriminator,
           )}

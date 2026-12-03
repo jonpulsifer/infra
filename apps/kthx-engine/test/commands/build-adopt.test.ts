@@ -1,5 +1,3 @@
-// Adoption copies a sibling's Build row under the adopter, so every admission
-// gate re-runs on the copied evidence and nothing builds.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -35,7 +33,6 @@ function digest(seed: number): string {
   return `sha256:${seed.toString(16).padStart(64, '0')}`;
 }
 
-/** `build()` throws, so any path that builds fails the test. */
 function registryOf(deployAdapter: DeployAdapter): AdapterRegistry {
   const chain = new SupplyChainHarness();
   return {
@@ -107,7 +104,6 @@ async function aMonolith(name: string) {
   return { app: app!, web: web!, worker: worker! };
 }
 
-/** The sibling's finished artifact: succeeded, attested, signed. */
 async function anArtifact(componentId: string, seed: number, level = 2) {
   const [build] = await database()
     .db.insert(builds)
@@ -168,8 +164,6 @@ describe('adopting a sibling Component’s artifact', () => {
     });
     expect(row?.signature).toEqual(source.signature!);
 
-    // The copy belongs to the adopter, so createDeploy's different-Component
-    // guard passes.
     const placed = await createDeploy(
       {
         componentId: worker.id,
@@ -184,7 +178,6 @@ describe('adopting a sibling Component’s artifact', () => {
   });
 
   test('the sibling’s own Build stays refused for the adopter', async () => {
-    // The guard that makes the copy necessary.
     const { web, worker } = await aMonolith('guarded');
     const { target } = await aTarget();
     const source = await anArtifact(web.id, 2);
@@ -225,7 +218,6 @@ describe('adopting a sibling Component’s artifact', () => {
   });
 
   test('a destination Target with a higher policy still refuses the adopted Build', async () => {
-    // An L2 source does not buy the adopter an L3 Target.
     const { web, worker } = await aMonolith('policed');
     const { target, label } = await aTarget(3);
     const source = await anArtifact(web.id, 4, 2);
@@ -274,8 +266,6 @@ describe('adopting a sibling Component’s artifact', () => {
     const row = listed.value.artifacts.find(
       (artifact) => artifact.buildId === adopted.value.buildId,
     );
-    // A supplied artifact is one no builder ran; this one was built for the
-    // sibling.
     expect(row).toMatchObject({
       component: 'worker',
       supplied: false,
@@ -305,8 +295,6 @@ describe('adopting a sibling Component’s artifact', () => {
   });
 
   test('a commit the adopter already has as a different artifact is refused', async () => {
-    // The adopter built this commit itself, so the (component, commit,
-    // target-shape) key is taken by a different artifact.
     const { web, worker } = await aMonolith('collided');
     const source = await anArtifact(web.id, 7);
     const [own] = await database()
@@ -329,7 +317,6 @@ describe('adopting a sibling Component’s artifact', () => {
     if (adopted.ok) return;
     expect(adopted.failure.code).toBe('INVALID_INPUT');
     expect(adopted.failure.message).toContain(`Build ${own!.id}`);
-    // The Build in flight was left alone.
     const [after] = await database()
       .db.select()
       .from(builds)

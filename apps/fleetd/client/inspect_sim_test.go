@@ -22,8 +22,6 @@ func handles(t *testing.T, rw io.ReadWriter, first tpmutil.Handle) []any {
 	return vals
 }
 
-// nvContents reads every NV index whole, with the owner's authorization or
-// the index's own password.
 func nvContents(t *testing.T, rw io.ReadWriter, passwords map[uint32]string) map[uint32]string {
 	t.Helper()
 	out := map[uint32]string{}
@@ -42,8 +40,6 @@ func nvContents(t *testing.T, rw io.ReadWriter, passwords map[uint32]string) map
 	return out
 }
 
-// Inspect reports what an intake sends, each profile's indexes and EK, an
-// index it cannot read among them, and leaves the TPM as it found it.
 func TestInspectReportsAndChangesNothing(t *testing.T) {
 	sim := newSim(t)
 	nonce := []byte{1, 2, 3}
@@ -94,8 +90,6 @@ func TestInspectReportsAndChangesNothing(t *testing.T) {
 	}
 }
 
-// On a TPM certified only in the High Range, Inspect's headline is what the
-// intake does: the default RSA EK, uncertified, and why.
 func TestInspectReportsTheIntakeOfAHighRangeOnlyTPM(t *testing.T) {
 	sim := newSim(t)
 	defineNV(t, sim, 0x01c00014, ekIndexAttrs, "", certify(t, makeEK(t, sim, DefaultEKTemplateECC())))

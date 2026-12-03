@@ -1,10 +1,3 @@
-/**
- * One voice call: the connection to the owner's channel, the ears on the
- * owner, and the player. The library rejoins on its own after most socket
- * closes, so the call only caps those rejoins and ends on the close codes
- * that mean Discord wants the bot gone.
- */
-
 import type { EventEmitter } from 'node:events';
 import {
   joinVoiceChannel,
@@ -22,12 +15,10 @@ import { Ears, type Receiver } from './ears.ts';
 import type { Log } from './log.ts';
 import { Playback, tone } from './playback.ts';
 
-/** Close codes after which the library would rejoin forever, or must not. */
 export const FINAL_CLOSE_CODES: ReadonlySet<number> = new Set([
   4014, 4021, 4022,
 ]);
 
-/** The slice of a VoiceConnection the call drives, so a test can fake one. */
 export interface Connection extends EventEmitter {
   readonly state: VoiceConnectionState;
   readonly receiver: Receiver;
@@ -57,13 +48,10 @@ export interface CallOptions {
   resubscribeCap: number;
   onState(state: CallState): void;
   onStall(reason: StallReason, code?: number): void;
-  /** A frame from someone in the channel, the owner included. */
   onFrame(userId: string, opus: Buffer): void;
-  /** Someone in the channel started or stopped transmitting. */
   onSpeaking?(userId: string, speaking: boolean): void;
   connect?: Connect;
   playback?: Playback;
-  /** Played once the connection is first ready; off in tests. */
   joinTone?: Buffer | null;
 }
 
@@ -96,7 +84,6 @@ export class Call {
     };
   }
 
-  /** Resolves once the connection is ready, or ends the call and throws. */
   async join(): Promise<void> {
     const { guildId, channelId, adapter, log } = this.options;
     const connect = this.options.connect ?? connectWithLibrary;
@@ -139,7 +126,6 @@ export class Call {
     }
   }
 
-  /** Leaves the channel; the adapter sends the op 4 with a null channel. */
   leave(): void {
     this.end(null);
   }
@@ -213,8 +199,6 @@ export class Call {
     this.publish();
   }
 
-  // The library turns every close but 4014 into a rejoin, 4021 and 4022
-  // included, so the code is read off the networking instance itself.
   private watchNetworking(state: VoiceConnectionState): void {
     const networking =
       'networking' in state ? (state.networking as EventEmitter) : null;

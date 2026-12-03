@@ -1,10 +1,3 @@
-/**
- * The sites bucket: a site is the folder `<name>/`, and it exists while its
- * marker `<name>/.kthx` does. The marker carries the owner's email and the last
- * deploy's time. A claim writes it only if absent; a deploy rewrites it only if
- * it is the generation the deploy read, so a racing deploy fails loudly. Shared
- * by the CLI, the server and the move script.
- */
 import { crc32c } from '@repo/archive/crc32c';
 import {
   deleteGcsPrefix,
@@ -23,10 +16,8 @@ export const MARKER = '.kthx';
 export const OWNER_KEY = 'kthx-owner';
 export const DEPLOYED_KEY = 'kthx-deployed';
 
-/** Every file `kthx deploy` and the builder write. nginx revalidates each read. */
 export const FILE_CACHE_CONTROL = 'no-cache';
 
-/** Uploads in flight during a deploy. */
 const UPLOAD_WIDTH = 8;
 
 export interface Bucket {
@@ -36,11 +27,8 @@ export interface Bucket {
 
 export interface Marker {
   readonly name: string;
-  /** Lower case; empty when the marker names nobody. */
   readonly owner: string;
-  /** ISO-8601 UTC, or `null` when the marker carries none. */
   readonly deployed: string | null;
-  /** When this generation of the marker was written. */
   readonly written: string | null;
   readonly generation: string;
 }
@@ -69,7 +57,6 @@ export async function readMarker(
   return object === null ? null : markerOf(name, object);
 }
 
-/** Every marker at the bucket's root, in name order. */
 export async function listMarkers(bucket: Bucket): Promise<Marker[]> {
   const objects = await listGcsObjects({
     bucketName: bucket.bucketName,
@@ -81,10 +68,6 @@ export async function listMarkers(bucket: Bucket): Promise<Marker[]> {
   );
 }
 
-/**
- * `ifGenerationMatch` of `0` is a claim. A lost race is
- * {@link isPreconditionFailure}.
- */
 export async function writeMarker(
   bucket: Bucket,
   name: string,
@@ -107,7 +90,6 @@ export async function writeMarker(
   return markerOf(name, object);
 }
 
-/** `null` when someone else's marker got there first. */
 export async function claimMarker(
   bucket: Bucket,
   name: string,
@@ -122,7 +104,6 @@ export async function claimMarker(
 }
 
 export interface SiteFile {
-  /** Relative, with no leading slash: `index.html`, `assets/app.js`. */
   readonly path: string;
   readonly bytes: Uint8Array;
 }
@@ -134,19 +115,12 @@ export interface Synced {
   readonly marker: Marker;
 }
 
-/** Another deploy rewrote the marker while this one ran. */
 export class SiteRaced extends Error {
   override readonly name = 'SiteRaced';
 }
 
 const isHtml = (path: string): boolean => /\.html?$/i.test(path);
 
-/**
- * Makes `<name>/` hold exactly `files`: uploads what differs by CRC-32C,
- * non-HTML first and HTML last so a new page never names an asset that is not
- * there yet, deletes what is no longer in `files`, and rewrites the marker last
- * against the generation read before the deploy began.
- */
 export async function syncSite(
   bucket: Bucket,
   name: string,
@@ -189,8 +163,6 @@ export async function syncSite(
   await upload(changed.filter((file) => !isHtml(file.path)));
   await upload(changed.filter((file) => isHtml(file.path)));
 
-  // Checked again before anything is deleted: a racing deploy's new files
-  // must not be deleted as this one's extras.
   const current = await readMarker(bucket, name);
   if (current?.generation !== generation) {
     throw new SiteRaced(
@@ -230,7 +202,6 @@ export async function syncSite(
   };
 }
 
-/** Every object under `<name>/`, the marker last, so the site exists until the end. */
 export function removeSite(bucket: Bucket, name: string): Promise<number> {
   return deleteGcsPrefix({
     bucketName: bucket.bucketName,

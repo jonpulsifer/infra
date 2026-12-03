@@ -1,9 +1,5 @@
 package derive
 
-// Differential check against apps/fml-derive-rs, an independent Rust
-// implementation of SPEC.md. Skipped unless FML_DERIVE_RS names its binary,
-// which `mise run pki:crosscheck` builds and sets.
-
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -17,12 +13,10 @@ import (
 	"testing"
 )
 
-// A nil length omits --len, which the CLI defaults to 32. It is a pointer
-// because --len 0 is a case of its own.
 type crossCase struct {
-	master string // hex
+	master string
 	path   string
-	form   string // hex | prk | ed25519-pub | age-identity | age-recipient | bip39
+	form   string
 	length *int
 }
 
@@ -43,8 +37,6 @@ func (c crossCase) String() string {
 	return strings.Join(c.args(), " ")
 }
 
-// goAnswer mirrors the Rust CLI over this package. It adds no validation, so
-// every rejection comes from the package under test.
 func goAnswer(c crossCase) (string, error) {
 	master, err := hex.DecodeString(c.master)
 	if err != nil {
@@ -54,8 +46,6 @@ func goAnswer(c crossCase) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The Rust side checks this in derive_branch and prk_master, which every
-	// form below reaches.
 	if len(master) != SeedLen {
 		return "", fmt.Errorf("master seed is %d octets, want %d", len(master), SeedLen)
 	}
@@ -141,7 +131,6 @@ func rustAnswer(t *testing.T, bin string, c crossCase) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
-// Deterministic, so the case list is identical on every machine.
 func crossMaster(i int) string {
 	sum := sha256.Sum256([]byte("fml-crosscheck/" + strconv.Itoa(i)))
 	return hex.EncodeToString(sum[:])
@@ -149,9 +138,9 @@ func crossMaster(i int) string {
 
 func crossCases() []crossCase {
 	masters := []string{
-		strings.Repeat("00", 32), // vector A
-		"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", // vector B
-		"2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218", // vector C
+		strings.Repeat("00", 32),
+		"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+		"2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218",
 	}
 	for i := range 10 {
 		masters = append(masters, crossMaster(i))
@@ -181,8 +170,6 @@ func crossCases() []crossCase {
 				cases = append(cases, crossCase{master: m, path: d.Path, form: "age-identity"})
 			}
 		}
-		// A verifier may derive any well-formed path, reserved names included,
-		// so paths outside the minted tree must agree too.
 		cases = append(cases,
 			crossCase{master: m, path: "fml/infra/v2"},
 			crossCase{master: m, path: "fml/kms/v1"},
@@ -195,26 +182,20 @@ func crossCases() []crossCase {
 			crossCase{master: m, path: "fml/kms/v1/root/v1"},
 			crossCase{master: m, path: "fml/a-b/v17/c-d/e9/v2"},
 			crossCase{master: m, path: "fml/infra/v11/pki/root/v1"},
-			// L is not bound into the expansion input.
 			crossCase{master: m, path: "fml/infra/v1/pki/root/v1", length: ln(16)},
 			crossCase{master: m, path: "fml/infra/v1/pki/root/v1", length: ln(48)},
 			crossCase{master: m, path: "fml/infra/v1/pki/root/v1", length: ln(64)},
-			// 8160 = 255 x HashLen, RFC 5869's ceiling. 16 and 20 octets are
-			// the other BIP-39 entropy sizes.
 			crossCase{master: m, path: "fml/infra/v1/pki/root/v1", length: ln(8160)},
 			crossCase{master: m, path: "fml/wallet/v1/cold/v1", length: ln(16), form: "bip39"},
 			crossCase{master: m, path: "fml/wallet/v1/cold/v1", length: ln(20), form: "bip39"},
-			// The path bounds from the accepting side: 128 octets, 16 components.
 			crossCase{master: m, path: "fml/" + strings.Repeat("a", 121) + "/v1"},
 			crossCase{master: m, path: "fml/a/v1/b/c/d/e/f/g/h/i/j/k/l/m/v2"},
-			// Hex input is case-insensitive.
 			crossCase{master: strings.ToUpper(m), path: "fml/infra/v1"},
 		)
 	}
 	return cases
 }
 
-// Error text is not compared, only that both refuse.
 func crossRejects() []crossCase {
 	const good = "2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218"
 	var cases []crossCase
@@ -224,17 +205,16 @@ func crossRejects() []crossCase {
 		"fml/in fra/v1", "fml/inféra/v1", "fml/1nfra/v1", "fml/-infra/v1",
 		"fml/infra/v0", "fml/infra/v01", "fml/infra/V1", "fml/infra/v1.0",
 		"fml/infra/v", "fml/infra", "infra/pki/v1", "not-fml/infra/v1",
-		"fml/v1", "fml/infra/v1/v2", // 2 and 4 components: neither branch nor leaf
+		"fml/v1", "fml/infra/v1/v2",
 		"fml/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/v1",
-		"fml/a/v1/b/c/d/e/f/g/h/i/j/k/l/m/n/v2", // 17 components, one over
+		"fml/a/v1/b/c/d/e/f/g/h/i/j/k/l/m/n/v2",
 		"fml/" + strings.Repeat("a", 130) + "/v1",
-		"fml/" + strings.Repeat("a", 122) + "/v1", // 129 octets, one over
-		"fml/infra/v1/pki/root/v1 ",               // trailing space
-		"fml/infra/v1/pki/root/v1\n",              // trailing newline
+		"fml/" + strings.Repeat("a", 122) + "/v1",
+		"fml/infra/v1/pki/root/v1 ",
+		"fml/infra/v1/pki/root/v1\n",
 	} {
 		cases = append(cases, crossCase{master: good, path: p})
 	}
-	// Malformed masters and wrong lengths.
 	for _, m := range []string{
 		"", "abc", "0x" + good[2:], "zz" + good[2:],
 		strings.Repeat("00", 31), strings.Repeat("00", 33), strings.Repeat("00", 64),
@@ -242,8 +222,6 @@ func crossRejects() []crossCase {
 		cases = append(cases, crossCase{master: m, path: "fml/infra/v1"})
 		cases = append(cases, crossCase{master: m, path: "fml/infra/v1/pki/root/v1"})
 	}
-	// The CLI cannot express a branch-prefix mismatch; unit tests cover it.
-	// These check that each mapping refuses an OKM of the wrong length.
 	cases = append(cases,
 		crossCase{master: good, path: "fml/infra/v1/pki/root/v1", length: ln(31), form: "ed25519-pub"},
 		crossCase{master: good, path: "fml/infra/v1/age/operator/v1", length: ln(33), form: "age-recipient"},
@@ -251,8 +229,6 @@ func crossRejects() []crossCase {
 		crossCase{master: good, path: "fml/infra/v1", length: ln(32)},
 		crossCase{master: good, path: "fml/infra/v1", form: "ed25519-pub"},
 		crossCase{master: good, path: "fml/infra/v1/pki/root/v1", form: "nonsense"},
-		// L outside 1..255 x HashLen: RFC 5869 caps expansion at 255 blocks, and
-		// zero octets are not key material.
 		crossCase{master: good, path: "fml/infra/v1/pki/root/v1", length: ln(0)},
 		crossCase{master: good, path: "fml/infra/v1/pki/root/v1", length: ln(-1)},
 		crossCase{master: good, path: "fml/infra/v1/pki/root/v1", length: ln(8161)},
@@ -303,15 +279,12 @@ func TestDifferentialAgainstRust(t *testing.T) {
 	t.Logf("%d cases agree byte for byte", agreed)
 }
 
-// go.yml runs this package without the Rust binary, so the differential skips
-// there. rust.yml must route both trees or a change compares nothing and passes.
 func TestDifferentialRoutesInCI(t *testing.T) {
 	raw, err := os.ReadFile("../../../.github/workflows/rust.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	yml := string(raw)
-	// Twice each: once under push, once under pull_request.
 	for _, want := range []string{"apps/fml-ceremony/**", "apps/fml-derive-rs/**"} {
 		if strings.Count(yml, want) < 2 {
 			t.Errorf(".github/workflows/rust.yml does not route %q on both push and pull_request; a change there would run the differential nowhere and go green", want)

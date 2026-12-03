@@ -1,8 +1,3 @@
-/**
- * Rebuild triggers for one repo scope: the scope, the workspace packages it
- * depends on transitively, and the root manifests and lockfiles that exist.
- * It can overbuild, but never misses a root toolchain change.
- */
 import { dirname } from 'node:path';
 import type { SourceTree } from './tree.ts';
 

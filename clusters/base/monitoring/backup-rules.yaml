@@ -1,12 +1,4 @@
 ---
-# Every backup CronJob carries the label lolwtf.ca/backup: "true", which each
-# cluster's kube-state-metrics exports as label_lolwtf_ca_backup through
-# metricLabelsAllowlist in kube-prometheus.yaml. Host jobs write
-# lab_backup_last_success_timestamp_seconds to the node-exporter textfile
-# directory. Velero exports velero_backup_last_* per Schedule, and the
-# barman-cloud plugin exports the time of a database's last backup. Backup
-# staleness and failed runs clear on the next success; a missed schedule clears
-# when the CronJob controller resumes scheduling.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -19,11 +11,6 @@ spec:
   groups:
     - name: backup
       rules:
-        # How old a backup CronJob's last success may be: a day and two hours,
-        # or eight days when its schedule fires less than every two days, as
-        # folly's Wednesday push does. kube-state-metrics computes the next
-        # schedule from the last one, so their difference is the period. A
-        # suspended CronJob exports no next schedule and falls back to a day.
         - record: cronjob:backup_max_age_seconds
           expr: |
             max by (namespace, cronjob) (kube_cronjob_labels{label_lolwtf_ca_backup="true"}) * 0 + 26 * 3600
@@ -32,9 +19,6 @@ spec:
             or on (namespace, cronjob)
             max by (namespace, cronjob) (kube_cronjob_labels{label_lolwtf_ca_backup="true"}) * 0 + 8 * 86400
 
-        # A stale success is distinct from a run the controller never started.
-        # While a schedule is missed, the missed alert takes precedence so one
-        # CronJob does not page twice for the same gap.
         - alert: BackupJobStale
           expr: |
             max by (namespace, cronjob) (time() - kube_cronjob_status_last_successful_time)
@@ -49,9 +33,6 @@ spec:
             message: "Backup CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has no recent success"
             description: "The last successful run is older than the backup window: a day and two hours for daily jobs, or eight days for folly's weekly push. Check `kubectl -n {{ $labels.namespace }} get cronjob {{ $labels.cronjob }}` for the last schedule and `kubectl -n {{ $labels.namespace }} get jobs` for failed or active runs. The backup remains stale until a run succeeds."
 
-        # An overdue schedule can follow a control-plane outage longer than
-        # the CronJob's starting deadline, without creating a failed Job.
-        # It also catches a CronJob that has never started or succeeded.
         - alert: BackupJobMissed
           expr: |
             max by (namespace, cronjob) (time() - kube_cronjob_next_schedule_time > 3600)
@@ -63,9 +44,6 @@ spec:
             message: "Backup CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} missed its scheduled run"
             description: "The next scheduled run is over an hour late. Check `kubectl -n {{ $labels.namespace }} get cronjob {{ $labels.cronjob }}` and control-plane availability around the schedule; check its startingDeadlineSeconds, whether it is suspended, and whether an earlier Job is still active. The last successful backup remains the restore point until another run succeeds."
 
-        # Under concurrencyPolicy Forbid at most one run is active, so a last
-        # schedule newer than the last success with nothing active is a run
-        # that ended without succeeding. The next good run clears it.
         - alert: BackupJobFailed
           expr: |
             max by (namespace, cronjob) (
@@ -84,8 +62,6 @@ spec:
             message: "The last run of backup CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} failed"
             description: "The most recent run ended without succeeding, and no run is active. `kubectl -n {{ $labels.namespace }} get jobs` names the failed Job; its pods' logs carry the error. An unreachable Garage or GCS, a wrong crypt password in the backup-push Secret, or a cryptcheck that found the copy differs from Garage are the usual causes. The alert clears on the next successful run."
 
-        # Each host job rewrites its textfile only on success, and every host
-        # job runs daily.
         - alert: HostBackupStale
           expr: |
             max by (instance, source) (time() - lab_backup_last_success_timestamp_seconds) > 26 * 3600
@@ -96,8 +72,6 @@ spec:
             message: "{{ $labels.source }} on {{ $labels.instance }} last succeeded {{ $value | humanizeDuration }} ago"
             description: "The host job's last success is older than a day and two hours. `systemctl list-timers` on {{ $labels.instance }} shows when its timer last fired, and `journalctl -u` on the unit shows why the run failed. An etcd snapshot that keeps failing leaves the control plane's only restore point ageing."
 
-        # Counters, not velero_backup_last_status: the schedule controller
-        # resets that gauge to 1 every minute, so a failure never holds it at 0.
         - alert: VeleroBackupFailed
           expr: |
             max by (schedule) (increase(velero_backup_failure_total{schedule="daily"}[26h])) > 0
@@ -110,8 +84,6 @@ spec:
             message: "A Velero backup of schedule {{ $labels.schedule }} failed in the last day"
             description: "A backup of the schedule ended Failed or PartiallyFailed within 26 hours. `kubectl -n velero get backups` names it, and `velero backup logs <name>` or `kubectl -n velero describe backup <name>` carries the errors. An unreachable Garage, a full bucket or a node agent that cannot read a pod volume are the usual causes. The alert clears 26 hours after the last failure."
 
-        # Velero skips a pod volume it cannot read, such as one on a hostPath
-        # PV, with a warning and still marks the backup Completed.
         - alert: VeleroBackupWarnings
           expr: max by (schedule) (increase(velero_backup_warning_total{schedule="daily"}[26h])) > 0
           for: 5m
@@ -121,8 +93,6 @@ spec:
             message: "A Velero backup of schedule {{ $labels.schedule }} completed with warnings in the last day"
             description: "A backup of the schedule completed with warnings within 26 hours. `velero backup describe <name> --details` lists them. A pod volume on a hostPath PV is skipped with a warning and has no copy until it moves to a `local` PV through the Migrate a local-path volume runbook. The alert clears 26 hours after the last warning."
 
-        # The second arm covers a Schedule that has never produced a completed
-        # backup, which has no timestamp to age.
         - alert: VeleroBackupStale
           expr: |
             time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule="daily"}) > 36 * 3600
@@ -135,11 +105,6 @@ spec:
             message: "No Velero backup of schedule daily has completed in a day and a half"
             description: "The `daily` Schedule's last completed backup is older than 36 hours, or Velero exports no such time at all: the Schedule is paused or gone, the controller is down or is not being scraped, or every run since has failed. `kubectl -n velero get schedule,backups` shows which, and `kubectl -n velero get pods` shows whether the server and node agents run."
 
-        # The plugin reads each database's backup catalog from Garage into its
-        # ObjectStore and exports the newest completed backup as a timestamp,
-        # 0 when the catalog holds none. Only databases whose PodMonitor is
-        # scraped appear here. The restore drill's throwaway Cluster reads
-        # another database's catalog and is left out.
         - alert: CNPGBackupStale
           expr: |
             max by (namespace, cluster) (
@@ -152,8 +117,6 @@ spec:
             message: "Database {{ $labels.namespace }}/{{ $labels.cluster }} has no backup newer than a day and a half"
             description: "The barman-cloud plugin's newest completed backup of the database is older than 36 hours, or the catalog holds none. `kubectl cnpg status {{ $labels.cluster }} -n {{ $labels.namespace }}` lists the backups and the WAL archive, `kubectl get scheduledbackup,backup -n {{ $labels.namespace }}` shows the runs that failed, and the ObjectStore's status says whether the plugin can reach Garage."
 
-        # The deadman: without the push CronJob's label series, every CronJob
-        # rule above is blind to the off-site copy.
         - alert: BackupPushMissing
           expr: absent(kube_cronjob_labels{namespace="backups", cronjob="backup-push", label_lolwtf_ca_backup="true"})
           for: 1h

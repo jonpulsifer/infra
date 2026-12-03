@@ -1,7 +1,3 @@
-/**
- * The sandbox's talosconfig, checked once at boot: every context's client
- * certificate must carry the `os:reader` role and no other.
- */
 import { X509Certificate } from 'node:crypto';
 
 export const READER_ROLE = 'os:reader';
@@ -10,11 +6,6 @@ interface TalosContext {
   readonly crt?: unknown;
 }
 
-/**
- * The file as read, or a throw saying why it is refused. The Talos API takes
- * its roles from the certificate's Organization and cannot revoke one, so an
- * `os:admin` file stored by mistake would hand every sandbox the nodes.
- */
 export function readerTalosconfig(text: string): string {
   const parsed = Bun.YAML.parse(text) as {
     contexts?: Record<string, TalosContext | null>;
@@ -28,7 +19,6 @@ export function readerTalosconfig(text: string): string {
     if (typeof crt !== 'string' || !crt) {
       throw new Error(`context ${name} holds no client certificate`);
     }
-    // One field a line, and ` + ` between the values of a multi-valued RDN.
     const roles = new X509Certificate(Buffer.from(crt, 'base64')).subject
       .split(/\n| \+ /)
       .filter((field) => field.startsWith('O='))

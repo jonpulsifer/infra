@@ -1,7 +1,3 @@
-/**
- * The one-word state marker. `success` is live, `warning` in flight,
- * `destructive` failed and `idle` not started.
- */
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
 import { cn } from './utils.ts';
@@ -31,7 +27,6 @@ export function Badge({ className, tone, ...props }: BadgeProps) {
   return <span className={cn(badge({ tone }), className)} {...props} />;
 }
 
-/** `pulse` marks a state in flight, and `hollow` one where nothing has run. */
 export function Dot({
   pulse = false,
   hollow = false,

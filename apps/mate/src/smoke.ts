@@ -1,12 +1,3 @@
-/**
- * `bun run smoke` runs one turn through mate on a surface that lives in this
- * process: it mentions mate once as the owner and prints what comes back. The
- * model reads a file in a fresh sandbox, and the sandbox goes. With
- * `-- --kill` it deletes the Sandbox after the first tool call ends; the turn
- * should still finish, with the next tool call failing or reminting. It
- * answers on the fallback model, so it never holds the ChatGPT sign-in the
- * running mate refreshes.
- */
 import {
   clampThinkingLevel,
   createModels,
@@ -58,17 +49,13 @@ const PROMPT =
   'Read AGENTS.md and reply with the file:line of the rule about `tofu apply`';
 const STORE_WAIT_MS = 30_000;
 const KILL_FALLBACK_MS = 120_000;
-// A turn refused before it starts never ends; the lines it posts say why.
 const TURN_SLACK_MS = 60_000;
-// The running mate shares the cluster: its hands list only its own guild's
-// sandboxes, so this label keeps each mate's hands off the other's.
 const GUILD = 'smoke';
 const ME = 'mate-smoke';
 const OWNER = 'smoke';
 const CHANNEL =
   process.env.MATE_ALLOWED_CHANNEL_IDS?.split(',')[0]?.trim() || '0';
 
-/** The model that answers when ChatGPT cannot, as the only model. */
 function answeringModel(
   brain: BrainConfig,
 ): Pick<
@@ -88,7 +75,6 @@ function answeringModel(
   };
 }
 
-// The level mate's router gives the fallback; mate refuses an unknown model.
 function nearestLevel(spec: string, level: ThinkingLevel): ThinkingLevel {
   const models = createModels();
   for (const provider of defaultProviders()) models.setProvider(provider);
@@ -109,7 +95,6 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     );
   }
   const answering = answeringModel(brain);
-  // A second holder of the ChatGPT refresh token could spend it under mate.
   if (answering.model.startsWith(`${CHATGPT_PROVIDER}/`)) {
     throw new ConfigError(
       `smoke answers on the fallback model, never on ChatGPT; got ${answering.model}`,
@@ -126,9 +111,7 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     maxConcurrent: 1,
     maxSandboxes: 1,
     port: 0,
-    // A fresh sandbox every run, with no kthx deployer identity.
     sandbox: { ...sandbox, spares: 0, kthx: { origin: null, gcp: null } },
-    // The retention sweep is the running mate's to run.
     voice: readVoiceConfig(env),
     brain: {
       ...brain,
@@ -144,12 +127,10 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     responderChannel: null,
     dreamsChannel: null,
     alertmanagerTokenFile: '/var/run/mate/alertmanager/token',
-    // No people file: the smoke opens no web port.
     web: { port: 0, peopleFile: null, trustedProxies: [] },
   };
 }
 
-/** Prints the thread to the terminal and times what mate draws in it. */
 class Terminal implements Surface {
   readonly name = 'discord';
   readonly me = ME;
@@ -158,8 +139,6 @@ class Terminal implements Surface {
   inbox: Inbox | null = null;
   readonly listener: SurfaceListener = {
     start: async (threads) => {
-      // mate-db holds the running mate's threads, which are not this
-      // process's to open.
       await threads.add(this, { rehydrate: false });
       this.inbox = threads;
     },
@@ -340,8 +319,6 @@ const mate = new Mate({
   surfaces: { discord: terminal.listener, slack: null },
 });
 
-// Forgetting the thread releases its sandbox and deletes its session and row:
-// the running mate resumes a marked turn it finds at its next boot.
 async function forget(): Promise<void> {
   const { thread, inbox } = terminal;
   if (!thread || !inbox) return;

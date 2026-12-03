@@ -10,8 +10,6 @@ import {
 import { InMemoryProjectStore } from './project-store-memory';
 import type { Webhook } from './types';
 
-// ProjectStore contract tests, run against the in-memory adapter.
-
 function webhook(overrides: Partial<Webhook> = {}): Webhook {
   return {
     id: 'hook-1',

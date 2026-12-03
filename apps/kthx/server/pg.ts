@@ -1,16 +1,7 @@
-/**
- * A Postgres database and `LOGIN` role per site, so isolation holds at the
- * connection. The role's password is derived from `KTHX_PG_KEY` and never
- * stored, so re-running provisioning repairs a restore or a key rotation.
- */
 import { createHmac } from 'node:crypto';
 import { SQL } from 'bun';
 import type { Config } from './env.ts';
 
-/**
- * Bun puts the SQLSTATE on `errno`; `code` is `ERR_POSTGRES_SERVER_ERROR` for
- * every server error.
- */
 export function sqlState(cause: unknown): string {
   return typeof cause === 'object' && cause !== null && 'errno' in cause
     ? String((cause as { errno: unknown }).errno)
@@ -21,7 +12,6 @@ const DUPLICATE_OBJECT = '42710';
 const DUPLICATE_DATABASE = '42P04';
 export const UNDEFINED_DATABASE = '3D000';
 export const INVALID_PASSWORD = '28P01';
-/** `statement_timeout` fired. */
 export const QUERY_CANCELED = '57014';
 export const UNIQUE_VIOLATION = '23505';
 
@@ -29,10 +19,6 @@ const IDENT = /^[a-z0-9][a-z0-9_-]*$/;
 const DERIVED = /^[A-Za-z0-9_-]+$/;
 const SITE_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
-/**
- * `CREATE DATABASE` takes no parameters, so a name is checked again here and a
- * caller that passes an unchecked string crashes.
- */
 function q(name: string): string {
   if (!IDENT.test(name) || name.length > 63) {
     throw new Error(`refusing to use ${JSON.stringify(name)} as an identifier`);
@@ -49,10 +35,6 @@ export function sitePassword(key: string, name: string): string {
   return createHmac('sha256', key).update(`pg:${name}`).digest('base64url');
 }
 
-/**
- * Drops the control URL's search parameters: the test harness sets a
- * `search_path` to a schema that exists only in the control database.
- */
 function urlFor(
   base: string,
   database: string,
@@ -70,14 +52,9 @@ function urlFor(
   return url.toString();
 }
 
-/**
- * 2 s outlasts any query this API builds. The idle-transaction timeout stops a
- * vanished client from holding one of the pool's two connections.
- */
 const SITE_OPTIONS =
   '-c search_path=public -c statement_timeout=2000 -c idle_in_transaction_session_timeout=5000';
 
-/** Open site pools; the least recently used closes first. */
 export const MAX_POOLS = 64;
 const SNAPSHOT_MS = 10_000;
 
@@ -86,18 +63,14 @@ export interface Snapshot {
   readonly collections: Set<string>;
 }
 
-/** The site is being deleted, so its pool must not be reopened. */
 export class SiteGone extends Error {
   override readonly name = 'SiteGone';
 }
 
 export class Pg {
-  /** In least-recently-used order. */
   private readonly pools = new Map<string, SQL>();
   private readonly snapshots = new Map<string, Snapshot & { at: number }>();
-  /** Names {@link drop} is working on. */
   private readonly leaving = new Set<string>();
-  /** One repair per name at a time, so a burst of 503s is one round of DDL. */
   private readonly repairs = new Map<string, Promise<void>>();
 
   constructor(
@@ -105,20 +78,14 @@ export class Pg {
     private readonly control: SQL,
   ) {}
 
-  /** The database every site is cloned from. */
   get template(): string {
     return `template_${this.config.pgPrefix}`;
   }
 
-  /** The NOLOGIN role that holds the table grants. */
   get group(): string {
     return `${this.config.pgPrefix}_site`;
   }
 
-  /**
-   * Closes its template connection before returning: a clone fails while any
-   * session is on the source database.
-   */
   async bootstrap(): Promise<void> {
     await this.tolerate(
       DUPLICATE_OBJECT,
@@ -133,8 +100,6 @@ export class Pg {
       { max: 1 },
     );
     try {
-      // Grants to the group role are copied with the template, so a claim needs
-      // no `GRANT`: the site's role is a member of the group.
       await template.unsafe(`create table if not exists documents (
         collection text not null,
         id text not null,
@@ -148,8 +113,6 @@ export class Pg {
         on documents using gin (data jsonb_path_ops)`);
       await template.unsafe(`create index if not exists documents_recent
         on documents (collection, created_at desc, id)`);
-      // Small tables written by anyone: vacuum well before the default
-      // thresholds.
       await template.unsafe(`alter table documents set (
         autovacuum_vacuum_scale_factor = 0.05,
         autovacuum_analyze_scale_factor = 0.05
@@ -162,10 +125,6 @@ export class Pg {
     }
   }
 
-  /**
-   * Idempotent: existing objects are tolerated and the password is re-applied,
-   * which also repairs a key rotation or a restore without role passwords.
-   */
   async provision(name: string): Promise<void> {
     const password = sitePassword(this.config.pgKey, name);
     const existed = await this.tolerate(
@@ -178,8 +137,6 @@ export class Pg {
         `alter role ${q(name)} password ${literal(password)}`,
       );
     }
-    // Inherit, so `DROP DATABASE … WITH (FORCE)` may end the site's sessions;
-    // no `SET`, so this role never acts as the site.
     await this.control.unsafe(
       `grant ${q(name)} to current_user with inherit true, set false`,
     );
@@ -187,8 +144,6 @@ export class Pg {
       DUPLICATE_DATABASE,
       `create database ${q(name)} template ${q(this.template)}`,
     );
-    // Database ACLs are not copied from a template; this keeps other sites'
-    // roles out.
     await this.control.unsafe(
       `revoke connect, temp on database ${q(name)} from public`,
     );
@@ -198,8 +153,6 @@ export class Pg {
     await this.control`
       update sites set provisioned_at = now() where name = ${name}
     `;
-    // An open pool holds the old password. Close it: an abandoned Bun `SQL`
-    // keeps its sockets.
     const stale = this.pools.get(name);
     this.pools.delete(name);
     this.snapshots.delete(name);
@@ -214,10 +167,6 @@ export class Pg {
     return row?.taken ?? false;
   }
 
-  /**
-   * Runs as the site's own role. A missing database or a refused password is
-   * repaired once and retried.
-   */
   async site<T>(name: string, run: (sql: SQL) => Promise<T>): Promise<T> {
     try {
       return await run(this.pool(name));
@@ -234,8 +183,6 @@ export class Pg {
     if (this.leaving.has(name)) throw new SiteGone(`${name} is being deleted`);
     const open = this.pools.get(name);
     if (open !== undefined) {
-      // A Map iterates in insertion order, so re-inserting keeps the first key
-      // the least recently used.
       this.pools.delete(name);
       this.pools.set(name, open);
       return open;
@@ -260,10 +207,6 @@ export class Pg {
     return sql;
   }
 
-  /**
-   * Reads the row first: `leaving` covers only {@link drop} itself, and a
-   * handler that read a row before a delete must not re-create it.
-   */
   async repair(name: string): Promise<void> {
     const [row] = (await this.control`
       select 1 as here from sites where name = ${name}
@@ -278,10 +221,6 @@ export class Pg {
     return attempt;
   }
 
-  /**
-   * Re-provisions every site that has a database and returns the names that
-   * failed. A site whose API never touched `/api/db` gets one on first use.
-   */
   async repairAll(): Promise<string[]> {
     const rows = (await this.control`
       select name from sites where provisioned_at is not null order by name
@@ -299,7 +238,6 @@ export class Pg {
       const pool = this.pools.get(name);
       this.pools.delete(name);
       this.snapshots.delete(name);
-      // Bun lets in-flight queries finish for up to 5 s; `FORCE` ends the rest.
       await pool?.close({ timeout: 5 });
       await this.control.unsafe(
         `drop database if exists ${q(name)} with (force)`,
@@ -310,7 +248,6 @@ export class Pg {
     }
   }
 
-  /** The meter a site's quota is read from. */
   async bytes(name: string): Promise<number> {
     try {
       const [row] = (await this.control`
@@ -318,17 +255,11 @@ export class Pg {
       `) as { bytes: string | number }[];
       return Number(row?.bytes ?? 0);
     } catch (cause) {
-      // No database yet means nothing spent. Any other failure propagates: a
-      // quota meter must not fail open.
       if (sqlState(cause) === UNDEFINED_DATABASE) return 0;
       throw cause;
     }
   }
 
-  /**
-   * Cached per site: a stale byte count only lets a write overshoot the quota
-   * slightly, and {@link noteCollection} adds new collections meanwhile.
-   */
   async snapshot(name: string): Promise<Snapshot> {
     const held = this.snapshots.get(name);
     if (held !== undefined && Date.now() - held.at < SNAPSHOT_MS) return held;
@@ -348,13 +279,6 @@ export class Pg {
     this.snapshots.get(name)?.collections.add(collection);
   }
 
-  /**
-   * Drops databases and roles no site row names, left by interrupted
-   * provisioning and deletes.
-   *
-   * ponytail: `consider` confines a test's sweep to its own names; production
-   * sweeps the whole cluster, which one kthx owns.
-   */
   async sweep(
     consider: (name: string) => boolean = () => true,
   ): Promise<string[]> {
@@ -368,8 +292,6 @@ export class Pg {
       me?.name ?? '',
       'postgres',
     ]);
-    // Only what a claim could make: no underscore, at least three characters,
-    // which keeps this off `streaming_replica` and the cluster's own names.
     const mine = (name: string) =>
       SITE_NAME.test(name) &&
       name.length >= 3 &&
@@ -390,8 +312,6 @@ export class Pg {
       );
       dropped.push(name);
     }
-    // Only members of the group role: a `backup` or `readonly` login passes the
-    // name test and must survive.
     const roles = (await this.control`
       select r.rolname as name from pg_roles r
       join pg_auth_members m on m.member = r.oid
@@ -413,7 +333,6 @@ export class Pg {
     await Promise.all(open.map((sql) => sql.close({ timeout: 5 })));
   }
 
-  /** True when the statement failed with `state`: the object already exists. */
   private async tolerate(state: string, statement: string): Promise<boolean> {
     try {
       await this.control.unsafe(statement);

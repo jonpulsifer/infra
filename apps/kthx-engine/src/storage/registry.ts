@@ -1,8 +1,3 @@
-/**
- * Probes a registry's OCI distribution root, `GET /v2/`. A `401` or `403`
- * challenge counts as reachable, since private registries answer that way;
- * only a push can show who may push.
- */
 import {
   isRegistryNamespace,
   type RegistryFlavour,
@@ -16,16 +11,9 @@ export interface RegistryProbe {
   readonly host: string;
   readonly flavour: RegistryFlavour;
   readonly api: string;
-  /** The registry answered the distribution API at all. */
   readonly answers: boolean;
-  /** It answered with an auth challenge, which says nothing of push rights. */
   readonly requiresAuth: boolean;
-  /**
-   * `null` when no credential was tested; `false` when the registry refused
-   * it or could not be reached.
-   */
   readonly authenticated: boolean | null;
-  /** The sentence an operator reads under the row. */
   readonly detail: string;
 }
 
@@ -36,7 +24,6 @@ export interface RegistryLogin {
 
 export type RegistryTransport = (request: Request) => Promise<Response>;
 
-/** A DNS failure or a `500` comes back as a probe result, not an exception. */
 export async function probeRegistry(
   namespace: string,
   send: RegistryTransport,
@@ -54,7 +41,6 @@ export async function probeRegistry(
     detail,
   });
 
-  // Validated here, where an operator-supplied string becomes a request.
   if (!isRegistryNamespace(namespace)) {
     return unreachable(
       'not a registry namespace: it must be a host and at least one path segment, as in registry.example/namespace',
@@ -77,7 +63,6 @@ export async function probeRegistry(
       ...base,
       answers: true,
       requiresAuth: false,
-      // An open registry answers the same with or without the credential.
       authenticated: null,
       detail: login
         ? `${host} answered the distribution API anonymously, so the credential was not exercised`
@@ -115,10 +100,6 @@ export async function probeRegistry(
   };
 }
 
-/**
- * `Basic` is retried as is; `Bearer` first mints a token from the challenge's
- * `realm`. Docker Hub answers only `Bearer`.
- */
 async function authenticate(
   api: string,
   challenge: Response,
@@ -161,7 +142,6 @@ async function authenticate(
       token?: unknown;
       access_token?: unknown;
     } | null;
-    // The distribution spec says `token`, OAuth2 `access_token`; both occur.
     const token = body?.token ?? body?.access_token;
     if (typeof token !== 'string' || token === '') {
       return { ok: false, detail: 'the token endpoint returned no token' };
@@ -188,7 +168,6 @@ async function authenticate(
     : { ok: false, detail: `it answered ${retried.status}` };
 }
 
-/** One `key="value"` out of a `WWW-Authenticate` challenge. */
 function challengeParam(header: string, key: string): string | null {
   return new RegExp(`${key}="([^"]*)"`, 'i').exec(header)?.[1] ?? null;
 }

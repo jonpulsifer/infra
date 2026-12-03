@@ -1,5 +1,3 @@
-# A policy-only change autoplans because ATLANTIS_AUTOPLAN_FILE_LIST includes
-# terraform/**/*.hujson. Without it the PR plans nothing and still goes green.
 resource "tailscale_acl" "this" {
   acl = file("${path.module}/policy.hujson")
 }

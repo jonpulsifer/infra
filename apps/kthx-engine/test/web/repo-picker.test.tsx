@@ -1,5 +1,3 @@
-// `listRepositories` answers with the connected rows and the GitHub grant. A
-// fresh installation has only the grant, so the picker must show both.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -33,14 +31,12 @@ describe('what the picker offers', () => {
   });
 
   test('each row says which of the three it is', () => {
-    // An App deploys from `infra`; `site` has a row and no App; `ledger` is only a grant.
     expect(stateOf('example-org/infra')).toBe('deploys');
     expect(stateOf('example-org/site')).toBe('connected');
     expect(stateOf('example-org/ledger')).toBe('grant-only');
   });
 
   test("the grant's own row-exists flag never decides a row", () => {
-    // `rowExists` says a row exists, not that an App deploys from it.
     const grantOnly = repositoryChoices(
       [],
       [

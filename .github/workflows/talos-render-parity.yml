@@ -1,11 +1,5 @@
 name: talos render parity
 
-# Atlantis renders folly's machine configs with the talos provider, and
-# fleetd renders them from the class inputs and the node's facts with
-# talosctl gen config. This fails when any two disagree by a byte, such as
-# after a provider or talosctl bump, a module change the controller's node
-# document does not follow, or a stale class-inputs.json.
-
 on:
   push:
     branches: [main]

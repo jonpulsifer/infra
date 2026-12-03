@@ -12,22 +12,12 @@ import (
 	"time"
 )
 
-// DrainTimeout bounds how long a retirement waits for PodDisruptionBudgets
-// to allow its evictions before it deletes the Node anyway. The machine is
-// off and wiped by then, so its pods serve nothing, and deleting the Node
-// has the cluster delete them.
 const DrainTimeout = 10 * time.Minute
 
-// DrainStartedAnnotation marks a retirement Workflow with the time its drain
-// first met an eviction a PodDisruptionBudget refused, so the wait holds
-// across a restart.
 const DrainStartedAnnotation = "lolwtf.ca/drain-started-at"
 
 type podRef struct{ Namespace, Name string }
 
-// NodePods lists the pods a drain evicts from the node: every pod bound to
-// it but a DaemonSet's, a static pod's mirror, and one already terminating,
-// as kubectl drain leaves them.
 func (c *Cluster) NodePods(ctx context.Context, node string) ([]podRef, error) {
 	var list struct {
 		Items []struct {
@@ -63,8 +53,6 @@ func (c *Cluster) NodePods(ctx context.Context, node string) ([]podRef, error) {
 	return pods, nil
 }
 
-// Evict asks the eviction API to delete the pod, which a PodDisruptionBudget
-// may refuse with errEvictionBlocked. A pod already gone is no error.
 func (c *Cluster) Evict(ctx context.Context, p podRef) error {
 	body := map[string]any{
 		"apiVersion": "policy/v1",
@@ -78,9 +66,6 @@ func (c *Cluster) Evict(ctx context.Context, p podRef) error {
 	return err
 }
 
-// DeleteNode deletes the node's Node. The account's admission policy admits
-// it only for a cordoned node that is no control plane. A Node already gone
-// is no error.
 func (c *Cluster) DeleteNode(ctx context.Context, node string) error {
 	err := c.do(ctx, http.MethodDelete, "/api/v1/nodes/"+url.PathEscape(node), "", nil, nil)
 	if errors.Is(err, ErrNotFound) {
@@ -89,9 +74,6 @@ func (c *Cluster) DeleteNode(ctx context.Context, node string) error {
 	return err
 }
 
-// DeleteNodeCSRs deletes every CSR the node's kubelet made or that names the
-// node, pending or issued, and says how many. Deleting an issued CSR revokes
-// nothing: the cluster has no revocation for a kubelet's certificate.
 func (c *Cluster) DeleteNodeCSRs(ctx context.Context, node string) (int, error) {
 	const path = "/apis/certificates.k8s.io/v1/certificatesigningrequests"
 	var list struct {
@@ -123,7 +105,6 @@ func (c *Cluster) DeleteNodeCSRs(ctx context.Context, node string) (int, error) 
 	return deleted, nil
 }
 
-// csrSubject is the CN a PEM certificate request asks for, or "".
 func csrSubject(request []byte) string {
 	block, _ := pem.Decode(request)
 	if block == nil {
@@ -136,8 +117,6 @@ func csrSubject(request []byte) string {
 	return req.Subject.CommonName
 }
 
-// RevokeJoinToken deletes the node's bootstrap token and the ledger's
-// record of it. A token already gone is no error.
 func (c *Cluster) RevokeJoinToken(ctx context.Context, node string) error {
 	err := c.do(ctx, http.MethodDelete, "/api/v1/namespaces/"+joinTokenNamespace+"/secrets/"+joinTokenSecretName(node), "", nil, nil)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -146,16 +125,6 @@ func (c *Cluster) RevokeJoinToken(ctx context.Context, node string) error {
 	return c.Ledger.Drop(node)
 }
 
-// removeNode takes a node whose retirement wiped it out of the cluster:
-// cordon, evict its pods, delete its Node, its CSRs and its bootstrap token.
-// It says what it did for the journal, and whether it is done; a drain that
-// waits on a PodDisruptionBudget is not, until DrainTimeout. Each step is
-// idempotent, so a pass that fails at one tries them all again.
-//
-// A kubelet's client certificate cannot be revoked: a disk image from before
-// the wipe still holds one, valid for up to a year, and its kubelet can
-// register the Node again. What fleetd removes is everything the cluster
-// lets it revoke.
 func (r *Reconciler) removeNode(ctx context.Context, d Device, wf Object) (string, bool, error) {
 	if r.Cluster == nil {
 		return "fleetd has no credentials for the cluster's API, so delete its Node and its bootstrap token by hand", true, nil
@@ -191,9 +160,6 @@ func (r *Reconciler) removeNode(ctx context.Context, d Device, wf Object) (strin
 	return strings.Join(did, "; "), true, nil
 }
 
-// drain evicts the node's pods and says whether it waits on a
-// PodDisruptionBudget. Past DrainTimeout from the first refusal it waits no
-// more, and the note names the pods it gave up on.
 func (r *Reconciler) drain(ctx context.Context, d Device, wf Object) (bool, string, error) {
 	pods, err := r.Cluster.NodePods(ctx, d.Name)
 	if err != nil {

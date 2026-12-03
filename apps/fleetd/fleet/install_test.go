@@ -30,7 +30,6 @@ func (f *fakeRenderer) Render(_ context.Context, n Node) ([]byte, error) {
 	return []byte("machine:\n  type: worker\n# " + n.Name + " " + n.Disk + " " + n.TPM + "\n"), nil
 }
 
-// fakeTokens mints a token per render and records each with its expiry.
 type fakeTokens struct {
 	mu     sync.Mutex
 	minted []string
@@ -99,8 +98,6 @@ func newInstallTest(t *testing.T, status string, cf map[string]any) *installTest
 	return it
 }
 
-// status maps a render's outcome to the code the old HTTP contract used:
-// 201 rendered, 409 refused by the device's state, 503 not possible now.
 func status(err error) int {
 	var ref *refusal
 	switch {
@@ -124,12 +121,10 @@ func goodRequest() RenderRequest {
 	return RenderRequest{Serial: "MXL0172Q6L", UUID: testUUID, Node: "riptide", Class: "worker-g5", Code: testCode}
 }
 
-// fetch is the node's GET of its config.
 func (it *installTest) fetch(method, uuid, code string, header map[string]string) *httptest.ResponseRecorder {
 	return it.fetchAt("/talos/config", method, uuid, code, header)
 }
 
-// fetchAt is a fetch at one of the installer's paths.
 func (it *installTest) fetchAt(path, method, uuid, code string, header map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path+"?uuid="+uuid+"&code="+code, nil)
 	for k, v := range header {
@@ -231,7 +226,6 @@ func TestRenderKeepsOneConfigPerMachine(t *testing.T) {
 	if it.in.Metrics.Rendered.Load() != 1 || it.in.Metrics.pending != 1 {
 		t.Fatal("the render went uncounted")
 	}
-	// A new code for the same machine replaces the old one, which is spent.
 	req := goodRequest()
 	req.Code = strings.Repeat("Z", 43)
 	if code, _ := it.render(req); code != 201 {
@@ -283,7 +277,6 @@ func TestServedConfigIsBurnedAndTheDeviceGoesActive(t *testing.T) {
 	if journalCount(it.nb, "success") != 1 || it.in.Metrics.Released.Load() != 1 || len(it.in.Configs.Unreleased()) != 0 {
 		t.Fatal("the release was not journaled once")
 	}
-	// Served once: a second fetch is a 404, and a render under the code is refused.
 	if w := it.fetch(http.MethodGet, testUUID, testCode, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("a second fetch answered %d", w.Code)
 	}
@@ -296,10 +289,6 @@ func TestServedConfigIsBurnedAndTheDeviceGoesActive(t *testing.T) {
 	}
 }
 
-// A class whose payload is a seed renders through the seed renderer, with no
-// bootstrap token, and its first boot fetches it at /seed as JSON; the Talos
-// path does not serve it. Once served, the device goes active as a Talos
-// node's does.
 func TestASeedClassRendersASeedServedAtSeed(t *testing.T) {
 	it := newInstallTest(t, "planned", map[string]any{"class": map[string]any{"value": "nixos", "label": "nixos"}})
 	req := goodRequest()
@@ -337,8 +326,6 @@ func TestASeedClassRendersASeedServedAtSeed(t *testing.T) {
 	}
 }
 
-// A Talos config is not served at /seed, and stays for the node's fetch at
-// its own path.
 func TestTheSeedPathDoesNotServeATalosConfig(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != http.StatusCreated {
@@ -352,8 +339,6 @@ func TestTheSeedPathDoesNotServeATalosConfig(t *testing.T) {
 	}
 }
 
-// A seed class's gates: the seed inputs, and the node's address. Neither
-// needs the Talos renderer or the cluster's API.
 func TestSeedGates(t *testing.T) {
 	req := goodRequest()
 	req.Class = "nixos"
@@ -377,7 +362,6 @@ func TestSeedGates(t *testing.T) {
 		t.Errorf("without the Talos renderer: %d %s", code, why)
 	}
 
-	// A cloud-init class has the same gates.
 	debian := map[string]any{"class": map[string]any{"value": "debian", "label": "debian"}}
 	req.Class = "debian"
 	it = newInstallTest(t, "planned", debian)
@@ -392,9 +376,6 @@ func TestSeedGates(t *testing.T) {
 	}
 }
 
-// A cloud-init class renders its seed as a tar, served at /seed as
-// application/x-tar and not at the Talos path; the install unpacks it onto
-// the disk, so the device goes active when the install fetched it.
 func TestACloudInitClassRendersATarServedAtSeed(t *testing.T) {
 	it := newInstallTest(t, "planned", map[string]any{"class": map[string]any{"value": "debian", "label": "debian"}})
 	req := goodRequest()
@@ -430,8 +411,6 @@ func TestACloudInitClassRendersATarServedAtSeed(t *testing.T) {
 	}
 }
 
-// Only a whole GET serves and burns: HEAD and other methods are refused, a
-// conditional request is refused, and a Range is ignored.
 func TestOnlyAWholeGetBurns(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {
@@ -447,7 +426,6 @@ func TestOnlyAWholeGetBurns(t *testing.T) {
 			t.Fatalf("%v answered %d", h, w.Code)
 		}
 	}
-	// A write that fails part way serves nothing.
 	r := httptest.NewRequest(http.MethodGet, "/talos/config?uuid="+testUUID+"&code="+testCode, nil)
 	it.in.ServeHTTP(&brokenWriter{ResponseRecorder: httptest.NewRecorder()}, r)
 	if !it.held(testCode) {
@@ -462,7 +440,6 @@ func TestOnlyAWholeGetBurns(t *testing.T) {
 	}
 }
 
-// brokenWriter stands for a connection that drops while the body goes out.
 type brokenWriter struct{ *httptest.ResponseRecorder }
 
 func (b *brokenWriter) Write(p []byte) (int, error) {
@@ -510,8 +487,6 @@ func TestNotFoundIsJournaledOnlyForAHeldMachineAndRateLimited(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	other := "00000000-0000-0000-0000-000000000000"
 	wrong := strings.Repeat("W", 43)
-	// A UUID NetBox does not hold is looked up once a window and never
-	// journaled; a malformed one is not looked up.
 	pages := it.nb.Pages
 	it.fetch(http.MethodGet, other, wrong, nil)
 	it.fetch(http.MethodGet, other, wrong, nil)
@@ -543,10 +518,6 @@ func TestNotFoundIsJournaledOnlyForAHeldMachineAndRateLimited(t *testing.T) {
 	}
 }
 
-// A node whose config is gone, as after a reboot of spore, asks for it in
-// vain: the first ask of a planned device after its provision is journaled
-// once and counted, later asks in the window reach neither NetBox nor the
-// journal, and each later window counts again without a second entry.
 func TestAFetchForAConfigFleetdDoesNotHoldIsJournaledOnce(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	pages := it.nb.Pages
@@ -578,8 +549,6 @@ func TestAFetchForAConfigFleetdDoesNotHoldIsJournaledOnce(t *testing.T) {
 	}
 }
 
-// Only a planned device after its provision counts as a lost config, and
-// fetches for unknown UUIDs reach NetBox at most once a second in all.
 func TestAMissingConfigIsJournaledOnlyForAPlannedProvision(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status string
@@ -618,7 +587,6 @@ func TestAMissingConfigIsJournaledOnlyForAPlannedProvision(t *testing.T) {
 
 func TestUnreadConfigExpires(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
-	// A worker's config keeps the TTL beside the shorter control-plane one.
 	it.in.ControlPlaneTTL = 30 * time.Minute
 	if code, _ := it.render(goodRequest()); code != 201 {
 		t.Fatal(code)
@@ -663,10 +631,6 @@ func TestReleaseLeavesAStatusTheOwnerChanged(t *testing.T) {
 	}
 }
 
-// A fetch reads the device from NetBox and is served only while the device
-// is planned. A device that left planned or that NetBox no longer holds loses
-// its config; a NetBox that does not answer keeps it, and the fetch fails
-// closed with 503 for the node to try again.
 func TestAFetchServesOnlyAPlannedDevice(t *testing.T) {
 	t.Run("decommissioning", func(t *testing.T) {
 		it := newInstallTest(t, "planned", nil)
@@ -723,8 +687,6 @@ func TestAFetchServesOnlyAPlannedDevice(t *testing.T) {
 	})
 }
 
-// A pass drops the unread config of a device NetBox no longer lists among its
-// live devices, such as one deleted or set offline.
 func TestAPassWithdrawsTheConfigOfAGoneDevice(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {
@@ -771,8 +733,6 @@ func TestWorkflowInstallsOnlyARenderedProvision(t *testing.T) {
 	if m := hm(Device{Name: "swell", Class: "controlplane", TPM: "2.0", Address: "10.3.0.14"}, "provision"); m["install"] != "true" {
 		t.Errorf("a joining control plane installs nothing: %v", m)
 	}
-	// The render refuses a control plane with no address, so its run installs
-	// nothing either; a worker's address plays no part.
 	if m := hm(Device{Name: "swell", Class: "controlplane", TPM: "2.0"}, "provision"); m["install"] != "false" {
 		t.Errorf("a control plane with no address installs: %v", m)
 	}
@@ -858,8 +818,6 @@ func TestLoadInstallerGatesControlPlanes(t *testing.T) {
 	t.Setenv("FLEET_CONTROLPLANE_BUNDLE", "")
 	t.Setenv("FLEET_BOOTSTRAP_ADDRESS", "")
 
-	// A worker's token lives for the TTL plus the grace, which the cluster
-	// caps at JoinTokenMaxLifetime.
 	t.Setenv("FLEET_CONFIG_TTL", "4h1m")
 	if _, err := LoadInstaller(&Config{}, nil, nil, NewMetrics()); err == nil || !strings.Contains(err.Error(), "at most 4h0m0s") {
 		t.Fatalf("a TTL past the token cap: %v", err)
@@ -918,8 +876,6 @@ func TestRenderRefusesADeviceWithoutTPMVersion(t *testing.T) {
 	}
 }
 
-// Two fetches at once get the config once: the second answers nothing while
-// the first writes, and a fetch that breaks off gives it back.
 func TestAConfigIsServedOnceToConcurrentFetches(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {
@@ -942,16 +898,12 @@ func TestAConfigIsServedOnceToConcurrentFetches(t *testing.T) {
 	}
 }
 
-// The answer goes out before NetBox hears of it: a NetBox that hangs never
-// holds the node's fetch of a config that is already burned, and the next
-// pass retries the release.
 func TestTheConfigIsAnsweredBeforeItsRelease(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {
 		t.Fatal(code)
 	}
 	hang := make(chan struct{})
-	// The fetch's read of the device answers; the release's writes hang.
 	reads := it.nb.Handler()
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -990,9 +942,6 @@ func TestTheConfigIsAnsweredBeforeItsRelease(t *testing.T) {
 	}
 }
 
-// A restart keeps every config in the runtime directory with its TTL and
-// burn state: an unread config is served after it, a served one waits for
-// its release, and a spent code stays spent.
 func TestConfigsSurviveARestart(t *testing.T) {
 	dir := t.TempDir()
 	it := newInstallTest(t, "planned", nil)
@@ -1015,7 +964,6 @@ func TestConfigsSurviveARestart(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(dir, testUUID+".json")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the record's mode: %v %v", fi, err)
 	}
-	// Served, then NetBox refuses the release, then a restart.
 	it.nb.FailPatch = true
 	if w := it.fetch(http.MethodGet, testUUID, testCode, nil); w.Code != http.StatusOK {
 		t.Fatal(w.Code)
@@ -1035,7 +983,6 @@ func TestConfigsSurviveARestart(t *testing.T) {
 	if !restart().Spent(testUUID, testCode) {
 		t.Fatal("a restart forgot the spent code")
 	}
-	// A config past its TTL at a restart expires on the next pass.
 	it.nb.Set("status", map[string]any{"value": "planned"})
 	req := goodRequest()
 	req.Code = strings.Repeat("Y", 43)
@@ -1050,9 +997,6 @@ func TestConfigsSurviveARestart(t *testing.T) {
 	}
 }
 
-// A pass that runs past the TTL while a fetch waits on its NetBox read
-// leaves the config to the fetch: the node gets it, the release runs, and
-// nothing tells the owner to provision the node again.
 func TestTheTTLDoesNotDropAConfigUnderAFetch(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {
@@ -1094,9 +1038,6 @@ func TestTheTTLDoesNotDropAConfigUnderAFetch(t *testing.T) {
 	}
 }
 
-// A node that asks again with a code fleetd served did not keep its config:
-// each ask is counted, the first of a run is journaled whatever the device's
-// status, and a restart keeps the record. Nothing is served twice.
 func TestAServedConfigAskedForAgainIsJournaledOncePerRun(t *testing.T) {
 	dir := t.TempDir()
 	it := newInstallTest(t, "planned", nil)
@@ -1130,7 +1071,6 @@ func TestAServedConfigAskedForAgainIsJournaledOncePerRun(t *testing.T) {
 			t.Errorf("journal %q lacks %q", got[0], want)
 		}
 	}
-	// Past the lookup window, the run is still journaled once.
 	it.now = it.now.Add(notFoundEvery)
 	it.fetch(http.MethodGet, testUUID, testCode, nil)
 	if len(it.nb.JournalWith("asked again")) != 1 || it.in.Metrics.ConfigRefetched.Load() != 4 {
@@ -1138,9 +1078,6 @@ func TestAServedConfigAskedForAgainIsJournaledOncePerRun(t *testing.T) {
 	}
 }
 
-// While NetBox refuses the release the device stays planned, and a re-fetch
-// names the served config, not a reboot of spore or the TTL; so does an ask
-// with another code.
 func TestAReFetchBeforeTheReleaseNamesTheServedConfig(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, _ := it.render(goodRequest()); code != 201 {

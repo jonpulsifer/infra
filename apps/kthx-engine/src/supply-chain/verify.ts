@@ -1,7 +1,3 @@
-/**
- * Verifies a build backend's SLSA provenance by running the pinned verifier
- * binary. A build adapter reports evidence and never assesses its own.
- */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,17 +18,12 @@ export interface ProcessExecutor {
   run(command: readonly string[]): Promise<ProcessResult>;
 }
 
-/**
- * The ref naming the artifact's digest, for any artifact type. A digest, never
- * a tag, closes the check/use race.
- */
 export function digestPinnedRef(artifact: Artifact): string | null {
   return (
     artifact.refs.find((ref) => ref.endsWith(`@${artifact.digest}`)) ?? null
   );
 }
 
-/** Execute one pinned tool without a shell. */
 export const bunProcessExecutor: ProcessExecutor = {
   async run(command) {
     const child = Bun.spawn([...command], {
@@ -57,7 +48,6 @@ export interface BackendProvenanceAssessment {
   readonly slsaVersion: string;
   readonly achievedLevel: BuildLevel;
   readonly verifiedAt: string;
-  /** The durable envelope, not only the normalized summary. */
   readonly envelope: unknown;
 }
 
@@ -65,9 +55,7 @@ export interface VerifyProvenanceInput {
   readonly artifact: Artifact;
   readonly provenance: BuildProvenance;
   readonly backend: string;
-  /** Trusted expectation from the route profile, never from the envelope. */
   readonly expectedBuilderId: string;
-  /** The strongest claim this code-defined route profile permits. */
   readonly maximumLevel: BuildLevel;
   readonly source: BuildSource;
 }
@@ -134,8 +122,6 @@ export class SlsaVerifier implements ProvenanceVerifier {
         immutableRef,
         '--provenance-path',
         provenancePath,
-        // Accepted and ignored by the verifier; the bundle digest check below
-        // is the only source binding.
         '--source-uri',
         sourceUriOf(input.source),
         '--print-provenance',
@@ -179,8 +165,6 @@ export class SlsaVerifier implements ProvenanceVerifier {
           backend: input.backend,
           builderId: builderIdOf(envelope) ?? input.expectedBuilderId,
           slsaVersion: slsaVersionOf(envelope),
-          // The verifier hardcodes its levels on this path, so only the route
-          // profile's ceiling caps the claim.
           achievedLevel: lowerLevel(
             input.provenance.claimedLevel,
             input.maximumLevel,

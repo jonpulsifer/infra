@@ -95,7 +95,6 @@ func TestProvenHashesComeFromTheStoresRecord(t *testing.T) {
 	}
 }
 
-// pinnedMachineFromStore: the Verifier reads the proof from its own store.
 func TestVerifierPinnedReadsTheStore(t *testing.T) {
 	v, _ := quietVerifier(t)
 	m := Machine{Name: "testbox", Serial: "SN-1", NetBoxID: 7, Status: "active", Pins: map[string]string{"rsa": "r2"}}
@@ -115,12 +114,10 @@ func TestVerifierPinnedReadsTheStore(t *testing.T) {
 	}
 }
 
-// riptideLog filters the committed log: keep says which events stay.
 func filterEventLog(t *testing.T, raw []byte, keep func(pcr uint32) bool) []byte {
 	t.Helper()
 	sizes := map[uint16]int{0x0004: 20, 0x000b: 32, 0x000c: 48, 0x000d: 64, 0x0012: 32}
 	u32 := func(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
-	// The header is a TCG_PCR_EVENT: PCR, type, a SHA-1 digest, a size, the data.
 	end := 4 + 4 + 20 + 4 + int(u32(raw[28:]))
 	out := append([]byte(nil), raw[:end]...)
 	for off := end; off < len(raw); {
@@ -162,9 +159,6 @@ func TestAFullLogStillReplaysAndPassesCoverage(t *testing.T) {
 	}
 }
 
-// go-attestation replays a PCR that has no events to any value, so a log with
-// PCR 4's events stripped passes against PCR 4's real quoted value unless
-// the verifier asks for the events.
 func TestALogWithoutAPCRsEventsIsRefused(t *testing.T) {
 	v, _ := quietVerifier(t)
 	raw := readFile(t, "testdata/riptide-eventlog.bin")
@@ -186,7 +180,6 @@ func TestALogWithoutAPCRsEventsIsRefused(t *testing.T) {
 		t.Fatalf("a log without PCR 4's events: %v", err)
 	}
 
-	// A PCR that holds its initial value needs no events.
 	zero := replayPCRs(t, raw)
 	zero[4] = make([]byte, 32)
 	err = replayWith(t, v, stripped, attestPCRs(zero), p)
@@ -249,7 +242,6 @@ func TestStartBoundsEveryClaimBeforeItLogsAnything(t *testing.T) {
 				t.Fatalf("the refusal was counted %d times", n)
 			}
 
-			// And the answer is a bounded 400.
 			srv := &Server{V: v, Log: v.Log}
 			body, _ := json.Marshal(protocol.StartRequest{Machine: claim})
 			rr := httptest.NewRecorder()

@@ -1,5 +1,4 @@
 ---
-# On the gateway's `oauth2-tls` listener, which admits only this namespace.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -13,8 +12,6 @@ spec:
   hostnames:
     - "oauth2.${KTHX_ENGINE_DOMAIN}"
   rules:
-    # The whole host: a sign-in's return target can resolve to an App path here,
-    # and `/oauth2` alone would 404 it. The only upstream is `static://200`.
     - matches:
         - path:
             type: PathPrefix

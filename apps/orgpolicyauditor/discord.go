@@ -12,38 +12,30 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// DefaultTextChannel = is discord a siem
 const DefaultTextChannel = "670739595129782272"
 
-// DefaultVoiceChannel = gone phishin
 const DefaultVoiceChannel = "670739244817317930"
 
 var buffer = make([][]byte, 0)
 
-// OpenDiscordSession opens a discord session lol
 func OpenDiscordSession() *discordgo.Session {
 	token := os.Getenv("DISCORD_TOKEN")
 	if token == "" {
 		log.Fatalln("RIP, no token found. Set DISCORD_TOKEN")
 	}
 
-	// Create a new Discord session using the provided bot token.
 	dg, err := discordgo.New("Bot " + token)
 	if err != nil {
 		log.Fatalf("Error creating Discord session: %v", err)
 	}
 
-	// Register ready as a callback for the ready events.
 	dg.AddHandler(ready)
 
-	// Open the websocket and begin listening.
 	err = dg.Open()
 	if err != nil {
 		log.Fatalf("Error opening Discord session: %v", err)
 	}
 
-	// Cleanly close down the Discord session.
-	// dg.Close()
 	return dg
 }
 
@@ -51,40 +43,29 @@ func ready(s *discordgo.Session, event *discordgo.Ready) {
 	s.UpdateStatus(0, ":cloud:")
 }
 
-// This function will be called (due to AddHandler above) every time a new
-// message is created on any channel that the autenticated bot has access to.
 func messageCreate(s *discordgo.Session, m *discordgo.MessageCreate) {
 
-	// Load the sound file.
 	err := loadSound()
 	if err != nil {
 		log.Fatalf("Error loading sound: %v", err)
 	}
 
-	// Ignore all messages created by the bot itself
-	// This isn't required in this specific example but it's a good practice.
 	if m.Author.ID == s.State.User.ID {
 		return
 	}
 
-	// check if the message is "!alert"
 	if strings.HasPrefix(m.Content, "!alert") {
 
-		// Find the channel that the message came from.
 		c, err := s.State.Channel(m.ChannelID)
 		if err != nil {
-			// Could not find channel.
 			return
 		}
 
-		// Find the guild for that channel.
 		g, err := s.State.Guild(c.GuildID)
 		if err != nil {
-			// Could not find guild.
 			return
 		}
 
-		// Look for the message sender in that guild's current voice states.
 		for _, vs := range g.VoiceStates {
 			if vs.UserID == m.Author.ID {
 				err = playSound(s, g.ID, vs.ChannelID)
@@ -98,7 +79,6 @@ func messageCreate(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 }
 
-// loadSound attempts to load an encoded sound file from disk.
 func loadSound() error {
 	file, err := os.Open("alert.dca")
 	if err != nil {
@@ -108,10 +88,8 @@ func loadSound() error {
 
 	var opuslen int16
 	for {
-		// Read opus frame length from dca file.
 		err = binary.Read(file, binary.LittleEndian, &opuslen)
 
-		// If this is the end of the file, just return.
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			err := file.Close()
 			if err != nil {
@@ -125,48 +103,37 @@ func loadSound() error {
 			return err
 		}
 
-		// Read encoded pcm from dca file.
 		InBuf := make([]byte, opuslen)
 		err = binary.Read(file, binary.LittleEndian, &InBuf)
 
-		// Should not be any end of file errors
 		if err != nil {
 			fmt.Println("Error reading from dca file :", err)
 			return err
 		}
 
-		// Append encoded pcm data to the buffer.
 		buffer = append(buffer, InBuf)
 	}
 }
 
-// playSound plays the current buffer to the provided channel.
 func playSound(s *discordgo.Session, guildID, channelID string) (err error) {
 
-	// Join the provided voice channel.
 	vc, err := s.ChannelVoiceJoin(guildID, channelID, false, true)
 	if err != nil {
 		return err
 	}
 
-	// Sleep for a specified amount of time before playing the sound
 	time.Sleep(250 * time.Millisecond)
 
-	// Start speaking.
 	vc.Speaking(true)
 
-	// Send the buffer data.
 	for _, buff := range buffer {
 		vc.OpusSend <- buff
 	}
 
-	// Stop speaking
 	vc.Speaking(false)
 
-	// Sleep for a specificed amount of time before ending.
 	time.Sleep(250 * time.Millisecond)
 
-	// Disconnect from the provided voice channel.
 	vc.Disconnect()
 
 	return nil
@@ -197,7 +164,7 @@ func createAlertFromLog(l *AuditLog, s *discordgo.Session) *discordgo.MessageEmb
 	}
 	var m = discordgo.MessageEmbed{
 		Title: "Org IAM Policy Changed!",
-		Color: 0xcc0000, // Dark(er) Red
+		Color: 0xcc0000,
 		Author: &discordgo.MessageEmbedAuthor{
 			Name:    fmt.Sprintf("%s", s.State.User.Username),
 			URL:     "https://github.com/jonpulsifer/cloudlab/tree/master/gcp/functions/orgPolicyAuditor",

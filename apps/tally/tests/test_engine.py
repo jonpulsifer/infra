@@ -214,12 +214,10 @@ def test_a_replaced_row_gives_way_and_the_incoming_keeps_its_category_and_transf
     (t,) = after.transactions
     assert t.id == dup.transaction_id and t.date == date(2030, 1, 12)
     assert (t.category_id, t.transfer_id, t.tags) == ("shopping", "xf1", ("ynab:Fun/Shops",))
-    # the retired row never comes back: the same preview applied again changes nothing
     again = apply(
         after, preview([parsed("stmt.pdf", [posted], fmt="pdf")], after, Stub()), Decisions()
     )
     assert [x.id for x in again.transactions] == [t.id]
-    # a replacement is not a drop: the same finding accepted instead keeps the old row
     dropped = apply(led, p, Decisions(accept_findings=frozenset({dup.id})))
     assert [x.id for x in dropped.transactions] == ["old"]
 
@@ -253,7 +251,6 @@ def test_an_authoritative_statement_retires_the_rows_of_its_span_it_does_not_lis
     ids = {t.id for t in after.transactions}
     assert "phantom" not in ids and "listed" not in ids
     assert {"partner", "outside", dup.transaction_id} <= ids
-    # a ledger row the statement holds under the very same id is listed, not retired
     same = row(date(2030, 1, 20), "-3.00", "PAYMENT THANK YOU")
     same_id = transaction_id("card", same.date, -300, same.descriptor)
     held = existing(same_id, "card", same.date, "-3.00", "PAYMENT THANK YOU")
@@ -265,7 +262,6 @@ def test_an_authoritative_statement_retires_the_rows_of_its_span_it_does_not_lis
     ids2 = {t.id for t in after2.transactions}
     assert same_id in ids2 and "phantom" not in ids2
     assert next(t for t in after.transactions if t.id == "partner").transfer_id is None
-    # without the authority, the unlisted row stays
     kept = apply(led, p, Decisions(replace_findings=frozenset({dup.id})))
     assert "phantom" in {t.id for t in kept.transactions}
 
@@ -275,7 +271,6 @@ def test_a_row_the_file_states_again_is_never_given_way_by_a_repeat_purchase():
     held_id = transaction_id("card", first.date, -300, first.descriptor)
     led = make_ledger([existing(held_id, "card", first.date, "-3.00", "COFFEE BAR")])
     again = row(date(2030, 1, 23), "-3.00", "COFFEE BAR")
-    # two statements: the first states the held row again, the next holds the repeat
     files = [parsed("jan.pdf", [first], fmt="pdf"), parsed("feb.pdf", [again], fmt="pdf")]
     p = preview(files, led, Stub())
     assert p.held_ids == (held_id,)
@@ -725,8 +720,6 @@ def test_a_string_withheld_at_apply_keeps_no_model_answer():
     assert not [r for r in after.rules if r.created_from == "model"]
 
 
-# trusted tags: a register the owner categorised by hand
-
 
 def tagged(on, amount, descriptor, *tags, hint="Test Card"):
     return ParsedRow(account_hint=hint, date=on, amount=D(amount), descriptor=descriptor, tags=tags)
@@ -774,16 +767,13 @@ def test_trusted_tags_keep_their_category_grow_the_tree_and_seed_rules():
     assert widgets not in {c.id for c in led.categories}
     assert {c.id for c in got.new_categories} >= {widgets}
     assert all(c.id not in {x.id for x in led.categories} for c in got.new_categories)
-    # the untagged coffee row matches the rule the tagged rows seeded, in this same preview
     assert by_desc[("Lantern Cafe", D("-5.00"))].category_id == "coffee"
     assert by_desc[("Lantern Cafe", D("-5.00"))].source is Source.rule
     assert {r.match for r in got.seed_rules} == {"lantern cafe", "widget shop"}
     assert all(r.created_from == "seed" for r in got.seed_rules)
-    # the transfer pair is stamped under the transfer root, and only the unknown row is asked
     legs = [t for t in got.new_transactions if t.descriptor.startswith("Transfer")]
     assert {t.category_id for t in legs} == {"transfer"}
     assert [r.descriptor for r in stub.requests] == ["Nothing Known"]
-    # the register's accounts carry their names and kinds
     assert {(a.name, a.kind) for a in got.new_accounts} == {
         ("Test Card", AccountKind.credit),
         ("Test Chequing", AccountKind.chequing),

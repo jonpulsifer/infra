@@ -1,7 +1,3 @@
-# Each patch is one talosctl --config-patch-<type> file, in this order.
-# config_patches is what a running node gets; install_patches is the render
-# for a fresh install, which the install_inputs output and the parity check
-# use; fleet-controller renders the same from render_inputs.
 locals {
   config_patches = { for name, n in var.nodes : name => concat(
     [local.cluster_patch],
@@ -19,7 +15,6 @@ locals {
   ) }
 }
 
-# One rendered machine config per node, never in state (ephemeral + _wo).
 ephemeral "talos_machine_configuration" "node" {
   for_each = var.nodes
 
@@ -34,19 +29,12 @@ ephemeral "talos_machine_configuration" "node" {
   config_patches     = local.config_patches[each.key]
 }
 
-# A changed install_generation replaces the node's talos_machine. Delete does
-# nothing, and Create applies the config and upgrades only when the running
-# version tag differs from the image's, so a new installer_image never
-# reinstalls a running node.
 resource "terraform_data" "install" {
   for_each = var.nodes
 
   input = each.value.install_generation
 
   lifecycle {
-    # A static address outside the node prefix, or with no resolver, would
-    # cut the node off at its next apply, and one in the DHCP pool would
-    # collide with a netbooting machine's lease.
     precondition {
       condition = !var.static_addresses || (
         length(var.nameservers) > 0 &&
@@ -58,9 +46,6 @@ resource "terraform_data" "install" {
   }
 }
 
-# The bootstrap control plane is configured first; talos_cluster bootstraps
-# etcd on it; the joining control planes and the workers follow. An image
-# change upgrades in the same order.
 resource "talos_machine" "controlplane" {
   for_each = local.bootstrap
 
@@ -70,11 +55,8 @@ resource "talos_machine" "controlplane" {
   image                    = local.node_installer_image[each.key]
   reboot_mode              = each.value.reboot_mode
 
-  # One control plane: a drain would evict the pods pinned here by local-path
-  # PVs for nothing, and the Talos root must not depend on the Kubernetes API.
   drain_on_upgrade = false
 
-  # talos_cluster owns the five Kubernetes component images (upgrade-k8s).
   ignore_kubernetes_upgrade_drift = true
 
   timeouts = {
@@ -100,7 +82,6 @@ resource "talos_cluster" "this" {
   }
 
   lifecycle {
-    # API_SERVER_IP is the bootstrap control plane's own address (no VIP).
     precondition {
       condition     = length(local.bootstrap) == 1
       error_message = "One applied control plane's address must equal API_SERVER_IP in cluster-topology.json."
@@ -108,8 +89,6 @@ resource "talos_cluster" "this" {
   }
 }
 
-# A control plane other than the bootstrap one joins etcd through the cluster
-# it serves, so it is configured after talos_cluster, like a worker.
 resource "talos_machine" "joining" {
   for_each   = local.joining
   depends_on = [talos_cluster.this]

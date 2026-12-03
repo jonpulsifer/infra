@@ -16,6 +16,5 @@ spec:
   blocks:
     - cidr: ${LB_RANGE}
   serviceSelector:
-    # Matches every Service and Gateway: none carries debug=lol.
     matchExpressions:
       - { key: debug, operator: NotIn, values: [lol] }

@@ -1,6 +1,3 @@
-// Bundles the client into dist/. Bun.build follows the HTML entry's script and
-// style tags, so there is no entry list to maintain. Monaco's AMD tree is
-// copied beside it, at the path the server serves it from.
 import { cp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
@@ -19,9 +16,7 @@ const result = await Bun.build({
   target: 'browser',
   minify: production,
   sourcemap: 'linked',
-  // bunfig.toml declares the same plugin for the dev server's HTML import.
   plugins: [tailwind],
-  // React ships a development build unless this is set.
   define: {
     'process.env.NODE_ENV': JSON.stringify(
       production ? 'production' : 'development',

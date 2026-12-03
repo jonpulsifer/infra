@@ -1,5 +1,3 @@
-# The site every node is in. Its preconditions check clusters/folly/inventory/nodes.yaml,
-# so a plan fails on an entry that would not apply cleanly before it reads NetBox.
 data "netbox_site" "folly" {
   slug = "folly"
 
@@ -97,7 +95,6 @@ data "netbox_manufacturers" "node" {
   }
 }
 
-# Select the node switch by name so other switches can share its role and site.
 data "netbox_devices" "switch" {
   filter {
     name  = "name"
@@ -132,8 +129,6 @@ locals {
   switch_ports = { for i in data.netbox_device_interfaces.switch.interfaces : i.name => i.id }
 }
 
-# A device type per model. Its interface template gives each new device the
-# interface its cable and address go on, before any MAC is known.
 resource "netbox_device_type" "node" {
   for_each = local.models
 

@@ -27,10 +27,6 @@ export const getSite: Command<GetSiteInput, SiteResult> = async (
   return ok({ state: 'ok', site: siteView(read.value, context) });
 };
 
-/**
- * Hiding the owner from agents is hygiene, not a boundary: anyone who can mint
- * the engine's token or read kthx's database sees it.
- */
 export function siteListItem(
   site: KthxSite,
   context: CommandContext,

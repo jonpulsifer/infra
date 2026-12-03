@@ -1,8 +1,3 @@
-/**
- * Runs one Build through one build route. Success writes a digest onto the Build
- * and nothing else, so a late build moves nothing live. Logs are read from the
- * route's events; nothing is exposed for a builder to post back to.
- */
 import { and, eq, gte, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type {
@@ -61,26 +56,15 @@ import {
   ok,
 } from '../types.ts';
 
-/** Stops one App's push loop from taking every runner an installation has. */
 export const CONCURRENT_BUILDS_PER_APP = 3;
 
-/** A RUNNING build whose lease is older than this reads as abandoned. */
 export const DISPATCH_LEASE_TIMEOUT_MS = 10 * 60 * 1000;
 
-/**
- * A quarter of the timeout, so a renewal can miss twice before the row reads as
- * abandoned.
- */
 export const DISPATCH_LEASE_REFRESH_MS = DISPATCH_LEASE_TIMEOUT_MS / 4;
 
-/**
- * The first refusal waits a second and each one after doubles it, up to five
- * minutes, so an operator's fix is picked up soon. A fresh press resets the clock.
- */
 export const DISPATCH_BACKOFF_BASE_MS = 1_000;
 export const DISPATCH_BACKOFF_CAP_MS = 5 * 60 * 1000;
 
-/** The wait a row's next attempt earns after `attempts` consecutive refusals. */
 export function dispatchBackoffMs(attempts: number): number {
   return Math.min(
     DISPATCH_BACKOFF_CAP_MS,
@@ -91,19 +75,8 @@ export function dispatchBackoffMs(attempts: number): number {
 export const dispatchBuildInput = z
   .object({
     buildId: z.number().int().positive(),
-    /** A route name core does not interpret: the registry resolves it. */
     route: z.string().trim().min(1),
-    /**
-     * The placement this build is for: its minimum build level, build secrets and
-     * a website's build args. Defaults to the only placement when there is one.
-     * The Build key has no Target, so same-shape Targets with different website
-     * build args share one artifact.
-     */
     placementTargetId: z.uuid().optional(),
-    /**
-     * Generated when omitted. A UUID, because routes name their far side by it:
-     * the outbox row's key, the in-cluster Job's name.
-     */
     dispatchId: z.uuid().optional(),
   })
   .strict();
@@ -113,12 +86,9 @@ export type DispatchBuildInput = z.infer<typeof dispatchBuildInput>;
 export interface DispatchBuildResult {
   readonly buildId: number;
   readonly status: 'SUCCEEDED' | 'FAILED';
-  /** Null unless the build succeeded. */
   readonly artifactDigest: string | null;
-  /** The route that ran. */
   readonly runner: string;
   readonly dispatchId: string;
-  /** False for a verdict another attempt reached, which that attempt acts on. */
   readonly ran: boolean;
 }
 
@@ -156,10 +126,6 @@ async function targetBuildPolicy(
   };
 }
 
-/**
- * Checked before starting: a build below the Target's minimum level would succeed
- * and then be refused at admission. With no placement named, there is no threshold.
- */
 function routeRefusedByTarget(
   policy: TargetBuildPolicy | null,
   adapter: BuildAdapter,
@@ -174,10 +140,6 @@ function routeRefusedByTarget(
     : `${policy.name} will not take a build from ${adapter.name}: ${candidate.reason}`;
 }
 
-/**
- * A `gs://` depot address becomes a short-lived signed URL, because a hosted
- * runner holds no cloud credential. Any other unfetchable location is refused.
- */
 async function fetchableBundleLocation(
   context: Pick<BuildDispatchContext, 'manifest'>,
   app: Pick<typeof apps.$inferSelect, 'name' | 'sourceKind'>,
@@ -185,7 +147,6 @@ async function fetchableBundleLocation(
 ): Promise<CommandResult<string>> {
   if (parseGcsLocation(location) === null) {
     if (isFetchableBundleLocation(location)) return ok(location);
-    // A repository can be staged again; an archive can only be uploaded again.
     const remedy =
       app.sourceKind === 'repo'
         ? `deploy ${app.name} again to stage a fresh bundle from its repository`
@@ -208,8 +169,6 @@ async function fetchableBundleLocation(
     return ok(await signedObjectUrl({ location, federation }));
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    // The object path, never the URL: a signed URL is a bearer capability, and
-    // this sentence reaches the attempt log.
     return failed(
       'NOT_BUILDABLE',
       `could not mint a signed URL for the staged bundle at ${location}, so no route could fetch it: ${detail}`,
@@ -217,10 +176,6 @@ async function fetchableBundleLocation(
   }
 }
 
-/**
- * `null` is fatal: with no framework named, the platform builds the scope as
- * plain files and serves an SSR app's sources, so dispatch refuses it.
- */
 async function vercelFrameworkFor(
   context: Pick<CommandContext, 'adapters'>,
   input: {
@@ -258,10 +213,6 @@ async function vercelFrameworkFor(
   return vercelFrameworkOf(manifest);
 }
 
-/**
- * Read from the scope's kthx file at this build's commit. Every unknown
- * answers `null`, which ships the scope as it stands.
- */
 async function outputDirectoryFor(
   context: Pick<CommandContext, 'adapters'>,
   input: {
@@ -274,7 +225,6 @@ async function outputDirectoryFor(
   },
 ): Promise<string | null> {
   if (input.artifactType !== 'files') return null;
-  // An upload has no repository to read the file from.
   if (input.source.kind !== 'repo') return null;
   if (input.repository === null) return null;
   const host = context.adapters.repository();
@@ -306,33 +256,21 @@ async function outputDirectoryFor(
   }
 }
 
-/**
- * `runBuildPass` drops every refusal, so each one is recorded. `closes` fails the
- * Build over a fact about the row; `waits` keeps it PENDING for an operator's fix.
- */
 type RefusalDisposition =
   | { readonly kind: 'closes'; readonly reason: FailureReason }
   | { readonly kind: 'waits' };
 
 export interface RefusalSubject {
   readonly attempt: BuildAttemptRef;
-  /** `builds.dispatchWaitingOn` as it stands, for suppressing a repeat. */
   readonly waitingOn: string | null;
-  /** `builds.dispatchAttempts` as it stands, for pacing the next attempt. */
   readonly attempts: number;
-  /** Set for a refusal made after the claim, so its write is fenced on it. */
   readonly dispatchId?: string;
 }
 
-/** Logged, so a run that lost its claim mid-stream does not read as a hang. */
 const LOST_CLAIM_SENTENCE =
   'this dispatch lost its claim to another reconciler and wrote nothing; ' +
   'the attempt that holds the claim reports what happened';
 
-/**
- * `failed`, never `ok`: `runBuildPass` auto-deploys on a SUCCEEDED result, which
- * would ship a build another attempt has superseded.
- */
 async function lostClaim<Output>(
   context: Pick<BuildDispatchContext, 'db'>,
   attempt: BuildAttemptRef,
@@ -368,21 +306,14 @@ async function refuseDispatch<Output>(
   return failed(code, sentence);
 }
 
-/**
- * Exported for `runBuildPass`, which closes a Build whose shape its placement no
- * longer takes. Returns `false` when the fenced write matched no row.
- */
 export async function recordDispatchClose(
   context: Pick<BuildDispatchContext, 'db'>,
   subject: RefusalSubject,
   sentence: string,
   reason: FailureReason,
 ): Promise<boolean> {
-  // The row before the log: a refusal under a claim may find the row gone, and
-  // its sentence must not land on another attempt's log.
   const closed = await context.db
     .update(builds)
-    // A FAILED Build is waiting on nothing.
     .set({ status: 'FAILED', dispatchWaitingOn: null })
     .where(
       subject.dispatchId === undefined
@@ -408,10 +339,6 @@ export async function recordDispatchClose(
   return true;
 }
 
-/**
- * Logs a new sentence once and advances the backoff on every call. Exported for
- * `runBuildPass`, which refuses a Build with no placement or no admitted route.
- */
 export async function recordDispatchWait(
   context: Pick<BuildDispatchContext, 'db' | 'clock'>,
   subject: RefusalSubject,
@@ -474,7 +401,6 @@ export const dispatchBuild = async (
     app.repositoryId === null
       ? []
       : await context.db
-          // `installationId` rides along for the file reads at this build's commit.
           .select({
             fullName: repositories.fullName,
             installationId: repositories.installationId,
@@ -483,8 +409,6 @@ export const dispatchBuild = async (
           .where(eq(repositories.id, app.repositoryId))
           .limit(1);
 
-  // A supplied artifact is already the artifact. Running a route would digest the
-  // same bytes a second time.
   if (build.status === 'SUCCEEDED' && build.artifactDigest !== null) {
     return ok({
       buildId: build.id,
@@ -496,8 +420,6 @@ export const dispatchBuild = async (
     });
   }
 
-  // Every refusal below goes through `refuseDispatch`, because `runBuildPass`
-  // drops an unrecorded one.
   const subject: RefusalSubject = {
     attempt: {
       appId: app.id,
@@ -509,8 +431,6 @@ export const dispatchBuild = async (
   };
 
   if (build.bundleDigest === null) {
-    // The bundle digest joins the source receipt to the provenance, and no tick
-    // stages one: staging happens where the Build is created.
     return refuseDispatch(
       context,
       subject,
@@ -522,7 +442,6 @@ export const dispatchBuild = async (
 
   const adapter = context.adapters.build(input.route);
   if (adapter === null) {
-    // A missing route is configuration, so the next tick dispatches once it exists.
     return refuseDispatch(
       context,
       subject,
@@ -532,7 +451,6 @@ export const dispatchBuild = async (
     );
   }
 
-  // With several placements, dispatch must name one; with one, it is the default.
   const placements = await context.db
     .select({ targetId: componentTargetDesired.targetId })
     .from(componentTargetDesired)
@@ -544,7 +462,6 @@ export const dispatchBuild = async (
       placements.length > 0 &&
       !placements.some((p) => p.targetId === effectiveTargetId)
     ) {
-      // `waits`: the remedy is a placement, not a rebuild.
       return refuseDispatch(
         context,
         subject,
@@ -567,8 +484,6 @@ export const dispatchBuild = async (
     }
   }
 
-  // The Target's minimum level applies only where a placement is named. `waits`,
-  // because the threshold and the offered routes are both configuration.
   const targetPolicy = await targetBuildPolicy(context, effectiveTargetId);
   const refusal = routeRefusedByTarget(targetPolicy, adapter);
   if (refusal !== null) {
@@ -577,7 +492,6 @@ export const dispatchBuild = async (
     });
   }
 
-  // A missing location would reach a route as an empty URL.
   if (build.bundleLocation === null) {
     return refuseDispatch(
       context,
@@ -590,13 +504,7 @@ export const dispatchBuild = async (
 
   const attempt = subject.attempt;
 
-  // A Build is keyed on a shape, not a Target, so its destinations are the
-  // installation's registries. A route never picks its own.
   const allRegistries = context.manifest.supplyChain.registry;
-  /**
-   * Only the registries this route can authorize a push to: one unauthorized
-   * destination fails the whole export. Stored credentials widen the set.
-   */
   const storedHosts = new Set(
     (await context.adapters.registryCredentials?.()?.list())?.map(
       (one) => one.host,
@@ -617,7 +525,6 @@ export const dispatchBuild = async (
         'so a build on it would have nowhere to put the artifact. Store a ' +
         'registry credential for one of them, or build on a route whose own ' +
         'identity reaches one.',
-      // Both halves are configuration an operator can supply.
       { kind: 'waits' },
     );
   }
@@ -631,22 +538,17 @@ export const dispatchBuild = async (
       `App "${app.name}" / Component "${component.name}" cannot name a ` +
       `repository under ${registries.join(' or ')}: a registry ` +
       `path segment is lowercase alphanumerics separated by "-", "_" or "."`;
-    // A name no registry accepts is an invalid spec, and the developer can rename it.
     return refuseDispatch(context, subject, 'NOT_BUILDABLE', sentence, {
       kind: 'closes',
       reason: 'REJECTED',
     });
   }
 
-  // The stored location, not a fetchable one: the signed URL is minted after the
-  // claim, so a refused attempt spends no signature.
   const source: Source =
     app.sourceKind === 'repo'
       ? {
           kind: 'repo',
           url: repository?.fullName ?? app.sourceRepoUrl ?? '',
-          // The real commit, never the row's `<commit>#<millis>` rerun key: files
-          // are read at this ref, and the far side cannot resolve a suffixed one.
           commit: build.commit.split('#')[0] ?? build.commit,
           subpath: app.sourceRepoSubpath ?? '.',
           location: build.bundleLocation,
@@ -656,19 +558,10 @@ export const dispatchBuild = async (
           digest: build.bundleDigest,
           location: build.bundleLocation,
           contents: 'source',
-          // Per Build, because the unwrap depends on the uploaded bytes.
           subpath: build.bundleSubpath ?? '.',
         };
 
-  /**
-   * Opened here only. Plaintext credentials reach exactly one route and are never
-   * written to the Build row, the attempt log or an event.
-   */
   const credentials = context.adapters.registryCredentials?.() ?? null;
-  /**
-   * A route that carries credentials asks for every destination, since the run's
-   * own token may not write there. Others ask only for hosts they cannot authorize.
-   */
   const destinationHosts = [...new Set(destinations.map(registryHostOf))];
   const unauthorizedHosts = destinationHosts.filter(
     (host) => !adapter.selfAuthorizedRegistries.includes(registryFlavour(host)),
@@ -678,8 +571,6 @@ export const dispatchBuild = async (
       adapter.carriesHeldSecret ? destinationHosts : unauthorizedHosts,
     )) ?? [];
 
-  // Refused before the claim, so no credential goes where the route puts its
-  // inputs. `waits`: a different route or a removed credential clears it.
   if (registryAuth.length > 0 && !adapter.carriesHeldSecret) {
     const hosts = registryAuth.map((one) => one.host).join(', ');
     return refuseDispatch(
@@ -695,8 +586,6 @@ export const dispatchBuild = async (
     );
   }
 
-  // Build secrets need the same capability as a registry credential. Names are
-  // checked first, so no plaintext is resolved for a route that cannot carry it.
   const buildSecretNames =
     effectiveTargetId === undefined
       ? []
@@ -714,7 +603,6 @@ export const dispatchBuild = async (
       { kind: 'waits' },
     );
   }
-  // Opened here only, like the registry credential. The row records the names.
   let buildSecrets: BuildSpec['buildSecrets'] = [];
   if (buildSecretNames.length > 0 && effectiveTargetId !== undefined) {
     const resolved = await resolveBuildSecrets(
@@ -743,20 +631,11 @@ export const dispatchBuild = async (
     destinations,
     registryAuth,
     buildSecrets,
-    /**
-     * Retention counts tags, so a push carrying only the implicit `:latest` would
-     * leave a rollback depth of one.
-     */
     tags: artifactTags(build.bundleDigest),
-    /**
-     * Read here, never by the route, so a value reaches a builder in one place.
-     * A website's build args are plain rows, never store values.
-     */
     buildArgs:
       effectiveTargetId === undefined || !isBuildTimeConfig(component.kind)
         ? {}
         : await readBuildArgs(context.db, component.id, effectiveTargetId),
-    /** A website on a static Target ships the files its build leaves behind. */
     outputDirectory: await outputDirectoryFor(context, {
       artifactType: build.artifactType,
       source,
@@ -769,8 +648,6 @@ export const dispatchBuild = async (
     }),
   };
 
-  // Refused here: with no framework the build goes green and serves the sources.
-  // `waits`, because adding the dependency makes the next tick work.
   if (spec.artifactType === 'vercel-output' && spec.vercelFramework === null) {
     return refuseDispatch(
       context,
@@ -786,7 +663,6 @@ export const dispatchBuild = async (
   const leaseCutoff = new Date(now.getTime() - DISPATCH_LEASE_TIMEOUT_MS);
 
   const claimResult = await context.db.transaction(async (tx) => {
-    // Lock app row so per-App concurrency check and claim are atomic across reconciler replicas
     await tx
       .select({ id: apps.id })
       .from(apps)
@@ -817,15 +693,9 @@ export const dispatchBuild = async (
         logFidelity: adapter.logFidelity,
         dispatchId,
         leasedAt: now,
-        // Cleared until this run is discovered, because `cancelBuild` hands the
-        // column to the route.
         runUrl: null,
-        // Names only, at the claim, so a failed build still records what it held.
         buildSecretNames,
-        // Cleared so a Build refused again after its lease expires reports the
-        // refusal again instead of suppressing it.
         dispatchWaitingOn: null,
-        // The backoff ends with the wait it paced.
         dispatchAttempts: 0,
         nextDispatchAt: null,
       })
@@ -856,8 +726,6 @@ export const dispatchBuild = async (
   });
 
   if (claimResult.type === 'CONCURRENCY_EXCEEDED') {
-    // The one `waits` that clears itself when a sibling finishes. Recorded anyway,
-    // because a queue and a missing binding look the same from PENDING.
     return refuseDispatch(
       context,
       subject,
@@ -897,7 +765,6 @@ export const dispatchBuild = async (
         ran: false,
       });
     }
-    // Not recorded: another replica won this row and is writing its log now.
     reconcilerDispatchAttempts.add(1, { outcome: 'lost' });
     return failed(
       'NOT_BUILDABLE',
@@ -907,23 +774,17 @@ export const dispatchBuild = async (
 
   const activeDispatchId = claimResult.dispatchId;
 
-  // Every write from here carries the claim. `dispatchId` is a fencing token:
-  // matching zero rows means another attempt has replaced this one.
   const mine = and(
     eq(builds.id, build.id),
     eq(builds.dispatchId, activeDispatchId),
   );
 
-  // Minted after every refusal and the claim, so a refused attempt spends no STS
-  // exchange or SignBlob, and the bearer URL stays off the row and the log.
   const fetchable = await fetchableBundleLocation(
     context,
     app,
     build.bundleLocation,
   );
   if (!fetchable.ok) {
-    // A location no route can fetch is a fact about this row, so the Build is
-    // closed out, and `refuseDispatch` settles the claimed row as FAILED.
     if (!isFetchableBundleLocation(build.bundleLocation)) {
       return refuseDispatch(
         context,
@@ -933,8 +794,6 @@ export const dispatchBuild = async (
         { kind: 'closes', reason: 'ARTIFACT_UNAVAILABLE' },
       );
     }
-    // Federation problems wait for an operator. The claim is released in the same
-    // write, fenced on the dispatch id so another replica's claim is left alone.
     const sentence = fetchable.failure.message;
     if (subject.waitingOn !== sentence) {
       await recordBuildEvent(context.db, subject.attempt, {
@@ -967,8 +826,6 @@ export const dispatchBuild = async (
   };
   reconcilerDispatchAttempts.add(1, { outcome: 'dispatched' });
 
-  // Renewed on a timer, because a quiet far side may send no event for longer
-  // than the lease. A renewal that lands after the verdict matches no row.
   const renewal = setInterval(() => {
     void context.db
       .update(builds)
@@ -978,18 +835,15 @@ export const dispatchBuild = async (
   }, DISPATCH_LEASE_REFRESH_MS);
 
   try {
-    // The route names its far side by the claim's id, so `cancelBuild` can reach it.
     const stream = adapter.build(buildSource, spec, activeDispatchId);
     let next = await stream.next();
     while (!next.done) {
       const event = next.value;
-      // Written when reported, so the screen can offer it during the run.
       if (event.type === 'runner') {
         await context.db.update(builds).set({ runUrl: event.url }).where(mine);
         next = await stream.next();
         continue;
       }
-      // Build and deploy events share one attempt log, so the UI subscribes once.
       await recordBuildEvent(
         context.db,
         attempt,
@@ -1006,8 +860,6 @@ export const dispatchBuild = async (
     const result = next.value;
 
     if (result.status === 'FAILED') {
-      // The row before the log, everywhere below: the fenced write decides whether
-      // this attempt has a verdict at all.
       const settled = await context.db
         .update(builds)
         .set({ status: 'FAILED' })
@@ -1035,8 +887,6 @@ export const dispatchBuild = async (
       backend: adapter.name,
       expectedBuilderId: adapter.provenanceBuilderId,
       maximumLevel: adapter.buildLevel,
-      // A shape-only Build has no Target policy yet. Every Deploy checks the
-      // Target's threshold again.
       minimumLevel: targetPolicy?.minimumLevel ?? 1,
       source: buildSource,
     });

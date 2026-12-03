@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// installing is a provision six seconds into its install, with a deadline
-// ahead.
 func installing(name string) Object {
 	return agedWorkflow(name, 6*time.Second, testNow.Add(29*time.Minute).UTC().Format(time.RFC3339), "STATE_RUNNING", "install")
 }
@@ -27,9 +25,6 @@ func (f *fakeKube) deletes(name string) int {
 	return n
 }
 
-// A retirement of a device with a BMC supersedes the provision that installs:
-// one pass deletes the provision while it is as listed, creates the retirement
-// with a netboot, whose power cycle stops the install, and journals both once.
 func TestRetirementSupersedesARunWithABMC(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -69,9 +64,6 @@ func TestRetirementSupersedesARunWithABMC(t *testing.T) {
 	}
 }
 
-// A run that changed between fleetd's read and its delete, such as by an
-// action's report, is kept and nothing is created; the journal says so once,
-// and the next pass supersedes it.
 func TestRetirementSupersedesOnlyTheRunItListed(t *testing.T) {
 	const prov = "provision-riptide-1"
 	moved := installing(prov)
@@ -113,9 +105,6 @@ func (f *fakeKube) annotations(name string) int {
 	return n
 }
 
-// An overdue install is annotated once, and the write that bumps its
-// resourceVersion does not keep a retirement from superseding it: the delete
-// carries the version of a read made just before it.
 func TestRetirementSupersedesAnOverdueRun(t *testing.T) {
 	const prov = "provision-riptide-1"
 	overdue := func() Object {
@@ -156,9 +145,6 @@ func TestRetirementSupersedesAnOverdueRun(t *testing.T) {
 	})
 }
 
-// Without a BMC nothing stops the machine, and a deleted run's action would
-// go on, so the retirement waits for the run, says so once, and starts on the
-// pass after the run ends.
 func TestRetirementWaitsForARunWithoutABMC(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov, "bmc_type": "none"})}, Ifaces: riptideIfaces()}
@@ -190,8 +176,6 @@ func TestRetirementWaitsForARunWithoutABMC(t *testing.T) {
 	}
 }
 
-// Leaving decommissioning ends a running retirement only with a BMC and only
-// while it is as listed, and journals what happened.
 func TestLeavingDecommissioningEndsTheRetirementSafely(t *testing.T) {
 	const retire = "retire-riptide-1"
 	running := func() Object {
@@ -260,8 +244,6 @@ func TestLeavingDecommissioningEndsTheRetirementSafely(t *testing.T) {
 	})
 }
 
-// A config rendered for a planned device is dropped once the device leaves
-// planned, so a node being retired never fetches the cluster's secrets.
 func TestDecommissioningWithdrawsAnUnreadConfig(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "planned", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -301,9 +283,6 @@ func TestDecommissioningWithdrawsAnUnreadConfig(t *testing.T) {
 	}
 }
 
-// A wipe asked during a provision is neither run beside it nor consumed: it
-// stays set, the journal says once that it waits, and the first pass after the
-// provision ends starts it.
 func TestARequestDuringAnotherRunWaitsForIt(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "planned", "wipe", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -342,8 +321,6 @@ func TestARequestDuringAnotherRunWaitsForIt(t *testing.T) {
 	}
 }
 
-// The same action asked again during its run is that run: the request is
-// consumed, and the journal says so rather than that it waits.
 func TestTheSameRequestDuringItsRunIsThatRun(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "planned", "provision", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -365,9 +342,6 @@ func TestTheSameRequestDuringItsRunIsThatRun(t *testing.T) {
 	}
 }
 
-// A request the owner sets between the pass's read and its record is not
-// cleared with the request the pass consumed: the run is recorded, and the
-// new request stays set and waits for it.
 func TestARequestSetWhileARunStartsIsKept(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -397,8 +371,6 @@ func TestARequestSetWhileARunStartsIsKept(t *testing.T) {
 	}
 }
 
-// An intake pass that asks for a provision while a wipe runs starts nothing
-// and renders nothing; the owner's provision waits for the wipe.
 func TestAdmitDuringAnotherRunRendersNothing(t *testing.T) {
 	const wipe = "wipe-swell-1699990000"
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"last_workflow": wipe, "desired_action": "provision"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})

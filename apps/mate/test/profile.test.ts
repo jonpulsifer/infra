@@ -60,7 +60,6 @@ async function repoText(file: string): Promise<string> {
   return (await Bun.file(join(REPO, file)).text()).trim();
 }
 
-/** The persona, the owner's file, AGENTS.md and the memory, but `without`. */
 function writeProfileFiles(root: string, without?: string): void {
   const files: Record<string, string> = {
     [PERSONA_FILE]: 'You are Testbutt.\n',
@@ -76,7 +75,6 @@ function writeProfileFiles(root: string, without?: string): void {
   }
 }
 
-/** A root holding every profile input but `without`. */
 function rootWithout(without: string): string {
   const root = mkdtempSync(join(tmpdir(), 'mate-profile-'));
   dirs.push(root);
@@ -91,13 +89,11 @@ function rootWithout(without: string): string {
   return root;
 }
 
-/** The path and each of its parents: `a/b/c`, `a/b`, `a`. */
 function selfAndParents(path: string): string[] {
   const parts = path.split('/');
   return parts.map((_, i) => parts.slice(0, parts.length - i).join('/'));
 }
 
-/** `prompts` is operator's; `all` holds every profile's. */
 async function load(
   root: string,
   log = new RecordingLog(),
@@ -129,7 +125,6 @@ function each(prompts: SystemPrompts): [string, string][] {
 }
 
 describe('the profile mate bakes into its image', () => {
-  // A rename would leave the model without the repository's rules.
   test('has the instruction file', async () => {
     expect(await Bun.file(join(REPO, AGENTS_FILE)).exists()).toBe(true);
   });
@@ -138,22 +133,18 @@ describe('the profile mate bakes into its image', () => {
     expect(await repoText(PERSONA_FILE)).toStartWith('You are Rowbutt');
   });
 
-  // The dream edits it, so an empty file would silence a whole section.
   test('has the memory the dream keeps and the local pi package shares', async () => {
     const memory = await repoText(MEMORY_FILE);
     expect(memory).toStartWith('# Memory');
     expect(memory.split('\n').length).toBeLessThanOrEqual(120);
   });
 
-  // The investigator reads only these sections of the owner's file.
   test("has the owner's instructions with the sections the investigator reads", async () => {
     const text = await repoText(OWNER_AGENTS_FILE);
     expect(text).toMatch(/^## Protect$/m);
     expect(text).toMatch(/^## Communicate$/m);
   });
 
-  // turbo prune leaves these out, so each needs its own way into the image, a
-  // rebuild when it changes, and a test run when it changes.
   test.each(PROFILE_INPUTS)(
     '%s reaches the image and the tests',
     async (file) => {
@@ -182,7 +173,6 @@ describe('the profile mate bakes into its image', () => {
     },
   );
 
-  // loadSkills is silent about a directory that is missing or empty.
   test.each([...SKILL_DIRS])('holds skills in %s', (dir) => {
     const skills = [...new Bun.Glob('*/SKILL.md').scanSync(join(REPO, dir))];
     expect(skills.length).toBeGreaterThan(0);
@@ -330,7 +320,6 @@ describe('loadSystemPrompts', () => {
     expect(all.investigator?.slack).toContain(
       `${OWNER_HEADING}\n\n# Owner\n\n## Protect\n\n- Guard.\n\n${OVERRIDES_HEADING}`,
     );
-    // Both read-only profiles read the same sections.
     expect(log.of('owner instructions section missing')).toEqual(
       ['investigator', 'default', 'responder'].map((profile) => ({
         level: 'warn',

@@ -10,7 +10,6 @@ publish = false
 name = "fml-derive"
 path = "src/main.rs"
 
-# std has no crypto. Exact pins keep the differential check's primitives fixed.
 [dependencies]
 hkdf = "=0.13.0"
 sha2 = "=0.11.2"

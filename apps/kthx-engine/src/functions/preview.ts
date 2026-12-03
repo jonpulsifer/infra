@@ -1,7 +1,3 @@
-/**
- * Run: execute a function's source once in a worker, without deploying it. A
- * preview, not a sandbox: the handler has this process's privileges.
- */
 import { unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +22,6 @@ export async function runPreview(
   const started = performance.now();
   const logs: FunctionLogEntry[] = [];
   const file = join(tmpdir(), `kthx-engine-preview-${crypto.randomUUID()}.mjs`);
-  // Owner-only: the source sits in a shared tmpdir until the run ends.
   await writeFile(file, source, { mode: 0o600 });
 
   const worker = new Worker(new URL('./preview-worker.ts', import.meta.url));
@@ -82,7 +77,6 @@ export async function runPreview(
         });
       };
 
-      // A worker that dies before answering would otherwise wait for the timer.
       worker.onerror = (event: ErrorEvent) => {
         settle({
           ok: false,

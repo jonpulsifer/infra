@@ -11,7 +11,6 @@ data "google_iam_role" "storage_object_creator" {
   name = "roles/storage.objectCreator"
 }
 
-# Prowler's public-access checks read bucket IAM policy to find allUsers grants.
 resource "google_organization_iam_custom_role" "prowler_scanner" {
   role_id     = "prowlerScanner"
   org_id      = data.google_organization.org.org_id

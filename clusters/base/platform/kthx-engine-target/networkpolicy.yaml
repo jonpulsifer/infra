@@ -1,5 +1,3 @@
-# The ingress floor for `kthx-datastores`; the datastore reconciler adds each
-# attached App's allow rule. Never add Egress: these pods need the API server and DNS.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -10,13 +8,10 @@ metadata:
     app.kubernetes.io/managed-by: flux
     app.kubernetes.io/part-of: kthx
 spec:
-  # Its own object, so editing the allow list below cannot remove the deny.
   podSelector: {}
   policyTypes:
     - Ingress
 ---
-# Platform callers on any port. Never admit this namespace's own pods here: the
-# reconciler scopes pod-to-pod rules per Datastore, or one Datastore reaches another.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -37,7 +32,6 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: valkey-operator-system
-    # CloudNativePG's exporter. Enabling the Valkey exporter needs its port here.
     - from:
         - namespaceSelector:
             matchLabels:

@@ -1,4 +1,3 @@
-/** mate's rows in mate-db, the pool's server-side timeouts, and the store-down classifier. */
 import { describe, expect, test } from 'bun:test';
 import { CommitOutcomeUnknownError, migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
@@ -166,7 +165,6 @@ describe('a thread row', () => {
     expect(keys).not.toContain(stillOpen.key);
     expect(keys).not.toContain(recent.key);
 
-    // A reply reopened it between the listing and the delete.
     await store.open(reopened.ref, 'operator');
     expect(await store.deleteClosed(reopened.key, before)).toBeUndefined();
     expect(await store.deleteClosed(recent.key, before)).toBeUndefined();
@@ -304,7 +302,6 @@ for (const [kind, storeOf] of stores) {
       expect(await store.claimPersonTurn(`${person}-b`, '2026-10-01', 0)).toBe(
         false,
       );
-      // A person's day is apart from any profile's of the same name.
       expect(await store.claimTurn(person, '2026-10-01', 1)).toBe(true);
     });
   });
@@ -333,7 +330,6 @@ describe('a row from before profiles', () => {
     const store = storeAt(clock);
     const thread = ref();
     const key = `discord:${thread.id}`;
-    // As an image from before profiles inserts it.
     await database().sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
         session_id, created_at, updated_at)
@@ -402,7 +398,6 @@ describe('the pool', () => {
 
   test('a server that stops answering mid-transaction fails it once the idle timeout passes', async () => {
     const proxy = stallingProxy(database().url);
-    // Scaled down from 30 s; Bun counts it as silence on the socket.
     const sql = new SQL(proxy.url, { ...POOL_OPTIONS, idleTimeout: 1 });
     try {
       const started = performance.now();
@@ -430,7 +425,6 @@ describe('the pool', () => {
       port: 0,
       socket: { open() {}, data() {} },
     });
-    // Any certificate: the server never gets as far as TLS.
     const ca = `${import.meta.dir}/../../../terraform/pki/certs/fml-root.pem`;
     const db = await openDatabase(
       {
@@ -441,9 +435,7 @@ describe('the pool', () => {
       { clock: new FakeClock(), closeTimeoutS: 1 },
     );
     try {
-      // A pool, not a store that stayed down for want of a CA.
       expect(db.sql).not.toBeNull();
-      // The migration waits on a server that never answers.
       await Bun.sleep(100);
       const started = performance.now();
       await db.close();
@@ -457,7 +449,6 @@ describe('the pool', () => {
     expect(storeError(new Error('Connection refused'))).toBe(
       'Connection refused',
     );
-    // How Bun rejects a server certificate that does not name the host.
     const tls = storeError(Object.assign(new Error(''), { errno: 0 }));
     expect(tls).toContain('TLS verification');
     expect(tls).toContain('DATABASE_URL host');
@@ -550,7 +541,6 @@ describe('the responder ledger', () => {
       resolvedAt: null,
     });
     await ledger.saved(key(1), 'p-1');
-    // A second save never moves the root.
     await ledger.saved(key(1), 'p-2');
     const open = await ledger.claim(key(1), 'C1', ['c'], 2_000);
     expect(open).toMatchObject({ threadTs: 'p-1', fingerprints: ['a', 'b'] });
@@ -588,17 +578,14 @@ describe('the dreams ledger', () => {
       since: day - FIRST_WINDOW_MS,
       until: day,
     });
-    // A retry on the same day reads the same window, whatever the clock says.
     expect(await ledger.claim('2026-07-03', day + 60_000)).toEqual(first);
     await ledger.saved('2026-07-03', 'p-1');
     await ledger.saved('2026-07-03', 'p-2');
     expect((await ledger.claim('2026-07-03', day)).threadTs).toBe('p-1');
     const next = await ledger.claim('2026-07-04', day + 86_400_000);
     expect(next).toMatchObject({ since: day, until: day + 86_400_000 });
-    // After a long gap the window is capped, so one dream never reads weeks.
     const late = await ledger.claim('2026-08-01', day + 30 * 86_400_000);
     expect(late.since).toBe(day + 30 * 86_400_000 - WINDOW_MAX_MS);
-    // A clock that stepped back still gives a window of at least a millisecond.
     const back = await ledger.claim('2026-08-02', late.until - 5_000);
     expect(back).toMatchObject({
       since: late.until - 5_001,

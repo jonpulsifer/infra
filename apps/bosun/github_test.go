@@ -23,20 +23,17 @@ func fixedToken(s string) func(context.Context, string) (string, error) {
 	return func(context.Context, string) (string, error) { return s, nil }
 }
 
-// fakeGitHub has no list endpoint, since bosun must never call one.
 type fakeGitHub struct {
 	mu        sync.Mutex
 	nextID    int64
 	statuses  map[int64]fakeRunnerStatus
 	deleted   []int64
 	generated []fakeGenerated
-	onDelete  func(runnerID int64) // observation hook for a successful delete; drain tests pin ordering with it
+	onDelete  func(runnerID int64)
 
-	// Error injection for the recovery paths a GitHub outage exercises.
-	generateErr error
-	getErr      error
-	deleteErr   error
-	// Attempts, not successes: a failed mint still costs a registration call.
+	generateErr   error
+	getErr        error
+	deleteErr     error
 	generateCalls int
 }
 
@@ -87,7 +84,6 @@ func (f *fakeGitHub) DeleteRunner(ctx context.Context, repo string, runnerID int
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
-	// The real API refuses to delete a busy runner (422); drain relies on that.
 	if s, ok := f.statuses[runnerID]; ok && s.busy {
 		return fmt.Errorf("fake: runner %d is busy", runnerID)
 	}
@@ -111,7 +107,6 @@ func (f *fakeGitHub) setStatus(runnerID int64, status string, busy bool) {
 	f.statuses[runnerID] = fakeRunnerStatus{status: status, busy: busy}
 }
 
-// fail makes every call of one kind return err until cleared.
 func (f *fakeGitHub) fail(generate, get, del error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,7 +128,6 @@ func TestRunnerGoneOnlyMatchesTheDeleteItself(t *testing.T) {
 	}{
 		{"the DELETE itself 404s", del404, true},
 		{"wrapped, still the DELETE", fmt.Errorf("delete runner: %w", del404), true},
-		// A 404 from the auth chain, before any DELETE was sent.
 		{"the auth chain's GET 404s", fmt.Errorf("github auth: %w", &httpStatusError{method: http.MethodGet, url: "https://api/repos/o/r/installation", status: "404 Not Found", statusCode: http.StatusNotFound}), false},
 		{"the token mint 404s", fmt.Errorf("github auth: %w", &httpStatusError{method: http.MethodPost, url: "https://api/app/installations/1/access_tokens", status: "404 Not Found", statusCode: http.StatusNotFound}), false},
 		{"the DELETE fails some other way", &httpStatusError{method: http.MethodDelete, status: "500 Internal Server Error", statusCode: http.StatusInternalServerError}, false},
@@ -298,7 +292,6 @@ func TestAppAuthTokenMintsCachesAndRefreshes(t *testing.T) {
 		t.Fatalf("installation lookup wasn't authorized with a 3-part JWT: %q", lastAuth)
 	}
 
-	// Still inside the cached token's lifetime: reused, no new HTTP calls.
 	tok2, err := auth.Token(ctx, "acme/widgets")
 	if err != nil {
 		t.Fatalf("Token (cached): %v", err)
@@ -307,7 +300,6 @@ func TestAppAuthTokenMintsCachesAndRefreshes(t *testing.T) {
 		t.Fatalf("expected a cache hit, got token=%q resolveHits=%d mintHits=%d", tok2, resolveHits, mintHits)
 	}
 
-	// Inside the refresh margin: mints again, but the installation stays cached.
 	current = current.Add(56 * time.Minute)
 	tok3, err := auth.Token(ctx, "acme/widgets")
 	if err != nil {

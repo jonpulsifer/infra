@@ -18,7 +18,6 @@ on:
           - blinkypi0
           - wsl
 concurrency:
-  # Keyed by image, so dispatching a second image does not cancel the first.
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.image }}
   cancel-in-progress: true
 jobs:
@@ -62,8 +61,6 @@ jobs:
         with:
           path: result
           glob: "*.raw.tar.gz"
-          # nixpkgs gives every googleComputeImage tarball one name, so gce and
-          # oldboy overwrite each other here. A separate image needs a prefix.
           destination: homelab-ng-free
           parent: false
           gzip: false

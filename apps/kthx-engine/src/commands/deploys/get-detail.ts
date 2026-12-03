@@ -22,10 +22,6 @@ export const getDeployDetailInput = z.object({
 });
 export type GetDeployDetailInput = z.infer<typeof getDeployDetailInput>;
 
-/**
- * The raw `debug` payload as text, or `null` when core recorded nothing. An
- * empty document is absence too, not evidence.
- */
 function evidenceOf(debug: unknown): string | null {
   if (debug === null || debug === undefined) return null;
   if (typeof debug === 'string') return debug.trim() === '' ? null : debug;
@@ -36,15 +32,9 @@ function evidenceOf(debug: unknown): string | null {
   return serialised;
 }
 
-/** How many prior releases the estimate reads. */
 const HISTORY = 100;
-/** Below this, a percentile is a guess. */
 const MIN_SAMPLES = 3;
 
-/**
- * The p90 of created-to-LIVE over earlier releases of this Component@Target.
- * LIVE is the status event on the attempt log; no `deploys` column records it.
- */
 async function expectedDurationOf(
   context: CommandContext,
   subject: { id: number; componentId: string; targetId: string },
@@ -79,7 +69,6 @@ async function expectedDurationOf(
     .filter((ms) => ms >= 0)
     .sort((a, b) => a - b);
   if (durations.length < MIN_SAMPLES) return undefined;
-  // Nearest rank, which never invents a value between two samples.
   const p90Ms = durations[Math.ceil(durations.length * 0.9) - 1]!;
   return { p90Ms, samples: durations.length };
 }
@@ -127,7 +116,6 @@ export const getDeployDetail: Command<
     previousLiveDeploy && deploy.phase !== 'LIVE',
   );
 
-  // The release just before this one, failed or not.
   const previousDeploy = await context.db.query.deploys.findFirst({
     where: (deploys, { eq, and, lt }) =>
       and(
@@ -138,8 +126,6 @@ export const getDeployDetail: Command<
     orderBy: (deploys, { desc }) => [desc(deploys.id)],
   });
 
-  // Only the desired row knows which release should run: a superseded LIVE
-  // Deploy is still LIVE.
   const desired = await context.db.query.componentTargetDesired.findFirst({
     where: (rows, { eq, and }) =>
       and(
@@ -148,7 +134,6 @@ export const getDeployDetail: Command<
       ),
   });
 
-  // The soak writes a faulty release's diagnosis like a red attempt's.
   let diagnosis: Diagnosis | null = null;
   if (
     (deploy.phase === 'FAILED' || deploy.faultyAt !== null) &&
@@ -209,8 +194,6 @@ export const getDeployDetail: Command<
       text: event.line!,
       tone: event.reason ? ('error' as const) : undefined,
     }));
-  // No log and no evidence leaves deployLog null; the card shows its own
-  // notice.
   if (deployLogs.length === 0 && diagnosis?.evidence) {
     deployLogs.push(
       ...diagnosis.evidence.split('\n').map((text) => ({
@@ -220,14 +203,10 @@ export const getDeployDetail: Command<
     );
   }
 
-  // An uploaded artifact was never built, so its release is not "Building".
   let phaseWord = build === null ? 'Releasing' : 'Building';
-  // Faulty: the rollout landed and the platform has since reported it failed.
   if (deploy.phase === 'LIVE') {
     phaseWord = deploy.faultyAt === null ? 'Live' : 'Faulty';
   } else if (deploy.phase === 'FAILED') {
-    // A recorded reason means the Deploy itself failed, even beside a FAILED
-    // Build: admission can refuse an artifact the runner pushed.
     phaseWord =
       deploy.reason === null && deploy.build.status === 'FAILED'
         ? 'Build failed'
@@ -263,7 +242,6 @@ export const getDeployDetail: Command<
     phase: deploy.phase as DeployPhase,
     phaseWord,
     headline,
-    // Only what this Deploy published: a vanity label is not an address.
     url: deploy.url ?? '',
     urlLive: deploy.phase === 'LIVE',
     previousReleaseServing,
@@ -280,7 +258,6 @@ export const getDeployDetail: Command<
     ...(deploy.faultyAt === null
       ? {}
       : { faultyAt: deploy.faultyAt.toISOString() }),
-    // Only while in flight; a settled row's detail names who cancelled it.
     ...(deploy.cancelRequestedBy === null || !isInFlight(deploy.phase)
       ? {}
       : { cancelRequestedBy: deploy.cancelRequestedBy }),
@@ -295,8 +272,6 @@ export const getDeployDetail: Command<
     artifactDigest: deploy.build.artifactDigest,
     ...(requestedBy === undefined ? {} : { requestedBy }),
     previousDeployId: previousDeploy?.id ?? null,
-    // The comparison rollbackDeploy makes under the lock. Its other refusals,
-    // such as a disconnected Target, reach the operator as its sentence.
     rollbackable:
       desired?.desiredDeployId !== deploy.id &&
       desired?.desiredBuildId != null &&

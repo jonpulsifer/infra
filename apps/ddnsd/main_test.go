@@ -18,16 +18,13 @@ import (
 	"github.com/cloudflare/cloudflare-go/v7/option"
 )
 
-// fakeCloudflare is a minimal stand-in for the Cloudflare v4 REST API,
-// covering the zone lookup and DNS record endpoints ddnsd uses.
 type fakeCloudflare struct {
 	zoneID   string
 	zoneName string
-	// existing A records returned by the list endpoint, keyed by record ID
-	records map[string]fakeRecord
+	records  map[string]fakeRecord
 
-	updates []fakeRecord // bodies of PUT (update) requests received
-	creates []fakeRecord // bodies of POST (create) requests received
+	updates []fakeRecord
+	creates []fakeRecord
 }
 
 type fakeRecord struct {
@@ -113,8 +110,6 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// newTestUpdater builds an updater against the fake, exercising the zone
-// lookup that construction performs.
 func newTestUpdater(t *testing.T, fake *fakeCloudflare, name string, proxied bool) *updater {
 	t.Helper()
 	cfg := config{
@@ -177,7 +172,6 @@ func TestReconcileProxiedChange(t *testing.T) {
 	fake := hostFake()
 	u := newTestUpdater(t, fake, "host", true)
 
-	// same IP but proxied flipped on: should still update
 	if err := u.reconcile(context.Background(), "192.0.2.1", testLogger()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -209,9 +203,6 @@ func TestReconcileCreatesMissingRecord(t *testing.T) {
 	}
 }
 
-// TestReconcileApexMatchesExistingRecord pins the apex fix: the zone apex
-// record is named after the zone, so "@" must resolve to "example.com". Asking
-// for "@.example.com" matched nothing and created a duplicate on every pass.
 func TestReconcileApexMatchesExistingRecord(t *testing.T) {
 	fake := hostFake()
 	fake.records = map[string]fakeRecord{
@@ -240,9 +231,6 @@ func TestNewUpdaterZoneNameMismatch(t *testing.T) {
 	}
 }
 
-// TestRefreshReResolves pins the contract that makes ddnsd dynamic: every pass
-// looks the address up again. Reading it once and reusing the value leaves the
-// record pointing at the previous lease forever.
 func TestRefreshReResolves(t *testing.T) {
 	fake := hostFake()
 	u := newTestUpdater(t, fake, "host", false)
@@ -264,8 +252,6 @@ func TestRefreshReResolves(t *testing.T) {
 	if resolved != len(addresses) {
 		t.Errorf("resolved %d times, want %d", resolved, len(addresses))
 	}
-	// First pass matches the existing record and writes nothing; the second
-	// sees a new address and must push it.
 	if len(fake.updates) != 1 {
 		t.Fatalf("expected 1 update, got %d", len(fake.updates))
 	}
@@ -274,8 +260,6 @@ func TestRefreshReResolves(t *testing.T) {
 	}
 }
 
-// TestNewUpdaterResolvesZoneOnce pins that the zone lookup is construction-time
-// work, not per-pass work.
 func TestNewUpdaterResolvesZoneOnce(t *testing.T) {
 	fake := hostFake()
 	lookups := 0

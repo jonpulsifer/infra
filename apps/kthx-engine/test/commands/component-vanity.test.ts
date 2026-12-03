@@ -65,7 +65,6 @@ async function vanityOf(
   return row?.vanityLabel;
 }
 
-/** An App with one placed, `private`-reach Component on a cluster Target. */
 async function seed(
   values: Partial<typeof components.$inferInsert> = {},
   appId?: string,
@@ -89,7 +88,6 @@ async function seed(
       ...values,
     })
     .returning();
-  // One Target holds every placement: it is unique per vessel and adapter.
   const existing = await db.select().from(targets).limit(1);
   const [target] =
     existing.length > 0
@@ -129,8 +127,6 @@ describe('setComponentVanity', () => {
 
   test("refuses a label that would take the installation's own or reserved names, in any zone", async () => {
     const { componentId } = await seed();
-    // None clashes in this App's zone today; a later zone or a public reach
-    // would.
     for (const [label, taken] of [
       ['spindrift', manifest.controlPlane.hostname],
       ['spindrift-control', manifest.controlPlane.publicHostname],
@@ -238,7 +234,6 @@ describe('setComponentVanity', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('unreachable');
     expect(result.value.vanity).toBe('shop');
-    // The canonical name is still minted beside the vanity.
     expect(result.value.hostnames).toEqual([
       'shop-web.apps.example.test',
       'shop.apps.example.test',
@@ -283,7 +278,6 @@ describe("setComponentVanity under kthx's zone", () => {
     const seen: (string | null | undefined)[] = [];
     const kthx = new FakeKthx();
     const reserve = kthx.reserve.bind(kthx);
-    // Another session: the edit's transaction holds the test's one connection.
     const outside = createDb(database().connect());
     kthx.reserve = async (holder, labels) => {
       const [row] = await outside
@@ -480,7 +474,6 @@ describe('one name belongs to one Component', () => {
     });
     await written;
 
-    // Another session, or the test's one connection would serialize the two.
     const edit = setComponentVanity(
       { componentId: admin, label: 'shop' },
       { ...context(), db: createDb(database().connect()) },

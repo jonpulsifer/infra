@@ -16,7 +16,6 @@ export type GuildCommands = Pick<
   'bulkOverwriteGuildCommands'
 >;
 
-/** The guild's slash commands: the voice pair. Overwritten whole at every READY. */
 export const GUILD_COMMANDS: RESTPutAPIApplicationGuildCommandsJSONBody = [
   {
     type: ApplicationCommandType.ChatInput,
@@ -64,8 +63,6 @@ export async function registerGuildCommands(
   });
 }
 
-// Global commands belong to the application, so any a previous user of this
-// token registered stay in the guild until overwritten. mate has none.
 export async function clearGlobalCommands(
   api: GlobalCommands,
   applicationId: string,

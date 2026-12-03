@@ -25,7 +25,6 @@ function harness() {
       timer.cleared = true;
     }) as unknown as typeof clearTimeout,
   });
-  /** Fires the live timer of that length set last. */
   const fire = (ms: number) => {
     const timer = timers.filter((t) => !t.cleared && t.ms === ms).at(-1);
     if (!timer) throw new Error(`no ${ms} ms timer`);

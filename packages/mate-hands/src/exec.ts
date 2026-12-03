@@ -1,8 +1,3 @@
-/**
- * One shell command: bash in its own process group, output captured within
- * bounds and streamed as updates, a spill file when asked, a timeout, and a
- * kill of the whole group on cancel.
- */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, statSync, writeSync } from 'node:fs';
@@ -28,12 +23,8 @@ const DEFAULT_LIMITS: ShellOutputLimits = {
   retain: 'tail',
 };
 const MAX_TIMEOUT_SECONDS = 2_147_483_647 / 1000;
-// pi's publication pace: at most ten updates a second, and a large update
-// buys a proportionally longer pause.
 const MIN_UPDATE_MS = 100;
 const UPDATE_BYTES_PER_SECOND = 100 * 1024;
-// A command's background children can hold its pipes open after it exits;
-// output that goes quiet this long after the exit ends the capture.
 const EXIT_QUIET_MS = 100;
 
 export interface ExecDeps {
@@ -44,10 +35,6 @@ export interface ExecDeps {
   groups: Groups;
 }
 
-/**
- * Sends an update and returns true, or returns false while the stream is
- * backed up. A forced update is always sent.
- */
 export type SendUpdate = (update: ShellOutputUpdate, force: boolean) => boolean;
 
 interface Run {
@@ -94,10 +81,6 @@ function captureLimits(
   };
 }
 
-/**
- * The complete output, once the view is truncated. Chunks before that point
- * are held, which the limits bound; output past `maxBytes` is left out.
- */
 class Spill {
   private held: Uint8Array[] = [];
   private fd: number | null = null;
@@ -154,8 +137,6 @@ function exited(child: ChildProcess): Promise<number> {
       clearTimeout(quiet);
       child.stdout?.destroy();
       child.stderr?.destroy();
-      // A process a signal killed has no code: report 128 plus the signal,
-      // as a shell does.
       resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1));
     };
     const arm = () => {
@@ -215,7 +196,6 @@ export async function runExec(
         params.inheritEnv === false
           ? { ...params.env }
           : { ...process.env, ...params.env },
-      // A new session, so the command and its children share one group.
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -256,7 +236,6 @@ async function watch(
     if (!params.updates || !(dirty || (final && sent === undefined))) return;
     const view = capture.view(spill?.path);
     const update = diff(sent, view);
-    // The final view must go out: pi's bash tool reads its text from it.
     if (!send(update, final)) {
       timer = setTimeout(() => publish(false), MIN_UPDATE_MS);
       return;

@@ -1,7 +1,3 @@
-/**
- * Every route takes the bundle digest and returns it on the provenance, which
- * is how the source receipt joins the provenance document.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   BuildAdapter,
@@ -185,7 +181,6 @@ describe('the fake route reports what the product would accept', () => {
   });
 
   test('successive builds report different digests', async () => {
-    // Otherwise no test could tell that a deploy moved to the new artifact.
     const adapter = new FakeBuildAdapter();
     const first = await built(adapter);
     const second = await built(adapter);

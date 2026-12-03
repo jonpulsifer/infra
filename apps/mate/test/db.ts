@@ -1,8 +1,3 @@
-/**
- * A Postgres database of its own for one test file, migrated like mate-db and
- * dropped after. Without a server the suite fails: skipped, it would pass CI
- * while testing nothing.
- */
 import { afterAll, beforeAll } from 'bun:test';
 import { migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';

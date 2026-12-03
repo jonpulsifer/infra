@@ -1,8 +1,3 @@
-/**
- * Every line mate posts that is not an answer, kept together so the transcript
- * replay can leave them out of the history a fresh session is handed. A line
- * mate no longer posts stays listed, since old threads still hold it.
- */
 import type { MintStep } from './lease.ts';
 import { NO_REPLY, STOPPED } from './reply.ts';
 
@@ -23,27 +18,18 @@ export const UNDELIVERED = "⚠️ couldn't deliver the reply";
 export const THREAD_SPENT = '🛑 this thread has used its';
 export const DAY_SPENT = '🛑 the daily budget of';
 
-// A thread's profile, and the `+id` refusals.
 export const RUNS_AS = '🔒 this thread runs as';
 export const PROFILE_UNKNOWN = '🚫 no profile opens a thread as';
 export const PROFILE_GONE = "⚠️ this thread's profile is not declared:";
-/** A job or automation thread whose row is gone: chat never births its profile. */
 export const RECORD_GONE =
   "⚠️ this thread's record is gone — mention mate in a new thread";
-/** A declared `+id` that is not the message's first word. */
 export const PROFILE_PLACE = '🚫 put the profile first:';
-/** A job row restored with no turn run and none marked. */
 export const UNRUN = '⚠️ this assignment never started — reply here to run it';
-/** A profile wider than the person's own, on a surface that knows people. */
 export const PROFILE_CEILING = '🚫 your profile does not reach';
-/** A turn for someone the people registry no longer names. */
 export const NOT_A_PERSON = '🚫 mate does not know who is asking';
-/** A person's own day of turns, `dailyTurns` in the people registry. */
 export const PERSON_DAY_SPENT = '🛑 your daily budget of';
-/** A typed `stop` with no turn running and no wake pending. */
 export const NOTHING_TO_STOP = '✋ nothing to stop here';
 
-// The `sandbox` card's titles, drawn inside a turn.
 export const WAITING = '⏳ waiting for a free sandbox';
 export const MINT_STEPS: Record<MintStep, string> = {
   reusing: "⏳ waking this thread's sandbox",
@@ -58,7 +44,6 @@ export const MINT_FAILED = "⚠️ couldn't start a sandbox";
 export const SANDBOX_LOST =
   '⚠️ the sandbox died, and its files with it — the next command starts a fresh one';
 
-// Answers to the owner's `chatgpt` commands, each the start of its line.
 export const CHATGPT = {
   codeSent: '🔑 Sent you a sign-in code',
   codeWaiting: '🔑 A sign-in is already waiting for its code',
@@ -74,11 +59,9 @@ export const CHATGPT = {
   logoutFailed: '⚠️ mate could not sign out of ChatGPT',
   paused: '⏸️ ChatGPT is paused',
   resumed: '▶️ ChatGPT is not paused',
-  // Marked, since an answer may start with the bare word.
   status: 'ℹ️ ChatGPT: ',
 } as const;
 
-// Said once per outage, after the answer, while the fallback answers for ChatGPT.
 export const LIMIT_FALLBACK =
   "↪️ ChatGPT's usage limit is reached, so mate answers with";
 export const SIGNED_OUT =
@@ -88,7 +71,6 @@ export const SIGN_IN_BROKE =
 export const PRIMARY_REFUSING =
   "↪️ ChatGPT is refusing mate's requests, so it answers with";
 
-// Posted by earlier versions of mate.
 export const STOPPED_WAITING =
   '💤 gave up waiting for a sandbox — reply to try again';
 export const SANDBOX_CLOSED = '💤 sandbox closed — reply to pick this back up';
@@ -120,7 +102,6 @@ const PREFIXES: readonly string[] = [
   UNRUN,
   NOTHING_TO_STOP,
   WAITING,
-  // Spread, so a new mint step is filtered too.
   ...Object.values(MINT_STEPS),
   CONNECTING,
   SANDBOX_READY,

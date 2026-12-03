@@ -1,7 +1,3 @@
-/**
- * `resolveComponentPlacement`: which connected Targets this Component can go on,
- * and why the others are excluded. A query; nothing is written.
- */
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -35,12 +31,9 @@ export type ResolveComponentPlacementInput = z.infer<
 
 export interface PlacementOption {
   readonly targetId: string;
-  /** `<vessel>/<adapter>`. */
   readonly name: string;
   readonly rank: number;
-  /** Candidates are selectable; non-candidates are listed and disabled. */
   readonly candidate: boolean;
-  /** What a Build here would produce; `null` for a non-candidate. */
   readonly artifactType: ArtifactType | null;
   readonly reasons: readonly Exclusion[];
   readonly detail: readonly string[];
@@ -48,9 +41,7 @@ export interface PlacementOption {
 
 export interface ResolveComponentPlacementResult {
   readonly componentId: string;
-  /** `null` when nowhere fits. */
   readonly suggestedTargetId: string | null;
-  /** Every connected Target in rank order, candidate or not. */
   readonly options: readonly PlacementOption[];
 }
 
@@ -76,8 +67,6 @@ export const resolveComponentPlacement: Command<
     with: { vessel: true },
   });
 
-  // A datastore anchors to a vessel and placement compares Target ids, so left
-  // join the vessel's kubernetes Target, which only a cluster vessel needs.
   const attached = await context.db
     .select({
       name: datastores.name,
@@ -105,8 +94,6 @@ export const resolveComponentPlacement: Command<
         (datastore): RequiredDatastore => ({
           name: datastore.name,
           engine: datastore.engine,
-          // An in-cluster datastore is reachable from its cluster only. A
-          // cluster vessel has one kubernetes Target, so this is never null.
           clusterLocalTargetId:
             datastore.vesselKind === 'cluster'
               ? datastore.clusterTargetId
@@ -155,10 +142,6 @@ export const resolveComponentPlacement: Command<
   });
 };
 
-/**
- * Platform, GPU, persistence and resources take values that exclude no Target,
- * so none is rejected on a requirement nothing has established.
- */
 function derive(
   context: CommandContext,
   kind: DerivedRequirements['kind'],
@@ -178,7 +161,6 @@ function derive(
     gpu: false,
     persistence: false,
     datastores: attached,
-    // One secret store per installation.
     secretStore: context.manifest.secretStore.adapter,
   };
 }

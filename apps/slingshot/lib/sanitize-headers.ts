@@ -65,7 +65,6 @@ export function sanitizeEnvVars(
   for (const [key, value] of Object.entries(envVars)) {
     const upperKey = key.toUpperCase();
 
-    // NEXT_PUBLIC_* values already ship in the client bundle.
     if (upperKey.startsWith('NEXT_PUBLIC_')) {
       sanitized[key] = value;
       continue;

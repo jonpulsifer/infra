@@ -12,8 +12,6 @@ spec:
   hostnames:
     - "oauth2.${SECRET_DOMAIN}"
   rules:
-    # Every path: a browser can land here on an App's path, which the proxy
-    # answers and Envoy would 404. The proxy's only upstream is static://200.
     - matches:
         - path:
             type: PathPrefix

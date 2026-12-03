@@ -1,7 +1,3 @@
-/**
- * Refusals and the request facts every handler reads. Each code has one fixed
- * message; the cause goes only to the log, under the caller's `x-request-id`.
- */
 import { timingSafeEqual } from 'node:crypto';
 
 export type Code =
@@ -102,7 +98,6 @@ export function requestId(): string {
 
 const BASE_HEADERS = { 'x-content-type-options': 'nosniff' } as const;
 
-/** The {@link refuse} body, for a stream whose status is already 200. */
 export function problem(code: Code): { code: Code; message: string } {
   return { code, message: ERRORS[code][1] };
 }
@@ -156,10 +151,6 @@ export function empty(id: string): Response {
   });
 }
 
-/**
- * `null` past `maxBytes`; rejects after `ms`, so a slow sender cannot hold a
- * slot. Read in chunks, because a chunked body has no `content-length`.
- */
 export async function bodyWithin(
   request: Request,
   ms: number,
@@ -196,7 +187,6 @@ export async function bodyWithin(
   return Buffer.concat(parts);
 }
 
-/** Logs the cause a refusal hides from the caller. */
 export function logCause(id: string, what: string, cause: unknown): void {
   console.error(
     `[${id}] ${what}: ${cause instanceof Error ? (cause.stack ?? cause.message) : String(cause)}`,
@@ -211,17 +201,12 @@ export function hostOf(request: Request): string {
     .replace(/\.$/, '');
 }
 
-/**
- * `''` for the apex, the label for a site, `null` outside the zone. A deeper
- * host `a.b.<zone>` returns `a.b`, which matches no site and gets the 404 page.
- */
 export function siteOf(host: string, zone: string): string | null {
   if (host === zone) return '';
   if (!host.endsWith(`.${zone}`)) return null;
   return host.slice(0, -zone.length - 1);
 }
 
-/** Plain http and the port for a `.localhost` zone, which has no TLS. */
 export function siteUrl(zone: string, label?: string, port?: string): string {
   const host = label === undefined ? zone : `${label}.${zone}`;
   if (!zone.endsWith('.localhost')) return `https://${host}`;
@@ -232,15 +217,9 @@ export function portOf(request: Request): string {
   return /:(\d+)$/.exec(request.headers.get('host')?.trim() ?? '')?.[1] ?? '';
 }
 
-/**
- * `kthx.dev` is not on the Public Suffix List, so `SameSite=Lax` does not
- * separate sibling sites. A request with no `Origin` passes; a browser must be
- * on this exact host.
- */
 export function sameOrigin(request: Request, host: string, port = ''): boolean {
   const origin = request.headers.get('origin');
   if (origin === null) return true;
-  // An `Origin` carries the port when it is non-default, as in a local run.
   const authority = port === '' ? host : `${host}:${port}`;
   return origin === `https://${authority}` || origin === `http://${authority}`;
 }
@@ -250,10 +229,6 @@ export function isJson(request: Request): boolean {
   return type.split(';')[0]?.trim().toLowerCase() === 'application/json';
 }
 
-/**
- * The Gateway is reachable around cloudflared, so `cf-connecting-ip` is read
- * only from a peer in `KTHX_TRUSTED_PROXIES`, or with no peer (a test).
- */
 export function addressOf(
   request: Request,
   server: Bun.Server<unknown> | undefined,
@@ -270,7 +245,6 @@ export function addressOf(
 
 let warned = false;
 
-/** Once per process, so the log is not flooded. */
 function warnIgnored(peer: string): void {
   if (warned) return;
   warned = true;
@@ -279,10 +253,8 @@ function warnIgnored(peer: string): void {
   );
 }
 
-/** IPv6 is keyed by its /64, the block one residential customer gets. */
 export function prefix(raw: string): string {
   const address = (raw.split('%')[0] ?? raw).trim().toLowerCase();
-  // A v4-mapped address has a dot and no meaningful /64, so it is kept whole.
   if (!address.includes(':') || address.includes('.')) return address;
   const [head = '', tail] = address.split('::');
   const left = head === '' ? [] : head.split(':');
@@ -300,8 +272,6 @@ export function prefix(raw: string): string {
     .join(':');
 }
 
-// ponytail: CIDRs are IPv4 only and an IPv6 entry must match exactly; widen
-// when the pod network goes dual-stack.
 export function trustedPeer(peer: string, trusted: readonly string[]): boolean {
   const address = peer.startsWith('::ffff:') ? peer.slice(7) : peer;
   return trusted.some((entry) => {

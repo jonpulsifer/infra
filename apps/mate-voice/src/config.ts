@@ -3,37 +3,25 @@ export class ConfigError extends Error {
 }
 
 export interface Config {
-  /** mate's bridge endpoint, a ws(s) URL inside the namespace. */
   readonly mateUrl: string;
   readonly port: number;
   readonly heartbeatMs: number;
   readonly connectTimeoutMs: number;
   readonly joinTimeoutMs: number;
-  /** Rejoins in one call before the bridge gives up and leaves. */
   readonly rejoinCap: number;
-  /** Rebuilds of the owner's receive stream before the bridge leaves. */
   readonly resubscribeCap: number;
-  /** How long a call outlives the link to mate before the bridge leaves. */
   readonly orphanMs: number;
-  /** How a call hears and speaks; `null` leaves it silent. */
   readonly speech: SpeechConfig | null;
 }
 
-/**
- * `native`: the bridge runs Scribe and text-to-speech itself and mate's
- * brain answers over the link. `engine`: ElevenLabs Speech Engine does the
- * hearing and speaking and dials mate's brain over the public tunnel.
- */
 export type SpeechConfig = NativeSpeechConfig | EngineSpeechConfig;
 
 export interface NativeSpeechConfig {
   readonly mode: 'native';
   readonly api: string;
-  /** Read on every dial, so a rotated key needs no restart. */
   readonly keyFile: string;
   readonly voiceId: string;
   readonly ttsModel: string;
-  /** Redials of the Scribe session in one call before the call goes deaf. */
   readonly scribeRedialCap: number;
 }
 
@@ -41,7 +29,6 @@ export interface EngineSpeechConfig {
   readonly mode: 'engine';
   readonly api: string;
   readonly keyFile: string;
-  /** `seng_…`, the engine the reconciler created. */
   readonly engineId: string;
 }
 

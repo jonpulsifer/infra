@@ -1,10 +1,4 @@
 ---
-# Read-only sandboxes: DNS and the two API servers on 6443, nothing else.
-# Monitoring queries use the API server's service proxy: GET for Prometheus
-# and Alertmanager, GET/POST for Grafana's query-only sidecar. No world, no SSH, no pod but kube-dns.
-# sandboxes.ts stamps this name; test/policy.test.ts checks the two agree,
-# since a selector that matches nothing fails open. mate-sandbox-baseline
-# (sandbox-network-policy.yaml) holds the pod to DNS if this file is missing.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -30,12 +24,8 @@ spec:
               protocol: TCP
           rules:
             dns:
-              # The in-cluster API server, through the search domains.
               - matchPattern: "**.cluster.local"
-              # folly's API server: API_SERVER_HOSTNAME in
-              # clusters/folly/config/cluster-topology.json.
               - matchName: folly.${SECRET_DOMAIN}
-              # For the checkout window's clone.
               - matchName: github.com
     - toEntities:
         - kube-apiserver
@@ -43,8 +33,6 @@ spec:
         - ports:
             - port: "6443"
               protocol: TCP
-    # folly's API server, across the site-to-site tunnel: the one address its
-    # name resolves to, not a range of lab hosts and folly's pods.
     - toFQDNs:
         - matchName: folly.${SECRET_DOMAIN}
       toPorts:
@@ -52,9 +40,6 @@ spec:
             - port: "6443"
               protocol: TCP
 ---
-# The init container's clone, until mate closes the window: after the
-# Sandbox is Ready, before the agent's first command, mate sets
-# lolwtf.ca/checkout=closed and waits for Cilium to see it.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

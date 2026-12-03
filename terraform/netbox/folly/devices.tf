@@ -1,7 +1,3 @@
-# Terraform makes a node's device and never updates it in place: netbox_device
-# sends back on an update every custom field it last read, which would
-# overwrite what talos-attest and fleet-controller wrote since. Its status
-# starts planned and then belongs to the owner and fleet-controller.
 resource "netbox_device" "node" {
   for_each = local.nodes
 
@@ -21,10 +17,6 @@ resource "netbox_device" "node" {
   depends_on = [netbox_interface_template.node]
 }
 
-# Each node's interface is the one NetBox made from its device type's template.
-# A device NetBox already holds is looked up apart from netbox_device, so a
-# plan that adds a node reads the others' interfaces now instead of at apply,
-# and leaves their addresses and cables unchanged.
 data "netbox_devices" "nodes" {
   filter {
     name  = "site_id"
@@ -102,18 +94,11 @@ resource "netbox_cable" "node" {
     object_id   = local.switch_ports["Port ${each.value.switch_port}"]
   }
 
-  # fleet-controller made surge's cable, with no tag.
   lifecycle {
     ignore_changes = [tags]
   }
 }
 
-# What git declares of a device after it exists: its serial, model, primary
-# IPv4 and declared custom fields, the install disk serial and the approved EK
-# binding among them, which a node without one sends as null. A PATCH sends
-# only these keys, so the fields the services write are never part of a
-# request. Terraform writes them when a node is created or its entry changes,
-# and does not read them back.
 resource "restapi_object" "declared" {
   for_each = local.nodes
 

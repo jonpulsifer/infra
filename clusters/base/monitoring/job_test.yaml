@@ -1,11 +1,9 @@
-# promtool tests for job-rules.yaml; kustomization.yaml omits this file.
 rule_files:
   - job.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # A failed run alerts until the next run succeeds, even while it is retained.
   - interval: 1m
     input_series:
       - series: 'kube_job_failed{namespace="backups",job_name="failed",job="kube-state-metrics"}'

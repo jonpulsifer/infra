@@ -1,16 +1,5 @@
 import { cad, cadCents, compact } from '~/fixtures/derive';
 
-/*
- * One sign convention.
- *
- * The reader speaks in magnitudes: a figure that sits under or beside a word
- * naming its direction (spent, in, out, kept) is shown positive, with
- * `magnitude`. Everywhere else, in ledger rows, deltas, nets and every figure
- * in the inspector, an amount is signed from the household's side, with
- * `signedMoney`: + came in, − went out. Balances and net worth use `money`,
- * which marks only a negative.
- */
-
 const MINUS = '−';
 
 export function money(n: number, cents = true) {

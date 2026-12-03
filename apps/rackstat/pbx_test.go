@@ -81,15 +81,15 @@ func TestCollectPBXPartialAndOnAir(t *testing.T) {
 		vec: map[string][]promSample{
 			queryPBXEndpoints: {
 				sample(2, "resource", "line1"),
-				sample(1, "resource", "line2"), // offline
+				sample(1, "resource", "line2"),
 				sample(2, "resource", "line3"),
-				sample(0, "resource", "line4"), // unknown
+				sample(0, "resource", "line4"),
 			},
 			queryPBXTrunks: {
 				sample(1, "username", "sip:168847_cathy@montreal10.voip.ms"),
 				sample(1, "username", "sip:168847_recorded@montreal10.voip.ms"),
-				sample(2, "username", "sip:168847_sandbox@montreal10.voip.ms"), // rejected
-				sample(0, "username", "sip:168847_1994@montreal10.voip.ms"),    // unregistered
+				sample(2, "username", "sip:168847_sandbox@montreal10.voip.ms"),
+				sample(0, "username", "sip:168847_1994@montreal10.voip.ms"),
 			},
 			queryPBXCalls: {sample(1)},
 		},
@@ -117,8 +117,6 @@ func TestCollectPBXPartialAndOnAir(t *testing.T) {
 }
 
 func TestCollectPBXAbsent(t *testing.T) {
-	// No PBX namespace scraped at all: every query returns an empty vector
-	// (a real Prometheus "success" with no series), not an error.
 	src := &cannedProm{}
 
 	pbx, err := collectPBX(context.Background(), src)

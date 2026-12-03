@@ -15,9 +15,6 @@ import { CopyButton } from './copy-button';
 import { OutgoingWebhook } from './outgoing-webhook';
 import { WebhookViewer } from './webhook-viewer';
 
-// The project page: the endpoint panel, the outgoing sender and the feed,
-// whose state lives in useWebhookFeed.
-
 interface WebhookSectionProps {
   projectSlug: string;
 }

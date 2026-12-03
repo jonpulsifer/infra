@@ -1,10 +1,3 @@
-# Tinkerbell on spore: the embedded binary runs kube-apiserver, etcd, Tink and Rufio for folly's
-# Talos reprovisioning, and Smee when homelab.tinkerbell.smee.enable is on. Smee answers PXE as a
-# proxy DHCP server on the bootstrap VLAN only, names the signed iPXE that dnsmasq serves over TFTP
-# (./talos-boot.nix), serves each MAC's iPXE script on port 7080 and receives HookOS's syslog. With
-# it off, UniFi's DHCP alone names the iPXE, the iPXE's own menu boots HookOS, and
-# ./hookos-syslog.nix receives the syslog. With it on, homelab.tinkerbell.smee.dhcp turns the proxy
-# offer off on its own, for a VLAN where Kea (./kea.nix) answers the relayed DHCP.
 {
   config,
   lib,
@@ -20,17 +13,9 @@ let
 
   # renovate: datasource=github-releases depName=tinkerbell/tinkerbell
   version = "v0.26.0";
-  # tinkerbell-embedded-linux-arm64 in the release's checksums-embedded.txt. Renovate cannot update it.
   sha256 = "e76cac8bd46a5a4123c5ac87dae18e68b72f60b4eaa6e73247f1364c92382b16";
 
-  # Under dnsmasq's TFTP root; Smee names it in its offer to UEFI x86-64 PXE clients (arch 7).
   ipxeFile = "talos/${site}/ipxe-amd64-secureboot.efi";
-  # Some firmware (riptide's) takes Smee's ProxyDHCP offer over UniFi's. With allowPXE off, Smee
-  # names /<mac>/netboot-not-allowed on spore's TFTP; fleetd (./fleetd.nix) links that path to the
-  # same signed iPXE for each MAC NetBox holds, and the iPXE falls back to its own menu when Smee
-  # has no script.
-  # nginx's base for the signed HookOS UKI. Smee's default HookOS script reads it; a Hardware
-  # object's netboot.ipxe.url replaces that script, so Secure Boot nodes never use it.
   osieUrl = "http://${bootstrapIp}/talos/${site}";
 
   apiPort = 6443;
@@ -53,9 +38,6 @@ let
       '';
 
   credentials = "/run/credentials/tinkerbell.service";
-  # The enrollment name's public certificate (./fleetd.nix): the Tink server presents it to
-  # HookOS's agent, whose signed command line names it and sets tinkerbell_tls=true, so a host on
-  # the Kubernetes network cannot stand in for the server and hand the agent actions.
   enrollHost = "enroll.${(import ../lib/fleet.nix).dnsZone}";
   acmeDir = config.security.acme.certs.${enrollHost}.directory;
   secrets = [
@@ -67,13 +49,6 @@ let
     "service-account-key"
   ];
 
-  # Flux on folly applies the objects in clusters/folly/tinkerbell/ to this namespace, as the client
-  # certificate CN that scripts/tinkerbell-certs.sh --client issues. RBAC cannot be bootstrapped by
-  # the identity it authorizes, so tinkerbell-rbac applies it with the admin certificate. Git holds
-  # the Template and the BMC Secrets, so those are the kinds Flux may write; fleetd (./fleetd.nix)
-  # owns the Hardware, Machine and Workflow objects with the admin certificate, and Flux only reads
-  # them. A Template decides what HookOS runs as root, so a compromise of folly reaches that far and
-  # no further.
   namespace = "tinkerbell";
   fluxUser = "folly-flux";
   manage = [
@@ -173,8 +148,6 @@ let
     '';
   };
 
-  # Tinkerbell's own services reach the API as system:masters through this file, and root on spore
-  # through /etc/tinkerbell/kubeconfig, which reads the same certificates from sops-nix.
   kubeconfigFrom =
     dir:
     pkgs.writeText "tinkerbell-kubeconfig.json" (
@@ -217,7 +190,6 @@ let
     "--backend-kube-config=${kubeconfig}"
     "--etcd-dir=%S/tinkerbell/etcd"
     "--etcd-servers=http://localhost:2379"
-    # Every address, so localhost serves the kubeconfig above; the firewall admits the Anchor network and the tailnet.
     "--kube-apiserver-bind-address=0.0.0.0"
     "--secure-port=${toString apiPort}"
     "--kube-apiserver-tls-cert-file=%d/server-crt"
@@ -226,12 +198,9 @@ let
     "--service-account-key-file=%d/service-account-key"
     "--service-account-signing-key-file=%d/service-account-key"
     "--service-account-issuer=https://kubernetes.default.svc"
-    # The apiserver defaults to AlwaysAllow with anonymous requests on.
     "--anonymous-auth=false"
     "--authorization-mode=RBAC"
 
-    # TLS on the Tink server's gRPC port. The same flags start an HTTPS copy of Smee's HTTP on
-    # 7443, which no firewall rule admits.
     "--tls-cert-file=%d/tls-crt"
     "--tls-key-file=%d/tls-key"
     "--ipxe-script-tink-server-use-tls=true"
@@ -245,20 +214,16 @@ let
     "--http-port=${toString httpPort}"
     "--tink-server-bind-addr=${bootstrapIp}"
     "--tink-server-bind-port=${toString tinkServerPort}"
-    # HookOS sends its syslog to syslog_host= on its command line; Smee writes it to the journal.
     "--syslog-enabled=true"
     "--syslog-bind-addr=${bootstrapIp}"
     "--syslog-bind-port=${toString syslogPort}"
 
-    # proxy answers only MACs that have a Hardware object; UniFi leases the address.
     "--dhcp-enabled=${lib.boolToString cfg.smee.dhcp}"
     "--dhcp-mode=proxy"
     "--dhcp-bind-interface=${iface}"
-    # A Smee TFTP listener collides with dnsmasq's and stops Smee answering at all.
     "--tftp-server-enabled=false"
     "--dhcp-tftp-ip=${bootstrapIp}"
     "--ipxe-override-arch-mapping=7=${ipxeFile}"
-    # Smee's own iPXE binaries are unsigned; Secure Boot nodes boot only ours.
     "--ipxe-http-binary-enabled=false"
     "--ipxe-http-script-osie-url=${osieUrl}"
   ];
@@ -293,8 +258,6 @@ in
       restartUnits = [ "tinkerbell.service" ];
     });
 
-    # 10257 (the embedded controller manager) listens on every address and has no flag, so no rule admits it.
-    # The HTTP port stays bound with Smee off, for the binary's health and metrics; nothing on the VLAN needs it then.
     networking.firewall.interfaces = {
       ${iface} = {
         allowedTCPPorts = lib.optional cfg.smee.enable httpPort ++ [ tinkServerPort ];
@@ -326,7 +289,6 @@ in
         "network-online.target"
         "acme-${enrollHost}.service"
       ];
-      # Tinkerbell exits when its apiserver is not healthy within 20s; keep retrying until it is.
       startLimitIntervalSec = 0;
       environment.HOME = "%S/tinkerbell";
       serviceConfig = {
@@ -379,7 +341,6 @@ in
       };
     };
 
-    # Re-applies the namespace and Flux's Role whenever Tinkerbell starts, so a wiped etcd gets them back.
     systemd.services.tinkerbell-rbac = {
       description = "Namespace and RBAC for Flux on folly in Tinkerbell's API";
       wantedBy = [

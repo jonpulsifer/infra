@@ -1,7 +1,3 @@
-/**
- * Loading, failure and not-found states for the screens in this directory. A
- * loading state takes its screen's `Page` width, so nothing shifts on arrival.
- */
 import { Button } from '../ui/button.tsx';
 import { ErrorState } from '../ui/error-state.tsx';
 import { Page } from '../ui/page.tsx';
@@ -41,10 +37,6 @@ export function DetailSkeleton() {
   );
 }
 
-/**
- * One loading section of the Connections screen. It has no `Page`, since the
- * Targets and Repositories sections render inside `ConnectionsSettings`.
- */
 export function SectionSkeleton({ rows }: { rows: number }) {
   return (
     <div className="flex flex-col gap-4 py-6">
@@ -72,7 +64,6 @@ export function ScreenFailure({
   );
 }
 
-/** An id in the path that names nothing. */
 export function ScreenNotFound({
   title,
   message,
@@ -102,10 +93,6 @@ export function ScreenNotFound({
   );
 }
 
-/**
- * Two overlapping ledger pages as one, keyed by id with `first` winning, newest
- * first. A re-read first page overlaps the older pages already loaded below it.
- */
 export function mergeLedger<T extends { readonly id: number }>(
   first: readonly T[],
   second: readonly T[],

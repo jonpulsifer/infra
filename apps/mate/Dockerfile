@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# mate: one Bun process that runs its source as committed, with no build step.
 FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
@@ -11,8 +9,6 @@ RUN apk add --no-cache bash curl unzip \
   && curl -fsSL https://bun.sh/install | bash -s -- "bun-v${BUN_VERSION}"
 
 FROM base AS pruner
-# At least 2.11.2: 2.10.3's prune drops a nested lockfile entry that pi-ai's
-# dependencies need, and the frozen install then refuses it.
 # renovate: datasource=npm depName=turbo
 ARG TURBO_VERSION=2.11.9
 WORKDIR /app
@@ -31,15 +27,10 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps --chmod=755 /app ./
 COPY --from=pruner --chmod=755 /app/out/full/apps/mate/src ./apps/mate/src
-# `deps` has only the workspace manifests and symlinks, so each package's
-# source comes from `pruner`.
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-hands/src ./packages/mate-hands/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-protocol/src ./packages/mate-voice-protocol/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-speech/src ./packages/mate-voice-speech/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/pi-store-postgres/src ./packages/pi-store-postgres/src
-# The agent's profile: the system prompt is the persona, the owner's AGENTS.md,
-# the overrides, AGENTS.md plus an index of these skills. turbo prune leaves
-# them out, so they come from the raw context.
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/persona.md /app/apps/mate/profile/persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/memory.md /app/apps/mate/profile/memory.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/owner-agents.md /app/apps/mate/profile/owner-agents.md

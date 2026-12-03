@@ -1,11 +1,5 @@
-/**
- * A Google that is not Google: one RSA keypair, one JWKS, and ID tokens signed
- * with it. The server is pointed at the JWKS as a `data:` URL, so no second
- * server runs. Everything is a real signature; only the trusted key is fake.
- */
 import { base64urlEncode } from '@repo/archive/bytes';
 
-/** The audiences the test server accepts: a service account's and gcloud's. */
 export const AUDIENCE = 'https://kthx.dev';
 export const GCLOUD_AUDIENCE = '32555940559.apps.googleusercontent.com';
 export const ISSUER = 'https://accounts.google.com';
@@ -25,7 +19,6 @@ async function keypair(): Promise<CryptoKeyPair> {
   ])) as CryptoKeyPair;
 }
 
-/** The published key, and one published nowhere. */
 const signing = await keypair();
 const stray = await keypair();
 
@@ -34,7 +27,6 @@ const jwk = (await crypto.subtle.exportKey('jwk', signing.publicKey)) as Record<
   unknown
 >;
 
-/** What `Config.jwksUrl` points at. */
 export const JWKS_URL = `data:application/json,${encodeURIComponent(
   JSON.stringify({ keys: [{ ...jwk, kid: KID, alg: 'RS256', use: 'sig' }] }),
 )}`;
@@ -43,13 +35,10 @@ const segment = (value: unknown): string =>
   base64urlEncode(new TextEncoder().encode(JSON.stringify(value)));
 
 export interface Minted {
-  /** Merged over the defaults; `undefined` drops a claim. */
   readonly claims?: Record<string, unknown>;
-  /** Signed with a key the JWKS does not carry. */
   readonly unpublished?: boolean;
 }
 
-/** A valid ID token for `email`; a test names only the claim it attacks. */
 export async function idToken(
   email = 'owner@example.com',
   options: Minted = {},

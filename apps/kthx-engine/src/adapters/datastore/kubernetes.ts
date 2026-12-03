@@ -1,7 +1,3 @@
-/**
- * Datastores on a Kubernetes Target: a server-side apply of an operator's
- * custom resource, then a poll. The operator on the far side is the controller.
- */
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
 import { isLabel } from '../../domain/naming.ts';
 import {
@@ -31,11 +27,6 @@ import type {
   DatastoreState,
 } from './contract.ts';
 
-/**
- * The operator serving each engine; capability discovery probes these same
- * kinds. `podLabel` is an operator convention whose value is the resource's
- * name. If an operator renames it, policies select nothing and deny holds.
- */
 export const ENGINE_KINDS = {
   postgres: {
     apiVersion: 'postgresql.cnpg.io/v1',
@@ -60,11 +51,6 @@ const NETWORK_POLICY = {
   plural: 'networkpolicies',
 } as const;
 
-/**
- * The CloudNativePG backup objects. The installation provides the store in the
- * datastore namespace; a Postgres Datastore archives to it when there is
- * exactly one, so the engine never has to name a bucket.
- */
 const OBJECT_STORE = {
   apiVersion: 'barmancloud.cnpg.io/v1',
   kind: 'ObjectStore',
@@ -77,25 +63,17 @@ const SCHEDULED_BACKUP = {
   plural: 'scheduledbackups',
 } as const;
 
-/** The plugin that archives WAL and takes base backups into an ObjectStore. */
 const BARMAN_PLUGIN = 'barman-cloud.cloudnative-pg.io';
 
-/**
- * Both operators suffix this name for child objects and pods; 50 leaves room
- * for every suffix. Refused, never truncated, because a human typed it.
- */
 const NAME_LIMIT = 50;
 
-/** The Valkey operator's `resourcePrefix` on everything it creates. */
 const VALKEY_RESOURCE_PREFIX = 'valkey-';
 
 export interface KubernetesDatastoreOptions {
-  /** Minted per request, never stored. */
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
 }
 
-/** Raised when core asks for something this adapter cannot write. */
 export class DatastoreRequestError extends Error {
   override readonly name = 'DatastoreRequestError';
 }
@@ -122,13 +100,9 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
       );
     }
 
-    // Never an App's namespace: a Datastore outlives its Apps. A ref naming
-    // another namespace stays there, since CloudNativePG cannot move a PVC.
     const namespace = datastoreNamespaceFor(connection);
     const api = this.api(connection);
     const size = `${request.storageGiB}Gi`;
-    // Archiving from the first WAL segment; the base backup schedule waits for
-    // `protect`, since a backup of a Cluster still bootstrapping fails.
     const object =
       request.engine === 'postgres'
         ? postgresObject(
@@ -139,8 +113,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
             request.serverName ?? null,
           )
         : valkeyObject(namespace, request.name, size);
-    // Server-side apply keeps this idempotent without a read-first check that
-    // would race the operator.
     await api.apply(object, ENGINE_KINDS[request.engine].plural);
     return refOf(request.engine, namespace, request.name);
   }
@@ -167,12 +139,9 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
       parsed.engine === 'postgres'
         ? postgresStatus(object)
         : valkeyStatus(object);
-    // Only once LIVE, so no App is configured against a half-built credential.
     const connectionRef =
       status.phase === 'LIVE' ? await this.connectionFor(api, parsed) : null;
 
-    // An operator whose pods admission refuses still reports itself working, so
-    // a refusal event outranks its status line. The phase stays as it is.
     const detail =
       status.phase === 'LIVE'
         ? status.detail
@@ -187,10 +156,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     };
   }
 
-  /**
-   * Unfiltered: the operator's status says why it is not LIVE, and no field
-   * holds a credential, since CloudNativePG only names its Secret.
-   */
   async describe(
     target: DeployTarget,
     ref: DatastoreRef,
@@ -214,17 +179,12 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     if (connection === null || parsed === null) return;
 
     const kind = ENGINE_KINDS[parsed.engine];
-    // `KubernetesApi.delete` tolerates a 404. The operator garbage-collects the
-    // children it owns.
     await this.api(connection).delete({
       apiVersion: kind.apiVersion,
       plural: kind.plural,
       namespace: parsed.namespace,
       name: parsed.name,
     });
-    // Nothing garbage-collects the policy or the backup schedule. Outside the
-    // datastore namespace the Role grants neither, and a 403 would make the
-    // row undeletable.
     if (parsed.namespace !== datastoreNamespaceFor(connection)) return;
     await this.api(connection).delete({
       ...NETWORK_POLICY,
@@ -240,15 +200,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     }
   }
 
-  /**
-   * Re-applies the Cluster with the namespace's ObjectStore as its WAL
-   * archiver, then adds its daily ScheduledBackup once the Cluster is Ready
-   * with the archiver already in place: the schedule's first backup runs on
-   * creation, and fails against an instance still restarting to load the
-   * plugin. `false` for a Valkey, for a ref outside the datastore namespace,
-   * and when the namespace offers no store or more than one: the engine does
-   * not guess where a database's history goes.
-   */
   async protect(
     target: DeployTarget,
     ref: DatastoreRef,
@@ -273,9 +224,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     const spec = live?.spec as
       | { storage?: { size?: unknown }; plugins?: { name?: string }[] }
       | undefined;
-    // The size comes from the live object: the request that provisioned it is
-    // not kept, and a whole-object apply is the only safe one. Omitting a field
-    // this manager owns would release it, and the operator then drops it.
     const size = spec?.storage?.size;
     if (typeof size !== 'string') return false;
 
@@ -295,11 +243,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     return true;
   }
 
-  /**
-   * An ingress-only NetworkPolicy per Datastore, over the deny floor the
-   * installation ships in the datastore namespace. `false` for a ref in any
-   * other namespace: it has no floor, and the Role there cannot write policies.
-   */
   async permit(
     target: DeployTarget,
     ref: DatastoreRef,
@@ -316,10 +259,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
 
     const api = this.api(connection);
     if (namespaces.length === 0) {
-      // Deleted, because an empty `from` reads like a truncated policy.
-      //
-      // ponytail: this also drops the sibling grant, so a detached multi-pod
-      // datastore would lose replication. Every Datastore is one instance.
       await api.delete({
         ...NETWORK_POLICY,
         namespace: parsed.namespace,
@@ -342,15 +281,10 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
         },
         spec: {
           podSelector: ownPods,
-          // Ingress only: an egress rule would cut off CloudNativePG's instance
-          // manager and the operators' DNS.
           policyTypes: ['Ingress'],
           ingress: [
             {
               from: [
-                // Its own pods only, for replication and the cluster bus.
-                // A bare `podSelector: {}` would open every App's Valkey to
-                // the others.
                 { podSelector: ownPods },
                 ...namespaces.map((namespace) => ({
                   namespaceSelector: {
@@ -367,10 +301,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     return true;
   }
 
-  /**
-   * The newest warning event refusing one of this datastore's objects, in the
-   * cluster's words. Never throws: a failed read leaves the operator's status.
-   */
   private async refusal(
     api: KubernetesApi,
     parsed: ParsedRef,
@@ -380,8 +310,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
       .catch(() => null);
     if (events === null) return undefined;
 
-    // Both operators name children after the resource, Valkey behind a prefix,
-    // which keeps a neighbour's refusal out of this `detail`.
     const stems = [parsed.name, `${VALKEY_RESOURCE_PREFIX}${parsed.name}`];
     const refusals = (events as readonly RefusalEvent[]).filter((event) => {
       const involved = event.involvedObject?.name;
@@ -397,8 +325,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     });
     if (refusals.length === 0) return undefined;
 
-    // Newest wins. Both timestamp fields are RFC 3339 in UTC, so they order as
-    // strings.
     let latest = refusals[0]!;
     for (const event of refusals) {
       if (timeOf(event) > timeOf(latest)) latest = event;
@@ -421,12 +347,8 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
     parsed: ParsedRef,
   ): Promise<DatastoreConnection | null> {
     if (parsed.engine === 'postgres') {
-      // CNPG's app Secret, asserted unread: LIVE is Ready, written after
-      // bootstrap, and a read grant would cover every Secret.
       return `secret://${parsed.namespace}/${parsed.name}-app`;
     }
-    // The operator's Service name is a convention, so it is confirmed: a
-    // wrong guess reports no connection, never a dead address.
     const service = `${VALKEY_RESOURCE_PREFIX}${parsed.name}`;
     const found = await api.get({
       apiVersion: 'v1',
@@ -434,7 +356,6 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
       namespace: parsed.namespace,
       name: service,
     });
-    // `redis://`: this fills `REDIS_URL`, and its clients reject `valkey://`.
     return found === null
       ? null
       : `redis://${service}.${parsed.namespace}.svc:6379`;
@@ -455,13 +376,6 @@ function metadataOf(
   };
 }
 
-/**
- * No `storageClass`: the cluster default decides, and naming one would put an
- * installation fact in the software. `store` names the namespace's
- * ObjectStore, or `null` for a Cluster that archives nowhere. `serverName` is
- * the archive prefix of this generation of the Datastore; `null` leaves the
- * plugin's default, the Cluster name.
- */
 function postgresObject(
   namespace: string,
   name: string,
@@ -474,7 +388,6 @@ function postgresObject(
     apiVersion: kind.apiVersion,
     kind: kind.kind,
     metadata: metadataOf(namespace, name),
-    // ponytail: one instance. Raise `instances` on the request once one needs it.
     spec: {
       instances: 1,
       ...(store === null
@@ -512,27 +425,17 @@ function valkeyObject(
     apiVersion: kind.apiVersion,
     kind: kind.kind,
     metadata: metadataOf(namespace, name),
-    // A single primary, like `instances: 1`. `persistence` is set because the
-    // operator's default is ephemeral.
     spec: {
       shards: 1,
       replicas: 0,
       persistence: { size },
-      // The namespace enforces restricted Pod Security and the operator
-      // sets no security context, so without this every pod is refused.
-      //
-      // `runAsUser` because the valkey image has no `USER` and would be
-      // refused as root. 999/1000 is the valkey user that image creates.
       podSecurityContext: {
         runAsNonRoot: true,
         runAsUser: 999,
         runAsGroup: 1000,
-        // The volume, group-owned so the same identity can write it.
         fsGroup: 1000,
         seccompProfile: { type: 'RuntimeDefault' },
       },
-      // Container-only fields `restricted` demands. The operator builds two
-      // containers; the exporter sidecar has its own field, below.
       containers: [
         {
           name: 'server',
@@ -542,19 +445,11 @@ function valkeyObject(
           },
         },
       ],
-      // Off: the pod block runs every container as the valkey uid, which the
-      // exporter image has no reason to accept. `enabled` has no CRD default.
       exporter: { enabled: false },
     },
   };
 }
 
-/**
- * A daily base backup through the plugin; WAL archiving is continuous. The
- * first runs on creation, so a Datastore has a recovery point within minutes.
- * Backup objects are owned by the schedule, and the store's retention policy,
- * not this object, prunes the archive.
- */
 function scheduledBackup(namespace: string, name: string): KubernetesObject {
   return {
     apiVersion: SCHEDULED_BACKUP.apiVersion,
@@ -571,21 +466,12 @@ function scheduledBackup(namespace: string, name: string): KubernetesObject {
   };
 }
 
-/**
- * CloudNativePG's six-field cron, in UTC. The hour is fixed; the minute is
- * spread by name so a fleet's base backups never all start together.
- */
 function backupSchedule(name: string): string {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return `0 ${hash % 60} 6 * * *`;
 }
 
-/**
- * The namespace's one ObjectStore, or `null`. A cluster without the kind (no
- * plugin installed) and a grant that does not reach it both offer none, so
- * provisioning works as before. Several stores offer no default either.
- */
 async function storeIn(
   api: KubernetesApi,
   namespace: string,
@@ -610,14 +496,11 @@ interface RefusalEvent {
   type?: string;
   reason?: string;
   message?: string;
-  /** Core v1 events, which both operators write. */
   lastTimestamp?: string;
-  /** Set instead by writers through `events.k8s.io`. */
   eventTime?: string;
   involvedObject?: { name?: string };
 }
 
-/** Empty when neither stamp is set, which sorts below every stamped event. */
 function timeOf(event: RefusalEvent): string {
   return event.lastTimestamp ?? event.eventTime ?? '';
 }
@@ -628,10 +511,6 @@ interface EngineStatus {
   detail?: string;
 }
 
-/**
- * The `Ready` condition, because `status.phase` is prose the operator may
- * reword. No condition yet means still coming up.
- */
 function postgresStatus(object: KubernetesObject): EngineStatus {
   const status = object.status as
     | {
@@ -652,10 +531,6 @@ function postgresStatus(object: KubernetesObject): EngineStatus {
   return { phase: 'WAITING' };
 }
 
-/**
- * `Degraded` is terminal: the operator cannot form the cluster, and nothing in
- * core times a datastore out.
- */
 function valkeyStatus(object: KubernetesObject): EngineStatus {
   const status = object.status as
     | { state?: string; reason?: string; message?: string }
@@ -681,7 +556,6 @@ interface ParsedRef {
   name: string;
 }
 
-/** `<engine>/<namespace>/<name>`, parsed only in this file. */
 function refOf(
   engine: DatastoreEngine,
   namespace: string,
@@ -690,10 +564,6 @@ function refOf(
   return `${engine}/${namespace}/${name}`;
 }
 
-/**
- * Datastore names are unique per vessel, so these cannot collide. The prefix
- * sets them apart from the floor beside them.
- */
 function policyName(name: string): string {
   return `spindrift-${name}`;
 }
@@ -713,10 +583,6 @@ function connectionOf(
   return target.connection.adapter === 'kubernetes' ? target.connection : null;
 }
 
-/**
- * A DNS label may hold hyphens and a bare Postgres identifier may not.
- * Substituted so nobody has to quote the name in `psql`.
- */
 function identifier(name: string): string {
   return name.replace(/-/g, '_');
 }

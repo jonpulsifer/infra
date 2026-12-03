@@ -71,7 +71,6 @@ class Browser implements CallSocket {
   }
 }
 
-/** A lane that says its words in order, waiting on `gate` before each after the first. */
 function lane(words: string[], gate?: Promise<void>): VoiceLane {
   return {
     async *reply(_turns, signal) {
@@ -234,7 +233,6 @@ describe('a browser call', () => {
     await settle();
     tts?.receive({ audio: 'AQA=', contextId: 'u1' });
     expect(browser.audio).toHaveLength(1);
-    // A second partial of the same utterance is not another barge-in.
     h.scribe()?.receive({ message_type: 'partial_transcript', text: 'wait a' });
     expect(call.counts.bargeIns).toBe(1);
   });

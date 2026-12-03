@@ -1,10 +1,3 @@
-// keylime-policy-render writes each profile in apps/fleetd/attest/policy/ as
-// the measured-boot reference state Keylime's fleetd-profile policy reads,
-// one <profile>.json per profile, for the running node: required_authorities
-// is the profile's renew_required_authorities. `mise run keylime:render-policies`
-// writes them to clusters/folly/apps/keylime/policies/, and -check exits 1
-// when a committed file differs from a fresh render, so a profile change
-// that misses the render fails CI.
 package main
 
 import (
@@ -71,8 +64,6 @@ func run(profiles, out string, check bool) error {
 	return nil
 }
 
-// Render is the file for one profile: indented JSON with sorted keys and a
-// trailing newline, so a re-render of an unchanged profile is a no-op.
 func Render(p *attest.Policy) ([]byte, error) {
 	b, err := json.MarshalIndent(attest.KeylimeRefstate(p, true), "", "  ")
 	if err != nil {

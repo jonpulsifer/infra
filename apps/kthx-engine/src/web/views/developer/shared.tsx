@@ -1,7 +1,3 @@
-/**
- * What the CLI, SDK and MCP pages share: the one read they make, and the block
- * a command or a snippet is copied from.
- */
 import type { ReactNode } from 'react';
 import type { DeveloperSurfaces } from '../../../commands/developer/surfaces.ts';
 import { useRead } from '../../poll.ts';
@@ -14,7 +10,6 @@ export function Snippet({
   label,
   text,
 }: {
-  /** What is copied, for the control's accessible name. */
   readonly label: string;
   readonly text: string;
 }) {
@@ -55,19 +50,16 @@ export function Prose({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** Said in place of any address, so no page falls back to a literal one. */
 export function NoKthx({ what }: { readonly what: string }) {
   return (
     <EmptyState title="This installation names no kthx">{what}</EmptyState>
   );
 }
 
-/** Reads once: nothing on these pages changes while they are open. */
 export function SurfacesScreen({
   title,
   children,
 }: {
-  /** Names the failure, as in "Failed to load the CLI page". */
   readonly title: string;
   readonly children: (surfaces: DeveloperSurfaces) => ReactNode;
 }) {

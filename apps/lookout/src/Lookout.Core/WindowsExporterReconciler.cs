@@ -1,12 +1,5 @@
 namespace Lookout;
 
-/// <summary>
-/// windows_exporter from its MSI. The MSI writes --collectors.enabled onto the
-/// service command line, and a flag beats config.yaml, so a wrong collector
-/// list means a reinstall, never a config edit. Windows Installer treats /i of
-/// an installed version as a reconfiguration, which this MSI fails with 1603,
-/// so the installed product is removed first.
-/// </summary>
 public sealed class WindowsExporterReconciler(ISystem system) : IComponentReconciler
 {
     public string Name => "windows_exporter";
@@ -92,7 +85,6 @@ public static class Msi
         return result.ExitCode;
     }
 
-    /// <summary>Removes a product by its ProductCode, or by the path of the MSI that installed it.</summary>
     public static async Task<int> UninstallAsync(ISystem system, string product, CancellationToken ct)
     {
         var result = await system.RunAsync("msiexec.exe", $"/x {product} /qn /norestart", ct);

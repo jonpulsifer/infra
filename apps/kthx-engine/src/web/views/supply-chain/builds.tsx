@@ -1,4 +1,3 @@
-/** The Builds ledger. A waiting Build shows why in the Artifact column. */
 import { useEffect, useState } from 'react';
 import type { BuildListItem } from '../../../commands/views.ts';
 import { command, type OutputOf } from '../../client.ts';
@@ -21,10 +20,6 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, mergeLedger, ScreenFailure } from '../screen.tsx';
 import { SupplyChainFlow, SupplyChainTabs } from './tabs.tsx';
 
-/**
- * A Build waiting on configuration reads `warning`, since only an operator can
- * unblock it. Shared with the Overview so a Build has one colour everywhere.
- */
 export function buildTone(
   build: Pick<BuildListItem, 'status' | 'dispatchWaitingOn'>,
 ): ExplorerTone {
@@ -273,7 +268,6 @@ export function BuildLedger({
   );
 }
 
-/** Read once per selection, so its steps do not follow a running attempt. */
 function BuildEvidence({ buildId }: { readonly buildId: number }) {
   const [state, setState] = useState<
     | { type: 'loading' }
@@ -329,10 +323,6 @@ function BuildEvidence({ buildId }: { readonly buildId: number }) {
   );
 }
 
-/**
- * Each tick merges the newest page over the older pages the reader loaded, and
- * keeps the reader's `nextBefore` so paging does not restart at the top.
- */
 export function BuildsScreen({
   onNavigate,
 }: {

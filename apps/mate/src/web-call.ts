@@ -1,21 +1,3 @@
-/**
- * Browser voice calls on the web port's `/talk`. The browser sends its
- * microphone as binary frames of PCM s16le mono at 48 kHz, 20 ms each, and
- * `{ "type": "hangup" }` as text. mate sends the voice back as binary frames
- * of PCM s16le mono at 24 kHz, and these text frames:
- *
- * - `{ type: 'ready', thread }`: the call is up, and its lines land in `thread`.
- * - `{ type: 'heard', text, final }`: the person's words, interim or committed.
- * - `{ type: 'saying', text }`: mate's reply so far, which replaces the last one.
- * - `{ type: 'hush' }`: the person spoke over mate; stop playback now.
- * - `{ type: 'ended', reason }`: the call is over; the socket closes next.
- *
- * Each call runs one Scribe session and one text-to-speech session and a
- * `Talk` with the voice lane and the voice tools. The browser cancels its own
- * echo, so there is no echo guard: any words while mate is speaking are a
- * barge-in. A person has one call at a time; a new one replaces the old.
- * Logs carry the person's id and counts, never words and never a login.
- */
 import { existsSync } from 'node:fs';
 import {
   type Connect,
@@ -42,13 +24,9 @@ import {
 } from './voice-tools.ts';
 
 export const TALK_PATH = '/talk';
-/** One 20 ms frame of 48 kHz s16le mono, the unit Scribe's chunks count. */
 export const FRAME_BYTES = 1_920;
-/** The largest binary or text frame a browser may send. */
 export const MAX_FRAME_BYTES = 64 * 1024;
-/** How long the browser's player lags what was sent: its jitter buffer. */
 export const PLAYOUT_SLACK_MS = 300;
-/** How often a call checks whether it went quiet. */
 export const IDLE_CHECK_MS = 15_000;
 const BYTES_PER_MS = (TTS_OUTPUT_RATE * 2) / 1_000;
 
@@ -61,26 +39,17 @@ export type ToBrowser =
 
 const FromBrowser = z.object({ type: z.literal('hangup') });
 
-/** Who is calling: an entry of the people registry. */
 export interface TalkPerson {
-  /** Public-safe; it goes into logs. */
   readonly id: string;
   readonly name: string;
-  /** The person's ElevenLabs voice; null takes the configured default. */
   readonly voiceId: string | null;
 }
 
-/** The browser's end of a call. */
 export interface CallSocket {
   send(data: string | Uint8Array): void;
   close(code: number, reason: string): void;
 }
 
-/**
- * What the call's tools reach in mate, for one person's thread: `startTask`
- * posts the task in the thread as the person and runs a turn there, under
- * the thread's profile; `recall` is null unless that profile grants recall.
- */
 export type CallWork = Omit<VoiceWork, 'people'>;
 
 export interface WebCallCounts {
@@ -90,7 +59,6 @@ export interface WebCallCounts {
   ignored: number;
 }
 
-/** Test seams for the sessions' own timers. */
 export interface SpeechTimers {
   setTimer?: typeof setTimeout;
   clearTimer?: typeof clearTimeout;
@@ -105,13 +73,11 @@ export interface WebCallOptions extends CallRequest {
   lane: VoiceLane | null;
   clock: Clock;
   log: Log;
-  /** Called once, when the call ends for any reason. */
   onEnd(reason: string): void;
   onTaskResult(task: string, result: string): void;
   timers?: SpeechTimers;
 }
 
-/** The lane's system prompt for a browser call with `name`. */
 export function webVoicePrompt(
   name: string,
   voiceProfile?: VoiceProfile | null,
@@ -124,10 +90,6 @@ Answer in one or two short sentences of plain spoken English, forty words at mos
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
-/**
- * Where the voice plays: the browser. Audio goes out as it arrives, and the
- * call counts what it sent to know when the browser has played it all.
- */
 class BrowserPlayback implements SpeechPlayback {
   private busyUntil = 0;
 
@@ -162,7 +124,6 @@ class BrowserPlayback implements SpeechPlayback {
     };
   }
 
-  /** The browser was told to hush; nothing it holds plays. */
   stop(): void {
     this.busyUntil = 0;
   }
@@ -173,7 +134,6 @@ export class WebCall {
   private readonly tts: TtsSession;
   private readonly talk: Talk;
   private readonly started: StartedTask[] = [];
-  /** Bytes of a frame the browser split across messages. */
   private partial: Buffer = Buffer.alloc(0);
   private saying = '';
   private bargedIn = false;
@@ -253,7 +213,6 @@ export class WebCall {
     return !this.ended;
   }
 
-  /** Tells the browser the call is up and starts hearing. */
   start(): void {
     const { person, thread, log } = this.options;
     log.info('web call: open', { person: person.id });
@@ -262,7 +221,6 @@ export class WebCall {
     void this.scribe.start();
   }
 
-  /** A binary frame from the browser: microphone PCM. */
   audio(data: Uint8Array): void {
     if (this.ended) return;
     let bytes = Buffer.concat([this.partial, Buffer.from(data)]);
@@ -274,7 +232,6 @@ export class WebCall {
     this.partial = Buffer.from(bytes);
   }
 
-  /** A text frame from the browser. */
   text(data: string): void {
     if (this.ended) return;
     let raw: unknown;
@@ -294,7 +251,6 @@ export class WebCall {
     if (thread === this.options.thread) void this.talk.announce(task, result);
   }
 
-  /** Ends the call: tells the browser why and closes its socket. Idempotent. */
   end(reason: string): void {
     if (this.ended) return;
     this.ended = true;
@@ -331,7 +287,6 @@ export class WebCall {
     ).filter((tool) => tool.name !== CHANNEL_MEMBERS_TOOL);
   }
 
-  /** Scribe's words. Any while mate is speaking are a barge-in. */
   private heard(text: string, final: boolean): void {
     if (this.ended) return;
     this.lastActivity = this.options.clock.now();
@@ -360,7 +315,6 @@ export class WebCall {
     if (final) this.saying = '';
   }
 
-  /** A whole line outside a reply: the result of work started from the call. */
   private say(text: string): void {
     if (this.ended) return;
     this.lastActivity = this.options.clock.now();
@@ -415,15 +369,12 @@ export interface CallRequest {
   voiceProfile?: VoiceProfile | null;
   socket: CallSocket;
   work: CallWork | null;
-  /** Each committed line of the call, for its thread. */
   transcript(role: 'user' | 'agent', text: string): void;
 }
 
-// Bun's WebSocket takes request headers; the standard constructor does not.
 const connectWithHeaders: Connect = (url, headers) =>
   new WebSocket(url, { headers } as never);
 
-/** Every open browser call, one per person. */
 export class WebCalls {
   private readonly calls = new Map<string, WebCall>();
   private lane: VoiceLane | null = null;
@@ -434,7 +385,6 @@ export class WebCalls {
     this.lane = lane;
   }
 
-  /** The person's call, if one is open. */
   of(personId: string): WebCall | undefined {
     return this.calls.get(personId);
   }
@@ -443,7 +393,6 @@ export class WebCalls {
     return this.calls.size;
   }
 
-  /** Opens a call; the person's open call, if any, ends as `replaced`. */
   open(request: CallRequest): WebCall {
     const { config, clock, log, timers } = this.options;
     const { person } = request;
@@ -471,13 +420,11 @@ export class WebCalls {
     return call;
   }
 
-  /** Ends every call, as mate stops. */
   stop(reason = 'restarting'): void {
     for (const call of [...this.calls.values()]) call.end(reason);
   }
 }
 
-/** What a `/talk` socket carries from the upgrade to its handlers. */
 export interface TalkSocketData {
   kind: 'talk';
   voiceProfile: VoiceProfile | null;
@@ -487,20 +434,16 @@ export interface TalkSocketData {
   call: WebCall | null;
 }
 
-/** What the web listener's server offers an upgrade. */
 export interface Upgrader {
   upgrade(request: Request, options: { data: TalkSocketData }): boolean;
 }
 
 export interface TalkDeps {
   instructions?: PersonalInstructions;
-  /** null: browser calls are off, and `/talk` answers 503. */
   config: WebVoiceConfig | null;
   clock: Clock;
   log: Log;
-  /** The tools' reach for one person's thread, under that thread's profile; null for none. */
   work(person: TalkPerson, thread: string): CallWork | null;
-  /** A committed line of a call, for its thread. */
   transcript(
     person: TalkPerson,
     thread: string,
@@ -509,22 +452,14 @@ export interface TalkDeps {
   ): void;
   connect?: Connect;
   readKey?: () => Promise<string>;
-  /** Whether the key file is there; a missing one answers 503 too. */
   keyPresent?: () => boolean;
   timers?: SpeechTimers;
 }
 
 export interface TalkHandlers {
-  /** null while browser calls are off. */
   readonly calls: WebCalls | null;
-  /** Whether a call can open now: browser calls are on and the key file is there. */
   available(): boolean;
   readonly websocket: Bun.WebSocketHandler<TalkSocketData>;
-  /**
-   * Upgrades a `/talk` request for a person the web listener resolved and a
-   * thread it checked is theirs. Undefined once upgraded, as Bun's fetch
-   * expects; else the answer to send.
-   */
   upgrade(
     request: Request,
     server: Upgrader,
@@ -535,7 +470,6 @@ export interface TalkHandlers {
   ): Response | undefined;
 }
 
-/** Bun's handlers for `/talk` on the web port, and the upgrade that leads to them. */
 export function talkHandlers(deps: TalkDeps): TalkHandlers {
   const { config, log } = deps;
   const calls = config

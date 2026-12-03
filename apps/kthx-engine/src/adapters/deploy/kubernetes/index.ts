@@ -1,8 +1,3 @@
-/**
- * The Kubernetes deploy adapter: applies a Flux `HelmRelease` or Argo
- * `Application` through the API, then polls it for a bounded window. It never
- * watches: a watch across a WAN tunnel can die while still looking connected.
- */
 import type {
   StoreAdapter,
   TargetAdapter,
@@ -83,16 +78,10 @@ import {
 } from './values.ts';
 
 export interface KubernetesAdapterOptions {
-  /**
-   * The installation's `charts.app`: an `oci://` artifact or a repository path.
-   * Every chart source read and write goes through `chartSourceKind`.
-   */
   readonly chart: string;
-  /** Mints a bearer token per request. Never a stored credential. */
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
   readonly pollIntervalMs?: number;
-  /** How long an attempt may run before it is `TIMEOUT`. */
   readonly timeoutMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
@@ -100,36 +89,27 @@ export interface KubernetesAdapterOptions {
 
 const DEFAULT_POLL_MS = 1_000;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1_000;
-/**
- * How often a pending release's pods are looked at. Flux remediates before it
- * reports a failure, so the read on red can find the failed pods already gone.
- */
 const LOOK_INTERVAL_MS = 10_000;
 const RUNTIME_LOG_LIMIT_BYTES = 256 * 1024;
 
-/** `ClusterSecretStore` provider keys, mapped to store adapters. */
 const STORE_PROVIDERS: Record<string, StoreAdapter> = {
   onepassword: 'onepassword',
   gcpsm: 'gcp-secret-manager',
 };
 
-/** Imported so the kind discovered is the kind the datastore adapter writes. */
 const ENGINE_KINDS = DATASTORE_ENGINE_KINDS;
 
-/** The policy engine `verifiedDeploy` is derived from. */
 const POLICY = {
   apiVersion: 'kyverno.io/v1',
   kind: 'ClusterPolicy',
   plural: 'clusterpolicies',
 } as const;
 
-/** The CNI object that means egress can be filtered by name. */
 const EGRESS_POLICY = {
   apiVersion: 'cilium.io/v2',
   kind: 'CiliumNetworkPolicy',
 } as const;
 
-/** What the App chart renders to deliver a Component's config. */
 const EXTERNAL_SECRET = {
   apiVersion: 'external-secrets.io/v1',
   plural: 'externalsecrets',
@@ -149,31 +129,22 @@ const CRON_JOB = {
 
 const JOB = { apiVersion: 'batch/v1', kind: 'Job', plural: 'jobs' } as const;
 
-/** The Job controller's run label; the unprefixed twin is deprecated. */
 const JOB_NAME_LABEL = 'batch.kubernetes.io/job-name';
 
-/** What `kubectl create job --from` marks a run somebody asked for. */
 const MANUAL_RUN = 'cronjob.kubernetes.io/instantiate';
 
-/** Parameter names only, never values: the timeline shows this. */
 const RUN_WITH = 'kthx.dev/run-with';
 
-/** The chart puts the Deploy's id on each pod template. */
 const DEPLOY_LABEL = 'kthx.dev/deploy';
 
-/** The chart stamps the value contract it rendered under on every object. */
 const VALUES_CONTRACT_KEY = 'kthx.dev/values-contract';
 
-/** The values the engine's own namespaces carry as app.kubernetes.io/managed-by. */
 const ENGINE_MANAGERS = ['kthx-engine'];
 
-/** A pod adds six characters to its Job's name and must fit a DNS label (63). */
 const RUN_NAME_LIMIT = 57;
 
-/** Copied by prefix, so enforce, audit, warn and version pins carry over. */
 const POD_SECURITY_PREFIX = 'pod-security.kubernetes.io/';
 
-/** Read only by {@link KubernetesDeployAdapter.probe}. */
 const GATEWAY = {
   apiVersion: 'gateway.networking.k8s.io/v1',
   kind: 'Gateway',
@@ -210,8 +181,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       return internalFailure('the artifact carries no address to pull it by');
     }
 
-    // Both halves of the name are human-chosen, so an illegal combination is
-    // refused, never truncated into a name the operator cannot find.
     const refusal = namespaceRefusal(connection, desired.app);
     if (refusal !== null) {
       yield this.events.status('FAILED', { reason: 'INTERNAL' });
@@ -225,7 +194,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
 
     yield this.events.status('APPLYING', { resource: resourceLabel(object) });
     try {
-      // Before the release, and only on Flux: Argo creates its namespace.
       if (connection.delivery.flavour === 'flux-helmrelease') {
         await this.ensureNamespace(
           api,
@@ -281,10 +249,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Flux's `Ready` judges the last reconcile, not a crash since, so a ready
-   * service still fails when its Deployment reports `Available=False`.
-   */
   private async workloadStatus(
     api: KubernetesApi,
     flavour: Flavour,
@@ -307,8 +271,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         )
         .catch(() => null)) ?? [];
     if (deployment === undefined) return status;
-    // Only an explicit `False`: a condition not yet written would have
-    // `diagnose` blame the developer for an empty pod list.
     const available = conditionOf(deployment, 'Available');
     if (available?.status !== 'False') return status;
 
@@ -342,10 +304,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     });
   }
 
-  /**
-   * Deletes the App's namespace, which no ref names and nothing else collects.
-   * Refuses one without our managed-by label: an operator declared that one.
-   */
   async sweepApp(target: DeployTarget, app: string): Promise<void> {
     const connection = this.connectionOf(target);
     if (connection === null) return;
@@ -356,7 +314,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       plural: 'namespaces',
       name,
     });
-    // Gone, or never created because the write path refused the name.
     if (namespace === null) return;
     const labels = (namespace.metadata?.labels ?? {}) as Record<string, string>;
     if (
@@ -379,8 +336,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       return { kind: 'stream', entries: [], cursor: null, reach: 0 };
     }
     const api = this.api(connection);
-    // A run's pods also carry the Component's labels, so one more term narrows
-    // the tail to that run.
     const selector = [
       `app.kubernetes.io/name=${subject.component}`,
       `app.kubernetes.io/part-of=${subject.app}`,
@@ -388,8 +343,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         ? []
         : [`${JOB_NAME_LABEL}=${subject.execution}`]),
     ].join(',');
-    // Not namespaced: a tail has no ref to say which namespace the release
-    // chose, and the selector already names one Component.
     const pods =
       (await api.list(
         { apiVersion: 'v1', plural: 'pods' },
@@ -409,7 +362,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       if (entries.length >= limit) break;
       const identity = runtimePodIdentity(pod);
       const prior = consumed[identity];
-      // The pod's own namespace, because the list above was not namespaced.
       const text = await api.logs(
         pod.metadata.namespace ?? '',
         pod.metadata.name,
@@ -451,17 +403,11 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     return {
       kind: 'stream',
       entries,
-      // Always the normalized offsets, which drop positions for pods that are
-      // gone or restarted.
       cursor: entries.at(-1)?.cursor ?? encodeRuntimeCursor(next),
       reach: connection.logHistorySeconds ?? 0,
     };
   }
 
-  /**
-   * Creates a Job from the CronJob's `jobTemplate`, owned by the CronJob so its
-   * history limit prunes it. `Forbid` concurrency cannot hold a manual run off.
-   */
   async run(
     target: DeployTarget,
     ref: DeployRef,
@@ -497,8 +443,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       );
     }
 
-    // Named by the second it was asked for, so a double press in one second
-    // is one run: the second create gets a 409.
     const name = workloadName(
       {
         app: owner.metadata.name,
@@ -524,8 +468,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
             ? {}
             : { [RUN_WITH]: parameters.map(([key]) => key).join(', ') }),
         },
-        // The controller warns UnexpectedJob until the run ends. No
-        // `blockOwnerDeletion`: it needs finalizer rights on the CronJob.
         ...(typeof uid === 'string'
           ? {
               ownerReferences: [
@@ -557,7 +499,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         run,
       );
     } catch (cause) {
-      // This second's run already exists: a double press is one run.
       if (cause instanceof KubernetesRequestError && cause.status === 409) {
         return { kind: 'started', execution: startingRun(name) };
       }
@@ -566,10 +507,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     return { kind: 'started', execution: startingRun(created.metadata.name) };
   }
 
-  /**
-   * Re-applies the delivery object with `shared.podAnnotations[RESTART_STAMP]`
-   * set, which the chart puts on the pod template. Jobs are refused.
-   */
   async restart(target: DeployTarget, ref: DeployRef): Promise<Restarted> {
     const connection = this.connectionOf(target);
     if (connection === null) {
@@ -602,8 +539,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       string,
       string
     >;
-    // `withValues` keeps `resourceVersion`, so a deploy landing between the
-    // read and this write gets a 409, never the old digest re-applied.
     await api.apply(
       withValues(parsed.flavour, object, {
         ...values,
@@ -620,7 +555,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Listed by label, which every run carries however it was started. */
   async executions(
     target: DeployTarget,
     ref: DeployRef,
@@ -642,8 +576,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       },
       { labelSelector: placed.selector },
     );
-    // `null` means the namespace or `batch/v1` is missing, not that the job
-    // never ran, so it throws as a 403 would.
     if (jobs === null) {
       throw new Error(
         `the API server answered 404 listing ${JOB.plural} in ${placed.namespace} — that namespace or ${JOB.apiVersion} is not there`,
@@ -659,10 +591,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Read off the delivery object's values: the chart's fullname truncates
-   * differently from {@link workloadName}, so the ref cannot derive it.
-   */
   private async placedJob(
     api: KubernetesApi,
     ref: DeployRef,
@@ -708,7 +636,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       kind: 'job',
       app: app.name,
       component: app.component,
-      // The chart's selector labels, on every pod a run creates.
       selector: `app.kubernetes.io/name=${app.component},app.kubernetes.io/part-of=${app.name}`,
       namespace,
     };
@@ -725,12 +652,9 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       this.checklist(api, connection),
       this.discover(api, connection),
     ]);
-    // A cluster is its only surface, so reaching here answers it. An API server
-    // that does not answer throws above, and core reads that as undetermined.
     return { prerequisites, discovery, surface: { kind: 'carried' } };
   }
 
-  /** Each read is caught alone; only an unanswered address is fatal. */
   async probe(apiServer: string): Promise<ClusterProbe> {
     const api = new KubernetesApi({
       apiServer,
@@ -740,8 +664,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         : { fetch: this.options.fetch }),
     });
 
-    // Every authenticated identity may read discovery, so a failure here is
-    // the address, not permissions.
     let flux: boolean;
     try {
       flux = await api.servesKind(HELM_RELEASE.apiVersion, HELM_RELEASE.kind);
@@ -762,7 +684,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         .servesKind(APPLICATION.apiVersion, APPLICATION.kind)
         .catch(() => false),
       api.list({ apiVersion: 'v1', plural: 'namespaces' }).catch(() => null),
-      // Only the kind this installation's chart reference needs.
       api.list(chartSourceKind(this.options.chart)).catch(() => null),
       api
         .list({
@@ -795,10 +716,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Polls the object just written until a verdict or the deadline. Each new
-   * controller message becomes a log line, so progress within a phase shows.
-   */
   private async *awaitVerdict(
     api: KubernetesApi,
     connection: KubernetesAdapterConnection,
@@ -809,8 +726,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     const resource = resourceLabel(object);
     const deadline =
       this.events.now() + (this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-    // `apply` already emitted APPLYING, so a status lagging its generation
-    // does not repeat it.
     let reported: DeployPhase = 'APPLYING';
     let said: string | undefined;
     let status: DeliveryStatus = { phase: 'APPLYING' };
@@ -819,8 +734,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     let seen: Observed | null = null;
 
     for (;;) {
-      // A failed read says nothing about the release, which Flux or Argo
-      // carries on with, so only the deadline ends a run of them.
       try {
         status = await this.currentStatus(api, connection, desired, object);
         unread = undefined;
@@ -839,7 +752,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         });
       }
 
-      // Skipped on terminal phases, whose sentence the verdict carries.
       const line = unread ?? status.detail;
       if (
         line !== undefined &&
@@ -852,7 +764,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       }
 
       if (unread === undefined && status.phase === 'LIVE') {
-        // No `url`: on a cluster, core mints the canonical name.
         return { phase: 'LIVE', ref };
       }
 
@@ -880,8 +791,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
           appNamespaceFor(connection, desired.app),
           desired,
         );
-        // A look after the rollback finds nothing, and must not erase one
-        // that saw why.
         if (evidence(look) !== null) seen = look;
       }
 
@@ -889,10 +798,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     }
   }
 
-  /**
-   * The delivery object's status, held at `WAITING` while a ready release's
-   * routes are not served: Helm applied them, but no gateway need accept them.
-   */
   private async currentStatus(
     api: KubernetesApi,
     connection: KubernetesAdapterConnection,
@@ -919,14 +824,11 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         { labelSelector: componentSelector(desired.app, desired.component) },
       )
       .catch((cause: unknown) => {
-        // Permanent, unlike the reads the poll waits out: a Target whose
-        // identity may not list routes is not judged on them.
         if (cause instanceof KubernetesRequestError && cause.status === 403) {
           return null;
         }
         throw cause;
       });
-    // A cluster serving no HTTPRoute could not have installed one.
     if (routes === null) return status;
     const stall = unroutable(routes);
     if (stall === null) return status;
@@ -954,7 +856,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     seen: Observed | null,
   ): AsyncGenerator<DeployEvent, DeployVerdict, void> {
     if (status.reason !== undefined) {
-      // The delivery object already named a reason; pods would add nothing.
       return {
         phase: 'FAILED',
         ref,
@@ -983,11 +884,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Reads pods and events as a failure does, minus {@link diagnose}'s fallback,
-   * so with no evidence the verdict stays `TIMEOUT`. A stall that already named
-   * its reason needs no read.
-   */
   private async *timedOut(
     api: KubernetesApi,
     connection: KubernetesAdapterConnection,
@@ -1046,11 +942,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * One Deploy's pods and ReplicaSets, the events about them, and its release's
-   * ExternalSecrets, so another rollout's crash is never this one's cause. A
-   * list that throws reads as empty, so the verdict is never lost.
-   */
   private async readOnRed(
     api: KubernetesApi,
     namespace: string,
@@ -1083,7 +974,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       read({ apiVersion: 'v1', plural: 'events' }),
       read(EXTERNAL_SECRET, component),
     ]);
-    // List items carry no `kind`, so each is keyed by the kind it was listed as.
     const involved = new Set([
       ...pods.map((pod) => `Pod/${pod.metadata.name}`),
       ...replicaSets.map((set) => `ReplicaSet/${set.metadata.name}`),
@@ -1134,8 +1024,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       `the federated identity may not create ${kind.kind}s in ${delivery.namespace}`,
     );
 
-    // Every App namespace copies its admission labels from the Target's
-    // declared namespace, so that namespace must exist and carry them.
     const admission = await this.admissionLabels(api, connection);
     set(
       'VESSEL',
@@ -1156,15 +1044,7 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     );
   }
 
-  /**
-   * Whether running pods were rendered under this build's value contract. Helm
-   * ignores unknown values, so a skewed release would otherwise deploy green.
-   *
-   * ponytail: reads the last render, so skew shows one deploy late. Upgrade:
-   * pull the `charts.app` artifact here and read its annotations before apply.
-   */
   private async chartContract(api: KubernetesApi): Promise<[boolean, string?]> {
-    // Unreadable pods fail the check: only an empty read is zero skew.
     const unreadable = (why: string): [boolean, string] => [
       false,
       `kthx could not read this cluster's pods (${why}), so the value contract this Target renders under is unknown`,
@@ -1172,8 +1052,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
 
     let pods: KubernetesObject[] | null;
     try {
-      // Cluster-wide, since each App has its own namespace. Pods without the
-      // chart's annotation are skipped below.
       pods = await api.list({
         apiVersion: 'v1',
         plural: 'pods',
@@ -1187,15 +1065,12 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     }
     if (pods === null) return unreadable('the API server does not serve them');
 
-    // Only the newest live pod per Component counts, so a finished job run or
-    // a rolling update's old pods never read as skew.
     const newest = new Map<string, { contract: string; at: string }>();
     for (const pod of pods) {
       const contract = pod.metadata.annotations?.[VALUES_CONTRACT_KEY];
       if (contract === undefined) continue;
       const phase = (pod.status as { phase?: string } | undefined)?.phase;
       if (phase === 'Succeeded' || phase === 'Failed') continue;
-      // The chart's selector labels: one App's one Component.
       const labels = pod.metadata.labels ?? {};
       const component = `${labels['app.kubernetes.io/part-of']}/${labels['app.kubernetes.io/name']}`;
       const at = String(pod.metadata.creationTimestamp ?? '');
@@ -1206,7 +1081,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     }
 
     const found = [...new Set([...newest.values()].map((pod) => pod.contract))];
-    // Nothing rendered under the App chart yet.
     if (found.length === 0) return [true];
 
     return [
@@ -1215,14 +1089,11 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     ];
   }
 
-  /** Whether the Target's chart source exists and serves the declared chart. */
   private async chartSource(
     api: KubernetesApi,
     delivery: KubernetesDelivery,
   ): Promise<[boolean, string?]> {
     if (delivery.flavour === 'argo-application') {
-      // Argo fetches the chart itself, so there is no source object to read.
-      // For OCI, the Target's registry must be the one the reference names.
       if (chartSourceKind(this.options.chart) === OCI_REPOSITORY) {
         const declared = argoChartRef(this.options.chart).repository;
         return [
@@ -1235,7 +1106,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         'this Target names no repository to fetch the App chart from',
       ];
     }
-    // Only the kind the chart reference implies: the other kind reads green.
     const kind = chartSourceKind(this.options.chart);
     const source = await api.get({
       apiVersion: kind.apiVersion,
@@ -1249,8 +1119,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         `this cluster has no ${kind.kind} ${delivery.sourceRef.namespace}/${delivery.sourceRef.name} to fetch the App chart from`,
       ];
     }
-    // `chartRef` names only the object, so a mismatched `url` would deploy a
-    // different chart under this installation's declaration.
     const url = (source.spec as { url?: string } | undefined)?.url;
     if (kind === OCI_REPOSITORY && url !== this.options.chart) {
       return [
@@ -1261,7 +1129,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     return [true];
   }
 
-  /** A `SelfSubjectAccessReview` answers for the federated identity itself. */
   private async canWriteDelivery(
     api: KubernetesApi,
     delivery: KubernetesDelivery,
@@ -1352,8 +1219,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       valkey,
       egressFiltering: egress,
       policyEngine: policy,
-      // The log store sits outside the cluster, so this is the operator's
-      // statement; unstated is zero.
       logHistorySeconds: connection.logHistorySeconds ?? 0,
       servedHosts: connection.servedHosts ?? [],
       reachableRegistries: connection.reachableRegistries ?? [],
@@ -1361,7 +1226,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Installed and mode only; core decides what either implies. */
   private async policyEngine(api: KubernetesApi): Promise<PolicyEngineState> {
     const installed = await api.servesKind(POLICY.apiVersion, POLICY.kind);
     if (!installed) return { installed: false, mode: null };
@@ -1428,8 +1292,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         chart: this.options.chart,
         labels,
         values,
-        // Argo creates the namespace with these labels. The managed-by label
-        // lets `sweepApp` tell it from one an operator declared.
         namespaceMetadata: {
           ...admission,
           'app.kubernetes.io/managed-by': 'kthx-engine',
@@ -1449,10 +1311,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     });
   }
 
-  /**
-   * The Pod Security labels on the Target's declared namespace, so Flux keeps
-   * owning admission policy. Empty when unreadable.
-   */
   private async admissionLabels(
     api: KubernetesApi,
     connection: KubernetesAdapterConnection,
@@ -1475,10 +1333,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     );
   }
 
-  /**
-   * Flux only, since `install.createNamespace` takes no labels. Refuses without
-   * admission labels, which would admit pods the vessel should refuse.
-   */
   private async ensureNamespace(
     api: KubernetesApi,
     name: string,
@@ -1523,10 +1377,6 @@ interface JobTemplate {
   readonly spec?: Record<string, unknown>;
 }
 
-/**
- * Appended after the template's `env`: a duplicated name resolves to its last
- * entry. Every container, since guessing which is the workload is worse.
- */
 function withRunEnv(
   spec: Record<string, unknown>,
   parameters: readonly (readonly [string, string])[],
@@ -1555,12 +1405,10 @@ function refuse(because: string): Extract<JobRuns, { kind: 'none' }> {
   return { kind: 'none', because };
 }
 
-/** No start time yet: the controller has not created a pod. */
 function startingRun(name: string): JobExecution {
   return { name, outcome: 'running', startedAt: null };
 }
 
-/** Only `Complete` and `Failed` end a Job; other conditions mean it runs. */
 function jobExecution(job: KubernetesObject): JobExecution {
   const status = job.status as
     | {
@@ -1598,7 +1446,6 @@ function jobExecution(job: KubernetesObject): JobExecution {
   };
 }
 
-/** A run with no start time yet sorts as the newest. */
 function startedAtOf(execution: JobExecution): number {
   return execution.startedAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
 }
@@ -1720,10 +1567,6 @@ function valuesOf(
     : helmReleaseValues(object);
 }
 
-/**
- * Sends back only name, labels and spec, never server-owned fields, plus
- * `resourceVersion` as the precondition `restart` relies on.
- */
 function withValues(
   flavour: Flavour,
   object: KubernetesObject,
@@ -1752,7 +1595,6 @@ function withValues(
   };
 }
 
-/** Read off the object: a release may predate per-App namespaces. */
 function workloadNamespace(
   flavour: Flavour,
   object: KubernetesObject,
@@ -1770,12 +1612,10 @@ function workloadNamespace(
   return typeof stated === 'string' && stated.length > 0 ? stated : null;
 }
 
-/** The chart's selector labels, on every object it renders. */
 function componentSelector(app: string, component: string): string {
   return `app.kubernetes.io/name=${component},app.kubernetes.io/part-of=${app}`;
 }
 
-/** Read off the values for the same reason as `placedJob`. */
 function placedWorkload(
   flavour: Flavour,
   object: KubernetesObject,
@@ -1843,18 +1683,12 @@ function appliedDigest(flavour: Flavour, object: KubernetesObject): string {
   return app?.artifactDigest ?? '';
 }
 
-/**
- * Two fifths of the deadline, so a failed action and its remediation both end
- * inside it, and the verdict is Flux's rather than the deadline's.
- */
 function helmTimeout(deadlineMs: number): string {
   return `${Math.max(1, Math.floor((deadlineMs * 2) / 5 / 1_000))}s`;
 }
 
-/** A DNS label's length limit. */
 const RELEASE_NAME_LIMIT = 63;
 
-/** One release per Component and Target, so a re-deploy is an upgrade. */
 function releaseName(desired: DesiredState): string {
   return workloadName(desired, RELEASE_NAME_LIMIT);
 }
@@ -1863,7 +1697,6 @@ function resourceLabel(object: KubernetesObject): string {
   return `${object.kind}/${object.metadata.namespace}/${object.metadata.name}`;
 }
 
-/** Carries the flavour, which an operator may change on the Target later. */
 function refOf(flavour: Flavour, object: KubernetesObject): DeployRef {
   return `${flavour}:${object.metadata.namespace}/${object.metadata.name}`;
 }
@@ -1898,8 +1731,6 @@ function writeFailure(
   ref: DeployRef,
 ): Extract<DeployVerdict, { phase: 'FAILED' }> {
   if (cause instanceof KubernetesRequestError) {
-    // A 4xx is the cluster refusing the object, except 401 and 403 (our
-    // credential) and 404: apply creates, so the namespace or group is missing.
     const platformFailure =
       cause.status === 401 || cause.status === 403 || cause.status === 404;
     const rejected = cause.status >= 400 && cause.status < 500;
@@ -1919,7 +1750,6 @@ function writeFailure(
   };
 }
 
-/** Never a hostname: `platform.dns.privateAddress` becomes an A record. */
 function gatewayAddress(gateway: KubernetesObject): string | null {
   const status = gateway.status as
     | { addresses?: { type?: string; value?: string }[] }
@@ -1960,7 +1790,6 @@ function nodeCapacity(nodes: readonly KubernetesObject[]): {
   return {
     arch: [...arch].sort(),
     gpu,
-    // One node's allocatable, never the sum: a pod runs on one node.
     ceiling: {
       ...(cpu === null ? {} : { cpu: String(cpu) }),
       ...(memory === null

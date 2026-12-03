@@ -53,7 +53,6 @@ with_fact(doc, key, value) := result if {
 }
 
 without_fact(doc, key) := result if {
-	# object.union deep-merges, so it cannot delete a key.
 	result := {
 		"apiVersion": doc.apiVersion,
 		"kind": doc.kind,

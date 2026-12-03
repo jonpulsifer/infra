@@ -1,13 +1,8 @@
-/**
- * The files a directory deploys: everything but dotfiles, `node_modules` and
- * `kthx.json`, with a lone top-level directory taken as the site root.
- */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SiteFile } from '../server/bucket.ts';
 import { KthxError } from './error.ts';
 
-/** A deploy's ceilings: the bytes and files one site holds. */
 export const MAX_SITE_BYTES = 32 * 1024 * 1024;
 export const MAX_FILES = 2000;
 
@@ -24,12 +19,10 @@ function regular(dir: string, path: string): boolean {
   try {
     return statSync(join(dir, path)).isFile();
   } catch {
-    // A dangling link is an error, never a silently smaller site.
     throw new KthxError('DANGLING_LINK', `${join(dir, path)} points nowhere`);
   }
 }
 
-/** Glob's `onlyFiles` skips symlinks, so stat decides. */
 function walk(dir: string): string[] {
   return [
     ...new Bun.Glob('**/*').scanSync({
@@ -45,12 +38,10 @@ function walk(dir: string): string[] {
     .sort();
 }
 
-/** Refused before anything is sent: an entry page, and the ceilings. */
 export function collect(dir: string): SiteFile[] {
   let paths = walk(dir);
   const tops = new Set(paths.map((path) => path.split('/')[0]));
   const [top] = tops;
-  // Zipping or building into one folder is common; the folder is the site.
   if (
     tops.size === 1 &&
     top !== undefined &&

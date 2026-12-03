@@ -1,4 +1,3 @@
-/** The read side of the Storage contract, one function per method. */
 import type {
   ConversationId,
   ConversationQuery,
@@ -41,7 +40,6 @@ import {
 
 type AnyTask = TaskRecord<never, never, never>;
 
-/** The id bound and direction of a table scan, oldest or newest first. */
 function idScan(
   sql: SQL,
   start: ScanStart,
@@ -207,7 +205,6 @@ export async function scanEntries(
   return page(values, limit, 'descending');
 }
 
-/** Oldest first: the fork chain from its root forward, each conversation up to its fork point. */
 async function scanEntriesAscending(
   sql: SQL,
   sessionId: string,

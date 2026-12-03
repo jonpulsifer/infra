@@ -1,5 +1,4 @@
 ---
-# The Connect server. Its Secret also holds the token the ClusterSecretStore uses.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

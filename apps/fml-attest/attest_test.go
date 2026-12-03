@@ -13,8 +13,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fml-ceremony/jcs"
 )
 
-// apps/fml-ceremony's transcript tests write this file, so the writer and this
-// reader test against the same bytes.
 const fixture = "../fml-ceremony/testdata/transcript.example.json"
 
 func TestFixtureVerifies(t *testing.T) {
@@ -36,8 +34,6 @@ func TestFixtureVerifies(t *testing.T) {
 	}
 }
 
-// Each case rebuilds the hash chain after its edit, so only the chain case
-// fails on the chain.
 func TestTampering(t *testing.T) {
 	cases := []struct {
 		name string
@@ -68,7 +64,6 @@ func TestTampering(t *testing.T) {
 			},
 		},
 		{
-			// The fixture publishes no digest, so the case adds one.
 			name: "a witness digest for a source that cannot afford one",
 			want: "below the 128-bit floor",
 			edit: func(_ *testing.T, _ map[string]any, e []map[string]any) ([]map[string]any, bool) {
@@ -97,7 +92,6 @@ func TestTampering(t *testing.T) {
 			},
 		},
 		{
-			// Well-formed and unreserved, but with no share set.
 			name: "a key minted under a branch with no share set",
 			want: "no share set",
 			edit: func(_ *testing.T, _ map[string]any, e []map[string]any) ([]map[string]any, bool) {
@@ -183,8 +177,6 @@ func body(entries []map[string]any, step string, n int) map[string]any {
 	panic("no such step: " + step)
 }
 
-// With rechain set, assemble recomputes seq and prev so an edit reaches the
-// check it targets.
 func assemble(t *testing.T, doc map[string]any, entries []map[string]any, rechain bool) []byte {
 	t.Helper()
 	prev := genesis

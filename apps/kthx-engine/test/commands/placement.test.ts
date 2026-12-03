@@ -1,8 +1,3 @@
-/**
- * `resolveComponentPlacement` against a real Postgres. Requirements derive from
- * the Component's kind, reach and attached Datastores, and resolving writes
- * nothing.
- */
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { resolveComponentPlacement } from '../../src/commands/apps/resolve-placement.ts';
@@ -77,7 +72,6 @@ function context(registry: AdapterRegistry): CommandContext {
   };
 }
 
-/** The cluster Target and the cloud vessel's two Targets, all healthy. */
 async function connectEverything(registry: AdapterRegistry) {
   await connectTarget(clusterInput({ vessel: 'cluster' }), context(registry));
   await connectTarget(
@@ -132,13 +126,11 @@ describe('resolution is derived, and it is a query', () => {
     expect(placement.suggestedTargetId).toBe(
       connected.get('cluster/kubernetes')!.id,
     );
-    // Every Target appears in rank order, candidate or not.
     expect(placement.options.map((option) => option.name)).toEqual([
       'cluster/kubernetes',
       'vessel/cloudrun',
       'vessel/static',
     ]);
-    // Neither cloud backend can publish a `private` address.
     expect(placement.options.map((option) => option.candidate)).toEqual([
       true,
       false,
@@ -162,7 +154,6 @@ describe('resolution is derived, and it is a query', () => {
   test('a public website reaches the static Target, as files', async () => {
     const registry = fakes();
     await connectEverything(registry);
-    // Discovery reports no reach, so the operator states it.
     const staticTarget = (
       await database()
         .db.select({ id: targets.id })
@@ -180,8 +171,6 @@ describe('resolution is derived, and it is a query', () => {
     const cdn = placement.options.find((o) => o.name === 'vessel/static')!;
     expect(cdn.candidate).toBe(true);
     expect(cdn.artifactType).toBe('files');
-    // Cloud Run serves a public reach on its own URL, so both are candidates
-    // and differ by artifact shape.
     const run = placement.options.find((o) => o.name === 'vessel/cloudrun')!;
     expect(run.candidate).toBe(true);
     expect(run.artifactType).toBe('image');
@@ -197,8 +186,6 @@ describe('resolution is derived, and it is a query', () => {
       '0 3 * * *',
     );
 
-    // Kubernetes fires a CronJob and Cloud Run a Cloud Scheduler job, so only
-    // the static Target, which renders no job, is excluded.
     const placement = await place(registry, component.id);
     const run = placement.options.find((o) => o.name === 'vessel/cloudrun')!;
     expect(run.candidate).toBe(true);
@@ -207,13 +194,10 @@ describe('resolution is derived, and it is a query', () => {
       (o) => o.name === 'cluster/kubernetes',
     )!;
     expect(cluster.candidate).toBe(true);
-    // Rank breaks the tie, and the cluster ranks first.
     expect(placement.suggestedTargetId).toBe(cluster.targetId);
     const cdn = placement.options.find((o) => o.name === 'vessel/static')!;
     expect(cdn.candidate).toBe(false);
     expect(cdn.reasons).toContain('KIND_UNSUPPORTED');
-    // NO_SCHEDULER's sentence assumes the Target runs jobs, so it never
-    // appears beside KIND_UNSUPPORTED.
     expect(cdn.reasons).not.toContain('NO_SCHEDULER');
   });
 
@@ -222,8 +206,6 @@ describe('resolution is derived, and it is a query', () => {
     const connected = await connectEverything(registry);
     const { app, component } = await seedComponent('service', 'public', 'none');
 
-    // The cluster holds the Datastore but has no public reach, and the cloud
-    // Targets have public reach but cannot reach a cluster-local Datastore.
     await database()
       .db.insert(datastores)
       .values({
@@ -269,7 +251,6 @@ describe('resolution is derived, and it is a query', () => {
 });
 
 describe('an attached cluster-local Datastore constrains the App', () => {
-  // No route, so the attached Datastore is the only constraint.
   const unrouted = () => seedComponent('service', 'none', 'none');
 
   test('at attach time, the cloud stops being a candidate', async () => {
@@ -281,7 +262,6 @@ describe('an attached cluster-local Datastore constrains the App', () => {
       (await place(registry, component.id)).options.filter((o) => o.candidate),
     ).toHaveLength(2);
 
-    // An in-cluster Datastore is cluster-local from the moment it is attached.
     await database()
       .db.insert(datastores)
       .values({
@@ -305,8 +285,6 @@ describe('an attached cluster-local Datastore constrains the App', () => {
     const connected = await connectEverything(registry);
     const { component } = await unrouted();
 
-    // Deleting an App detaches its Datastores, so an orphaned row constrains
-    // nobody.
     await database()
       .db.insert(datastores)
       .values({

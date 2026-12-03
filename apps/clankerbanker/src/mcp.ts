@@ -17,9 +17,7 @@ export type Tool = {
   price: string;
   description: string;
   input?: Record<string, unknown>;
-  /** Refuse before payment; the message becomes an isError result. */
   guard?: (args: Args) => string | undefined;
-  /** `seed` is the payment payload as JSON; an `{ error }` is not settled. */
   run: (args: Args, seed: string) => Promise<string | { error: string }>;
 };
 
@@ -28,7 +26,6 @@ const text = (t: string, isError = false) => ({
   isError,
 });
 
-/** Stateless streamable-HTTP MCP: one server + transport per request. */
 export async function mcpFetch(
   x402: x402ResourceServer,
   treasury: { network: Network; payTo: string }[],

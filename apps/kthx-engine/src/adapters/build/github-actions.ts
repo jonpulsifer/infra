@@ -1,9 +1,3 @@
-/**
- * The hosted-CI build route: dispatches a caller workflow, finds the run by the
- * correlation it writes into the run name, and reads the report from the run's
- * log.
- */
-
 import type { RegistryFlavour } from '../../domain/artifact-name.ts';
 import type { RepositoryRef } from '../../domain/repository.ts';
 import {
@@ -33,11 +27,9 @@ import {
 
 export interface ActionsRun {
   readonly id: number;
-  /** The `run-name` the caller stamped, which is how a run is correlated. */
   readonly name: string | null;
   readonly status: string;
   readonly conclusion: string | null;
-  /** Nullable, because the route never composes a run URL the host did not report. */
   readonly htmlUrl: string | null;
 }
 
@@ -53,7 +45,6 @@ export interface ActionsJob {
   }[];
 }
 
-/** The GitHub calls this route makes. */
 export interface ActionsHost {
   installationFor(fullName: string): Promise<RepositoryRef>;
   repository(
@@ -83,7 +74,6 @@ export interface ActionsHost {
     readonly status: string;
     readonly conclusion: string | null;
   } | null>;
-  /** Stop a run. One that already concluded is left as it is. */
   cancelRun(ref: RepositoryRef, fullName: string, runId: number): Promise<void>;
   runJobs(
     ref: RepositoryRef,
@@ -100,22 +90,15 @@ export interface ActionsHost {
 export interface GitHubActionsRouteOptions extends PollingOptions {
   readonly name: string;
   readonly host: ActionsHost;
-  /**
-   * The reusable workflow, `owner/repo/.github/workflows/<file>@<ref>`. Only its
-   * repository is read; the dispatched caller workflow's `uses:` pins the ref.
-   */
   readonly buildWorkflow: string;
   readonly zeroConfigFrontend: string;
   readonly signer: string;
   readonly attestor: string;
-  /** SPKI PEM, the manifest's `sealPublicKey`. Setting it turns on `carriesHeldSecret`. */
   readonly sealPublicKey?: string;
   readonly correlation?: () => string;
-  /** How long to keep looking for the run a dispatch started. */
   readonly discoveryMs?: number;
 }
 
-/** Throws, because the manifest schema already refuses any other shape. */
 export function reusableWorkflowRepository(reference: string): string {
   const match = /^([^/@\s]+\/[^/@\s]+)\/\.github\/workflows\/[^@\s]+@/.exec(
     reference,
@@ -126,7 +109,6 @@ export function reusableWorkflowRepository(reference: string): string {
   return match[1] as string;
 }
 
-/** The `spec` input the reusable workflow reads. */
 export interface BuildRequestSpec {
   readonly bundleDigest: string;
   readonly origin: BuildSource['origin'];
@@ -134,60 +116,29 @@ export interface BuildRequestSpec {
   readonly kind: BuildSpec['kind'];
   readonly platform: BuildSpec['platform'];
   readonly destinations: readonly string[];
-  /** The workflow tags with these and no others. */
   readonly tags: readonly string[];
   readonly buildArgs: Readonly<Record<string, string>>;
-  /** See {@link BuildSpec.outputDirectory}. The workflow reads absent as `null`. */
   readonly outputDirectory: string | null;
-  /** See {@link BuildSpec.vercelFramework}. Always set for a `vercel-output` build. */
   readonly vercelFramework: string | null;
-  /** Pinned by the installation, never chosen by the runner. */
   readonly zeroConfigFrontend: string;
-  /**
-   * The installation's signing key. The runner also signs the digest in the
-   * registry, where a cluster's admission reads signatures; core cannot push there.
-   */
   readonly signer: string;
-  /**
-   * `projects/<project>/attestors/<name>`, or empty. Binary Authorization reads
-   * an attestation in the attestor's project, which no registry signature replaces.
-   */
   readonly attestor: string;
-  /**
-   * The held registry credentials sealed by `sealForRun`, absent when
-   * `registryAuth` is empty. The run header shows dispatch inputs in the clear.
-   */
   readonly sealedRegistryAuth?: string;
-  /** The build secrets, sealed the same way; absent when there are none. */
   readonly sealedBuildSecrets?: string;
 }
 
 export class GitHubActionsBuildRoute implements BuildAdapter {
   readonly name: string;
-  /** A hosted runner shows step transitions live and the log text at the end. */
   readonly logFidelity: LogFidelity = 'LIVE_STATUS';
   readonly provenanceBuilderId =
     'https://github.com/actions/runner/github-hosted';
-  /**
-   * Only with a seal key. The run header shows dispatch inputs, so held secrets
-   * travel sealed, and the workflow opens them with the matching private key.
-   */
   readonly carriesHeldSecret: boolean;
-  /**
-   * The run logs in to GHCR with its own token and federates into the artifact
-   * registry.
-   */
   readonly selfAuthorizedRegistries: readonly RegistryFlavour[] = [
     'ghcr',
     'artifactRegistry',
   ];
-  /**
-   * L2: the workflow runs with the connected repository's permissions, so that
-   * repository's maintainers can reach the build.
-   */
   readonly buildLevel: BuildLevel = 2;
 
-  /** Where an archive builds, having no repository of its own. */
   private readonly platformRepository: string;
 
   constructor(private readonly options: GitHubActionsRouteOptions) {
@@ -196,7 +147,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
     this.carriesHeldSecret = options.sealPublicKey !== undefined;
   }
 
-  /** The URL the host reported names the run's repository and id. */
   async cancel(handle: BuildHandle): Promise<void> {
     const run = runAt(handle.runUrl);
     if (run === null) {
@@ -217,20 +167,15 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
     const logs = { backend: this.name, fidelity: this.logFidelity } as const;
     const { host } = this.options;
 
-    // A repo App builds on its own repository's minutes, else on the platform
-    // repository's. The runner fetches the staged bundle, so the build is the same.
     const candidates =
       source.origin.type === 'repo' &&
       source.origin.repository !== this.platformRepository
         ? [source.origin.repository, this.platformRepository]
         : [this.platformRepository];
 
-    // The dispatch id where there is one, so the run name says which attempt it is.
     const correlation =
       dispatchId ?? (this.options.correlation ?? (() => crypto.randomUUID()))();
 
-    // Dispatch already refused a held secret without a seal key, so reaching the
-    // throw below is a programming error.
     let sealedRegistryAuth: string | undefined;
     let sealedBuildSecrets: string | undefined;
     if (spec.registryAuth.length > 0 || spec.buildSecrets.length > 0) {
@@ -336,8 +281,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
         DEFAULT_BUILD_TIMEOUT_MS,
     });
     let run: ActionsRun | null = null;
-    // The dispatch succeeded, so a failed lookup is retried until the discovery
-    // deadline, which then blames the last lookup failure.
     let lookupFailure: string | null = null;
     while (run === null) {
       if (discovery.expired()) {
@@ -376,8 +319,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
 
     yield { type: 'log', at: now(), line: `run ${run.id} started` };
 
-    // Yielded as soon as the run is found, since at `LIVE_STATUS` the live text
-    // is only on the host's page. A missing or empty URL yields nothing.
     if (run.htmlUrl) {
       yield { type: 'runner', at: now(), url: run.htmlUrl };
     }
@@ -398,7 +339,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
           break;
         }
       } catch (error) {
-        // The run exists, so a failed status read is retried within the budget.
         const detail = error instanceof Error ? error.message : String(error);
         yield {
           type: 'log',
@@ -407,7 +347,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
         };
       }
       if (budget.expired()) {
-        // Best-effort: the Build fails either way, and the host's limit ends the run.
         yield {
           type: 'log',
           at: now(),
@@ -424,15 +363,12 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
       await budget.tick();
     }
 
-    // Read on red runs too: the failure is in the log.
     let log = '';
     for (const job of jobs) {
       let text: string | null;
       try {
         text = await host.jobLog(ref, repository, job.id);
       } catch (error) {
-        // The report rides the log, so an unreadable log fails the build. The
-        // dispatch worked and the developer is not at fault.
         const detail = error instanceof Error ? error.message : String(error);
         yield {
           type: 'log',
@@ -455,7 +391,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
     }
 
     if (conclusion === 'cancelled') {
-      // Cancelled by this route's budget or an operator. `TIMEOUT` blames nobody.
       return buildFailed(
         logs,
         'TIMEOUT',
@@ -469,7 +404,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
       if (scaffolding !== null) {
         return buildFailed(
           logs,
-          // The platform's own preamble failed before the developer's code ran.
           'ARTIFACT_UNAVAILABLE',
           `run ${run.id} in ${repository} failed in “${scaffolding}”, a step of kthx's own build workflow rather than of the App's build`,
           { runId: run.id, conclusion, step: scaffolding },
@@ -485,7 +419,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
 
     const report = parseBuildReport(log);
     if (report === null) {
-      // A green run with no report ran something else; the developer is not at fault.
       return buildFailed(
         logs,
         'INTERNAL',
@@ -504,11 +437,6 @@ export class GitHubActionsBuildRoute implements BuildAdapter {
   }
 }
 
-/**
- * Seals a payload for the dispatch inputs. AES-256-GCM encrypts it and RSA-OAEP
- * wraps the key, since OAEP alone holds a few hundred bytes. The envelope is
- * `base64(JSON.stringify({k, iv, c}))`, which the workflow's seal steps decode.
- */
 export async function sealForRun(
   payload: unknown,
   sealPublicKey: string,
@@ -547,24 +475,16 @@ export async function sealForRun(
   return Buffer.from(JSON.stringify(envelope)).toString('base64');
 }
 
-/** The DER bytes inside an SPKI PEM, which is what WebCrypto's `importKey` takes. */
 function spkiPemToDer(pem: string): Uint8Array<ArrayBuffer> {
   const body = pem
     .replace(/-{5}BEGIN PUBLIC KEY-{5}/, '')
     .replace(/-{5}END PUBLIC KEY-{5}/, '')
     .replace(/\s+/g, '');
-  // A fresh `Uint8Array<ArrayBuffer>`: WebCrypto's `BufferSource` rejects the
-  // `ArrayBufferLike` that `Buffer`'s type admits.
   return new Uint8Array(Buffer.from(body, 'base64'));
 }
 
-/**
- * The workflow step that compiles the App's code, which separates a developer
- * failure from a platform one. It must match the step name in the workflow.
- */
 export const DEVELOPER_BUILD_STEP = 'Build and push';
 
-/** The repository and run id in a run's `html_url`, or `null`. */
 function runAt(
   url: string | null,
 ): { readonly repository: string; readonly id: number } | null {
@@ -582,10 +502,6 @@ function runAt(
   return { repository: match[1] as string, id: Number(match[2]) };
 }
 
-/**
- * The platform step a red run failed in, or `null` when the App's build step
- * failed or no step reported a failure.
- */
 function failedScaffoldingStep(jobs: readonly ActionsJob[]): string | null {
   let scaffolding: string | null = null;
   for (const job of jobs) {
@@ -598,7 +514,6 @@ function failedScaffoldingStep(jobs: readonly ActionsJob[]): string | null {
   return scaffolding;
 }
 
-/** Step transitions not yet yielded. The jobs endpoint repeats finished steps. */
 function stepEvents(
   jobs: readonly ActionsJob[],
   seen: Set<string>,
@@ -623,14 +538,12 @@ function stepEvents(
   return events;
 }
 
-/** A step's state, or `null` for one that has not started. */
 function stepState(
   status: string,
   conclusion: string | null,
 ): 'RUNNING' | 'SUCCEEDED' | 'FAILED' | null {
   if (status === 'in_progress') return 'RUNNING';
   if (status !== 'completed') return null;
-  // A skipped step never ran, so it gets no timeline entry.
   if (conclusion === 'skipped') return null;
   return conclusion === 'success' ? 'SUCCEEDED' : 'FAILED';
 }

@@ -1,8 +1,3 @@
-/**
- * One Component proposal from one named directory, read through a
- * {@link SourceTree} so an archive and an unchecked-out repository share it. A
- * Dockerfile changes how code is built, never what kind of Component it is.
- */
 import type { ComponentKind } from '../desired-state.ts';
 import {
   type DockerfileBuildContext,
@@ -36,7 +31,6 @@ export type ZeroConfigPlan =
       readonly outcome: 'detected';
       readonly kind: InferredComponentKind;
       readonly kinds: readonly KindOption[];
-      /** One sentence naming what produced this, in a human's words. */
       readonly reason: string;
       readonly buildCommand: string | null;
       readonly outputDirectory: string | null;
@@ -54,7 +48,6 @@ export interface DetectionProposal {
   readonly source: 'detection' | 'kthx-file' | 'operator';
   readonly kind: ComponentKind;
   readonly kinds: readonly KindOption[];
-  /** Never written to the kthx file: it says how the answer was reached, not what the scope is. */
   readonly reason: string;
   readonly build:
     | { readonly frontend: 'dockerfile'; readonly dockerfile: string }
@@ -71,7 +64,6 @@ export type DetectionResult =
       readonly outcome: 'detected';
       readonly scope: string;
       readonly proposal: DetectionProposal;
-      /** The repo-relative kthx file read, when one settled this scope. */
       readonly declaration?: string;
     }
   | {
@@ -92,7 +84,6 @@ function joinPath(scope: string, file: string): string {
   return scope === '.' ? file : `${scope}/${file}`;
 }
 
-/** Names the build context for a subpath scope, where the two conventions differ. */
 function dockerfileSentence(
   scope: string,
   context: DockerfileBuildContext,
@@ -140,7 +131,6 @@ export async function detectScope(
   }
 
   const dockerfile = await exists(tree, joinPath(prefix, 'Dockerfile'));
-  // An archive's prefix is its root, so only a repo subpath can differ.
   const context: DockerfileBuildContext =
     dockerfile && source.kind === 'repo'
       ? await dockerfileBuildContext(tree, prefix)

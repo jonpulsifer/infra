@@ -1,8 +1,3 @@
-/**
- * The Vercel deploy adapter. Nothing is built on Vercel: a `vercel-output` tree
- * deploys through its CLI as prebuilt, and a `files` upload through the API. A
- * deployment queues before it serves, so this polls it to a verdict.
- */
 import {
   mkdir,
   mkdtemp,
@@ -81,47 +76,23 @@ import {
 } from '../static/oci.ts';
 
 export interface VercelAdapterOptions {
-  /**
-   * The platform bearer, read per request from the installation Secret. Vercel
-   * federates outward only, so there is no projected token to exchange.
-   */
   readonly token: TokenProvider;
-  /**
-   * The federated cloud token for the artifact registry, kept apart so neither
-   * credential is ever sent to the other's far side.
-   */
   readonly artifactToken: TokenProvider;
-  /**
-   * The installation's DNS zones. A project domain inside one that the release
-   * no longer names is detached; nothing outside them is ever touched.
-   */
   readonly zones: readonly string[];
-  /**
-   * Signs a short-lived URL for a supplied upload's `gs://` object, or `null`
-   * where none is configured.
-   */
   readonly federation?: FederationOptions | null;
   readonly fetch?: Fetcher;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
-  /** How often the deployment is polled while it queues and builds. */
   readonly pollIntervalMs?: number;
   readonly timeoutMs?: number;
-  /**
-   * Deploys a `vercel-output` artifact. Defaults to {@link runVercelCli}; a test
-   * injects a fake.
-   */
   readonly deployPrebuilt?: PrebuiltDeploy;
 }
 
 export interface PrebuiltDeployInput {
-  /** The extracted deployment tree, the CLI's working directory. */
   readonly directory: string;
   readonly project: string;
   readonly team: string;
-  /** Passed as `VERCEL_TOKEN`, never in argv where the process list shows it. */
   readonly token: string;
-  /** Stamped onto the deployment so `findDeployment` can adopt it. */
   readonly meta: Readonly<Record<string, string>>;
 }
 
@@ -131,11 +102,6 @@ export type PrebuiltDeploy = (
   input: PrebuiltDeployInput,
 ) => Promise<PrebuiltDeployResult>;
 
-/**
- * `vercel deploy --prebuilt`, which uploads the Build Output tree and each
- * function's `filePathMap` files from its working directory. `--no-wait` returns
- * at once, so the caller finds and polls the deployment.
- */
 async function runVercelCli(
   input: PrebuiltDeployInput,
 ): Promise<PrebuiltDeployResult> {
@@ -143,8 +109,6 @@ async function runVercelCli(
     '--meta',
     `${key}=${value}`,
   ]);
-  // The image ships no `bunx` shim, and `bunx` would fetch `vercel` over the
-  // network, since the extracted tree has no node_modules.
   let cli: string;
   try {
     cli = Bun.resolveSync('vercel/dist/vc.js', import.meta.dir);
@@ -156,8 +120,6 @@ async function runVercelCli(
       }`,
     };
   }
-  // HOME is writable scratch apart from the tree: the root filesystem is
-  // read-only, and the CLI declines to deploy `$HOME` yet still exits 0.
   const home = await mkdtemp(join(tmpdir(), 'kthx-engine-vercel-home-'));
   try {
     const proc = Bun.spawn(
@@ -200,20 +162,11 @@ async function runVercelCli(
   }
 }
 
-/**
- * The artifact holds regular files only, so the build records each `.func`
- * symlink here as `{ path, target }` from the deployment root, and
- * {@link extractTree} restores them.
- */
 const LINKS_MANIFESTS = [
   '.vercel/output/__kthx-engine/func-links.json',
   '.vercel/output/__spindrift/func-links.json',
 ];
 
-/**
- * Writes the artifact's files relative to `dir` and restores the build's
- * symlinks. The bundle is untrusted, so every link must resolve inside the tree.
- */
 async function extractTree(
   files: readonly BundleFile[],
   dir: string,
@@ -238,8 +191,6 @@ async function extractTree(
   }
   if (manifest === undefined) return;
   await rm(dirname(manifest), { recursive: true });
-  // Checked with `realpath` once the link exists, since a target can walk
-  // through an earlier link. Earlier links passed too, so `mkdir` cannot escape.
   const root = await realpath(dir);
   const inside = (path: string) => path === root || path.startsWith(root + sep);
   for (const link of links) {
@@ -257,16 +208,10 @@ async function extractTree(
   }
 }
 
-/** The platform's name in a sentence about it. */
 const SERVICE_NAME = 'Vercel';
 
-/** One API host serves every team; a Target's `endpoint` overrides it. */
 export const DEFAULT_ENDPOINT = 'https://api.vercel.com';
 
-/**
- * The `meta` keys every deployment is stamped with. One made elsewhere has
- * none, so it reports an empty digest and shows as drift.
- */
 const DIGEST_META = 'kthxEngineDigest';
 const DEPLOY_META = 'kthxEngineDeploy';
 const PREVIOUS_DIGEST_META = 'spindriftDigest';
@@ -275,7 +220,6 @@ const PREVIOUS_DEPLOY_META = 'spindriftDeploy';
 const NOTHING_RUNS = 'Static files are served by the Target.';
 
 const DEFAULT_POLL_MS = 2_000;
-/** The platform's largest page of project domains. */
 const DOMAIN_PAGE = 100;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1_000;
 
@@ -304,10 +248,6 @@ interface DeploymentList {
 
 export class VercelDeployAdapter implements DeployAdapter {
   readonly adapter: TargetAdapter = 'vercel';
-  /**
-   * `vercel-output` carries functions. `files` is still taken for a supplied
-   * upload, which has no build to produce more.
-   */
   readonly artifactTypes: readonly ArtifactType[] = ['vercel-output', 'files'];
 
   private readonly events: DeployEvents;
@@ -345,8 +285,6 @@ export class VercelDeployAdapter implements DeployAdapter {
       );
     }
 
-    // The platform bearer authorizes nothing at a registry, so the registry arm
-    // reads with the federated token.
     const staged = artifactAddress(desired.artifact);
     const location =
       fetchableStagedAddress(staged) ??
@@ -366,8 +304,6 @@ export class VercelDeployAdapter implements DeployAdapter {
 
     yield this.events.status('APPLYING', { resource: project });
 
-    // Every create is a new production deployment, so a re-run adopts the one
-    // this Deploy already made unless it failed. Read-then-create is not atomic.
     const existing = await this.findDeployment(
       http,
       connection,
@@ -406,7 +342,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     }
     yield this.events.log(`the bundle holds ${files.length} files`, project);
 
-    // A Build Output tree deploys through the CLI; a `files` upload, below.
     if (desired.artifact.type === 'vercel-output') {
       const directory = await mkdtemp(join(tmpdir(), 'kthx-engine-vercel-'));
       let result: PrebuiltDeployResult;
@@ -423,7 +358,6 @@ export class VercelDeployAdapter implements DeployAdapter {
           },
         });
       } catch (cause) {
-        // A link escaping the tree is the build's fault, like an unreadable bundle.
         const failure = bundleFailure(cause, ref);
         yield this.events.status('FAILED', {
           resource: project,
@@ -440,7 +374,6 @@ export class VercelDeployAdapter implements DeployAdapter {
         });
         return internalFailure(result.detail);
       }
-      // `--no-wait` returns no id, so the deployment is found by its meta.
       const made = await this.findDeployment(
         http,
         connection,
@@ -566,10 +499,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return yield* this.awaitVerdict(http, connection, project, id, ref);
   }
 
-  /**
-   * What production serves now. A dashboard promote or rollback moves it
-   * without telling core, so the deployment `apply` made is not the answer.
-   */
   async observe(
     target: DeployTarget,
     ref: DeployRef,
@@ -602,7 +531,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Idempotent: destroying a project that is already gone succeeds. */
   async destroy(target: DeployTarget, ref: DeployRef): Promise<void> {
     const connection = this.connectionOf(target);
     if (connection === null) return;
@@ -645,7 +573,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { kind: 'none', because: NOTHING_RUNS };
   }
 
-  /** The checklist, discovery and surface, from one read of the team. */
   async inspect(target: DeployTarget): Promise<TargetInspection> {
     const connection = this.connectionOf(target);
     if (connection === null) {
@@ -668,10 +595,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Fetch the bundle and read it into files. Throws; `apply` catches. Errors
-   * name `location`, never the signed URL, which is a bearer capability.
-   */
   private async fetchBundle(
     http: CloudHttp,
     location: string,
@@ -717,11 +640,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return readBundle(layer);
   }
 
-  /**
-   * The production deployment stamped with this Deploy's {@link DEPLOY_META}.
-   * The `meta-` filter is what the CLI's `list --meta` sends; the REST reference
-   * omits it. `null` also when the read is refused, so a flaky list never blocks.
-   */
   private async findDeployment(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -747,10 +665,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return null;
   }
 
-  /**
-   * One request per file, since the API has no populate step. The platform keys
-   * uploads by the SHA-1 of the raw bytes, and a deployment names files by it.
-   */
   private async upload(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -769,7 +683,6 @@ export class VercelDeployAdapter implements DeployAdapter {
         },
       });
       if (!uploaded.ok) return { ok: false, failure: uploaded };
-      // Deployment paths are relative, so the bundle's leading slash comes off.
       referenced.push({
         file: file.path.replace(/^\/+/, ''),
         sha,
@@ -779,7 +692,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { ok: true, value: referenced };
   }
 
-  /** The production deployment for a supplied `files` upload, served as is. */
   private async create(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -792,12 +704,10 @@ export class VercelDeployAdapter implements DeployAdapter {
       path: '/v13/deployments',
       query: {
         teamId: connection.team,
-        // Otherwise a framework mismatch waits on a confirmation nobody gives.
         skipAutoDetectionConfirmation: '1',
       },
       body: {
         name: project,
-        // Creates the project on the first deployment and addresses it after.
         project,
         target: 'production',
         files,
@@ -805,7 +715,6 @@ export class VercelDeployAdapter implements DeployAdapter {
           [DIGEST_META]: desired.artifact.digest,
           [DEPLOY_META]: desired.deploy,
         },
-        // Nothing to detect, install or build. These persist on the project.
         projectSettings: {
           framework: null,
           buildCommand: null,
@@ -819,15 +728,12 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { ok: true, value: created.value ?? {} };
   }
 
-  /** Put the vanity name on this project. An existing one is not an error. */
   private async attachDomain(
     http: CloudHttp,
     connection: VercelAdapterConnection,
     project: string,
     domain: string,
   ): Promise<Outcome<void>> {
-    // Read first: the platform answers 400 both for a domain already here and
-    // for one it will not accept.
     const existing = await http.json<unknown>({
       method: 'GET',
       path: `/v9/projects/${encodeURIComponent(project)}/domains/${encodeURIComponent(domain)}`,
@@ -845,10 +751,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { ok: false, failure: attached };
   }
 
-  /**
-   * Detaches each name in the installation's zones other than `keep`, so a
-   * cleared or renamed vanity name is free for another project to take.
-   */
   private async detachStaleDomains(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -874,7 +776,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { ok: true, value: stale };
   }
 
-  /** Every domain on the project, lowercased, following `pagination.next`. */
   private async projectDomains(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -901,10 +802,6 @@ export class VercelDeployAdapter implements DeployAdapter {
     return { ok: true, value: names };
   }
 
-  /**
-   * Polls the deployment to a verdict. The platform's queue and build states
-   * all report as one `WAITING`.
-   */
   private async *awaitVerdict(
     http: CloudHttp,
     connection: VercelAdapterConnection,
@@ -923,8 +820,6 @@ export class VercelDeployAdapter implements DeployAdapter {
         path: `/v13/deployments/${encodeURIComponent(id)}`,
         query: { teamId: connection.team },
       });
-      // The write landed, so a refused poll is retried until the deadline, and
-      // `TIMEOUT` is the verdict if it never clears.
       const status = read.ok
         ? phaseOf(read.value?.readyState, read.value)
         : { phase: 'WAITING' as DeployPhase };
@@ -948,14 +843,11 @@ export class VercelDeployAdapter implements DeployAdapter {
       }
 
       if (status.phase === 'LIVE') {
-        // The `url` is a host without a scheme.
         const host = read.ok ? read.value?.url : undefined;
         return {
           phase: 'LIVE',
           ref,
           ...(host === undefined ? {} : { url: `https://${host}` }),
-          // Every project answers on the same vendor CNAME, whichever
-          // deployment is live.
           address: {
             recordType: 'CNAME',
             target: 'cname.vercel-dns.com',
@@ -990,7 +882,6 @@ export class VercelDeployAdapter implements DeployAdapter {
 
   private discover(connection: VercelAdapterConnection): TargetDiscovery {
     return {
-      // An empty `arch` excludes no Target on architecture.
       arch: [],
       gpu: false,
       resourceCeiling: {},
@@ -998,16 +889,10 @@ export class VercelDeployAdapter implements DeployAdapter {
       postgres: false,
       valkey: false,
       egressFiltering: false,
-      // No image is admitted here, and an engine would make `verifiedDeploy`
-      // true of a Target that verifies nothing.
       policyEngine: { installed: false, mode: null },
-      // No runtime logs are read from this platform.
       logHistorySeconds: 0,
       servedHosts: connection.servedHosts ?? [],
-      // Nothing is pulled — the bytes were uploaded, and the edge holds them.
       reachableRegistries: [],
-      // Functions read the project's environment, since the platform resolves no
-      // references. Every Vercel Target lists it; discovery cannot see artifacts.
       reachableSecretStores: ['vercel'] as readonly StoreAdapter[],
     };
   }
@@ -1040,17 +925,12 @@ export class VercelDeployAdapter implements DeployAdapter {
   }
 }
 
-/** One file a deployment references, in the platform's own spelling. */
 interface DeploymentFile {
   readonly file: string;
   readonly sha: string;
   readonly size: number;
 }
 
-/**
- * Why nothing can be fetched: no address, a bundle on one installation's own
- * disk, or only registries this identity cannot read.
- */
 function unfetchableArtifact(
   artifact: Artifact,
   staged: string | null,
@@ -1065,10 +945,6 @@ function unfetchableArtifact(
   return `Vercel is fed the bytes, and none of the artifact's homes (${hosts}) is a registry this installation's identity can read`;
 }
 
-/**
- * `CANCELED` and `BLOCKED` are `REJECTED`, not a build failure: someone stopped
- * the deployment, or the account's policy refused it.
- */
 function phaseOf(
   readyState: string | undefined,
   deployment?: Deployment,
@@ -1102,10 +978,6 @@ function phaseOf(
   }
 }
 
-/**
- * The prerequisite checklist from one probe. `API_TOKEN` stands in for
- * `OIDC_FEDERATION`, since the platform federates nothing inward.
- */
 export function vercelChecklist(
   probe: CloudResponse<unknown>,
   team: string,
@@ -1113,10 +985,6 @@ export function vercelChecklist(
   return tokenChecklist(probe, subjectOf(team));
 }
 
-/**
- * Whether the probe shows the team carries deployments. Never `absent`: every
- * team can hold projects, and a refusal is not an absence.
- */
 export function vercelSurfaceProbe(
   probe: CloudResponse<unknown>,
   team: string,
@@ -1128,10 +996,6 @@ function subjectOf(team: string): TokenChecklistSubject {
   return { service: SERVICE_NAME, vessel: team, noun: 'team' };
 }
 
-/**
- * One project per (App, Component), by {@link vercelProjectName}, which the store
- * adapter shares so config is written to the project deploys use.
- */
 export function projectName(desired: DesiredState): string {
   return vercelProjectName(desired);
 }
@@ -1150,7 +1014,6 @@ function parseRef(
   return parseScopedRef(connection.team, 'projects', ref);
 }
 
-/** Whether `name` is a zone apex or a name under one. */
 function inZones(name: string, zones: readonly string[]): boolean {
   return zones.some((zone) => {
     const apex = zone.toLowerCase();
@@ -1158,7 +1021,6 @@ function inZones(name: string, zones: readonly string[]): boolean {
   });
 }
 
-/** Hex SHA-1, what the platform keys uploaded files by. */
 function sha1Hex(bytes: Uint8Array<ArrayBuffer>): string {
   return new Bun.CryptoHasher('sha1').update(bytes).digest('hex');
 }

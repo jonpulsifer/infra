@@ -1,13 +1,3 @@
-# folly's own RAM boot image, unsigned: a kernel and a NixOS systemd initrd packed as one UKI, which
-# .github/workflows/talos-images.yml signs with the HookOS key and publishes beside HookOS. The
-# initrd is the system. It never mounts a root or switches to one: its command line makes
-# fleet-boot.target the initrd's default unit, so none of NixOS's stage-2 units run, and the target
-# pulls in udev, which loads each NIC, disk and TPM driver by its modalias, networkd's DHCP,
-# resolved, and fleet-boot (apps/fleetd/cmd/fleet-boot), which sets the clock, attests and runs
-# what fleetd answers. The command line names the same fleetd, NTP server and syslog receiver as
-# HookOS's (./hookos-folly.nix), and the signature covers it and the fleet-boot binary. No
-# container runtime: the tools the steps run are in the initrd's /bin. netboot.json pins the
-# kernel series, so a nixpkgs bump moves the image's kernel only within it.
 {
   lib,
   nixos,
@@ -20,8 +10,6 @@ let
   fleet = import ../lib/fleet.nix;
   pins = lib.importJSON ../../clusters/folly/talos/netboot.json;
   spore = lab.bootstrap.hosts.spore;
-  # The words any image that runs fleet-boot takes, which the Alpine image
-  # (../../images/fleet-boot-alpine) bakes as its whole command line.
   bootCmdline = lib.concatStringsSep " " [
     "syslog_host=${spore}"
     "fleet_attest_url=https://enroll.${fleet.dnsZone}/attest"
@@ -33,7 +21,6 @@ let
   ];
   cmdline = "rd.systemd.unit=fleet-boot.target " + bootCmdline;
 
-  # The fleetd module's own build, so the vendor hash is package.nix's; static, with no cgo.
   fleetBoot = (callPackage ../../apps/fleetd/package.nix { }).overrideAttrs (old: {
     pname = "fleet-boot";
     subPackages = [ "cmd/fleet-boot" ];
@@ -59,7 +46,6 @@ let
         networking.hostName = "fleet-boot";
         boot.loader.grub.enable = false;
         boot.kernelPackages = pkgs.${pins.fleet_boot.kernel};
-        # NixOS requires a root file system; the initrd never mounts it.
         fileSystems."/" = {
           device = "none";
           fsType = "tmpfs";
@@ -68,9 +54,6 @@ let
 
         boot.initrd = {
           compressor = "zstd";
-          # The lab's NICs: Intel on every node, Realtek and USB adapters on spares; its disks: NVMe,
-          # SATA and USB; the file systems an install mounts to write a seed. udev loads each by
-          # modalias, so the list only decides what the initrd carries.
           availableKernelModules = [
             "e1000e"
             "igb"
@@ -91,7 +74,6 @@ let
             "nls_iso8859_1"
             "ext4"
           ];
-          # The TPM's drivers and efivarfs load whatever udev finds.
           kernelModules = [
             "tpm_tis"
             "tpm_crb"
@@ -162,7 +144,6 @@ runCommand "fleet-boot-uki"
   {
     passthru = {
       inherit cmdline bootCmdline fleetBoot;
-      # The initrd's NixOS configuration, for nix/lib/checks.nix.
       config = system;
       kernelVersion = system.boot.kernelPackages.kernel.version;
     };

@@ -1,8 +1,3 @@
-/**
- * `listDatastores` lists every Datastore in the installation, newest first,
- * with the vessels a new one could be created in. No pagination: Datastores are
- * made by hand, tens per installation.
- */
 import { z } from 'zod';
 import { capabilitiesOfRow } from '../../domain/capabilities.ts';
 import { elapsedSince } from '../../domain/elapsed.ts';
@@ -21,7 +16,6 @@ export type ListDatastoresInput = z.infer<typeof listDatastoresInput>;
 
 export interface ListDatastoresResult {
   readonly datastores: readonly DatastoreListItem[];
-  /** Where a new managed Datastore could be created. */
   readonly vessels: readonly DatastoreVesselOption[];
 }
 
@@ -35,14 +29,11 @@ export const listDatastores: Command<
     orderBy: (row, { desc }) => [desc(row.createdAt)],
   });
 
-  // By name: rank lives on surfaces, not vessels.
   const vesselRows = await context.db.query.vessels.findMany({
     orderBy: (row, { asc }) => [asc(row.name)],
   });
   const vessels: DatastoreVesselOption[] = [];
   for (const vessel of vesselRows) {
-    // The checks createDatastore makes, in its order; a vessel it would refuse
-    // is not offered.
     const target = await datastoreSurfaceTargetOf(context.db, vessel);
     if (target === undefined) continue;
     if (!hasTargetConnection(target) || !hasVesselLocation(vessel)) {
@@ -69,7 +60,6 @@ export const listDatastores: Command<
 
   return ok({
     vessels,
-    // Named fields only: a spread would ship connection_ref to the browser.
     datastores: rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -80,7 +70,6 @@ export const listDatastores: Command<
       vesselId: row.vesselId,
       appId: row.appId,
       phase: row.phase,
-      // `ref` is the adapter's opaque handle; only its presence is read.
       provisioned: row.ref !== null,
       ...(row.detail === null ? {} : { detail: row.detail }),
       when: elapsedSince(row.createdAt, now),

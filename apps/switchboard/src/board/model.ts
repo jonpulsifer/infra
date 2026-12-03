@@ -11,11 +11,6 @@ import {
   stageOf,
 } from './stage.ts';
 
-/**
- * The channel variables the board reads from each channel in ARI's list.
- * TRAIL is the `pbx-event` kinds the call has logged, which config/events.conf
- * appends to: a Gosub that short falls between two polls.
- */
 export const TRACKED_VARS = [
   'HANDSET',
   'TRUNK',
@@ -25,21 +20,10 @@ export const TRACKED_VARS = [
   'TRAIL',
 ] as const;
 
-/**
- * ari.conf's `channelvars`, in order: the tracked variables, then the global
- * EATEN, which a channel without its own reads through to.
- */
 export const CHANNEL_VARS = [...TRACKED_VARS, 'EATEN'] as const;
 
-// Dial's pre-dial handlers, which run on the leg Dial is ringing. A leg seen
-// in one is that leg, even before Dial marks it AppDial.
 const PREDIAL = ['handset-leg', 'agent-leg'];
 
-/**
- * Dialplan a call passes through without moving: the event logger, Dial's
- * pre-dial handlers, and the sinks' and the agent's hangup handlers. Each
- * context's `h` is the same.
- */
 export const SUBROUTINES: ReadonlySet<string> = new Set([
   'pbx-event',
   ...PREDIAL,
@@ -47,7 +31,6 @@ export const SUBROUTINES: ReadonlySet<string> = new Set([
   'agent-held',
 ]);
 
-/** events.conf's kinds that decide how the PBX treated a caller. */
 export const VERDICTS: Readonly<Record<string, string>> = {
   contact: 'contact',
   'captcha-pass': 'pressed 5',
@@ -65,13 +48,10 @@ export interface CallView {
   readonly line: string | null;
   readonly trunk: string | null;
   readonly caller: Party;
-  /** What the desk phone dialled, on a handset call. */
   readonly dialled: string | null;
   readonly stage: Stage;
   readonly verdict: string | null;
-  /** events.conf kinds this call has logged, in order. */
   readonly trail: readonly string[];
-  /** The Asterisk channel state of the call's first channel. */
   readonly state: string;
   readonly startedAt: string;
   readonly talkingSince: string | null;
@@ -107,10 +87,6 @@ export type AriLink = 'connecting' | 'connected' | 'disconnected';
 
 export interface AsteriskView {
   readonly ari: AriLink;
-  /**
-   * Why the last poll failed: `unauthorized`, `forbidden`, `unreachable` or
-   * `http-error`.
-   */
   readonly reason: string | null;
   readonly since: string;
   readonly metrics: 'ok' | 'failing' | 'unknown';
@@ -124,13 +100,11 @@ export interface BoardView {
   readonly lines: readonly LineView[];
   readonly calls: readonly CallView[];
   readonly recent: readonly RecentCall[];
-  /** GLOBAL(EATEN): callers the sinks admitted since the PBX started. */
   readonly eaten: number | null;
 }
 
 interface Leg {
   readonly id: string;
-  /** The last poll that listed it, by the board's clock. */
   lastSeen: number;
   name: string;
   endpoint: string | null;
@@ -139,7 +113,6 @@ interface Leg {
   createdAt: number;
   place: Place;
   vars: Record<string, string>;
-  /** A leg Dial is ringing, known by its app or its pre-dial handler. */
   dialled: boolean;
   bridge?: string;
   bridgedAt?: number;
@@ -152,13 +125,11 @@ export interface ModelOptions {
   readonly plan: readonly LinePlan[];
   readonly recentLimit: number;
   readonly now?: () => number;
-  /** Called once for each call that ends. */
   readonly onEnded?: (call: RecentCall) => void;
 }
 
 const EMPTY_PLACE: Place = { context: '', exten: '', app: '', appData: '' };
 
-/** PJSIP/line4-0000002a names endpoint line4. */
 function endpointOf(name: string): string | null {
   const match = /^PJSIP\/(.+)-[0-9a-f]+$/.exec(name);
   return match ? (match[1] as string) : null;
@@ -168,7 +139,6 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-/** Dial(PJSIP/line4&PJSIP/6135550123@vms-cathy,...) rings line4 and vms-cathy. */
 function dialTargets(appData: string): string[] {
   const targets = (appData.split(',')[0] ?? '').split('&');
   return targets.flatMap((target) => {
@@ -177,12 +147,6 @@ function dialTargets(appData: string): string[] {
   });
 }
 
-/**
- * The PBX as the board shows it: every channel ARI lists, folded into calls
- * keyed by the channel that started them, plus the four lines and the calls
- * that ended while the board watched. It does no I/O; the ARI client feeds it
- * each poll's lists and the server reads snapshots.
- */
 export class BoardModel {
   private readonly legs = new Map<string, Leg>();
   private readonly bridges = new Map<string, Set<string>>();
@@ -216,8 +180,6 @@ export class BoardModel {
     return () => this.listeners.delete(listener);
   }
 
-  // Each poll reloads the lists, so only a snapshot that differs from the
-  // last one told is news; the clock alone is not.
   private changed(): void {
     const { now: _, ...view } = this.snapshot();
     const signature = JSON.stringify(view);
@@ -231,8 +193,6 @@ export class BoardModel {
     this.link = link;
     this.linkReason = reason;
     this.linkSince = this.now();
-    // EATEN starts again with the PBX, and a PBX that restarts is one the
-    // board lost for a while, so the count comes back from the next channel.
     if (link === 'disconnected') this.eaten = null;
     this.changed();
   }
@@ -243,10 +203,6 @@ export class BoardModel {
     this.changed();
   }
 
-  /**
-   * Replaces every channel and bridge with one poll's lists. A channel the
-   * lists no longer name has ended, as of the last poll that named it.
-   */
   load(state: {
     channels: readonly AriChannel[];
     bridges: readonly AriBridge[];
@@ -307,8 +263,6 @@ export class BoardModel {
     if (dp?.context !== undefined) this.move(leg, dp);
   }
 
-  // GLOBAL(EATEN) only grows while the PBX runs, and each channel carries it
-  // as of its own last step, so the largest is the newest.
   private countEaten(value: string | undefined): void {
     if (!value) return;
     const eaten = Number(value);
@@ -337,8 +291,6 @@ export class BoardModel {
     this.bridges.clear();
     for (const leg of this.legs.values()) leg.bridge = undefined;
     for (const bridge of bridges) {
-      // The two lists are read at once, so a bridge can name a channel the
-      // channel list has not caught up with; the next poll places it.
       const members = (bridge.channels ?? [])
         .map((id) => this.legs.get(id))
         .filter((leg): leg is Leg => leg !== undefined);
@@ -393,7 +345,6 @@ export class BoardModel {
     this.recent.length = Math.min(this.recent.length, this.opts.recentLimit);
   }
 
-  /** The leg a root's Dial is ringing: one of its targets, not yet bridged. */
   private ringing(root: Leg): Leg | undefined {
     if (root.place.app !== 'Dial') return undefined;
     const targets = dialTargets(root.place.appData);
@@ -446,8 +397,6 @@ export class BoardModel {
   snapshot(): BoardView {
     const calls: CallView[] = [];
     for (const leg of this.legs.values()) {
-      // A dialled leg belongs to its caller's call, and one whose caller has
-      // already gone is about to be destroyed itself.
       if (leg.dialled) continue;
       const facts = this.facts(leg);
       calls.push({

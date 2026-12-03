@@ -8,8 +8,6 @@ metadata:
     app.kubernetes.io/part-of: jellyfin
 spec:
   replicas: 1
-  # riptide has one gpu.intel.com/i915, so a surge pod cannot schedule while the
-  # old pod holds it. Recreate fails: SSA cannot prune the defaulted rollingUpdate.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -64,14 +62,9 @@ spec:
         - name: jellyfin-config
           persistentVolumeClaim:
             claimName: jellyfin-config
-        # The node's data volume. The kubelet creates an empty media/ in it,
-        # and Directory refuses a missing root instead of creating one on
-        # EPHEMERAL.
         - name: media
           hostPath:
             path: ${NODE_DATA_ROOT}
             type: Directory
-      # No /dev/dri hostPath: the device plugin injects the render node, and
-      # a dangling symlink in /dev/dri/by-path fails container creation.
       nodeSelector:
         intel.feature.node.kubernetes.io/gpu: "true"

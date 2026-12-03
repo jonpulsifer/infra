@@ -10,9 +10,6 @@ resource "github_repository_deploy_key" "this" {
   read_only  = "true"
 }
 
-# Flux needs cluster DNS before it can reconcile, so CoreDNS is bootstrap. The bootstrap
-# roots never automerge: comment `atlantis apply` on the PR before merging a change here.
-
 resource "kubernetes_service_account_v1" "coredns" {
   metadata {
     name      = "coredns"
@@ -169,15 +166,11 @@ resource "kubernetes_deployment_v1" "coredns" {
       "k8s-app"            = "kube-dns"
       "kubernetes.io/name" = "CoreDNS"
     }
-    # CoreDNS reads the API-server CA only at start, so it must restart when
-    # kube-root-ca.crt rotates or it keeps trusting the old CA.
     annotations = {
       "configmap.reloader.stakater.com/reload" = "kube-root-ca.crt"
     }
   }
   spec {
-    # A CoreDNS that loses its API-server watches serves a stale snapshot and still
-    # passes /ready; two replicas keep cluster DNS through the loss of one pod or node.
     replicas = 2
     strategy {
       type = "RollingUpdate"
@@ -200,7 +193,6 @@ resource "kubernetes_deployment_v1" "coredns" {
         priority_class_name = "system-cluster-critical"
         affinity {
           pod_anti_affinity {
-            # Preferred, so a site down to one schedulable node still runs both replicas.
             preferred_during_scheduling_ignored_during_execution {
               weight = 100
               pod_affinity_term {

@@ -46,7 +46,6 @@ function context(fake: FakeGitHub | null): CommandContext {
   };
 }
 
-/** One connected repository, one App scoped into it, adopted at `commit`. */
 async function connectedApp(
   fake: FakeGitHub,
   commit: string | null,
@@ -118,7 +117,6 @@ describe('getAppSource', () => {
       'services/api/spindrift.yaml': DECLARATION_YAML,
       'services/api/Dockerfile': 'FROM scratch\n',
     });
-    // A later commit that adoption has not reached.
     fake.commitFiles('main', {
       'services/api/spindrift.yaml': 'version: 1\ncomponent:\n  kind: job\n',
     });
@@ -144,7 +142,6 @@ describe('getAppSource', () => {
     const fake = new FakeGitHub();
     const adopted = fake.commitFiles('main', {
       'services/api/Dockerfile': 'FROM scratch\n',
-      // Outside the scope, so not this App's.
       'spindrift.yaml': DECLARATION_YAML,
     });
 
@@ -152,7 +149,6 @@ describe('getAppSource', () => {
     const result = await getAppSource({ app: name }, context(fake));
     if (!result.ok) throw new Error(result.failure.message);
 
-    // Absent names where a new file would go.
     expect(result.value.source?.manifest).toEqual({
       path: 'services/api/kthx.yaml',
       state: 'absent',

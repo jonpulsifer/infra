@@ -1,5 +1,3 @@
-// The reader's narrative and the inspector's subjects. Pure.
-
 import {
   categoryById,
   isIncome,
@@ -17,7 +15,6 @@ import { daysIn, monthName, ordinal, shiftIso } from './dates';
 import { magnitude } from './money';
 import { lastYear, type Period, type PeriodKey } from './period';
 
-/** What the inspector is showing. */
 export type Subject =
   | { kind: 'month'; month: string }
   | { kind: 'category'; id: string }
@@ -46,7 +43,6 @@ export function subjectKey(s: Subject) {
   }
 }
 
-/** How a period reads in running text. */
 export function periodPhrase(p: Period, asOf: string) {
   const day = Number(asOf.slice(8, 10));
   const partial =
@@ -87,7 +83,6 @@ export function periodPhrase(p: Period, asOf: string) {
   }
 }
 
-/** How far back the "period before" sits, in months. */
 const SHIFT: Record<PeriodKey, number> = {
   month: 1,
   last3: 3,
@@ -121,8 +116,6 @@ function baselineName(p: Period) {
   }
 }
 
-// Totals --------------------------------------------------------------------
-
 export function totals(ledger: Ledger, from: string, to: string) {
   let spend = 0;
   let income = 0;
@@ -136,8 +129,6 @@ export function totals(ledger: Ledger, from: string, to: string) {
   }
   return { spend, income, byLeaf };
 }
-
-// Narrative -----------------------------------------------------------------
 
 export type Brief = {
   pull: { value: string; caption: string } | null;
@@ -239,8 +230,6 @@ export function brief(ledger: Ledger, p: Period): Brief {
   return { pull, sentences };
 }
 
-// Rankings ------------------------------------------------------------------
-
 export type Ranked = {
   id: string;
   name: string;
@@ -297,8 +286,6 @@ export function merchantList(ledger: Ledger, p: Period, limit = 10) {
   }));
 }
 
-// The flow ------------------------------------------------------------------
-
 export type FlowNode = {
   id: string;
   name: string;
@@ -307,7 +294,6 @@ export type FlowNode = {
 };
 export type FlowLink = { source: string; target: string; value: number };
 
-/** derive.sankey, plus a "From savings" source when spending outran income. */
 export function flow(ledger: Ledger, p: Period) {
   const base = sankey(ledger, { from: p.from, to: p.to });
   const nodes: FlowNode[] = base.nodes.map((n) => {
@@ -338,7 +324,6 @@ export function flow(ledger: Ledger, p: Period) {
   return { nodes, links, income, spent, saved };
 }
 
-/** Which inspector subject a Sankey node stands for. */
 export function nodeSubject(id: string): Subject {
   if (id === 'all' || id === 'leaf:saved' || id === 'src:savings')
     return { kind: 'kept' };
@@ -346,12 +331,9 @@ export function nodeSubject(id: string): Subject {
   return { kind: 'category', id: id.replace(/^(grp|leaf):/, '') };
 }
 
-/** A ribbon stands for whatever it flows into, or its source when it feeds income. */
 export function linkSubject(source: string, target: string): Subject {
   return target === 'all' ? nodeSubject(source) : nodeSubject(target);
 }
-
-// Net worth -----------------------------------------------------------------
 
 export const NW_PARTS = [
   { key: 'house', label: 'House' },
@@ -369,7 +351,6 @@ export function netWorthWindow(ledger: Ledger, p: Period) {
   );
 }
 
-/** Where each net-worth component comes from at a month end. */
 export function provenance(ledger: Ledger, month: string) {
   const end = `${month}-31`;
   const ids = (kind: string) =>
@@ -405,8 +386,6 @@ export function pointFor(points: NetWorthPoint[], month: string) {
   return { now: points[i] ?? null, prev: i > 0 ? points[i - 1] : null };
 }
 
-// Rows behind a subject ------------------------------------------------------
-
 export function categoryRows(
   ledger: Ledger,
   id: string,
@@ -440,7 +419,6 @@ export function merchantRows(
   );
 }
 
-/** Sum of -amount (or +amount) per month over a window. */
 export function byMonth(rows: Transaction[], window: string[], sign = -1) {
   const m = new Map<string, number>();
   for (const t of rows)
@@ -448,7 +426,6 @@ export function byMonth(rows: Transaction[], window: string[], sign = -1) {
   return window.map((k) => ({ month: k, value: m.get(k) ?? 0 }));
 }
 
-/** The first rule, top to bottom, whose pattern the descriptor contains. */
 export function ruleFor(ledger: Ledger, t: Transaction): Rule | null {
   const d = t.descriptor.toLowerCase();
   return ledger.rules.find((r) => d.includes(r.match.toLowerCase())) ?? null;

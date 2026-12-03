@@ -1,7 +1,3 @@
-/**
- * The datastore vessel-anchor migration against rows seeded before it. The
- * per-test harness migrates an empty schema, where the backfill matches no row.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   copyFile,
@@ -109,7 +105,6 @@ async function columnExists(client: SQL, column: string) {
 describe('the datastore vessel-anchor migration', () => {
   test('backfills each row to its Target’s vessel and re-provisions nothing', async () => {
     const client = await databaseBeforeVesselAnchor();
-    // One name on two vessels, which the new key allows.
     const hereVessel = await insertVessel(client, 'folly', 'cluster');
     const thereVessel = await insertVessel(client, 'offsite', 'cluster');
     const here = await insertTarget(client, hereVessel, 'kubernetes');
@@ -131,8 +126,6 @@ describe('the datastore vessel-anchor migration', () => {
 
     await applyMigrations(client);
 
-    // `ref` is what observe and destroy address, so an intact row re-provisions
-    // nothing.
     const rows = await client<
       {
         id: string;
@@ -168,7 +161,6 @@ describe('the datastore vessel-anchor migration', () => {
 
   test('two same-named Datastores on two surfaces of one vessel fail it loudly and atomically', async () => {
     const client = await databaseBeforeVesselAnchor();
-    // One vessel, two surfaces, one name: two rows for one far-side database.
     const vessel = await insertVessel(client, 'shared-project', 'gcp-project');
     const cloudrun = await insertTarget(client, vessel, 'cloudrun');
     const statics = await insertTarget(client, vessel, 'static');
@@ -189,7 +181,6 @@ describe('the datastore vessel-anchor migration', () => {
 
     await expect(applyMigrations(client)).rejects.toThrow(/vessel, name/);
 
-    // The failed migration rolls its DDL back whole.
     expect(await columnExists(client, 'target_id')).toBe(true);
     expect(await columnExists(client, 'vessel_id')).toBe(false);
     const rows = await client<{ count: number }[]>`

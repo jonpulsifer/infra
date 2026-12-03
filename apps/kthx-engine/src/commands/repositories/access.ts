@@ -1,8 +1,3 @@
-/**
- * Why a repository was not read, as a refusal the operator can act on. Lost
- * access, quota and outages refuse differently, and no response body reaches
- * the message.
- */
 import { GitHubAccessError } from '../../integrations/github/http.ts';
 import { type CommandResult, failed } from '../types.ts';
 

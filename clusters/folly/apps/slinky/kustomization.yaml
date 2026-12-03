@@ -19,5 +19,4 @@ configMapGenerator:
 generatorOptions:
   disableNameSuffixHash: true
   annotations:
-    # The demos are shell: their ${} is the shell's to fill, not Flux's.
     kustomize.toolkit.fluxcd.io/substitute: disabled

@@ -59,7 +59,7 @@ from tally.store import Store
 REGISTER = "ynab-register"
 SCAN_HELD = "a scan: read here by OCR, but the server cannot read one yet"
 MATCH_SHARE = 0.5
-MIN_ROWS = 3  # fewer rows cannot tell an account from one it transfers to
+MIN_ROWS = 3
 BATCH_LIMIT = 64
 UNCATEGORIZED = "uncategorized"
 
@@ -129,7 +129,7 @@ def collect(
             _parse_into(path, shown, sources, skipped, ocr)
     seen: set[str] = set()
     unique: list[Source] = []
-    for s in sorted(sources, key=lambda s: s.packed):  # a loose file beats its zipped twin
+    for s in sorted(sources, key=lambda s: s.packed):
         if s.parsed.sha256 not in seen:
             seen.add(s.parsed.sha256)
             unique.append(s)
@@ -243,8 +243,6 @@ def batches(sources: Iterable[Source]) -> list[list[Source]]:
         out.extend(members[i : i + BATCH_LIMIT] for i in range(0, len(members), BATCH_LIMIT))
     return out
 
-
-# accounts
 
 
 @dataclass(frozen=True)
@@ -365,8 +363,6 @@ def choose_accounts(
                 unclear.append(Unclear(s.shown, "needs an account", tuple(fits)))
     return Chosen(chosen, decided, unclear)
 
-
-# targets
 
 
 class Target(Protocol):
@@ -493,8 +489,6 @@ def preview_from_wire(body: Mapping[str, Any]) -> ImportPreview:
     out = schemas.ImportPreviewOut.model_validate(body)
     return ImportPreview.model_validate(out.model_dump())
 
-
-# the run
 
 
 @dataclass

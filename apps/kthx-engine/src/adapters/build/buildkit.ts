@@ -1,19 +1,9 @@
-/**
- * The BuildKit shell program the container routes run: fetch the staged bundle,
- * build it with the repo's Dockerfile or the zero-config frontend, push, report.
- */
 import type { RegistryAuth } from '../../storage/registry-credentials.ts';
 import type { BuildSecretValue, BuildSource, BuildSpec } from './contract.ts';
 import { LEGACY_BUILD_REPORT_MARKER } from './report.ts';
 
-/**
- * The variable the program reads a Docker config from. The program text is
- * readable on the Job or build resource, so secrets travel only in the
- * environment and the program never uses `set -x`.
- */
 export const REGISTRY_AUTH_VAR = 'SPINDRIFT_REGISTRY_AUTH';
 
-/** One variable per build secret: the image has no `jq` to split a JSON blob. */
 export const BUILD_SECRET_VAR_PREFIX = 'SPINDRIFT_BUILD_SECRET_';
 
 export function buildSecretEnvOf(
@@ -27,10 +17,6 @@ export function buildSecretEnvOf(
   );
 }
 
-/**
- * A Docker config for `buildctl`, each `auth` being `base64(username:secret)`.
- * `null` for no credentials, so the route sets no variable at all.
- */
 export function dockerConfigFor(auth: readonly RegistryAuth[]): string | null {
   if (auth.length === 0) return null;
   return JSON.stringify({
@@ -45,10 +31,6 @@ export function dockerConfigFor(auth: readonly RegistryAuth[]): string | null {
 
 const DOCKER_HUB_CONFIG_KEY = 'https://index.docker.io/v1/';
 
-/**
- * BuildKit looks Docker Hub credentials up under the legacy index URL. An entry
- * under either hostname is never read, and the push fails as access denied.
- */
 function configKeyFor(host: string): string {
   return host === 'docker.io' || host === 'registry-1.docker.io'
     ? DOCKER_HUB_CONFIG_KEY
@@ -57,18 +39,12 @@ function configKeyFor(host: string): string {
 
 export interface BuildKitProgramInput {
   readonly bundleUrl: string;
-  /** Echoed back in the report so core can check it. */
   readonly bundleDigest: string;
-  /** The scope inside the bundle, after unwrapping a lone top-level directory. */
   readonly subpath: string;
   readonly destinations: readonly string[];
   readonly tags: readonly string[];
   readonly zeroConfigFrontend: string;
   readonly buildArgs: BuildSpec['buildArgs'];
-  /**
-   * Names only, because this input becomes program text. The values travel in
-   * the variables {@link buildSecretEnvOf} sets.
-   */
   readonly buildSecretNames: readonly string[];
 }
 
@@ -89,20 +65,10 @@ export function buildKitProgramFor(
   });
 }
 
-/**
- * Single-quote a value for `sh`. Destinations and build arguments carry
- * developer-supplied text, so this is the shell-injection boundary.
- */
 export function quote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/**
- * The hosted build workflow carries this function verbatim, which a test checks,
- * and `domain/detection/dockerfile-context.ts` mirrors it. POSIX `sh` only: the
- * BuildKit image promises no other shell. Call it in a command substitution so
- * its `set --` stays off the caller's arguments.
- */
 export const DOCKERFILE_CONTEXT_PROBE = `# Which directory this Dockerfile builds from: prints its own directory when
 # a COPY/ADD source resolves beside it and not at the root, else the root.
 kthx_dockerfile_context() {
@@ -141,10 +107,6 @@ kthx_dockerfile_context() {
   printf '%s\\n' "$sdc_context"
 }`;
 
-/**
- * The exporter's `name=` option with every tag. The double quotes are for
- * buildctl's CSV option parser; {@link quote} adds the shell layer around it.
- */
 function imageNames(input: BuildKitProgramInput): string {
   const refs = input.destinations
     .flatMap((destination) => input.tags.map((tag) => `${destination}:${tag}`))
@@ -152,11 +114,6 @@ function imageNames(input: BuildKitProgramInput): string {
   return `"name=${refs}"`;
 }
 
-/**
- * The railpack frontend reads a plan from `railpack prepare`. The generator is
- * copied out of the pinned frontend image through a named context, so the plan
- * and the frontend always come from one release.
- */
 function zeroConfigArm(input: BuildKitProgramInput): string {
   const frontend = quote(input.zeroConfigFrontend);
   return `  bin="$workspace/railpack-bin"
@@ -177,19 +134,11 @@ function zeroConfigArm(input: BuildKitProgramInput): string {
     --local dockerfile="$plan" --local context=.`;
 }
 
-/**
- * The `sh -c` program. The image must provide `sh`, `wget`, `tar`, `ls`, `wc`,
- * `mkdir`, `chmod`, `mktemp`, `sed`, `base64`, `tr` and `buildctl-daemonless.sh`.
- * Some `base64` builds fold long lines, hence the `tr` on the report.
- */
 export function buildKitProgram(input: BuildKitProgramInput): string {
-  // Each entry is a complete line with its newline, so an empty set adds nothing: a
-  // blank line would end the `\` continuation and run the next flag as a command.
   const args = Object.entries(input.buildArgs)
     .map(([key, value]) => `  --opt ${quote(`build-arg:${key}=${value}`)} \\\n`)
     .join('');
 
-  // One `--secret` line per name, like the build args above.
   const secretFlags = input.buildSecretNames
     .map(
       (name) =>
@@ -197,8 +146,6 @@ export function buildKitProgram(input: BuildKitProgramInput): string {
     )
     .join('');
 
-  // `buildctl` reads a secret from a file. Each variable is unset once its file
-  // exists, so the engine starts with no secret in its environment.
   const secretSetup =
     input.buildSecretNames.length === 0
       ? ''
@@ -216,8 +163,6 @@ ${input.buildSecretNames
   .join('\n')}
 `;
 
-  // The cache is one `buildcache` tag on the first destination, overwritten by
-  // each build. `mode=max` caches every stage; a first build logs a harmless miss.
   const cacheRef = `${input.destinations[0] ?? ''}:buildcache`;
 
   return `set -eu

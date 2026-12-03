@@ -9,8 +9,6 @@ const HOSTILE_PAYER = '"><img src=x onerror=alert(1)>';
 const HOSTILE_TX = '"><b>tx</b>';
 let facilitatorCalls = 0;
 let settleSucceeds = true;
-// The middleware fetches /supported before the first paid request, so the
-// fake serves the two kinds PayAI advertises.
 const facilitator = Bun.serve({
   port: 0,
   fetch: (req) => {
@@ -46,7 +44,6 @@ const facilitator = Bun.serve({
       : new Response('not found', { status: 404 });
   },
 });
-// Canned LLM and Base RPC answers.
 let brainStatus = 200;
 const brain = Bun.serve({
   port: 0,
@@ -180,7 +177,7 @@ describe('clankerbanker', () => {
   test('every priced route challenges with its atomic amount', async () => {
     withBrain();
     for (const [key, [price]] of Object.entries(PRICES)) {
-      if (key === 'GET /tip/:name/:amount') continue; // priced per request
+      if (key === 'GET /tip/:name/:amount') continue;
       const [method, path] = key.split(' ') as [string, string];
       const body = await challenge(fill(path), { method });
       expect(body.accepts).toHaveLength(2);
@@ -280,8 +277,6 @@ describe('clankerbanker', () => {
     const oracle = (await (await pay('/oracle')).json()) as { answer: string };
     expect(oracle.answer).toBeTruthy();
     const me = (await (await pay('/whoami')).json()) as Record<string, unknown>;
-    // fortune 1000 + dice 2×1000 + premium 100000 + oracle 500; whoami's own
-    // settlement lands after its handler answers.
     expect(me).toMatchObject({
       payer: HOSTILE_PAYER,
       total: '103500',
@@ -369,7 +364,6 @@ describe('clankerbanker', () => {
     );
     expect(facilitatorCalls).toBe(before);
     expect(await ledgerEntries()).toHaveLength(rows);
-    // A pass cannot buy another pass.
     expect(
       (
         await app.request('/account', {
@@ -378,7 +372,6 @@ describe('clankerbanker', () => {
         })
       ).status,
     ).toBe(402);
-    // A pass-holder signed no payment, so each roll gets a random seed.
     const roll = async () =>
       (
         (await (
@@ -531,8 +524,6 @@ describe('clankerbanker', () => {
   });
 
   test('a settlement that fails without throwing releases the lock', async () => {
-    // A 200 with success:false skips afterSettle, so only onSettleFailure can
-    // release the in-flight key.
     const header = btoa(JSON.stringify(payload(await challenge('/oracle'))));
     const rows = (await ledgerEntries()).length;
     settleSucceeds = false;
@@ -552,7 +543,6 @@ describe('clankerbanker', () => {
   });
 
   test('a refused paid request leaves no payer stranded', async () => {
-    // 404 cancels the payment; the same header must then be usable again.
     const header = btoa(JSON.stringify(payload(await challenge('/kv/nope'))));
     const first = await app.request('/kv/nope', {
       headers: { 'payment-signature': header },

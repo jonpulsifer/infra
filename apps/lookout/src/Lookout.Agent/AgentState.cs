@@ -1,6 +1,5 @@
 namespace Lookout.Agent;
 
-/// <summary>The latest report, the pause deadline, and the signal the pipe uses to ask for a sync.</summary>
 public sealed class AgentState
 {
     private readonly Lock gate = new();
@@ -23,14 +22,12 @@ public sealed class AgentState
 
     public bool IsPaused(DateTimeOffset now) => PausedUntil is { } until && until > now;
 
-    /// <summary>Asks the worker for a pass now. A forced pass converges even while paused.</summary>
     public void RequestSync(bool force)
     {
         lock (gate) forceNext |= force;
         wake.Release();
     }
 
-    /// <summary>Waits for the interval or a request, whichever is first. Returns whether the pass is forced.</summary>
     public async Task<bool> WaitAsync(TimeSpan interval, CancellationToken ct)
     {
         await wake.WaitAsync(interval, ct);

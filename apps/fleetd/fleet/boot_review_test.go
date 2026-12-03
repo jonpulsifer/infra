@@ -14,7 +14,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// bound makes an attempt for riptide and binds a session to it.
 func bound(t *testing.T, name string) (*Attempts, *BootServer, *fakeAK, http.Handler) {
 	t.Helper()
 	attempts := &Attempts{File: filepath.Join(t.TempDir(), "a.json")}
@@ -27,8 +26,6 @@ func bound(t *testing.T, name string) (*Attempts, *BootServer, *fakeAK, http.Han
 	return attempts, b, ak, b.Handler()
 }
 
-// A report no run takes is the client's fault, 400; only an ended or moved
-// run is a conflict.
 func TestBootReportFaultsAre400(t *testing.T) {
 	_, _, ak, h := bound(t, "provision-riptide-1")
 	post(t, h, runPath("s1"), ak.sign(t, protocol.PathBootRun, nil), nil)
@@ -43,8 +40,6 @@ func TestBootReportFaultsAre400(t *testing.T) {
 	}
 }
 
-// A request refused for its shape or its run leaves the record as it was,
-// so its resourceVersion holds for the no-deadline delete.
 func TestRefusedBootRequestsChangeNothing(t *testing.T) {
 	attempts, _, ak, h := bound(t, "provision-riptide-1")
 	before, _ := attempts.Get(context.Background(), "provision-riptide-1")
@@ -62,7 +57,6 @@ func TestRefusedBootRequestsChangeNothing(t *testing.T) {
 	}
 }
 
-// fleetd keeps at most 2000 bytes of a reason, as fleet-boot sends.
 func TestBootReportDetailIsCapped(t *testing.T) {
 	attempts, _, ak, h := bound(t, "provision-riptide-1")
 	post(t, h, runPath("s1"), ak.sign(t, protocol.PathBootRun, nil), nil)
@@ -80,8 +74,6 @@ func TestBootReportDetailIsCapped(t *testing.T) {
 	}
 }
 
-// A failed run drops its session: the old boot's requests find no run and
-// change nothing.
 func TestEndedRunDropsItsSession(t *testing.T) {
 	attempts, _, ak, h := bound(t, "provision-riptide-1")
 	post(t, h, runPath("s1"), ak.sign(t, protocol.PathBootRun, nil), nil)
@@ -100,8 +92,6 @@ func TestEndedRunDropsItsSession(t *testing.T) {
 	}
 }
 
-// An attempts file that does not parse moves aside, and the store starts
-// empty rather than failing every Workflow call.
 func TestUnreadableAttemptsMoveAside(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "attempts.json")
@@ -120,8 +110,6 @@ func TestUnreadableAttemptsMoveAside(t *testing.T) {
 	}
 }
 
-// fleet-boot's step budgets fit the attempt's deadline, so a slow legal run
-// is never ended mid-install.
 func TestStepBudgetsFitTheDeadline(t *testing.T) {
 	var install time.Duration
 	for _, d := range fleetboot.StepTimeouts {
@@ -133,8 +121,6 @@ func TestStepBudgetsFitTheDeadline(t *testing.T) {
 	}
 }
 
-// Under the boot executor a failed run's journal points at fleet-boot's log,
-// not Tinkerbell's.
 func TestBootFailureJournalNamesFleetBoot(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces()}
 	r, done := newTest(t, nb, &fakeKube{})
@@ -168,8 +154,6 @@ func TestBootFailureJournalNamesFleetBoot(t *testing.T) {
 	}
 }
 
-// A Talos class that pins its metal image installs it under the boot
-// executor, from the Workflow fleetd builds for the class.
 func TestTalosProvisionHandsFleetBootTheImage(t *testing.T) {
 	cl := testClasses["worker-g5"]
 	cl.PayloadKind, cl.InstallerImage = classes.PayloadTalosConfig, "ghcr.io/jonpulsifer/talos-installer-folly@sha256:"+strings.Repeat("b", 64)

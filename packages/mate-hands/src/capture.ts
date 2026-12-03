@@ -1,8 +1,3 @@
-/**
- * A command's combined output, held within bounds and shaped as pi's `Shell`
- * expects: a head or tail view within byte and line limits, the true totals,
- * and the smallest update that turns the last view sent into the next.
- */
 import type {
   ShellOutputLimits,
   ShellOutputMetadata,
@@ -10,8 +5,6 @@ import type {
   ShellOutputView,
 } from './protocol.ts';
 
-// Control characters other than tab and newline, and the Unicode
-// interlinear annotation marks, as pi's capture strips them.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
 const UNPRINTABLE = /[\x00-\x08\x0b-\x1f￹-￻]/g;
 
@@ -49,7 +42,6 @@ export class Capture {
     this.append(this.decoder.decode(chunk, { stream: true }));
   }
 
-  /** Flushes a trailing partial character; true when that added text. */
   finish(): boolean {
     const rest = this.decoder.decode();
     this.append(rest);
@@ -107,8 +99,6 @@ export class Capture {
         ? this.lastLineBytes + bytes
         : Buffer.byteLength(text.slice(lastNewline + 1));
 
-    // Twice the limit is enough for any view; trimming at four times keeps
-    // the trim itself rare.
     const keep = this.maxBytes * 2;
     if (this.retain === 'head') {
       if (this.bufferBytes >= keep) return;
@@ -158,7 +148,6 @@ function keepTail(
     const line = all[i] ?? '';
     const cost = Buffer.byteLength(line) + (out.length > 0 ? 1 : 0);
     if (size + cost > limits.maxBytes) {
-      // A last line longer than the limit keeps its end.
       if (out.length === 0) {
         out.push(lastBytes(line, limits.maxBytes));
         lastLinePartial = true;
@@ -203,7 +192,6 @@ function keepHead(
   return whole(kept, out.length, Buffer.byteLength(kept));
 }
 
-/** The end of `text` within `max` UTF-8 bytes, cut on a character boundary. */
 function lastBytes(text: string, max: number): string {
   const bytes = Buffer.from(text);
   if (bytes.length <= max) return text;
@@ -230,7 +218,6 @@ function metadataOf(view: ShellOutputView): ShellOutputMetadata {
   };
 }
 
-/** The update that turns `sent` into `next`, as pi's capture computes it. */
 export function diff(
   sent: ShellOutputView | undefined,
   next: ShellOutputView,
@@ -262,7 +249,6 @@ export function diff(
   return { kind: 'replace', output: next };
 }
 
-/** The longest suffix of `before` that starts `after`, probing few candidates. */
 function overlap(before: string, after: string, scan: number): number {
   if (scan === 0) return 0;
   const tail = before.slice(before.length - scan);

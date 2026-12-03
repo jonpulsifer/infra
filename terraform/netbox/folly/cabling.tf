@@ -45,7 +45,6 @@ resource "netbox_device_front_port" "oldschool" {
   rear_port_position = 1
   tags               = [local.managed_tag]
 
-  # NetBox 4.5 replaces these fields with rear_ports, set by the PATCH below.
   lifecycle {
     ignore_changes = [rear_port_id, rear_port_position]
   }

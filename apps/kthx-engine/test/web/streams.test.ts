@@ -342,7 +342,6 @@ describe('authenticated attempt stream', () => {
     expect(firstPage.entries).toHaveLength(1);
     const savedCursor = firstPage.cursor;
 
-    // No socket is connected while these are written.
     await recordBuildEvent(
       database().db,
       {
@@ -371,7 +370,6 @@ describe('authenticated attempt stream', () => {
       { type: 'status', phase: 'APPLYING' },
     );
 
-    // A fresh context stands in for a restarted web process.
     let resumedData: StreamSocketData | null = null;
     const newServer = {
       upgrade: (_request: Request, options: { data: StreamSocketData }) => {
@@ -450,8 +448,6 @@ describe('in-process attempt event notifications', () => {
   });
 });
 
-// Both are refused: otherwise a job with no run named would tail every run, and
-// a service given one would drop it and return its whole tail.
 describe('a job tails one run rather than the Component', () => {
   async function seedJob(): Promise<{
     user: { id: string; displayName: string };
@@ -525,19 +521,14 @@ describe('a job tails one run rather than the Component', () => {
   });
 
   test('a run name that is not one is refused before an adapter sees it', async () => {
-    // The Cloud Run adapter joins this into a Cloud Logging filter with ` AND `,
-    // which binds tighter than `OR`, so a quote and an `OR` would widen it.
     const { user, componentId, targetId } = await seedJob();
 
     for (const attempt of [
       'a" OR timestamp>="2020-01-01T00:00:00Z',
       'nightly-2" OR "x"="x',
-      // `?execution=` is an empty string, not null, so the missing-run guard passes it.
       '',
       'Nightly-2',
       'nightly_2',
-      // Narrower than a Kubernetes Job name, which may hold dots: a foreign Job's
-      // log pane may not open, which is safer than a widened filter.
       'blog.nightly-1',
     ]) {
       const { response, upgraded } = await upgrade(

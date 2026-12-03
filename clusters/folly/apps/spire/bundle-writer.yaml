@@ -1,6 +1,4 @@
 ---
-# spore's SPIRE server writes its bundle into spire-bundle as this account. Its
-# token is `spire/folly-bundle-writer-token` in nix/secrets/spore.sops.yaml.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -42,8 +40,6 @@ subjects:
     name: spire-bundle-writer
     namespace: spire
 ---
-# The token controller fills this Secret with a token that does not expire.
-# spore runs outside the cluster, so it cannot mount a bound token.
 apiVersion: v1
 kind: Secret
 type: kubernetes.io/service-account-token

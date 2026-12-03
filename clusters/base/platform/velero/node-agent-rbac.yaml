@@ -1,7 +1,4 @@
 ---
-# The chart runs the node agent as velero-server, which is bound to
-# cluster-admin. This account carries only what file-system backup needs, so a
-# token read from any node is not a cluster-admin token.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -13,8 +10,6 @@ kind: ClusterRole
 metadata:
   name: velero-node-agent
 rules:
-  # Pods to find volumes, claims and volumes to resolve them to host paths,
-  # and the node for the data-mover checks.
   - apiGroups: [""]
     resources: [pods, persistentvolumeclaims, persistentvolumes, nodes]
     verbs: [get, list, watch]
@@ -44,7 +39,6 @@ metadata:
   name: velero-node-agent
   namespace: velero
 rules:
-  # File-system backups create a hosting pod for each volume, then remove it.
   - apiGroups: [""]
     resources: [pods]
     verbs: [create, delete]
@@ -67,7 +61,6 @@ rules:
   - apiGroups: [velero.io]
     resources: [datauploads/status, datadownloads/status]
     verbs: [get, update, patch]
-  # The repository password and the object-store credentials.
   - apiGroups: [""]
     resources: [secrets, configmaps]
     verbs: [get, list, watch]

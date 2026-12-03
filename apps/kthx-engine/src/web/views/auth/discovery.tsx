@@ -1,8 +1,3 @@
-/**
- * Confirms cloud facts from `discoverInstallationFacts` instead of typing them.
- * Each answer carries its manifest path, so the panel names no keys beyond the
- * two it narrows by.
- */
 import { Check, CircleAlert, Search } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
 import type {
@@ -26,10 +21,6 @@ export type DiscoveryAnswer =
   | { readonly facts: readonly DiscoveredFact[] }
   | { readonly refusal: string };
 
-/**
- * A transport failure becomes a refusal, since an empty answer would read as
- * a confirmed one.
- */
 export async function askInstallationCloud(narrowing: {
   readonly project: string;
   readonly kmsLocation: string;
@@ -38,7 +29,6 @@ export async function askInstallationCloud(narrowing: {
   const kmsLocation = narrowing.kmsLocation.trim();
   try {
     const result = await command('discoverInstallationFacts', {
-      // Omitted when empty: with no project, the command lists projects.
       ...(project === '' ? {} : { project }),
       ...(kmsLocation === '' ? {} : { kmsLocation }),
     });
@@ -64,7 +54,6 @@ export function DiscoveryPanel({
   readonly disabled?: boolean;
   onChange(document: unknown): void;
 }) {
-  // Seeded once, so a later edit never rewrites a box under the cursor.
   const seed = narrowingFrom(document);
   const [project, setProject] = useState(seed.project);
   const [kmsLocation, setKmsLocation] = useState(seed.kmsLocation);
@@ -83,7 +72,6 @@ export function DiscoveryPanel({
     setBusy(false);
   };
 
-  /** Applying a project also asks again: buckets and signing keys need one. */
   const apply = (fact: DiscoveredFact, candidate: DiscoveredCandidate) => {
     onChange(applyDiscovered(document, fact, candidate));
     if (!isProjectFact(fact) || typeof candidate.value !== 'string') return;
@@ -104,7 +92,6 @@ export function DiscoveryPanel({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {/* Its own form, so Enter in a narrowing box asks. */}
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -149,8 +136,6 @@ export function DiscoveryPanel({
           </div>
         </form>
         {refusal === null ? null : <DiscoveryRefusal reason={refusal} />}
-        {/* A grid row going from 0fr to 1fr animates to the content's height.
-            It renders in every state, so the transition has a start. */}
         <div
           className={cn(
             'grid transition-[grid-template-rows] duration-200 ease-out',
@@ -174,15 +159,10 @@ export function DiscoveryPanel({
   );
 }
 
-/** Whether this fact answers for the project the other two reads need first. */
 function isProjectFact(fact: DiscoveredFact): boolean {
   return fact.path.slice(-2).join('.') === 'location.project';
 }
 
-/**
- * The project and key location the document already names. A path that
- * resolves to nothing gives an empty string, which is the first-pass ask.
- */
 export function narrowingFrom(document: unknown): {
   readonly project: string;
   readonly kmsLocation: string;
@@ -192,7 +172,6 @@ export function narrowingFrom(document: unknown): {
     document,
   );
   const project = at === null ? undefined : valueAt(document, at);
-  // The key location is a segment of the signer URI, not a key of its own.
   const signer = valueAt(document, ['supplyChain', 'signer']);
   const location =
     typeof signer === 'string'
@@ -204,13 +183,8 @@ export function narrowingFrom(document: unknown): {
   };
 }
 
-/** The `Discovered` half of a fact used only to address a path. */
 const NO_ANSWER = { kind: 'found', candidates: [], suggested: null } as const;
 
-/**
- * The ask failed. No value typed in the form fixes that, so it is not shown
- * as a field error.
- */
 export function DiscoveryRefusal({ reason }: { readonly reason: string }) {
   return (
     <div
@@ -229,23 +203,16 @@ export function DiscoveryRefusal({ reason }: { readonly reason: string }) {
   );
 }
 
-/** Writes the candidate at the path the command gave; no key is named here. */
 export function applyDiscovered(
   document: unknown,
   fact: DiscoveredFact,
   candidate: DiscoveredCandidate,
 ): unknown {
   const at = placementOf(fact, document);
-  // No placement leaves the document alone: an entry removed since the ask
-  // would make the old position address a different boundary.
   if (at === null) return document;
   return withValueAt(document, at, candidate.value);
 }
 
-/**
- * Why a confirmed value has nowhere to go, or `null`. The reason replaces the
- * candidates, since greyed buttons read as a cloud that answered nothing.
- */
 export function unwritable(
   fact: DiscoveredFact,
   document: unknown,
@@ -255,10 +222,6 @@ export function unwritable(
     : null;
 }
 
-/**
- * One row per manifest path. Without `document`, a row lists candidates but
- * cannot say which one the document holds.
- */
 export function DiscoveredFactList({
   facts,
   document,
@@ -269,7 +232,6 @@ export function DiscoveredFactList({
   readonly facts: readonly DiscoveredFact[];
   readonly document?: unknown;
   readonly disabled?: boolean;
-  /** Omitted means every fact is writable. */
   unwritable?(fact: DiscoveredFact): string | null;
   onApply(fact: DiscoveredFact, candidate: DiscoveredCandidate): void;
 }) {
@@ -285,8 +247,6 @@ export function DiscoveredFactList({
         return (
           <div
             key={fact.path.join('.')}
-            // `--i` carries the index, since CSS cannot count siblings. An
-            // unavailable row is a dead end, so it renders still.
             style={
               fact.kind === 'unavailable'
                 ? undefined
@@ -304,7 +264,6 @@ export function DiscoveredFactList({
               <span className="text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
                 {humanize(String(fact.path[fact.path.length - 1] ?? ''))}
               </span>
-              {/* The full path too, since two keys can share a last segment. */}
               <code className="font-mono text-micro text-subtle">
                 {fact.path.join('.')}
               </code>
@@ -337,7 +296,6 @@ export function DiscoveredFactList({
                       key={candidate.label}
                       type="button"
                       size="sm"
-                      // Marks what the document holds; `suggested` never changes on a press.
                       variant={candidate === applied ? 'default' : 'outline'}
                       aria-pressed={candidate === applied}
                       disabled={disabled}
@@ -359,12 +317,10 @@ export function DiscoveredFactList({
   );
 }
 
-/** Compares serialized values, since a list-valued key never passes `===`. */
 function holds(current: unknown, candidate: DiscoveredCandidate): boolean {
   return JSON.stringify(current) === JSON.stringify(candidate.value);
 }
 
-/** A manifest value as one line of text. */
 function readable(value: unknown): string {
   return Array.isArray(value) ? value.join(', ') : String(value);
 }

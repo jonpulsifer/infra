@@ -1,5 +1,4 @@
 ---
-# The operator and its webhook.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -7,9 +6,6 @@ metadata:
   labels:
     kustomize.toolkit.fluxcd.io/prune: enabled
 ---
-# The Slurm cluster: slurmctld, slurmrestd, the login pod and the slurmd
-# workers. slurmd confines each job step in a cgroup of its own, which the
-# baseline profile refuses.
 apiVersion: v1
 kind: Namespace
 metadata:

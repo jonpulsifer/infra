@@ -14,7 +14,6 @@ const sine = (rate: number, hz: number, seconds: number) =>
     (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate),
   );
 
-/** Feeds `input` through `resampler` in 128-sample render quanta. */
 function quanta(resampler: Resampler, input: Float32Array): Float32Array {
   const parts: number[] = [];
   for (let i = 0; i < input.length; i += 128) {
@@ -41,7 +40,6 @@ describe('Resampler', () => {
     const rate = 44_100;
     const hz = 440;
     const out = quanta(new Resampler(rate, CAPTURE_RATE), sine(rate, hz, 0.2));
-    // A clean 440 Hz sine at 0.5 never moves more than this between samples.
     const maxStep = 0.5 * 2 * Math.PI * (hz / CAPTURE_RATE) * 1.05;
     for (let i = 1; i < out.length; i++) {
       expect(Math.abs((out[i] ?? 0) - (out[i - 1] ?? 0))).toBeLessThan(maxStep);

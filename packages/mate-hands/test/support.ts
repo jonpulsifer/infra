@@ -19,7 +19,6 @@ export interface HandsOptions {
   env?: Record<string, string>;
 }
 
-/** A daemon on pipes, driven one raw message at a time. */
 export class Hands {
   readonly proc;
   readonly stderr: string[] = [];
@@ -63,7 +62,6 @@ export class Hands {
     return this.proc.exited;
   }
 
-  /** Answers with `{result}` or `{error}`, whichever the daemon sent. */
   call(method: string, params: unknown = {}): Promise<Answer> {
     const id = this.nextId++;
     return this.callWith(id, method, params);
@@ -77,7 +75,6 @@ export class Hands {
     return answer;
   }
 
-  /** Starts a call without waiting, for one a test cancels. */
   start(method: string, params: unknown = {}) {
     const id = this.nextId++;
     return { id, answer: this.callWith(id, method, params) };
@@ -165,7 +162,6 @@ export function removeScratch(): void {
   }
 }
 
-/** False for a missing process and for a zombie waiting to be reaped. */
 export function alive(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -187,7 +183,6 @@ export async function eventually(
   return check();
 }
 
-/** The pids a test command wrote, one per line, once all `count` are there. */
 export async function pidsIn(path: string, count: number): Promise<number[]> {
   let pids: number[] = [];
   await eventually(() => {

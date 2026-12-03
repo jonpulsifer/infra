@@ -13,7 +13,6 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // The same id as the Start menu shortcut, so notifications are attributed to it.
         _ = SetCurrentProcessExplicitAppUserModelID(Toasts.AppUserModelId);
         tray = new TrayIcon(new PipeClient());
         tray.Start();

@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// The cluster's credentials come all together or not at all: a half-set
-// environment is a mistake, not a choice to skip the cordon.
 func TestLoadClusterNeedsAllThree(t *testing.T) {
 	dir := t.TempDir()
 	token := filepath.Join(dir, "token")

@@ -65,9 +65,6 @@ func TestWorkflowFollowsTheClass(t *testing.T) {
 	}
 }
 
-// An image class installs only when the fleet lists it: a class the table
-// carries no whole image for, or one left out by the seed URL, runs its
-// Template with install false and no image.
 func TestImageClassInstallsOnlyWhenListed(t *testing.T) {
 	cfg := Config{Classes: testClasses, SeedURL: testSeedURL}
 	d := Device{Name: "n", Class: "nixos", TPM: "2.0", DiskSerial: "30DF7020FGKL"}
@@ -100,8 +97,6 @@ func TestWorkflowRefusesAnUnknownClass(t *testing.T) {
 	}
 }
 
-// The Hardware's disk carries only the kernel name, so the Workflow carries
-// the serial the Template checks, and refuses a run that wipes without one.
 func TestWorkflowCarriesTheDiskSerial(t *testing.T) {
 	cfg := Config{Classes: testClasses}
 	d := Device{Name: "n", Class: "worker-g5", TPM: "2.0", DiskSerial: "30DF7020FGKL"}
@@ -167,7 +162,6 @@ func TestLoadInstallerTakesAClassImageFromTheTable(t *testing.T) {
 	}
 }
 
-// The image classes' installs need no Talos renderer, and need the seed URL.
 func TestLoadInstallerListsTheImageClassesWithoutTheTalosRenderer(t *testing.T) {
 	for _, k := range []string{"FLEET_CLASS_INPUTS", "FLEET_WORKER_SECRETS", "FLEET_TALOSCTL", "FLEET_CONTROLPLANE_BUNDLE"} {
 		t.Setenv(k, "")
@@ -216,8 +210,6 @@ func TestLoadConfigReadsTheSeedURL(t *testing.T) {
 
 const talosImage = "ghcr.io/jonpulsifer/talos-installer-folly@sha256:cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
 
-// pinnedTalosClasses is testClasses with the Talos classes pinned by digest
-// in the table, over the tag the class inputs carry.
 func pinnedTalosClasses() classes.Table {
 	t := classes.Table{}
 	for name, c := range testClasses {

@@ -1,7 +1,3 @@
-/**
- * `probeFunction` fetches a deployed Function's URL now to see whether it
- * answers.
- */
 import { z } from 'zod';
 import type { FunctionProbe } from '../../functions/readiness.ts';
 import { probeUrl } from '../../functions/readiness.ts';

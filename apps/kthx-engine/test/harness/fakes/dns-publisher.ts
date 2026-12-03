@@ -1,13 +1,10 @@
-/** A `DnsPublisher` that records each call and writes nothing. */
 import type {
   DnsPublisher,
   DnsRecord,
 } from '../../../src/adapters/dns/contract.ts';
 
 export interface FakeDnsPublisherOptions {
-  /** When set, `publish` records the call and then throws this message. */
   publishThrows?: string;
-  /** When set, `withdraw` records the call and then throws this message. */
   withdrawThrows?: string;
 }
 

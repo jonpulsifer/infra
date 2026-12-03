@@ -1,15 +1,4 @@
 #!/bin/sh
-# Writes this image's Ubuntu cloud image to DISK (its GPT, its ESP with shim and GRUB, its ext4 root
-# and /boot), moves the GPT's backup header to the disk's end, makes the NoCloud seed in the root
-# from NODE_HOSTNAME (meta-data) and PAYLOAD (a tarball of the node's files, user-data among them),
-# and adds a firmware boot entry named Ubuntu for shim. cloud-init grows the root to the disk on
-# first boot. It runs with /dev and efivarfs from HookOS and no network.
-#
-# Every copy of the cloud image has the same disk and partition GUIDs, filesystem UUIDs and labels,
-# and its boot chain finds its partitions by them, so with a second such disk present it boots or
-# mounts from either. The install gives the disk, its partitions and their filesystems new random
-# identities, removes the labels, and points the ESP's GRUB, /boot's grub.cfg, fstab and the
-# firmware entry at the new ones.
 set -eu
 log() {
   echo "install-ubuntu: $*"
@@ -69,8 +58,6 @@ boot_label=$(tag LABEL "$boot")
 esp_label=$(tag LABEL "$esp")
 log "giving the filesystems new identities"
 for p in "$root" "$boot"; do
-  # The image's ext4 has metadata_csum without metadata_csum_seed, so a new UUID rewrites every
-  # checksum, which tune2fs does only on a freshly checked filesystem.
   e2fsck -fp "$p" >/dev/null || [ $? -eq 1 ]
   tune2fs -U random -L '' "$p" >/dev/null </dev/null
 done
@@ -108,7 +95,6 @@ if ! grep -Eq "^UUID=${new_root}[[:space:]]+/[[:space:]]" "$mnt/etc/fstab" \
   log "the boot chain does not name the new root and /boot"
   exit 1
 fi
-# update-grub writes root=UUID= for a root with a UUID unless this is turned off.
 printf 'GRUB_DISABLE_LINUX_UUID=false\n' >"$mnt/etc/default/grub.d/90-install-ubuntu.cfg"
 
 log "writing the cloud-init seed"

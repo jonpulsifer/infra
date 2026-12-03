@@ -1,7 +1,3 @@
-/**
- * A relative time recomputed in the browser from the ISO instant, on one shared
- * 30-second tick. A server render keeps the server's own `when` phrase.
- */
 import { useSyncExternalStore } from 'react';
 import { elapsedSince } from '../../domain/elapsed.ts';
 
@@ -27,15 +23,10 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/**
- * Cached: `useSyncExternalStore` treats a changed snapshot as a torn read, so
- * reading `Date.now()` here would re-render forever.
- */
 function browserNow(): number | null {
   return now;
 }
 
-/** No browser clock, so the server's phrase stands. */
 function serverNow(): number | null {
   return null;
 }
@@ -52,7 +43,6 @@ export function Timestamp({
   const clock = useSyncExternalStore(subscribe, browserNow, serverNow);
   const parsed = Date.parse(at);
 
-  // No instant: show the phrase if there is one, and otherwise nothing.
   if (Number.isNaN(parsed)) {
     return when ? <span className={className}>{when}</span> : null;
   }

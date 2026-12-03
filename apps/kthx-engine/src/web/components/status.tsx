@@ -1,4 +1,3 @@
-/** Status atoms that carry domain meaning, kept apart from the generic `ui/`. */
 import { Check, CircleDashed, Loader2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Blame } from '../../adapters/deploy/contract.ts';
@@ -11,24 +10,18 @@ import {
 import { Badge, Dot } from '../ui/badge.tsx';
 import { cn } from '../ui/utils.ts';
 
-/**
- * `LIVE` is the only green phase, and a faulty release loses it.
- * {@link appDotTone} reads this too, so the two never disagree.
- */
 export function toneFor(phase: DeployPhase, faulty: boolean) {
   if (faulty || phase === 'FAILED') return 'destructive' as const;
   if (phase === 'LIVE') return 'success' as const;
   return 'warning' as const;
 }
 
-// A bare dot takes its fill from the text colour.
 const DOT = {
   success: 'text-success',
   warning: 'text-warning',
   destructive: 'text-destructive',
 } as const satisfies Record<ReturnType<typeof toneFor>, string>;
 
-/** For the topology boxes, too narrow for a word; screen readers get it. */
 export function PhaseDot({
   phase,
   faulty = false,
@@ -56,10 +49,6 @@ const APP_DOT_TONE: Record<AppDotTone, string> = {
   idle: 'text-status-idle',
 };
 
-/**
- * A never-deployed App reports `PENDING` with no `deployId`, which `toneFor`
- * would read as building, so idle is checked first.
- */
 export function appDotTone(app: {
   readonly phase: DeployPhase;
   readonly faulty?: boolean;
@@ -72,7 +61,6 @@ export function appDotTone(app: {
   return 'building';
 }
 
-/** Hidden from screen readers, since the row's label states the status. */
 export function AppDot({
   app,
   className,
@@ -91,7 +79,6 @@ export function AppDot({
   );
 }
 
-/** A kthx site is live once a release serves, and idle until then. */
 export function SiteDot({
   release,
   className,
@@ -109,10 +96,6 @@ export function SiteDot({
   );
 }
 
-/**
- * `children` replaces the phase word where a phase alone says too little.
- * `faulty` is the soak's verdict on a `LIVE` release.
- */
 export function PhasePill({
   phase,
   faulty = false,
@@ -130,7 +113,6 @@ export function PhasePill({
   );
 }
 
-/** A `null` blame renders nothing: an undecided failure indicts nobody. */
 export function BlameChip({ blame }: { blame: Blame | null }) {
   if (blame === null) return null;
   return (
@@ -146,7 +128,6 @@ export function BlameChip({ blame }: { blame: Blame | null }) {
   );
 }
 
-// One record per status, so a status missing any field fails to compile.
 const STATUS = {
   done: { icon: Check, tone: 'text-success', word: 'done', spin: false },
   running: {
@@ -167,10 +148,6 @@ const STATUS = {
   { icon: typeof Check; tone: string; word: string; spin: boolean }
 >;
 
-/**
- * `done` draws its tick once, on mount. `pathLength={1}` normalises every path,
- * so one dash keyframe covers any icon's stroke.
- */
 export function StepGlyph({ status }: { status: StepStatus }) {
   const { icon: Icon, tone, spin } = STATUS[status];
   return (

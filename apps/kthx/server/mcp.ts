@@ -1,8 +1,3 @@
-/**
- * `/api/mcp`: the site's own API as tools, over stateless Streamable HTTP. Each
- * tool is answered by an existing `/api` handler, so quotas, etags and realtime
- * frames match what a browser gets.
- */
 import { bodyOf, dbApi, isPlainObject } from './documents.ts';
 import { type Code, isJson, ok, refuse } from './http.ts';
 import { spendAll, writes } from './limits.ts';
@@ -10,15 +5,11 @@ import { type Ctx, sitesApi } from './sites.ts';
 
 const PROTOCOL_VERSION = '2025-06-18';
 
-/** The `/api` call a tool is, once its arguments are read. */
 interface Call {
   readonly method: string;
-  /** Percent-encoded, because the handlers decode their own segments. */
   readonly path: string;
-  /** An absent body is sent as `null`, which the document handlers refuse. */
   readonly body?: unknown;
   readonly ifMatch?: string;
-  /** The apex control API, for `site_info`; other tools call the site's own. */
   readonly apex?: boolean;
 }
 
@@ -50,14 +41,8 @@ function schema(
   return { type: 'object', properties, required, additionalProperties: false };
 }
 
-/**
- * Checked before an argument becomes path text or a header: `new URL` collapses
- * a `..` that `encodeURIComponent` leaves, so `{collection:".."}` would list
- * collections, and `Headers` throws on a control character in `ifMatch`.
- */
 const COLLECTION_RE = /^[a-z0-9_-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
-/** `*` means the document exists. */
 const ETAG_RE = /^(\*|[0-9a-f]{64}|"[0-9a-f]{64}")$/;
 
 const matching = (value: unknown, pattern: RegExp): string | null =>
@@ -68,7 +53,6 @@ function dbPath(collection: string, id?: string): string {
   return `/api/db/${encodeURIComponent(collection)}${tail}`;
 }
 
-/** In the order a model should meet them. */
 const TOOLS: readonly Tool[] = [
   {
     name: 'site_info',
@@ -168,7 +152,6 @@ const TOOLS: readonly Tool[] = [
       const id = matching(args.id, ID_RE);
       if (id === null) return 'INVALID_ID';
       const overwrite = args.overwrite === true ? '?overwrite=1' : '';
-      // A dropped `If-Match` would turn compare-and-set into a blind write.
       const ifMatch = matching(args.ifMatch, ETAG_RE);
       if (args.ifMatch !== undefined && ifMatch === null) {
         return 'PRECONDITION_FAILED';
@@ -198,7 +181,6 @@ const TOOLS: readonly Tool[] = [
   },
 ];
 
-/** These spend the site write bucket; the rest are reads. */
 const WRITING = new Set(['db_create', 'db_update', 'db_delete']);
 
 const LISTED = TOOLS.map(({ name, description, inputSchema }) => ({
@@ -211,10 +193,6 @@ function content(text: string, isError = false) {
   return { content: [{ type: 'text', text }], isError };
 }
 
-/**
- * A refusal becomes an error result that keeps its code, not a JSON-RPC error,
- * so a model can act on it.
- */
 async function resultOf(response: Response) {
   if (response.status === 204) {
     return content(JSON.stringify({ deleted: true }));
@@ -226,7 +204,6 @@ async function resultOf(response: Response) {
   return content(JSON.stringify(body, null, 2));
 }
 
-/** Forwards the bearer: the apex handler checks ownership itself. */
 async function forward(
   request: Request,
   ctx: Ctx,
@@ -259,7 +236,6 @@ interface Rpc {
   readonly params?: { name?: unknown; arguments?: unknown };
 }
 
-/** The caller has already checked the method and the owner's bearer. */
 export async function mcpApi(
   request: Request,
   ctx: Ctx,
@@ -268,11 +244,9 @@ export async function mcpApi(
   if (!isJson(request)) return refuse('MALFORMED_REQUEST', ctx.id);
   const body = await bodyOf(request);
   if ('code' in body) return refuse(body.code, ctx.id);
-  // One message per request: this protocol revision has no batches.
   if (!isPlainObject(body.json)) return refuse('MALFORMED_REQUEST', ctx.id);
   const rpc = body.json as Rpc;
 
-  // A notification, such as `initialized`, has no id and gets no response.
   if (rpc.id === undefined) {
     return new Response(null, {
       status: 202,
@@ -313,7 +287,6 @@ export async function mcpApi(
       if (typeof call === 'string') {
         return reply(await resultOf(refuse(call, ctx.id)));
       }
-      // After the argument checks, so a refused call costs nothing.
       if (WRITING.has(tool.name) && spendAll([[writes.site, site]])) {
         return reply(
           await resultOf(

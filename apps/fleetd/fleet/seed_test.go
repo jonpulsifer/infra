@@ -60,7 +60,6 @@ func TestSeedNamesTheNodeItsProfileAndTheFleet(t *testing.T) {
 		t.Fatalf("seed\n got %s\nwant %s", got, exp)
 	}
 
-	// An Alpine class's profile is the overlay its workload names.
 	out, err = testSeeds().Render(Node{Name: "surge", Serial: "S1", Class: "alpine", Address: "10.3.0.13"})
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +69,6 @@ func TestSeedNamesTheNodeItsProfileAndTheFleet(t *testing.T) {
 	}
 }
 
-// tarMembers reads a tar into its members by name, and checks each header
-// is the fixed one.
 func tarMembers(t *testing.T, b []byte) map[string]string {
 	t.Helper()
 	members := map[string]string{}
@@ -96,9 +93,6 @@ func tarMembers(t *testing.T, b []byte) map[string]string {
 	return members
 }
 
-// A cloud-init class's seed is a tar of the NoCloud files: the host's names,
-// the owner's user and keys, the JSON seed as a written file, and the
-// static network. It names no profile, and renders the same bytes twice.
 func TestCloudInitSeedIsANoCloudTar(t *testing.T) {
 	n := Node{Name: "surge", Serial: "MXL0172Q6M", Class: "debian", Address: "10.3.0.14", TPM: "2.0"}
 	out, err := testSeeds().Render(n)
@@ -128,7 +122,6 @@ func TestCloudInitSeedIsANoCloudTar(t *testing.T) {
 			t.Errorf("user-data lacks %q:\n%s", want, user)
 		}
 	}
-	// The written file is the JSON seed, indented under the block scalar.
 	_, after, _ := strings.Cut(user, "    content: |\n")
 	var lines []string
 	for _, l := range strings.Split(strings.TrimRight(after, "\n"), "\n") {

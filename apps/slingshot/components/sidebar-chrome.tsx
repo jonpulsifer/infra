@@ -30,9 +30,6 @@ import {
   useSidebar,
 } from './ui/sidebar';
 
-// The sidebar parts that need no data. The project list arrives as children
-// so it can stream separately.
-
 const developerTools = [
   { name: 'Environment', url: '/environment', icon: Terminal },
   { name: 'Request Headers', url: '/request-headers', icon: BookOpen },

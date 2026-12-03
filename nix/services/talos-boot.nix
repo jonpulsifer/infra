@@ -1,10 +1,3 @@
-# Talos boot server for folly's bootstrap VLAN, on spore. A timer mirrors the SecureBoot ISO,
-# netboot iPXE, HookOS UKI and, when the release has them, the two fleet-boot UKIs from the
-# talos-folly/<version> GitHub release, checks each signed image against its committed signing
-# cert, and keeps the previous release as prev. dnsmasq serves the
-# iPXE over TFTP and nginx serves the rest at spore's bootstrap address, which the Kubernetes
-# network's DHCP names (terraform/network/unifi/folly/k8s.tf). fleetd (./fleetd.nix) serves the
-# enrollment name's HTTPS at the same address, and ./hookos-syslog.nix receives HookOS's syslog there.
 {
   config,
   lib,
@@ -15,7 +8,6 @@
 let
   lab = import ../lib/anchor.nix;
   fleet = import ../lib/fleet.nix;
-  # fleetd's boot listener answers this name (./fleetd.nix).
   host = "enroll.${fleet.dnsZone}";
   iface = "bootstrap";
   site = config.homelab.site;
@@ -25,22 +17,14 @@ let
   metricsDir = "/var/lib/prometheus-node-exporter-text-files";
   tftpDir = "/var/lib/tftpboot/talos/${site}";
   iso = "metal-amd64-secureboot.iso";
-  # Signed with the UKI key; the bootstrap network's DHCP names talos/folly/<this> under dnsmasq's
-  # TFTP root.
   ipxe = "ipxe-amd64-secureboot.efi";
-  # Signed with the HookOS key; iPXE's menu fetches it over HTTP.
   hookos = "hookos-amd64-secureboot-uki.efi";
-  # The lab's own RAM boot image (../images/fleet-boot.nix), signed with the HookOS key too, and
-  # its Alpine build (../../images/fleet-boot-alpine). A release built before an image existed, or
-  # before netboot.json pinned the Alpine one, has none, and the mirror publishes it without.
   fleetBoot = "fleet-boot-amd64-secureboot-uki.efi";
   fleetBootAlpine = "fleet-boot-alpine-amd64-secureboot-uki.efi";
   signingCert = ../../clusters/${site}/talos/secureboot/uki-signing-cert.pem;
   hookosCert = ../../clusters/${site}/talos/secureboot/hookos-signing-cert.pem;
-  # The pipeline's check: exactly one signature, and sbverify against the committed certificate.
   verifyUki = ../../.github/scripts/talos-uki-verify.sh;
 
-  # The release tag follows the Talos version the folly root installs.
   talosVersion =
     let
       matches = lib.concatMap (
@@ -55,19 +39,15 @@ let
       lib.head matches
     else
       throw "clusters/${site}/talos/talos.tf must set talos_version exactly once";
-  # Each image build is its own immutable release, tagged talos-<site>/<version>-<run id>.
   releasesApi = "https://api.github.com/repos/jonpulsifer/infra/releases?per_page=100";
   tagPrefix = "talos-${site}/${talosVersion}-";
 
   bootstrapPrefix = lib.toInt (lib.last (lib.splitString "/" lab.bootstrap.cidr));
-  # The gateway's address on the VLAN, the CIDR's first host, as UniFi takes it
-  # (terraform/network/unifi/folly/bootstrap.tf).
   bootstrapGateway =
     let
       octets = lib.splitString "." (lib.head (lib.splitString "/" lab.bootstrap.cidr));
     in
     lib.concatStringsSep "." (lib.init octets ++ [ (toString (lib.toInt (lib.last octets) + 1)) ]);
-  # The routing table for traffic from the bootstrap addresses, named for the VLAN.
   bootstrapTable = lab.bootstrap.vlan;
 
   readOnlyLocation = alias: {
@@ -80,12 +60,6 @@ let
     '';
   };
 
-  # The bootstrap VLAN holds unenrolled machines, so its interface admits only what they use: the
-  # ports declared for it (here and in ./tinkerbell.nix), DNS, NTP and ping. The global allowed ports apply on every
-  # interface, so the chain runs before them, after nixos-fw's trusted-interface and
-  # established-connection accepts. NixOS deletes and recreates nixos-fw-accept and
-  # nixos-fw-log-refuse on every reload, which fails while another chain refers to them, so this
-  # chain ends in the built-in ACCEPT and DROP.
   bootstrapChain = "nixos-fw-bootstrap";
   bootstrapPosition = lib.length config.networking.firewall.trustedInterfaces + 2;
   bootstrapRules =
@@ -106,13 +80,10 @@ let
     ) allowed.allowedUDPPortRanges
     ++ [ "-p icmp --icmp-type echo-request" ];
 
-  # The probe below: dnsmasq runs, and nginx serves HookOS at spore's bootstrap address.
   serves = pkgs.writeShellScript "talos-boot-serves" ''
     ${pkgs.systemd}/bin/systemctl is-active --quiet dnsmasq.service
     ${pkgs.curl}/bin/curl --fail --silent --head --output /dev/null --max-time 2 http://${address}/talos/${site}/${hookos}
   '';
-  # The second probe: fleetd serves the enrollment name with a certificate that Talos's bundled
-  # roots trust.
   servesHttps = pkgs.writeShellScript "talos-boot-serves-https" ''
     ${pkgs.curl}/bin/curl --fail --silent --output /dev/null --max-time 2 \
       --cacert ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
@@ -141,11 +112,6 @@ in
     ];
   };
 
-  # A node on the Kubernetes network reaches the boot services through the gateway, which routes it
-  # onto the VLAN (the UniFi policies kubernetes_to_boot). The main table sends its replies out
-  # end0, and the firewall's strict reverse-path filter drops the request, so traffic from the
-  # bootstrap address takes a table whose default is the gateway on the VLAN. The filter's reverse lookup takes the request's destination as its source, matches the
-  # rule, and finds the route back out the interface the request arrived on.
   systemd.network.networks."40-${iface}" = {
     routes = [
       {
@@ -168,7 +134,6 @@ in
     ];
   };
 
-  # 80 for nginx's boot files, 443 for fleetd's enrollment name.
   networking.firewall.interfaces.${iface} = {
     allowedTCPPorts = [
       80
@@ -177,7 +142,6 @@ in
     allowedUDPPorts = [ 69 ];
   };
 
-  # IPv6 on the VLAN is link-local only, so it gets neighbour discovery and nothing else.
   networking.firewall.extraCommands = ''
     iptables -w -N ${bootstrapChain} 2>/dev/null || true
     iptables -w -F ${bootstrapChain}
@@ -196,7 +160,6 @@ in
     ip6tables -w -I nixos-fw ${toString bootstrapPosition} -i ${iface} -j ${bootstrapChain}
   '';
 
-  # TFTP only (port=0): no DHCP and no DNS.
   services.dnsmasq = {
     enable = true;
     resolveLocalQueries = false;
@@ -205,9 +168,6 @@ in
       enable-tftp = true;
       tftp-root = "/var/lib/tftpboot";
       tftp-max = 100;
-      # TFTP data leaves UDP/69 too, so a transfer is one flow. The gateway's reply rule for the
-      # Kubernetes network (kubernetes_to_boot) matches only the request's port, and this chain
-      # admits only port 69.
       tftp-single-port = true;
     };
   };
@@ -234,8 +194,6 @@ in
   systemd.tmpfiles.rules = [
     "d ${stateDir} 0755 root root -"
     "d ${siteDir} 0755 root root -"
-    # fleetd makes the <mac>/netboot-not-allowed links here (./fleetd.nix); the sticky bit keeps it
-    # to its own.
     "d /var/lib/tftpboot ${
       if config.homelab.fleetd.enable then "1775 root fleetd" else "0755 root root"
     } -"
@@ -244,8 +202,6 @@ in
     "L+ ${tftpDir}/${ipxe} - - - - ${siteDir}/current/${ipxe}"
   ];
 
-  # Whether spore passes each check. The cluster cannot reach the bootstrap VLAN, so node-exporter
-  # carries them.
   systemd.services.talos-boot-check = {
     description = "Export whether spore serves the Talos boot files and the enrollment name";
     path = with pkgs; [ coreutils ];

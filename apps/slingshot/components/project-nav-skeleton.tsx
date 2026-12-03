@@ -17,7 +17,6 @@ export function ProjectNavSkeleton() {
 
   return (
     <SidebarMenu>
-      {/* Show the default slingshot project (always exists) - dimmed to indicate loading */}
       <SidebarMenuItem>
         <SidebarMenuButton
           asChild
@@ -41,7 +40,6 @@ export function ProjectNavSkeleton() {
         </SidebarMenuButton>
       </SidebarMenuItem>
 
-      {/* Show skeleton for loading additional projects */}
       <SidebarMenuItem>
         <SidebarMenuSkeleton showIcon />
       </SidebarMenuItem>

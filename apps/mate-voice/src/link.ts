@@ -1,9 +1,3 @@
-/**
- * The bridge's side of the channel to mate: it dials mate's WebSocket, keeps
- * dialling with backoff, and treats a quiet link as a lost one. Bun's
- * WebSocket has no connect timeout, so every dial is bounded by a timer.
- */
-
 import {
   decodeFromMate,
   encode,
@@ -24,7 +18,6 @@ export interface LinkOptions {
 
 const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
-/** Heartbeats missed in a row before the link is declared lost. */
 const QUIET_BEATS = 3;
 
 export class MateLink {

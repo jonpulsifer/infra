@@ -1,4 +1,3 @@
-// `titleOf` mirrors `Screen`'s route table, so each route branch needs a row here.
 import { describe, expect, test } from 'bun:test';
 import { titleOf } from '../../src/web/app.tsx';
 import { PRODUCT_NAME } from '../../src/web/brand.ts';

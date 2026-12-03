@@ -74,11 +74,8 @@ in
     settings.gitProtocol = "ssh";
   };
 
-  # Plain vim reads the dotfiles' ~/.vimrc; home-manager's programs.vim would write its own.
   home.sessionVariables.EDITOR = "vim";
 
-  # The dotfiles' .zshrc runs on every host and finds its plugins here, because mise installs
-  # nothing on NixOS hosts.
   xdg.dataFile = {
     "zsh/plugins/pure".source = "${pkgs.pure-prompt}/share/zsh/site-functions";
     "zsh/plugins/autosuggestions".source =

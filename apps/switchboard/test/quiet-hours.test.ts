@@ -35,8 +35,6 @@ describe('isQuietHours', () => {
   });
 
   test('converts to the given time zone before comparing', () => {
-    // Halifax runs Atlantic Standard Time (UTC-4) in January: 11:30 UTC is
-    // 07:30 there, inside the default window; the same instant in UTC is not.
     const at = new Date('2026-01-02T11:30:00Z');
     expect(isQuietHours(at, 'America/Halifax', '23:00', '08:00')).toBe(true);
     expect(isQuietHours(at, 'UTC', '23:00', '08:00')).toBe(false);

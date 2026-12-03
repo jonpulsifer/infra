@@ -1,7 +1,3 @@
-/**
- * pi-ai's `CredentialStore` over mate-db's `mate_credentials`: a write-through
- * cache with mate as its only writer. It holds the ChatGPT sign-in.
- */
 import type {
   AuthOperationOptions,
   Credential,
@@ -13,22 +9,17 @@ import type { Log } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import type { Database } from './store.ts';
 
-/** A stored credential owns its provider in pi, so one here would override the key file. */
 export const KEY_FILE_PROVIDERS: ReadonlySet<string> = new Set(['opencode-go']);
-/** Waits between the tries of one write before it is kept in memory as unsaved. */
 export const WRITE_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000];
 export const UNSAVED_RETRY_MS = 30_000;
 
-/** mate-db cannot be read, which is not the same as holding no credential. */
 export class StoreUnavailable extends Error {
   override readonly name = 'StoreUnavailable';
 }
 
-/** What a listener learns of a write: never the credential itself. */
 export interface CredentialChange {
   readonly providerId: string;
   readonly stored: boolean;
-  /** The OAuth token's expiry, in epoch ms; null for none. */
   readonly expires: number | null;
 }
 
@@ -97,8 +88,6 @@ export class PostgresCredentialStore implements CredentialStore {
         const current = this.cache.get(providerId);
         const next = await fn(current);
         if (next === undefined) return current;
-        // Kept even when the caller has stopped waiting: a refresh has already
-        // rotated the token at the provider, and the old one is spent.
         this.cache.set(providerId, next);
         this.emit(providerId, next);
         await this.save(providerId, next);
@@ -133,11 +122,6 @@ export class PostgresCredentialStore implements CredentialStore {
     return () => this.listeners.delete(listener);
   }
 
-  /**
-   * Refuses new writes and waits for those already running, since a refresh
-   * in flight has spent the old token at OpenAI. Then one last try saves what
-   * is unsaved.
-   */
   async close(): Promise<void> {
     this.closed = true;
     if (this.retry) this.clock.cancel(this.retry);
@@ -187,7 +171,6 @@ export class PostgresCredentialStore implements CredentialStore {
     this.loaded = true;
   }
 
-  /** Tries the write a few times, then keeps it unsaved and retries it on a timer. */
   private async save(providerId: string, credential: Credential) {
     const waits = this.options.retryMs ?? WRITE_RETRY_MS;
     for (let attempt = 0; ; attempt += 1) {
@@ -233,7 +216,6 @@ export class PostgresCredentialStore implements CredentialStore {
     );
   }
 
-  /** Each unsaved credential, written as it stands now, on its provider's chain. */
   private async flush(): Promise<void> {
     await Promise.allSettled(
       [...this.unsaved].map((providerId) =>
@@ -259,10 +241,6 @@ export class PostgresCredentialStore implements CredentialStore {
     if (this.unsaved.size > 0) this.schedule();
   }
 
-  /**
-   * One task at a time per provider. The caller's signal stops only its wait:
-   * a task that has started runs to the end.
-   */
   private enqueue<T>(
     providerId: string,
     task: () => Promise<T>,
@@ -343,7 +321,6 @@ function field(error: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** The error's class and codes alone: a driver message can quote a value. */
 function failure(error: unknown): string {
   if (error instanceof StoreUnavailable) return error.message;
   const codes = [field(error, 'errno'), field(error, 'code')].filter(Boolean);

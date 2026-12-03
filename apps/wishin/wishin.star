@@ -30,7 +30,6 @@ def main(config):
 
     api_url = config.str("api_url", DEFAULT_API_URL)
 
-    # the embedded icons are high-res PNGs, so 2x just draws them larger
     scale = 2 if canvas.is2x() else 1
 
     stats, err = get_stats(api_url)

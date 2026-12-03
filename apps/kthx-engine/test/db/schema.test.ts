@@ -1,7 +1,3 @@
-/**
- * Schema constraints and the desired-state row lock, checked against a real
- * Postgres. Each test gets its own migrated schema from the harness.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   apps,
@@ -37,7 +33,6 @@ async function seedPlacement() {
 
 describe('component_target_desired: the unique key', () => {
   test('exists in the catalog as a UNIQUE constraint on (component_id, target_id)', async () => {
-    // Grouped in JS: `array_agg` returns a Postgres array literal (`{a,b}`).
     const isolated = database();
     const rows = await isolated.client<
       { constraintName: string; columnName: string }[]
@@ -73,8 +68,6 @@ describe('component_target_desired: the unique key', () => {
       .db.insert(componentTargetDesired)
       .values({ componentId: component.id, targetId: target.id });
 
-    // Drizzle's query builder is thenable but not a `Promise`, which `.rejects`
-    // needs.
     await expect(
       Promise.resolve(
         database()
@@ -93,7 +86,6 @@ describe('component_target_desired: the locking read', () => {
       .values({ componentId: component.id, targetId: target.id })
       .returning();
 
-    // Two connections, so each transaction is its own session.
     const holder = database().connect();
     const contender = database().connect();
 

@@ -1,9 +1,3 @@
-/**
- * Repository, Git data, source archive and Actions operations for GitHub.
- * Callers pass an {@link InstallationRef}; the bearer value is resolved per
- * request and never returned.
- */
-
 import type { AvailableRepository } from '../../domain/repository.ts';
 import type {
   ExactCommitFetcher,
@@ -16,31 +10,19 @@ import {
   GitHubHttp,
 } from './http.ts';
 
-/** Names an installation; grants nothing by itself. */
 export interface InstallationRef {
   readonly installationId: string;
 }
 
 export interface GitHubAppConfig {
   readonly baseUrl: string;
-  /** An installation token, as a full `Authorization` value. */
   readonly authorization: (ref: InstallationRef) => string | Promise<string>;
-  /**
-   * An App JWT, for the endpoints that identify the App: listing installations
-   * and finding the one that covers a repository.
-   */
   readonly appAuthorization: AuthorizationProvider;
-  /**
-   * A public App can be installed by strangers. When set, installations on other
-   * accounts are filtered out and refused; absent means no filter.
-   */
   readonly recognizedAccounts?: readonly string[];
-  /** `GitHubEndpoint.onUnauthorized`, per installation. */
   readonly onUnauthorized?: (
     ref: InstallationRef,
     authorization: string,
   ) => 'retry' | Error | Promise<'retry' | Error>;
-  /** The subject recorded on source receipts. */
   readonly principalSubject?: (
     ref: InstallationRef,
   ) => string | Promise<string>;
@@ -103,10 +85,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     });
   }
 
-  /**
-   * `fullName` shows a rename: GitHub answers an old name with a `301` that
-   * `fetch` follows silently.
-   */
   async repository(
     ref: InstallationRef,
     fullName: string,
@@ -142,10 +120,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return head.object.sha;
   }
 
-  /**
-   * `null` when the file is absent. Lost access surfaces earlier, from the call
-   * that resolved the commit.
-   */
   async readFile(
     ref: InstallationRef,
     fullName: string,
@@ -161,10 +135,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return response === null ? null : await response.text();
   }
 
-  /**
-   * Blobs only, since a submodule's content is in another repository. A
-   * truncated listing throws: detection on part of a tree answers wrongly.
-   */
   async treePaths(
     ref: InstallationRef,
     fullName: string,
@@ -234,7 +204,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
         base_tree: baseTree,
         tree: entries.map((entry) => ({
           path: entry.path,
-          // A regular, non-executable file.
           mode: '100644',
           type: 'blob',
           sha: entry.blob,
@@ -271,11 +240,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return commit.sha;
   }
 
-  /**
-   * Forced: callers pass only branches this app writes and no person edits.
-   * GitHub answers an update to a missing branch with `422`, and then it is
-   * created.
-   */
   async setBranch(
     ref: InstallationRef,
     fullName: string,
@@ -297,10 +261,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     });
   }
 
-  /**
-   * When GitHub refuses a second pull request for the same head, the open one
-   * is reused, with its title and body rewritten for the new commit.
-   */
   async openPullRequest(
     ref: InstallationRef,
     fullName: string,
@@ -322,7 +282,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
       }
       return pull.number;
     } catch (cause) {
-      // A failed lookup rethrows the refusal, which says more.
       const existing = await this.findOpenPullRequest(
         ref,
         fullName,
@@ -338,11 +297,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     }
   }
 
-  /**
-   * Filtered by `head` on GitHub's side, since an unfiltered page can miss the
-   * pull request. A failed lookup throws rather than reading as "none open",
-   * which would open a second pull request beside the one it missed.
-   */
   async findOpenPullRequest(
     ref: InstallationRef,
     fullName: string,
@@ -359,7 +313,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return pulls.find((p) => p.head?.ref === headBranch)?.number ?? null;
   }
 
-  /** A deleted pull request (`404`) reads as closed. */
   async pullRequestState(
     ref: InstallationRef,
     fullName: string,
@@ -373,10 +326,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return pull !== null && pull.state === 'open' ? 'open' : 'closed';
   }
 
-  /**
-   * A repository no installation covers answers `404`, which is `ACCESS_LOST`.
-   * An installation on an unrecognized account is refused the same way.
-   */
   async installationFor(fullName: string): Promise<InstallationRef> {
     const installation = await this.appHttp().json<{
       id: number;
@@ -405,10 +354,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return { installationId: String(installation.id) };
   }
 
-  /**
-   * Installations on unrecognized accounts are dropped before their
-   * repositories are read.
-   */
   async availableRepositories(): Promise<readonly AvailableRepository[]> {
     const installations = await paged<{
       id: number;
@@ -460,10 +405,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     );
   }
 
-  /**
-   * Dispatch reads the workflow file from `branch`, so it cannot be a commit;
-   * the commit to build travels in `inputs`.
-   */
   async dispatchWorkflow(
     ref: InstallationRef,
     fullName: string,
@@ -480,10 +421,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     });
   }
 
-  /**
-   * Newest first. Dispatch answers `204` with no run id, so the caller finds
-   * its run by the correlation stamped into the run name.
-   */
   async workflowRuns(
     ref: InstallationRef,
     fullName: string,
@@ -538,7 +475,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     });
   }
 
-  /** `409` means the run already finished, which is what a cancel wants. */
   async cancelRun(
     ref: InstallationRef,
     fullName: string,
@@ -552,10 +488,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     });
   }
 
-  /**
-   * Step states are readable while a hosted run is going and its log text is
-   * not, so the log is fetched at the end.
-   */
   async runJobs(
     ref: InstallationRef,
     fullName: string,
@@ -591,10 +523,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return jobs.jobs ?? [];
   }
 
-  /**
-   * `null` for a job that never started. The endpoint refuses a text `Accept`
-   * with `415`, so the default JSON media type is sent and text comes back.
-   */
   async jobLog(
     ref: InstallationRef,
     fullName: string,
@@ -608,10 +536,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
     return response === null ? null : await response.text();
   }
 
-  /**
-   * Resolves the sha first and reports GitHub's answer, so the archive and both
-   * probes read one commit and `stageSourceBundle` can refuse a mismatch.
-   */
   async fetchExactCommit(input: {
     readonly repository: string;
     readonly commit: string;
@@ -625,7 +549,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
         message?: string | null;
         author?: { name?: string | null; date?: string | null } | null;
       };
-      /** Absent when GitHub matches no user to the author. */
       author?: { login?: string | null } | null;
     }>({
       method: 'GET',
@@ -654,7 +577,6 @@ export class GitHubApp implements ExactCommitFetcher<InstallationRef> {
       bytes,
       resolvedCommit: resolved.sha,
       hasSubmodules: gitmodules !== null,
-      // An LFS filter makes a checkout depend on a fetch nobody staged.
       hasGitLfs:
         gitattributes !== null && /filter\s*=\s*lfs/.test(gitattributes),
       message: resolved.commit?.message ?? null,

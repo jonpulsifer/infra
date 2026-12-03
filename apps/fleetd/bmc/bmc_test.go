@@ -63,8 +63,6 @@ func TestDialerRefusesWhatItCannotDrive(t *testing.T) {
 	}
 }
 
-// The AMT driver speaks plain HTTP to /wsman on the port it is given, with
-// digest auth as the credential's user.
 func TestAMTSpeaksDigestOverHTTP(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
@@ -95,8 +93,6 @@ func TestAMTSpeaksDigestOverHTTP(t *testing.T) {
 	}
 }
 
-// A power-off whose power read fails is an error, not a machine taken for
-// off: the provider alone would send nothing and answer success.
 func TestAMTPowerOffFailsWhenThePowerReadFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "" {
@@ -118,8 +114,6 @@ func TestAMTPowerOffFailsWhenThePowerReadFails(t *testing.T) {
 	}
 }
 
-// An error keeps its cause through the one-line form, so a caller can tell
-// a cancelled call from a BMC that refused.
 func TestOneLineKeepsTheCause(t *testing.T) {
 	err := oneLine(fmt.Errorf("post:\n\t%w", context.Canceled))
 	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "\n") {

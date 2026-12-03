@@ -1,8 +1,3 @@
-/**
- * Moves a Component to a Target. It carries the references a shared store allows,
- * refuses while any key that cannot follow is unsupplied, then writes the placement.
- */
-
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -26,7 +21,6 @@ export const placeComponentInput = z
   .object({
     componentId: z.uuid(),
     targetId: z.uuid(),
-    /** Values for the keys that will not follow, supplied in the same call. */
     supply: z
       .array(
         z
@@ -45,9 +39,7 @@ export const placeComponentInput = z
 export type PlaceComponentInput = z.infer<typeof placeComponentInput>;
 
 export interface PlaceComponentResult extends ConfigChangeResult {
-  /** Null when nothing was configured on another Target. */
   readonly carriedFrom: string | null;
-  /** Keys whose pinned references moved; no value crossed. */
   readonly carried: readonly string[];
 }
 
@@ -73,8 +65,6 @@ export const placeComponent: Command<
       .from(targets)
       .innerJoin(vessels, eq(vessels.id, targets.vesselId))
       .where(eq(targets.id, input.targetId));
-    // The keys go in the issues as well as the sentence, so the move form can
-    // collect them without parsing prose.
     return failed(
       'NOT_DEPLOYABLE',
       demandSentence(
@@ -90,12 +80,9 @@ export const placeComponent: Command<
 
   const carried = await carryReferences(context, subject, migration.follows);
 
-  // Supplied values take the ordinary write path: pinned, audited and deployed.
   const applied = await applyConfigChange(context, subject, input.supply, []);
   if (!applied.ok) return applied;
 
-  // Committed last, so a refusal above leaves the placement where it was. The old
-  // pair's desired row stays, serving until `unplaceComponent` retires it.
   const now = context.clock.now();
   await context.db.transaction(async (tx) => {
     await tx

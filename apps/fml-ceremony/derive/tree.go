@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// KeyType names the mapping from leaf OKM to key material.
 type KeyType string
 
 const (
@@ -15,8 +14,6 @@ const (
 	KeyBIP39   KeyType = "bip39"
 )
 
-// LeafDecl is one row of SPEC.md's leaf table. L is declared here because RFC
-// 5869 does not bind it, so one path at two lengths gives prefix-related output.
 type LeafDecl struct {
 	Path   string
 	Branch string
@@ -24,14 +21,11 @@ type LeafDecl struct {
 	L      int
 }
 
-// A reserved branch mints nothing and has no share set. The names are held so
-// a future branch cannot reuse one.
 var (
 	MintedBranches   = []string{"fml/infra/v1", "fml/wallet/v1"}
 	ReservedBranches = []string{"fml/kms", "fml/ssh"}
 )
 
-// V1Tree declares every v1 leaf.
 var V1Tree = []LeafDecl{
 	{Path: "fml/infra/v1/pki/root/v1", Branch: "fml/infra/v1", Type: KeyEd25519, L: 32},
 	{Path: "fml/infra/v1/pki/intermediate/v1", Branch: "fml/infra/v1", Type: KeyEd25519, L: 32},
@@ -39,8 +33,6 @@ var V1Tree = []LeafDecl{
 	{Path: "fml/wallet/v1/cold/v1", Branch: "fml/wallet/v1", Type: KeyBIP39, L: 32},
 }
 
-// Declared looks a leaf up in the v1 tree, with no implicit "latest". Only this
-// enforces the tree, because a verifier may derive any well-formed path.
 func Declared(leafPath string) (LeafDecl, error) {
 	for _, r := range ReservedBranches {
 		if leafPath == r || strings.HasPrefix(leafPath, r+"/") {
@@ -55,18 +47,15 @@ func Declared(leafPath string) (LeafDecl, error) {
 	return LeafDecl{}, fmt.Errorf("derive: %q is not declared in the v1 tree", leafPath)
 }
 
-// Material is one minted leaf. One key field is set, chosen by Leaf.Type.
 type Material struct {
 	Leaf      LeafDecl
 	OKM       []byte
-	Ed25519   ed25519.PrivateKey // KeyEd25519
-	Identity  string             // KeyAge
-	Recipient string             // KeyAge
-	Mnemonic  string             // KeyBIP39
+	Ed25519   ed25519.PrivateKey
+	Identity  string
+	Recipient string
+	Mnemonic  string
 }
 
-// MintLeaf derives a declared leaf from its branch secret, without the master. A
-// secret does not identify its branch, so branchPath is checked, never inferred.
 func MintLeaf(branchSecret []byte, branchPath, leafPath string) (Material, error) {
 	decl, err := Declared(leafPath)
 	if err != nil {
@@ -96,7 +85,6 @@ func MintLeaf(branchSecret []byte, branchPath, leafPath string) (Material, error
 	return m, nil
 }
 
-// MintFromMaster is MintLeaf with the master-to-branch derivation in front.
 func MintFromMaster(masterSeed []byte, leafPath string) (Material, error) {
 	decl, err := Declared(leafPath)
 	if err != nil {

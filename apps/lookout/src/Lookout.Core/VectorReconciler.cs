@@ -2,13 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace Lookout;
 
-/// <summary>
-/// Vector from its MSI, run by a SYSTEM scheduled task at startup. vector.exe
-/// is a console binary that never calls StartServiceCtrlDispatcher, so as an
-/// sc.exe service the SCM kills it with error 1053. Every Vector MSI carries
-/// the same ProductCode and no upgrade table, so a new version installs only
-/// after the old one is removed.
-/// </summary>
 public sealed partial class VectorReconciler(ISystem system) : IComponentReconciler
 {
     public string Name => "vector";
@@ -52,7 +45,6 @@ public sealed partial class VectorReconciler(ISystem system) : IComponentReconci
             var msi = await system.DownloadFileAsync(new Uri(policy.Url), policy.Sha256, ".msi", ct);
             try
             {
-                // The task holds vector.exe open.
                 await ScheduledTask.EndAsync(system, Paths.VectorTask, ct);
                 if (system.FileExists(exe))
                 {
@@ -88,7 +80,6 @@ public sealed partial class VectorReconciler(ISystem system) : IComponentReconci
 
     private async Task<string?> InstalledVersionAsync(CancellationToken ct)
     {
-        // vector.exe has no version resource, so its ProductVersion is empty. The binary reports its own.
         var exe = Paths.VectorExe(system);
         if (!system.FileExists(exe)) return null;
         var result = await system.RunAsync(exe, "--version", ct);
@@ -135,10 +126,6 @@ public static class ScheduledTask
         }
     }
 
-    /// <summary>
-    /// A task that runs at boot as SYSTEM, restarts every minute on failure,
-    /// never times out, and ignores battery state.
-    /// </summary>
     public static string StartupAsSystemXml(string command, string arguments)
     {
         static string Escape(string s) => System.Security.SecurityElement.Escape(s) ?? "";

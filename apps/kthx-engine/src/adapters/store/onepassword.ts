@@ -1,7 +1,3 @@
-/**
- * The 1Password store, reached over Connect. Connect cannot address an item
- * version, so every `put` creates a new item and the item id is the version.
- */
 import type { StoreAdapter } from '../../config/manifest.schema.ts';
 import type {
   ConfigScope,
@@ -13,7 +9,6 @@ import type {
 import { type StoreEndpoint, StoreHttp } from './http.ts';
 
 export interface OnePasswordStoreConfig extends StoreEndpoint {
-  /** Connect addresses a vault by id. */
   readonly vault: string;
 }
 
@@ -26,7 +21,6 @@ interface ConnectItemOverview {
 interface ConnectField {
   type?: string;
   label?: string;
-  /** Only an item GET returns values. */
   value?: string;
   section?: { id?: string };
 }
@@ -35,10 +29,6 @@ interface ConnectItem extends ConnectItemOverview {
   fields?: ConnectField[];
 }
 
-/**
- * Connect adds its category's default fields to a created item, one of them
- * `CONCEALED`. Those belong to no section, so this section marks our field.
- */
 const SECTION = 'kthx-engine';
 const PREVIOUS_SECTION = 'spindrift';
 
@@ -50,10 +40,6 @@ function itemTitle(scope: ConfigScope, key: string): string {
   return [scope.app, scope.component, scope.target, key].join('/');
 }
 
-/**
- * The label of the concealed field in {@link SECTION}, or `null` for an item
- * this adapter did not write.
- */
 function keyOf(item: ConnectItem): string | null {
   for (const field of item.fields ?? []) {
     if (!inSection(field.section?.id)) continue;
@@ -112,7 +98,6 @@ export class OnePasswordStore implements SecretStore {
     });
     if (item === null) return null;
 
-    // A renamed item may fill a different variable, so it no longer resolves.
     if (item.title !== reference.key) return null;
 
     const key = keyOf(item);
@@ -121,7 +106,6 @@ export class OnePasswordStore implements SecretStore {
     return { reference, key, createdAt: new Date(item.createdAt) };
   }
 
-  /** Build dispatch is the only caller. Same title check as `describe`. */
   async open(reference: SecretReference): Promise<string | null> {
     const item = await this.http.json<ConnectItem>({
       method: 'GET',
@@ -147,8 +131,6 @@ export class OnePasswordStore implements SecretStore {
           `?filter=${encodeURIComponent(`title eq "${title}"`)}`,
       })) ?? [];
 
-    // Refiltered: a Connect that ignores `filter` returns the whole vault.
-    // Overviews carry no fields, so the key comes from the caller.
     return overviews
       .filter((item) => item.title === title)
       .map((item) => ({
@@ -160,7 +142,6 @@ export class OnePasswordStore implements SecretStore {
   }
 
   async destroy(reference: SecretReference): Promise<void> {
-    // `send` returns null on a 404, so destroying a missing item succeeds.
     await this.http.send({
       method: 'DELETE',
       path: this.itemPath(reference.version),

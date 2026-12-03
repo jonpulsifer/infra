@@ -1,5 +1,3 @@
-// A stream upgrade needs the `server` argument Bun passes second and returns
-// `undefined` once Bun owns the socket, so the wrapper must pass both through.
 import { expect, test } from 'bun:test';
 import { instrumentRoutes } from '../../src/web/serve.ts';
 

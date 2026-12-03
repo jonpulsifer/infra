@@ -1,10 +1,5 @@
 import { expect, test } from 'bun:test';
 
-/**
- * A SIGTERM listener replaces the default disposition and `Bun.serve` holds the
- * loop open, so the handler has to exit the process itself. Run as a subprocess
- * because a test runner cannot assert its own exit.
- */
 test('a served process with a telemetry-style SIGTERM handler exits on SIGTERM', async () => {
   const child = Bun.spawn(
     [
@@ -24,7 +19,6 @@ test('a served process with a telemetry-style SIGTERM handler exits on SIGTERM',
     { stdout: 'pipe', stderr: 'ignore' },
   );
 
-  // Wait for the server to be listening before signalling it.
   const reader = child.stdout.getReader();
   await reader.read();
   reader.releaseLock();

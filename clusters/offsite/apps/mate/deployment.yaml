@@ -1,7 +1,4 @@
 ---
-# mate: Rowbutt's Discord, Slack and web gateway and its agent loop (`apps/mate`).
-# It holds the model key, keeps each thread's session in mate-db, and runs the
-# agent's tools in a Sandbox of its own per thread.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,8 +9,6 @@ metadata:
     app.kubernetes.io/part-of: mate
 spec:
   replicas: 1
-  # No rollout overlap: Discord sends every event to each session on a token,
-  # and Slack splits events across an app's connections.
   strategy:
     type: Recreate
   selector:
@@ -25,19 +20,9 @@ spec:
         app.kubernetes.io/name: mate
         app.kubernetes.io/part-of: mate
       annotations:
-        # The tokens and the database URI are env vars, mate reads the SSH key,
-        # the talosconfig and the database CA once at boot, and the App key
-        # file refreshes on the kubelet's schedule, so Reloader rolls the pod
-        # when one of these Secrets rotates. mate reads the model key on every
-        # request, so mate-opencode needs no restart. The people registry is
-        # read once at boot too.
         secret.reloader.stakater.com/reload: mate-discord,mate-slack,mate-github-app,mate-sandbox-ssh,mate-sandbox-talos,mate-kthx-agent,mate-db-app,mate-db-ca,mate-people
     spec:
-      # On SIGTERM mate lets running turns finish for a while, then closes the
-      # rest for the next pod to resume. 45 seconds covers both steps.
       terminationGracePeriodSeconds: 45
-      # This token mints Sandboxes and execs into them. rbac.yaml scopes it and
-      # network-policy.yaml limits its egress.
       serviceAccountName: mate
       automountServiceAccountToken: true
       securityContext:
@@ -48,16 +33,12 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/mate…@sha256:` string, so keep it one literal.
           image: ghcr.io/jonpulsifer/mate:latest@sha256:4b77440906b827c4fefa34fbb67418fa76bba9e10d3dc1f8d173be7d6b3bc830
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
-            # The web surface. Only this port believes Tailscale-User-Login,
-            # and only from MATE_WEB_TRUSTED_PROXIES (network-policy.yaml).
             - name: web
               containerPort: 8081
               protocol: TCP
@@ -67,19 +48,12 @@ spec:
                 secretKeyRef:
                   name: mate-discord
                   key: DISCORD_TOKEN
-            # The homelab guild, the one allowed user, and the channels a mention
-            # may open a thread in (#general and the General voice channel).
             - name: MATE_GUILD_ID
               value: "1509024936717455381"
             - name: MATE_VOICE_GUILD_IDS
               value: "359844006676660234"
             - name: MATE_ALLOWED_USER_IDS
               value: "308072071949320204"
-            # ElevenLabs Speech Engine's JWT key (the hash alone); mate refuses
-            # the /speech-engine upgrade while it is unset.
-            # The voice lane's model: the one that called the call's tools
-            # on every try and spoke first within a second; flash missed one
-            # call in eight.
             - name: MATE_VOICE_MODEL
               value: opencode-go/gpt-6-luna
             - name: MATE_SPEECH_ENGINE_KEY_SHA256
@@ -90,8 +64,6 @@ spec:
                   optional: true
             - name: MATE_ALLOWED_CHANNEL_IDS
               value: "1509024937422356532,1509024937422356533"
-            # Slack needs both tokens; one alone stops mate from booting. `optional`
-            # keeps a missing Secret from holding the pod in CreateContainerConfigError.
             - name: MATE_SLACK_BOT_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -104,104 +76,54 @@ spec:
                   name: mate-slack
                   key: MATE_SLACK_APP_TOKEN
                   optional: true
-            # The workspace, the one allowed user, and #general and #chatops.
             - name: MATE_SLACK_TEAM_ID
               value: TAR78LS82
             - name: MATE_SLACK_ALLOWED_USER_IDS
               value: UAR78LSKC
             - name: MATE_SLACK_ALLOWED_CHANNEL_IDS
               value: CARBAMA05,C062BS4GADR,C0CKRP9DPRB
-            # 18:00 America/Halifax; uses the existing mate-db and Slack identity.
             - name: MATE_CUSTODIAN_CHANNEL
               value: C062BS4GADR
-            # Alerts go directly to Slack. Mention Rowbutt in an alert thread
-            # to run an operator turn; the read-only webhook responder is off.
-            # The inactive webhook responder still reads its optional bearer
-            # from this file if re-enabled.
             - name: MATE_ALERTMANAGER_TOKEN_FILE
               value: /var/run/mate/alertmanager/token
-            # 03:00 America/Halifax: the nightly dream reads the day's threads
-            # and opens a pull request with what Rowbutt learned, here,
-            # #chatops. Unset to dream no more.
             - name: MATE_DREAMS_CHANNEL
               value: C062BS4GADR
-            # shutdownTime is never more than two hours out, so mate refuses a turn cap
-            # of 120 minutes or more, and 55 or more while the GitHub App is set.
             - name: MATE_TURN_MINUTES
               value: "45"
-            # Quiet deletes the thread's sandbox with its uncommitted work and
-            # closes the thread. The session stays, so a reply picks it back up.
             - name: MATE_QUIET_MINUTES
               value: "30"
             - name: MATE_MAX_TURNS_PER_THREAD
               value: "30"
-            # Interactive turns across every surface in a rolling day, a ceiling
-            # for the whole household; each web person's dailyTurns in the
-            # people registry does the per-person limiting.
             - name: MATE_MAX_TURNS_PER_DAY
               value: "400"
-            # Turns running at once; the rest wait in a queue. A turn holds no
-            # sandbox until its first tool call.
             - name: MATE_MAX_CONCURRENT
               value: "6"
-            # Sandboxes run on hotrod, the sandbox node: they select this label
-            # and tolerate the taint of the same key and value that keeps every
-            # other pod off it (clusters/offsite/talos/talos.tf).
             - name: MATE_SANDBOX_NODE_LABEL
               value: lolwtf.ca/sandbox=true
-            # Sandboxes leased at once. A turn that finds them all held takes
-            # one idle for five minutes, or waits. KubeCPUOvercommit fires when
-            # offsite's requests pass its allocatable less the largest node,
-            # 11.9 CPU and 29.8Gi; requests stood at 4.1 CPU and 12Gi with one
-            # spare up. A sandbox is about 600m and 900Mi with its Kata
-            # overhead, so four leased and the spare add at most 2.4 CPU and
-            # 3.6Gi.
             - name: MATE_MAX_SANDBOXES
               value: "4"
-            # A warm spare skips the cold mint. Sandboxes are the largest driver
-            # of hotrod's CPU requests, so check KubeCPUOvercommit headroom
-            # before raising MATE_MAX_SANDBOXES or spares.
             - name: MATE_SPARES
               value: "1"
             - name: MATE_PORT
               value: "8080"
-            # The web surface's port and its people registry (people.sops.yaml).
-            # The port believes the login header only from a peer in the pod
-            # CIDR, where the tailnet Ingress's proxy runs; without the file or
-            # the CIDR the port stays closed and Discord and Slack run as before.
             - name: MATE_WEB_PORT
               value: "8081"
             - name: MATE_PEOPLE_FILE
               value: /var/run/mate/people/people.json
             - name: MATE_WEB_TRUSTED_PROXIES
               value: ${CILIUM_POD_CIDR}
-            # Unset, mate registers no OTel SDK.
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
-            # mate ignores this. An older image reads it, and without it replies
-            # from an in-process stub instead of running the agent, so keep it
-            # while a rollback can reach such an image.
             - name: MATE_SANDBOXES
               value: kube
-            # Without MATE_MODEL, mate chooses the newest catalog Sol on the
-            # owner's ChatGPT subscription. mate refuses unsupported reasoning.
             - name: MATE_THINKING
               value: medium
-            # Answers a request ChatGPT cannot, through pi-ai's `opencode-go`
-            # provider. `none` routes nothing: with MATE_MODEL on
-            # opencode-go/qwen3.8-max, that is the rollback.
             - name: MATE_FALLBACK_MODEL
               value: opencode-go/qwen3.8-max
             - name: MATE_FALLBACK_THINKING
               value: medium
-            # The fallback's key, read on every request, so a rotated key needs
-            # no restart.
             - name: MATE_MODEL_KEY_FILE
               value: /var/run/mate/opencode/api-key
-            # The session store (database.yaml). CloudNativePG writes the owner
-            # role's URI, and mate adds sslmode=verify-full against the CA below.
-            # `optional`: with no Secret the store is down, each thread says so,
-            # and the gateway stays up.
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -210,92 +132,52 @@ spec:
                   optional: true
             - name: MATE_DB_CA_FILE
               value: /var/run/mate/db-ca/ca.crt
-            # sandbox-image.yaml, re-read at each mint.
             - name: MATE_SANDBOX_IMAGE_FILE
               value: /var/run/mate/sandbox-image/image
-            # The numeric App id, not the client id. mate mints a 1-hour token per
-            # turn from the key; a sandbox never holds the key.
             - name: MATE_GITHUB_APP_ID
               value: "5027196"
             - name: MATE_GITHUB_APP_KEY_FILE
               value: /var/run/mate/github-app/private-key
-            # More of the owner's repos the turn's token names, with the same
-            # permissions; the App's installation must include each.
             - name: MATE_GITHUB_EXTRA_REPOS
               value: wishlist
-            # The Secret holding a Connect token for the Agent Sandbox vault
-            # (external-secret.yaml). An agent can read anything put there.
             - name: MATE_CONNECT_SECRET
               value: mate-onepassword
-            # cluster-admin on offsite and folly. mate mints a bound token per
-            # turn (sandbox-rbac.yaml).
             - name: MATE_SANDBOX_KUBE_SA
               value: mate-sandbox-admin
-            # get/list/watch on offsite and folly, never Secrets or exec, for
-            # read-only profiles (sandbox-rbac.yaml). mate mints a bound token per turn.
             - name: MATE_SANDBOX_KUBE_READER_SA
               value: mate-sandbox-reader
-            # The context the token reaches this cluster by, and the clusters
-            # that admit it too; the sandbox's checkout says where each is.
             - name: MATE_SANDBOX_KUBE_CONTEXT
               value: offsite
             - name: MATE_SANDBOX_KUBE_PEERS
               value: folly
-            # rowbutt's key, which is root on every host through passwordless
-            # sudo. mate stamps it into the sandbox per turn and clears it after.
             - name: MATE_SSH_KEY_FILE
               value: /var/run/mate/ssh/private-key
-            # An os:reader talosconfig with a context per cluster, stamped into
-            # the sandbox per turn and cleared after. mate refuses a file with
-            # any other role, and reads a missing one as none.
             - name: MATE_TALOSCONFIG_FILE
               value: /var/run/mate/talos/config
-            # The private claiming host, which a sandbox reaches.
             - name: MATE_KTHX_ORIGIN
               value: https://kthx.${SECRET_DOMAIN}
-            # A sandbox with the kthx grant deploys with Google credentials
-            # federated from its ServiceAccount (kthx-deployer.yaml). The audience
-            # is the token's, and matches the credential document's.
             - name: MATE_KTHX_GCP_AUDIENCE
               value: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
             - name: MATE_KTHX_GCP_SERVICE_ACCOUNT
               value: mate-sandbox-kthx
             - name: MATE_KTHX_GCP_CONFIGMAP
               value: mate-kthx-gcp
-            # mate bridges the engine's MCP tools into the agent as `kthx_*`
-            # tools. The engine's Service, because mate's egress reaches its web
-            # pods and not the public hostname.
             - name: MATE_KTHX_MCP_URL
               value: http://kthx-engine.kthx-engine.svc.cluster.local:3000/mcp
-            # The bearer for the URL above. `optional`: until the owner mints it
-            # (docs/runbooks/connect-an-agent-to-kthx.md) the agent has no kthx
-            # tools.
             - name: KTHX_AGENT_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: mate-kthx-agent
                   key: KTHX_AGENT_TOKEN
                   optional: true
-            # mate bridges the weather service's MCP tools as `weather_*`. It
-            # takes no token.
             - name: MATE_WEATHER_MCP_URL
               value: http://weather.weather.svc.cluster.local:8080/mcp
-            # Each sandbox gets this address and a ring token from Secret
-            # mate-switchboard, so the agent can ring the owner's phone. The
-            # number and the caps are switchboard's; the sandbox holds neither.
             - name: MATE_SWITCHBOARD_URL
               value: http://switchboard.elevenlabs.svc.cluster.local:8080
-            # Browser calls on the web port hear through Scribe and speak through
-            # text-to-speech with ElevenLabs' read key, mounted below and read
-            # on every dial. A person with no voice of their own gets this one,
-            # the owner's clone the voice bridge speaks in. With no key file
-            # /talk answers 503.
             - name: MATE_ELEVENLABS_KEY_FILE
               value: /var/run/mate/elevenlabs/key
-            # Multi-stream-input rejects v4 Turbo; leave the TTS model at the Flash default.
             - name: MATE_WEB_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
-            # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -318,7 +200,6 @@ spec:
             - name: db-ca
               mountPath: /var/run/mate/db-ca
               readOnly: true
-            # No subPath: the kubelet swaps a whole-volume mount in place.
             - name: sandbox-image
               mountPath: /var/run/mate/sandbox-image
               readOnly: true
@@ -331,8 +212,6 @@ spec:
             - name: people
               mountPath: /var/run/mate/people
               readOnly: true
-          # No liveness probe: /healthz is 503 while the identify-budget guard
-          # sleeps, and a restart would burn the budget it protects.
           readinessProbe:
             httpGet:
               path: /healthz
@@ -347,8 +226,6 @@ spec:
               drop: ["ALL"]
             seccompProfile:
               type: RuntimeDefault
-          # The agent loop and a hands message of up to 64 MiB share this
-          # process, and an OOM drops the gateway with every running turn.
           resources:
             requests:
               cpu: 100m
@@ -358,19 +235,14 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        # `optional`: with no Secret the mount is empty and mate mints nothing.
-        # No defaultMode: the key is root-owned and 0400 hides it from uid 65532.
         - name: github-app
           secret:
             secretName: mate-github-app
             optional: true
-        # `optional`, as above: with no Secret a sandbox gets no SSH key.
         - name: sandbox-ssh
           secret:
             secretName: mate-sandbox-ssh
             optional: true
-        # `optional`, as above: until the 1Password item exists a sandbox gets
-        # no talosconfig.
         - name: sandbox-talos
           secret:
             secretName: mate-sandbox-talos
@@ -378,8 +250,6 @@ spec:
               - key: talosconfig
                 path: config
             optional: true
-        # `optional`, as above: with no Secret every turn fails with the
-        # provider's authentication error.
         - name: opencode
           secret:
             secretName: mate-opencode
@@ -387,8 +257,6 @@ spec:
               - key: OPENCODE_API_KEY
                 path: api-key
             optional: true
-        # CloudNativePG's CA certificate alone: the Secret also holds the CA's
-        # key. `optional`, as above: with no CA the session store is down.
         - name: db-ca
           secret:
             secretName: mate-db-ca
@@ -396,26 +264,17 @@ spec:
               - key: ca.crt
                 path: ca.crt
             optional: true
-        # Not in Reloader's list: a new image reaches the next mint without a
-        # restart.
         - name: sandbox-image
           configMap:
             name: mate-sandbox-image
-        # Not in Reloader's list either: mate reads the token at each request.
-        # `optional`: until the item exists the mount is empty and the alert
-        # responder answers 503.
         - name: alertmanager
           secret:
             secretName: mate-alertmanager
             optional: true
-        # Not in Reloader's list: mate reads the key at each dial. `optional`:
-        # until the item is readable the mount is empty and /talk answers 503.
         - name: elevenlabs
           secret:
             secretName: mate-voice-elevenlabs
             optional: true
-        # Not optional: mate refuses to boot on a registry it cannot read, so
-        # the pod waits for the Secret instead.
         - name: people
           secret:
             secretName: mate-people

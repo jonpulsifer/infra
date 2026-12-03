@@ -1,7 +1,3 @@
-/**
- * Agent skills: a directory per skill holding a `SKILL.md` whose frontmatter
- * names and describes it, and the index of them the system prompt carries.
- */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -28,11 +24,6 @@ export interface SkillDiagnostic {
   readonly path: string;
 }
 
-/**
- * Finds each `SKILL.md` under `dirs`, following symlinks. A directory with one
- * holds a skill and nothing below it; dot directories and `node_modules` are
- * skipped, and a directory that does not exist is skipped without a word.
- */
 export async function loadSkills(
   dirs: readonly string[],
 ): Promise<{ skills: Skill[]; diagnostics: SkillDiagnostic[] }> {
@@ -175,7 +166,6 @@ function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
-/** The skills the model may pick from, as the system prompt lists them; empty when none. */
 export function formatSkillsForSystemPrompt(skills: readonly Skill[]): string {
   const visible = skills.filter((skill) => !skill.disableModelInvocation);
   if (visible.length === 0) return '';

@@ -1,5 +1,3 @@
-# folly's network parameters from clusters/folly/config/cluster-topology.json; edit addresses there.
-# apiServerCA is folly's pinned cluster CA.
 let
   d = (builtins.fromJSON (builtins.readFile ../../clusters/folly/config/cluster-topology.json)).data;
 in

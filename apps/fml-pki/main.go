@@ -1,11 +1,3 @@
-// Command fml-pki is the crypto half of the FML PKI tooling: it verifies the
-// committed chain, signs a CA's request with an offline root key, derives the
-// OIDC documents, and answers certificate questions the scripts shell out for.
-//
-// Standard library only, so the toolchain needs go and nothing else. It exists
-// because the shell path needed openssl, which neither mise's registry nor the
-// dev shell carried, and because reading basicConstraints out of DER by hand to
-// find a pathLen is a bad way to learn that a hierarchy contradicts itself.
 package main
 
 import (
@@ -18,12 +10,8 @@ import (
 	"time"
 )
 
-// errFailed marks a failed check, so the caller exits non-zero without a
-// redundant error line.
 var errFailed = errors.New("checks failed")
 
-// `go -C apps/fml-pki run .` starts in the module directory, so the certificate
-// tree is found by walking up.
 func repoCertsDir() string {
 	if v := os.Getenv("FML_PKI_CERTS_DIR"); v != "" {
 		return v
@@ -93,7 +81,6 @@ func main() {
 	}
 }
 
-
 func cmdSignCA(args []string) error {
 	fs := flag.NewFlagSet("sign-ca", flag.ExitOnError)
 	rootKey := fs.String("root-key", "", "PEM private key for the FML Root CA (offline; required)")
@@ -145,8 +132,6 @@ func cmdFingerprint(args []string) error {
 	return nil
 }
 
-// cmdSPKI accepts a certificate or a private key. The bytes are buffered because
-// stdin cannot be read twice.
 func cmdSPKI(args []string) error {
 	if len(args) != 1 {
 		usage()
@@ -191,7 +176,6 @@ func cmdInspect(args []string) error {
 	if len(args) == 0 {
 		usage()
 	}
-	// readCerts, because bundles and chains hold several certificates.
 	for _, p := range args {
 		certs, err := readCerts(p)
 		if err != nil {

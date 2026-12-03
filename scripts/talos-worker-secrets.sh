@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# The worker subset of a Talos secrets bundle: what a worker's config carries,
-# which is tokens, identifiers and CA certificates, never a CA private key.
-# fleetd renders workers from it (apps/fleetd/README.md), so a spore that
-# holds only the subset cannot mint a control-plane config or a talosconfig.
-#
-#   talos-worker-secrets.sh derive <bundle.yaml>    print the subset
-#   talos-worker-secrets.sh seal <anchor|file>      read the sealed bundle in
-#                                                   nix/secrets/<anchor>.sops.yaml
-#                                                   (or the sops file given),
-#                                                   seal the subset beside it as
-#                                                   fleetd/worker-secrets
-#   talos-worker-secrets.sh drop-bundle <anchor|file>
-#                                                   remove fleetd/bundle once the
-#                                                   subset is sealed
-#
-# seal and drop-bundle need SOPS_AGE_KEY_FILE. Nothing decrypted touches the
-# disk or the terminal.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,7 +14,6 @@ derive() {
 }
 
 check() {
-  # Every value is present, and no key slipped through.
   yq -e '
     .cluster.id != null and .cluster.secret != null and .secrets.bootstraptoken != null
     and .trustdinfo.token != null and .certs.k8s.crt != null and .certs.os.crt != null
@@ -62,7 +44,6 @@ case "${1:-}" in
     file="$(sops_file "${2:?usage: $0 seal <anchor|file>}")"
     subset="$(sops decrypt --extract '["fleetd"]["bundle"]' "$file" | derive /dev/stdin)"
     check <(printf '%s\n' "$subset")
-    # sops takes the new value as JSON, so the YAML document goes in as one string.
     printf '%s\n' "$subset" | jq -Rs . | sops set --value-stdin "$file" '["fleetd"]["worker-secrets"]'
     echo "==> sealed fleetd/worker-secrets into ${file#"$root"/}" >&2
     ;;

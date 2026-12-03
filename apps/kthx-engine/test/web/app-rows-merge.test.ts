@@ -1,5 +1,3 @@
-// A poll re-reads only page 1 of the Apps list, so the pages a reader loaded
-// below it must survive the merge.
 import { describe, expect, test } from 'bun:test';
 import type {
   AppListItem,
@@ -78,7 +76,6 @@ describe('mergeAppRows', () => {
       'site:s4',
     ]);
     expect(merged.next).toBe('s4');
-    // Page 1's rows are the fresh ones.
     const first = merged.rows[0];
     expect(first?.kind === 'app' && first.app.phase).toBe('APPLYING');
   });

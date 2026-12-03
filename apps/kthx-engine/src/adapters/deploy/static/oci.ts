@@ -1,11 +1,5 @@
-/**
- * Pulls a `files` artifact, a single-layer image whose layer is the gzipped tar,
- * from a Google-family registry with the adapter's federated token. It resolves
- * one digest to one layer: no tags, listing or push.
- */
 import type { Fetcher, TokenProvider } from '../cloud/http.ts';
 
-/** Why a pull failed, as a sentence the deploy verdict can carry. */
 export class OciPullError extends Error {
   override readonly name = 'OciPullError';
 }
@@ -16,7 +10,6 @@ export interface OciRef {
   readonly digest: string;
 }
 
-/** `host/repository@sha256:…`, or null for anything else. */
 export function parseOciRef(ref: string): OciRef | null {
   const match = /^([^/@\s]+)\/([^@\s]+)@(sha256:[0-9a-f]{64})$/.exec(ref);
   if (match === null) return null;
@@ -27,7 +20,6 @@ export function parseOciRef(ref: string): OciRef | null {
   };
 }
 
-/** The first ref on a registry the federated token can read. */
 export function googleRegistryRef(refs: readonly string[]): string | null {
   return (
     refs.find((ref) => {
@@ -37,7 +29,6 @@ export function googleRegistryRef(refs: readonly string[]): string | null {
   );
 }
 
-/** Every manifest shape the one GET may answer with. */
 const MANIFEST_ACCEPT = [
   'application/vnd.oci.image.index.v1+json',
   'application/vnd.oci.image.manifest.v1+json',
@@ -45,13 +36,11 @@ const MANIFEST_ACCEPT = [
   'application/vnd.docker.distribution.manifest.v2+json',
 ].join(', ');
 
-/** The two spellings of "a gzipped tar" the two manifest families use. */
 const GZIPPED_TAR_LAYERS = new Set([
   'application/vnd.oci.image.layer.v1.tar+gzip',
   'application/vnd.docker.image.rootfs.diff.tar.gzip',
 ]);
 
-/** As much of a descriptor as choosing and fetching needs. */
 interface Descriptor {
   readonly mediaType?: string;
   readonly digest?: string;
@@ -59,13 +48,11 @@ interface Descriptor {
   readonly platform?: { readonly os?: string; readonly architecture?: string };
 }
 
-/** An index and an image manifest, read through one shape. */
 interface Manifest {
   readonly manifests?: readonly Descriptor[];
   readonly layers?: readonly Descriptor[];
 }
 
-/** The files artifact's one layer, as the gzipped tar `readBundle` takes. */
 export async function pullFilesLayer(input: {
   readonly ref: string;
   readonly token: TokenProvider;
@@ -97,8 +84,6 @@ export async function pullFilesLayer(input: {
     throw new OciPullError('the artifact names a layer with no digest');
   }
 
-  // A blob may redirect to signed storage, which refuses credentials; fetch
-  // drops `Authorization` on that cross-origin hop.
   const blob = await send(
     new Request(
       `https://${parsed.host}/v2/${parsed.repository}/blobs/${layer.digest}`,
@@ -135,10 +120,6 @@ async function manifestOf(
   return (await response.json()) as Manifest;
 }
 
-/**
- * The image manifest under an index, or the manifest itself. `provenance: mode=max`
- * adds an attestation manifest and an `unknown/unknown` platform to every push.
- */
 async function imageOf(
   send: Fetcher,
   authorization: string,

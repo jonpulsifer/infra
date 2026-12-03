@@ -27,64 +27,35 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// Recorder mirrors verdicts somewhere else, such as NetBox. Calls are best
-// effort: a failure is logged and never changes a verdict.
 type Recorder interface {
 	Record(ctx context.Context, r Record) error
 }
 
-// Verifier runs the attestation: EK chain and NetBox's machine at start, then
-// credential activation, quote, event-log policy and the LDevID's
-// certification at evidence, then issue. A renewal from the running node
-// repeats the quote and the policy against the LAK on file.
 type Verifier struct {
-	// NetBox is the system of record: it names the machine, its class, its
-	// lifecycle and the approved binding git declares for it.
-	NetBox *NetBox
-	Roots  *EKRoots
-	// Policies are the attestation profiles by name, and Classes says which
-	// profile judges each class.
-	Policies   map[string]*Policy
-	Classes    classes.Table
-	CA         *CA
-	Store      *Store
-	Recorders  []Recorder
-	Audit      *Audit
-	Log        *slog.Logger
-	Now        func() time.Time
-	SessionTTL time.Duration
-	// BindingAuthor is the NetBox user Terraform writes as. An approved
-	// binding counts only when NetBox's changelog shows that this user made
-	// its newest change; with none set, no binding counts.
+	NetBox        *NetBox
+	Roots         *EKRoots
+	Policies      map[string]*Policy
+	Classes       classes.Table
+	CA            *CA
+	Store         *Store
+	Recorders     []Recorder
+	Audit         *Audit
+	Log           *slog.Logger
+	Now           func() time.Time
+	SessionTTL    time.Duration
 	BindingAuthor string
-	// OnChange runs after records change, to refresh the metrics file: once
-	// ChangeEvery after the first change since its last run, however many
-	// follow.
-	OnChange func()
-	// ChangeEvery is that delay; 5 seconds when zero. AfterFunc schedules it,
-	// time.AfterFunc when nil.
-	ChangeEvery time.Duration
-	AfterFunc   func(d time.Duration, f func())
-	// Installer, when set, renders an intake pass's Talos config under an
-	// install code that the confirm answers, and starts its install.
-	Installer Installer
-	// Expected, when set, says whether a machine is expected in HookOS: a
-	// planned device, or one with an unfinished Workflow. An intake that
-	// fails the policy while nobody expects it, such as a worker that fell
-	// back to PXE after a BIOS reset, is refused and records nothing; it
-	// errs when it cannot say, which counts as unexpected.
-	Expected func(ctx context.Context, serial string) (bool, error)
-	// Booted, when set, takes each intake session whose signed confirm
-	// passed, after its install code, for the boot image's later requests.
-	Booted func(ctx context.Context, s BootSession)
+	OnChange      func()
+	ChangeEvery   time.Duration
+	AfterFunc     func(d time.Duration, f func())
+	Installer     Installer
+	Expected      func(ctx context.Context, serial string) (bool, error)
+	Booted        func(ctx context.Context, s BootSession)
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	verdicts map[[2]string]uint64
-	checks   map[[2]string]checkCount
-	claims   map[int]time.Time
-	// pendNotes is when each waiting serial last wrote its journal line and
-	// NetBox note.
+	mu        sync.Mutex
+	sessions  map[string]*session
+	verdicts  map[[2]string]uint64
+	checks    map[[2]string]checkCount
+	claims    map[int]time.Time
 	pendNotes map[string]time.Time
 
 	changeMu      sync.Mutex
@@ -92,39 +63,27 @@ type Verifier struct {
 }
 
 type session struct {
-	machine  Machine
-	claim    protocol.Machine
-	eks      []VerifiedEK
-	akPublic []byte
-	ak       *attest.AKPublic
-	nonce    []byte
-	secrets  map[string][]byte
-	expires  time.Time
-	passed   bool
-	passedAt time.Time
-	// A renewal's session carries the record it renews and the blobs on
-	// file, which it keeps serving, instead of EKs and secrets.
-	renew   *Record
-	akBlobs protocol.Blobs
-	ldBlobs protocol.Blobs
-	// check is a renewal session opened for the hourly check, which issues
-	// nothing; ldevidIssued is the LDevID on file's CA-signed issue time;
-	// devidFiles are the verified DevID's files, set when the store holds
-	// no record under the machine's name or holds it quarantined; lifted is
-	// the update time of a quarantined record the owner lifted in NetBox,
-	// which a passing check replaces only if it is unchanged.
+	machine      Machine
+	claim        protocol.Machine
+	eks          []VerifiedEK
+	akPublic     []byte
+	ak           *attest.AKPublic
+	nonce        []byte
+	secrets      map[string][]byte
+	expires      time.Time
+	passed       bool
+	passedAt     time.Time
+	renew        *Record
+	akBlobs      protocol.Blobs
+	ldBlobs      protocol.Blobs
 	check        bool
 	ldevidIssued time.Time
 	devidFiles   map[string][]byte
 	lifted       time.Time
-	// bind is a planned device the pass binds to; macWritten is whether
-	// the binding wrote the stub's MAC.
-	bind       bool
-	macWritten bool
-	// remote is the peer that opened the session; opened orders a machine's
-	// sessions.
-	remote string
-	opened time.Time
+	bind         bool
+	macWritten   bool
+	remote       string
+	opened       time.Time
 }
 
 func (v *Verifier) random(n int) []byte {
@@ -135,8 +94,6 @@ func (v *Verifier) random(n int) []byte {
 	return b
 }
 
-// claimLimits are the longest values a claim may hold, in bytes, before
-// anything is logged or journaled: the claim is unauthenticated input.
 var claimLimits = []struct {
 	name string
 	max  int
@@ -151,9 +108,6 @@ var claimLimits = []struct {
 	{"BIOS version", 128, func(m protocol.Machine) string { return m.BIOS }},
 }
 
-// checkClaim errs for a serial that is not 1 to 64 printable ASCII
-// characters, a MAC that does not read as a MAC, or a field over its limit.
-// The detail never repeats the claim.
 func checkClaim(c protocol.Machine) error {
 	if !validSerial(c.Serial) {
 		return fail(reasonSerial, "the serial must be 1 to 64 printable ASCII characters")
@@ -169,9 +123,6 @@ func checkClaim(c protocol.Machine) error {
 	return nil
 }
 
-// Start checks the machine's claims and EKs and answers with one
-// credential challenge per EK and the quote nonce. remote is the peer's
-// address, which bounds how one caller's sessions displace another's.
 func (v *Verifier) Start(ctx context.Context, req protocol.StartRequest, remote string) (protocol.StartResponse, error) {
 	now := v.Now()
 	if err := checkClaim(req.Machine); err != nil {
@@ -182,12 +133,8 @@ func (v *Verifier) Start(ctx context.Context, req protocol.StartRequest, remote 
 	if err != nil {
 		return protocol.StartResponse{}, v.reject(nil, req.Machine, err)
 	}
-	// A planned device is the authorization, held to its approved binding
-	// when it has one, and the pass binds the box's MAC to the device.
 	bind := ok && m.FromNetBox && m.NetBoxID != 0 && strings.EqualFold(m.Status, statusPlanned)
 	if !ok {
-		// NetBox answered that it has no such device. The claim waits: only
-		// a node entry in git admits a serial.
 		m = Machine{Name: intakeName(req.Machine), Serial: req.Machine.Serial, FromNetBox: true}
 	}
 	if m.blocked() {
@@ -257,10 +204,6 @@ func (v *Verifier) Start(ctx context.Context, req protocol.StartRequest, remote 
 	return resp, nil
 }
 
-// pend keeps an unbound intake's claim for the owner to review, apart from
-// the machine records: a claim proved nothing, so it never writes or
-// replaces an identity or a binding, and it authorizes nothing. NetBox is
-// told only when the device has no pass.
 func (v *Verifier) pend(ctx context.Context, m Machine, claim protocol.Machine, eks []VerifiedEK, err error) error {
 	var f *Failure
 	if !errors.As(err, &f) {
@@ -273,7 +216,6 @@ func (v *Verifier) pend(ctx context.Context, m Machine, claim protocol.Machine, 
 			p.EKIssuers = append(p.EKIssuers, e.Issuer)
 		}
 	}
-	// A claim that says what the stored one says is not written again.
 	if old, found, _ := v.Store.Pending(m.Serial); !found || !old.sameClaim(p) {
 		if serr := v.Store.SavePending(p); serr != nil {
 			v.Log.Error("record pending claim", "serial", m.Serial, "err", serr)
@@ -298,11 +240,8 @@ func (v *Verifier) pend(ctx context.Context, m Machine, claim protocol.Machine, 
 	return f
 }
 
-// maxPendNotes bounds the serials whose last pending note is remembered.
 const maxPendNotes = 1024
 
-// notePending says whether a waiting claim for serial may write its journal
-// line and its NetBox note now, at most every claimEvery for a serial.
 func (v *Verifier) notePending(serial string) bool {
 	now := v.Now()
 	key := serialKey(serial)
@@ -328,18 +267,10 @@ func (v *Verifier) notePending(serial string) bool {
 	return true
 }
 
-// confirmWindow is how long a passed session outlives a newer session of the
-// same machine, so a fresh start cannot take a pass's confirm away.
 const confirmWindow = 5 * time.Minute
 
-// sessionsPerMachine bounds the open sessions of one machine name.
 const sessionsPerMachine = 4
 
-// open registers a session under a fresh id and drops expired ones. A request
-// proved nothing yet, so it displaces an older session of the same machine
-// only when it comes from the same remote address; the machine keeps its
-// newest sessionsPerMachine otherwise. A session that passed within
-// confirmWindow and waits for its confirm is never displaced.
 func (v *Verifier) open(s *session) string {
 	id := hex.EncodeToString(v.random(16))
 	now := v.Now()
@@ -371,19 +302,6 @@ func (v *Verifier) open(s *session) string {
 	return id
 }
 
-// checkPinned matches the EKs against the device's approved binding, the
-// hashes git declares for it and Terraform projects into NetBox, when it has
-// one: every approved EK must be sent, and no other EK without a certificate.
-// Without one, the device is held to proven, the EKs fleetd's own record of
-// the serial proved in an earlier pass, so a reboot into HookOS needs no new
-// approval. A planned device with neither passes when every EK carries a
-// manufacturer certificate: git declaring the serial is the authorization.
-// Its NetBox ek_hash pins, when it has any, must match too, so a stale pin
-// refuses a replaced TPM until the pin is cleared. A serial NetBox lacks, or
-// an uncertified EK, waits. NetBox's ek_hash pins never authorize alone:
-// anyone who can write NetBox can write them.
-// A device past planned with no proof on file is refused, unless it has no
-// pins either and waits like any unbound claim.
 func checkPinned(m Machine, proven map[string]string, eks []VerifiedEK) error {
 	planned := m.NetBoxID != 0 && strings.EqualFold(m.Status, statusPlanned)
 	switch {
@@ -407,8 +325,6 @@ func checkPinned(m Machine, proven map[string]string, eks []VerifiedEK) error {
 	return nil
 }
 
-// pinned is checkPinned against the EKs the store's record of the device's
-// serial proved.
 func (v *Verifier) pinned(m Machine, eks []VerifiedEK) error {
 	var proven map[string]string
 	if len(m.Approved) == 0 {
@@ -423,10 +339,6 @@ func (v *Verifier) pinned(m Machine, eks []VerifiedEK) error {
 	return checkPinned(m, proven, eks)
 }
 
-// admitPins applies checkPinned, keeping an unbound intake's wait apart
-// from the machine records, as the claim it is. Nothing proved any of
-// these refusals came from the machine, so none touches a record or a
-// binding; a claim against an approved binding is journaled on the device.
 func (v *Verifier) admitPins(ctx context.Context, m Machine, claim protocol.Machine, eks []VerifiedEK) error {
 	err := v.pinned(m, eks)
 	if err == nil {
@@ -443,12 +355,8 @@ func (v *Verifier) admitPins(ctx context.Context, m Machine, claim protocol.Mach
 	return v.reject(&m, claim, err)
 }
 
-// claimEvery is how often a device's journal takes a refused claim: anyone
-// who knows a serial can make one.
 const claimEvery = 10 * time.Minute
 
-// journalClaim notes a refused claim on the device, at most every
-// claimEvery. The binding and the device stay as they are.
 func (v *Verifier) journalClaim(ctx context.Context, m Machine, comment string) {
 	if v.NetBox == nil || m.NetBoxID == 0 {
 		return
@@ -467,10 +375,6 @@ func (v *Verifier) journalClaim(ctx context.Context, m Machine, comment string) 
 	v.NetBox.journalLater(ctx, m.NetBoxID, "warning", netbox.Plain(comment), m.Serial)
 }
 
-// bindingAuthored errs unless the device is unbound, or NetBox's changelog
-// shows that BindingAuthor, Terraform's user, made the newest change to its
-// approved binding. A binding anyone else wrote counts for nothing: the
-// attempt is refused and journaled, and nothing is recorded.
 func (v *Verifier) bindingAuthored(ctx context.Context, m Machine) error {
 	if len(m.Approved) == 0 {
 		return nil
@@ -496,9 +400,6 @@ func (v *Verifier) checkAuthor(ctx context.Context, m Machine) error {
 	return nil
 }
 
-// matchPins checks the EKs against hashes by algorithm, approved or pinned
-// as what says: each algorithm sent with its hash, in a fixed order, and no
-// other EK without a certificate.
 func matchPins(m Machine, pinned map[string]string, what string, eks []VerifiedEK) error {
 	for _, alg := range slices.Sorted(maps.Keys(pinned)) {
 		want := pinned[alg]
@@ -526,8 +427,6 @@ func ekSummary(eks []VerifiedEK) string {
 	return strings.Join(parts, " ")
 }
 
-// peekSession finds a session without taking it, so a request that fails its
-// checks leaves the session for the machine that owns it.
 func (v *Verifier) peekSession(id string, passed bool) (*session, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -538,9 +437,6 @@ func (v *Verifier) peekSession(id string, passed bool) (*session, bool) {
 	return s, true
 }
 
-// takeSession removes a session so no two requests use it at once; a pass
-// puts it back for the confirm. A session in the other state stays: a
-// request for the wrong route never removes it.
 func (v *Verifier) takeSession(id string, passed bool) (*session, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -559,8 +455,6 @@ func (v *Verifier) takeSession(id string, passed bool) (*session, bool) {
 	return s, true
 }
 
-// Evidence checks the activation answers, the quote, the event log against
-// the policy and the LDevID's certification, then issues both certificates.
 func (v *Verifier) Evidence(ctx context.Context, id string, req protocol.EvidenceRequest) (protocol.Verdict, error) {
 	s, ok := v.takeSession(id, false)
 	if !ok || s.renew != nil {
@@ -573,8 +467,6 @@ func (v *Verifier) Evidence(ctx context.Context, id string, req protocol.Evidenc
 		return protocol.Verdict{}, v.refuse(ctx, &s.machine, s.claim, s.eks, err)
 	}
 
-	// Activation is the proof that the AK is in the TPM with the pinned EK.
-	// Before it, nothing is authenticated, and a failure records nothing.
 	for hash, want := range s.secrets {
 		i := slices.IndexFunc(req.Activated, func(a protocol.Activated) bool { return a.EKHash == hash })
 		if i < 0 || subtle.ConstantTimeCompare(req.Activated[i].Secret, want) != 1 {
@@ -601,9 +493,6 @@ func (v *Verifier) Evidence(ctx context.Context, id string, req protocol.Evidenc
 	if !bytes.Equal(req.AKBlobs.Public, s.akPublic) || len(req.AKBlobs.Private) == 0 {
 		return refuse(fail(reasonLDevID, "the AK blobs are not the activated AK"))
 	}
-	// The device is looked up again before anything is issued, and a
-	// planned one bound, only while it is still the device and the binding
-	// the start admitted.
 	m, err := v.confirmPlanned(ctx, s)
 	if err != nil {
 		return protocol.Verdict{}, v.reject(&s.machine, s.claim, err)
@@ -640,8 +529,6 @@ func (v *Verifier) Evidence(ctx context.Context, id string, req protocol.Evidenc
 	if err := v.Store.Save(rec, files); err != nil {
 		return protocol.Verdict{}, fmt.Errorf("save %s: %w", s.machine.Name, err)
 	}
-	// The pass proved the serial's TPM: one serial has one record, and no
-	// claim waits for it any longer.
 	if err := v.Store.RetireOthers(s.machine.Serial, s.machine.Name); err != nil {
 		v.Log.Warn("retire old records", "machine", s.machine.Name, "err", err)
 	}
@@ -664,9 +551,6 @@ func (v *Verifier) Evidence(ctx context.Context, id string, req protocol.Evidenc
 	return protocol.Verdict{Verdict: protocol.VerdictPass, LDevIDCert: ldevidCert.Raw, LAKCert: lakCert.Raw, Chain: chain}, nil
 }
 
-// unattended says whether an intake session's machine boots HookOS without
-// fleetd expecting it there. Only Expected decides; without it, every intake
-// failure after the TPM's proof quarantines as before.
 func (v *Verifier) unattended(ctx context.Context, s *session) bool {
 	if v.Expected == nil {
 		return false
@@ -681,9 +565,6 @@ func (v *Verifier) unattended(ctx context.Context, s *session) bool {
 	return !ok
 }
 
-// unattendedBoot refuses an unexpected HookOS boot's failed intake: it
-// records nothing, so the node keeps its verdict and its identity, and it
-// journals the device and counts the reason for the owner's alert.
 func (v *Verifier) unattendedBoot(ctx context.Context, s *session, cause error) error {
 	detail := cause.Error()
 	if v.NetBox != nil && s.machine.NetBoxID != 0 {
@@ -697,13 +578,6 @@ func (v *Verifier) unattendedBoot(ctx context.Context, s *session, cause error) 
 	return v.reject(&s.machine, s.claim, fail(reasonUnattended, "%s booted HookOS while no run expected it, and its attestation failed: %s", s.machine.Name, detail))
 }
 
-// confirmPlanned looks the device up again right before issue and binds a
-// planned box to it. It is refused when the device is another, blocked, or
-// planned when the start found it otherwise or the other way round, when
-// its approved binding changed or went since the start, when the session's
-// EKs no longer pass checkPinned against it, when a MAC on file is not the
-// claim's, or when the MAC cannot be written; the first box to bind a stub
-// holds it.
 func (v *Verifier) confirmPlanned(ctx context.Context, s *session) (Machine, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
@@ -722,9 +596,6 @@ func (v *Verifier) confirmPlanned(ctx context.Context, s *session) (Machine, err
 	return m, nil
 }
 
-// confirmBinding reads the session's device from NetBox again and errs
-// unless it is still the device and the approved binding the start
-// admitted, and the session's EKs still pass against it.
 func (v *Verifier) confirmBinding(ctx context.Context, s *session) (Machine, error) {
 	m, ok, err := v.lookupMachine(ctx, s.claim.Serial)
 	if err != nil {
@@ -748,7 +619,6 @@ func (v *Verifier) confirmBinding(ctx context.Context, s *session) (Machine, err
 	return m, nil
 }
 
-// intakePass audits a declared stub's binding.
 func (v *Verifier) intakePass(s *session) {
 	reason := "bound to the declared stub; MAC already on file"
 	if s.macWritten {
@@ -758,8 +628,6 @@ func (v *Verifier) intakePass(s *session) {
 	v.Audit.Emit(AuditEntry{Event: auditIntake, Node: s.machine.Name, Serial: s.machine.Serial, Class: s.machine.Class, Status: protocol.VerdictPass, Reason: reason})
 }
 
-// Retire marks the record of a retired node's serial retired, so nothing
-// serves its LDevID again, whatever NetBox answers. It is idempotent.
 func (v *Verifier) Retire(serial string) error {
 	n, err := v.Store.Retire(serial, v.Now())
 	if err != nil {
@@ -771,10 +639,6 @@ func (v *Verifier) Retire(serial string) error {
 	return nil
 }
 
-// BackfillNetBox writes every pass fleetd's own intake produced to a
-// NetBox device whose verdict is empty, as after the verdict fields were
-// created. A record from before EKProven was kept counts as fleetd's
-// own when the intake's files are here; an adopted record never is.
 func (v *Verifier) BackfillNetBox(ctx context.Context) {
 	if v.NetBox == nil {
 		return
@@ -805,9 +669,6 @@ func (v *Verifier) BackfillNetBox(ctx context.Context) {
 	}
 }
 
-// ownIntake is whether fleetd's own intake path wrote the record: it
-// proved the EKs, or it predates that mark and holds the intake's files,
-// which an adopted record, stamped with its issue time, never does.
 func (v *Verifier) ownIntake(rec Record) bool {
 	if rec.EKProven {
 		return true
@@ -818,7 +679,6 @@ func (v *Verifier) ownIntake(rec Record) bool {
 	return v.Store.HasFiles(rec.Machine)
 }
 
-// issue signs the LDevID and the LAK for a machine.
 func (v *Verifier) issue(ldevid, ak crypto.PublicKey, m Machine, now time.Time) (*x509.Certificate, *x509.Certificate, error) {
 	subject := Subject{Machine: m.Name, Serial: m.Serial, Class: m.Class}
 	ldevidCert, err := v.CA.Issue(ldevid, subject, "LDevID", now)
@@ -833,10 +693,6 @@ func (v *Verifier) issue(ldevid, ak crypto.PublicKey, m Machine, now time.Time) 
 	return ldevidCert, lakCert, nil
 }
 
-// replayBoot replays the event log to the quoted PCRs, requires that it
-// accounts for each PCR the profile covers, and applies the policy
-// through evaluate. The PCRs come from quotedPCRs, so the log is the TPM's
-// own statement about the boot.
 func (v *Verifier) replayBoot(pcrs []attest.PCR, eventLog []byte, policy *Policy, evaluate func([]attest.Event) []string) ([]attest.Event, error) {
 	log, err := attest.ParseEventLog(eventLog)
 	if err != nil {
@@ -881,9 +737,6 @@ func (v *Verifier) quotedPCRs(s *session, quote protocol.Quote, values []protoco
 	return pcrs, nil
 }
 
-// checkLDevID proves the LDevID key is a TPM-made, non-exportable signing
-// key in the same TPM as the session's AK, certified for this session, and
-// that the blobs the host will keep are the key it proved.
 func (v *Verifier) checkLDevID(s *session, certified protocol.Certified, blobs protocol.Blobs) (crypto.PublicKey, error) {
 	cp := attest.CertificationParameters{
 		Public:            certified.Public,
@@ -920,18 +773,11 @@ func (v *Verifier) checkLDevID(s *session, certified protocol.Certified, blobs p
 	return key, nil
 }
 
-// Confirm records that the host stored its certificates. A signature that is
-// not the session's AK's is refused and leaves the session open. After an
-// intake pass, with Installer set, a signed confirm's answer carries the
-// install code wrapped to the TPM once the installer has rendered the config;
-// an unsigned one gets no code. Without a code the pass stands.
 func (v *Verifier) Confirm(ctx context.Context, id string, req protocol.ConfirmRequest) (protocol.ConfirmResponse, error) {
 	s, ok := v.peekSession(id, true)
 	if !ok {
 		return protocol.ConfirmResponse{}, fail(reasonSession, "no passed session %q", id)
 	}
-	// An unsigned confirm, from a tink-attest that predates the signature,
-	// still confirms but never gets a code; a signature that fails is refused.
 	signed := len(req.Signature) > 0
 	if signed {
 		if err := confirmSigned(s, req.Signature); err != nil {
@@ -956,7 +802,6 @@ func (v *Verifier) Confirm(ctx context.Context, id string, req protocol.ConfirmR
 	}
 	v.Log.Info("attestation confirmed", "machine", rec.Machine, "nv_indexes", req.NVIndexes)
 	if s.renew == nil {
-		// The pins follow the binding the pass matched, as at the pass.
 		rec.approved = s.machine.Approved
 	}
 	v.record(ctx, rec)
@@ -975,8 +820,6 @@ func (v *Verifier) Confirm(ctx context.Context, id string, req protocol.ConfirmR
 	return resp, nil
 }
 
-// confirmSigned checks that the session's AK signed ConfirmDigest of its
-// nonce with ECDSA over SHA-256, as AKTemplate prescribes.
 func confirmSigned(s *session, raw []byte) error {
 	sig, err := tpm2.DecodeSignature(bytes.NewBuffer(raw))
 	if err != nil || sig.Alg != tpm2.AlgECDSA || sig.ECC == nil || sig.ECC.HashAlg != tpm2.AlgSHA256 {
@@ -989,9 +832,6 @@ func confirmSigned(s *session, raw []byte) error {
 	return nil
 }
 
-// RenewStart opens a renewal, or with check the hourly check: a quote nonce
-// for the machine whose LAK is on file. The caller resolves the DevID, from
-// the store.
 func (v *Verifier) RenewStart(ctx context.Context, serial string, d protocol.DevID, check bool, remote string) (protocol.RenewStart, error) {
 	m, ok, err := v.lookupMachine(ctx, serial)
 	if err != nil {
@@ -1003,18 +843,12 @@ func (v *Verifier) RenewStart(ctx context.Context, serial string, d protocol.Dev
 	if m.blocked() {
 		return protocol.RenewStart{}, v.reject(&m, protocol.Machine{Serial: m.Serial, MAC: m.MAC}, fail(reasonStatus, "%s is %s and gets no renewal; the owner changes that in NetBox", m.Name, m.lifecycle()))
 	}
-	// A planned device gets its identity from an intake pass against its
-	// approved binding, never from a renewal. The hourly check issues
-	// nothing and still runs.
 	if !check && strings.EqualFold(m.Status, statusPlanned) {
 		if v.NetBox != nil && m.NetBoxID != 0 {
 			v.NetBox.journalLater(ctx, m.NetBoxID, "warning", "fleetd: refused a renewal while the device is planned; it attests from HookOS against its approved EK binding", m.Serial)
 		}
 		return protocol.RenewStart{}, v.reject(&m, protocol.Machine{Serial: m.Serial, MAC: m.MAC}, fail(reasonStatus, "%s is planned and gets no renewal; it attests from HookOS", m.Name))
 	}
-	// The DevID's files are checked as if they came over plain HTTP: nothing in it is
-	// trusted until its certificates chain to this CA and name the machine,
-	// and its key blobs are the keys those certificates certify.
 	checked, err := v.VerifyDevID(d, m.Name, m.Serial)
 	if err != nil {
 		return protocol.RenewStart{}, v.reject(&m, protocol.Machine{Serial: m.Serial, MAC: m.MAC}, err)
@@ -1027,10 +861,6 @@ func (v *Verifier) RenewStart(ctx context.Context, serial string, d protocol.Dev
 		return protocol.RenewStart{}, v.reject(&m, protocol.Machine{Serial: m.Serial, MAC: m.MAC}, fail(reasonStatus, "%s is retired and gets no renewal; it attests from HookOS again once it is planned", m.Name))
 	}
 	var devidFiles map[string][]byte
-	// A record fleetd quarantined reaches a session only once NetBox
-	// holds the quarantine lifted (Server.liftedDevID). The session then
-	// starts a pass's record from the verified DevID, and only a check or
-	// renewal that proves everything replaces the quarantine with it.
 	var lifted time.Time
 	if found && rec.Status == StatusQuarantined {
 		if v.NetBox == nil || !m.FromNetBox {
@@ -1039,11 +869,6 @@ func (v *Verifier) RenewStart(ctx context.Context, serial string, d protocol.Dev
 		lifted = rec.UpdatedAt
 	}
 	if !found || !lifted.IsZero() {
-		// fleetd's record predates it, NetBox renamed the machine, or
-		// the owner lifted its quarantine; start a record from the DevID. Its
-		// hashes were proven elsewhere and never become pins from here. A check
-		// issues nothing, so it keeps the verified DevID's certificates and
-		// blobs as the record's files.
 		uuid, proven := rec.UUID, rec.ProvenEKs
 		rec = Record{
 			UUID: uuid, ProvenEKs: proven,
@@ -1079,18 +904,12 @@ func (v *Verifier) RenewStart(ctx context.Context, serial string, d protocol.Dev
 	return protocol.RenewStart{Session: id, Nonce: s.nonce, Check: check}, nil
 }
 
-// CheckedDevID is what VerifyDevID vouches for.
 type CheckedDevID struct {
 	LDevID *x509.Certificate
 	LAK    *x509.Certificate
 	AK     *attest.AKPublic
 }
 
-// VerifyDevID checks a DevID answer against this CA: both leaves chain to
-// it and are valid now, name the machine and the serial, and keep their
-// roles, the LDevID with the client-auth EKU and the LAK without; the LAK
-// certifies the key in the AK blob, a restricted signing key, and the
-// LDevID certifies the key in the LDevID blob, an unrestricted signing key.
 func (v *Verifier) VerifyDevID(d protocol.DevID, machine, serial string) (CheckedDevID, error) {
 	if d.Machine != machine || serialKey(d.Serial) != serialKey(serial) {
 		return CheckedDevID{}, fail(reasonDevID, "the DevID on file names %s %s, not %s %s", d.Machine, d.Serial, machine, serial)
@@ -1138,9 +957,6 @@ func (v *Verifier) VerifyDevID(d protocol.DevID, machine, serial string) (Checke
 	return CheckedDevID{LDevID: ldevid, LAK: lak, AK: ak}, nil
 }
 
-// RenewAllowed is whether a renewal may be opened for serial at all: the
-// machine must be known and not failed, retired or decommissioning. It is
-// answered before any DevID is looked up, so a blocked machine gets 403.
 func (v *Verifier) RenewAllowed(ctx context.Context, serial string) error {
 	if !validSerial(serial) {
 		return v.reject(nil, protocol.Machine{}, fail(reasonSerial, "the serial must be 1 to 64 printable ASCII characters"))
@@ -1167,8 +983,6 @@ func sameKey(a, b crypto.PublicKey) bool {
 	return bytes.Equal(da, db)
 }
 
-// hashesByAlg reads a DevID's EK hashes by algorithm: the keyed field when
-// it names one, else the list in the order localDevID writes it.
 func hashesByAlg(d protocol.DevID) map[string]string {
 	if len(d.EKHashesByAlg) > 0 {
 		return maps.Clone(d.EKHashesByAlg)
@@ -1188,10 +1002,6 @@ func hashesByAlg(d protocol.DevID) map[string]string {
 	return out
 }
 
-// RenewEvidence checks a quote signed by the LAK on file and the running
-// boot's event log against the renewal policy, checks that the LAK certified
-// the LDevID key on file, and issues fresh LDevID and LAK certificates for
-// the same keys.
 func (v *Verifier) RenewEvidence(ctx context.Context, id string, req protocol.RenewEvidence) (protocol.Renewed, error) {
 	s, ok := v.takeSession(id, false)
 	if !ok || s.renew == nil {
@@ -1202,14 +1012,10 @@ func (v *Verifier) RenewEvidence(ctx context.Context, id string, req protocol.Re
 	}
 	refuse := func(err error) (protocol.Renewed, error) {
 		if s.machine.controlPlane() {
-			// Failing the control plane takes the cluster's API down.
 			return protocol.Renewed{}, v.failInPlace(ctx, s, err, false)
 		}
 		return protocol.Renewed{}, v.refuse(ctx, &s.machine, s.claim, nil, err)
 	}
-	// Serials are public. Until the LAK's signature over this session's nonce
-	// verifies, nothing says the request came from the machine, and a failure
-	// records nothing: nobody withdraws a node's identity with junk evidence.
 	pcrs, err := v.quotedPCRs(s, req.Quote, req.PCRs)
 	if err != nil {
 		return protocol.Renewed{}, v.reject(&s.machine, s.claim, err)
@@ -1283,10 +1089,6 @@ func (v *Verifier) baseRecord(m Machine, claim protocol.Machine, eks []VerifiedE
 	return r
 }
 
-// reject refuses a request that proved nothing yet: it is logged, counted,
-// audited and journaled, and it changes no record, so nobody who merely
-// knows a serial withdraws a machine's identity or fails it in NetBox. The
-// answer is a refusal, not a quarantine.
 func (v *Verifier) reject(m *Machine, claim protocol.Machine, err error) error {
 	var f *Failure
 	if !errors.As(err, &f) {
@@ -1294,7 +1096,6 @@ func (v *Verifier) reject(m *Machine, claim protocol.Machine, err error) error {
 	}
 	f.Unauthenticated = true
 	if f.Reason == reasonSerial || f.Reason == reasonField || f.Reason == reasonMACInvalid {
-		// Junk input: it is counted and answered, and leaves no line anywhere.
 		v.count(protocol.VerdictRefused, f.Reason)
 		v.changed()
 		return f
@@ -1316,11 +1117,8 @@ func (v *Verifier) reject(m *Machine, claim protocol.Machine, err error) error {
 	return f
 }
 
-// maxEcho is the longest claimed string a refusal repeats in the journal, the
-// log or the audit stream.
 const maxEcho = 128
 
-// clip bounds a string that came from the wire, marking the cut.
 func clip(s string) string {
 	if len(s) <= maxEcho {
 		return s
@@ -1328,14 +1126,10 @@ func clip(s string) string {
 	return strings.ToValidUTF8(s[:maxEcho], "") + "..."
 }
 
-// refuse records a failed check against the machine as its quarantine, and
-// returns err for the caller to send. Only a check the machine's own TPM
-// signed for reaches it.
 func (v *Verifier) refuse(ctx context.Context, m *Machine, claim protocol.Machine, eks []VerifiedEK, err error) error {
 	return v.quarantine(ctx, m, claim, eks, err, false)
 }
 
-// quarantine is refuse, with check marking a hourly check's quarantine.
 func (v *Verifier) quarantine(ctx context.Context, m *Machine, claim protocol.Machine, eks []VerifiedEK, err error, check bool) error {
 	reason := reasonOf(err)
 	if reason == reasonInternal || reason == reasonSession {
@@ -1346,8 +1140,6 @@ func (v *Verifier) quarantine(ctx context.Context, m *Machine, claim protocol.Ma
 	if prev, ok, _ := v.Store.Record(m.Name); ok {
 		rec.AttestedAt = prev.AttestedAt
 		if len(eks) == 0 {
-			// A running node's quarantine keeps what its last pass proved, so
-			// the record a lifted quarantine restores carries it.
 			rec.UUID, rec.EKHashes, rec.EKIssuers, rec.RSAEKCert, rec.Confirmed = prev.UUID, prev.EKHashes, prev.EKIssuers, prev.RSAEKCert, prev.Confirmed
 		}
 		rec.ProvenEKs, rec.EKProven = prev.ProvenEKs, prev.EKProven
@@ -1392,10 +1184,6 @@ func (v *Verifier) finish(ctx context.Context, rec Record, verdict, reason strin
 	v.changed()
 }
 
-// record writes the verdict to each recorder before the machine gets its
-// answer, so NetBox and fleetd agree in order. A failure is logged;
-// fleetd's own newest verdict then stands, and a quarantine among them
-// beats a stale pass in NetBox.
 func (v *Verifier) record(ctx context.Context, rec Record) {
 	for _, r := range v.Recorders {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -1415,9 +1203,6 @@ func (v *Verifier) count(verdict, reason string) {
 	v.verdicts[[2]string{verdict, reason}]++
 }
 
-// changed asks for OnChange, coalesced: the run trails the first change by
-// ChangeEvery and covers every change before it. Unauthenticated requests
-// call it, so the metrics file is not rewritten once for each.
 func (v *Verifier) changed() {
 	if v.OnChange == nil {
 		return
@@ -1442,7 +1227,6 @@ func (v *Verifier) changed() {
 	after(cmp.Or(v.ChangeEvery, 5*time.Second), run)
 }
 
-// Verdicts returns the verdict counts by verdict and reason.
 func (v *Verifier) Verdicts() map[[2]string]uint64 {
 	v.mu.Lock()
 	defer v.mu.Unlock()

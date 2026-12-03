@@ -211,7 +211,6 @@ func TestChArgsWorkspaceDiskComesLastAndIsNamedOnTheCmdline(t *testing.T) {
 		"--api-socket", "/run/bosun/sk09.api",
 		"--console", "off",
 		"--serial", "file=/var/log/bosun/sk09.log",
-		// vdb, not vda: the hull's rootfs holds vda.
 		"--cmdline", "console=ttyS0 bosun.workspace=/dev/vdb bosun.skiff=sk09 bosun.hull=sha256:deadbeef",
 	}
 	if !slices.Equal(got, want) {
@@ -290,7 +289,6 @@ func TestEnsureWorkspaceReservesTheWholeSize(t *testing.T) {
 	if st.Size != 2<<20 {
 		t.Errorf("size = %d, want %d", st.Size, 2<<20)
 	}
-	// 512-byte blocks: a sparse file of this size reports far fewer.
 	if want := int64(2 << 20 / 512); st.Blocks < want {
 		t.Errorf("allocated %d blocks, want at least %d -- the file is sparse", st.Blocks, want)
 	}
@@ -300,15 +298,12 @@ func TestEnsureWorkspaceReservesTheWholeSize(t *testing.T) {
 	}
 }
 
-// The ephemeral path must still truncate, or a class that stopped persisting
-// would keep handing out the old disk.
 func TestEnsureWorkspaceKeepsAPersistedImageAndTruncatesAnEphemeralOne(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "skiff-ubuntu-0.img")
 	if err := ensureWorkspace(path, "2M", true); err != nil {
 		t.Fatalf("ensureWorkspace: %v", err)
 	}
-	// Stands in for a filesystem and its caches.
 	if err := os.WriteFile(path, append([]byte("warm-cache"), make([]byte, 2<<20-10)...), 0o600); err != nil {
 		t.Fatalf("seed image: %v", err)
 	}

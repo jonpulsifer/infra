@@ -1,5 +1,3 @@
-# The talosctl release binary the anchors render with. The render must match the Talos root's
-# provider, so this moves with talos_version in clusters/folly/talos/talos.tf, checksums included.
 {
   lib,
   stdenvNoCC,
@@ -28,7 +26,6 @@ stdenvNoCC.mkDerivation {
     inherit sha256;
   };
   dontUnpack = true;
-  # A static Go binary: nothing to patch or strip.
   dontFixup = true;
   installPhase = ''
     install -Dm0755 $src $out/bin/talosctl

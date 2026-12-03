@@ -1,8 +1,5 @@
 //go:build cgo
 
-// The fleet flows on the software TPM: a planned machine admitted by its
-// approved binding, NetBox as the system of record from a waiting claim to
-// quarantine, and a renewal from the running node.
 package attest
 
 import (
@@ -27,8 +24,6 @@ import (
 
 func emptyInventory(_, _ string) string { return "machines: {}\n" }
 
-// waitFor polls until ok returns true: the recorders write NetBox after the
-// verdict is sent.
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -40,8 +35,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// settled waits until the service has written the device n times, so a
-// test's own edit is not overwritten by a write still in flight.
 func (f *fakeNetBox) settled(t *testing.T, serial string, n int) *fakeDevice {
 	t.Helper()
 	waitFor(t, fmt.Sprintf("%d writes to %s", n, serial), func() bool { return f.bySerial(serial).Patches >= n })
@@ -61,9 +54,6 @@ func (h *harness) devID(t *testing.T, serial string) protocol.DevID {
 	return d
 }
 
-// renew drives the renewal client as the tpm-reattest DaemonSet does, with
-// the LDevID in NV due for renewal, trusting the DevID CA and keeping the
-// service's clock, so a certificate it issues is valid to the client.
 func (h *harness) renew(serial string) (*client.RenewResult, error) {
 	roots := x509.NewCertPool()
 	roots.AddCert(h.v.CA.Cert)
@@ -86,11 +76,7 @@ func refusal(t *testing.T, err error) *client.RefusedError {
 	return refused
 }
 
-// A planned machine, entered before it arrived, passes on the binding its
-// node entry approves, and its first pass pins the EKs it proved. Its EK
-// certificates alone admit nothing.
 func TestPlannedMachineNeedsAnApprovedBinding(t *testing.T) {
-	// One software TPM at a time: each subtest's harness closes before the next opens.
 	t.Run("pinned by the pass", func(t *testing.T) {
 		f := newFakeNetBox(t)
 		h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -104,7 +90,6 @@ func TestPlannedMachineNeedsAnApprovedBinding(t *testing.T) {
 			t.Fatalf("NetBox after the pass: %s %+v", d.Status, d.CustomFields)
 		}
 	})
-	// Without a binding, the declared serial and a trusted maker's certificates admit it.
 	t.Run("certified but unbound", func(t *testing.T) {
 		f := newFakeNetBox(t)
 		h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -118,7 +103,6 @@ func TestPlannedMachineNeedsAnApprovedBinding(t *testing.T) {
 			t.Fatalf("NetBox after the pass: %+v", d.CustomFields)
 		}
 	})
-	// From an unpinned maker the supply chain says nothing, and the chain check refuses.
 	t.Run("unpinned maker", func(t *testing.T) {
 		f := newFakeNetBox(t)
 		h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f, foreignMfr: true})
@@ -127,7 +111,6 @@ func TestPlannedMachineNeedsAnApprovedBinding(t *testing.T) {
 			t.Fatalf("planned with an unpinned maker: %+v", r.Verdict)
 		}
 	})
-	// A NetBox that lacks the machine grants nothing: the claim waits for a node entry.
 	t.Run("absent from NetBox waits for approval", func(t *testing.T) {
 		f := newFakeNetBox(t)
 		h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -140,8 +123,6 @@ func TestPlannedMachineNeedsAnApprovedBinding(t *testing.T) {
 	})
 }
 
-// When NetBox is configured and does not answer, nothing is created and
-// nothing passes: the request is refused without a record.
 func TestNetBoxOutageFailsClosed(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -156,7 +137,6 @@ func TestNetBoxOutageFailsClosed(t *testing.T) {
 	if _, ok, _ := h.v.Store.Record("testbox"); ok {
 		t.Fatal("the outage wrote a record")
 	}
-	// Once NetBox holds the machine and fails again, the answer is the same.
 	f.setFailing(false, false)
 	f.add("testbox", simSerial, "planned", simMAC, h.bound(map[string]any{"ek_hash": h.hashes["rsa"], "ek_hash_ecc": h.hashes["ecc"]}))
 	if _, err := h.run(simSerial, simMAC); err != nil {
@@ -171,8 +151,6 @@ func TestNetBoxOutageFailsClosed(t *testing.T) {
 	}
 }
 
-// A quarantine whose NetBox write fails still withdraws: the anchors' newer
-// quarantine beats the pass NetBox still shows.
 func TestFailedNetBoxWriteFailsClosed(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -196,16 +174,10 @@ func TestFailedNetBoxWriteFailsClosed(t *testing.T) {
 	}
 }
 
-// NetBox is the system of record: a claim NetBox lacks waits and creates
-// nothing, the device and its binding come from git, the pass writes the
-// pins and the verdict, the verdict route reads NetBox, a quarantine fails
-// the device, and a retired device gets nothing.
 func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
 
-	// NetBox has no device, and a claim creates none. The claim waits apart
-	// from the records for the owner.
 	r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }())
 	if r.Verdict.Verdict != protocol.VerdictPending {
 		t.Fatalf("first sight: %+v", r.Verdict)
@@ -220,7 +192,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		t.Fatalf("a pending device's verdict answered %d", code)
 	}
 
-	// The owner's node entry, with its binding, becomes the planned device.
 	f.add("testbox", simSerial, "planned", "", h.bound(nil))
 	res, err := h.run(simSerial, simMAC)
 	if err != nil || res.Verdict.Verdict != protocol.VerdictPass {
@@ -234,7 +205,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		d.CustomFields["ek_hash"] != h.hashes["rsa"] || d.CustomFields["ek_hash_ecc"] != h.hashes["ecc"] || d.CustomFields["ldevid_serial"] == "" || f.count() != 1 {
 		t.Fatalf("after the pass: %s %+v (%d devices)", d.Status, d.CustomFields, f.count())
 	}
-	// The LDevID carries the class NetBox holds, once the owner sets one.
 	f.set(simSerial, func(d *fakeDevice) { d.CustomFields["class"] = "worker-g5" })
 	res, err = h.run(simSerial, simMAC)
 	if err != nil {
@@ -246,7 +216,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 	}
 	f.settled(t, simSerial, 4)
 
-	// The verdict route answers from NetBox, with the anchors' UUID for the same attestation.
 	code, body := h.get("/verdict/" + simSerial)
 	var st protocol.Status
 	if err := json.Unmarshal(body, &st); err != nil || code != http.StatusOK || st.Status != protocol.StatusAttested || st.Node != "testbox" || st.Class != "worker-g5" || st.Site != "folly" || st.UUID != simClaim.UUID || !st.RSAEKCert {
@@ -256,8 +225,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		t.Fatalf("GET /devid after a NetBox-recorded pass: %d", code)
 	}
 
-	// NetBox's binding gates the next attest: a changed binding refuses, and
-	// since nothing the TPM signed led there, NetBox is untouched.
 	f.set(simSerial, func(d *fakeDevice) { d.CustomFields["approved_ek_hash"] = strings.Repeat("ab", 32) })
 	if r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }()); r.Verdict.Reason != reasonEKHash || r.Verdict.Verdict != protocol.VerdictRefused {
 		t.Fatalf("NetBox binding mismatch: %+v", r.Verdict)
@@ -267,8 +234,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 	}
 	f.set(simSerial, func(d *fakeDevice) { d.CustomFields["approved_ek_hash"] = h.hashes["rsa"] })
 
-	// A boot the TPM vouches for that breaks the policy quarantines: NetBox records
-	// the verdict, the status stays, and the anchors serve no LDevID.
 	h.tamper = func(r *protocol.EvidenceRequest) { r.EventLog = readFile(t, "testdata/optiplex-eventlog.bin") }
 	if r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }()); r.Verdict.Reason != reasonEventLog || r.Verdict.Verdict != protocol.VerdictQuarantine {
 		t.Fatalf("tampered boot evidence: %+v", r.Verdict)
@@ -284,7 +249,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		t.Fatalf("a quarantined device's DevID answered %d", code)
 	}
 
-	// Lifting the quarantine is the owner's: until then, no attest and no renewal.
 	if r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }()); r.Verdict.Reason != reasonStatus || r.Verdict.Verdict != protocol.VerdictRefused {
 		t.Fatalf("attest while quarantined: %+v", r.Verdict)
 	}
@@ -304,8 +268,6 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		t.Fatalf("after the second pass: %s %+v", d.Status, d.CustomFields)
 	}
 
-	// A retired device gets no identity at all, and the refusal leaves it
-	// retired: nothing pulls it back into the export.
 	f.set(simSerial, func(d *fakeDevice) { d.Status = "offline" })
 	if r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }()); r.Verdict.Reason != reasonStatus || r.Verdict.Verdict != protocol.VerdictRefused {
 		t.Fatalf("retired: %+v", r.Verdict)
@@ -319,15 +281,12 @@ func TestNetBoxIsTheSystemOfRecord(t *testing.T) {
 		t.Fatalf("a status refusal wrote to NetBox: %s after %d writes", d.Status, d.Patches)
 	}
 
-	// A serial NetBox lacks waits, and nothing creates its device.
 	h.pending(t, "SW-UNKNOWN")
 	if d := f.bySerial("SW-UNKNOWN"); d != nil {
 		t.Fatalf("a claim created a device: %+v", d)
 	}
 }
 
-// A renewal from the running node: the LAK on file signs a quote, the
-// running boot meets the renewal policy, and both certificates roll.
 func TestRenewalFromTheRunningNode(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	res, err := h.run(simSerial, simMAC)
@@ -338,8 +297,6 @@ func TestRenewalFromTheRunningNode(t *testing.T) {
 	firstLAK, _ := x509.ParseCertificate(res.Verdict.LAKCert)
 	before := h.devID(t, simSerial)
 
-	// The full policy applies to a renewal, minus required_authorities,
-	// which only a HookOS boot meets.
 	h.v.Policies["talos"] = loadPolicy(t)
 	h.v.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	renewed, err := h.renew(simSerial)
@@ -379,7 +336,6 @@ func TestRenewalFromTheRunningNode(t *testing.T) {
 		t.Fatalf("no audit line for the renewal:\n%s", h.audit.String())
 	}
 
-	// A renewal that fails the renewal policy quarantines the machine.
 	h.v.Policies["talos"].RenewRequiredAuthorities = h.v.Policies["talos"].RequiredAuthorities
 	if r := refusal(t, func() error { _, err := h.renew(simSerial); return err }()); r.Verdict.Reason != reasonPolicy {
 		t.Fatalf("renewal against the HookOS policy: %+v", r.Verdict)
@@ -389,8 +345,6 @@ func TestRenewalFromTheRunningNode(t *testing.T) {
 	}
 }
 
-// A retired machine gets no renewal, and a serial with nothing on file is
-// not found rather than quarantined.
 func TestRenewalRefusals(t *testing.T) {
 	t.Run("retired", func(t *testing.T) {
 		h := newHarness(t, harnessOpts{})

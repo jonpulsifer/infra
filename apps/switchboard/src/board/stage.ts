@@ -1,4 +1,3 @@
-/** Who started a call: a voip.ms trunk, the desk phone, or neither. */
 export type Direction = 'inbound' | 'handset' | 'other';
 
 export type StageKey =
@@ -18,7 +17,6 @@ export interface Stage {
   readonly label: string;
 }
 
-/** Where a channel is in the dialplan, outside any subroutine. */
 export interface Place {
   readonly context: string;
   readonly exten: string;
@@ -31,20 +29,14 @@ export interface StageInput {
   readonly place: Place;
   readonly vars: Readonly<Record<string, string>>;
   readonly trunk: string | null;
-  /** The endpoint of the channel sharing the call's bridge, if any. */
   readonly bridgedTo: string | null;
-  /** The endpoint the call is dialling, if a Dial is in progress. */
   readonly dialling: string | null;
 }
 
 const LINE = /^line\d+$/;
-/** The PJSIP endpoint of the ElevenLabs trunk in pjsip.conf. */
 export const AGENT_ENDPOINT = 'elevenlabs';
-/** The troll agent's name on the phone. */
 export const AGENT_NAME = 'Jonathan';
-// The ElevenLabs troll line's contexts, from agent.conf.
 const AGENT_CONTEXTS = new Set(['agent', 'from-elevenlabs']);
-/** The app agent.conf uses to hand a screened caller to Jonathan offsite. */
 export const TRANSFER_APP = 'Transfer';
 const SINKS: Record<string, string> = {
   queue: 'Endless Queue',
@@ -87,12 +79,6 @@ function inbound(input: StageInput): Stage {
   }
 }
 
-/**
- * The IVR stage of one call, from where its first channel is in the folly
- * dialplan (clusters/folly/apps/pbx/config/) and what it is bridged to or
- * dialling. A context this does not know reads as `in <context>`, so a new
- * feature shows up before the board learns its name.
- */
 export function stageOf(input: StageInput): Stage {
   const { direction, place, bridgedTo, dialling } = input;
   const dialled = place.exten;

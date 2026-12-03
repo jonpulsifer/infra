@@ -1,9 +1,3 @@
-/**
- * The App list: Apps built here, then the kthx sites, both as Apps. A built
- * row keys, links and deletes by App id, because App names are not unique; a
- * site row keys by `site:<name>` and only opens its read-only workspace. An
- * aside beside it shows the newest Builds and Deploys.
- */
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -38,20 +32,17 @@ import { cn } from '../../ui/utils.ts';
 import { type ActivityEntry, activityEntries } from '../operations/activity.ts';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 
-/** A stored App address may be either a hostname or an absolute HTTP URL. */
 export function appHref(url: string): string | null {
   const value = url.trim();
   if (value === '') return null;
   return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }
 
-/** The host a reader scans for, without the scheme kthx prefixes. */
 function domainOf(url: string): string {
   const href = appHref(url);
   return href === null ? '—' : href.replace(/^https?:\/\//i, '');
 }
 
-/** Target and the release behind the row's status, or `—` when unplaced. */
 function appDeployment(app: AppListItem): string {
   if (app.target === 'none') return '—';
   const target = targetName(app.vessel, app.target);
@@ -60,7 +51,6 @@ function appDeployment(app: AppListItem): string {
     : `${target} · Deploy #${app.deployId}`;
 }
 
-/** `held` pins the serving release; it is not a status. */
 function siteDeployment(site: SiteListItem): string {
   if (site.release === null) return '—';
   return site.held
@@ -68,7 +58,6 @@ function siteDeployment(site: SiteListItem): string {
     : `release ${site.release}`;
 }
 
-/** Everything a row matches on, including the facts it does not print. */
 function haystack(row: AppRowView): string {
   if (row.kind === 'site') {
     const { site } = row;
@@ -78,10 +67,6 @@ function haystack(row: AppRowView): string {
   return `app ${app.name} ${app.kind} ${app.target} ${app.vessel} ${app.source} ${app.url} ${app.artifact} ${app.commit ?? ''} ${app.commitMessage ?? ''}`.toLowerCase();
 }
 
-/**
- * Every row is an App, so the total counts both kinds; the badges' words name
- * the split.
- */
 export function appsEyebrow(view: AppRowsView): string {
   const built = view.rows.filter((row) => row.kind === 'app').length;
   switch (view.sites.state) {
@@ -96,10 +81,6 @@ export function appsEyebrow(view: AppRowsView): string {
   }
 }
 
-/**
- * A poll re-reads page 1. When the reader has loaded further pages, the older
- * site rows stay below it and the reader's cursor is kept.
- */
 export function mergeAppRows(
   fresh: AppRowsView,
   current: AppRowsView,
@@ -115,7 +96,6 @@ export function mergeAppRows(
   return { ...fresh, rows: [...fresh.rows, ...older], next: current.next };
 }
 
-/** Appends a later page of sites, skipping any row already on screen. */
 export function appendAppRows(
   current: AppRowsView,
   page: AppRowsView,
@@ -128,17 +108,9 @@ export function appendAppRows(
   };
 }
 
-/**
- * Shared by the header and every row. It collapses below `lg` to the name and
- * status, over a line of deployment and domain.
- */
 const COLUMNS =
   'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1.1fr)_136px_minmax(0,1.3fr)_minmax(0,1.1fr)_96px]';
 
-/**
- * The trash sits beside the row's button, since buttons cannot nest. A site
- * row keeps the trash's width empty so its columns line up.
- */
 function RowEnd({ children }: { readonly children?: ReactNode }) {
   return (
     <span className="flex items-center gap-1 pr-3">
@@ -258,7 +230,6 @@ export function AppRow({
   );
 }
 
-/** No delete: sites are read-only here. */
 export function SiteRow({
   site,
   onNavigate,
@@ -326,13 +297,8 @@ function SitesFooter({
   );
 }
 
-/** Each read asks for this many, and the aside shows this many of both. */
 export const ACTIVITY_ROWS = 6;
 
-/**
- * The newest Builds and Deploys beside the list. `entries` is `null` while the
- * first read is out; a failed read is one line here, never the whole screen.
- */
 export function ActivityAside({
   entries,
   failure = null,
@@ -416,7 +382,6 @@ export function ActivityAside({
   );
 }
 
-/** Its own read, so a slow or failed ledger never holds up the list. */
 function AppsActivity({
   onNavigate,
 }: {
@@ -450,11 +415,6 @@ function AppsActivity({
   );
 }
 
-/**
- * No hooks: the app list identity test calls this as a plain function, so the
- * filter and paging state live in {@link AppsScreen}, and the aside's read in
- * the element it passes as `aside`.
- */
 export function AppList({
   view,
   onNavigate,
@@ -496,8 +456,6 @@ export function AppList({
         }
       />
 
-      {/* Beside the list only from 2xl: narrower, the list's five columns
-          truncate its names. Below that the aside follows the list. */}
       <div
         className={cn(
           'grid items-start gap-6',

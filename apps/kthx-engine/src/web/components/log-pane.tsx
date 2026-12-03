@@ -1,7 +1,3 @@
-/**
- * Machine output on the app's one dark surface. The terminal colours ignore the
- * theme, because a log is a verbatim transcript.
- */
 import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import type { LogLine } from '../../commands/views.ts';
@@ -12,8 +8,6 @@ const TONE = {
   muted: 'text-terminal-muted',
 } as const;
 
-// Generous, because the check runs after new lines are in the DOM, when a
-// reader at the bottom is already this far from it.
 const FOLLOW_SLACK_PX = 120;
 
 export function LogPane({
@@ -22,10 +16,6 @@ export function LogPane({
   className,
 }: {
   lines: readonly LogLine[];
-  /**
-   * Keep the newest line in view while the writer runs. Also caps the pane's
-   * height, so it has a bottom to follow.
-   */
   follow?: boolean;
   className?: string;
 }) {
@@ -34,7 +24,6 @@ export function LogPane({
   useEffect(() => {
     const node = pane.current;
     if (!follow || node === null) return;
-    // Only when the reader is at the end, so a reader scrolled up stays put.
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
     if (distance > FOLLOW_SLACK_PX) return;
     node.scrollTop = node.scrollHeight;
@@ -51,11 +40,7 @@ export function LogPane({
       )}
     >
       {lines.map((line, index) => (
-        <span
-          // Lines repeat verbatim, so position is their only identity.
-          key={index}
-          className={line.tone ? TONE[line.tone] : undefined}
-        >
+        <span key={index} className={line.tone ? TONE[line.tone] : undefined}>
           {line.text}
           {'\n'}
         </span>
@@ -64,7 +49,6 @@ export function LogPane({
   );
 }
 
-/** A short standing statement, marked with the accent rule. */
 export function Notice({
   tone = 'accent',
   label,
@@ -97,5 +81,4 @@ export function Notice({
   );
 }
 
-// Re-exported for callers that show it in place of a log.
 export { EmptyState } from '../ui/empty-state.tsx';

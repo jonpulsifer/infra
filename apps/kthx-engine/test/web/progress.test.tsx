@@ -100,7 +100,6 @@ describe('the strip a release renders', () => {
   });
 
   test('a failed build leaves the App up, and says so', () => {
-    // `Live` is queued, not failed: a failed deploy leaves the previous release serving.
     const markup = screen(DEPLOY_SCENARIOS.buildFailed as DeployView);
     expect(summary(markup)).toBe(
       'Source done, Build failed, Deploy failed, Live queued',

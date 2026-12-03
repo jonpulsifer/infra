@@ -27,7 +27,6 @@ spec:
     storageClass:
       create: true
       defaultClass: true
-      # Velero's file-system backup skips PVCs bound to hostPath PVs.
       defaultVolumeType: local
       name: local-path
     nodePathMap:

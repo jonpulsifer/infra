@@ -38,14 +38,14 @@ func stubVlogs(t *testing.T, hits string, status int) func() []string {
 
 func TestRobocallsCount(t *testing.T) {
 	asked := stubVlogs(t, "7", http.StatusOK)
-	now := utc("2026-09-24T12:00:00Z") // 09:00 ADT
+	now := utc("2026-09-24T12:00:00Z")
 	n, err := robocallsCount(now, atlantic)
 	if err != nil || n != 7 {
 		t.Fatalf("robocallsCount = %d, %v", n, err)
 	}
 	q := asked()[0]
 	for _, want := range []string{
-		`_time%3A%5B2026-09-24T00%3A00%3A00-03%3A00%2C+now%5D`, // midnight in Canada/Atlantic
+		`_time%3A%5B2026-09-24T00%3A00%3A00-03%3A00%2C+now%5D`,
 		`namespace%3D%22pbx%22`,
 		`container%3D%22asterisk%22`,
 		`pbx-event+kind%3Dscreened`,
@@ -86,8 +86,6 @@ func TestRobocallsCountBadHits(t *testing.T) {
 }
 
 func TestRobocallsCountMidnightCrossesDST(t *testing.T) {
-	// 2026-03-08 is the spring-forward day in Canada/Atlantic; midnight is
-	// still -04:00 (AST) since the change happens at 02:00 local.
 	asked := stubVlogs(t, "1", http.StatusOK)
 	if _, err := robocallsCount(utc("2026-03-08T18:00:00Z"), atlantic); err != nil {
 		t.Fatal(err)

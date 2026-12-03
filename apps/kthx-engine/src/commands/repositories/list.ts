@@ -17,9 +17,7 @@ export type ListRepositoriesInput = z.infer<typeof listRepositoriesInput>;
 
 export interface ListRepositoriesResult {
   readonly repos: readonly LinkedRepoView[];
-  /** Durable connections consumed by the App creation flow. */
   readonly options: readonly RepositoryOptionView[];
-  /** Repositories GitHub currently grants, consumed by the connector form. */
   readonly available: readonly GrantedRepositoryView[];
   readonly connector: RepositoryConnectorView;
 }
@@ -29,7 +27,6 @@ export const listRepositories: Command<
   ListRepositoriesResult
 > = async (_input, context) => {
   const host = context.adapters.repository?.() ?? null;
-  // In parallel: this read is on the creation screen's critical path.
   const staleReasons = new Map<string, string>();
   if (host !== null) {
     const existing = await context.db.query.repositories.findMany();
@@ -37,8 +34,6 @@ export const listRepositories: Command<
       existing
         .filter((repo) => repo.access === 'active')
         .map(async (repo) => {
-          // A repository the host will not answer about is marked stale.
-          // adopt: false, so a render never consumes a push meant for dispatch.
           try {
             const pass = await reconcileRepository(
               { db: context.db, clock: context.clock, host },
@@ -79,9 +74,7 @@ export const listRepositories: Command<
           .replace(/\.git$/, '');
         const matched = allRepos.find((r) => r.fullName === path);
         if (matched) repoId = matched.id;
-      } catch {
-        // ignore invalid URL
-      }
+      } catch {}
     }
     if (repoId) {
       if (!subpathsByRepoId.has(repoId)) {
@@ -133,7 +126,6 @@ export const listRepositories: Command<
       try {
         available = await authorization.repositories();
       } catch (cause) {
-        // The identity vanished mid-request; show what the next load would.
         if (cause instanceof RepositoryAuthorizationRequiredError) {
           connector = {
             state: 'unauthorized',

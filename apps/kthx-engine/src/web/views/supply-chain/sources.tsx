@@ -1,8 +1,3 @@
-/**
- * The Sources ledger: one row per staged digest, which may feed several Builds.
- * Retention is what was promised; fetchable is whether a build route can be
- * handed the location.
- */
 import { PackageOpen } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
 import {
@@ -23,10 +18,6 @@ import { SupplyChainTabs } from './tabs.tsx';
 
 export type SourceListItem = OutputOf<'listSources'>['sources'][number];
 
-/**
- * The algorithm and 12 hex characters, as plain text for headings and
- * accessible names. {@link Ref} shortens the same way but renders a control.
- */
 export function shortDigest(digest: string): string {
   const [algorithm, hex] = digest.split(':');
   if (hex === undefined) return digest;
@@ -261,7 +252,6 @@ export function SourceLedger({
   );
 }
 
-/** Read once: a Source is immutable, but its Builds count is as of load. */
 export function SourcesScreen({
   onNavigate,
 }: {

@@ -54,9 +54,7 @@ export function Reader({
   openTransactions,
   synthetic,
 }: {
-  /** The ledger scoped by search. */
   ledger: Ledger;
-  /** The whole ledger, for balances that search must not touch. */
   full: Ledger;
   pal: Palette;
   dark: boolean;
@@ -235,7 +233,6 @@ export function Reader({
         </div>
       ) : null}
 
-      {/* I. Net worth ------------------------------------------------- */}
       <section id="rf-worth" className="scroll-mt-6">
         <SectionHead
           numeral="I."
@@ -287,7 +284,6 @@ export function Reader({
         </p>
       </section>
 
-      {/* II. Where the money went ------------------------------------- */}
       <section
         id="rf-flow"
         className={cx('mt-16 scroll-mt-6 border-t pt-12', tw.rule)}
@@ -348,7 +344,6 @@ export function Reader({
         </p>
       </section>
 
-      {/* III. In brief ----------------------------------------------- */}
       <section
         id="rf-brief"
         className={cx('mt-16 scroll-mt-6 border-t pt-12', tw.rule)}
@@ -469,7 +464,6 @@ export function Reader({
         </ul>
       </section>
 
-      {/* IV. Top merchants -------------------------------------------- */}
       <section
         id="rf-merchants"
         className={cx('mt-16 scroll-mt-6 border-t pt-12', tw.rule)}
@@ -571,7 +565,6 @@ export function Reader({
         )}
       </section>
 
-      {/* V. Cash flow -------------------------------------------------- */}
       <section
         id="rf-cash"
         className={cx('mt-16 scroll-mt-6 border-t pt-12', tw.rule)}
@@ -726,7 +719,6 @@ function UncategorisedNote({
   );
 }
 
-/** The dek's second sentence: which component carries net worth, and the debt under it. */
 function carries(p: NetWorthPoint | undefined) {
   if (!p) return '';
   const assets = NW_PARTS.filter((x) => x.key !== 'mortgage')

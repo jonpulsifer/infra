@@ -1,8 +1,3 @@
-/**
- * The placement query and naming rule shared by the `setComponentZone` and
- * `setComponentVanity` previews, and the rule that one name belongs to one
- * Component across the installation.
- */
 import { asc, eq, sql } from 'drizzle-orm';
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
 import type { Database } from '../../db/client.ts';
@@ -24,17 +19,12 @@ import {
 } from '../../domain/naming.ts';
 import type { CommandContext } from '../types.ts';
 
-/**
- * The installation's one naming lock, held until the transaction ends, so two
- * acts cannot both find a name free and then both take it.
- */
 export async function takeNamingLock(transaction: Database): Promise<void> {
   await transaction.execute(
     sql`select pg_advisory_xact_lock(hashtextextended('kthx-engine/naming', 0))`,
   );
 }
 
-/** Runs `act` in a transaction holding {@link takeNamingLock}. */
 export async function withNamingLock<Output>(
   context: CommandContext,
   act: (context: CommandContext) => Promise<Output>,
@@ -46,7 +36,6 @@ export async function withNamingLock<Output>(
   });
 }
 
-/** One placed Component, with what its name is minted from. */
 export interface Placement {
   readonly componentId: string;
   readonly component: string;
@@ -79,10 +68,6 @@ export async function placementsFor(
     .where(eq(components.appId, appId));
 }
 
-/**
- * The hostnames one placement will answer on. Empty where nothing routes to the
- * Component; no canonical where the platform names its own workload.
- */
 export function namesUnder(
   app: string,
   placement: Pick<Placement, 'component' | 'reach' | 'adapter'>,
@@ -105,7 +90,6 @@ export function namesUnder(
   return names;
 }
 
-/** A Component that holds names, oldest first among those that share one. */
 export interface NameHolder {
   readonly componentId: string;
   readonly app: string;
@@ -113,10 +97,6 @@ export interface NameHolder {
   readonly names: readonly string[];
 }
 
-/**
- * Every Component with the names it holds ({@link heldNames}), oldest first.
- * Minted in memory from one unindexed query.
- */
 export async function nameHolders(
   db: Database,
   zones: DnsZones,
@@ -141,15 +121,9 @@ export async function nameHolders(
   }));
 }
 
-/**
- * The first other Component holding one of `names`, with the name, or `null`.
- * `before` limits it to holders older than the Component, which is how a
- * Deploy tells the holder from the one that took the name second.
- */
 export async function nameClash(
   db: Database,
   zones: DnsZones,
-  /** `null` for a Component not yet written. */
   componentId: string | null,
   names: readonly string[],
   options: { readonly before?: boolean } = {},
@@ -168,15 +142,8 @@ export async function nameClash(
   return null;
 }
 
-/** One DNS label, since the join leads every canonical name. */
 const JOINED_NAME_LIMIT = 63;
 
-/**
- * Why a new Component may not take `<app>-<component>`, or `null`. The join
- * names its workload and leads its canonical name, so it is unique across the
- * installation whatever the reach: App my-shop with Component web and App my
- * with Component shop-web cannot both exist.
- */
 export async function newComponentRefusal(
   db: Database,
   zones: DnsZones,
@@ -208,14 +175,12 @@ export async function newComponentRefusal(
     : `would take ${clash.name}, which ${holderLabel(clash.holder)} holds`;
 }
 
-/** `shop's web`: how a refusal names the Component holding a name. */
 export function holderLabel(
   holder: Pick<NameHolder, 'app' | 'component'>,
 ): string {
   return `${holder.app}'s ${holder.component}`;
 }
 
-/** What a Component's names are minted from, with its App's name. */
 export interface ComponentNaming {
   readonly id: string;
   readonly appId: string;
@@ -251,7 +216,6 @@ export async function componentNaming(
   return row ?? null;
 }
 
-/** What a zone serves, as a pin refusal says it: `only private`. */
 export function zoneReaches(zone: string, zones: DnsZones): string {
   const reaches = zones.find((one) => one.name === zone)?.reaches ?? [];
   return reaches.length === 1

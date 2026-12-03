@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// sample builds a promSample from alternating label/value pairs.
 func sample(value float64, labels ...string) promSample {
 	m := map[string]string{}
 	for i := 0; i+1 < len(labels); i += 2 {
@@ -16,7 +15,6 @@ func sample(value float64, labels ...string) promSample {
 	return promSample{Metric: m, Value: value}
 }
 
-// cannedProm answers promSource queries from a table.
 type cannedProm struct {
 	vec  map[string][]promSample
 	rng  []float64
@@ -78,7 +76,6 @@ func TestBuildNodes(t *testing.T) {
 	if len(nodes) != 5 {
 		t.Fatalf("want 5 nodes, got %+v", nodes)
 	}
-	// k8s nodes sort first, both groups alphabetical
 	var order []string
 	for _, n := range nodes {
 		order = append(order, n.Name)
@@ -107,7 +104,6 @@ func TestBuildNodes(t *testing.T) {
 	if nodes[0].CPUPct != nil {
 		t.Errorf("absent cpu series should stay nil, got %v", nodes[0].CPUPct)
 	}
-	// a bare host never gains k8s readiness
 	if nodes[3].K8s || nodes[3].Ready != nil {
 		t.Errorf("dns is a bare host, got %+v", nodes[3])
 	}

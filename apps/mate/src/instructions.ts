@@ -53,7 +53,6 @@ export class PersonalInstructions {
     }
   }
 
-  /** An explicit command from the authenticated user, never from the model. */
   async command(
     surface: SurfaceName,
     author: string,

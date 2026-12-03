@@ -1,4 +1,3 @@
-/** `helm template` over the installer chart, parsed. */
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 

@@ -117,7 +117,6 @@ class Settings:
     synthetic: bool = False
     max_upload_bytes: int = 32 * 1024 * 1024
     max_upload_files: int = 64
-    # The pod's /tmp holds the spooled body and the parser's copy: keep 2x under it.
     max_request_bytes: int = 128 * 1024 * 1024
     engine: Engine = field(default_factory=LibraryEngine)
     parse: Callable[[Path], ParsedFile] = parse_file

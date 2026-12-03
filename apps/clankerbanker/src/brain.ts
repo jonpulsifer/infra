@@ -1,8 +1,6 @@
-/** Any OpenAI-compatible chat endpoint; env is read per call. */
 export const brainReady = () =>
   Boolean(process.env.LLM_BASE_URL && process.env.LLM_MODEL);
 
-/** One completion; throws on non-2xx, timeout, or an empty answer. */
 export async function llm(system: string, user: string): Promise<string> {
   const { LLM_BASE_URL, LLM_API_KEY, LLM_MODEL } = process.env;
   const res = await fetch(`${LLM_BASE_URL}/chat/completions`, {

@@ -10,7 +10,6 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// Resource is a MonitoredResource
 type Resource struct {
 	Type string `json:"type"`
 }
@@ -20,7 +19,6 @@ func init() {
 	log.SetFormatter(&log.JSONFormatter{})
 }
 
-// PubSubber gets a pubsub message and posts a discord message
 func PubSubber(ctx context.Context, m Message) error {
 	l, err := parseLogEntry(m)
 	if err != nil {
@@ -43,16 +41,12 @@ func PubSubber(ctx context.Context, m Message) error {
 		"Deltas":  l.ServiceData.PolicyDelta.BindingDeltas,
 	}).Debugf("Parsed audit log")
 
-	// open discord
 	discord := OpenDiscordSession()
 	defer discord.Close()
 
-	// build and send a text alert
 	alertMessage := createAlertFromLog(l, discord)
 	discord.ChannelMessageSendEmbed(DefaultTextChannel, alertMessage)
 
-	// TODO: build and send a voice alert
-	// TODO: revert the changes with the policy deltas
 	return nil
 }
 

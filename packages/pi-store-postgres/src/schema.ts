@@ -1,10 +1,3 @@
-/**
- * The Postgres schema for pi-durable sessions, ported from its SQLite backend.
- * Every table is scoped by session_id. Records are JSON kept as text: jsonb
- * refuses \u0000 and reorders keys. Indexed strings are stored as JSON text
- * too, which keeps lone surrogates and NUL lossless. Keys use the "C"
- * collation so they sort by code point.
- */
 import type { SQL } from 'bun';
 
 interface Migration {
@@ -200,10 +193,6 @@ const MIGRATIONS: readonly Migration[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-/**
- * Applies every migration this database lacks, in one transaction under an
- * advisory lock, so each runs once however many callers race.
- */
 export async function migrate(sql: SQL): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('pi_store_migrations'))`;

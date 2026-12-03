@@ -17,8 +17,6 @@ spec:
   rules:
     - name: verify-trusted-build-signature
       match:
-        # A pod labelled `kthx.dev/deploy` is verified.
-        # Per-App namespaces are named `app-<app>`.
         any:
           - resources:
               kinds:
@@ -41,11 +39,7 @@ spec:
             - count: 1
               entries:
                 - keys:
-                    # The KMS signer is RSA_SIGN_PKCS1_4096_SHA512, declared in
-                    # terraform/modules/spindrift-supply-chain/kms.tf.
                     signatureAlgorithm: sha512
-                    # Builds sign with `--tlog-upload=false`, so no Rekor entry
-                    # exists and the default refuses every signature.
                     rekor:
                       ignoreTlog: true
                     publicKeys: |-

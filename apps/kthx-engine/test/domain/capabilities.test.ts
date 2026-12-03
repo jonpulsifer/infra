@@ -52,7 +52,6 @@ describe('verifiedDeploy discovers enforcing, not installed', () => {
   });
 
   test('an audit-mode policy engine is not', () => {
-    // An audit-only policy passes every deploy while verifying nothing.
     expect(deriveVerifiedDeploy({ installed: true, mode: 'AUDIT' })).toBe(
       false,
     );
@@ -131,13 +130,10 @@ describe('the provenances that are not discovered', () => {
   });
 
   test('an unasserted authenticated edge is no edge', () => {
-    // Claiming an edge nobody wired would promise a filter that is not there.
     expect(resolveCapabilities(discovery(), context()).authReaches).toEqual([]);
   });
 
   test('firing a schedule takes the adapter and the Target both', () => {
-    // Cloud Scheduler authenticates its jobs.run call, so a Cloud Run Target
-    // with no runtime identity has nothing to fire a schedule as.
     const cloud = { adapter: 'cloudrun', project: 'vessel' } as const;
     const capable = capabilitiesOfRow(
       {
@@ -162,7 +158,6 @@ describe('the provenances that are not discovered', () => {
       { artifactTypes: ['image'], manifest: MANIFEST },
     );
     expect(anonymous.firesSchedules).toBe(false);
-    // A connection can only subtract from what the adapter fires.
     expect(
       capabilitiesOfRow(
         {
@@ -235,7 +230,6 @@ describe('the checklist is the adapter type\u2019s, not one list for all three',
   });
 
   test('a cloud Target answering a cluster checklist is unhealthy', () => {
-    // Every row is met, but none is a row a Cloud Run Target is asked.
     const cluster = prerequisitesFor('kubernetes').map((name) => ({
       name,
       met: true,

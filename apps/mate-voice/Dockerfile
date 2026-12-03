@@ -1,8 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# mate-voice: the bridge that holds mate's Discord voice connection. One Bun
-# process running its source as committed, with no build step. The smoke run
-# in the runner proves the DAVE and Opus pieces load where they will run.
 FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
@@ -31,15 +27,10 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps --chmod=755 /app ./
 COPY --from=pruner --chmod=755 /app/out/full/apps/mate-voice/src ./apps/mate-voice/src
-# `deps` has only the workspace manifests and symlinks, so each package's
-# source comes from `pruner`.
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-protocol/src ./packages/mate-voice-protocol/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-speech/src ./packages/mate-voice-speech/src
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app/apps/mate-voice
-# The davey binary is native and opusscript is WASM: both must load in this
-# image, on this Bun, or the bridge joins a channel it can neither hear nor
-# speak in.
 RUN test -f src/main.ts \
   && test -d node_modules/@discordjs/voice \
   && test -d node_modules/@snazzah/davey \

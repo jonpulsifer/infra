@@ -1,7 +1,3 @@
-/**
- * The bosun build outbox over real Postgres: `claim` races on `FOR UPDATE SKIP
- * LOCKED`, which a fake store cannot test.
- */
 import { describe, expect, test } from 'bun:test';
 import { createDb } from '../../src/db/client.ts';
 import {
@@ -37,7 +33,6 @@ describe('enqueue and claim', () => {
 
     const claimed = await store.claim(['skiff-b']);
     expect(claimed?.id).toBe(wanted);
-    // `skiff-b`'s row is taken, and the `skiff-a` row is the wrong class.
     expect(await store.claim(['skiff-b'])).toBeNull();
   });
 
@@ -130,7 +125,6 @@ describe('lease expiry and reclamation', () => {
     clock = new Date(clock.getTime() + BUILD_REQUEST_LEASE_MS - 1000);
     expect(await store.heartbeat(id)).toBe(true);
 
-    // Past the original lease, so only the heartbeat keeps the row claimed.
     clock = new Date(clock.getTime() + BUILD_REQUEST_LEASE_MS - 1000);
     await store.reclaimExpired();
     expect(await store.claim(['skiff-a'])).toBeNull();
@@ -154,7 +148,6 @@ describe('lease expiry and reclamation', () => {
     const second = await store.claim(['skiff-a']);
     expect(second?.claimant).not.toBe(first?.claimant);
 
-    // A stale host's heartbeat must not keep the new holder's lease alive.
     expect(await store.heartbeat(id, first!.claimant)).toBe(false);
     expect(await store.heartbeat(id, second!.claimant)).toBe(true);
   });
@@ -164,8 +157,6 @@ describe('lease expiry and reclamation', () => {
     const { id } = await store.enqueue({ class: 'skiff-a', request: {} });
     await store.claim(['skiff-a']);
 
-    // Bosun hosts upgrade on their own schedule, so one that sends no claimant
-    // is served. Go decodes a missing claimant to '', which counts as none.
     expect(await store.heartbeat(id)).toBe(true);
     expect(await store.heartbeat(id, '')).toBe(true);
   });
@@ -253,7 +244,6 @@ describe('get and cancel', () => {
     const row = await store.get(id);
     expect(row?.state).toBe('DONE');
     expect(row?.result).toBeNull();
-    // A cancelled row can never be claimed later.
     expect(await store.claim(['skiff-a'])).toBeNull();
   });
 
@@ -274,8 +264,6 @@ describe('stats', () => {
   test('pending count, claimed count, and oldest-pending age, per class', async () => {
     const store = buildOutbox(database().db);
 
-    // skiff-a ends with one DONE, one CLAIMED and one PENDING, each claimed
-    // before the next is enqueued, so no claim chooses between pending rows.
     const { id: toComplete } = await store.enqueue({
       class: 'skiff-a',
       request: {},
@@ -307,7 +295,6 @@ describe('stats', () => {
       claimed: 0,
       oldestPendingAt: (await store.get(stillPendingB))?.createdAt ?? null,
     });
-    // A class with nothing enqueued still gets a zeroed entry.
     expect(stats['skiff-c']).toEqual({
       pending: 0,
       claimed: 0,

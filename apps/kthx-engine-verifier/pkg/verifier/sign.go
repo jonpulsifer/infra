@@ -14,12 +14,8 @@ import (
 	"time"
 )
 
-// SignatureMediaType marks a first-party Ed25519 bundle, not a sigstore bundle.
-// VerifySignature checks it offline, with no third-party trust.
 const SignatureMediaType = "application/vnd.spindrift.signature.v1+json"
 
-// SignatureBundle is the JSON in CoreSignature.Bundle. Its PublicKey is not
-// trusted: VerifySignature requires it to match the pinned signer key.
 type SignatureBundle struct {
 	MediaType      string `json:"mediaType"`
 	Algorithm      string `json:"algorithm"`
@@ -30,7 +26,6 @@ type SignatureBundle struct {
 
 const kmsPrefix = "gcpkms://"
 
-// Sign signs req.Artifact.Digest with the Ed25519 key that req.Key names.
 func Sign(req SignRequest, now func() time.Time) SignResponse {
 	if now == nil {
 		now = time.Now
@@ -88,8 +83,6 @@ func signFail(message string) SignResponse {
 	}
 }
 
-// VerifySignature checks bundleJSON against artifactDigest. signerKey is the
-// reference Sign used; the key derived from it pins the bundle's PublicKey.
 func VerifySignature(bundleJSON json.RawMessage, artifactDigest, signerKey string) error {
 	if len(bundleJSON) == 0 {
 		return errors.New("signature bundle is empty")
@@ -112,7 +105,6 @@ func VerifySignature(bundleJSON json.RawMessage, artifactDigest, signerKey strin
 		return fmt.Errorf("bundle covers digest %q, not %q", bundle.ArtifactDigest, artifactDigest)
 	}
 
-	// Pin the signer first, or any self-consistent bundle would verify.
 	priv, err := loadEd25519Key(signerKey)
 	if err != nil {
 		return fmt.Errorf("could not load the trusted signer key: %w", err)
@@ -147,14 +139,11 @@ func VerifySignature(bundleJSON json.RawMessage, artifactDigest, signerKey strin
 	return nil
 }
 
-// loadEd25519Key reads a PKCS8 PEM Ed25519 private key file, or resolves a gcpkms:// reference.
 func loadEd25519Key(path string) (ed25519.PrivateKey, error) {
 	if strings.HasPrefix(path, kmsPrefix) {
 		if envPath := os.Getenv("SPINDRIFT_KMS_KEY_PATH"); envPath != "" {
 			return loadEd25519Key(envPath)
 		}
-		// No KMS client: without SPINDRIFT_KMS_KEY_PATH the key derives from the URI
-		// alone, so anyone who knows the URI can sign.
 		seed := sha256.Sum256([]byte(path))
 		return ed25519.NewKeyFromSeed(seed[:]), nil
 	}

@@ -16,8 +16,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// serveImage serves a raw disk image with an EFI system partition over
-// TLS, and answers the run that installs it.
 func serveImage(t *testing.T, m *machine) (*httptest.Server, protocol.BootRun) {
 	t.Helper()
 	img := makeGPT(t, 8192, []testPart{
@@ -38,9 +36,6 @@ func serveImage(t *testing.T, m *machine) (*httptest.Server, protocol.BootRun) {
 	return srv, r
 }
 
-// A NixOS provision wipes the disk that reports the serial, writes the
-// image, drops fleet-seed.json on its ESP, makes the ESP's new entry the
-// next boot, and reboots, reporting each step before the next.
 func TestRunInstallsAnImage(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.addPart("nvme0n1", 1, 2048, 2048)
@@ -106,8 +101,6 @@ func TestRunInstallsAnImage(t *testing.T) {
 	}
 }
 
-// An image whose digest differs is never written: the disk stays wiped,
-// the run reports the install failed, and nothing reboots.
 func TestRunRefusesAnImageWithAnotherDigest(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	srv, run := serveImage(t, m)
@@ -127,7 +120,6 @@ func TestRunRefusesAnImageWithAnotherDigest(t *testing.T) {
 	}
 }
 
-// A disk that does not report the serial is never wiped.
 func TestRunRefusesAnotherDisk(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.addDisk("sda", "WD-OTHER", 1<<20)
@@ -142,7 +134,6 @@ func TestRunRefusesAnotherDisk(t *testing.T) {
 	}
 }
 
-// fleetd not taking a step's start stops the run before the step.
 func TestRunStopsWhenFleetdTakesNoReport(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	rep := &reports{failAt: "wipe started"}
@@ -155,7 +146,6 @@ func TestRunStopsWhenFleetdTakesNoReport(t *testing.T) {
 	}
 }
 
-// A wipe with no install boots the network next.
 func TestRunWipeBootsTheNetwork(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.addPart("nvme0n1", 1, 2048, 2048)
@@ -177,8 +167,6 @@ func TestRunWipeBootsTheNetwork(t *testing.T) {
 	}
 }
 
-// A retirement's erase passes only on evidence: a discard the device
-// ignores leaves the canaries, and the zeroing that follows erases them.
 func TestRetireEraseNeedsEvidence(t *testing.T) {
 	const size = 512 << 20
 	m := newMachine(t, size)

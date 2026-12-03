@@ -1,6 +1,4 @@
 ---
-# The App edge: its own Gateway and LB address, so App traffic cannot crowd
-# `cluster-gateway`.
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: Gateway
 metadata:
@@ -10,15 +8,10 @@ metadata:
     cert-manager.io/cluster-issuer: ${CERT_CLUSTER_ISSUER}
 spec:
   gatewayClassName: cilium
-  # Pinned: every `reach: private` App's A record names this address
-  # (`platform.dns.privateAddress`).
   addresses:
     - type: IPAddress
       value: 10.89.0.69
-  # Listeners admit routes by namespace label; a route none admits is
-  # `Accepted=False` while the deploy reads LIVE.
   listeners:
-    # The tunnel's origin; Cloudflare terminates TLS at the edge.
     - name: http-gateway
       protocol: HTTP
       port: 80
@@ -30,8 +23,6 @@ spec:
               app.kubernetes.io/part-of: kthx
         kinds:
           - kind: HTTPRoute
-    # A wildcard binds one label, so App names are flat: `plainboi-web`, not
-    # `web.plainboi`. cert-manager issues it from the annotation above.
     - name: kthx-apps-tls
       protocol: HTTPS
       port: 443
@@ -48,8 +39,6 @@ spec:
               app.kubernetes.io/part-of: kthx
         kinds:
           - kind: HTTPRoute
-    # The App chart's DNSEndpoint decides per record whether a name reaches this
-    # listener or `cluster-gateway`'s own wildcard.
     - name: kthx-apps-tls-secret-domain
       protocol: HTTPS
       port: 443
@@ -66,7 +55,6 @@ spec:
               app.kubernetes.io/part-of: kthx
         kinds:
           - kind: HTTPRoute
-    # Public-only: names arrive through the tunnel, never as RFC1918 records.
     - name: kthx-apps-tls-wishin
       protocol: HTTPS
       port: 443
@@ -83,8 +71,6 @@ spec:
               app.kubernetes.io/part-of: kthx
         kinds:
           - kind: HTTPRoute
-    # Public-only. The apex App rides `http-gateway`: a wildcard never matches
-    # the apex, and the edge terminates its TLS.
     - name: kthx-apps-tls-clankerbanker
       protocol: HTTPS
       port: 443

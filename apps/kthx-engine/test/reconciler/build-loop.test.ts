@@ -1,7 +1,3 @@
-/**
- * `runBuildPass` binds each Build to `components.placedTargetId`, because a
- * moved Component keeps its old desired row until what serves there is retired.
- */
 import { describe, expect, spyOn, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type {
@@ -39,7 +35,6 @@ const clock: Clock = { now: () => FROZEN };
 
 const BUNDLE_DIGEST = `sha256:${'c'.repeat(64)}`;
 
-/** Registers `route` under the fixture's `hosted` build route name. */
 function registryOf(route: FakeBuildAdapter): AdapterRegistry {
   return {
     deploy: (adapter) =>
@@ -70,7 +65,6 @@ function context(adapters: AdapterRegistry): CommandContext {
   };
 }
 
-/** A website with image-shaped history on a runtime Target, moved to static. */
 async function movedWebsite() {
   const db = database().db;
   const [app] = await db
@@ -119,8 +113,6 @@ async function movedWebsite() {
     )
     .returning();
 
-  // After the move both desired rows remain, and `placedTargetId` names the
-  // static Target.
   await db.insert(componentTargetDesired).values({
     componentId: component!.id,
     targetId: runtimeTarget!.id,
@@ -136,7 +128,6 @@ async function movedWebsite() {
     .set({ placedTargetId: staticTarget!.id })
     .where(eq(components.id, component!.id));
 
-  // The files rebuild the move staged.
   const [build] = await db
     .insert(builds)
     .values({
@@ -173,15 +164,11 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
       await movedWebsite();
     const db = database().db;
 
-    // No configured route meets the old Target's policy, so a dispatch that
-    // succeeds was checked against the new Target.
     await db
       .update(targets)
       .set({ minBuildLevel: 3 })
       .where(eq(targets.id, runtimeTarget.id));
 
-    // A website's build arguments are read for the placement the dispatch
-    // names, so a per-Target value pins which Target that was.
     await db.insert(configItems).values([
       {
         componentId: component.id,
@@ -211,8 +198,6 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
   });
 
   test('a files Build placed on Vercel dispatches — the accept list, not the preferred shape', async () => {
-    // Vercel prefers `vercel-output` for a website but also serves `files`, so
-    // a `files` Build staged before the move still dispatches.
     const { component, staticTarget, build } = await movedWebsite();
     const db = database().db;
 
@@ -256,8 +241,6 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
       await movedWebsite();
     const db = database().db;
 
-    // Back on the image Target, no placement the Component holds takes the
-    // files Build.
     await db
       .delete(componentTargetDesired)
       .where(eq(componentTargetDesired.targetId, staticTarget.id));
@@ -270,14 +253,10 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
     expect(await runBuildPass(context(registryOf(route)))).toBe(0);
 
     const row = await buildRow(build.id);
-    // No configuration makes this row legal, so it fails, and `deployApp`
-    // stages the rebuild once it is terminal.
     expect(row.status).toBe('FAILED');
     expect(route.built).toHaveLength(0);
     expect(row.dispatchWaitingOn).toBeNull();
 
-    // A failed row carries no waiting sentence, so the reason goes to the
-    // attempt log.
     const log = await db
       .select()
       .from(attemptEvents)
@@ -294,8 +273,6 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
     const { component, build } = await movedWebsite();
     const db = database().db;
 
-    // The desired rows that remain are what still serves, never a place to
-    // bind a Build.
     await db
       .update(components)
       .set({ placedTargetId: null })
@@ -312,7 +289,6 @@ describe('a rebuild staged by a move dispatches against the new placement', () =
 });
 
 describe('the attempt histogram', () => {
-  /** The outcome labels one pass recorded. */
   async function outcomesOf(route: FakeBuildAdapter): Promise<unknown[]> {
     const record = spyOn(reconcilerAttemptDuration, 'record');
     try {
@@ -345,8 +321,6 @@ describe('the attempt histogram', () => {
       .set({ placedTargetId: null })
       .where(eq(components.id, component.id));
 
-    // Refused before `dispatchBuild`, so there is no attempt duration to
-    // record.
     expect(await outcomesOf(new FakeBuildAdapter())).toEqual([]);
   });
 });

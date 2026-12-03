@@ -1,8 +1,3 @@
-/**
- * A Cloud Storage JSON API that is not Cloud Storage: the subset {@link gcs.ts}
- * speaks, in memory, on a local port. Tests point a client at it with
- * `endpoint` or `STORAGE_EMULATOR_HOST`.
- */
 import { crc32c } from './crc32c.ts';
 
 export interface FakeObject {
@@ -18,10 +13,8 @@ export interface FakeObject {
 
 export interface FakeCall {
   readonly method: string;
-  /** `list`, `stat`, `read`, `write`, `patch` or `delete`. */
   readonly kind: string;
   readonly bucket: string;
-  /** The object name, or the list prefix. */
   readonly name: string;
   readonly ifGenerationMatch: string | null;
 }
@@ -29,11 +22,8 @@ export interface FakeCall {
 export interface FakeGcs {
   readonly url: string;
   readonly calls: FakeCall[];
-  /** bucket → name → object */
   readonly buckets: Map<string, Map<string, FakeObject>>;
-  /** Runs before a request is answered; a test can race a write in here. */
   before: ((call: FakeCall) => void | Promise<void>) | null;
-  /** Answers a call with this status instead, once per entry. */
   readonly failures: { match: (call: FakeCall) => boolean; status: number }[];
   put(
     bucket: string,
@@ -217,8 +207,6 @@ export function fakeGcs(): FakeGcs {
         return problem(404, `no route ${url.pathname}`);
       }
 
-      // A multipart write names its object in the body, read below; the hook
-      // and the recorded call see that name.
       let parsed: {
         resource: Record<string, unknown>;
         bytes: Uint8Array;
@@ -353,7 +341,6 @@ export function fakeGcs(): FakeGcs {
   return fake;
 }
 
-/** The JSON part and the media part of a `multipart/related` upload. */
 function multipart(
   raw: Uint8Array,
   type: string,

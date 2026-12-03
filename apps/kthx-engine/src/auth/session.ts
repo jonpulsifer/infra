@@ -1,7 +1,3 @@
-/**
- * Browser sessions, agent tokens and passkey sign-in. A token is 32 random
- * bytes; its row holds only the SHA-256.
- */
 import { and, desc, eq, gt } from 'drizzle-orm';
 import type { Clock, Principal, PrincipalKind } from '../commands/types.ts';
 import type { Database } from '../db/client.ts';
@@ -19,20 +15,10 @@ import {
   verifyAssertion,
 } from './webauthn.ts';
 
-/**
- * Built Apps share the console's registrable domain, so a sibling host could
- * set a plain-named cookie here. `__Host-` makes the browser refuse one that
- * names a `Domain`, lacks `Secure` or is scoped below `/`.
- */
 export const SESSION_COOKIE = '__Host-kthx_session';
 
-/** Enforced by the row's expiry at every read, not the cookie's `Max-Age`. */
 export const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
-/**
- * `browser` rows are read from `Cookie` and `agent` rows from `Authorization`
- * only, so a copied cookie cannot reach `/mcp` and a token cannot open the UI.
- */
 export const SESSION_KINDS = ['browser', 'agent'] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
 
@@ -41,25 +27,15 @@ const PRINCIPAL_KIND = {
   agent: 'agent',
 } as const satisfies Record<SessionKind, PrincipalKind>;
 
-/**
- * Agent tokens are pasted into config files by hand, so they outlive a browser
- * session; an abandoned one still expires.
- *
- * ponytail: one lifetime for every agent token. Take it as a mint parameter if
- * an operator ever wants a short-lived one for a shared machine.
- */
 export const AGENT_TOKEN_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** Agent-token commands pass a `CommandContext`, which has no relying party. */
 export interface SessionStore {
   readonly db: Database;
   readonly clock: Clock;
 }
 
-/** Past any brute force. */
 const TOKEN_BYTES = 32;
 
-/** What the database stores in place of a token. */
 export async function hashToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
@@ -79,15 +55,10 @@ function cookieHeader(name: string, value: string, maxAge: number): string {
   ].join('; ');
 }
 
-/**
- * Every command is a POST, and `SameSite=Lax` withholds the cookie from a
- * cross-site POST while still sending it on a followed link.
- */
 export function sessionCookie(token: string): string {
   return cookieHeader(SESSION_COOKIE, token, SESSION_LIFETIME_MS / 1000);
 }
 
-/** A blank cookie is still sent; only `Max-Age=0` makes the browser drop it. */
 export function clearedSessionCookies(): readonly string[] {
   return [cookieHeader(SESSION_COOKIE, '', 0)];
 }
@@ -109,7 +80,6 @@ export function sessionTokenOf(request: Request): string | null {
   return cookieOf(request, SESSION_COOKIE);
 }
 
-/** The only place the plaintext token exists; the database holds its hash. */
 export interface OpenedSession {
   readonly token: string;
   readonly principal: Principal;
@@ -153,7 +123,6 @@ export function openSession(
   return mint(deps, user, 'browser', SESSION_LIFETIME_MS);
 }
 
-/** Callers must hold a human principal; the mint command refuses an agent. */
 export function openAgentToken(
   deps: SessionStore,
   user: { id: string; displayName: string },
@@ -161,7 +130,6 @@ export function openAgentToken(
   return mint(deps, user, 'agent', AGENT_TOKEN_LIFETIME_MS);
 }
 
-/** The kind is in the `where`, so no caller can forget to check it. */
 async function resolveRow(
   deps: SessionStore,
   token: string,
@@ -204,7 +172,6 @@ async function resolveToken(
   return resolved === null ? null : resolved.principal;
 }
 
-/** Never falls back to `Cookie`: each surface reads exactly one header. */
 export function bearerTokenOf(request: Request): string | null {
   const header = request.headers.get('authorization');
   if (header === null) return null;
@@ -214,10 +181,6 @@ export function bearerTokenOf(request: Request): string | null {
   return value === '' ? null : value;
 }
 
-/**
- * `null` for a missing cookie, an unknown token and an expired session alike,
- * so a caller cannot probe which tokens exist.
- */
 export async function resolveSession(
   request: Request,
   deps: AuthDeps,
@@ -226,10 +189,6 @@ export async function resolveSession(
   return token === null ? null : resolveToken(deps, token, 'browser');
 }
 
-/**
- * Only `agent` rows: a browser cookie pasted into a config file has lost the
- * protection `HttpOnly`, `Secure` and `SameSite` gave it.
- */
 export async function resolveAgentToken(
   request: Request,
   deps: SessionStore,
@@ -242,15 +201,9 @@ export async function resolveAgentToken(
   return resolved.principal;
 }
 
-/** The longest textual IPv6 address. */
 const IP_MAX = 45;
-/** Enough of a `User-Agent` to tell two clients apart, and no more. */
 const AGENT_MAX = 200;
 
-/**
- * Caller-controlled headers, clipped before they reach a `text` column. The
- * result is a display label only; nothing authorises on it.
- */
 function callerTrace(request: Request): {
   ip: string | null;
   agent: string | null;
@@ -265,10 +218,6 @@ function callerTrace(request: Request): {
   };
 }
 
-/**
- * ponytail: a write on every `/mcp` call. If that gets costly, skip it while
- * `last_used_at` is under a minute old.
- */
 async function stampUse(
   deps: SessionStore,
   sessionId: string,
@@ -285,7 +234,6 @@ export interface AgentTokenRow {
   readonly id: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
-  /** Null until the token is first presented. */
   readonly lastUsedAt: Date | null;
   readonly lastUsedIp: string | null;
   readonly lastUsedAgent: string | null;
@@ -309,10 +257,6 @@ export async function listAgentTokens(
     .orderBy(desc(sessions.createdAt));
 }
 
-/**
- * Scoped to the caller's `user_id` and to `agent` rows, so a row id cannot
- * revoke another user's token or a browser session.
- */
 export async function revokeAgentToken(
   deps: SessionStore,
   userId: string,
@@ -331,29 +275,22 @@ export async function revokeAgentToken(
   return gone.length > 0;
 }
 
-/**
- * Deletes the row: a cookie the browser forgets is still a token anyone who
- * copied it can present.
- */
 export async function closeSession(
   request: Request,
   deps: AuthDeps,
 ): Promise<void> {
   const token = cookieOf(request, SESSION_COOKIE);
   if (token === null) return;
-  await deps.db.delete(sessions).where(
-    and(
-      eq(sessions.tokenHash, await hashToken(token)),
-      // Signing out never revokes an agent token.
-      eq(sessions.kind, 'browser'),
-    ),
-  );
+  await deps.db
+    .delete(sessions)
+    .where(
+      and(
+        eq(sessions.tokenHash, await hashToken(token)),
+        eq(sessions.kind, 'browser'),
+      ),
+    );
 }
 
-/**
- * Revokes the row and returns the cookies that expire it; either half alone
- * leaves a credential alive.
- */
 export async function endSession(
   request: Request,
   deps: AuthDeps,
@@ -362,7 +299,6 @@ export async function endSession(
   return clearedSessionCookies();
 }
 
-/** Readable without a session: `beginSignIn` tells anyone `NOT_ENROLLED`. */
 export async function isClaimed(deps: AuthDeps): Promise<boolean> {
   const [any] = await deps.db
     .select({ id: credentials.id })
@@ -376,10 +312,6 @@ export interface SignInChallenge {
   readonly rpId: string;
 }
 
-/**
- * No `allowCredentials`: enrolled passkeys are discoverable, so sign-in needs
- * no username.
- */
 export async function beginSignIn(
   deps: AuthDeps,
 ): Promise<AuthResult<SignInChallenge>> {
@@ -407,10 +339,6 @@ export interface SignInResponse {
   readonly signature: string;
 }
 
-/**
- * Spends the challenge before any key material is read. The row binds purpose
- * and User, so a sign-in assertion cannot approve a credential change.
- */
 export async function verifyPasskeyAssertion(
   deps: AuthDeps,
   response: SignInResponse,
@@ -508,10 +436,6 @@ export async function completeSignIn(
     : verified;
 }
 
-/**
- * Not a check: verification compares this field to the issued challenge later.
- * Reading it first lets the row be spent whether or not verification succeeds.
- */
 export function readChallenge(clientDataJSON: string): string | null {
   const bytes = base64urlDecode(clientDataJSON);
   if (bytes === null) return null;

@@ -1,4 +1,3 @@
-/** Application Default Credentials: the files the CLI reads, and the tokens it mints. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,7 +91,6 @@ describe('an external_account credential', () => {
       includeEmail: true,
     });
     expect(ID_AUDIENCE).toBe('https://kthx.dev');
-    // Kept until it nears its expiry.
     await creds.idToken();
     expect(
       seen.filter((call) => call.path.endsWith(':generateIdToken')),

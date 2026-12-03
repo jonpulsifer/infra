@@ -1,8 +1,3 @@
-/**
- * The build routes against fakes of their far-side HTTP APIs. A failure before
- * the build step still arrives as log text, a runner reporting another bundle
- * is refused, and `in-cluster` is L1.
- */
 import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -88,7 +83,6 @@ const spec: BuildSpec = {
   buildSecrets: [],
 };
 
-/** The one registry a cloud build step can authorize itself against. */
 const CLOUD_REGISTRY = 'example-region-docker.pkg.dev';
 
 const cloudSpec: BuildSpec = {
@@ -119,10 +113,6 @@ function repoSource(repository: string): BuildSource {
   };
 }
 
-/**
- * Advances only inside `sleep`, so a poll loop reaches its timeout without
- * spending wall-clock time.
- */
 function fakeClock(): {
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
@@ -189,10 +179,6 @@ function hostedRoute(
   };
 }
 
-/**
- * The decrypt half of the workflow's "Log in with sealed credentials" step,
- * cut at `const auth = …` so `docker login` never runs.
- */
 async function workflowDecryptScript(): Promise<string> {
   const text = await Bun.file(
     new URL(
@@ -206,7 +192,6 @@ async function workflowDecryptScript(): Promise<string> {
   const step = workflow.jobs.build.steps.find(
     (candidate) => candidate.name === 'Log in with sealed credentials',
   );
-  // The bash preamble before the heredoc is not JavaScript.
   const heredocStart = step?.run?.indexOf("<<'SPINDRIFT_SEAL_SCRIPT'\n");
   const scriptStart =
     heredocStart === undefined || heredocStart === -1
@@ -284,8 +269,6 @@ describe('the hosted build route', () => {
   });
 
   test('a repo build runs in the connected repository, on its own minutes', async () => {
-    // It dispatches the caller the configuration PR wrote there, since the
-    // repository cannot see the reusable workflow.
     const { host, route } = hostedRoute({ fullName: 'someone/their-app' });
     const { result } = await run(
       route.build(repoSource('someone/their-app'), spec),
@@ -298,8 +281,6 @@ describe('the hosted build route', () => {
   });
 
   test('a repo with no caller falls back to where the workflow lives', async () => {
-    // The runner fetches the staged bundle by URL, so the build is the same
-    // wherever it runs; only whose minutes pay for it differs.
     const { host, route } = hostedRoute({ fullName: PLATFORM_REPO });
     const { events, result } = await run(
       route.build(repoSource('someone/never-connected'), spec),
@@ -308,7 +289,6 @@ describe('the hosted build route', () => {
     expect(result.status).toBe('SUCCEEDED');
     expect(host.dispatches).toHaveLength(1);
     expect(host.dispatches[0]?.workflow).toBe('kthx.yml');
-    // The refused attempt explains why the run is not in the App's repository.
     expect(text(events)).toContain('someone/never-connected');
   });
 
@@ -358,8 +338,6 @@ describe('the hosted build route', () => {
     const { result } = await run(route.build(archiveSource(), spec));
 
     expect(result.status).toBe('SUCCEEDED');
-    // A dispatch names a branch, not a commit, so the pin lives in the caller
-    // and the reusable workflow is never dispatched directly.
     expect(host.dispatches[0]?.workflow).toBe('kthx.yml');
   });
 
@@ -394,7 +372,6 @@ describe('the hosted build route', () => {
     if (result.status === 'FAILED') {
       expect(result.reason).toBe('TARGET_UNREACHABLE');
     }
-    // The route may try more than one repository, so the sentence names which.
     expect(text(events)).toContain('could not dispatch');
     expect(text(events)).toContain('example/platform');
     expect(text(events).length).toBeGreaterThan(0);
@@ -416,7 +393,6 @@ describe('the hosted build route', () => {
   });
 
   test('a run that queues past the old discovery default still succeeds', async () => {
-    // Discovery has no deadline of its own; it shares the build's budget.
     const { route } = hostedRoute({ actions: { discoveryDelay: 150 } });
     const { result } = await run(route.build(archiveSource(), spec));
 
@@ -424,7 +400,6 @@ describe('the hosted build route', () => {
   });
 
   test('a lookup that flakes after a successful dispatch is retried, not failed', async () => {
-    // A 5xx on the lookup says nothing about the dispatch, which succeeded.
     const { route } = hostedRoute({ actions: { listFailures: 2 } });
     const { events, result } = await run(route.build(archiveSource(), spec));
 
@@ -463,13 +438,10 @@ describe('the hosted build route', () => {
 
     expect(result.status).toBe('FAILED');
     if (result.status === 'FAILED') expect(result.reason).toBe('BUILD_FAILED');
-    // `LIVE_STATUS` text arrives only at the end.
     expect(text(events)).toContain('exporting to image');
   });
 
   test('the log is asked for as JSON, which is the only thing the host serves', async () => {
-    // The endpoint negotiates as JSON and redirects to a text blob; asking for
-    // `text/plain` gets a `415`.
     const { host, route } = hostedRoute();
     const { result } = await run(route.build(archiveSource(), spec));
 
@@ -481,7 +453,6 @@ describe('the hosted build route', () => {
   });
 
   test('a log the host will not serve fails the build without blaming the dispatch', async () => {
-    // Still a failure, because the artifact digest travels only in the log.
     const { route } = hostedRoute({ actions: { logStatus: 500 } });
     const { events, result } = await run(route.build(archiveSource(), spec));
 
@@ -540,20 +511,16 @@ describe('the hosted build route', () => {
   });
 
   test('the platform repository commits the caller an archive build dispatches', async () => {
-    // A connected repository gets this caller from the configuration PR; the
-    // platform repository must commit its own.
     const caller = await Bun.file(
       new URL('../../../../.github/workflows/kthx.yml', import.meta.url),
     ).text();
     expect(caller).toContain('workflow_dispatch:');
     expect(caller).toContain('uses: ./.github/workflows/kthx-engine-build.yml');
-    // Assembled, because the linter flags `${` inside a plain string.
     const expression = ['${', '{ inputs.correlation }', '}'].join('');
     expect(caller).toContain(`run-name: ${RUN_NAME_PREFIX} ${expression}`);
   });
 
   test('the reusable workflow prints the marker core reads', async () => {
-    // YAML cannot import the constant.
     const workflow = await Bun.file(
       new URL(
         '../../../../.github/workflows/kthx-engine-build.yml',
@@ -564,19 +531,14 @@ describe('the hosted build route', () => {
   });
 
   test('the caller in somebody’s repository accepts what this route sends', async () => {
-    // The caller is generated by another module and lives in another
-    // repository, yet must declare every input this route sends.
     const { host, route } = hostedRoute();
     await run(route.build(archiveSource(), spec));
     const sent = Object.keys(host.dispatches[0]?.inputs ?? {}).sort();
 
     const caller = buildWorkflowCaller(WORKFLOW_REF);
     for (const input of sent) expect(caller).toContain(`${input}:`);
-    // The route finds its run by `run-name`. Assembled, because the linter
-    // flags `${` inside a plain string.
     const expression = ['${', '{ inputs.correlation }', '}'].join('');
     expect(caller).toContain(`run-name: ${RUN_NAME_PREFIX} ${expression}`);
-    // `name` is only the check text the repository shows; nothing matches on it.
     expect(caller).toContain('\nname: kthx\n');
   });
 
@@ -596,7 +558,6 @@ describe('the hosted build route', () => {
     const { host, route } = hostedRoute({}, {}, SEAL_KEYPAIR.publicKey);
     await run(route.build(archiveSource(), { ...spec, registryAuth: [held] }));
 
-    // The whole request, since GitHub shows dispatch inputs in the run header.
     const raw = host.dispatches[0]?.inputs.spec ?? '{}';
     expect(raw).not.toContain(held.secret);
     expect(raw).not.toContain(held.username);
@@ -621,7 +582,6 @@ describe('the hosted build route', () => {
     ];
     const sealed = await sealForRun(auth, SEAL_KEYPAIR.publicKey);
 
-    // The workflow reads the key from a file, never from `SEAL_KEY`.
     const dir = mkdtempSync(join(tmpdir(), 'kthx-engine-seal-'));
     const keyFile = join(dir, 'seal-key.pem');
     writeFileSync(keyFile, SEAL_KEYPAIR.privateKey);
@@ -687,8 +647,6 @@ describe('the cloud build route', () => {
     expect(api.programs).toHaveLength(1);
     expect(api.programs[0]).toContain('buildctl-daemonless.sh');
     expect(api.programs[0]).toContain(FRONTEND);
-    // `buildctl` takes attestations as frontend options; `--attest` is a buildx
-    // flag and fails the whole invocation.
     expect(api.programs[0]).toContain('--opt attest:provenance=mode=max');
     expect(api.programs[0]).not.toMatch(/^\s*--attest/m);
   });
@@ -717,7 +675,6 @@ describe('the cloud build route', () => {
       cloudRoute({ breakLogs: true }).route.build(archiveSource(), spec),
     );
 
-    // With no log there is no report to read, which is INTERNAL.
     expect(result.status).toBe('FAILED');
     if (result.status === 'FAILED') expect(result.reason).toBe('INTERNAL');
   });
@@ -735,8 +692,6 @@ describe('the cloud build route', () => {
   });
 
   test('the build step authorizes its own push', async () => {
-    // The export pushes, so the step mints its own registry credential; one in
-    // the submitted body would be readable by anyone who can read the build.
     const { api, route } = cloudRoute();
     await run(route.build(archiveSource(), cloudSpec));
 
@@ -752,8 +707,6 @@ describe('the cloud build route', () => {
   });
 
   test('a destination the step cannot authorize is left to fail at the push', async () => {
-    // The metadata token covers one vendor's registries; a push elsewhere
-    // fails naming itself.
     const { api, route } = cloudRoute();
     await run(route.build(archiveSource(), spec));
 
@@ -761,8 +714,6 @@ describe('the cloud build route', () => {
   });
 
   test('the artifact is attested, so a policy-enforcing Target admits it', async () => {
-    // A cloud runtime's admission reads this attestation, an occurrence in the
-    // attestor's project.
     const { api, route } = cloudRoute(
       {},
       {},
@@ -773,19 +724,14 @@ describe('the cloud build route', () => {
     const attest = api.steps[0]?.[1];
     const program = attest?.args?.[1] ?? '';
     expect(program).toContain('sign-and-create');
-    // An attestation binds one artifact URL, so each destination gets its own.
     for (const destination of cloudSpec.destinations) {
       expect(program).toContain(destination);
     }
-    // Steps share the pushed digest through the workspace instead of
-    // re-deriving it.
     expect(api.programs[0]).toContain('/workspace/kthx-engine-digest');
     expect(program).toContain('/workspace/kthx-engine-digest');
   });
 
   test('the manifests under the index are attested too', async () => {
-    // `--attest` makes every push an image index, and Cloud Run resolves the
-    // index to its platform's child before admission asks about it.
     const { api, route } = cloudRoute(
       {},
       {},
@@ -793,21 +739,15 @@ describe('the cloud build route', () => {
     );
     await run(route.build(archiveSource(), cloudSpec));
 
-    // The build service turns the route's `$$` escape back into `$` before
-    // bash sees it.
     const program = (api.steps[0]?.[1]?.args?.[1] ?? '').replaceAll('$$', '$');
     expect(program).toContain('manifests');
     expect(program).toContain('attest "$destination" "$child"');
-    // The metadata token reads manifests back only from the vendor's
-    // registries; any other destination is attested at the index alone.
     const children = program.slice(program.indexOf('# The children,'));
     expect(children).toContain(`${CLOUD_REGISTRY}/example-builds/i/app`);
     expect(children).not.toContain('registry.example.test');
   });
 
   test('the attachments hanging off that index are not', async () => {
-    // `--attest` also hangs `unknown/unknown` provenance and sbom manifests off
-    // the index, and nothing ever runs one, so none of them is signed.
     const { api, route } = cloudRoute(
       {},
       {},
@@ -818,7 +758,6 @@ describe('the cloud build route', () => {
     const references = await attested(api.steps[0]?.[1]?.args?.[1] ?? '', {
       gcloud: GCLOUD_STUB,
       curl: indexStub(),
-      // Stands in for reading `/workspace`, which this machine lacks.
       cat: `echo '${INDEX_DIGEST}'`,
     });
 
@@ -839,7 +778,6 @@ describe('the cloud build route', () => {
   });
 
   test('a malformed signer fails the submit rather than skipping the attestation', async () => {
-    // A skip would surface later as an admission refusal about policy.
     const { events, result } = await run(
       cloudRoute(
         {},
@@ -867,7 +805,6 @@ describe('the cloud build route', () => {
 
     expect(result.status).toBe('FAILED');
     if (result.status === 'FAILED') expect(result.reason).toBe('TIMEOUT');
-    // A worker left running keeps billing until the service's own limit.
     expect(api.cancelled).toEqual(['build-1']);
     expect(text(events)).toContain('cancelling it');
   });
@@ -910,8 +847,6 @@ describe('the cloud build route', () => {
   });
 
   test('a report ingested only after the build concludes is still read', async () => {
-    // The log service ingests behind the writer, so the report can first
-    // appear on the read after the status turns `SUCCESS`.
     const { result } = await run(
       cloudRoute().route.build(archiveSource(), spec),
     );
@@ -927,13 +862,10 @@ describe('the cloud build route', () => {
       cloudRoute().route.build(archiveSource(), spec),
     );
 
-    // `Finished Step #0` comes after the report, on the last page.
     expect(text(events)).toContain('Finished Step #0');
   });
 
   test('every poll starts a fresh search rather than resuming an old cursor', async () => {
-    // A `nextPageToken` continues one search, not a live log, so it is only
-    // presented within the poll that minted it.
     const { api, route } = cloudRoute({ duration: 3 });
     await run(route.build(archiveSource(), spec));
 
@@ -948,14 +880,11 @@ describe('the cloud build route', () => {
         fresh = false;
         continue;
       }
-      // A status read (or the submit) ends the poll the token belonged to.
       fresh = true;
     }
   });
 
   test('a search cut short is not mistaken for a caught-up log', async () => {
-    // An empty page carrying a token means the search ran out of time, not
-    // that the log is caught up.
     const { result, events } = await run(
       cloudRoute({ cutShort: true }).route.build(archiveSource(), spec),
     );
@@ -965,7 +894,6 @@ describe('the cloud build route', () => {
   });
 
   test('the log service refuses a search that names no parent resource', async () => {
-    // `entries.list` requires `resourceNames`, and the fake enforces it.
     const { api, route } = cloudRoute();
     await run(route.build(archiveSource(), spec));
 
@@ -1013,7 +941,6 @@ function clusterRoute(
           metadata: {
             name: 'build-pod',
             namespace: 'builds',
-            // The route finds its pod by this label; the fake filters on it.
             labels: { [podLabel]: 'kthx-build-fixed' },
           },
         },
@@ -1074,10 +1001,8 @@ describe('the in-cluster build route', () => {
       ttlSecondsAfterFinished: number;
       template: { spec: { serviceAccountName: string } };
     };
-    // A retry would push a second artifact for one Build.
     expect(jobSpec.backoffLimit).toBe(0);
     expect(jobSpec.ttlSecondsAfterFinished).toBeGreaterThan(0);
-    // The push authorizes as this service account, not a stored credential.
     expect(jobSpec.template.spec.serviceAccountName).toBe('builder');
   });
 
@@ -1095,8 +1020,6 @@ describe('the in-cluster build route', () => {
   });
 
   test('the Job carries the node selector and tolerations it is configured with', async () => {
-    // A node kept for builds carries a taint; an unconfigured route names
-    // neither, so the Job lands wherever the scheduler puts it.
     const placement = {
       nodeSelector: { 'example.test/builds': 'true' },
       tolerations: [
@@ -1129,7 +1052,6 @@ describe('the in-cluster build route', () => {
   });
 
   test('the Job is admissible at Pod Security baseline', async () => {
-    // Every namespace this installation runs enforces at least `baseline`.
     const { cluster, route } = clusterRoute();
     await run(route.build(archiveSource(), spec));
 
@@ -1149,7 +1071,6 @@ describe('the in-cluster build route', () => {
       runAsNonRoot: true,
       runAsUser: 1000,
       runAsGroup: 1000,
-      // `baseline` forbids `Unconfined`.
       seccompProfile: { type: 'RuntimeDefault' },
     });
     expect(pod.containers[0]?.securityContext).toEqual({
@@ -1198,7 +1119,6 @@ describe('the in-cluster build route', () => {
     const jobSpec = cluster.get('jobs/builds/kthx-build-fixed')?.spec as {
       activeDeadlineSeconds: number;
     };
-    // The cluster ends a runaway build even if this process is gone.
     expect(jobSpec.activeDeadlineSeconds).toBe(90);
   });
 
@@ -1227,7 +1147,6 @@ describe('the in-cluster build route', () => {
     expect(result.status).toBe('FAILED');
     if (result.status === 'FAILED') expect(result.reason).toBe('TIMEOUT');
     expect(text(events)).toContain('deleting it');
-    // Background propagation, or the API orphans the pod and it keeps going.
     expect(jobDeletes(cluster)).toEqual([
       '/apis/batch/v1/namespaces/builds/jobs/kthx-build-fixed?propagationPolicy=Background',
     ]);
@@ -1286,8 +1205,6 @@ describe('the in-cluster build route', () => {
 
 describe('the route level table', () => {
   test('says what each route class says about itself', () => {
-    // `buildRouteProfiles` reads a table so placement can explain a route it
-    // cannot build, and the table must match the classes.
     const manifest = {
       build: {
         routes: [
@@ -1339,8 +1256,6 @@ describe('the BuildKit program', () => {
   });
 
   test('keeps its layer cache in the registry, beside the first destination', () => {
-    // Every layer the in-cluster route redownloads crosses its uplink, so the
-    // cache lives in the registry beside the image.
     expect(program).toContain(
       "--export-cache 'type=registry,ref=registry.example.test/app:buildcache,mode=max'",
     );
@@ -1358,14 +1273,10 @@ describe('the BuildKit program', () => {
   });
 
   test('opens a staged bundle the one way every route opens one', () => {
-    // Neither image that runs this program has unzip, so a staged ZIP reaches
-    // it already converted by `@repo/archive/archive-format`.
     expect(program).toContain('| tar -xz');
   });
 
   test('an empty build-arg set leaves no blank continuation line', () => {
-    // A `\` continuation followed by a blank line ends the command there, and
-    // the flag on the next line runs as a command of its own.
     const bare = buildKitProgram({
       bundleUrl: 'staged://bundle',
       bundleDigest: 'sha256:bundle',
@@ -1382,32 +1293,23 @@ describe('the BuildKit program', () => {
   });
 
   test('lets a Dockerfile name its own directory as the context', () => {
-    // The bundle root stays the context unless a COPY or ADD source resolves
-    // beside the Dockerfile and not at the root.
     expect(program).toContain(DOCKERFILE_CONTEXT_PROBE);
     expect(program).toContain('sdc_context="$sdc_root"');
     expect(program).toContain(
       '--local context="$(kthx_dockerfile_context Dockerfile "$root" .)"',
     );
-    // The two arms pick different contexts, so neither may share one.
     expect(program).not.toContain('build "$@" \\\n  --local context=.');
   });
 
   test('hands the zero-config frontend a plan, never a `#syntax=` stub', () => {
-    // The railpack frontend parses its input as a JSON plan, so a stub fails
-    // with `invalid character '#'`.
     expect(program).not.toContain('#syntax=');
     expect(program).toContain('railpack prepare . --plan-out');
-    // The frontend reads the `dockerfile` local and defaults to the file name
-    // `railpack-plan.json`.
     expect(program).toContain('"$plan/railpack-plan.json"');
     expect(program).toContain('--local dockerfile="$plan"');
     expect(program).toContain('--local context=.');
   });
 
   test('generates the plan with the release that reads it', () => {
-    // The plan format is versioned with railpack, so the generator is pulled
-    // out of the frontend image itself.
     expect(program).toContain(
       `--opt context:railpack=docker-image://'${FRONTEND}'`,
     );
@@ -1419,9 +1321,7 @@ describe('the BuildKit program', () => {
   });
 
   test('exports the generator alone, not a root filesystem', () => {
-    // `FROM scratch` keeps the local export to the one binary.
     expect(program).toContain('FROM scratch');
-    // Only the plan directory is mounted into the build.
     expect(program).toContain('"$bin"/railpack prepare . --plan-out');
     expect(program).toContain('--local dockerfile="$plan"');
   });
@@ -1443,26 +1343,20 @@ describe('the BuildKit program', () => {
   });
 
   test('applies §5’s unwrap before it applies the subpath', () => {
-    // A repository tarball wraps the tree in one directory, and the subpath is
-    // relative to that tree.
     expect(program).toContain('root="$workspace"');
     expect(program).toContain(`cd "$root"/'apps/web'`);
     expect(program).not.toContain(`cd "$workspace"/'apps/web'`);
-    // The same rule `archiveScope` applies: exactly one entry, and a directory.
     expect(program).toContain('ls -A "$workspace" | wc -l');
     expect(program).toContain('if [ -d "$only" ]');
   });
 
   test('pushes every tag core chose, under the repository core chose', () => {
-    // The exporter's options are CSV, so the name list carries buildctl's CSV
-    // quotes inside the shell's; unquoted, `push=true` joins the image name.
     expect(program).toContain(
       `--output 'type=image,"name=registry.example.test/app:sha256-bundle,registry.example.test/app:latest",push=true'`,
     );
   });
 
   test('builds its immutable reference from the repository, never a tag', () => {
-    // A tag would be copied into the provenance and SBOM references.
     expect(program).toContain(`ref='registry.example.test/app'@"$digest"`);
   });
 
@@ -1478,7 +1372,6 @@ describe('the BuildKit program', () => {
     expect(program).toContain('--opt attest:sbom=');
     expect(program).toContain('"buildkitProvenanceRef":"%s"');
     expect(program).toContain('"sbomRef":"%s"');
-    // A folded payload is one core cannot decode.
     expect(program).toContain("tr -d '\\n'");
   });
 
@@ -1493,7 +1386,6 @@ describe('the BuildKit program', () => {
       buildSecretNames: [],
       buildArgs: { EVIL: "'; rm -rf /; echo '" },
     });
-    // Neither value may end its own quoting.
     expect(hostile).not.toContain("'; rm -rf /; echo '\n");
     expect(hostile).toContain(`'\\''`);
   });

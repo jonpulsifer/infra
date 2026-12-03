@@ -1,6 +1,4 @@
 ---
-# Office phone alerts: the PBX, its carrier trunks and the handset lines. Every
-# alert waits five minutes, because a PBX rollout drops the handset for up to a minute.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -13,8 +11,6 @@ spec:
     - name: pbx
       rules:
         - alert: PBXDown
-          # `sum by` gives both halves one label set. Asterisk exports the other
-          # alerts' series, so only absent() sees a PBX that is gone.
           expr: sum by (namespace, job) (up{namespace="pbx", job="pbx-metrics"}) == 0 or absent(up{namespace="pbx", job="pbx-metrics"})
           for: 5m
           labels:

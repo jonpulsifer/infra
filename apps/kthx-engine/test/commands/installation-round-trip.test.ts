@@ -1,8 +1,3 @@
-/**
- * The settings read answers a document the form and `configureInstallation`
- * accept, although the context manifest carries derived keys the schema
- * refuses.
- */
 import { describe, expect, test } from 'bun:test';
 import { configureInstallation } from '../../src/commands/installation/configure.ts';
 import { getInstallationManifest } from '../../src/commands/installation/get.ts';
@@ -54,7 +49,6 @@ async function seed(): Promise<void> {
 
 describe('the installation settings round trip', () => {
   test('the context manifest carries the derived key this guards against', () => {
-    // Without this key, the tests below pass vacuously.
     expect(manifest.cloud.federation).not.toBeUndefined();
   });
 
@@ -73,7 +67,6 @@ describe('the installation settings round trip', () => {
   });
 
   test('a refusal of the document itself is named, not blank', () => {
-    // Strict mode reports an unrecognized top-level key with an empty path.
     const issues = manifestIssues({ ...manifest, unexpected: true });
 
     expect([...issues.keys()]).toContain('(root)');

@@ -1,7 +1,3 @@
-/**
- * `isUnconfiguredInstallation` chooses between the product and the onboarding
- * wizard. Answering any one genuine choice must count as configured.
- */
 import { describe, expect, test } from 'bun:test';
 import type { AuthoredManifest } from '../../src/config/manifest.schema.ts';
 import {
@@ -16,8 +12,6 @@ describe('an installation nobody has configured says so', () => {
   });
 
   test('a declaration that seeds only the deployment facts is unconfigured', () => {
-    // Only facts the chart knows differ from the placeholder, and every genuine
-    // choice keeps its stand-in.
     const seeded = {
       ...DEFAULT_PLACEHOLDER_MANIFEST,
       controlPlane: { hostname: 'spindrift.substituted.example' },
@@ -34,7 +28,6 @@ describe('an installation nobody has configured says so', () => {
     );
   });
 
-  // One row per conjunct, so dropping any `&&` from the predicate fails a row.
   const answeringOne: readonly (readonly [string, AuthoredManifest])[] = [
     [
       'installation.name',
@@ -76,8 +69,6 @@ describe('an installation nobody has configured says so', () => {
   );
 
   test('a registry spelled as a bare string is the list it always was', () => {
-    // `supplyChain.registry` parses a bare string to a list, so both spellings
-    // are the stand-in.
     const bare = validateManifest(
       {
         ...DEFAULT_PLACEHOLDER_MANIFEST,

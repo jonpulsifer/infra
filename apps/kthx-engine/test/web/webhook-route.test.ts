@@ -1,5 +1,3 @@
-// The webhook route as mounted, over a real `Request`. The handler's own
-// contract is tested in `test/integrations/github/webhook.test.ts`.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { AdapterRegistry } from '../../src/commands/types.ts';
@@ -75,7 +73,6 @@ async function delivery(
   });
 }
 
-/** Deps that throw when read, for deliveries refused before any read. */
 const unreachable: WebhookRouteDeps = {
   db: new Proxy(
     {},
@@ -223,8 +220,6 @@ describe('a push that reaches an opted-in App', () => {
       .update(components)
       .set({ placedTargetId: target!.id })
       .where(eq(components.id, component!.id));
-    // Built from an older commit and deployable in every other respect, so only
-    // the commit keeps the push from placing it.
     const digest = `sha256:${'a'.repeat(64)}`;
     const [build] = await db
       .insert(builds)
@@ -239,8 +234,6 @@ describe('a push that reaches an opted-in App', () => {
         status: 'SUCCEEDED',
         verifiedBuildLevel: 2,
         signature: testSignature(digest, NOW.toISOString()),
-        // The column defaults to the database's `now()`, which is later than
-        // the frozen `NOW` the delivery writes at.
         createdAt: new Date(NOW.getTime() - 60_000),
       })
       .returning();
@@ -287,10 +280,8 @@ describe('a push that reaches an opted-in App', () => {
 
     expect(response.status).toBe(202);
 
-    // The reconciliation reads the commit off the branch the delivery named.
     expect(stager.staged).toEqual([{ repository: fake.fullName, commit }]);
 
-    // A `#<millis>` suffix on `commit` is the rerun uniqueness key.
     const rows = await db
       .select()
       .from(builds)

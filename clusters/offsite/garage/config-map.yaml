@@ -1,7 +1,4 @@
 ---
-# The RPC secret and admin token come from the environment. The admin API
-# listens on loopback so only the bootstrap sidecar reaches it on the host's
-# network.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,10 +21,6 @@ data:
     [admin]
     api_bind_addr = "127.0.0.1:3903"
 ---
-# Idempotent: it assigns the layout only while the cluster has no roles,
-# imports each key that does not exist, creates each missing bucket and
-# applies the grants again. The loop reruns it so a grant removed by hand
-# comes back.
 apiVersion: v1
 kind: ConfigMap
 metadata:

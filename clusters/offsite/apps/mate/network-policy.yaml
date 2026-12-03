@@ -1,9 +1,4 @@
 ---
-# Egress for the bot pod; sandbox-network-policy.yaml covers sandboxes and
-# voice-network-policy.yaml the voice bridge. Cilium admits the node, where
-# the readiness probe comes from, Alertmanager's pods, which post to
-# /alertmanager, the voice bridge, which dials /voice, and the tailnet
-# Ingress's proxy, on the web port alone; nothing else reaches mate.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -17,16 +12,12 @@ spec:
     matchLabels:
       app.kubernetes.io/name: mate
   ingress:
-    # deployment.yaml's readinessProbe.
     - fromEntities:
         - host
       toPorts:
         - ports:
             - port: "8080"
               protocol: TCP
-    # ElevenLabs Speech Engine dials mate's brain through the offsite tunnel
-    # (terraform/network/cloudflare/lolwtf.ca.tf); cloudflared is the client
-    # the origin sees, the edge admits ElevenLabs alone, and mate checks the JWT.
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: cloudflare
@@ -35,8 +26,6 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # The inactive alert responder, by the label the operator sets on
-    # Alertmanager pods. A bearer still gates any request.
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: monitoring
@@ -45,8 +34,6 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # The voice bridge (voice-deployment.yaml), which dials /voice on the same
-    # port. mate keeps one bridge link and replaces it with the next.
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: mate-voice
@@ -54,8 +41,6 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # The web port believes Tailscale-User-Login, so the proxy the operator
-    # runs for Ingress `mate` is its only client.
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: tailscale
@@ -68,8 +53,6 @@ spec:
             - port: "8081"
               protocol: TCP
   egress:
-    # toFQDNs only matches names Cilium's DNS proxy saw resolved through this
-    # rule; without it every connection below fails closed.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system
@@ -83,8 +66,6 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
-    # The wildcard covers the regional `resume_gateway_url`; a failed resume
-    # spends an identify from the daily budget.
     - toFQDNs:
         - matchName: discord.com
         - matchName: gateway.discord.gg
@@ -93,7 +74,6 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
-    # Socket Mode hands out a `wss-*` host at connect time, primary or backup.
     - toFQDNs:
         - matchName: slack.com
         - matchPattern: "wss-*.slack.com"
@@ -101,25 +81,18 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
-    # Token mints only; mate never clones or pushes. Without it a mint hangs
-    # instead of failing.
     - toFQDNs:
         - matchName: api.github.com
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
-    # The model provider: pi-ai's `opencode-go` endpoints are under
-    # https://opencode.ai/zen/go.
     - toFQDNs:
         - matchName: opencode.ai
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
-    # The ChatGPT sign-in: the device code, the token exchange and each
-    # refresh go to auth.openai.com; the model answers from chatgpt.com.
-    # apps/mate/test/chatgpt.test.ts checks every host the sign-in reaches.
     - toFQDNs:
         - matchName: auth.openai.com
         - matchName: chatgpt.com
@@ -127,21 +100,14 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
-    # Browser calls on the web port: Scribe realtime hears and multi-stream
-    # text-to-speech speaks, both WebSockets on the API host, as the voice
-    # bridge's are (voice-network-policy.yaml).
     - toFQDNs:
         - matchName: api.elevenlabs.io
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
-    # mate reaches the API server by the IP in KUBERNETES_SERVICE_HOST, so no
-    # FQDN rule can.
     - toEntities:
         - kube-apiserver
-    # The session store's instance (database.yaml), by the label CNPG stamps on
-    # it. The `mate-db-rw` Service resolves to it before the verdict.
     - toEndpoints:
         - matchLabels:
             cnpg.io/cluster: mate-db
@@ -149,9 +115,6 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
-    # The kthx MCP server, on the engine's web pods, by the labels its
-    # Service selects. Cilium resolves the ClusterIP to a backend before the
-    # verdict.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kthx-engine
@@ -161,8 +124,6 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
-    # The weather MCP server, by the labels its Service selects. Cilium
-    # resolves the ClusterIP to a backend before the verdict.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: weather
@@ -171,8 +132,6 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # The OTLP collector alone, by pod labels: the rest of `monitoring` is
-    # closed. Cilium resolves the ClusterIP to a backend before the verdict.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: monitoring

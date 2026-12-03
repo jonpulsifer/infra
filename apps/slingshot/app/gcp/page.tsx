@@ -8,8 +8,6 @@ import FirestoreCollections from './_components/firestore-collections';
 async function CollectionsContent() {
   const firestorePromise = getFirestore();
 
-  // Cache Components rejects random bytes read before request data, and
-  // Firestore queries read them.
   await headers();
 
   let results:

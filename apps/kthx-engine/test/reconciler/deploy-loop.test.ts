@@ -1,8 +1,3 @@
-/**
- * The deploy loop. Core derives blame from the reason, a stored diagnosis
- * outlives the platform's events, reach never changes on red, and the poll
- * converges with no `NOTIFY` wake-up wired.
- */
 import { describe, expect, test } from 'bun:test';
 import { asc, eq } from 'drizzle-orm';
 import {
@@ -74,20 +69,15 @@ function context(
   return { db: database().db, adapters, clock, manifest, ...overrides };
 }
 
-/** An App, Component, Target, Build, and one PENDING Deploy intent. */
 async function pendingDeploy(
   options: {
     reach?: 'none' | 'private' | 'public';
     auth?: 'none' | 'proxy';
-    /** The backend decides who mints the canonical name. */
     adapter?: 'kubernetes' | 'cloudrun';
     kind?: 'service' | 'job';
-    /** The Component's declared cadence, the desired half of drift. */
     schedule?: string;
-    /** The two halves of the canonical name core mints. */
     appName?: string;
     componentName?: string;
-    /** Adds the Component to this App, and creates no App. */
     app?: typeof apps.$inferSelect;
   } = {},
 ) {
@@ -133,8 +123,6 @@ async function pendingDeploy(
     .insert(deploys)
     .values({
       componentId: component!.id,
-      // The document names what this fixture actually created, because the
-      // adapter is handed these names and the hostname is built from them.
       desired: aDesiredDocument({
         app: app!.name,
         component: component!.name,
@@ -180,7 +168,6 @@ describe('claiming (§6, SKIP LOCKED)', () => {
     expect(first?.id).toBe(deploy.id);
     expect(first?.phase).toBe('APPLYING');
 
-    // The claim is the phase itself, so a second worker finds nothing to take.
     const second = await claimNextDeploy(context(adapter));
     expect(second).toBeNull();
   });
@@ -225,8 +212,6 @@ describe('claiming (§6, SKIP LOCKED)', () => {
     const otherDb = createDb(database().connect());
     let contendedClaim: Awaited<ReturnType<typeof claimNextDeploy>> = null;
     await database().db.transaction(async (tx) => {
-      // Hold the pair row a claim locks, so the other replica has to skip the
-      // pair and its newer Deploy without relying on timing.
       await tx
         .select({ componentId: componentTargetDesired.componentId })
         .from(componentTargetDesired)
@@ -286,9 +271,7 @@ describe('phases come from the platform, not from core (§6)', () => {
     expect(outcome?.phase).toBe('LIVE');
     const row = await deployRow(deploy.id);
     expect(row?.phase).toBe('LIVE');
-    // The adapter's handle is opaque to core: stored and handed back.
     expect(row?.ref).toBe('hr/apps/web');
-    // Core minted the canonical name, so the URL is core's.
     expect(row?.url).toBe(
       `https://shop-web.${zoneFor('private', manifest.dns.zones)}`,
     );
@@ -320,8 +303,6 @@ describe('phases come from the platform, not from core (§6)', () => {
     expect(desired.kind).toBe('service');
     expect(desired.artifact.digest).toBe(DIGEST);
     expect(desired.deploy).toBe(String(deploy.id));
-    // One label under the zone, because a wildcard certificate covers only
-    // that.
     expect(desired.hostname.canonical).toBe(
       `shop-web.${zoneFor('private', manifest.dns.zones)}`,
     );
@@ -330,7 +311,6 @@ describe('phases come from the platform, not from core (§6)', () => {
   test('a Component edited after the intent does not change what it places', async () => {
     const { deploy, component } = await pendingDeploy();
 
-    // The intent's pinned document wins over a later edit to the Component.
     await database()
       .db.update(components)
       .set({ kind: 'job', expose: false, schedule: '0 3 * * *' })
@@ -346,7 +326,6 @@ describe('phases come from the platform, not from core (§6)', () => {
     expect(desired.schedule).toBeUndefined();
     expect(desired.deploy).toBe(String(deploy.id));
 
-    // A rollback reads the row, which still says so.
     const [row] = await database()
       .db.select()
       .from(deploys)
@@ -356,7 +335,6 @@ describe('phases come from the platform, not from core (§6)', () => {
 });
 
 describe('§6: every reason, with the blame the table assigns', () => {
-  // BUILD_FAILED is in the shared vocabulary but cannot come from `apply`.
   const fromApply = FAILURE_REASONS.filter(
     (reason) => reason !== 'BUILD_FAILED',
   );
@@ -364,8 +342,6 @@ describe('§6: every reason, with the blame the table assigns', () => {
   for (const reason of fromApply) {
     test(`${reason} is recorded with blame ${String(BLAME[reason])}`, async () => {
       const { deploy } = await pendingDeploy();
-      // The fake never supplies blame: core derives it, so adapters cannot
-      // disagree on it.
       const verdict: DeployVerdict = {
         phase: 'FAILED',
         reason,
@@ -387,8 +363,6 @@ describe('§6: every reason, with the blame the table assigns', () => {
 
   test('an adapter that throws is INTERNAL and blamed on the platform', async () => {
     const { deploy } = await pendingDeploy();
-    // `apply` must not throw, but if it does the attempt must not stay
-    // APPLYING.
     const adapter = new FakeDeployAdapter({
       applyThrows: 'the adapter has a bug',
     });
@@ -423,14 +397,11 @@ describe('§12: the diagnosis outlives the platform', () => {
     const claimed = await claimNextDeploy(context(adapter));
     await runAttempt(context(adapter), claimed!);
 
-    // Cluster events expire in about an hour, after which the backend knows
-    // nothing.
     const expired = new FakeDeployAdapter({
       applyThrows: 'the events are gone',
     });
     expired.observe = async () => null;
 
-    // A later pass must not clear the stored diagnosis, the only copy left.
     await runDeployPass(context(expired));
 
     const row = await deployRow(deploy.id);
@@ -442,7 +413,6 @@ describe('§12: the diagnosis outlives the platform', () => {
 });
 
 describe('§9: each Component carries its own vanity name', () => {
-  // Cloud Run names its own workloads, so core mints only the vanity name.
   const claimant = (options: Parameters<typeof pendingDeploy>[0] = {}) =>
     pendingDeploy({
       adapter: 'cloudrun',
@@ -536,7 +506,6 @@ describe('§9: one name belongs to one Component at deploy', () => {
   }
 
   test('a vanity name an older Component holds rejects the newer one, and the older deploys', async () => {
-    // Written straight to the rows, past `setComponentVanity`'s refusal.
     const holder = await pendingDeploy();
     const second = await pendingDeploy({ appName: 'store' });
     await older(holder.component.id);
@@ -585,7 +554,6 @@ describe("§9: no App is served on the installation's own names", () => {
   };
 
   test('a stored vanity label that mints the control plane never reaches the adapter', async () => {
-    // Written straight to the row, past `setComponentVanity`'s refusal.
     const { component, deploy } = await pendingDeploy({
       reach: 'public',
       auth: 'none',
@@ -757,8 +725,6 @@ describe('§9: kthx holds every name an App mints in its site zone', () => {
 });
 
 describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
-  // `cloudrun` stands for any platform-named Target: `!coreMintsCanonical`
-  // gates this, not the adapter type.
   const claimant = () =>
     pendingDeploy({ adapter: 'cloudrun', reach: 'public', auth: 'none' });
 
@@ -805,8 +771,6 @@ describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
   });
 
   test('an apex is stated as published once, not as a re-point', async () => {
-    // external-dns cannot write its ownership marker at a zone apex, so only
-    // the create lands, and the log must not claim a later re-point.
     const { component, deploy } = await claimant();
     const zone = zoneFor('public', manifest.dns.zones) as string;
     await database()
@@ -822,7 +786,6 @@ describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
 
     await runDeployPass(context(adapter, {}, dns));
 
-    // The record matches a label's; only the log line differs.
     expect(dns.published).toEqual([
       {
         name: 'shop-web',
@@ -846,7 +809,6 @@ describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
   });
 
   test('no vanity name withdraws rather than publishing', async () => {
-    // `withdraw` runs even when nothing was ever published, and is idempotent.
     await claimant();
 
     const adapter = new FakeDeployAdapter({
@@ -900,7 +862,6 @@ describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
 
     const pass = await runDeployPass(context(adapter, {}, dns));
 
-    // The workload is up, so a failed DNS write does not fail the deploy.
     expect(pass.applied[0]?.phase).toBe('LIVE');
     expect((await deployRow(deploy.id))?.phase).toBe('LIVE');
     const events = await database()
@@ -915,8 +876,6 @@ describe('§9: dns publishing on a platform-named Target (ticket 137b)', () => {
 });
 
 describe('§9: a LIVE row states the name a developer shares', () => {
-  // The row holds one URL: the vanity name where it resolves, else the
-  // canonical.
   const address = {
     recordType: 'CNAME',
     target: 'shop-web.a.run.app',
@@ -933,7 +892,6 @@ describe('§9: a LIVE row states the name a developer shares', () => {
   }
 
   test('a cluster Target’s row is the vanity, not the canonical it also minted', async () => {
-    // The chart is handed both names, so both resolve.
     const { app, deploy } = await pendingDeploy();
     await named(app.id, 'shop');
 
@@ -969,8 +927,6 @@ describe('§9: a LIVE row states the name a developer shares', () => {
   });
 
   test('a Target that reports no address keeps the platform’s own name', async () => {
-    // With no address nothing points the vanity name anywhere, so the row
-    // must not print it.
     const { app, deploy } = await platformNamed();
     await named(app.id, 'shop');
 
@@ -1009,7 +965,6 @@ describe('§9: reach and auth never mutate on red', () => {
 
     const row = await deployRow(deploy.id);
     expect(row?.phase).toBe('FAILED');
-    // The previous release still serves, so its reach must not change.
     expect(row?.desired.reach).toBe('public');
     expect(row?.desired.auth).toBe('none');
 
@@ -1031,7 +986,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
 
     await runDeployPass(context(adapter));
 
-    // Somebody changed what is running underneath us.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'LIVE',
@@ -1042,11 +996,8 @@ describe('drift is surfaced, never corrected (§6)', () => {
     const report = pass.drift.find((entry) => entry.deployId === deploy.id);
     expect(report?.drifted).toBe(true);
 
-    // Reported only. Re-converging is a human's click, because the change may
-    // be deliberate.
     expect(adapter.applied).toHaveLength(1);
 
-    // Drift is stored on the row, which is what the UI reads.
     const row = await deployRow(deploy.id);
     expect(row?.phase).toBe('LIVE');
     expect(row?.driftedAt).toEqual(FROZEN);
@@ -1060,8 +1011,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
     });
     await runDeployPass(context(adapter));
 
-    // The stored values no longer render, so every reconcile fails behind a
-    // previous release that keeps serving and still matches the digest.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',
@@ -1078,11 +1027,8 @@ describe('drift is surfaced, never corrected (§6)', () => {
     expect(adapter.applied).toHaveLength(1);
 
     const row = await deployRow(deploy.id);
-    // It reached LIVE and the previous release is up, so FAILED would claim
-    // an outage.
     expect(row?.phase).toBe('LIVE');
     expect(row?.driftedAt).toEqual(FROZEN);
-    // Only the platform's sentence names the value the chart rejected.
     expect(row?.driftDetail).toContain('platform.gateway.name is required');
   });
 
@@ -1100,7 +1046,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
     });
     await runDeployPass(context(adapter));
 
-    // Nothing refused anything; `observedDigest` already explains this drift.
     const row = await deployRow(deploy.id);
     expect(row?.driftedAt).toEqual(FROZEN);
     expect(row?.driftDetail).toBeNull();
@@ -1123,7 +1068,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
     await runDeployPass(context(adapter));
     expect((await deployRow(deploy.id))?.driftDetail).not.toBeNull();
 
-    // The object applies again, so the detail clears with the flag.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'LIVE',
@@ -1146,7 +1090,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
     });
     await runDeployPass(context(adapter));
 
-    // The Job is LIVE at the desired digest, but its schedule is gone.
     adapter.place('jobs/nightly', {
       ref: 'jobs/nightly',
       phase: 'LIVE',
@@ -1168,7 +1111,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
   });
 
   test('a job nobody scheduled is not drifted for having no schedule', async () => {
-    // Most jobs have no schedule, so none observed is no drift.
     const { deploy } = await pendingDeploy({ kind: 'job' });
     const adapter = new FakeDeployAdapter({
       script: [{ verdict: { phase: 'LIVE', ref: 'jobs/nightly' } }],
@@ -1190,8 +1132,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
   });
 
   test('a backend that reports no cadence is never drifted for one', async () => {
-    // Services and Kubernetes placements omit `schedule`. Absent means not
-    // applicable, where `null` means nothing fires the job.
     const { deploy } = await pendingDeploy();
     const adapter = new FakeDeployAdapter({
       script: [{ verdict: { phase: 'LIVE', ref: 'hr/apps/web' } }],
@@ -1226,7 +1166,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
     await runDeployPass(context(adapter));
     expect((await deployRow(deploy.id))?.driftedAt).toEqual(FROZEN);
 
-    // Put back by hand, the flag clears on observation with no dismissal.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'LIVE',
@@ -1254,15 +1193,12 @@ describe('drift is surfaced, never corrected (§6)', () => {
     };
 
     const pass = await runDeployPass(context(adapter));
-    // An unreachable Target is no evidence that anything changed.
     expect(
       pass.drift.find((entry) => entry.deployId === deploy.id),
     ).toBeUndefined();
   });
 
   test('a release a newer intent superseded is not observed at all', async () => {
-    // `phase` is never edited after the verdict, so a superseded release stays
-    // LIVE, and observing it would report drift on every pass.
     const { component, target, deploy: older } = await pendingDeploy();
     const adapter = new FakeDeployAdapter({
       script: [
@@ -1312,8 +1248,6 @@ describe('drift is surfaced, never corrected (§6)', () => {
 
 describe('the poll is the correctness path (plan, Transport shape)', () => {
   test('a pass converges every pending intent with no notification wired', async () => {
-    // No test here wires a wake-up. `NOTIFY` is lost when no listener is
-    // connected, so the poll has to converge on its own.
     const first = await pendingDeploy();
     const scripted: ScriptedAttempt = {
       verdict: { phase: 'LIVE', ref: `hr/${crypto.randomUUID()}` },
@@ -1344,8 +1278,6 @@ describe('the poll is the correctness path (plan, Transport shape)', () => {
   test('the interval is fast only while something is in flight', async () => {
     expect(intervalFor(['LIVE'])).toBe(DEFAULT_INTERVALS.slowMs);
     expect(intervalFor(['FAILED'])).toBe(DEFAULT_INTERVALS.slowMs);
-    // Drift has its own interval, so an idle loop still picks up work in
-    // seconds.
     expect(intervalFor([])).toBe(DEFAULT_INTERVALS.slowMs);
     expect(intervalFor(['LIVE', 'APPLYING'])).toBe(DEFAULT_INTERVALS.fastMs);
     expect(intervalFor(['WAITING'])).toBe(DEFAULT_INTERVALS.fastMs);
@@ -1362,8 +1294,6 @@ describe('the attempt fence (ticket 129)', () => {
     const held = await claimNextDeploy(context(first));
     expect(held?.attemptId).toEqual(expect.any(String));
 
-    // Another reconciler pod, arriving after the first attempt's lease aged
-    // out.
     const reclaimed = await claimNextDeploy(
       context(second, {
         db: otherDb,
@@ -1375,7 +1305,6 @@ describe('the attempt fence (ticket 129)', () => {
     expect(reclaimed?.id).toBe(deploy.id);
     expect(reclaimed?.attemptId).not.toBe(held?.attemptId);
 
-    // The first attempt finishes late, at a verdict it no longer owns.
     const outcome = await runAttempt(context(first), held!);
     expect(outcome?.phase).toBe('LOST');
 
@@ -1384,7 +1313,6 @@ describe('the attempt fence (ticket 129)', () => {
     expect(stranded?.phase).toBe('APPLYING');
     expect(stranded?.url).toBeNull();
 
-    // Logged, or the stopped attempt reads as a hung rollout.
     const events = await database()
       .db.select()
       .from(attemptEvents)
@@ -1405,8 +1333,6 @@ describe('the attempt fence (ticket 129)', () => {
     const adapter = new FakeDeployAdapter();
     const held = await claimNextDeploy(context(adapter));
 
-    // One tick short of the timeout. An upload that emits only `log` events
-    // writes no row update of its own.
     const later = new Date(FROZEN.getTime() + DEFAULT_CLAIM_TIMEOUT_MS - 1);
     const beating = context(adapter, { clock: { now: () => later } });
     expect(await heartbeatAttempt(beating, deploy.id, held!.attemptId)).toBe(
@@ -1414,8 +1340,6 @@ describe('the attempt fence (ticket 129)', () => {
     );
     expect((await deployRow(deploy.id))?.updatedAt).toEqual(later);
 
-    // Past the original lease but inside the renewed one, so nothing reclaims
-    // it.
     const afterOriginalLease = new Date(
       FROZEN.getTime() + DEFAULT_CLAIM_TIMEOUT_MS + 1,
     );
@@ -1425,7 +1349,6 @@ describe('the attempt fence (ticket 129)', () => {
       ),
     ).toBeNull();
 
-    // A heartbeat from a superseded attempt answers false, so it stops early.
     expect(
       await heartbeatAttempt(beating, deploy.id, crypto.randomUUID()),
     ).toBe(false);
@@ -1436,8 +1359,6 @@ describe('the attempt fence (ticket 129)', () => {
     const adapter = new FakeDeployAdapter();
     const held = await claimNextDeploy(context(adapter));
 
-    // A reclaim needs DEFAULT_CLAIM_TIMEOUT_MS without a refresh, so it lands
-    // past DEPLOY_ATTEMPT_MAX_MS, while the attempt runs without refreshing.
     const afterCap = FROZEN.getTime() + DEPLOY_ATTEMPT_MAX_MS;
     const observing = context(adapter, {
       clock: { now: () => new Date(afterCap) },
@@ -1445,7 +1366,6 @@ describe('the attempt fence (ticket 129)', () => {
     expect(
       await heartbeatAttempt(observing, deploy.id, held!.attemptId, false),
     ).toBe(true);
-    // Read-only past the cap, so the lease still expires on schedule.
     expect((await deployRow(deploy.id))?.updatedAt).toEqual(FROZEN);
 
     const reclaimTime = new Date(afterCap + DEFAULT_CLAIM_TIMEOUT_MS + 1);
@@ -1457,8 +1377,6 @@ describe('the attempt fence (ticket 129)', () => {
     );
     expect(reclaimed?.id).toBe(deploy.id);
 
-    // The still-running attempt learns it lost, and stops writing to a log
-    // another attempt owns.
     expect(
       await heartbeatAttempt(
         context(adapter, { clock: { now: () => reclaimTime } }),
@@ -1471,7 +1389,6 @@ describe('the attempt fence (ticket 129)', () => {
 });
 
 describe('cancelling an attempt (§6)', () => {
-  /** The operator's cancel press, against the loop's isolated schema. */
   function operator(): CommandContext {
     return {
       principal: { id: crypto.randomUUID(), displayName: 'Jordan' },
@@ -1505,8 +1422,6 @@ describe('cancelling an attempt (§6)', () => {
     const adapter = new FakeDeployAdapter();
     let finished = false;
     let resumed = 0;
-    // The press lands between the adapter's events with no timer involved, so
-    // the loop must not absorb the second event.
     adapter.apply = async function* () {
       try {
         yield { type: 'status', at: FROZEN, phase: 'APPLYING' };
@@ -1525,20 +1440,16 @@ describe('cancelling an attempt (§6)', () => {
     const outcome = await runAttempt(context(adapter), claimed!);
 
     expect(outcome?.phase).toBe('FAILED');
-    // The generator was returned: its `finally` ran, and it never resumed
-    // past the event the cancel arrived on.
     expect(finished).toBe(true);
     expect(resumed).toBe(1);
 
     const row = await deployRow(deploy.id);
     expect(row).toMatchObject({
       phase: 'FAILED',
-      // A cancellation blames neither a developer nor the platform.
       reason: null,
       blame: null,
       detail: 'cancelled by Jordan',
       cancelRequestedBy: 'Jordan',
-      // Settled by the attempt that held the claim, through its fence.
       attemptId: claimed!.attemptId,
     });
 
@@ -1573,12 +1484,9 @@ describe('cancelling an attempt (§6)', () => {
     );
     expect(reclaimed?.attemptId).not.toBe(held?.attemptId);
 
-    // The press lands on a row the second attempt now holds.
     const pressed = await cancelDeploy({ id: deploy.id }, operator());
     expect(pressed.ok).toBe(true);
 
-    // The first attempt's fence no longer matches, so neither the request nor
-    // the verdict is its own.
     const late = await runAttempt(context(first), held!);
     expect(late?.phase).toBe('LOST');
     const stranded = await deployRow(deploy.id);
@@ -1602,8 +1510,6 @@ describe('cancelling an attempt (§6)', () => {
     await runDeployPass(context(new FakeDeployAdapter()));
     expect((await deployRow(first.deploy.id))?.phase).toBe('LIVE');
 
-    // A second intent for the same pair, and the pointer moved onto it the way
-    // `placeIntent` moves it.
     const db = database().db;
     const [newer] = await db
       .insert(builds)
@@ -1637,7 +1543,6 @@ describe('cancelling an attempt (§6)', () => {
       value: { deployId: later!.id, phase: 'FAILED' },
     });
 
-    // The pointer returns to the previous release, which `deployApp` reads.
     const [desired] = await db
       .select()
       .from(componentTargetDesired)
@@ -1674,14 +1579,12 @@ describe('the post-LIVE soak (§6)', () => {
     const adapter = new FakeDeployAdapter({ script: [live] });
     await runDeployPass(context(adapter));
 
-    // Inside the window nothing is judged, however many passes look.
     await runDeployPass(context(adapter, at(DEPLOY_SOAK_MS - 1)));
     expect(await deployRow(deploy.id)).toMatchObject({
       soakedAt: null,
       faultyAt: null,
     });
 
-    // Readiness held, then failed inside the window.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',
@@ -1693,11 +1596,9 @@ describe('the post-LIVE soak (§6)', () => {
     await runDeployPass(context(adapter, at(DEPLOY_SOAK_MS)));
 
     const row = await deployRow(deploy.id);
-    // Still the platform's verdict on the rollout, and still what is desired.
     expect(row?.phase).toBe('LIVE');
     expect(row?.faultyAt).toEqual(judged);
     expect(row?.soakedAt).toBeNull();
-    // Filled the way a red attempt is filled: the blame is core's derivation.
     expect(row?.reason).toBe('STARTUP_FAILED');
     expect(row?.blame).toBe(BLAME.STARTUP_FAILED);
     expect(row?.detail).toContain('back-off');
@@ -1716,7 +1617,6 @@ describe('the post-LIVE soak (§6)', () => {
       events.some((event) => event.line?.includes('faulty after readiness')),
     ).toBe(true);
 
-    // Judged once: a later recovery clears drift and keeps the soak's verdict.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'LIVE',
@@ -1735,8 +1635,6 @@ describe('the post-LIVE soak (§6)', () => {
     const adapter = new FakeDeployAdapter({ script: [live] });
     await runDeployPass(context(adapter));
 
-    // A failed Flux upgrade whose conditions name no reason. Core must not
-    // guess one: an image that stopped pulling is not the developer's fault.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',
@@ -1769,8 +1667,6 @@ describe('the post-LIVE soak (§6)', () => {
     const adapter = new FakeDeployAdapter({ script: [live] });
     await runDeployPass(context(adapter));
 
-    // A restart inside the window: same digest, pods being replaced, no
-    // verdict.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'WAITING',
@@ -1782,7 +1678,6 @@ describe('the post-LIVE soak (§6)', () => {
       faultyAt: null,
     });
 
-    // The restarted pods crash-loop.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',
@@ -1814,7 +1709,6 @@ describe('the post-LIVE soak (§6)', () => {
       reason: null,
     });
 
-    // Past the window the same observation is drift, with no blame.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',
@@ -1835,8 +1729,6 @@ describe('the post-LIVE soak (§6)', () => {
     const adapter = new FakeDeployAdapter({ script: [live] });
     await runDeployPass(context(adapter));
 
-    // A later intent re-applied the object, which fails under its digest, so
-    // the newer row carries it.
     adapter.place('hr/apps/web', {
       ref: 'hr/apps/web',
       phase: 'FAILED',

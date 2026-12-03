@@ -14,10 +14,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// Session is a passed attestation's session, which a boot's later requests
-// go over: each is signed by the session's AK, as the confirm is. The AK's
-// wrapped blobs load again under the SRK, which the TPM derives the same
-// until it is cleared, so nothing stays loaded between requests.
 type Session struct {
 	ID    string
 	Nonce []byte
@@ -25,7 +21,6 @@ type Session struct {
 	akPublic, akPrivate []byte
 }
 
-// Sign has the session's AK sign SHA-256 of data.
 func (s *Session) Sign(rw io.ReadWriter, data []byte) ([]byte, error) {
 	srk, _, err := tpm2.CreatePrimary(rw, tpm2.HandleOwner, tpm2.PCRSelection{}, "", "", SRKTemplate)
 	if err != nil {
@@ -40,12 +35,8 @@ func (s *Session) Sign(rw io.ReadWriter, data []byte) ([]byte, error) {
 	return akSign(rw, ak, *AKTemplate.ECCParameters.Sign, data)
 }
 
-// ErrNoBoot is fleetd answering that it serves this session no boot
-// route: a fleetd without the boot executor, or one that holds no run for
-// the session.
 var ErrNoBoot = errors.New("fleetd serves no boot run for this session")
 
-// Boot sends a boot's requests over a passed session, numbering them.
 type Boot struct {
 	BaseURL string
 	HTTP    *http.Client
@@ -56,15 +47,12 @@ type Boot struct {
 	seq uint64
 }
 
-// Run asks fleetd what this boot does.
 func (b *Boot) Run(ctx context.Context) (protocol.BootRun, error) {
 	var run protocol.BootRun
 	err := b.send(ctx, protocol.PathBootRun, nil, &run)
 	return run, err
 }
 
-// Report tells fleetd where the run is. An error means fleetd did not take
-// it, and the run goes no further.
 func (b *Boot) Report(ctx context.Context, r protocol.BootReport) error {
 	return b.send(ctx, protocol.PathBootReport, &r, nil)
 }

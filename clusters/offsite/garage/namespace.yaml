@@ -1,5 +1,4 @@
 ---
-# hostNetwork and a hostPath volume are above the baseline profile.
 apiVersion: v1
 kind: Namespace
 metadata:

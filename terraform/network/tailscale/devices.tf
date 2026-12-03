@@ -1,4 +1,3 @@
-# Keys are MagicDNS hostnames without the tailnet domain.
 locals {
   tailnet_domain = local.fleet.tailnet
 
@@ -60,7 +59,5 @@ resource "tailscale_device_tags" "devices" {
   device_id = data.tailscale_device.devices[each.key].node_id
   tags      = each.value.tags
 
-  # The API rejects a tag until the ACL's tagOwners lists it, and no reference
-  # orders this after tailscale_acl.this.
   depends_on = [tailscale_acl.this]
 }

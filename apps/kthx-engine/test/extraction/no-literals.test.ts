@@ -1,7 +1,3 @@
-/**
- * Shipped source may not name this installation or hold a cloud project id, and
- * nothing may import outside the package and its declared dependencies.
- */
 import { describe, expect, test } from 'bun:test';
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -22,10 +18,8 @@ import { FUNCTION_TARGETS } from '../../src/functions/contract.ts';
 
 const APP = join(import.meta.dir, '../..');
 
-/** The one file allowed to describe installation-shaped values in prose. */
 const SCHEMA = 'src/config/manifest.schema.ts';
 
-/** Matched case-insensitively on word boundaries, so derivatives match too. */
 const INSTALLATION_LITERALS = [
   'lolwtf\\.ca',
   'pulsifer\\.ca',
@@ -37,13 +31,9 @@ const INSTALLATION_LITERALS = [
   'harmonia',
 ];
 
-// A cloud project id. Requiring a hyphen or digit tells it from an English
-// word, and only quoted runs are checked since the shape is common in prose.
 const PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const NOT_A_WORD = /[-\d]/;
 
-// Project-id-shaped vocabulary, the same in every installation. Lists come
-// from the source so a new entry needs no edit here.
 const PROJECT_ID_ALLOWLIST = new Set<string>([
   ...targetAdapterSchema.options,
   ...storeAdapterSchema.options,
@@ -54,16 +44,13 @@ const PROJECT_ID_ALLOWLIST = new Set<string>([
   ...PRESET_DEPENDENCIES,
   ...PRESET_VERCEL_FRAMEWORKS,
   ...ARTIFACT_TYPES,
-  // An encoding, a digest algorithm, a checksum utility and a workflow key.
   'base64',
   'sha256',
   'sha256sum',
   'run-name',
-  // A GCS checksum, an HTTP header and a byte encoding.
   'crc32c',
   'content-type',
   'latin1',
-  // Supply-chain posture keys and signing tool vocabulary.
   'source-receipt',
   'backend-provenance',
   'core-signature',
@@ -75,43 +62,30 @@ const PROJECT_ID_ALLOWLIST = new Set<string>([
   'artifact-digest',
   'sign-blob',
   'sign-and-create',
-  // BuildKit's reference type for attestations, then verifier tool names.
   'attestation-manifest',
   'slsa-verifier',
   'verify-image',
   'verify-signature',
-  // A logo mark name.
   'google-cloud',
-  // A proposal source name.
   'kthx-file',
-  // The source bucket in DEFAULT_PLACEHOLDER_MANIFEST.
   'bluenose-spindrift-source',
-  // Header names used outside src/web/, listed one at a time so the rest of
-  // each file stays scanned.
   'set-cookie',
   'x-forwarded-for',
   'user-agent',
   'x-vercel-digest',
   'www-authenticate',
-  // The fixed username Artifact Registry takes with an access token.
   'oauth2accesstoken',
-  // A header name in packages/archive, which is scanned as shipped source.
   'content-length',
   ...FUNCTION_TARGETS,
-  // A platform's language runtime and websocket subprotocol names.
   'nodejs22',
   'trace-v1',
 ]);
 
-/** The product's own name and prefixes, the same in every installation. */
 const PRODUCT_NAMESPACE =
   /^(kthx-engine|kthx-apps?|kthx-datastores|kthx-build|spindrift)(-|$)/;
 
-/** An abbreviated commit or digest prefix, which has the project-id shape. */
 const OBJECT_ID = /^[0-9a-f]{6,40}$/;
 
-// The project-id scan skips browser source, where web vocabulary is all
-// lowercase hyphenated words. The literal scan still covers it.
 const BROWSER_SOURCE = (path: string): boolean =>
   path.startsWith('src/web/') || path.endsWith('.html');
 
@@ -134,8 +108,6 @@ function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
-// Comments are scanned everywhere except the manifest schema, whose prose
-// describes installation-shaped values.
 function scannable(file: SourceFile): string {
   return file.path === SCHEMA ? stripComments(file.source) : file.source;
 }
@@ -153,7 +125,6 @@ function findLiterals(files: SourceFile[]): string[] {
   return offenders;
 }
 
-/** Any quote style, since quote style is a formatter setting. */
 const QUOTED = /['"`]([^'"`\n]{6,30})['"`]/g;
 
 function findProjectIds(files: SourceFile[]): string[] {
@@ -161,7 +132,6 @@ function findProjectIds(files: SourceFile[]): string[] {
   for (const file of files) {
     if (BROWSER_SOURCE(file.path)) continue;
     const source = scannable(file);
-    // Import specifiers are package names, which the import scan polices.
     const imported = new Set(
       importSpecifiers(source).flatMap((specifier) => specifier.split('/')),
     );
@@ -179,8 +149,6 @@ function findProjectIds(files: SourceFile[]): string[] {
   return offenders;
 }
 
-// Anchored at line start, stopped by a semicolon and newline-free in the
-// specifier, so a class followed by prose ending in "from" is not an import.
 const FROM_IMPORT = /^(?:import|export)\b[^;]*?from\s*['"]([^'"\n]+)['"]/gm;
 const BARE_IMPORT = /^import\s*['"]([^'"\n]+)['"]/gm;
 
@@ -209,7 +177,6 @@ function findForeignImports(files: SourceFile[]): string[] {
         continue;
       }
       if (specifier === 'bun') continue;
-      // A subpath import such as `react-dom/client` is declared as `react-dom`.
       const packageName = specifier.startsWith('@')
         ? specifier.split('/').slice(0, 2).join('/')
         : (specifier.split('/')[0] ?? specifier);
@@ -221,7 +188,6 @@ function findForeignImports(files: SourceFile[]): string[] {
   return offenders;
 }
 
-/** No extension allowlist: an unlisted file type is where a literal hides. */
 async function readSource(dir: string): Promise<SourceFile[]> {
   const entries = await readdir(join(APP, dir), {
     withFileTypes: true,
@@ -240,7 +206,6 @@ async function readSource(dir: string): Promise<SourceFile[]> {
   );
 }
 
-/** A workspace package's source, minus the tests the image does not serve. */
 async function packageSource(dir: string): Promise<SourceFile[]> {
   return (await readSource(dir)).filter(
     (file) => !/\.test\.tsx?$/.test(file.path),
@@ -256,8 +221,6 @@ async function readFiles(...paths: string[]): Promise<SourceFile[]> {
   );
 }
 
-// The literal scans cover what the image ships; the import scan covers this
-// package alone.
 const src = await readSource('src');
 const shipped = [...src, ...(await packageSource('../../packages/archive'))];
 const everything = [

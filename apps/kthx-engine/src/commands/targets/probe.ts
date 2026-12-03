@@ -1,7 +1,3 @@
-/**
- * `probeCluster`: read a cluster's namespaces, chart sources and gateways
- * before connecting it. Writes nothing; an unreachable cluster still connects.
- */
 import { z } from 'zod';
 import type { ClusterProbe } from '../../adapters/deploy/contract.ts';
 import { connectionProposal } from '../../domain/target-onboarding.ts';
@@ -18,7 +14,6 @@ export type ProbeClusterInput = z.infer<typeof probeClusterInput>;
 
 export interface ProbeClusterResult {
   readonly probe: ClusterProbe;
-  /** Values lent by an existing Target, kept apart from what the cluster said. */
   readonly proposal: TargetConnectionProposal;
 }
 
@@ -26,7 +21,6 @@ export const probeCluster: Command<
   ProbeClusterInput,
   ProbeClusterResult
 > = async (input, context) => {
-  // The probe presents the controller's own token to `apiServer`.
   if (context.principal.kind !== 'human') {
     return failed(
       'FORBIDDEN',

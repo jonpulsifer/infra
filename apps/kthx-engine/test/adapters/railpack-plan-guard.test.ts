@@ -1,8 +1,3 @@
-/**
- * Runs the zero-config arm's start-command guard as the workflow ships it.
- * railpack's Go provider runs `go build -o out` with no package, so a library
- * at the module root compiles to a non-executable archive and still exits 0.
- */
 import { describe, expect, test } from 'bun:test';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -71,10 +66,6 @@ function buildCommands(plan: Plan): string[] {
   return (build?.commands ?? []).map((c) => c.cmd);
 }
 
-/**
- * The parts of `railpack prepare` v0.35.0's plan for `apps/view-counter` that
- * the step reads: a library at the module root and a bare `./out` start.
- */
 function viewCounterPlan(): Plan {
   return {
     deploy: { startCommand: './out' },
@@ -102,7 +93,6 @@ describe('“Make the plan check its own start command”', () => {
   });
 
   test('a start command carrying arguments names no file and is left alone', async () => {
-    // An interpreter that cannot find its script already fails loudly at exec.
     const plan = viewCounterPlan();
     plan.deploy.startCommand = 'node server.js';
     expect(buildCommands(await guard(plan))).toEqual([
@@ -125,7 +115,6 @@ describe('“Make the plan check its own start command”', () => {
   });
 
   test('the failing layer names the defect rather than showing a bare test', async () => {
-    // BuildKit prints `customName` as the layer's name.
     const build = (await guard(viewCounterPlan())).steps.find(
       (s) => s.name === 'build',
     );
@@ -135,8 +124,6 @@ describe('“Make the plan check its own start command”', () => {
   });
 
   test('the guard runs on the arm that writes the plan it reads', async () => {
-    // A guard gated on an output nothing sets silently never runs. Only the
-    // zero-config arm writes `plan`.
     const guard = await step(GUARD_STEP);
     expect(guard.if).toBe("steps.frontend.outputs.plan != ''");
     expect(guard.env?.PLAN).toContain('steps.frontend.outputs.plan');
@@ -144,8 +131,6 @@ describe('“Make the plan check its own start command”', () => {
   });
 
   test('the appended check rejects the package archive that shipped', async () => {
-    // `go build -o` on a non-main package writes an ar archive at 0644, and
-    // Linux runs nothing without an execute bit, even for root.
     const workspace = await mkdtemp(join(tmpdir(), 'kthx-engine-plan-guard-'));
     try {
       await writeFile(join(workspace, 'out'), '!<arch>\n__.PKGDEF', {

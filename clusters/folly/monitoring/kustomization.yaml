@@ -20,7 +20,6 @@ resources:
   - fleetd-rules.yaml
   - ../../base/monitoring
   - secret.sops.yaml
- # - unpoller
 components:
   - ../../base/monitoring/grafana-mate
 patches:
@@ -38,9 +37,6 @@ patches:
       - op: replace
         path: /spec/maxHistory
         value: 2
-  # VictoriaLogs is shared with offsite, so folly adds its own affinity. No node
-  # is tainted, so this term alone keeps log writes off the control-plane
-  # node's disk, which etcd shares.
   - target:
       group: helm.toolkit.fluxcd.io
       version: v2

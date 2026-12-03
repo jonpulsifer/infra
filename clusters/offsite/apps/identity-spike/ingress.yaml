@@ -1,6 +1,4 @@
 ---
-# The first label of tls.hosts[0] is the tailnet hostname. No Funnel: a
-# funnelled request carries no identity headers.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

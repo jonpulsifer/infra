@@ -1,12 +1,3 @@
-/**
- * Sets how an existing Component is reached. `reach` and `auth` are one
- * decision, so one act sets both. A running release keeps its answer until the
- * next Deploy.
- *
- * A new reach moves the Component's names into a zone serving it. A pinned zone
- * that does not serve the new reach refuses the change, so the names cannot
- * move to a zone nobody chose: clear or change the zone first.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { components } from '../../db/schema.ts';
@@ -30,10 +21,6 @@ import { type Command, failed, ok } from '../types.ts';
 export const setComponentReachInput = z
   .object({
     componentId: z.uuid(),
-    /**
-     * Both required, neither defaulted: an omitted `auth` would silently
-     * re-assert `proxy`.
-     */
     reach: z.enum(['none', 'private', 'public']),
     auth: z.enum(['none', 'proxy']),
   })
@@ -46,10 +33,6 @@ export interface SetComponentReachResult {
   readonly componentId: string;
   readonly reach: Reach;
   readonly auth: Auth;
-  /**
-   * Targets whose live release pins a different `reach` or `auth`, as
-   * `<vessel>/<adapter>`, sorted. Each picks the change up on its next Deploy.
-   */
   readonly pendingRelease: readonly string[];
 }
 
@@ -99,7 +82,6 @@ const setReach: Command<
     }
   }
 
-  // Written and read back in one statement, so the row cannot change in between.
   const [row] = await context.db
     .update(components)
     .set({

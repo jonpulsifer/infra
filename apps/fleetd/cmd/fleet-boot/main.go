@@ -1,9 +1,3 @@
-// fleet-boot is what the lab's own RAM boot image runs (nix/images/fleet-boot.nix): it sets the
-// clock, attests the machine against fleetd as tink-attest does from HookOS, then asks fleetd,
-// over the session that passed, what this boot does, and runs it. Its command line, which the UKI
-// signs, names fleetd's device flow (fleet_attest_url), the NTP server (fleet_ntp_server) and the
-// syslog receiver (syslog_host). A boot fleetd holds no run for, and a fleetd that serves no boot
-// route, leave the machine waiting here, attested, until it is turned off or booted again.
 package main
 
 import (
@@ -29,8 +23,7 @@ const (
 	tpmDevice = "/dev/tpmrm0"
 	eventLog  = "/sys/kernel/security/tpm0/binary_bios_measurements"
 	efiVars   = "/sys/firmware/efi/efivars"
-	// ramDir holds the download and the mounts, on a tmpfs of its own.
-	ramDir = "/run/fleet-boot"
+	ramDir    = "/run/fleet-boot"
 )
 
 func main() {
@@ -56,7 +49,6 @@ func run(ctx context.Context, log *logger, url, ntp string) error {
 	if err != nil {
 		return err
 	}
-	// The clock waits for the route the NTP server is reached over.
 	setClock(ntp, log)
 	for _, d := range fleetboot.Inventory("/sys") {
 		log.Printf("disk %s", d)
@@ -78,7 +70,6 @@ func run(ctx context.Context, log *logger, url, ntp string) error {
 	res, err := eachMAC(macs, log.Printf, func(mac string) (*client.Result, error) {
 		m := client.LocalMachine(serial, uuid, mac)
 		log.Printf("attesting serial %s mac %s against %s", m.Serial, m.MAC, url)
-		// One LLDP listener serves every try with this MAC.
 		network := once(client.Network(m.MAC, log.Printf))
 		return attest(ctx, 5, 30*time.Second, log.Printf, func(ctx context.Context) (*client.Result, error) {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -138,10 +129,6 @@ func run(ctx context.Context, log *logger, url, ntp string) error {
 	return e.Run(ctx, r)
 }
 
-// attest runs the attestation until it passes, fleetd gives a verdict, or
-// tries runs fail, with pause between them. A verdict is fleetd refusing
-// the machine (400) or failing its evidence (403), which another try of the
-// same boot gets again.
 func attest(ctx context.Context, tries int, pause time.Duration, logf func(string, ...any), once func(context.Context) (*client.Result, error)) (*client.Result, error) {
 	var err error
 	for try := 1; try <= tries; try++ {
@@ -165,9 +152,6 @@ func attest(ctx context.Context, tries int, pause time.Duration, logf func(strin
 	return nil, fmt.Errorf("the machine did not attest in %d tries: %w", tries, err)
 }
 
-// eachMAC attests with each candidate boot MAC in turn while fleetd refuses
-// the claim (400), which a MAC NetBox does not hold for the serial draws, and
-// stops at a pass or any other answer.
 func eachMAC(macs []string, logf func(string, ...any), try func(mac string) (*client.Result, error)) (*client.Result, error) {
 	var err error
 	for _, mac := range macs {
@@ -184,7 +168,6 @@ func eachMAC(macs []string, logf func(string, ...any), try func(mac string) (*cl
 	return nil, err
 }
 
-// once answers what f answered the first time, as often as it is asked.
 func once[T any](f func() T) func() T {
 	var v T
 	var o sync.Once
@@ -194,13 +177,10 @@ func once[T any](f func() T) func() T {
 	}
 }
 
-// runAsker is the run request of a passed session.
 type runAsker interface {
 	Run(context.Context) (protocol.BootRun, error)
 }
 
-// askRun asks fleetd for the boot's run, trying again on an outage. A
-// fleetd that serves no run for the session answers an empty one.
 func askRun(ctx context.Context, b runAsker, tries int, pause time.Duration, logf func(string, ...any)) (protocol.BootRun, error) {
 	var err error
 	for try := 1; try <= tries; try++ {
@@ -224,8 +204,6 @@ func askRun(ctx context.Context, b runAsker, tries int, pause time.Duration, log
 	return protocol.BootRun{}, fmt.Errorf("fleetd did not answer the run request: %w", err)
 }
 
-// openTPM waits for the TPM's resource manager, which appears once the
-// TPM's driver has probed.
 func openTPM(ctx context.Context, wait time.Duration) (interface {
 	Read([]byte) (int, error)
 	Write([]byte) (int, error)

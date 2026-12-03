@@ -1,6 +1,3 @@
-# An existing key signs; the module provisions the attestor and note and registers the key's
-# latest version. The identity running the plan needs roles/cloudkms.viewer on the key.
-
 module "supply_chain" {
   source = "../.."
 

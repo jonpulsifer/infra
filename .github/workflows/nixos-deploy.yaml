@@ -25,12 +25,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    # The pi4 hosts build natively on aarch64, and radiopi0 cross-compiles from
-    # aarch64-linux, so neither needs qemu.
     runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
-      id-token: write # required for the Tailscale OIDC / workload-identity exchange
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -49,8 +47,6 @@ jobs:
       - name: Build ${{ inputs.host }}
         run: nix build .#nixosConfigurations.${{ inputs.host }}.config.system.build.toplevel
 
-      # Trades the job's GitHub OIDC token for a short-lived tag:ci auth key, as
-      # declared in terraform/network/tailscale/github_actions.tf.
       - name: Join tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
@@ -65,8 +61,6 @@ jobs:
 
       - name: Deploy ${{ inputs.host }}
         env:
-          # The hosts are reached only over the tailnet, so a new host key is
-          # accepted on first contact.
           NIX_SSHOPTS: -o StrictHostKeyChecking=accept-new
         run: |
           nix shell --inputs-from . nixpkgs#nixos-rebuild-ng -c \

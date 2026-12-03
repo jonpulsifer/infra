@@ -1,7 +1,3 @@
-/**
- * `openPrerequisiteRemediation`: open a pull request with the Terraform that
- * clears one unmet checklist row. Nothing is marked met until a probe sees it.
- */
 import { z } from 'zod';
 import { targetAdapterSchema } from '../../config/manifest.schema.ts';
 import { PREREQUISITES } from '../../domain/capabilities.ts';
@@ -19,7 +15,6 @@ import { remediationSubject } from './remediation.ts';
 export const openPrerequisiteRemediationInput = z
   .object({
     vessel: z.string().trim().min(1),
-    /** Omitted for a row on the vessel's own checklist. */
     adapter: targetAdapterSchema.optional(),
     prerequisite: z.enum([...PREREQUISITES, ...VESSEL_PREREQUISITES]),
   })
@@ -32,7 +27,6 @@ export type OpenPrerequisiteRemediationInput = z.infer<
 export interface OpenPrerequisiteRemediationResult {
   readonly pullRequest: number;
   readonly branch: string;
-  /** The file the stanza was written to. */
   readonly path: string;
   readonly createdFile: boolean;
   readonly prerequisiteMet: false;
@@ -81,8 +75,6 @@ export const openPrerequisiteRemediation: Command<
   }
 
   const remediation = remediationFor(
-    // Composed from the stored row and never from client Terraform, so a
-    // browser cannot open a pull request with arbitrary content.
     row,
     remediationSubject(
       context.manifest,
@@ -101,7 +93,6 @@ export const openPrerequisiteRemediation: Command<
     );
   }
   if (remediation.destination.kind !== 'root') {
-    // The destination's vessel can differ from the vessel the row is on.
     return failed(
       'NOT_DEPLOYABLE',
       `${remediation.destination.vessel} declares no Terraform root, so there is nowhere to open this change — the stanza names what a root would contain, and creating one is not something kthx does`,
@@ -148,7 +139,6 @@ export const openPrerequisiteRemediation: Command<
     if (cause instanceof AlreadyDeclaredError) {
       return failed('NOT_DEPLOYABLE', cause.message);
     }
-    // An unreachable repository is a refusal, never a thrown 500.
     const detail =
       cause instanceof GitHubAccessError
         ? 'check that the App installation still selects it'

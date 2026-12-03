@@ -1,8 +1,3 @@
-/**
- * `listArtifactRegistries` lists the manifest's registry namespaces in order,
- * with any held push credential. It makes no network call; reachability is
- * probed per row on request.
- */
 import { z } from 'zod';
 import {
   type RegistryFlavour,
@@ -18,26 +13,16 @@ export type ListArtifactRegistriesInput = z.infer<
 >;
 
 export interface ArtifactRegistryView {
-  /** As the manifest declares it: host plus one path segment. */
   readonly namespace: string;
   readonly host: string;
   readonly flavour: RegistryFlavour;
-  /**
-   * The manifest's first entry, which a Target with no `reachableRegistries`
-   * pulls from.
-   */
   readonly first: boolean;
-  /**
-   * The account a push credential is held for on this host, or `null` when the
-   * build route's own identity authorizes.
-   */
   readonly credentialUsername: string | null;
   readonly credentialUpdatedAt: string | null;
 }
 
 export interface ListArtifactRegistriesResult {
   readonly registries: readonly ArtifactRegistryView[];
-  /** False without an installation keyring, where no token can be sealed. */
   readonly canHoldCredentials: boolean;
 }
 

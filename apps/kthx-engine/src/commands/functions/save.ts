@@ -1,8 +1,3 @@
-/**
- * `saveFunction` upserts a Function and deploys it inline. A failed deploy is
- * recorded on the row and still answers `ok`; only a target with no deployer
- * refuses. Switching target removes the old deployment first, best effort.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FunctionRow } from '../../db/schema.ts';
@@ -29,7 +24,6 @@ export const saveFunctionInput = z
       }),
     target: z.enum(FUNCTION_TARGETS),
     source: z.string().min(1).max(1_000_000),
-    /** One Save's changes: a string sets, `null` deletes, absent keeps. */
     env: z
       .record(
         z.string().regex(ENV_NAME_PATTERN),
@@ -54,8 +48,6 @@ export const saveFunction: Command<
     where: (rows, { eq }) => eq(rows.name, input.name),
   });
 
-  // Without a keyring the saved envelope cannot be opened, and merging from {}
-  // would erase it on the row and the live function, so any change is refused.
   const sealer = context.adapters.functionEnv?.() ?? null;
   if (sealer === null && existing?.env != null) {
     return failed(

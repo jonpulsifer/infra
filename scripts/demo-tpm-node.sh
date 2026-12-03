@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# The attestation story from the node's side, told through its tpm-reattest pod.
-#
-#   demo-tpm-node.sh <node>            # riptide, surge
-#   DEMO_PAUSE=1 demo-tpm-node.sh surge  # wait for Enter between acts
-#
-# Read-only on the node: it reads SMBIOS, the TPM's properties, PCRs, NV certificates and the
-# event log, and runs one hourly check against fleetd, the same one the DaemonSet runs each hour.
-# Needs kubectl (context folly), jq and openssl on this machine.
 set -euo pipefail
 node=${1:?usage: demo-tpm-node.sh <node>}
 ctx=${KUBE_CONTEXT:-folly}
@@ -24,7 +16,7 @@ act() { printf '\n\033[1;36m== %s\033[0m\n' "$1"; }
 say() { printf '   \033[2m%s\033[0m\n' "$@"; }
 pause() { if [ -n "${DEMO_PAUSE:-}" ]; then read -r -p "   [Enter] " _; fi; }
 OPENSSL=${OPENSSL:-openssl}
-cert() { # <nv index> <label>: pull a DER certificate out of TPM NV and describe it here
+cert() {
   x "tpm2_nvread $1 2>/dev/null | base64 -w0" | base64 -d >"$work/$1.der" || true
   if [ -s "$work/$1.der" ]; then
     printf '   %s (NV %s, %s bytes)\n' "$2" "$1" "$(wc -c <"$work/$1.der")"
@@ -61,7 +53,6 @@ x 'tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements 2>/dev/null'
 printf '   %s events in this boot\n' "$(grep -c '^- EventNum' "$work/eventlog.yaml")"
 echo "   per PCR:"
 grep -E '^  PCRIndex:' "$work/eventlog.yaml" | awk '{c[$2]++} END {for (p in c) printf "     PCR %-2s %s events\n", p, c[p]}' | sort -k2 -n
-# One line per event: pcr, type, sha256 digest, variable name (PCR 7), device path hex (PCR 4).
 awk '
   function flush() { if (pcr != "") printf "%s|%s|%s|%s|%s\n", pcr, type, d256, name, path }
   /^- EventNum/ {flush(); pcr=""; type=""; d256=""; name=""; path=""; alg=""}

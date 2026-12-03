@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Compares each folly node's NetBox device with what the node reports over the Talos API, or
-# prints one node's observed entry.
-#
-#   inventory.sh check [--record]
-#                       every active or failed node in NetBox; exits 1 on drift.
-#                       --record writes a NetBox journal entry when a node's findings change and keeps the `drift` tag on
-#                       the drifting devices.
-#   inventory.sh observe [--insecure] <address>
-#                       one node's entry; --insecure for a node in maintenance mode
-#
-# NetBox access is scripts/lib/netbox.sh's environment.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -23,8 +12,6 @@ usage() {
   exit 64
 }
 
-# One node's reported facts as JSON in the inventory's field names. secure_boot is null in
-# maintenance mode, which has no SecurityState.
 observe() {
   local address="$1"
   shift
@@ -44,8 +31,6 @@ observe() {
   }'
 }
 
-# record <node> <findings>: journal a change in the node's findings on its device and keep the
-# `drift` tag on it while it has any. An empty finding clears the tag.
 record() {
   local node="$1" findings="$2" device id tagged last comments tags kind drifting
   device="$(nb GET "dcim/devices/?site=folly&name=$(jq -rn --arg v "$node" '$v | @uri')" | jq -c '.results[0] // empty')"
@@ -75,9 +60,6 @@ record() {
   fi
 }
 
-# What NetBox records of each folly kubernetes-node device that is planned, active or failed,
-# keyed by name, in the observed entry's field names, with its status and primary address. The
-# NIC is the device's first interface with a primary MAC.
 netbox_nodes() {
   local devices interfaces
   devices="$(nb_list "dcim/devices/?site=folly&role=kubernetes-node&status=planned&status=active&status=failed")"

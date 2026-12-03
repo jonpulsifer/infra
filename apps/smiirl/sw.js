@@ -1,6 +1,3 @@
-// The shell is cached so the app opens without the network; the counter's
-// state never is, because a stale number is worse than no number. Every
-// answer refreshes the cache, so a new deploy wins on the first load online.
 const SHELL = "smiirl-shell";
 const ASSETS = ["/", "/icon.svg", "/icon.png", "/manifest.webmanifest"];
 

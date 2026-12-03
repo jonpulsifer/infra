@@ -10,13 +10,11 @@ import (
 
 var errFakeKilled = errors.New("fake: killed")
 
-// exit (test-driven) and Kill (pool-driven) resolve the same exit channel
-// once, as a real process can exit on its own or be killed.
 type fakeProc struct {
 	exitCh chan error
 	once   sync.Once
-	waited atomic.Bool // someone is Wait()ing, so this process gets reaped
-	killed atomic.Bool // Kill was called; drain tests assert ordering against it
+	waited atomic.Bool
+	killed atomic.Bool
 }
 
 func newFakeProc() *fakeProc {
@@ -34,13 +32,10 @@ func (p *fakeProc) Kill() error {
 	return nil
 }
 
-// exit simulates the guest's own "poweroff -f".
 func (p *fakeProc) exit(err error) {
 	p.once.Do(func() { p.exitCh <- err })
 }
 
-// fakeLaunch records every launch, so the boot sequence is testable without
-// KVM.
 type fakeLaunch struct {
 	mu    sync.Mutex
 	calls []fakeCall
@@ -60,7 +55,6 @@ func (f *fakeLaunch) Start(name string, args []string, stdout, stderr *os.File) 
 	return p, nil
 }
 
-// last returns the most recent call to the named binary.
 func (f *fakeLaunch) last(name string) (fakeCall, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -72,7 +66,6 @@ func (f *fakeLaunch) last(name string) (fakeCall, bool) {
 	return fakeCall{}, false
 }
 
-// all returns every recorded call, oldest first.
 func (f *fakeLaunch) all() []fakeCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -90,7 +83,7 @@ func TestFakeProcKillThenExitDoesNotBlockOrPanic(t *testing.T) {
 	if err := p.Kill(); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
-	p.exit(nil) // must not panic or deadlock even though Kill already resolved it
+	p.exit(nil)
 	if err := p.Wait(); err != errFakeKilled {
 		t.Fatalf("Wait: got %v, want errFakeKilled", err)
 	}

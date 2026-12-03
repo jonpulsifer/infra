@@ -1,5 +1,3 @@
-# LAN time service on the anchors (capsule, spore and forge). Each syncs from NTS sources and polls
-# the other anchors, and orphan mode keeps a common stratum 10 timebase if every upstream fails.
 { lib, name, ... }:
 let
   lab = import ../lib/anchor.nix;
@@ -14,8 +12,6 @@ in
   services.chrony = {
     enable = true;
     enableNTS = true;
-    # With enableNTS, chrony selects only sources that answer NTS-KE on tcp/4460. A server
-    # without NTS is silently unselectable.
     servers = [
       "time.nrc.ca"
       "time.cloudflare.com"

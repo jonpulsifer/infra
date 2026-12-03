@@ -22,8 +22,6 @@ spec:
                   - agents-sandbox
         kinds:
           - kind: HTTPRoute
-    # oauth2-proxy's host is in the App zone (KTHX_ENGINE_DOMAIN), and its route
-    # lives in its own namespace, so this listener names both.
     - name: oauth2-tls
       protocol: HTTPS
       port: 443
@@ -40,8 +38,6 @@ spec:
               kubernetes.io/metadata.name: oauth2-proxy
         kinds:
           - kind: HTTPRoute
-    # Prowler authenticates its own users. A listener with no `allowedRoutes`
-    # admits only `default`, so this one names prowler's namespace.
     - name: prowler-tls
       protocol: HTTPS
       port: 443

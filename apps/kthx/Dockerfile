@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-# The kthx server and the CLI tarball it serves. The server runs from source.
-# The chart runs it as uid 65532 on a read-only root; `/tmp` is writable.
 FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
@@ -17,15 +15,12 @@ WORKDIR /app
 COPY . .
 RUN bun x "turbo@${TURBO_VERSION}" prune kthx --docker
 
-# Runtime dependencies only, from the repo lockfile.
 FROM base AS deps
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/bun.lock ./bun.lock
 RUN bun install --frozen-lockfile --production
 
-# The CLI is packed in the same image, so it matches the server that serves it.
-# It bundles `@repo/kthx` and the bucket client in `@repo/archive`.
 FROM deps AS cli
 WORKDIR /app
 COPY --from=pruner /app/out/full/apps/kthx ./apps/kthx
@@ -37,21 +32,15 @@ FROM cgr.dev/chainguard/node:latest@sha256:d33f3c8d96a230358551e4fe707ea41aad486
 ENV NODE_ENV=production \
   PORT=8080
 WORKDIR /app
-# World-readable: the runtime uid owns nothing in the image.
 COPY --from=deps --chmod=755 /app ./
 COPY --from=pruner --chmod=755 /app/out/full/apps/kthx/server ./apps/kthx/server
 COPY --from=pruner --chmod=755 /app/out/full/apps/kthx/cli ./apps/kthx/cli
 COPY --from=pruner --chmod=755 /app/out/full/apps/kthx/scripts ./apps/kthx/scripts
-# `deps` has only the workspace manifests and symlinks. `pruner` supplies the
-# sources without a `node_modules`.
 COPY --from=pruner --chmod=755 /app/out/full/packages/archive ./packages/archive
 COPY --from=pruner --chmod=755 /app/out/full/packages/kthx ./packages/kthx
 COPY --from=cli --chmod=755 /app/apps/kthx/dist/kthx.tgz ./apps/kthx/dist/kthx.tgz
-# The same file is in the tarball, so `x-kthx-build` and the installed CLI agree.
 COPY --from=cli --chmod=755 /app/apps/kthx/dist/version.json ./apps/kthx/dist/version.json
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
-# Workspace packages are checked through the `node_modules` symlinks, the path
-# the server resolves them by.
 RUN test -f /app/apps/kthx/server/index.ts \
   && test -f /app/apps/kthx/server/migrations/0001_sites_and_releases.sql \
   && test -f /app/apps/kthx/node_modules/@repo/kthx/landing.html \

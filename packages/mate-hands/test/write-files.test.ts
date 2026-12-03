@@ -1,8 +1,3 @@
-/**
- * `writeFiles`, which writes credentials: modes the daemon's umask does not
- * narrow, a rename over the target that replaces a symlink and does not
- * follow it, and a failure that names its path.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
@@ -20,7 +15,6 @@ import { Hands, removeScratch, scratch } from './support.ts';
 
 const started: Hands[] = [];
 
-/** A daemon started under `umask`, which it inherits. */
 function under(umask: number): { hands: Hands; cwd: string; home: string } {
   const cwd = scratch('stamp');
   const home = scratch('home');

@@ -1,6 +1,4 @@
 ---
-# kthx: one Bun process for `kthx.dev` and the API of every `<name>.kthx.dev`,
-# and one Postgres with a database per site. Flux owns this namespace.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -20,61 +18,34 @@ spec:
     gateway:
       name: kthx-apps
       namespace: kthx-apps
-    # CD rewrites this digest on each kthx build on main (`.github/containers.json`).
     image: ghcr.io/jonpulsifer/kthx:latest@sha256:90fee3d1318079323eb3211e29134da0f48427e65497894dd94ff1fbbceed8df
     zone: kthx.dev
-    # Claiming and site control answer on this host only. The tunnel does not
-    # serve it: it is reachable from the lab, the offsite LAN and the tailnet.
     control:
       host: kthx.${SECRET_DOMAIN}
       listener: kthx-apps-tls-secret-domain
-      # kthx keeps `/api` and `/cli` on this host; the engine's console takes
-      # every other path. The engine's `hostname` is this host, and
-      # clusters/offsite/apps/kthx-engine/kthx-route-grant.yaml admits the route.
       console:
         name: kthx-engine
         namespace: kthx-engine
         port: 3000
-    # Output `kthx_bucket` of terraform/gcp/projects/bluenose. kthx has only
-    # objectAdmin on it, without `storage.buckets.get`, so nothing may preflight it.
     bucket: bluenose-kthx
-    # The sites bucket, also in terraform/gcp/projects/bluenose.
     sitesBucket: bluenose-kthx-sites
-    # A service account's ID token from IAM Credentials `generateIdToken`
-    # carries https://kthx.dev; a gcloud user's ADC refresh carries gcloud's
-    # OAuth client id.
     idAudiences: https://kthx.dev,32555940559.apps.googleusercontent.com
     envFromSecret: kthx-env
-    # The gateway hop is a host-networked Envoy on a node address. Its LB address
-    # is LAN-reachable, so a LAN or tailnet caller can forge `CF-Connecting-IP`.
     trustedProxies: ${K8S_NODE_CIDR},${CILIUM_POD_CIDR}
-    # `proxies` is the pod CIDR because the operator's proxy has a pod address;
-    # the chart's NetworkPolicy admits only that proxy and this namespace's pods.
-    # This host is not on the gateway, so no Cloudflare or LAN request can reach it.
     identity:
       host: kthx.pirate-musical.ts.net
       tag: tag:kthx-ingress
       proxies: ${CILIUM_POD_CIDR}
-      # Only these logins, on the tailnet host, may call `DELETE /api/sites`.
       admins: jonathan@pulsifer.ca
-    # The engine's `kthx`-audience token opens `/api/engine/*` on the control
-    # host. The issuer is offsite's: `oidcHost` in nix/lib/fleet.nix and
-    # terraform/pki/oidc/offsite/openid-configuration.json.
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
       audience: kthx
       subject: system:serviceaccount:kthx-engine:kthx-engine
-    # The Postgres volume is `local-path` on this node. retrofit already holds
-    # the control plane and every other CNPG volume.
     node: oldschool
     backup:
       endpointURL: ${GARAGE_S3_ENDPOINT}
       item: garage-${CLUSTER_NAME}
-      # One prefix per generation of the Cluster; the one before it was kthx-db. The
-      # restore drill reads this value.
       serverName: kthx-db-2
-    # The pool principal holds only workloadIdentityUser on this account, so
-    # signed URLs are refused. Declared in terraform/gcp/projects/bluenose/iam.tf.
     gcp:
       audience: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
       impersonationUrl: https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/kthx-server@bluenose.iam.gserviceaccount.com:generateAccessToken

@@ -77,8 +77,6 @@ describe('committed migrations', () => {
   });
 
   test('every committed migration is in the journal, and nothing else is', () => {
-    // The migrator reads only `meta/_journal.json`, so it silently skips an
-    // unjournalled `.sql` file. An entry with no file fails at rollout.
     const journalled = journalEntries().map((entry) => entry.tag);
     expect(journalled).toEqual(committedMigrations());
   });

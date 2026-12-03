@@ -144,10 +144,6 @@ func TestClassInputsRefuseABadNodeNetwork(t *testing.T) {
 	}
 }
 
-// TestNodeDocumentGolden holds the node document for riptide, from the
-// fixture TestTalosctlRender uses, to testdata/riptide-node-document.yaml. A
-// change to it changes every worker's first config, which the parity check
-// against the Talos root also sees.
 func TestNodeDocumentGolden(t *testing.T) {
 	want, err := os.ReadFile("testdata/riptide-node-document.yaml")
 	if err != nil {
@@ -162,7 +158,6 @@ func TestNodeDocumentGolden(t *testing.T) {
 
 var riptide = Node{Name: "riptide", Class: "worker-g5", Disk: "/dev/nvme0n1", TPM: "2.0"}
 
-// riptideInputs is TestTalosctlRender's fixture.
 func riptideInputs() map[string]ClassInputs {
 	return map[string]ClassInputs{
 		"worker-g5": {
@@ -180,10 +175,6 @@ func riptideInputs() map[string]ClassInputs {
 	}
 }
 
-// TestTalosctlRender runs the real binary with a throwaway bundle. CI has no
-// talosctl, so it runs where mise installed one. It proves that a worker
-// rendered from the throwaway bundle and the worker secrets is byte for byte
-// the render from the full bundle.
 func TestTalosctlRender(t *testing.T) {
 	bin, err := exec.LookPath("talosctl")
 	if err != nil {
@@ -209,9 +200,6 @@ func TestTalosctlRender(t *testing.T) {
 	if _, err := withDecoy.Render(ctx, node); err == nil || !strings.Contains(err.Error(), "bootstrap token") {
 		t.Fatalf("a worker without its own token rendered: %v", err)
 	}
-	// With the bundle's own token as the node's, the throwaway render must
-	// be the plain one: the same renderer with the real bundle as its
-	// throwaway, whose substitution is the identity.
 	node.BootstrapToken = worker.Secrets.BootstrapToken
 	got, err := withDecoy.Render(ctx, node)
 	if err != nil {
@@ -227,8 +215,6 @@ func TestTalosctlRender(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("the throwaway render differs from the full-bundle render:\n%s\n---\n%s", got, want)
 	}
-	// The node's own token replaces the cluster's at cluster.token, and is
-	// the only difference.
 	own := JoinTokenID(node.Name) + ".0123456789abcdef"
 	node.BootstrapToken = own
 	mine, err := withDecoy.Render(ctx, node)
@@ -259,8 +245,6 @@ func TestTalosctlRender(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), "type: controlplane") {
 		t.Fatalf("a control plane with the bundle: %v", err)
 	}
-	// A control plane carries the bundle's CA keys and nothing of the
-	// throwaway bundle, which only workers are rendered from.
 	raw, _ := os.ReadFile(bundle)
 	var keys struct {
 		Certs map[string]struct {
@@ -270,7 +254,6 @@ func TestTalosctlRender(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &keys); err != nil {
 		t.Fatal(err)
 	}
-	// Talos prints a key as the bundle's base64, or as the PEM in a document.
 	for _, ca := range []string{"os", "etcd", "k8s", "k8saggregator", "k8sserviceaccount"} {
 		k := keys.Certs[ca].Key
 		pem, _ := base64.StdEncoding.DecodeString(k)
@@ -292,21 +275,6 @@ func TestTalosctlRender(t *testing.T) {
 	}
 }
 
-// TestRenderParity is the guard between fleetd's render of a node
-// (its class inputs plus the node document it writes) and the talos-cluster
-// module's install render of the same node. .github/scripts/talos-render-
-// parity.sh evaluates the root and runs it with:
-//
-//	FLEET_PARITY_INPUTS  the module's install_inputs, per node, with the
-//	                     bootstrap_token that replaces the bundle's, if any
-//	FLEET_PARITY_NODES   per node: class, disk, tpm, from the inventory
-//	FLEET_CLASS_INPUTS   the committed class-inputs.json
-//	FLEET_PARITY_BUNDLE  a throwaway talosctl gen secrets bundle
-//
-// A worker goes through the throwaway-bundle path with the bundle's worker
-// subset; a control plane through the bundle. The script adds joining-cp, an
-// active control plane that joins the cluster, so a second control plane is
-// always compared.
 func TestRenderParity(t *testing.T) {
 	inputsPath, nodesPath, classPath, bundle := os.Getenv("FLEET_PARITY_INPUTS"), os.Getenv("FLEET_PARITY_NODES"), os.Getenv("FLEET_CLASS_INPUTS"), os.Getenv("FLEET_PARITY_BUNDLE")
 	if inputsPath == "" || nodesPath == "" || classPath == "" || bundle == "" {
@@ -373,8 +341,6 @@ func TestRenderParity(t *testing.T) {
 			t.Errorf("%s: fleetd's render: %v", name, err)
 			continue
 		}
-		// The module renders a node whose inputs name a bootstrap token with
-		// it in place of the bundle's.
 		moduleBundle, moduleToken := bundle, worker.Secrets.BootstrapToken
 		if in.BootstrapToken != "" {
 			moduleBundle, moduleToken = withBootstrapToken(t, bundle, in.BootstrapToken), in.BootstrapToken
@@ -384,10 +350,6 @@ func TestRenderParity(t *testing.T) {
 			t.Errorf("%s: the module's render: %v", name, err)
 			continue
 		}
-		// A worker's config carries the bootstrap token fleetd made for its
-		// install where the module's carries the cluster's, or the one its
-		// inputs name. That one value differs by design, once, at
-		// cluster.token; every other byte must match.
 		if token != "" {
 			if n := bytes.Count(got, []byte(token)); n != 1 || !bytes.Contains(got, []byte("    token: "+token+"\n")) {
 				t.Errorf("%s: fleetd's render carries its own token %d times, or not as cluster.token", name, n)
@@ -412,8 +374,6 @@ func TestRenderParity(t *testing.T) {
 	}
 }
 
-// withBootstrapToken writes a copy of the bundle whose bootstrap token is
-// the one given.
 func withBootstrapToken(t *testing.T, bundle, token string) string {
 	t.Helper()
 	raw, err := os.ReadFile(bundle)

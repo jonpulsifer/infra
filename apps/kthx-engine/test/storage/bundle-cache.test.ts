@@ -1,8 +1,3 @@
-/**
- * The commit → bundle index over real Postgres and a faked depot. A hit comes
- * back only once the depot confirms the object. Every other outcome is a miss,
- * so a cold cache cannot fail a deploy.
- */
 import { describe, expect, test } from 'bun:test';
 import type { SourceDepot } from '../../src/storage/archives.ts';
 import {
@@ -77,15 +72,12 @@ describe('cachedBundle', () => {
     expect(
       await cachedBundle(database().db, depot, REPOSITORY, COMMIT),
     ).toEqual(BUNDLE);
-    // Escaped as one path segment, so the slash in the prefix is not a
-    // separator the JSON API would read as a different object.
     expect(reads).toEqual([
       `https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/ephemeral%2Fbeef.tgz?fields=name`,
     ]);
   });
 
   test('a bundle the lifecycle rule expired is a miss, not a dead location', async () => {
-    // A gone object's `gs://` address would fail at `curl` in the runner.
     const { depot } = expired();
     await rememberBundle(database().db, REPOSITORY, COMMIT, BUNDLE, STAGED_AT);
 
@@ -95,8 +87,6 @@ describe('cachedBundle', () => {
   });
 
   test('a row naming another bucket is a miss', async () => {
-    // After `sources.buckets` moves, old rows point outside the bucket the
-    // manifest stages to.
     const { depot, reads } = depotFor(
       () => new Response('{"name":"x"}'),
       'some-other-bucket',

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Mints the CA, serving certificate, admin client certificate and service-account key of the
-# kube-apiserver that Tinkerbell embeds on spore. With --out <dir> it only writes the files there.
-# Otherwise it stores them in spore's SOPS file and the 1Password item, and shreds its copy.
-# With --client <name> it issues one client certificate, CN <name>, from the CA in the 1Password
-# item and stores it there as <name>.crt and <name>.key. RBAC on spore decides what <name> may do.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -65,7 +60,6 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=clientAuth"
   openssl verify -CAfile "$work/ca.crt" "$work/$client.crt" >/dev/null
 
-  # Replaces the client's fields on a reissue and leaves every other field as it is.
   jq --arg crt "$client.crt" --arg key "$client.key" \
     --rawfile crtv "$work/$client.crt" --rawfile keyv "$work/$client.key" '
     .fields |= (map(select(.label != $crt and .label != $key))
@@ -96,12 +90,10 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
 subjectAltName=DNS:localhost,DNS:spore,DNS:spore.$zone,DNS:spore.$tailnet,DNS:kubernetes,DNS:kubernetes.default,DNS:kubernetes.default.svc,IP:127.0.0.1,IP:$spore_ip"
 
-# system:masters bypasses RBAC; only Tinkerbell's own services on spore hold this key.
 sign admin "/O=system:masters/CN=tinkerbell-admin" "basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=clientAuth"
 
-# With a P-256 service-account key, the embedded apiserver never finishes its TLS handshakes.
 openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/service-account.key"
 
 files=(ca.crt server.crt server.key admin.crt admin.key service-account.key)
@@ -121,7 +113,6 @@ if op item get "$item" --vault "$vault" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1Password holds the only copy of the CA key, so the item is written and read back first.
 for f in ca.key "${files[@]}"; do
   type=STRING
   [[ "$f" == *.key ]] && type=CONCEALED
@@ -144,7 +135,6 @@ for f in ca.key "${files[@]}"; do
   fi
 done
 
-# spore never holds the CA key.
 for f in "${files[@]}"; do
   jq -Rs . <"$work/$f" | sops set --value-stdin "$sops_file" "[\"tinkerbell\"][\"${f//./-}\"]"
 done

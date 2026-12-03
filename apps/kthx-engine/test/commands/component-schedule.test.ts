@@ -1,5 +1,3 @@
-// A job's schedule can be changed or removed, and a re-deploy after removal
-// hands the adapter no `desired.schedule`.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { setComponentSchedule } from '../../src/commands/components/schedule.ts';
@@ -70,7 +68,6 @@ function loopContext(adapter: FakeDeployAdapter): DeployLoopContext {
   };
 }
 
-/** An App with one Component of the given kind, a cluster Target, a Build. */
 async function fixture(
   kind: 'job' | 'service' = 'job',
   schedule: string | null = '0 3 * * *',
@@ -204,7 +201,6 @@ describe('the edit writes a Component and leaves a Deploy to be pressed', () => 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.pendingRelease).toEqual([label]);
-    // Writing the row applies nothing until a Deploy is pressed.
     expect(adapter.applied).toHaveLength(1);
   });
 });

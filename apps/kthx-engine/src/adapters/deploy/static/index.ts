@@ -1,8 +1,3 @@
-/**
- * The static hosting deploy adapter. A release is atomic, so nothing is polled.
- * Public reach only: no authenticated edge can front the site's own address.
- */
-
 import { type BundleFile, readBundle } from '@repo/archive/bundle';
 import type { FederationOptions } from '@repo/archive/federation';
 import type {
@@ -55,36 +50,26 @@ import { ArtifactUnavailable, bundleFailure } from './bundle.ts';
 import { googleRegistryRef, OciPullError, pullFilesLayer } from './oci.ts';
 
 export interface StaticAdapterOptions {
-  /** Mints a bearer token per request. Never a stored credential. */
   readonly token: TokenProvider;
-  /**
-   * Signs a short-lived URL for a supplied upload's `gs://` object, or `null`
-   * where none is configured. Signing needs the federated identity itself.
-   */
   readonly federation?: FederationOptions | null;
   readonly fetch?: Fetcher;
   readonly now?: () => number;
 }
 
-/** The product's name in the sentence about enabling it. */
 const SERVICE_NAME = 'static hosting';
 
-/** One API host serves every project; a Target's `endpoint` overrides it. */
 export const DEFAULT_ENDPOINT = 'https://firebasehosting.googleapis.com';
 
 const API_VERSION = '/v1beta1';
 
-/** The label a version carries so `observe` can report what is serving. */
 const DIGEST_LABEL = 'kthx-engine-digest';
 const DEPLOY_LABEL = 'kthx-engine-deploy';
 const PREVIOUS_DIGEST_LABEL = 'spindrift-digest';
 
-/** The product caps a site id well below a DNS label. */
 const SITE_ID_LIMIT = 30;
 
 const NOTHING_RUNS = 'Static files are served by the Target.';
 
-/** The API's ceiling on file hashes per `populateFiles` call. */
 const POPULATE_LIMIT = 1000;
 
 interface HostingVersion {
@@ -93,7 +78,6 @@ interface HostingVersion {
   readonly labels?: Readonly<Record<string, string>>;
 }
 
-/** Which of the offered hashes `populateFiles` wants uploaded, and where. */
 interface PopulateResult {
   readonly uploadRequiredHashes?: readonly string[];
   readonly uploadUrl?: string;
@@ -134,22 +118,17 @@ export class StaticDeployAdapter implements DeployAdapter {
       );
     }
     if (desired.reach !== 'public') {
-      // Placement already excludes this Target for a non-public Component, so
-      // arriving here is core's bug.
       yield this.events.status('FAILED', { reason: 'INTERNAL' });
       return internalFailure(
         `static hosting serves a public reach only, and this Component asks for ${desired.reach} (§9)`,
       );
     }
     if (desired.auth === 'proxy') {
-      // There is no edge here to authenticate at.
       yield this.events.status('FAILED', { reason: 'INTERNAL' });
       return internalFailure(
         'static hosting has no authenticated edge to put in front of a Component (§9)',
       );
     }
-    // This adapter pulls the bytes itself, so it takes a supplied upload's
-    // address or a registry its federated token can read.
     const staged = artifactAddress(desired.artifact);
     const location =
       fetchableStagedAddress(staged) ??
@@ -228,17 +207,10 @@ export class StaticDeployAdapter implements DeployAdapter {
     return {
       phase: 'LIVE',
       ref,
-      // No reported address means no url, not one assembled here.
       ...(address === undefined ? {} : { url: address }),
-      // No `address`: custom domains here take an A record and TXT
-      // verification, which a CNAME cannot express.
     };
   }
 
-  /**
-   * What the latest release serves. The digest is a version label, so a version
-   * released by anything else reports an empty digest and shows as drift.
-   */
   async observe(
     target: DeployTarget,
     ref: DeployRef,
@@ -270,10 +242,6 @@ export class StaticDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * Removes the site and spends its id: the product never releases a site id,
-   * so that App and Component pair cannot have a site again.
-   */
   async destroy(target: DeployTarget, ref: DeployRef): Promise<void> {
     const connection = this.connectionOf(target);
     if (connection === null) return;
@@ -286,8 +254,6 @@ export class StaticDeployAdapter implements DeployAdapter {
       path: `${API_VERSION}/projects/${encodeURIComponent(connection.project)}/sites/${encodeURIComponent(site)}`,
     });
 
-    // DELETE's 404 also means a path the API does not serve, so read the site
-    // back. Only the project-scoped path answers; the flat one always 404s.
     const read = await http.json<HostingSite>({
       method: 'GET',
       path: this.sitePath(connection, site),
@@ -322,10 +288,6 @@ export class StaticDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * A static Target runs no jobs, so placement never sends one here. It still
-   * refuses in a sentence, for a caller that skips the kind check.
-   */
   async run(_target: DeployTarget, _ref: DeployRef): Promise<StartedRun> {
     return { kind: 'none', because: NOTHING_RUNS };
   }
@@ -338,7 +300,6 @@ export class StaticDeployAdapter implements DeployAdapter {
     return { kind: 'none', because: NOTHING_RUNS };
   }
 
-  /** The checklist, discovery and surface, from one probe. */
   async inspect(target: DeployTarget): Promise<TargetInspection> {
     const connection = this.connectionOf(target);
     if (connection === null) {
@@ -366,13 +327,10 @@ export class StaticDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Fetch the bundle and read it into files. Throws; `apply` catches. */
   private async fetchBundle(
     http: CloudHttp,
     location: string,
   ): Promise<readonly BundleFile[]> {
-    // Staged addresses fetch over HTTP (depot objects signed first), others are
-    // registry refs. Errors name `location`, never the signed bearer URL.
     let url: string;
     try {
       url = await fetchableBundleUrl(
@@ -381,7 +339,6 @@ export class StaticDeployAdapter implements DeployAdapter {
         this.options.fetch,
       );
     } catch (cause) {
-      // Failing to sign is the platform's fault, like any other missing bytes.
       throw new ArtifactUnavailable(
         `the artifact at ${location} could not be signed for: ${
           cause instanceof Error ? cause.message : String(cause)
@@ -415,10 +372,6 @@ export class StaticDeployAdapter implements DeployAdapter {
     return readBundle(layer);
   }
 
-  /**
-   * The site, created only if absent. Only the project-scoped path answers;
-   * the flat `sites/{id}` 404s whether or not the site exists.
-   */
   private async ensureSite(
     http: CloudHttp,
     connection: StaticAdapterConnection,
@@ -441,8 +394,6 @@ export class StaticDeployAdapter implements DeployAdapter {
       query: { siteId: site },
       body: {},
     });
-    // A 409 is a lost create race, which the read-back finds, or an id this
-    // project once used and deleted, which is spent forever.
     if (!created.ok && created.kind === 'status' && created.status === 409) {
       const after = await http.json<HostingSite>({
         method: 'GET',
@@ -451,8 +402,6 @@ export class StaticDeployAdapter implements DeployAdapter {
       if (after.ok && after.value !== undefined) {
         return { ok: true, value: after.value };
       }
-      // Only a 404 read-back proves the id is spent; any other failure keeps
-      // the API's own report.
       if (!after.ok && after.kind === 'status' && after.status === 404) {
         return {
           ok: false,
@@ -468,15 +417,10 @@ export class StaticDeployAdapter implements DeployAdapter {
     return { ok: true, value: created.value ?? {} };
   }
 
-  /** The one form of a site's own resource name the API serves. */
   private sitePath(connection: StaticAdapterConnection, site: string): string {
     return `${API_VERSION}/projects/${encodeURIComponent(connection.project)}/sites/${encodeURIComponent(site)}`;
   }
 
-  /**
-   * Version, populate, upload, finalize, release. Hashes are over the gzipped
-   * bytes, which is what the product stores and deduplicates on.
-   */
   private async release(
     http: CloudHttp,
     site: string,
@@ -505,7 +449,6 @@ export class StaticDeployAdapter implements DeployAdapter {
       return { ok: false, failure: missing('the API created no version') };
     }
 
-    // Each chunk names only its own missing hashes, so they accumulate.
     const wanted = new Set<string>();
     let uploadUrl: string | undefined;
     for (const chunk of chunksOf([...compressed], POPULATE_LIMIT)) {
@@ -560,7 +503,6 @@ export class StaticDeployAdapter implements DeployAdapter {
     return { ok: true, value: released.value?.name ?? name };
   }
 
-  /** Put the vanity name on this site. An existing one is not an error. */
   private async attachDomain(
     http: CloudHttp,
     site: string,
@@ -580,7 +522,6 @@ export class StaticDeployAdapter implements DeployAdapter {
 
   private discover(connection: StaticAdapterConnection): TargetDiscovery {
     return {
-      // An empty `arch` excludes no Target on architecture.
       arch: [],
       gpu: false,
       resourceCeiling: {},
@@ -588,15 +529,10 @@ export class StaticDeployAdapter implements DeployAdapter {
       postgres: false,
       valkey: false,
       egressFiltering: false,
-      // No image is admitted here, and an engine would make `verifiedDeploy`
-      // true of a Target that verifies nothing.
       policyEngine: { installed: false, mode: null },
-      // No process ever writes a line here.
       logHistorySeconds: 0,
       servedHosts: connection.servedHosts ?? [],
-      // Nothing is pulled: the files were uploaded, and the site holds them.
       reachableRegistries: [],
-      // A site has no runtime to resolve a secret reference with.
       reachableSecretStores: [] as readonly StoreAdapter[],
     };
   }
@@ -616,13 +552,8 @@ export class StaticDeployAdapter implements DeployAdapter {
   }
 }
 
-/** A staged bundle's address has a scheme; a registry reference never does. */
 export const STAGED_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-/**
- * A supplied upload's fetchable address: `https://` as is, or `gs://` once
- * signed. `null` otherwise, such as for an `upload://` handle on a pod's disk.
- */
 export function fetchableStagedAddress(staged: string | null): string | null {
   if (staged === null) return null;
   const fetchable =
@@ -630,10 +561,6 @@ export function fetchableStagedAddress(staged: string | null): string | null {
   return fetchable ? staged : null;
 }
 
-/**
- * Why nothing can be fetched: no address, a bundle on one installation's own
- * disk, or only registries this identity cannot read.
- */
 function unfetchableArtifact(
   artifact: Artifact,
   staged: string | null,
@@ -648,7 +575,6 @@ function unfetchableArtifact(
   return `static hosting fetches the bytes itself, and none of the artifact's homes (${hosts}) is a registry its identity can read`;
 }
 
-/** One site per (App, Component), within the length the product allows. */
 export function siteId(desired: DesiredState): string {
   return workloadName(desired, SITE_ID_LIMIT);
 }
@@ -664,10 +590,6 @@ function parseRef(
   return parseScopedRef(connection.project, 'sites', ref);
 }
 
-/**
- * Chunks of at most `size`. An empty list yields one empty chunk, because a
- * version with no files must still be told so.
- */
 function chunksOf<Item>(items: readonly Item[], size: number): Item[][] {
   const chunks: Item[][] = [];
   for (let at = 0; at < items.length; at += size) {
@@ -676,7 +598,6 @@ function chunksOf<Item>(items: readonly Item[], size: number): Item[][] {
   return chunks.length === 0 ? [[]] : chunks;
 }
 
-/** Hex sha256, the hash the product deduplicates files on. */
 function sha256Hex(bytes: Uint8Array<ArrayBuffer>): string {
   return new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
 }

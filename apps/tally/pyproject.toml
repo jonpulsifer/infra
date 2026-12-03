@@ -22,7 +22,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The OCR worker: Docling and friends are heavy, so they live in their own image.
 ocr = ["docling>=2.0,<3"]
 
 [project.scripts]

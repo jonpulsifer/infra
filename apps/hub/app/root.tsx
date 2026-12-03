@@ -32,8 +32,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang="en" className="dark">
       <head>
         <meta charSet="utf-8" />
-        {/* `viewport-fit=cover` paints under the notch; the dashboard pads
-            back out with env(safe-area-inset-*). */}
         <meta
           name="viewport"
           content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover"
@@ -59,10 +57,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Registers the offline shell inline, so it runs on first paint. Dev skips it,
- * because a cached shell would shadow Vite's module graph.
- */
 function ServiceWorker() {
   if (import.meta.env.DEV) return null;
   return (

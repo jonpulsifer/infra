@@ -1,6 +1,4 @@
 ---
-# `monitoring` (8888) is the collector's own telemetry; `prom-metrics` (8889)
-# is the OTLP metrics workloads send it. Both name ports in opentelemetry-collector.yaml.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:

@@ -22,7 +22,6 @@ const federation = {
   readToken: async () => 'projectedjwt',
 };
 
-/** Answers the token exchange, and every other request with `object`. */
 const farSide = (object: (request: Request) => Response) => {
   const requests: Request[] = [];
   const fetcher = async (request: Request) => {
@@ -226,7 +225,6 @@ describe('the bucket API against a fake', () => {
   });
 });
 
-/** Forces small list pages, so pagination is exercised. */
 function pagesOf(size: number) {
   return (request: Request) => {
     const url = new URL(request.url);

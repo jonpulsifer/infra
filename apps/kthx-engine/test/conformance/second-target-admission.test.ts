@@ -1,7 +1,3 @@
-/**
- * One built artifact admitted on a second Target without another Build, and the
- * charts both Targets deploy from pinned as pullable OCI artifacts.
- */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -58,10 +54,6 @@ function digest(seed: number): string {
 
 const REPO_ROOT = join(import.meta.dir, '../../../..');
 
-/**
- * An `OCIRepository` chart is pulled by tag on its own. A chart path inside a
- * `GitRepository` needs this repository's checkout.
- */
 function isExtractableChartSource(release: {
   spec?: {
     chart?: { spec?: { chart?: string; sourceRef?: { kind?: string } } };
@@ -272,7 +264,6 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
   });
 
   test('Installer chart distribution is an independently pinned, extractable OCI artifact', async () => {
-    // The real cluster manifests, because a fixture can disagree with them.
     const helmRelease = Bun.YAML.parse(
       await Bun.file(
         join(REPO_ROOT, 'clusters/offsite/apps/kthx-engine/helm-release.yaml'),
@@ -328,7 +319,6 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
     }) as Parameters<typeof isExtractableChartSource>[0];
 
     expect(isExtractableChartSource(rendered)).toBe(true);
-    // A chart path still renders with a `GitRepository` source.
     const path = helmRelease({
       name: 'blog-web',
       namespace: 'spindrift-apps',
@@ -344,8 +334,6 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
   });
 
   test('each chart consumer pins the version its Chart.yaml carries', async () => {
-    // A version ahead of its tag ships nothing, and a tag ahead of the push
-    // cannot pull. turbo.json's `kthx-engine#test:chart-pins` inputs list these.
     const consumers: [string, string][] = [
       ['kthx-engine', 'clusters/offsite/apps/kthx-engine/oci-repository.yaml'],
       [

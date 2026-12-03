@@ -1,4 +1,3 @@
-# The installation manifest shares no state with this root; copy this block into it by hand.
 output "vessel_network_block" {
   description = "The installation manifest's bluenose vessel location.network block."
   value = {

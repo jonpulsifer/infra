@@ -1,8 +1,3 @@
-/**
- * Datastores in a cloud vessel, over Private Service Connect. Provisioning is
- * not written: `provision` refuses with a stated reason instead of creating an
- * instance nothing on the network could dial.
- */
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
 import { targetLabel } from '../../domain/target.ts';
 import type { DeployTarget } from '../deploy/contract.ts';
@@ -14,7 +9,6 @@ import type {
   DatastoreState,
 } from './contract.ts';
 
-/** Valkey on both backends, so a Datastore keeps its engine when it moves. */
 export const GCP_DATASTORE_PRODUCTS = {
   postgres: {
     product: 'Cloud SQL for PostgreSQL',
@@ -46,7 +40,6 @@ export class CloudDatastoreUnavailableError extends Error {
 
 export class CloudDatastoreAdapter implements DatastoreAdapter {
   readonly adapter: TargetAdapter = 'cloudrun';
-  /** Both: the backend can host them; only provisioning is unwritten. */
   readonly engines: readonly DatastoreEngine[] = ['postgres', 'valkey'];
 
   async provision(

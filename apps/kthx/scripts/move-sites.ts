@@ -1,16 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Moves each site's serving release from the old depot into the sites bucket:
- * the release's files under `<name>/`, and a marker owned by the site's
- * tailnet login, else the owner the JSON file names, else `--default-owner`.
- * A site already in the bucket is left alone, so a second run finishes what a
- * first one did not. Prints the plan; `--apply` writes it.
- *
- *   DATABASE_URL=… bun apps/kthx/scripts/move-sites.ts [owners.json]
- *     [--default-owner <email>] [--bucket <sites bucket>] [--apply]
- *
- * It reads and writes with the operator's Application Default Credentials.
- */
 import { parseArgs } from 'node:util';
 import { type BundleFile, readBundle } from '@repo/archive/bundle';
 import { parseGcsLocation, readGcsBytes } from '@repo/archive/gcs';
@@ -24,14 +12,12 @@ import {
   syncSite,
 } from '../server/bucket.ts';
 
-/** The old upload ceilings: compressed, and unpacked. */
 const MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 32 * 1024 * 1024;
 
 export interface Serving {
   readonly name: string;
   readonly owner_login: string | null;
-  /** `gs://<depot>/releases/<digest>.tar.gz` */
   readonly location: string;
 }
 
@@ -42,7 +28,6 @@ export interface Planned {
   readonly from: 'login' | 'file' | 'default' | null;
 }
 
-/** Each site's owner, by the order the move promises. */
 export function plan(
   rows: readonly Serving[],
   owners: Readonly<Record<string, string>>,
@@ -64,7 +49,6 @@ export function plan(
   });
 }
 
-/** A lone top-level directory is the site, as a release was served. */
 export function filesOf(bundle: readonly BundleFile[]): SiteFile[] {
   const paths = bundle.map((file) => file.path.replace(/^\/+/, ''));
   const tops = new Set(paths.map((path) => path.split('/')[0]));
@@ -83,7 +67,6 @@ export function filesOf(bundle: readonly BundleFile[]): SiteFile[] {
 
 export type Outcome = 'moved' | 'present' | 'missing' | 'taken';
 
-/** One site: its release's files, then its marker, unless it is already there. */
 export async function moveSite(
   depot: Bucket['auth'],
   sites: Bucket,
@@ -109,8 +92,6 @@ export async function moveSite(
 }
 
 async function servingRows(sql: SQL): Promise<Serving[]> {
-  // Before the bucket migration a deleted site keeps its row; after it, it has
-  // none.
   const [tombstones] = (await sql`
     select exists (
       select 1 from information_schema.columns

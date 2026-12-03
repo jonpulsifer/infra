@@ -1,9 +1,3 @@
-/**
- * Bucket objects over the JSON API: upload, read, list, conditional writes,
- * metadata and deletes. No signed URLs: those need `iam.serviceAccounts.signBlob`.
- * `STORAGE_EMULATOR_HOST`, as Google's client libraries read it, points every
- * call at another endpoint.
- */
 import {
   FederationError,
   type FederationOptions,
@@ -12,14 +6,9 @@ import {
   workloadIdentityToken,
 } from './federation.ts';
 
-/**
- * One provider per credential keeps its token cache across calls. Rotation
- * still works: the projected token is re-read on every exchange.
- */
 const providers = new Map<string, TokenProvider>();
 
 function tokenFor(federation: FederationOptions): TokenProvider {
-  // An injected clock, reader or transport belongs to a test, not the process.
   if (
     federation.fetch !== undefined ||
     federation.now !== undefined ||
@@ -40,11 +29,9 @@ function tokenFor(federation: FederationOptions): TokenProvider {
   return provider;
 }
 
-/** Any bearer source: a federated credential, a user's ADC, a test's string. */
 export interface GcsAuth {
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
-  /** Overrides `STORAGE_EMULATOR_HOST` and the public endpoint. */
   readonly endpoint?: string;
 }
 
@@ -54,7 +41,6 @@ export function federatedAuth(federation: FederationOptions): GcsAuth {
     : { token: tokenFor(federation), fetch: federation.fetch };
 }
 
-/** A refusal from the bucket, with its HTTP status. */
 export class GcsError extends FederationError {
   constructor(
     message: string,
@@ -64,7 +50,6 @@ export class GcsError extends FederationError {
   }
 }
 
-/** A generation precondition did not hold: someone else wrote first. */
 export const isPreconditionFailure = (cause: unknown): boolean =>
   cause instanceof GcsError && cause.status === 412;
 
@@ -77,22 +62,14 @@ function endpointOf(auth: GcsAuth): string {
   return withScheme.replace(/\/+$/, '');
 }
 
-/**
- * `fetch` has no deadline, so a socket that dies mid-upload holds whatever its
- * caller holds, such as an unpack slot. Long enough for a slow link to finish.
- */
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** Reads and deletes send no body, so they get a shorter deadline. */
 const READ_TIMEOUT_MS = 60 * 1000;
 
-/** The most objects one list page returns. */
 const PAGE_SIZE = 1000;
 
-/** Deletes in flight while a prefix is cleared. */
 const DELETE_WIDTH = 16;
 
-/** The JSON API takes an object name as one escaped path segment. */
 const objectUrl = (auth: GcsAuth, bucket: string, object: string): string =>
   `${endpointOf(auth)}/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(object)}`;
 
@@ -124,10 +101,8 @@ async function refusal(response: Response, what: string): Promise<GcsError> {
 
 export interface GcsObjectInfo {
   readonly name: string;
-  /** A decimal string: generations overflow a JS number. */
   readonly generation: string;
   readonly size: number;
-  /** Base64 big-endian CRC-32C. */
   readonly crc32c: string | null;
   readonly md5Hash: string | null;
   readonly contentType: string | null;
@@ -165,12 +140,10 @@ export interface GcsListInput {
   readonly bucketName: string;
   readonly auth: GcsAuth;
   readonly prefix?: string;
-  /** The JSON API's glob filter, such as `*` + `/.kthx`. */
   readonly matchGlob?: string;
   readonly timeoutMs?: number;
 }
 
-/** Every object, across pages, in the bucket's name order. */
 export async function listGcsObjects({
   bucketName,
   auth,
@@ -213,7 +186,6 @@ export interface GcsTarget {
   readonly timeoutMs?: number;
 }
 
-/** `null` when the bucket holds no such object; any other failure throws. */
 export async function statGcsObject(
   target: GcsTarget,
 ): Promise<GcsObjectInfo | null> {
@@ -240,15 +212,9 @@ export interface GcsWriteInput extends GcsTarget {
   readonly contentType: string;
   readonly cacheControl?: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  /** `0` writes only when the object does not exist. */
   readonly ifGenerationMatch?: string | number;
 }
 
-/**
- * One multipart upload: the object's metadata and its bytes in one request, so
- * no reader sees the bytes without their type. A failed precondition is a
- * {@link GcsError} with status 412.
- */
 export async function writeGcsObject(
   input: GcsWriteInput,
 ): Promise<GcsObjectInfo> {
@@ -302,7 +268,6 @@ export interface GcsMetadataInput extends GcsTarget {
   readonly ifGenerationMatch?: string | number;
 }
 
-/** Merges custom metadata; `null` removes a key. The generation stays. */
 export async function patchGcsMetadata(
   input: GcsMetadataInput,
 ): Promise<GcsObjectInfo> {
@@ -330,14 +295,9 @@ export async function patchGcsMetadata(
 }
 
 export interface GcsReadInput extends GcsTarget {
-  /** Refuses an object whose declared length is larger. */
   readonly maxBytes?: number;
 }
 
-/**
- * `null` when the bucket does not hold it. An object that declares no length
- * passes `maxBytes`, so the caller must cap what it reads.
- */
 export async function openGcsObject(
   input: GcsReadInput,
 ): Promise<ReadableStream<Uint8Array> | null> {
@@ -364,11 +324,9 @@ export async function openGcsObject(
       413,
     );
   }
-  // A zero-length object answers with no body.
   return response.body ?? new Blob([]).stream();
 }
 
-/** The whole object, cancelled as soon as it passes `maxBytes`. */
 export async function readGcsBytes(
   input: GcsReadInput & { readonly maxBytes: number },
 ): Promise<Uint8Array | null> {
@@ -399,7 +357,6 @@ export async function readGcsBytes(
   return bytes;
 }
 
-/** A `404` counts as deleted; a failed precondition throws a 412. */
 export async function removeGcsObject(
   input: GcsTarget & { readonly ifGenerationMatch?: string | number },
 ): Promise<void> {
@@ -424,13 +381,10 @@ export async function removeGcsObject(
 export interface GcsPrefixInput {
   readonly bucketName: string;
   readonly auth: GcsAuth;
-  /** Ends in `/`, or it also matches every name that merely starts the same. */
   readonly prefix: string;
-  /** Deleted after every other object, so a reader never sees it alone gone. */
   readonly last?: string;
 }
 
-/** Deletes every object under the prefix and answers how many. */
 export async function deleteGcsPrefix({
   bucketName,
   auth,
@@ -459,7 +413,6 @@ export interface UploadToGcsInput {
   readonly objectName: string;
   readonly bytes: Uint8Array;
   readonly federation: FederationOptions;
-  /** Overrides {@link UPLOAD_TIMEOUT_MS}. */
   readonly timeoutMs?: number;
 }
 
@@ -498,7 +451,6 @@ export interface GcsObject {
   readonly object: string;
 }
 
-/** `null`, not a throw, for any other scheme or an incomplete address. */
 export function parseGcsLocation(location: string): GcsObject | null {
   if (!location.startsWith('gs://')) return null;
   const rest = location.slice('gs://'.length);
@@ -514,9 +466,7 @@ export interface GcsObjectInput {
   readonly bucketName: string;
   readonly objectName: string;
   readonly federation: FederationOptions;
-  /** Overrides {@link READ_TIMEOUT_MS}. */
   readonly timeoutMs?: number;
-  /** Only {@link readGcsObject} checks it, against the declared length. */
   readonly maxBytes?: number;
 }
 
@@ -528,10 +478,6 @@ const targetOf = (input: GcsObjectInput): GcsReadInput => ({
   ...(input.maxBytes === undefined ? {} : { maxBytes: input.maxBytes }),
 });
 
-/**
- * Only `404` means absent; any other failure throws, so a misconfigured bucket
- * does not pass for an empty one.
- */
 export async function gcsObjectExists(input: GcsObjectInput): Promise<boolean> {
   const target = targetOf(input);
   const response = await send(
@@ -549,14 +495,12 @@ export async function gcsObjectExists(input: GcsObjectInput): Promise<boolean> {
   return true;
 }
 
-/** Federated {@link openGcsObject}. */
 export function readGcsObject(
   input: GcsObjectInput,
 ): Promise<ReadableStream<Uint8Array> | null> {
   return openGcsObject(targetOf(input));
 }
 
-/** Federated {@link removeGcsObject}. */
 export function deleteGcsObject(input: GcsObjectInput): Promise<void> {
   return removeGcsObject(targetOf(input));
 }

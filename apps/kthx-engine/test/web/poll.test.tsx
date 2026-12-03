@@ -1,5 +1,3 @@
-// Drives `usePoll` and `useRead` directly: when a read is issued is not
-// visible from a mounted screen.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -9,8 +7,6 @@ import { type DomShim, installDomShim } from '../harness/dom.ts';
 let shim: DomShim;
 let root: Root;
 let visibility: 'visible' | 'hidden' = 'visible';
-// A refusal envelope is the server answering; a throw is `client.ts`'s case for
-// a response that did not come from the server.
 let answers: Record<string, () => unknown> = {};
 
 beforeEach(() => {
@@ -62,7 +58,6 @@ describe('a read on a cadence', () => {
     act(() => root.render(<Poller read={read} ms={1} />));
     expect(started).toBe(1);
 
-    // Several intervals pass with the first read still in flight.
     await act(async () => {
       await Bun.sleep(20);
     });
@@ -87,7 +82,6 @@ describe('a read on a cadence', () => {
     await act(async () => {
       await Bun.sleep(20);
     });
-    // The timer re-arms; only the request is skipped.
     expect(started).toBe(0);
 
     visibility = 'visible';
@@ -110,8 +104,6 @@ describe('a read on a cadence', () => {
     });
     expect(started).toBe(1);
 
-    // `null` reads once per change of `deps`. The screens that use it sit in
-    // front of a rate limit.
     await act(async () => {
       shim.document.dispatch('visibilitychange');
       await Bun.sleep(20);
@@ -250,7 +242,6 @@ describe('a read of one or more commands', () => {
     });
     expect(state).toMatchObject({ type: 'success' });
 
-    // A throw is not the server answering, so the screen keeps its value.
     answers.listApps = () => {
       throw new Error('the link went away');
     };
@@ -263,7 +254,6 @@ describe('a read of one or more commands', () => {
       value: [{ apps: ['one'] }],
     });
 
-    // A refusal is the server answering, so it replaces the value.
     answers.listApps = () => ({
       ok: false,
       failure: { code: 'NOT_FOUND', message: 'no App by that name' },
@@ -301,7 +291,6 @@ describe('a read of one or more commands', () => {
       );
       await Bun.sleep(10);
     });
-    // The first read has nothing to merge with.
     expect(state).toMatchObject({
       type: 'success',
       value: [{ apps: ['read 1'] }],

@@ -52,7 +52,6 @@ spec:
           image: {{ .Values.image.neo4j }}
           imagePullPolicy: IfNotPresent
           env:
-            # `neo4j/<password>`, with the same password the API reads as NEO4J_PASSWORD.
             - name: NEO4J_AUTH
               valueFrom:
                 secretKeyRef:

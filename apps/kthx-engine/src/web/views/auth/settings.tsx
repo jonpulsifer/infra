@@ -1,7 +1,3 @@
-/**
- * Operator credentials: passkeys and the Gateway identity link. Each passkey
- * row shows its last use, which tells apart keys enrolled together.
- */
 import { KeyRound, Link, Link2Off, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { CredentialSettings } from '../../../auth/credential-admin.ts';
@@ -161,7 +157,6 @@ export function CredentialSettingsView({
                       Added <Timestamp at={passkey.createdAt} />
                     </span>
                     <span aria-hidden="true">·</span>
-                    {/* "never used" is what an abandoned enrolment looks like. */}
                     {passkey.lastUsedAt === null ? (
                       <span>never used</span>
                     ) : (

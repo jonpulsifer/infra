@@ -1,10 +1,7 @@
-/** One line of the office phone and the voip.ms trunk it dials out on. */
 export interface LinePlan {
   readonly line: string;
   readonly trunk: string | null;
-  /** The trunk's voip.ms sub-account, from its registration's client_uri. */
   readonly account: string | null;
-  /** SCREEN=yes on the trunk: unknown callers are asked to press 5. */
   readonly screened: boolean;
 }
 
@@ -13,7 +10,6 @@ interface Section {
   account?: string;
 }
 
-// `;` starts a comment unless escaped, as in server_uri's `\;transport=tls`.
 function stripComment(line: string): string {
   const match = /(^|[^\\]);/.exec(line);
   return (
@@ -21,13 +17,6 @@ function stripComment(line: string): string {
   ).trim();
 }
 
-/**
- * The lines pjsip.conf declares, read from the template the PBX renders. A
- * section name repeats once per object type (registration, endpoint, auth),
- * so every repeat folds into one entry. A line is an endpoint with
- * `set_var = TRUNK=<trunk>`; the trunk's own sections give its account and
- * whether it screens.
- */
 export function parseLinePlan(text: string): LinePlan[] {
   const sections = new Map<string, Section>();
   let current: Section | undefined;

@@ -1,19 +1,11 @@
-/**
- * DNS records are DNSEndpoint objects a controller publishes, so nothing in
- * src/ may hold a zone credential. Naming a vendor or reading a zone is fine.
- */
 import { describe, expect, test } from 'bun:test';
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 const APP = join(import.meta.dir, '../..');
 
-// Cloudflare serves every product from one API root, so the account reader
-// owns it. Only the api.cloudflare.com pattern is lifted, and only here.
 const OWNS_CLOUDFLARE_DEFAULT_ENDPOINT = 'src/adapters/cloudflare.ts';
 
-// A raw fetch and an environment variable need no SDK, so credential-shaped
-// names are matched too.
 const FORBIDDEN: readonly {
   pattern: RegExp;
   why: string;
@@ -33,8 +25,6 @@ const FORBIDDEN: readonly {
     why: 'any zone provider client, not only the one this installation uses',
   },
   {
-    // Reading a zone to claim a Worker's custom domain is fine; writing a
-    // record is not, in any file.
     pattern: /dns_records|\bDNSRecord\b/,
     why: 'publishing a record is the zone credential §9 moved to the controller',
   },
@@ -46,7 +36,6 @@ const FORBIDDEN: readonly {
 
 const BINARY = /\.(png|jpe?g|gif|ico|webp|avif|woff2?|ttf|otf|pdf|zip|gz)$/i;
 
-/** Logo marks name a provider and hold no client, endpoint or token. */
 const NAMES_A_BRAND = 'src/web/client/logos/';
 
 interface SourceFile {
@@ -99,7 +88,6 @@ describe('§9: no DNS provider credential lives in src/', () => {
       ...Object.keys(manifest.dependencies ?? {}),
       ...Object.keys(manifest.devDependencies ?? {}),
     ];
-    // An SDK in `devDependencies` is still an SDK somebody will import.
     expect(
       declared.filter((name) => /cloudflare|route53|clouddns/i.test(name)),
     ).toEqual([]);

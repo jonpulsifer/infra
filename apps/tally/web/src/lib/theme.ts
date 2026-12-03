@@ -109,11 +109,6 @@ function hash(s: string) {
   return Math.abs(h);
 }
 
-/**
- * The colour a top-level group wears everywhere. Groups the palette does not
- * name (a taxonomy other than the synthetic one) borrow a hue by hash, so a
- * group keeps its colour across screens and reloads.
- */
 export function groupColor(pal: Palette, groupId: string) {
   if (groupId === 'income' || groupId === 'saved') return pal.income;
   if (groupId === 'drawn') return pal.bad;

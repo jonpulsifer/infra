@@ -1,8 +1,3 @@
-/**
- * One unmet prerequisite, opened as a pull request that appends a Terraform
- * stanza to a file in the infrastructure repository. It never creates a root,
- * and refuses when the file already declares what the stanza would.
- */
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
 import type { GeneratedRemediation } from '../../domain/remediation.ts';
 import {
@@ -13,13 +8,8 @@ import {
 
 export const REMEDIATION_BRANCH_PREFIX = 'kthx/remediate';
 
-/** Read only: an open pull request under it is rewritten, never duplicated. */
 export const LEGACY_REMEDIATION_BRANCH_PREFIX = 'spindrift/remediate';
 
-/**
- * Names the surface, since one vessel can have the same unmet row on two
- * surfaces, and a shared branch would force-push over the first change.
- */
 export function remediationBranch(
   vessel: string,
   adapter: TargetAdapter | null,
@@ -33,15 +23,12 @@ export function remediationBranch(
 
 export interface RemediationTransaction {
   readonly branch: string;
-  /** Written instead of `branch` while an open pull request stands on it. */
   readonly legacyBranch: string;
   readonly title: string;
   readonly body: string;
   readonly commitMessage: string;
-  /** Repository-relative. */
   readonly path: string;
   readonly stanza: string;
-  /** Facts the destination must not already declare. */
   readonly declares: readonly string[];
 }
 
@@ -65,13 +52,8 @@ The only file touched is \`${input.path}\`, and the only thing added to it is th
 `;
 }
 
-/**
- * Pure: nothing is sent. Throws when the boundary declares no Terraform root,
- * since there is no file to write to.
- */
 export function remediationTransaction(input: {
   readonly vessel: string;
-  /** `null` for a row that belongs to the boundary itself. */
   readonly adapter: TargetAdapter | null;
   readonly prerequisite: string;
   readonly remediation: GeneratedRemediation;
@@ -144,10 +126,6 @@ function appended(existing: string | null, stanza: string): string {
   return `${existing.replace(/\n+$/, '')}\n\n${stanza}`;
 }
 
-/**
- * A repeated resource address breaks the plan for the whole root, and a
- * repeated value applies as two resources managing one thing.
- */
 function alreadyDeclared(
   existing: string | null,
   declares: readonly string[],

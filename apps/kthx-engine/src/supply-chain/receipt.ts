@@ -1,19 +1,12 @@
-/**
- * The signed source receipt: binds a bundle digest, which every build route
- * echoes, to its source and the principal that supplied it. Git and upload
- * share this one statement.
- */
 import type { BuildProvenance } from '../adapters/build/contract.ts';
 
 export type SourcePrincipal =
   | {
       readonly kind: 'githubApp';
-      /** The GitHub App installation identity, not a short-lived token. */
       readonly subject: string;
     }
   | {
       readonly kind: 'user';
-      /** The user id, not the mutable display name. */
       readonly subject: string;
     };
 
@@ -21,12 +14,10 @@ export type ReceiptSource =
   | {
       readonly kind: 'git';
       readonly repository: string;
-      /** The exact revision returned by the fetcher. */
       readonly commit: string;
     }
   | {
       readonly kind: 'upload';
-      /** An audit label only; the subject digest is the identity. */
       readonly name: string;
     };
 
@@ -34,7 +25,6 @@ export interface SourceReceiptStatement {
   readonly version: 1;
   readonly subject: {
     readonly name: 'sourceBundle';
-    /** `sha256:<hex>`, identical to `BuildSource.bundleDigest`. */
     readonly digest: string;
   };
   readonly predicate: {
@@ -48,7 +38,6 @@ export interface ReceiptSigner {
   sign(payload: Uint8Array): Promise<ReceiptSignature>;
 }
 
-/** Opaque to core: the signing service owns the algorithm and key id. */
 export interface ReceiptSignature {
   readonly keyId: string;
   readonly algorithm: string;
@@ -60,7 +49,6 @@ export interface SignedSourceReceipt {
   readonly signature: ReceiptSignature;
 }
 
-/** Implementations key the object by the statement's subject digest. */
 export interface SourceReceiptStore {
   putImmutable(
     receipt: SignedSourceReceipt,
@@ -87,10 +75,6 @@ export function sourceReceiptStatement(input: {
   };
 }
 
-/**
- * Rebuilds the statement field by field, so insertion order never changes the
- * signed bytes. A new signed field must be added here too.
- */
 export function sourceReceiptBytes(
   statement: SourceReceiptStatement,
 ): Uint8Array {
@@ -120,7 +104,6 @@ export async function signSourceReceipt(
   };
 }
 
-/** Joins on the bundle digest alone, never on repository metadata. */
 export function receiptJoinsProvenance(
   receipt: SignedSourceReceipt,
   provenance: BuildProvenance,

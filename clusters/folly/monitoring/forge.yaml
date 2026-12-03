@@ -54,8 +54,6 @@ spec:
         - action: replace
           sourceLabels: [__meta_kubernetes_endpointslice_endpoint_node_name]
           targetLabel: instance
-    # OpenBao serves its metrics on the API port, with no token (nix/services/openbao.nix). The
-    # certificate names forge.lolwtf.ca and the target is the address, so TLS checks the name.
     - port: openbao
       scheme: https
       path: /v1/sys/metrics

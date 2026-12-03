@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Makes every ElevenLabs agent under desired/agents/, every Speech Engine
-# under desired/speech-engines/, and the phone number in
-# desired/phone-number.json and desired/outbound-number.json match git. With no write key it only reports
-# drift. It logs field names, never values: the requests carry an API key and
-# the trunk passwords, so never add `set -x` or print a request or response
-# body.
 set -euo pipefail
 
 api=${ELEVENLABS_API:-https://api.elevenlabs.io}
@@ -23,9 +17,6 @@ die() {
 
 headers() { printf 'xi-api-key: %s\nContent-Type: application/json\n' "$1"; }
 
-# A validation error echoes the request, password included, so only the
-# failing field paths and the error status are logged. A message loses any
-# run of digits long enough to be a phone number.
 error_summary='
   if (.detail | type) == "array" then
     [.detail[] | ((.loc // []) | map(tostring) | join(".")) + " (" + (.type // "?") + ")"] | join(", ")
@@ -36,9 +27,6 @@ error_summary='
   elif (.detail | type) == "string" then (.detail | .[:200])
   else "" end'
 
-# call METHOD PATH KEY prints the response body. Every method but GET sends
-# stdin as the body. POST is never retried: a retried create makes a second
-# agent.
 call() {
   local method=$1 path=$2 key=$3 out code
   local opts=(-sS --connect-timeout 10 --max-time 30 -X "$method" -w '\n%{http_code}')
@@ -57,9 +45,6 @@ call() {
   printf '%s\n' "$out"
 }
 
-# The persona leaves: the character, which is edited live (in the ElevenLabs
-# dashboard or through Switchboard) and snapshotted back into git. The file
-# seeds a created agent with them; a difference in them is logged and left.
 persona='[
   ["conversation_config", "agent", "first_message"],
   ["conversation_config", "agent", "max_conversation_duration_message"],
@@ -73,9 +58,6 @@ persona='[
   ["conversation_config", "tts", "suggested_audio_tags"]
 ]'
 
-# drift WANT LIVE WHICH prints the dotted paths of every declared leaf whose
-# live value differs: the managed leaves, or the persona ones. An array or an
-# empty object is one leaf, compared whole.
 drift() {
   jq -rn --argjson want "$1" --argjson live "$2" --arg which "$3" --argjson persona "$persona" '
     def leaves($p):
@@ -89,9 +71,6 @@ drift() {
     | join(", ")'
 }
 
-# The PATCH body: the file without its persona leaves. An object the deletion
-# emptied goes too, since the API would take `{}` as a reset; one the file
-# declares empty stays, since that is what it means.
 managed() {
   jq -c --argjson persona "$persona" '
     . as $want
@@ -103,9 +82,6 @@ managed() {
     delpaths($persona) | strip($want)' <<<"$1"
 }
 
-# Pages through every agent: the list's search is fuzzy, and an agent it
-# missed would be created again on every run. Status 1 is a failed list;
-# status 2 is two live agents of one name, which git cannot choose between.
 find_agent() {
   local page cursor="" ids="[]"
   for _ in {1..20}; do
@@ -127,19 +103,13 @@ number_id=$(jq -r .phone_number_id <<<"$want_number")
 bound_name=$(jq -r .agent_name <<<"$want_number")
 log "mode: $mode"
 
-# One entry per declared agent: its live id (empty until a report run's
-# "would create" happens), and whether it matches git closely enough to
-# answer the number.
 declare -A agent_ids=() agent_ready=()
 
-# A request that fails for one agent fails the Job at the end and leaves that
-# agent as it is: the other agents and the number's guards still run.
 give_up() {
   log "$*"
   failed=1
 }
 
-# reconcile_agent NAME WANT creates or patches one agent and records it.
 reconcile_agent() {
   local name=$1 want=$2 agent_id live fields persona_fields left created status
   agent_ready[$name]=no
@@ -191,8 +161,6 @@ reconcile_agent() {
     }
   fi
 
-  # A write re-reads the agent, and the number binds only to an agent whose
-  # auth, call limits and tools match git.
   live=$(call GET "/v1/convai/agents/$agent_id" "$read_key") || {
     give_up "agent $name ($agent_id): not re-read"
     return
@@ -206,9 +174,6 @@ reconcile_agent() {
   agent_ready[$name]=yes
 }
 
-# A Speech Engine is mate's voice: ElevenLabs hears and speaks, and dials
-# mate's brain at the file's ws_url. Every leaf is managed; nothing is
-# edited live. The list's search is fuzzy, so the name is matched exactly.
 find_engine() {
   local page cursor="" ids="[]"
   for _ in {1..20}; do
@@ -221,8 +186,6 @@ find_engine() {
   jq -r '.[]' <<<"$ids"
 }
 
-# reconcile_engine NAME WANT creates or patches one Speech Engine. A created
-# engine's id is logged: the bridge's Deployment pins it by hand.
 reconcile_engine() {
   local name=$1 want=$2 engine_id live fields left created status
   engine_id=$(find_engine "$name") || {
@@ -299,9 +262,6 @@ reconcile_number() {
   have_out=yes
   [[ -n ${OUTBOUND_TRUNK_USERNAME:-} && -n ${OUTBOUND_TRUNK_PASSWORD:-} ]] || have_out=no
 
-  # The outbound trunk is compared and sent only with its credentials in hand:
-  # git declares the address and transport, and the Secret
-  # elevenlabs-outbound-trunk holds the sub-account it dials out on.
   want_out=$(jq -c '.outbound_trunk_config // empty' <<<"$want_number")
   out_cfg=null
   [[ -z $want_out || $have_out == no ]] || out_cfg=$want_out
@@ -322,13 +282,10 @@ reconcile_number() {
   has_auth=$(jq -r '.inbound_trunk.has_auth_credentials == true' <<<"$live")
   live_out=$(jq -r '.outbound_trunk != null' <<<"$live")
 
-  # The outbound number owns the dial-out trunk, so a trunk on this number
-  # that git does not declare is removed.
   drop_out=no
   [[ -n $want_out || $live_out != true ]] || drop_out=yes
   if [[ -n $want_out && $have_out == no ]]; then
     log "number $number_id: the outbound trunk waits for OUTBOUND_TRUNK_USERNAME and OUTBOUND_TRUNK_PASSWORD (Secret elevenlabs-outbound-trunk)"
-    # A trunk whose password git cannot re-send is one it cannot own.
     if [[ $live_out == true ]]; then
       log "number $number_id: has an outbound trunk with no credentials in git; remove it in the ElevenLabs dashboard"
       failed=1
@@ -370,11 +327,6 @@ reconcile_number() {
     return
   fi
 
-  # One PATCH carries the agent, the full inbound trunk and, with its
-  # credentials in hand, the full outbound trunk; a number that declares none
-  # sends null, which removes the one it holds. The API never returns a
-  # password, and a partial trunk config resets what it omits, so every write
-  # run re-sends all of it.
   jq -n --argjson want "$want_number" --arg agent "$agent_id" --argjson out "$out_cfg" --arg drop "$drop_out" '{
     agent_id: $agent,
     inbound_trunk_config: ($want.inbound_trunk_config + {
@@ -407,7 +359,6 @@ reconcile_number() {
       log "number $number_id: outbound trunk removed"
     fi
   fi
-  # out_cfg is the JSON null, a non-empty string, so it needs a test of its own.
   out_note=""
   if [[ $out_cfg != null ]]; then
     out_note=" and an outbound trunk"
@@ -419,8 +370,6 @@ reconcile_number() {
   log "number $number_id: bound to $bound_name with credentials${out_note}${fields:+ (was: $fields)}"
 }
 
-# The outbound number dials out and answers nothing: git declares its trunk
-# and the Secret elevenlabs-outbound-trunk holds the sub-account's login.
 reconcile_outbound_number() {
   local file=$desired/outbound-number.json want id live fields patched
   [[ -e $file ]] || return 0

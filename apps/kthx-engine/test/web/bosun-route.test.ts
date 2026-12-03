@@ -16,8 +16,6 @@ const NOW = new Date('2026-08-10T00:00:00.000Z');
 function deps(overrides: Partial<BosunRouteDeps> = {}): BosunRouteDeps {
   return {
     db: database().db,
-    // Not `NOW`: the claim long-poll measures real elapsed time on this clock,
-    // and `pollTimeoutMs` below keeps that wait to milliseconds.
     clock: { now: () => new Date() },
     secret: SECRET,
     pollIntervalMs: 1,
@@ -177,7 +175,6 @@ describe('heartbeat', () => {
 
     expect((await beat(`?claimant=${claimed!.claimant}`)).status).toBe(204);
     expect((await beat('?claimant=somebody-else')).status).toBe(404);
-    // A bosun host without claimant support sends it empty, which counts as absent.
     expect((await beat('?claimant=')).status).toBe(204);
   });
 });

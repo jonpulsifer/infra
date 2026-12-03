@@ -25,40 +25,13 @@ spec:
       ATLANTIS_ENABLE_POLICY_CHECKS: "true"
       ATLANTIS_FAIL_ON_PRE_WORKFLOW_HOOK_ERROR: "true"
       ATLANTIS_WRITE_GIT_CREDS: "true"
-      # Use the image's tofu (images/atlantis/Dockerfile, lockstep with mise.toml).
-      # Downloading picks the newest release matching a root's required_version,
-      # so a new OpenTofu release changes every plan without a commit.
       ATLANTIS_TF_DOWNLOAD: "false"
       ATLANTIS_AUTOPLAN_MODULES: "true"
-      # Default is "**/*.tf*"; also autoplan when the unifi_bgp sidecar configs
-      # pulled in via file() change. Scoped to "terraform/**/*.conf" (not an
-      # unanchored "**/*.conf") — Atlantis attempts a plan in every directory
-      # containing a file matching this list, .tf or not, and fails loudly
-      # ("No configuration files") if there's no actual Terraform there. An
-      # unscoped glob previously matched dotfiles/.tmux.conf and
-      # dotfiles/.gnupg/gpg.conf, breaking PR checks for unrelated dotfiles
-      # changes. The narrower "network/unifi/**/*.conf" was tried first and
-      # failed to match (this globstar implementation needs 2+ path segments
-      # for "**"; unifi/folly/bgp-folly.conf only has one) — "terraform/**/*.conf"
-      # has enough segments before the target file to avoid that.
-      #
-      # "terraform/**/*.hujson" is the tailnet ACL, read by file() the same way
-      # the bgp configs are. Without it a policy change is a green PR that
-      # planned nothing — 0/0 projects — and the grant it added never reaches
-      # the tailnet. Same anchoring rule as the .conf entry.
       ATLANTIS_AUTOPLAN_FILE_LIST: "**/*.tf*,terraform/**/*.conf,terraform/**/*.hujson"
-      # ATLANTIS_DEFAULT_TF_DISTRIBUTION is set via defaultTFDistribution below.
-      # OpenTofu for every root: state-format compatible with Terraform, and
-      # terraform/pki needs the opentofu/tls provider fork (max_path_length),
-      # which only exists on the OpenTofu registry. Server-wide because the
-      # server-side repos[] config has no per-project terraform_distribution.
-      # ATLANTIS_SILENCE_FORK_PR_ERRORS: "true"
       GOOGLE_APPLICATION_CREDENTIALS: "/run/secrets/terraform.json"
       GOOGLEWORKSPACE_CREDENTIALS: "/run/secrets/terraform.json"
-      # ArgoCD Provider https://github.com/grpc/grpc-go/issues/434
       ARGOCD_SERVER: "argo.${SECRET_DOMAIN}:443"
       GRPC_ENFORCE_ALPN_ENABLED: "false"
-      # GitHub Provider
       GITHUB_OWNER: jonpulsifer
     environmentSecrets:
       - name: ATLANTIS_GH_APP_ID
@@ -120,8 +93,6 @@ spec:
           - name: Super Duper Policy Set
             path: /home/atlantis/policies/
             source: local
-    # Set via dedicated chart value to avoid duplicating ATLANTIS_DEFAULT_TF_DISTRIBUTION
-    # in the environment map (the chart auto-generates the env var from this value).
     defaultTFDistribution: opentofu
     hidePrevPlanComments: true
     hideUnchangedPlanComments: true
@@ -129,8 +100,6 @@ spec:
       annotations:
         backup.velero.io/backup-volumes: atlantis-data
         configmap.reloader.stakater.com/reload: kubeconfig-hook,plan-hook,apply-hook,policies
-    # Atlantis drains on SIGTERM by finishing the command in flight. A kill
-    # before it ends strands the tofu state lock in the GCS bucket.
     terminationGracePeriodSeconds: 600
     ingress:
       enabled: true

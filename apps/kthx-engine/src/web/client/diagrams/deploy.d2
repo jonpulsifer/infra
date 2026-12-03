@@ -1,11 +1,3 @@
-# What happens between pressing Deploy and a workload existing — as a timeline,
-# because the interesting part is the order: the intent commits under a lock,
-# the reconciler claims it under a different one, and the phases after that come
-# from the adapter rather than from core's own idea of readiness.
-#
-# The Deploys screen renders this above its ledger; the wiki embeds the same
-# file. Rendered by `mise run diagrams`.
-
 vars: {
   d2-config: {
     theme-id: 0

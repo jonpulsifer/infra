@@ -1,5 +1,3 @@
-// The console serves Monaco itself: a CDN-hosted loader would run script on the
-// console's origin with the operator's session, and pull more files after it.
 import { describe, expect, test } from 'bun:test';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,7 +14,6 @@ const APP = join(import.meta.dir, '../..');
 const source = await monacoSource();
 const routes = await monacoRoutes(source);
 
-// The console shares its host with kthx, which owns these first segments.
 const KTHX_SEGMENTS = ['api', 'cli'];
 
 describe('the Monaco version', () => {
@@ -43,7 +40,6 @@ describe('the served Monaco tree', () => {
     const css = routes[`${MONACO_BASE}/editor/editor.main.css`];
     expect(css!.headers.get('content-type')).toStartWith('text/css');
 
-    // Worker names are content-hashed, so read them from the `toUrl` calls.
     const referenced: string[] = [];
     for (const [path, response] of Object.entries(routes)) {
       if (!path.endsWith('.js')) continue;
@@ -86,8 +82,6 @@ describe('the served Monaco tree', () => {
   });
 });
 
-// Monaco starts each worker from a `blob:` URL, which no origin-less path
-// resolves against, so the language workers fail to load without the origin.
 describe('the loader base', () => {
   test('carries the origin', () => {
     expect(monacoLoaderBase('https://console.example')).toBe(

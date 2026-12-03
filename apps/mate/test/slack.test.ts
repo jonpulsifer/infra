@@ -81,7 +81,6 @@ const canvas = (cap?: number) =>
     cap,
   );
 
-/** What Slack answers once it has ended the stream itself. */
 const ended = (code: string) => new SlackError('chat.appendStream', code);
 
 describe('reading a message off the socket', () => {
@@ -194,8 +193,6 @@ describe('reading a message off the socket', () => {
   });
 
   test('one human sentence is one message, whatever else the app subscribes to', () => {
-    // An app_mention repeats a message under its own event id, so only the
-    // type check keeps one sentence from being answered twice.
     expect(
       slackInbound(
         {
@@ -342,7 +339,6 @@ describe('streaming a turn', () => {
         },
       },
     ]);
-    // A channel thread has no free-text status, so the status line is not sent.
     expect(JSON.stringify(api.calls)).not.toContain('reading files');
   });
 
@@ -392,7 +388,6 @@ describe('streaming a turn', () => {
     const painter = canvas();
     await painter.tool({ id: 't1', title: 'read files', state: 'complete' });
     await painter.final('', 'done');
-    // A card is not an answer, so the no-reply line streams into the same message.
     expect(api.streamed()).toBe(NO_REPLY);
     expect(api.only('post')).toEqual([]);
     expect(api.only('stop')).toHaveLength(1);
@@ -421,8 +416,6 @@ describe('streaming a turn', () => {
     await expect(painter.final('ab', 'done')).rejects.toThrow(
       'streaming_state_conflict',
     );
-    // A message left streaming refuses every later edit, so the stop goes
-    // out whatever the frame before it did.
     expect(api.only('stop')).toHaveLength(1);
     expect(api.only('session').at(-1)?.status).toBe('active');
   });
@@ -438,7 +431,6 @@ describe('streaming a turn', () => {
 
   test('what the model says cannot mention anyone, across frames', async () => {
     const painter = canvas();
-    // A trailing `<` is held until the next frame, so it is escaped with its `@`.
     await painter.live('ping <', null);
     expect(api.streamed()).toBe('ping ');
     await painter.live(`ping <@${OWNER}> and <!channel> and <#C0X>`, null);
@@ -476,7 +468,6 @@ describe('the plan', () => {
   test('a tool call before any text opens a generic step', async () => {
     const painter = canvas();
     await painter.tool(running('call-1', 'read files'));
-    // An untitled plan stopped over an open task reads "Something went wrong".
     expect(api.only('start')[0]?.args.chunks).toEqual([
       { type: 'plan_update', title: 'Working · 1 command in 1 step…' },
       {
@@ -517,7 +508,6 @@ describe('the plan', () => {
     await painter.tool(running('c3', '$ bun test'));
     await painter.tool(finished('c3', '$ bun test'));
     await painter.final('No token here.', 'done');
-    // A failed call does not expose its command or fail a completed turn.
     expect(api.plan().rows).toEqual([
       {
         id: 'phase-1',
@@ -567,7 +557,6 @@ describe('the plan', () => {
     expect(statuses()).toEqual(['in_progress', 'in_progress']);
     await painter.tool(finished('c1', '$ sleep 60'));
     expect(statuses()).toEqual(['complete', 'in_progress']);
-    // The call lands in the phase it started in.
     expect(api.plan().rows[0]?.details).toBe('');
     await painter.step('Three.');
     expect(statuses()).toEqual(['complete', 'complete', 'in_progress']);
@@ -615,7 +604,6 @@ describe('the plan', () => {
     await painter.tool(running('c1', '$ git status'));
     await painter.tool(finished('c1', '$ git status'));
     await clock.advance(1_000);
-    // The lease is not a command, so it leaves the title alone.
     await painter.tool(running(SANDBOX_CARD_ID, MINT_STEPS.booting));
     await painter.tool(running('c2', '$ git log'));
     expect(api.titles()).toEqual(['Working · 1 command in 1 step…']);
@@ -668,7 +656,6 @@ describe('the plan', () => {
         type: 'plan_update',
         title: ending.title,
       });
-      // Nothing follows the stop, so the plan is left as the stop leaves it.
       expect(api.calls.at(-1)).toMatchObject({ call: 'session' });
       const { title, rows } = api.plan();
       expect(title).toBe(ending.title);
@@ -700,9 +687,6 @@ describe('the plan', () => {
     await painter.tool(running('c1', '$ bun test'));
     api.failAppend = ended('stopped_by_user');
     await painter.final('partial', 'stopped');
-    // Slack refuses every later frame, so the title sent first is the one it
-    // keeps unless the retitle lands, and a command's name there would read
-    // as still running.
     expect(api.only('stop')).toEqual([]);
     expect(api.plan().title).toBe('Working · 1 command in 1 step…');
     expect(api.only('session').at(-1)?.status).toBe('active');
@@ -717,7 +701,6 @@ describe('the plan', () => {
     api.failAppend = null;
     await painter.tool(finished('c2', '$ two'));
     await painter.final('ok', 'done');
-    // Slack turns a row the stop leaves running into an error.
     expect(api.plan().rows.map((row) => [row.id, row.status])).toEqual([
       ['phase-1', 'complete'],
       ['phase-2', 'complete'],
@@ -757,7 +740,6 @@ describe('the plan', () => {
     await painter.step('Looking.');
     await painter.tool(running('c1', '$ ls'));
     await painter.live(text, null);
-    // The turn goes on, so the rolled plan does not claim it ran to the end.
     expect(api.only('stop')[0]?.chunks).toEqual([
       {
         type: 'task_update',
@@ -776,7 +758,6 @@ describe('the plan', () => {
     });
     await painter.tool(finished('c2', '$ pwd'));
     await painter.final(text, 'done');
-    // The phase the roll cut is the same step, still under its sentence.
     expect(api.plan(1)).toEqual({
       title: 'Ran 2 commands in 1 step · 0s',
       rows: [
@@ -812,7 +793,6 @@ describe('the plan', () => {
     }
     await painter.final('ok', 'done');
     const { title, rows } = api.plan();
-    // Slack keeps a plan's first 50 tasks and silently drops the rest.
     expect(rows).toHaveLength(PLAN_ROWS);
     expect(rows.at(-1)).toMatchObject({
       id: `phase-${PLAN_ROWS}`,
@@ -821,7 +801,6 @@ describe('the plan', () => {
     });
     expect(rows.at(-1)?.details).toBe('');
     expect(title).toBe('Ran 60 commands in 60 steps · 0s');
-    // The stop sends only what Slack has not taken: the last row and the title.
     expect(api.only('stop')[0]?.chunks).toHaveLength(2);
   });
 
@@ -847,7 +826,6 @@ describe('the plan', () => {
   describe("a plan Slack's own stop ended", () => {
     const STOPPED_TITLE = '⏹️ Stopped · 2 commands in 2 steps · 42s';
 
-    /** A turn the human stops with a row still running. */
     async function stopMidTurn() {
       const painter = canvas();
       await painter.step('Looking first.');
@@ -882,7 +860,6 @@ describe('the plan', () => {
                   status: 'complete',
                   details: undefined,
                 },
-                // Closed as Slack closes a row a stop leaves running.
                 {
                   task_id: 'phase-2',
                   title: 'Now the tests.',
@@ -1044,7 +1021,6 @@ describe('a stream Slack has already ended', () => {
       expect(api.only('start')).toHaveLength(1);
       expect(api.only('post')).toEqual([]);
       expect(log.entries.filter((e) => e.level !== 'info')).toEqual([]);
-      // Logged, since a human's stop is not the only reason Slack ends a stream.
       expect(log.of('the stream was already over')).not.toEqual([]);
       expect(api.only('session').at(-1)?.status).toBe('active');
     });
@@ -1084,7 +1060,6 @@ describe('the renderer against Slack', () => {
     const reply = new Reply(canvas(), clock, silentLog, TS, 1_000, 3_000);
     reply.update({ kind: 'status', line: 'thinking' });
     await clock.advance(0);
-    // Held as a step until the run outlives the grace, then streamed.
     reply.update({ kind: 'text', delta: 'a' });
     await clock.advance(3_000);
     expect(api.streamed()).toBe('');
@@ -1111,7 +1086,6 @@ describe('the renderer against Slack', () => {
     await clock.advance(0);
     reply.update({ kind: 'text', delta: 'thinking hard' });
     await clock.advance(1_000);
-    // Slack expires `processing` an hour after it is set.
     expect(
       api.only('session').filter((c) => c.status === 'processing'),
     ).toEqual([{ call: 'session', threadTs: TS, status: 'processing' }]);
@@ -1122,7 +1096,6 @@ describe('the renderer against Slack', () => {
 
     await reply.finish('done');
     const after = api.only('session').length;
-    // A renewal after the turn would mark a settled thread working again.
     await clock.advance(PROCESSING_RENEW_MS * 3);
     expect(api.only('session')).toHaveLength(after);
     expect(clock.pendingTimers).toBe(0);
@@ -1279,7 +1252,6 @@ describe('the surface', () => {
   });
 
   test('teardown closes the thread’s agent session', async () => {
-    // Slack never closes an agent session on its own.
     await surface().archive?.(THREAD);
     expect(api.only('session')).toEqual([
       { call: 'session', threadTs: TS, status: 'closed' },
@@ -1452,7 +1424,6 @@ describe('the surface', () => {
         },
       ],
     });
-    // A notice's mark comes back as an element holding its code points.
     const notice = (ts: string, line: string) => {
       const [mark = ''] = line.split(' ');
       const unicode = [...mark]
@@ -1523,7 +1494,6 @@ describe('the surface', () => {
       me: ME,
       skip: [],
     });
-    // A plan alone is no answer, and the stop mark is still a notice.
     expect(preamble).toContain(
       '\n\njawn: fix it\njawn: again\nyou: Fixed.\n\n',
     );
@@ -1537,7 +1507,6 @@ describe('the surface', () => {
       { ts: '2.000002', bot_id: 'B0OTHER', username: 'cd', text: 'a digest' },
     );
     const page = await surface().history(THREAD, { limit: 10 });
-    // Replay drops other bots, so an answer read back without a `user` must stay mate's.
     expect(page.map((m) => m.authorId)).toEqual(['B0OTHER', ME]);
   });
 });
@@ -1639,7 +1608,6 @@ describe('a Web API call', () => {
         ok: false,
         error: 'message_not_in_streaming_state',
       })) as unknown as typeof fetch;
-    // The error code alone tells an ended stream from a broken one.
     const failed = await web()
       .appendStream(CHANNEL, TS, [{ type: 'markdown_text', text: 'x' }])
       .catch((error: unknown) => error);
@@ -1647,10 +1615,6 @@ describe('a Web API call', () => {
     expect((failed as SlackError).code).toBe('message_not_in_streaming_state');
   });
 
-  /**
-   * A read sent as JSON fails with `invalid_arguments` or a false
-   * `user_not_found`, and the transcript replay comes back empty.
-   */
   test('a read is form-encoded and a write that carries chunks is JSON', async () => {
     const sent: { url: string; type: string; body: string }[] = [];
     globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -1684,7 +1648,6 @@ describe('a Web API call', () => {
       chunks: [{ type: 'markdown_text', text: 'hi' }],
       recipient_user_id: OWNER,
       recipient_team_id: TEAM,
-      // Every task of the stream is a row of one titled plan block.
       task_display_mode: 'plan',
     });
   });
@@ -1736,7 +1699,6 @@ describe('a Web API call', () => {
       });
     }) as unknown as typeof fetch;
     const client = web();
-    // The parent can come back beside the one reply asked for.
     expect((await client.message(CHANNEL, TS, '1.2'))?.text).toBe('the reply');
     const blocks = [{ type: 'plan', title: 'Ran 1 command in 1 step · 1s' }];
     await client.edit(CHANNEL, '1.2', 'Ran 1 command in 1 step · 1s', blocks);
@@ -1766,7 +1728,6 @@ describe('a Web API call', () => {
     await client.session(CHANNEL, TS, 'processing');
     await client.session(CHANNEL, TS, 'active');
     expect(log.of('slack agent session')).toHaveLength(1);
-    // Deduped per warning, so the first does not silence the rest.
     warning = 'something_else_entirely';
     await client.session(CHANNEL, TS, 'processing');
     expect(log.of('slack agent session')).toHaveLength(2);
@@ -1799,7 +1760,6 @@ describe('the socket', () => {
     return { socket, sockets, clock, events, stale, dialed: () => next };
   }
 
-  /** mate-db's claims, shared by every process a test runs. */
   function claims() {
     const handled = new Set<string>();
     return {
@@ -1841,7 +1801,6 @@ describe('the socket', () => {
     void socket.run();
     await settle();
     const wire = sockets[0] as FakeSocket;
-    // Slack redelivers any unacknowledged envelope.
     wire.deliver({
       type: 'interactive',
       envelope_id: 'i1',
@@ -1895,7 +1854,6 @@ describe('the socket', () => {
     void after.socket.run();
     await settle();
     const wire = after.sockets[0] as FakeSocket;
-    // Slack's retries of both: one the last process answered, one it never saw.
     wire.deliver(envelope('e2', 'EvHandled', sentWhileDown - 30));
     wire.deliver(envelope('e3', 'EvMissed', sentWhileDown));
     await settle();
@@ -2146,7 +2104,6 @@ describe('the events that need a claim', () => {
   });
 });
 
-/** From Slack's stop envelope through the socket wiring to `Threads.onStop`. */
 describe('a turn stopped from Slack', () => {
   const streaming =
     (text: string): Script =>
@@ -2182,11 +2139,9 @@ describe('a turn stopped from Slack', () => {
         maxConcurrent: 3,
       },
       editCadenceMs: 100,
-      // Scaled with the cadence, so word-at-a-time output still becomes the answer.
       runGraceMs: 100,
       metrics,
     });
-    // The same wiring the socket gets.
     const events = slackEvents({
       me: ME,
       allowedUserIds: new Set([OWNER]),
@@ -2255,15 +2210,12 @@ describe('a turn stopped from Slack', () => {
       const { metrics, deliver } = build(streaming('one two three four'));
       deliver(ask);
       await clock.advance(250);
-      // Slack ends the stream as it sends the event, refusing every later frame.
       api.failAppend = ended(code);
       deliver(stopping());
       await clock.advance(3_000);
-      // The last frame was refused, and no second message opens for the stop mark.
       expect(api.only('start')).toHaveLength(1);
       expect(api.streamed()).not.toContain('*stopped*');
       expect(metrics.turns).toEqual(['cancelled']);
-      // Nothing is posted beside the stream: a turn that starts at once has no status line.
       expect(api.only('post')).toEqual([]);
       expect(JSON.stringify(api.calls)).not.toContain(UNDELIVERED);
       expect(log.entries.filter((e) => e.level === 'error')).toEqual([]);

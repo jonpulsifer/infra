@@ -1,9 +1,3 @@
-/**
- * The web surface: threads a person opens from the browser. Their messages
- * and mate's answers live in `mate_web_messages`, and each thread's live
- * frames, tool calls and notices go out on an event bus the browser reads as
- * server-sent events.
- */
 import type { Clock, Handle } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { type People, WEB_ME } from './people.ts';
@@ -21,11 +15,8 @@ import type {
 } from './surface.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
-/** Every web thread's `channelId`: the web has no channels. */
 export const WEB_CHANNEL = 'web';
-/** Events a reconnecting browser can catch up on before it must refetch. */
 export const RING_SIZE = 500;
-/** How long a thread's bus outlives its last listener and event, unless a turn runs. */
 export const BUS_IDLE_MS = 10 * 60_000;
 
 export function webRef(id: string): ThreadRef {
@@ -48,21 +39,15 @@ export interface WebEvent {
   readonly data: unknown;
 }
 
-/** What a reconnect gets: the events it missed, or a reset when the ring moved on. */
 export type Catchup =
   | { readonly reset: false; readonly events: readonly WebEvent[] }
   | { readonly reset: true; readonly head: number };
 
-/**
- * One thread's events. Ids start at the process's clock times 1000, so they
- * rise across a restart too, and an id from before one is older than the ring.
- */
 export class EventBus {
   private readonly ring: WebEvent[] = [];
   private readonly listeners = new Set<(event: WebEvent) => void>();
   private head: number;
 
-  /** `quiet` runs whenever the bus is left with no listener: at the last unlisten, and at each event nobody hears. */
   constructor(
     start: number,
     private readonly quiet: () => void = () => {},
@@ -77,7 +62,6 @@ export class EventBus {
   emit(event: WebEventName, data: unknown): void {
     this.head += 1;
     const sent: WebEvent = { id: this.head, event, data };
-    // A live frame replaces the one before it, so the ring keeps the latest.
     if (event === 'live' && this.ring.at(-1)?.event === 'live') this.ring.pop();
     this.ring.push(sent);
     if (this.ring.length > RING_SIZE) this.ring.shift();
@@ -85,7 +69,6 @@ export class EventBus {
     if (this.listeners.size === 0) this.quiet();
   }
 
-  /** The events after `last`, or a reset when some of them have left the ring. */
   since(last: number): Catchup {
     if (last === this.head) return { reset: false, events: [] };
     const oldest = this.ring[0]?.id ?? this.head + 1;
@@ -114,13 +97,11 @@ export interface WebSurfaceDeps {
   readonly store: WebStore;
   readonly clock: Clock;
   readonly log: Log;
-  /** True while the thread opens, waits for or runs a turn, whose bus stays. */
   busy?(threadId: string): boolean;
 }
 
 interface Held {
   readonly bus: EventBus;
-  /** When the bus last emitted or lost its last listener. */
   quietAt: number;
   evict: Handle | null;
 }
@@ -140,11 +121,6 @@ export class WebSurface implements Surface {
     return this.deps.people.get(userId);
   }
 
-  /**
-   * The thread's bus, made on first use. One with no listener and no event
-   * for BUS_IDLE_MS, and no turn under way, is dropped; a reconnect after
-   * that gets a reset, as the ring would have moved on.
-   */
   bus(threadId: string): EventBus {
     const held = this.buses.get(threadId);
     if (held) return held.bus;
@@ -162,7 +138,6 @@ export class WebSurface implements Surface {
     return made.bus;
   }
 
-  /** Whether the thread's bus is in memory. */
   holds(threadId: string): boolean {
     return this.buses.has(threadId);
   }
@@ -181,7 +156,6 @@ export class WebSurface implements Surface {
     });
   }
 
-  /** Stores a message and tells the thread's listeners. */
   async store(
     threadId: string,
     message: Parameters<WebStore['add']>[1],
@@ -192,7 +166,6 @@ export class WebSurface implements Surface {
     return stored;
   }
 
-  // Every web message names its thread, which the API made before it.
   async openThread(message: Inbound): Promise<ThreadRef> {
     return webRef(message.threadId ?? message.id);
   }
@@ -236,7 +209,6 @@ export class WebSurface implements Surface {
   }
 }
 
-/** One turn's answer: live frames on the bus, and the last stored. */
 class WebCanvas implements Canvas {
   private readonly tools = new Map<string, ToolCall>();
   private readonly steps: string[] = [];

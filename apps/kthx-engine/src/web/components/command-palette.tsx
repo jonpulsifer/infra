@@ -1,7 +1,3 @@
-/**
- * The ⌘K palette. It only navigates; destructive acts stay beside their object.
- * It reads its own catalogue on first open and keeps it while mounted.
- */
 import { Boxes, Hammer, Rocket, Search, Server } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type {
@@ -18,7 +14,6 @@ export interface PaletteItem {
   readonly id: string;
   readonly group: string;
   readonly label: string;
-  /** What tells apart two rows with the same label. */
   readonly hint?: string;
   readonly path: string;
 }
@@ -30,7 +25,6 @@ export interface PaletteCatalogue {
   readonly targets: readonly TargetListItem[];
 }
 
-// Listed first, so an empty query offers places to go.
 const VERBS: readonly PaletteItem[] = [
   { id: 'go:/', group: 'Go to', label: 'Overview', path: '/' },
   { id: 'go:/apps', group: 'Go to', label: 'Apps', path: '/apps' },
@@ -129,7 +123,6 @@ export function paletteItems(
     ...catalogue.targets.map((target) => ({
       id: `target:${target.id}`,
       group: 'Targets',
-      // Both halves, or two clusters on one adapter read as the same row.
       label: `${target.vessel}/${target.adapter}`,
       hint: 'Connections',
       path: '/settings/connections',
@@ -137,10 +130,6 @@ export function paletteItems(
   ];
 }
 
-/**
- * Lower sorts first, and -1 is no match. A substring scores by position, and a
- * subsequence scores behind every substring.
- */
 function rank(haystack: string, needle: string): number {
   const text = haystack.toLowerCase();
   const direct = text.indexOf(needle);
@@ -154,7 +143,6 @@ function rank(haystack: string, needle: string): number {
   return 1_000 + at;
 }
 
-/** Rows the overlay draws; nobody reads further. */
 const SHOWN = 12;
 
 export function filterPalette(
@@ -181,7 +169,6 @@ const GROUP_ICON: Record<string, typeof Boxes> = {
   Targets: Server,
 };
 
-/** Guarded because tests render this to static markup with no `navigator`. */
 export function metaKeyGlyph(): string {
   if (typeof navigator === 'undefined') return 'Ctrl';
   const platform = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
@@ -195,10 +182,8 @@ export function CommandPalette({
   triggerClassName,
 }: {
   readonly onNavigate: (path: string) => void;
-  /** Lets the rail's Search row open this. Omitted, the palette owns it. */
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
-  /** Hiding the trigger with this leaves Cmd/Ctrl-K working. */
   readonly triggerClassName?: string;
 }) {
   const [openState, setOpenState] = useState(false);
@@ -209,7 +194,6 @@ export function CommandPalette({
   const [catalogue, setCatalogue] = useState<PaletteCatalogue | null>(null);
   const [glyph] = useState(metaKeyGlyph);
 
-  // Every opening starts from a clean query, whatever raised it.
   useEffect(() => {
     if (!open) return;
     setQuery('');
@@ -227,8 +211,6 @@ export function CommandPalette({
     return () => removeEventListener('keydown', onKey);
   }, [open, setOpen]);
 
-  // Read on first open. A failed read leaves `catalogue` null and the verbs
-  // still navigate.
   useEffect(() => {
     if (!open || catalogue !== null) return;
     let live = true;
@@ -282,8 +264,6 @@ export function CommandPalette({
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[12vh]">
-          {/* Out of the tab order: Escape is the keyboard's way out, and a tab
-              stop here would sit between the reader and the input. */}
           <button
             type="button"
             tabIndex={-1}
@@ -317,8 +297,6 @@ export function CommandPalette({
                 className="size-4 shrink-0 text-muted-foreground"
               />
               <input
-                // The palette exists to be typed into, and it was opened by a
-                // keystroke — focus is already the reader's, not stolen.
                 // biome-ignore lint/a11y/noAutofocus: see above
                 autoFocus
                 value={query}

@@ -1,14 +1,3 @@
-/**
- * What the private control host serves under `/api/*` and `/cli/*`. The console
- * shares that origin by path and takes everything else, so a route here that
- * answered `text/html` or a script would run on the console's origin. The
- * allow-list is JSON, the CLI tarball, an empty 204, and the one escaped
- * not-here page.
- *
- * The server has no route table: `server/index.ts` is an if-chain. The probes
- * below are enumerated by hand, and a source scan fails the file when the
- * router names a path no probe covers.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +13,6 @@ interface Probe {
   readonly method: string;
   readonly path: string;
   readonly kind: Kind;
-  /** Asserted when set: an owner route must reach its handler's answer. */
   readonly status?: number;
   readonly token?: boolean;
   readonly body?: Uint8Array | string;
@@ -48,7 +36,6 @@ const page = (method: string, path: string): Probe => ({
   kind: 'page',
 });
 
-/** The owner routes come last: the final one deletes the site. */
 function probes(name: string): Probe[] {
   const site = `/api/sites/${name}`;
   return [
@@ -127,7 +114,6 @@ async function answerTo(
   );
 }
 
-/** The not-here page is the only HTML, and it echoes nothing from the request. */
 async function expectNotHerePage(response: Response) {
   expect(response.status).toBe(404);
   expect(response.headers.get('cache-control')).toBe('no-store');
@@ -142,8 +128,6 @@ async function expectNotHerePage(response: Response) {
 describe('the control host under /api and /cli', () => {
   const kthx = withServer({ controlHost: CONTROL });
 
-  // The tarball only exists in a packed checkout; a stand-in keeps the probe
-  // reachable and is removed again, and a real one is left alone.
   const TARBALL = join(DIST, 'kthx.tgz');
   let planted: 'file' | 'dir' | null = null;
   beforeAll(() => {
@@ -226,7 +210,6 @@ describe('the control host under /api and /cli', () => {
         (s) => `/api/engine/${s}`,
       ),
     ];
-    // A scan that finds nothing would pass for the wrong reason.
     for (const known of ['/api/sites', '/api/engine/sites', '/cli/kthx.tgz']) {
       expect(routed).toContain(known);
     }

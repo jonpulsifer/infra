@@ -1,7 +1,3 @@
-/**
- * `dispatchAutoDeploys`: which Apps an adopted pass dispatches, and whether a
- * push builds its commit or deploys the Build already made from it.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import {
@@ -42,7 +38,6 @@ const clock = { now: () => NOW };
 const PUSHED = '1'.repeat(40);
 const PREVIOUS = '0'.repeat(40);
 
-/** Records what it was asked to stage; fetches nothing. */
 class FakeSourceStager implements RepositorySourceStager {
   readonly staged: Array<{ repository: string; commit: string }> = [];
 
@@ -61,10 +56,6 @@ class FakeSourceStager implements RepositorySourceStager {
 
 let stager = new FakeSourceStager();
 
-/**
- * `dispatchAutoDeploys` skips a pass whose commit no longer governs, so a
- * synthetic pass needs a repository row at the commit it claims.
- */
 async function repositoryAt(commit: string) {
   const [repository] = await database()
     .db.insert(repositories)
@@ -78,7 +69,6 @@ async function repositoryAt(commit: string) {
   return repository!;
 }
 
-/** A Target of its own, with the desired row and placement a first deploy writes. */
 async function placeOnNewTarget(componentId: string) {
   const db = database().db;
   const vessel = await insertVessel(db, 'kubernetes', {
@@ -115,18 +105,12 @@ async function signedBuild(componentId: string, commit: string) {
       status: 'SUCCEEDED',
       verifiedBuildLevel: 2,
       signature: testSignature(digest, NOW.toISOString()),
-      // The column defaults to the database's wall-clock `now()`, which is
-      // newer than every row a dispatch writes at the frozen `NOW`.
       createdAt: new Date(NOW.getTime() - 60_000),
     })
     .returning();
   return build!;
 }
 
-/**
- * A repo App, the only kind that can opt in, with a placed Component and a
- * signed Build of `builtCommit`.
- */
 async function deployableApp(
   autoDeploy: boolean,
   builtCommit: string = PREVIOUS,
@@ -159,10 +143,6 @@ async function deployableApp(
   };
 }
 
-/**
- * A second Component of `appId`, older than the first, so it is the one a
- * deploy naming no Component falls back to.
- */
 async function siblingComponent(
   appId: string,
   options: { readonly placed: boolean; readonly builtCommit?: string },
@@ -185,7 +165,6 @@ async function siblingComponent(
   return { component: component!, target, build };
 }
 
-/** A real `createDeploy` runs behind this context. */
 function context(): AutoDeployContext {
   return {
     db: database().db,
@@ -271,11 +250,8 @@ describe('which act a push asks for', () => {
       result: { ok: true, value: { phase: 'BUILDING' } },
     });
 
-    // The pushed commit, never the previous Build's or `HEAD`.
     expect(stager.staged.map((entry) => entry.commit)).toEqual([PUSHED]);
 
-    // A Build `deployApp` writes carries a `#<millis>` uniqueness suffix, so
-    // compare the base commit.
     const rows = await buildsFor(component.id);
     expect(rows).toHaveLength(2);
     const pending = rows.find((row) => row.id !== build.id);
@@ -316,7 +292,6 @@ describe('which act a push asks for', () => {
       PUSHED,
     );
 
-    // The first pass places it, as for an App created from the adopted commit.
     await dispatchAutoDeploys(context(), [adoptedPass(repository, [app.id])]);
     expect(await deployCountFor(component.id)).toBe(1);
 
@@ -339,8 +314,6 @@ describe('which act a push asks for', () => {
     const afterFirst = await buildsFor(component.id);
     expect(afterFirst).toHaveLength(2);
 
-    // The webhook and the poll loop can adopt the same commit twice, and the
-    // second must not reset its Build.
     const again = await dispatchAutoDeploys(context(), [
       adoptedPass(repository, [app.id]),
     ]);
@@ -380,7 +353,6 @@ describe('which act a push asks for', () => {
 });
 
 describe('an App with several Components', () => {
-  // Every Component builds from its App's scope, so a push reaches them all.
   test('a push not yet built starts a Build for each placed Component, on its own Target', async () => {
     stager = new FakeSourceStager();
     const web = await deployableApp(true);
@@ -393,7 +365,6 @@ describe('an App with several Components', () => {
       adoptedPass(web.repository, [web.app.id]),
     ]);
 
-    // Oldest first, each named, so neither falls back to the other.
     expect(attempts.map((attempt) => attempt.componentId)).toEqual([
       worker.component.id,
       web.component.id,
@@ -413,7 +384,6 @@ describe('an App with several Components', () => {
       expect(pending).toHaveLength(1);
       expect(pending[0]?.commit.split('#')[0]).toBe(PUSHED);
       expect(pending[0]?.deployOnSuccess).toBe(true);
-      // The build loop dispatches to, and deploys on, the placed Target.
       expect(await placementOf(component.id)).toBe(target!.id);
     }
   });
@@ -513,7 +483,6 @@ describe('an App with several Components', () => {
   test("one Component's refusal does not stop the next", async () => {
     stager = new FakeSourceStager();
     const web = await deployableApp(true, PUSHED);
-    // The oldest, so it is refused first.
     const worker = await siblingComponent(web.app.id, {
       placed: true,
       builtCommit: PUSHED,
@@ -545,7 +514,6 @@ describe('an App with several Components', () => {
 describe('what happens between one Component and the next', () => {
   const NEWER = '4'.repeat(40);
 
-  /** Two opted-in Apps on one repository, the first with two Components. */
   async function twoApps() {
     const shared = await repositoryAt(PUSHED);
     const first = await deployableApp(true, PREVIOUS, shared);
@@ -557,7 +525,6 @@ describe('what happens between one Component and the next', () => {
     return { shared, first, worker, later };
   }
 
-  /** Runs `before` as the first Component's source is staged. */
   function stagingFirst(before: () => Promise<void>): AutoDeployContext {
     const base = context();
     let ran = false;
@@ -631,7 +598,6 @@ describe('what happens between one Component and the next', () => {
       [adoptedPass(shared, [first.app.id, later.app.id])],
     );
 
-    // The first was already staging; nothing after it builds the old commit.
     expect(attempts.map((attempt) => attempt.componentId)).toEqual([
       worker.component.id,
     ]);
@@ -665,8 +631,6 @@ describe('a pass that has been overtaken', () => {
   test('dispatches nothing, because a newer commit already governs', async () => {
     stager = new FakeSourceStager();
     const { app, component, repository } = await deployableApp(true);
-    // A poll pass can be minutes old on arrival, and the webhook may have
-    // adopted a newer commit meanwhile.
     const newer = '3'.repeat(40);
     await database()
       .db.update(repositories)
@@ -677,7 +641,6 @@ describe('a pass that has been overtaken', () => {
       adoptedPass(repository, [app.id], PUSHED),
     ]);
 
-    // Acting on the older commit would roll back the newer one.
     expect(attempts).toEqual([]);
     expect(stager.staged).toEqual([]);
     expect(await buildsFor(component.id)).toHaveLength(1);
@@ -688,7 +651,6 @@ describe('a pass that has been overtaken', () => {
     stager = new FakeSourceStager();
     const { app, component, repository } = await deployableApp(true);
 
-    // The control for the case above: the same pass with the row unchanged.
     const attempts = await dispatchAutoDeploys(context(), [
       adoptedPass(repository, [app.id], PUSHED),
     ]);
@@ -730,8 +692,6 @@ describe('the opt-in gate', () => {
   test('a pass that adopted nothing dispatches nothing, opted in or not', async () => {
     stager = new FakeSourceStager();
     const { app, component, repository } = await deployableApp(true, PUSHED);
-    // The App's own repository at its adopted commit, so only the `unchanged`
-    // outcome can explain an empty result.
     const unchanged: RepositoryReconciliation = {
       repositoryId: repository.id,
       fullName: repository.fullName,
@@ -743,7 +703,6 @@ describe('the opt-in gate', () => {
 
     expect(attempts).toEqual([]);
     expect(await deployCountFor(component.id)).toBe(0);
-    // The App was eligible, so the empty result is the pass being ignored.
     expect(app.autoDeploy).toBe(true);
   });
 

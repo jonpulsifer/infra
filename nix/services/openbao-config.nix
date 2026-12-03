@@ -1,7 +1,3 @@
-# The PKI inside OpenBao, as code: a oneshot that puts the mounts, roles and policies that git
-# declares into the server after it unseals, and again each day, the way spire-server-entries
-# keeps the SPIRE entries. The root and the issuing CA are born in the server and never leave it.
-# docs/runbooks/configure-openbao-pki.md has the steps.
 {
   config,
   lib,
@@ -79,7 +75,6 @@ in
       };
       audience = lib.mkOption {
         type = lib.types.str;
-        # Talos's API server accepts "api" and this, not its OIDC issuer URL.
         default = "https://kubernetes.default.svc";
         description = "The audience a token must carry: one the API server accepts, so the server can review the token with the token itself.";
       };
@@ -116,12 +111,10 @@ in
         K8S_HOST = pki.kubernetes.host;
         K8S_CA = "${pki.kubernetes.caFile}";
         K8S_AUDIENCE = pki.kubernetes.audience;
-        # Interpolation copies each directory into the store; toString would name the checkout.
         POLICY_DIR = "${./openbao/policies}";
         CONFIG_POLICY = "${./openbao/config-policy.hcl}";
       };
       serviceConfig = {
-        # Not RemainAfterExit, so the timer's start runs it again.
         Type = "oneshot";
         DynamicUser = true;
         LoadCredential = [ "token:${config.sops.secrets.${tokenSecret}.path}" ];
@@ -130,7 +123,6 @@ in
       script = "exec ${pkgs.runtimeShell} ${./openbao/configure.sh}";
     };
 
-    # The token is periodic; the daily run renews it and reapplies the declaration.
     systemd.timers.${service} = {
       wantedBy = [ "timers.target" ];
       timerConfig = {

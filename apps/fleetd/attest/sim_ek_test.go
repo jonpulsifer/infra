@@ -27,8 +27,6 @@ func marshal(t *testing.T, p tpm2.Public) []byte {
 	return b
 }
 
-// reboot power-cycles the TPM, which keeps its seeds and NV, and measures
-// the boot again.
 func (h *harness) reboot() {
 	h.t.Helper()
 	if err := h.sim.Reset(); err != nil {
@@ -47,9 +45,6 @@ func (h *harness) reboot() {
 	}
 }
 
-// A maker that stores an EK Template and an EK Nonce certifies the keys they
-// make. The client recreates those keys, the service's chain and key checks
-// pass, and each credential activates.
 func TestAttestWithTheMakersEKTemplateAndNonce(t *testing.T) {
 	nonce := []byte("the maker's nonce")
 	rsaTemplate := client.DefaultEKTemplateRSA()
@@ -77,8 +72,6 @@ func TestAttestWithTheMakersEKTemplateAndNonce(t *testing.T) {
 	}
 }
 
-// A certificate that names another key than the one its template makes is
-// the client's refusal: nothing reaches the service.
 func TestAttestRefusesAnEKCertificateForAnotherKey(t *testing.T) {
 	other := client.DefaultEKTemplateRSA()
 	other.RSAParameters.ModulusRaw[0] = 1
@@ -97,8 +90,6 @@ func rsaPinOnly(rsa, _ string) string {
 	return fmt.Sprintf("machines:\n  testbox:\n    serial: %s\n    mac: %q\n    tpm: \"2.0\"\n    class: worker-g5\n    ek_hash: %s\n", simSerial, simMAC, rsa)
 }
 
-// A TPM without Low Range certificates sends its RSA EK alone. The pin
-// admits it, and the credential must still activate.
 func TestAPinnedUncertifiedEKStillActivates(t *testing.T) {
 	t.Run("activated", func(t *testing.T) {
 		h := newHarness(t, harnessOpts{noEKCerts: true, inventory: rsaPinOnly})
@@ -129,8 +120,6 @@ func TestAPinnedUncertifiedEKStillActivates(t *testing.T) {
 	})
 }
 
-// After a reboot the node renews with the blobs and LDevID key of its pass,
-// and finds the EKs the pass recorded.
 func TestTheIdentityRenewsAfterAReboot(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	if _, err := h.run(simSerial, simMAC); err != nil {

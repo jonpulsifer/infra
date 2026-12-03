@@ -1,7 +1,3 @@
-/**
- * Installation discovery, through a real {@link createAdapterRegistry} against
- * a fake GCP. A refused probe answers `unavailable`, never an empty list.
- */
 import { describe, expect, test } from 'bun:test';
 import { createAdapterRegistry } from '../../src/adapters/registry.ts';
 import {
@@ -63,7 +59,6 @@ function contextFor(
     adapters: createAdapterRegistry({
       manifest,
       env: {},
-      // The fake refuses any request that does not carry this bearer token.
       cloudToken: () => TOKEN,
       fetch: fake.fetch,
     }),
@@ -75,10 +70,6 @@ function installation(options: FakeGcpDiscoveryOptions = {}) {
   return { fake, context: contextFor(fake) };
 }
 
-/**
- * A discovered path names the home vessel by name; {@link placementOf} finds
- * its index in the document.
- */
 const HOME = ['vessels', HOME_VESSEL] as const;
 
 function factAt(
@@ -123,22 +114,16 @@ describe('a refusal is never an empty answer', () => {
     );
 
     expect(fact.kind).toBe('unavailable');
-    // Assert the arm: `{ candidates: [] }` would still carry a plausible
-    // message.
     expect(fact).not.toHaveProperty('candidates');
     expect(fact).not.toHaveProperty('suggested');
     if (fact.kind !== 'unavailable') return;
     expect(fact.reason).toContain('Cloud Storage');
     expect(fact.reason).toContain(PROJECT);
-    // A disabled API is a 403 like a missing grant, but its fix is a console
-    // switch, so the reason must not send the operator to IAM.
     expect(fact.reason).toContain('not enabled');
     expect(fact.reason).not.toContain('may not list');
   });
 
   test('a disabled API is still read when only the message says so', async () => {
-    // Some GCP calls put the reason in `error.details[].reason` and others only
-    // in the message, so the fold matches both.
     const { context } = installation({
       projects: [PROJECT],
       refuse: {
@@ -163,8 +148,6 @@ describe('a refusal is never an empty answer', () => {
   });
 
   test('a disabled API names the consumer its ErrorInfo names, not the URL', async () => {
-    // GCP checks the API switch in the project the token bills, and names that
-    // consumer in ErrorInfo, which can differ from the project in the URL.
     const { context } = installation({
       projects: [PROJECT],
       refuse: {
@@ -372,7 +355,6 @@ describe('truncation is not silence', () => {
   });
 
   test('a listing that will not end is refused, never cut short', async () => {
-    // Past the page cap, a truncated list would read as complete.
     const { context, fake } = installation({
       projects: Array.from({ length: 30 }, (_, index) => `example-${index}`),
       pageSize: 1,
@@ -392,8 +374,6 @@ describe('truncation is not silence', () => {
   });
 
   test('more key rings than one pass will open is refused, not sampled', async () => {
-    // `signingKeys` opens each ring with its own call, so this cap counts
-    // rings.
     const { context } = installation({
       projects: [PROJECT],
       buckets: { [PROJECT]: [] },
@@ -441,7 +421,6 @@ describe('the credential answers what it can without a call', () => {
   });
 
   test('a project id at GCP’s longest is still read out of the identity', async () => {
-    // GCP project ids run 6 to 30 characters.
     const longest = 'example-home-with-a-longer-nam';
     expect(longest).toHaveLength(30);
     const fake = new FakeGcpDiscovery({ token: TOKEN, refuse: {} });
@@ -465,7 +444,6 @@ describe('the credential answers what it can without a call', () => {
   });
 
   test('an identity that is not a service account suggests nothing', async () => {
-    // The fixture impersonates an address outside `iam.gserviceaccount.com`.
     const { context } = installation({ projects: [] });
 
     const fact = factAt(
@@ -482,8 +460,6 @@ describe('the credential answers what it can without a call', () => {
   });
 
   test('a suggestion survives a project list this identity may not read', async () => {
-    // A narrowly granted identity often lacks `projects.list`, but its
-    // credential still names its own project.
     const fake = new FakeGcpDiscovery({
       token: TOKEN,
       refuse: { resourceManager: { status: 403 } },
@@ -500,8 +476,6 @@ describe('the credential answers what it can without a call', () => {
 
     expect(home.kind).toBe('found');
     if (home.kind !== 'found') return;
-    // A refused listing still answers `found` here, so the label must name the
-    // credential, or a 403 would read like a project the cloud confirmed.
     expect(home.candidates).toHaveLength(1);
     expect(home.candidates[0]?.label).toContain('credential');
     expect(home.candidates[0]?.value).toBe(PROJECT);
@@ -526,8 +500,6 @@ describe('an installation with no cloud identity', () => {
   });
 
   test('a registry that builds no discovery client is refused as a fact too', async () => {
-    // `discovery` is optional on `AdapterRegistry`, so a hand-built registry
-    // can omit it.
     const { context } = installation({ projects: [PROJECT] });
 
     const result = await discoverInstallationFacts(
@@ -543,7 +515,6 @@ describe('an installation with no cloud identity', () => {
 });
 
 describe('every path discovery proposes is a path the manifest has', () => {
-  /** Onboarding resolves its keys through the same `manifestFieldAt`. */
   function resolves(path: readonly (string | number)[]): boolean {
     return manifestFieldAt(path) !== null;
   }
@@ -590,8 +561,6 @@ describe('every path discovery proposes is a path the manifest has', () => {
   });
 
   test('a vessel path is placed by name, so an edited array cannot misplace it', async () => {
-    // The settings form can remove `vessels` entries between discovery and
-    // apply; `location.project` has no refinement to refuse a misplaced value.
     const { context } = installation({ projects: [PROJECT] });
     const fact = factAt(
       await discover(context, { project: PROJECT }),

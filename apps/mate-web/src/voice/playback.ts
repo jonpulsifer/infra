@@ -1,17 +1,10 @@
 import { PLAYBACK_RATE, S16leDecoder } from './pcm.ts';
 
-/**
- * When each chunk of speech starts on the audio clock. Chunks that arrive in
- * time play back to back with no gap. A chunk that arrives after the queue ran
- * dry starts `lead` seconds ahead, which buys the chunks behind it the same
- * slack against network jitter.
- */
 export class PlaybackClock {
   private next = 0;
 
   constructor(
     readonly lead = 0.06,
-    /** How close to now a start may be before it counts as a miss. */
     readonly margin = 0.01,
   ) {}
 
@@ -21,7 +14,6 @@ export class PlaybackClock {
     return start;
   }
 
-  /** Seconds of speech scheduled past `now`. */
   queued(now: number): number {
     return Math.max(0, this.next - now);
   }
@@ -31,17 +23,10 @@ export class PlaybackClock {
   }
 }
 
-/** 20 ms at the playback rate: the most one scheduled slice holds. */
 export const SLICE_SAMPLES = PLAYBACK_RATE / 50;
 
 export type Slice = { samples: Float32Array<ArrayBuffer>; start: number };
 
-/**
- * Speech waits here until it is nearly due. The talk port judges what the
- * browser has played from what it sent, so only `horizon` seconds of audio
- * are ever handed to the audio clock: a barge-in has little to cut, and
- * nothing waiting in this queue has been heard.
- */
 export class PlaybackQueue {
   private pending: Float32Array[] = [];
   private offset = 0;
@@ -60,7 +45,6 @@ export class PlaybackQueue {
     if (samples.length) this.pending.push(samples);
   }
 
-  /** Slices to start now, each with its time on the audio clock. */
   pump(now: number): Slice[] {
     const slices: Slice[] = [];
     while (this.pending.length && this.clock.queued(now) < this.horizon) {
@@ -71,7 +55,6 @@ export class PlaybackQueue {
     return slices;
   }
 
-  /** Seconds not yet handed to the audio clock. */
   get waiting(): number {
     const total = this.pending.reduce((sum, s) => sum + s.length, 0);
     return (total - this.offset) / this.rate;
@@ -105,10 +88,8 @@ export class PlaybackQueue {
   }
 }
 
-/** How often the player tops the audio clock up from its queue. */
 const PUMP_MS = 20;
 
-/** Plays the talk port's PCM s16le mono 24 kHz frames on an AudioContext. */
 export class Player {
   private readonly queue = new PlaybackQueue();
   private readonly decoder = new S16leDecoder();
@@ -155,16 +136,13 @@ export class Player {
     this.timer = null;
   }
 
-  /** Barge-in: silence now and drop everything queued. */
   flush(): void {
     this.stopTimer();
     for (const source of this.sources) {
       source.onended = null;
       try {
         source.stop();
-      } catch {
-        // A source that never started cannot stop; it is dropped all the same.
-      }
+      } catch {}
       source.disconnect();
     }
     this.sources.clear();

@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// pathLen reports the pathLenConstraint and whether it is present. MaxPathLen 0
-// alone cannot tell an absent constraint from zero; MaxPathLenZero does.
 func pathLen(c *x509.Certificate) (int, bool) {
 	if c.MaxPathLenZero {
 		return 0, true
@@ -37,7 +35,6 @@ type named struct {
 	name string
 }
 
-// checkChain takes the chain leaf-most CA first, root last.
 func checkChain(label string, chain []named) []string {
 	var problems []string
 
@@ -49,7 +46,6 @@ func checkChain(label string, chain []named) []string {
 				label, lower.name, lower.cert.Issuer, upper.name, upper.cert.Subject))
 			continue
 		}
-		// A stale anchor with a matching subject passes the name check.
 		if err := lower.cert.CheckSignatureFrom(upper.cert); err != nil {
 			problems = append(problems, fmt.Sprintf(
 				"%s: %s does not carry a valid signature from %s: %v",
@@ -71,8 +67,6 @@ func checkChain(label string, chain []named) []string {
 		}
 	}
 
-	// pathLenConstraint caps the CAs that may follow, excluding the end-entity.
-	// chain[0] issues leaves, so nothing follows it.
 	for depth, n := range chain {
 		limit, ok := pathLen(n.cert)
 		if !ok || limit >= depth {
@@ -100,8 +94,6 @@ func checkChain(label string, chain []named) []string {
 	return problems
 }
 
-// checkChainFile asserts <cluster>-ca-chain.pem runs from the cluster CA to a
-// self-signed root. It must never back caFile, which also authenticates clients.
 func checkChainFile(label, path string, clusterCA *x509.Certificate) []string {
 	certs, err := readCerts(path)
 	if err != nil {
@@ -126,8 +118,6 @@ func checkChainFile(label, path string, clusterCA *x509.Certificate) []string {
 	return append(problems, checkChain(label, chain)...)
 }
 
-// runVerify checks what Go clients never exercise: crypto/x509 anchors on any
-// trust store entry, and OpenSSL builds the full path.
 func runVerify(certsDir string, out, errOut io.Writer) error {
 	root, err := readCert(filepath.Join(certsDir, "fml-root.pem"))
 	if err != nil {
@@ -156,15 +146,8 @@ func runVerify(certsDir string, out, errOut io.Writer) error {
 	return nil
 }
 
-// devidPrefix names the issuing DevID CAs, folly-devid-ca-<name>.pem, each with
-// an optional folly-devid-ca-<name>-chain.pem up to the root, and their bundle,
-// folly-devid-ca.pem, which verifiers such as SPIRE's tpm_devid trust.
 const devidPrefix = "folly-devid-ca"
 
-// checkDevIDCAs asserts each issuing DevID CA sits under the issuing CA, or,
-// for a CA signed under a former anchor, that its chain file still builds a
-// path, and that the bundle holds every one of them in file-name order and
-// nothing else.
 func checkDevIDCAs(certsDir string, issuing, root *x509.Certificate, out io.Writer) []string {
 	matches, err := filepath.Glob(filepath.Join(certsDir, devidPrefix+"-*.pem"))
 	if err != nil {
@@ -206,7 +189,6 @@ func checkDevIDCAs(certsDir string, issuing, root *x509.Certificate, out io.Writ
 				{root, "fml-root.pem"},
 			})...)
 		} else {
-			// A CA under a former anchor: its chain file, checked below, is what still anchors it.
 			fmt.Fprintf(out, "      %s is not under %s.pem; its chain file anchors it\n", base, issuingPrefix)
 			chainPath := strings.TrimSuffix(path, ".pem") + "-chain.pem"
 			if _, statErr := os.Stat(chainPath); statErr != nil {
@@ -249,8 +231,6 @@ func checkDevIDCAs(certsDir string, issuing, root *x509.Certificate, out io.Writ
 	return problems
 }
 
-// checkIssuingCA asserts the issuing CA that OpenBao holds sits directly under
-// the root with room for the CAs it signs: SPIRE's and the DevID CAs.
 func checkIssuingCA(ca, root *x509.Certificate, out io.Writer) []string {
 	base := issuingPrefix + ".pem"
 	fmt.Fprintln(out, "==> issuing")

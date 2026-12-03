@@ -1,16 +1,9 @@
-/** What the talk port hears: PCM s16le mono at 48 kHz, 20 ms a frame. */
 export const CAPTURE_RATE = 48_000;
 export const FRAME_SAMPLES = (CAPTURE_RATE * 20) / 1000;
-/** What the talk port speaks: PCM s16le mono at 24 kHz. */
 export const PLAYBACK_RATE = 24_000;
 
-/**
- * A streaming linear resampler. Its state carries across chunks, so the
- * output has no seam where one chunk ends and the next begins.
- */
 export class Resampler {
   private readonly step: number;
-  /** Where the next output sample falls, in input samples; -1 is `previous`. */
   private position = 0;
   private previous = 0;
 
@@ -41,7 +34,6 @@ export class Resampler {
   }
 }
 
-/** Float samples in [-1, 1] as PCM s16le bytes. */
 export function encodeS16le(samples: Float32Array): ArrayBuffer {
   const buffer = new ArrayBuffer(samples.length * 2);
   const view = new DataView(buffer);
@@ -52,7 +44,6 @@ export function encodeS16le(samples: Float32Array): ArrayBuffer {
   return buffer;
 }
 
-/** Cuts a sample stream into fixed frames of PCM s16le bytes. */
 export class Framer {
   private readonly pending: Float32Array;
   private filled = 0;
@@ -78,10 +69,6 @@ export class Framer {
   }
 }
 
-/**
- * PCM s16le bytes as float samples. A chunk may split a sample; its odd byte
- * waits for the next chunk.
- */
 export class S16leDecoder {
   private carry: number | null = null;
 

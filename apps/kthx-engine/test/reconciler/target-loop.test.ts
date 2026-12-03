@@ -1,7 +1,3 @@
-/**
- * The Target loop. Each pass re-inspects every connected Target, so a far-side
- * capability change reaches candidacy without a reconnect.
- */
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { resolveComponentPlacement } from '../../src/commands/apps/resolve-placement.ts';
@@ -31,7 +27,6 @@ import {
 const database = withIsolatedDatabase();
 const manifest = await fixtureManifest();
 
-/** A clock that moves, so `inspectedAt` can be told apart between passes. */
 function ticking(): Clock & { advance(): void } {
   let at = new Date('2024-06-01T00:00:00.000Z');
   return {
@@ -95,7 +90,6 @@ async function targetRow(
   return rows[0]!.targets;
 }
 
-/** A Target row on its own freshly named vessel. */
 async function insertNamedTarget(
   name: string,
   overrides: Partial<Parameters<typeof targetValues>[0]> = {},
@@ -153,7 +147,6 @@ describe('one pass over every connected Target', () => {
     await insertNamedTarget('cluster', { health: 'unhealthy' });
 
     await refreshAllTargets(context(registry, clock));
-    // Status is the operator's; a loop that set it could undo a disconnect.
     expect((await targetRow('cluster')).status).toBe('connected');
     expect((await targetRow('cluster')).health).toBe('healthy');
   });
@@ -201,8 +194,6 @@ describe('one pass over every connected Target', () => {
 
 describe('a surface whose vessel states the other kind of address', () => {
   test('says which address is missing instead of asking the adapter', async () => {
-    // The manifest allows a `cloudrun` surface on a cluster, but a cluster's
-    // address carries no project, so the adapter must not be asked.
     const { registry, of } = fakes();
     const clock = ticking();
     const vessel = await insertVessel(database().db, 'kubernetes', {
@@ -217,7 +208,6 @@ describe('a surface whose vessel states the other kind of address', () => {
 
     expect(refresh.health).toBe('unhealthy');
     expect(of('cloudrun').inspected).toEqual([]);
-    // The reason lands as an unmet checklist item the operator can act on.
     const stored = await targetRow('cluster', 'cloudrun');
     expect(stored.prerequisites?.[0]?.detail).toContain('states no project');
     expect(stored.prerequisites?.every((item) => !item.met)).toBe(true);
@@ -252,8 +242,6 @@ describe('a capability flip changes candidacy on the next pass', () => {
 
     expect((await place()).suggestedTargetId).not.toBeNull();
 
-    // The cluster loses its route to the secret store. The Target row does not
-    // change until the loop looks again.
     of('kubernetes').discover({ reachableSecretStores: [] });
     expect((await place()).suggestedTargetId).not.toBeNull();
 
@@ -265,7 +253,6 @@ describe('a capability flip changes candidacy on the next pass', () => {
     expect(after.options[0]?.candidate).toBe(false);
     expect(after.options[0]?.reasons).toEqual(['STORE_UNREACHABLE']);
 
-    // Back again, still with no reconnect.
     of('kubernetes').discover({
       reachableSecretStores: ['gcp-secret-manager'],
     });

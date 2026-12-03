@@ -1,13 +1,7 @@
-/**
- * Fragments for the Function editor's "Insert snippet" control. Web-standard
- * `fetch`, `Request` and `Response` only: each runs in the Bun preview, on
- * Workers and on Cloud Run.
- */
 export interface Snippet {
   readonly id: string;
   readonly label: string;
   readonly description: string;
-  /** `body` goes inside `fetch(request, env) { … }`; `top` goes above it. */
   readonly placement: 'body' | 'top';
   readonly code: string;
 }

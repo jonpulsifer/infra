@@ -40,8 +40,6 @@ resource "cloudflare_zone_setting" "embarrassing_ca" {
   value      = each.value
 }
 
-# The App publishes its own apex record through a DNSEndpoint, so no address a
-# deploy can move lives here. This record exists only for the www redirect.
 resource "cloudflare_dns_record" "www_embarrassing_ca" {
   zone_id = cloudflare_zone.embarrassing_ca.id
   comment = "terraform managed"

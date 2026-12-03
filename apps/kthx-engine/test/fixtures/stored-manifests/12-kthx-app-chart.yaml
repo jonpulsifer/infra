@@ -1,6 +1,3 @@
-# A stored manifest as this build writes one: `11` with the App chart named
-# `kthx-app`. The chart publishes under that name from 0.6.0; a document naming
-# `spindrift-app` is upgraded by `renameAppChart`.
 installation:
   name: stored-without-control-plane
   controlPlaneVessel: cluster
@@ -61,8 +58,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

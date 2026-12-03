@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// The JCS reference test data from cyberphone/json-canonicalization, vendored
-// under testdata/jcs.
 func TestPublishedVectors(t *testing.T) {
 	names, err := filepath.Glob("../testdata/jcs/input/*.json")
 	if err != nil {
@@ -38,7 +36,6 @@ func TestPublishedVectors(t *testing.T) {
 			if string(got) != string(want) {
 				t.Errorf("\n got %s\nwant %s", got, want)
 			}
-			// Must be a no-op, or re-signing changes the bytes.
 			again, err := Canonical(got)
 			if err != nil {
 				t.Fatal(err)
@@ -50,8 +47,6 @@ func TestPublishedVectors(t *testing.T) {
 	}
 }
 
-// The octets RFC 8785 prints for its running example, compared as bytes so a
-// UTF-8 mistake cannot hide behind a terminal.
 func TestRFC8785Bytes(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/jcs/input/values.json")
 	if err != nil {
@@ -76,8 +71,6 @@ func TestRFC8785Bytes(t *testing.T) {
 	}
 }
 
-// RFC 8785's number table, addressed by IEEE 754 bit pattern so Go's decimal
-// parsing is not under test.
 func TestAppendixB(t *testing.T) {
 	for _, tc := range []struct{ ieee, want string }{
 		{"0000000000000000", "0"},
@@ -118,7 +111,6 @@ func TestAppendixB(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", tc.ieee, got, tc.want)
 		}
 	}
-	// JSON has no NaN or Infinity.
 	for _, f := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		if _, err := formatNumber(f); err == nil {
 			t.Errorf("%v was serialised", f)

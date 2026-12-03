@@ -1,8 +1,3 @@
-/**
- * Process configuration, read once at boot. A missing or short HMAC key fails
- * boot. The cookie key and the Postgres password key are separate, so rotating
- * one leaves the other's output unchanged.
- */
 import { GOOGLE_JWKS } from './identity.ts';
 
 export class ConfigError extends Error {
@@ -10,96 +5,37 @@ export class ConfigError extends Error {
 }
 
 export interface Config {
-  /** The zone sites live under. `Host === zone` is the apex. */
   readonly zone: string;
-  /**
-   * The private host for claims and site control, or `null` for the apex. It
-   * must be outside the zone, where a label would shadow the site of that name.
-   */
   readonly controlHost: string | null;
-  /**
-   * The tailnet host where the identity header is read; `null` reads it
-   * nowhere. It must be outside the zone and differ from the control host.
-   */
   readonly identityHost: string | null;
-  /** The tailnet proxy replaces any client-sent copy of this header. */
   readonly identityHeader: string;
-  /**
-   * The depot for `/api/files` objects; `null` keeps them in a directory under
-   * `TMPDIR`, for local runs.
-   */
   readonly bucket: string | null;
-  /** The bucket whose `<name>/` folders are the sites, each with a marker. */
   readonly sitesBucket: string;
-  /**
-   * The `aud` values a Google ID token may carry to open a site as its owner.
-   * Empty accepts no ID token.
-   */
   readonly idAudiences: readonly string[];
-  /** Google's published keys; a test serves its own. */
   readonly jwksUrl: string;
   readonly databaseUrl: string;
-  /** Signs the visitor cookie. */
   readonly meKey: string;
-  /**
-   * Verifies only, so after a rotation each cookie is re-signed on its next
-   * call and keeps its id.
-   */
   readonly mePreviousKey: string | null;
-  /** Derives per-site Postgres passwords. */
   readonly pgKey: string;
-  /**
-   * Tailnet logins that may `DELETE /api/sites`. Empty, the default, answers
-   * 404 as though the route did not exist.
-   */
   readonly adminLogins: readonly string[];
-  /** Names the template database `template_<prefix>` and role `<prefix>_site`. */
-  // ponytail: a field only so test runs sharing one Postgres do not collide.
   readonly pgPrefix: string;
-  /** Measured by `pg_database_size`. */
   readonly maxDbBytes: number;
-  /** Per site. */
   readonly maxCollections: number;
-  /** An OpenAI-compatible base URL. */
   readonly aiUrl: string;
-  /** `null` makes `/api/ai` answer 502 `AI_UPSTREAM` without calling out. */
   readonly aiKey: string | null;
-  /** For a request that names no model. */
   readonly aiModel: string;
-  /** The models a site may name. Empty allows every upstream model. */
   readonly aiModels: readonly string[];
-  /** `/api/ai` clamps `max_tokens` to this, and applies it when none is sent. */
   readonly aiMaxTokens: number;
-  /**
-   * The build route writes full pages, so it gets its own ceiling; `/api/ai`
-   * is anonymous. Unset uses {@link aiMaxTokens}.
-   */
   readonly aiBuildMaxTokens: number;
-  /** The build route's model; {@link aiModel} is chosen for short answers. */
   readonly aiBuildModel: string;
-  /** Tried when the build model writes no content. `null` means no fallback. */
   readonly aiBuildFallbackModel: string | null;
-  /**
-   * Peers whose `cf-connecting-ip` is trusted. Empty keys every bucket by the
-   * socket address, which behind a proxy puts every caller on one key.
-   */
   readonly trustedProxies: readonly string[];
-  /**
-   * Peers whose identity header and `x-forwarded-for` are trusted. Separate
-   * from {@link trustedProxies}, which can span the pod CIDR.
-   */
   readonly tailnetProxies: readonly string[];
-  /** `null` answers 404 on every `/api/engine/*` path. */
   readonly engine: EngineConfig | null;
-  /** The engine's console, which the landing links to; `null` shows no link. */
   readonly consoleUrl: string | null;
   readonly port: number;
 }
 
-/**
- * The OIDC issuer whose projected ServiceAccount tokens open `/api/engine/*`,
- * and the one audience and subject accepted from it.
- */
 export interface EngineConfig {
   readonly issuer: string;
   readonly audience: string;
@@ -108,7 +44,6 @@ export interface EngineConfig {
 
 type Env = Record<string, string | undefined>;
 
-/** The minimum HMAC key length. */
 const KEY_BYTES = 32;
 
 function required(env: Env, name: string): string {
@@ -117,8 +52,6 @@ function required(env: Env, name: string): string {
   return value;
 }
 
-// A `NaN` ceiling serialises as `null` and breaks token billing, so a typo
-// falls back to the default.
 function positive(raw: string | undefined, fallback: number): number {
   const asked = Number(raw?.trim() ?? '');
   return Number.isFinite(asked) && asked > 0 ? asked : fallback;
@@ -156,7 +89,6 @@ function engineConfig(
       'KTHX_ENGINE_ISSUER needs KTHX_ENGINE_AUDIENCE and KTHX_ENGINE_SUBJECT',
     );
   }
-  // The surface answers on the control host only.
   if (controlHost === null) {
     throw new ConfigError('KTHX_ENGINE_ISSUER needs KTHX_CONTROL_HOST');
   }
@@ -173,8 +105,6 @@ function engineConfig(
   return { issuer, audience, subject };
 }
 
-// The link is rendered into every door's landing, so a plaintext or script URL
-// is refused at boot rather than served.
 function consoleUrl(env: Env): string | null {
   const raw = env.KTHX_CONSOLE_URL?.trim() || null;
   if (raw === null) return null;
@@ -206,13 +136,9 @@ export function readConfig(env: Env = Bun.env): Config {
     if (identityHost === zone || identityHost.endsWith(`.${zone}`)) {
       throw new ConfigError(`KTHX_IDENTITY_HOST must be outside ${zone}`);
     }
-    // The control host trusts reach and the identity host trusts a header, so
-    // one host serving both would let any client assert any login.
     if (identityHost === controlHost) {
       throw new ConfigError('KTHX_IDENTITY_HOST must not be KTHX_CONTROL_HOST');
     }
-    // With no trusted proxy, every caller there is anonymous and could claim
-    // sites tied to no login.
     if (tailnetProxies.length === 0) {
       throw new ConfigError(
         'KTHX_IDENTITY_HOST needs KTHX_TAILNET_PROXIES: the hop whose identity header is believed',
@@ -224,8 +150,6 @@ export function readConfig(env: Env = Bun.env): Config {
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
-  // `/api/ai` fills in the default before checking the allow-list, so a bad
-  // default would fail every call that names no model.
   if (aiModels.length > 0 && !aiModels.includes(aiModel)) {
     throw new ConfigError(
       `KTHX_AI_MODEL ${aiModel} is not one of KTHX_AI_MODELS`,
@@ -233,7 +157,6 @@ export function readConfig(env: Env = Bun.env): Config {
   }
   const aiBuildModel = env.KTHX_AI_BUILD_MODEL?.trim() || aiModel;
   const aiBuildFallbackModel = env.KTHX_AI_BUILD_FALLBACK_MODEL?.trim() || null;
-  // Likewise, a build model outside the allow-list would fail every build.
   for (const named of [aiBuildModel, aiBuildFallbackModel]) {
     if (named === null || aiModels.length === 0 || aiModels.includes(named)) {
       continue;

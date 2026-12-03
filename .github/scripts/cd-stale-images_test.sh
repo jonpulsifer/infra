@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests cd-stale-images.sh against a real commit graph on disk. The registry
-# read, the watch map and image-affected.sh are stubs set through the script's
-# override variables.
 
 set -euo pipefail
 
@@ -87,9 +84,6 @@ fixtures="$work/fixtures"
 mkdir -p "$fixtures"/{pins,queued,revision,fingerprint}
 export FIXTURES="$fixtures"
 
-# Answers `pins`, `queued`, `revision` and `fingerprint` from fixture files,
-# with the real script's argument positions. The last two take a digest or a
-# tag, and a missing file is a tag the registry does not have.
 cat >"$work/cd-digest-update.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -114,8 +108,6 @@ esac
 STUB
 chmod +x "$work/detect-containers.sh"
 
-# Logs its arguments and exits with the code in the `affected` fixture: 0 for
-# affected, 1 for not affected, anything else for a failure.
 cat >"$work/image-affected.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FIXTURES/affected-calls"
@@ -144,8 +136,6 @@ export IMAGE_AFFECTED="$work/image-affected.sh"
 export CONTAINERS_MANIFEST="$work/containers.json"
 export REGISTRY_OWNER=tester
 
-# One digest per build. The newest input commit of foo is $latest_foo, and of
-# bar is $bar_only.
 foo_old='sha256:1111111111111111111111111111111111111111111111111111111111111111'
 foo_new='sha256:2222222222222222222222222222222222222222222222222222222222222222'
 bar_new='sha256:4444444444444444444444444444444444444444444444444444444444444444'
@@ -165,7 +155,6 @@ reset_fixtures() {
   : >"$fixtures/revision/$unlabelled"
 }
 
-# bar is current in the same pass and must not be named with foo.
 reset_fixtures
 printf '%s\n' "$foo_old" >"$fixtures/pins/foo"
 printf '%s\n' "$bar_new" >"$fixtures/pins/bar"
@@ -205,14 +194,11 @@ warning=$("$script" stale foo 2>&1 >/dev/null)
 grep -q '^::warning::' <<<"$warning" \
   || fail 'an unreadable pin should warn rather than pass in silence'
 
-# The unreadable digest could be the newer build.
 reset_fixtures
 printf '%s\n%s\n' "$foo_old" "$unlabelled" >"$fixtures/pins/foo"
 assert_equal 'a single unreadable candidate withdraws the whole verdict' \
   '' "$("$script" stale foo 2>/dev/null)"
 
-# ws names its workspace, so image-affected.sh decides a pin that ancestry
-# calls stale. Its newest input commit is $ws_lock.
 reset_fixtures
 printf '%s\n' "$ws_src" >"$fixtures/pins/ws"
 echo 1 >"$fixtures/affected"
@@ -250,8 +236,6 @@ assert_equal 'an image with no workspace is decided by ancestry alone' \
 assert_equal 'an image with no workspace is never asked about one' \
   '' "$(cat "$fixtures/affected-calls" 2>/dev/null || true)"
 
-# foo is pinned behind $latest_foo, and the build tagged with that commit is
-# compared by content. `same` and `other` stand for two fingerprints.
 foo_mid='sha256:7777777777777777777777777777777777777777777777777777777777777777'
 foo_queued='sha256:8888888888888888888888888888888888888888888888888888888888888888'
 content() { printf '%s\n' "$2" >"$fixtures/fingerprint/$1"; }
@@ -287,8 +271,6 @@ content "$latest_foo" same
 assert_equal 'one main pin with other content names the image' \
   foo "$("$script" stale foo 2>/dev/null)"
 
-# A delivery branch can outlive a pull request closed unmerged, so main and the
-# branch both have to match.
 reset_fixtures
 printf '%s\n' "$foo_old" >"$fixtures/pins/foo"
 printf '%s\n' "$foo_queued" >"$fixtures/queued/update-digests/foo"
@@ -308,7 +290,6 @@ content "$foo_old" same
 assert_equal 'main and a queued build with the newest content are current' \
   '' "$("$script" stale foo 2>/dev/null)"
 
-# A scheduled rebuild is tagged with main's head, not with $latest_foo.
 reset_fixtures
 printf '%s\n' "$foo_old" >"$fixtures/pins/foo"
 content "$foo_old" same
@@ -330,7 +311,6 @@ reset_fixtures
 assert_equal 'an image whose manifests pin nothing is reported, not rebuilt' \
   '' "$("$script" stale foo 2>/dev/null)"
 
-# A shallow clone's newest commit depends on the fetch depth.
 shallow="$work/shallow"
 git clone -q --depth 1 "file://$repo" "$shallow"
 cd "$shallow"
@@ -340,8 +320,6 @@ assert_equal 'a shallow checkout names no newest commit' \
   '' "$("$script" newest apps/foo 2>/dev/null)"
 cd "$repo"
 
-# Both commits exist, the older as another branch's tip, but main's history
-# stops at a graft, so merge-base finds no path between them.
 git -C "$repo" branch -q built-here "$first"
 truncated="$work/truncated"
 git clone -q --depth 2 --no-single-branch "file://$repo" "$truncated"

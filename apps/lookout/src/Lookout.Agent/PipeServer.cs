@@ -5,10 +5,6 @@ using System.Text.Json;
 
 namespace Lookout.Agent;
 
-/// <summary>
-/// Serves the tray on the named pipe. The service runs as SYSTEM and the tray
-/// as the signed-in user, so the ACL lets authenticated users read and write.
-/// </summary>
 public sealed class PipeServer(ISystem system, AgentState state, ILogger<PipeServer> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)

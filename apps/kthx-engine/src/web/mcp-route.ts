@@ -1,8 +1,3 @@
-/**
- * The command registry over MCP, as stateless streamable HTTP: one JSON-RPC
- * request in, one JSON response out. Tools come from `commandNames` alone.
- */
-
 import { z } from 'zod';
 import type { RequestAuthentication } from '../auth/types.ts';
 import {
@@ -19,10 +14,6 @@ export const MCP_PATH = '/mcp';
 const PROTOCOL_VERSION = '2025-06-18';
 
 export interface McpRouteDeps {
-  /**
-   * `Authorization: Bearer` against agent rows only. Never accept the session
-   * cookie: pasted into a config file, it loses `HttpOnly` and `Secure`.
-   */
   authenticate(request: Request): Promise<RequestAuthentication>;
   context(principal: Principal): CommandContext | Promise<CommandContext>;
 }
@@ -31,12 +22,8 @@ const TOOLS = commandNames.map((name) => ({
   name,
   description: commandRegistry[name].input.description ?? name,
   inputSchema: {
-    // MCP requires an object schema, and Zod renders a discriminated union as a
-    // bare `oneOf`. Spread second, so a schema's own `type` wins.
     type: 'object',
     ...z.toJSONSchema(commandRegistry[name].input, {
-      // Transforms have no JSON Schema form. `any` keeps one such field from
-      // failing the tool list, and `dispatch` still validates the input.
       io: 'input',
       unrepresentable: 'any',
     }),
@@ -56,13 +43,11 @@ export function mcpRoutes(
 
 async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
   if (request.method !== 'POST') {
-    // Clients probe with GET for an SSE stream, which this endpoint lacks.
     return new Response(`${MACHINE_NAME} MCP: POST JSON-RPC here\n`, {
       status: 405,
     });
   }
 
-  // Before the body, so an anonymous caller cannot make this parse JSON.
   const authentication = await deps.authenticate(request);
   if (authentication.kind === 'anonymous') {
     return rpcError(
@@ -107,8 +92,6 @@ async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
         rpc.params?.arguments ?? {},
         await deps.context(principal),
       );
-      // A refusal goes back as a tool result so the model can read the sentence
-      // and act on it. A JSON-RPC error would hide it.
       return reply({
         isError: !result.ok,
         content: [
@@ -124,7 +107,6 @@ async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
       });
     }
     default:
-      // Notifications carry no id and expect no body.
       if (rpc.id === undefined) return new Response(null, { status: 202 });
       return rpcError(rpc.id, -32601, `unknown method ${rpc.method}`);
   }

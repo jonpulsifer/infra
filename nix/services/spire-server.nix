@@ -1,6 +1,3 @@
-# The lab's SPIRE server. Agents on Talos nodes attest by their TPM's LDevID (`tpm_devid`) or by
-# their EK public key hash (the boxboat plugin), and every registration entry is declared here and
-# synced by a oneshot, so git holds the whole entry list. docs/platform/identity.md has the design.
 {
   config,
   lib,
@@ -12,7 +9,6 @@ let
   cfg = config.homelab.spire;
   fleet = import ../lib/fleet.nix;
   folly = (import ../lib/networks.nix).folly;
-  # The AppRole secret ID for OpenBao, an environment line the unit reads.
   upstreamSecret = "openbao/spire-approle";
   spire = pkgs.callPackage ../lib/spire.nix {
     inherit (inputs.unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}) go_1_27;
@@ -23,8 +19,6 @@ let
   metricsDir = "/var/lib/prometheus-node-exporter-text-files";
   serverID = "spiffe://${cfg.trustDomain}/spire/server";
 
-  # The notifier's folly credential. The kubeconfig holds no secret: it names the token that
-  # systemd hands the DynamicUser server as a credential.
   bundleWriterToken = "spire/folly-bundle-writer-token";
   tokenCredential = "folly-bundle-writer-token";
   follyKubeconfig = pkgs.writeText "spire-folly-kubeconfig.json" (
@@ -59,7 +53,6 @@ let
     }
   );
 
-  # Folly's pods reach spore unmasqueraded: spore is inside Cilium's native-routing CIDR.
   agentSources = [
     folly.nodeCidr
     folly.podCidr
@@ -70,19 +63,12 @@ let
     ${lib.concatMapStrings (hash: "touch $out/${hash}\n") cfg.ekHashes}
   '';
 
-  # tpm_devid loads each file into an x509.CertPool and checks a chain only up to a certificate in
-  # the pool, so every certificate here is a trust anchor. The DevID file takes only the first
-  # certificate of each chain, so the fml intermediate and root above a DevID CA never become
-  # anchors. The agent sends no EK intermediates, so a manufacturer's issuing CA sits beside its root.
   devidCAs = pkgs.runCommand "spire-devid-ca.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     ${lib.concatMapStrings (chain: "openssl x509 -in ${chain} >> $out\n") cfg.devid.caChains}
   '';
   endorsementCAs = pkgs.concatText "spire-endorsement-ca.pem" cfg.devid.endorsementCAs;
 
   parentOf = entry: if entry.parentID == null then serverID else entry.parentID;
-  # Stable across selector edits, so a changed entry updates in place. The prefix marks the
-  # entries this sync owns and may prune. A key tells apart two entries for one SPIFFE ID, such as
-  # a node's alias by EK hash and its alias by LDevID.
   entryID =
     entry:
     "git-"
@@ -92,8 +78,8 @@ let
       )
     );
   entryKey =
-    entry: "${parentOf entry} ${entry.spiffeID} ${lib.concatStringsSep "," (lib.sort lib.lessThan entry.selectors)}";
-  # The same key from `entry show -output json`, for matching an entry by what it issues.
+    entry:
+    "${parentOf entry} ${entry.spiffeID} ${lib.concatStringsSep "," (lib.sort lib.lessThan entry.selectors)}";
   jqKeys = ''
     def sid: "spiffe://\(.trust_domain)\(.path)";
     def ekey: "\(.parent_id | sid) \(.spiffe_id | sid) \([.selectors[] | "\(.type):\(.value)"] | sort | join(","))";
@@ -291,7 +277,6 @@ in
               endorsement_ca_path = "${endorsementCAs}";
             };
           };
-          # The secret ID comes from the environment: VAULT_APPROLE_SECRET_ID is the plugin's default.
           UpstreamAuthority = lib.mkIf cfg.upstream.enable {
             vault.plugin_data = {
               vault_addr = cfg.upstream.address;
@@ -322,8 +307,6 @@ in
 
     systemd.services.spire-server = lib.mkMerge [
       { serviceConfig.StateDirectory = lib.mkForce "spire"; }
-      # The server exits when the notifier cannot write the bundle at startup, so it retries
-      # every 30s until folly's API server answers instead of hitting the start limit.
       (lib.mkIf cfg.bundleNotifier.enable {
         startLimitIntervalSec = 0;
         serviceConfig = {
@@ -429,7 +412,6 @@ in
       };
       serviceConfig = {
         Type = "oneshot";
-        # Root's alone, so fleetd cannot write the override.
         StateDirectory = "spire-fleet-entries";
         StateDirectoryMode = "0700";
       };
@@ -444,7 +426,6 @@ in
       };
     };
 
-    # The path unit misses a change made while the server is down, so a timer converges anyway.
     systemd.timers.spire-server-fleet-entries = lib.mkIf cfg.fleetEntries.enable {
       wantedBy = [ "timers.target" ];
       timerConfig = {
@@ -453,8 +434,6 @@ in
       };
     };
 
-    # SPIRE exports no gauge of attested agents, so this one counts the agents whose SVID is
-    # unexpired and that are not banned, into the node exporter's textfile directory.
     systemd.services.spire-server-agent-count = {
       description = "Export the SPIRE server's live agent count";
       requires = [ "spire-server.service" ];
@@ -501,7 +480,6 @@ in
       }
     ];
 
-    # Only folly's nodes and pods reach the agent API and the exporter.
     networking.firewall.extraCommands = lib.concatMapStrings (cidr: ''
       iptables -A nixos-fw -p tcp -s ${cidr} -m multiport --dports ${toString cfg.port},${toString cfg.metricsPort} -j nixos-fw-accept
     '') agentSources;

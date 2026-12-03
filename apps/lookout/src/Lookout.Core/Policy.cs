@@ -4,10 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace Lookout;
 
-/// <summary>
-/// The desired state of the three monitoring agents, as git declares it in
-/// apps/lookout/policy/policy.json. The agent fetches it from main.
-/// </summary>
 public sealed record Policy(
     int Schema,
     int IntervalMinutes,
@@ -92,7 +88,6 @@ public sealed record VectorPolicy(string Version, string Url, string Sha256, str
     }
 }
 
-/// <summary>The Lookout MSI itself. When present and newer than the running agent, the agent installs it.</summary>
 public sealed record AgentPolicy(string Version, string Url, string Sha256) : ComponentPolicy(Version, Url, Sha256)
 {
     private static readonly Regex ThreePart = new("^\\d+\\.\\d+\\.\\d+$");
@@ -106,7 +101,6 @@ public sealed record AgentPolicy(string Version, string Url, string Sha256) : Co
 
 public sealed class PolicyException(string message) : Exception(message);
 
-/// <summary>The policy plus the config files it names, resolved to text.</summary>
 public sealed record PolicyBundle(Policy Policy, string OhmGraphiteConfig, string VectorConfig, string Source);
 
 public static class Json

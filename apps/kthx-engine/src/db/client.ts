@@ -1,4 +1,3 @@
-/** A missing DATABASE_URL fails boot: there is no default host to guess. */
 import { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import * as schema from './schema.ts';

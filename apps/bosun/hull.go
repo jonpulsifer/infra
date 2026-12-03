@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-// hull.json, turned into cloud-hypervisor argv with no per-family branching.
 type hullManifest struct {
 	Kernel  string       `json:"kernel"`
 	Initrd  string       `json:"initrd"`
@@ -20,8 +19,6 @@ type hullManifest struct {
 	Devices []hullDevice `json:"devices,omitempty"`
 }
 
-// Exactly one field is set. A share gets its own virtiofsd; a disk is a file the
-// hull ships, attached as virtio-blk.
 type hullDevice struct {
 	Share *hullShare `json:"share,omitempty"`
 	Disk  *hullDisk  `json:"disk,omitempty"`
@@ -34,16 +31,14 @@ type hullShare struct {
 }
 
 type hullDisk struct {
-	Path string `json:"path"` // relative to the hull directory, like kernel and initrd
+	Path string `json:"path"`
 	RO   bool   `json:"ro"`
 }
 
-// digest is sha256 over hull.json, the kernel, the initrd and each disk in
-// order. Share hosts are host paths such as /nix/store, so they are not hashed.
 type hull struct {
 	dir      string
 	manifest hullManifest
-	digest   string // hex sha256, no "sha256:" prefix
+	digest   string
 }
 
 func loadHull(dir string) (*hull, error) {
@@ -74,13 +69,10 @@ func loadHull(dir string) (*hull, error) {
 			return nil, fmt.Errorf("hull manifest %s: devices[%d] must declare exactly one of share or disk", dir, i)
 		}
 	}
-	// A disk past vdz would get a wrong name on the cmdline, so reject it here.
 	if disks > maxHullDisks {
 		return nil, fmt.Errorf("hull manifest %s: %d disks exceeds the %d guest device names available", dir, disks, maxHullDisks)
 	}
 
-	// ponytail: hashes every shipped file (a rootfs disk is GBs) on each
-	// spawn; cache by (path, mtime) if refill latency ever matters.
 	h := sha256.New()
 	h.Write(raw)
 	for _, name := range shipped {
@@ -102,17 +94,12 @@ func hashFile(w io.Writer, path string) error {
 	return err
 }
 
-// Leaves one of the 26 /dev/vd? names for the workspace disk bosun appends last.
 const maxHullDisks = 25
 
-// guestDiskName is the device cloud-hypervisor presents for the nth --disk. bosun
-// passes it on the cmdline, since a guest-side index shifts with the hull's disks.
 func guestDiskName(n int) string {
 	return "/dev/vd" + string(rune('a'+n))
 }
 
-// readBuildResult reads the result/ files a build guest writes to its diag
-// share. A missing status is FAILED; exitReason is empty if the guest halted.
 func readBuildResult(diagDir, exitReason string, logger *slog.Logger) buildResult {
 	logBytes, _ := os.ReadFile(filepath.Join(diagDir, "result", "build.log"))
 	logText := tailString(logBytes, buildResultMaxLog)

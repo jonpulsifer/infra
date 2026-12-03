@@ -1,8 +1,3 @@
-/**
- * `jsonb` columns hold documents. A double-encoded value still round-trips
- * through Drizzle, so every assertion here reads the stored shape in SQL.
- */
-
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,7 +14,6 @@ const MIGRATION = join(
   '../../src/db/migrations/0016_jsonb_documents.sql',
 );
 
-/** Names a repository: a fresh draft has none for the nested read to find. */
 const draftValues = () => {
   const draft = initialCreationDraft({
     targetId: crypto.randomUUID(),
@@ -39,10 +33,6 @@ async function seedOperator() {
   return user!;
 }
 
-/**
- * Migration 0016's statements, minus updates to columns a later migration
- * dropped. Any other undefined column still fails the test.
- */
 async function migrationStatements() {
   const sql = await readFile(MIGRATION, 'utf8');
   const statements = sql
@@ -114,7 +104,6 @@ describe('jsonb columns store documents', () => {
       SELECT discovery IS NULL AS sql_null, jsonb_typeof(discovery) AS shape
       FROM targets WHERE id = ${row!.id}`;
 
-    // A JSON null would silently break every `IS NULL` predicate on the column.
     expect(stored.sql_null).toBe(true);
     expect(stored.shape).toBeNull();
     expect(row!.discovery).toBeNull();
@@ -127,8 +116,6 @@ describe('migration 0016 unwraps what the old encoder wrote', () => {
     const draft = draftValues();
     const id = crypto.randomUUID();
 
-    // Drizzle's stock encoder stringified the document and Bun encoded that
-    // string as JSON again.
     await database().client`
       INSERT INTO creation_drafts (id, user_id, draft)
       VALUES (${id}, ${user.id}, ${JSON.stringify(draft)})`;

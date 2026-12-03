@@ -58,23 +58,16 @@ variable "secrets_item_uuid" {
 variable "nodes" {
   description = "Every machine in the cluster, keyed by hostname."
   type = map(object({
-    address     = string
-    role        = string # controlplane | worker
-    install     = string # CEL disk selector, e.g. disk.dev_path == "/dev/sda"
-    reboot_mode = optional(string, "DEFAULT")
-    patches     = optional(list(string), [])
-    labels      = optional(map(string), {})
-    taints      = optional(map(string), {}) # key => "value:Effect"
-    # Replaces the Image Factory installer. Tag it with talos_version and no
-    # digest, or Create upgrades the node.
-    installer_image = optional(string)
-    # A change replaces the node's talos_machine (see nodes.tf).
+    address            = string
+    role               = string
+    install            = string
+    reboot_mode        = optional(string, "DEFAULT")
+    patches            = optional(list(string), [])
+    labels             = optional(map(string), {})
+    taints             = optional(map(string), {})
+    installer_image    = optional(string)
     install_generation = optional(string)
-    # Replaces the bundle's bootstrap token in a worker's config. A worker
-    # that joins with a token another system creates for its install alone
-    # gets one no Secret holds, so the config this root applies leaves no
-    # lasting join credential on its disk.
-    bootstrap_token = optional(string)
+    bootstrap_token    = optional(string)
   }))
 
   validation {

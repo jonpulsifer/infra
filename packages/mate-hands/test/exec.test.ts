@@ -1,8 +1,3 @@
-/**
- * `exec` through a real daemon: exit codes, streamed output, bounded capture
- * with truncation and spill, timeouts, and cancellation of a whole process
- * group.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,7 +31,6 @@ afterAll(async () => {
 
 const TAIL = { limits: { maxBytes: 50 * 1024, maxLines: 2000 }, spill: true };
 
-/** Runs a command and folds its updates into the final view. */
 async function run(params: Record<string, unknown>) {
   const { id, answer } = hands.start('exec', { updates: true, ...params });
   const settled = await answer;
@@ -66,7 +60,6 @@ describe('a command', () => {
   });
 
   test('inherits the environment unless told not to', async () => {
-    // Builtins only: without the inherited PATH, bash finds no programs.
     const command =
       'echo "$EXTRA"; [ -n "$HOME" ] && echo "$HOME" || echo none';
     const env = { EXTRA: 'set' };

@@ -1,36 +1,22 @@
-/**
- * Mints a short-lived, one-repository installation token per turn from the
- * GitHub App's private key, which never leaves this process.
- */
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
 import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 
 const GITHUB_API = 'https://api.github.com';
-// Bun's `fetch` has no happy-eyeballs fallback, so an unreachable address
-// hangs for minutes unless the request is bounded.
 const REQUEST_TIMEOUT_MS = 10_000;
-/** Backdated against clock skew: GitHub rejects a JWT issued in its future. */
 const JWT_SKEW_SECONDS = 60;
-/** GitHub caps `exp` at ten minutes ahead; this stays a minute under it. */
 const JWT_LIFETIME_SECONDS = 540;
-// A reused token must outlast a full turn plus this, for the final push.
 const REUSE_SLACK_MS = 5 * 60_000;
-// Requested at every mint, so a token stays this narrow even if the App's
-// own grant is widened later.
 const TOKEN_PERMISSIONS = {
   contents: 'write',
   pull_requests: 'write',
-  // Lets the agent read why its pull request's checks failed.
   actions: 'read',
 } as const;
 
-/** GitHub ignores the username when the password is an installation token. */
 export const GIT_HTTPS_USERNAME = 'x-access-token';
 
 export class GithubAppError extends Error {
   override readonly name = 'GithubAppError';
-  /** `status` is 0 when no answer arrived. */
   constructor(
     readonly status: number,
     message: string,
@@ -41,7 +27,6 @@ export class GithubAppError extends Error {
 
 export interface InstallationToken {
   readonly token: string;
-  /** Epoch milliseconds, from GitHub's own `expires_at`. */
   readonly expiresAt: number;
 }
 
@@ -53,17 +38,13 @@ export interface GithubAppStatus {
 
 export interface GithubAppOptions {
   readonly appId: string;
-  /** The PEM as GitHub hands it out, PKCS#1 `BEGIN RSA PRIVATE KEY`. */
   readonly privateKey: string;
   readonly owner: string;
   readonly repo: string;
-  /** The owner's other repositories the token names, with the same permissions. */
   readonly extraRepos?: readonly string[];
-  /** The turn cap the reuse rule is measured against. */
   readonly turnTimeoutMs: number;
   readonly clock: Clock;
   readonly log: Log;
-  /** Overridden only by tests, which serve a GitHub of their own. */
   readonly apiBase?: string;
   readonly timeoutMs?: number;
 }
@@ -92,8 +73,6 @@ export class GithubApp {
   private held: InstallationToken | null = null;
 
   constructor(private readonly options: GithubAppOptions) {
-    // Parsed here so a bad key fails at boot. node:crypto, because WebCrypto's
-    // `importKey('pkcs8')` refuses GitHub's PKCS#1 download.
     try {
       this.key = createPrivateKey(options.privateKey);
     } catch {
@@ -108,8 +87,6 @@ export class GithubApp {
     return this.slug ? `${this.slug}[bot]` : 'unknown[bot]';
   }
 
-  // Turn tokens must be distinct: one turn revokes its token when it ends,
-  // while another turn may still be using its own checkout.
   async token(): Promise<InstallationToken> {
     return await this.mint();
   }
@@ -123,8 +100,6 @@ export class GithubApp {
     return this.held;
   }
 
-  // Only the token itself can revoke it. Revocation takes effect a few seconds
-  // after the 204, so a copy briefly outlives the turn.
   async revoke(token: string): Promise<void> {
     if (this.held?.token === token) this.held = null;
     const response = await this.call('/installation/token', token, {
@@ -134,10 +109,6 @@ export class GithubApp {
     await response.text().catch(() => '');
   }
 
-  /**
-   * A GET under the App's repository, such as `/pulls/1`, for mate's own
-   * reads. The cached read token is separate from every revocable turn token.
-   */
   async read<T>(path: string): Promise<T> {
     const { owner, repo } = this.options;
     const what = `read ${path.split('?')[0]}`;
@@ -154,8 +125,6 @@ export class GithubApp {
     }
   }
 
-  // A real mint is the only proof the key still matches a live installation.
-  // The caller logs and records the result.
   async preflight(): Promise<GithubAppStatus> {
     const minted = await this.mint();
     this.held = minted;
@@ -171,7 +140,6 @@ export class GithubApp {
     try {
       return await this.mintOn(id);
     } catch (error) {
-      // A 404 means the App was reinstalled under a new id; rediscover once.
       if (!(error instanceof GithubAppError) || error.status !== 404)
         throw error;
       this.installationId = null;
@@ -211,7 +179,6 @@ export class GithubApp {
     return { token: payload.token, expiresAt };
   }
 
-  // Cached: it changes only on a reinstall, which `mint` catches as a 404.
   private async installation(): Promise<number> {
     if (this.installationId !== null) return this.installationId;
     const { owner, repo } = this.options;
@@ -237,7 +204,6 @@ export class GithubApp {
     return payload.id;
   }
 
-  // Signed per call: it costs microseconds, and a cached one can expire.
   private jwt(): string {
     const now = Math.floor(this.options.clock.now() / 1000);
     const header = base64url({ alg: 'RS256', typ: 'JWT' });
@@ -278,7 +244,6 @@ export class GithubApp {
     }
   }
 
-  // Never the body: it can echo a token, and this message reaches the log.
   private async failure(
     response: Response,
     what: string,

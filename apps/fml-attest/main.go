@@ -1,22 +1,3 @@
-// Command fml-attest checks a Folly Mountain Laboratories ceremony transcript.
-//
-// It is deliberately small, and it is deliberately incapable. Its only input is
-// the path to a transcript; it reads no other file, writes no file, opens no
-// network connection, and contains no code that reads, derives, stores or emits
-// a private key. There is nothing you could hand it that would make it touch a
-// secret, which is what makes it safe for a stranger to run on their own
-// machine -- and running it on your own machine is the point, because a
-// verifier you have to trust someone else to run verifies nothing.
-//
-// It does not check the transcript's signature. Signature checking is
-// `ssh-keygen -Y verify`, which every reader already has and already trusts;
-// the Go standard library has no SSH support, so verifying SSHSIG here would
-// mean hand-rolling SSH wire format inside the one artifact whose whole value
-// is being too small to hide a bug in. This tool prints the exact command
-// instead.
-//
-// The full procedure -- rebuild, compare, verify, replay -- is in
-// apps/fml-ceremony/TRANSCRIPT.md.
 package main
 
 import (
@@ -38,15 +19,11 @@ import (
 )
 
 const (
-	schema  = "fml-ceremony/transcript/v1"
-	genesis = "0000000000000000000000000000000000000000000000000000000000000000"
-	// Matches the entropy package: publishing a digest of a weaker source hands
-	// out a brute-force target.
+	schema           = "fml-ceremony/transcript/v1"
+	genesis          = "0000000000000000000000000000000000000000000000000000000000000000"
 	witnessFloorBits = 128
 )
 
-// Reserved branches mint nothing and have no share set, so nothing may be
-// derived under them.
 var reservedBranches = []string{"fml/kms", "fml/ssh"}
 
 func main() {
@@ -80,8 +57,6 @@ type entry struct {
 	Body json.RawMessage `json:"body"`
 }
 
-// Declared here, not imported from the writer: a shared struct would let a
-// field the writer stopped emitting keep passing.
 type openBody struct {
 	Notes                string `json:"notes"`
 	SpecSHA256           string `json:"spec_sha256"`
@@ -149,7 +124,6 @@ type closeBody struct {
 	Attestations []string `json:"attestations"`
 }
 
-// Every check reads this one decoding, so no two checks disagree.
 type ceremony struct {
 	open     openBody
 	closing  closeBody
@@ -162,8 +136,6 @@ type ceremony struct {
 	steps    []string
 }
 
-// strict refuses unknown fields, so a transcript holds only fields declared
-// here, each reviewed as publishable.
 func strict(b []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -190,8 +162,6 @@ func verify(w io.Writer, name string, raw []byte) error {
 	fmt.Fprintf(w, "sha256      %x  (canonical bytes; what a signature covers)\n\nCHECKED\n", sum)
 
 	r := &report{w: w}
-	// A document equal to its canonical form has no alternate escapes, reordered
-	// members or stray whitespace, so every parser reads the signed bytes alike.
 	r.check("canonical form, RFC 8785", canonicalErr(raw, canonical))
 	r.check("schema", expect(doc.Schema, schema))
 
@@ -241,7 +211,6 @@ func verify(w io.Writer, name string, raw []byte) error {
 	return nil
 }
 
-// A failed check never stops the run, so one pass reports every finding.
 type report struct {
 	w      io.Writer
 	failed int
@@ -273,8 +242,6 @@ func canonicalErr(raw, canonical []byte) error {
 	return errors.New("the published file must be the canonical bytes exactly")
 }
 
-// parse replays the hash chain: each entry's bytes hash to the next entry's
-// prev, so a reordered, inserted, removed or edited entry breaks a link.
 func parse(raws []json.RawMessage) (*ceremony, error) {
 	if len(raws) == 0 {
 		return nil, errors.New("no entries")
@@ -301,7 +268,6 @@ func parse(raws []json.RawMessage) (*ceremony, error) {
 	return c, nil
 }
 
-// add refuses an unknown step, so no entry goes unchecked.
 func (c *ceremony) add(e entry) error {
 	c.steps = append(c.steps, e.Step)
 	switch e.Step {
@@ -405,7 +371,6 @@ func (c *ceremony) checkEntropy() error {
 			}
 		}
 	}
-	// The mix survives a compromised source only if another source exists.
 	if len(c.sources) < 2 {
 		return fmt.Errorf("%d entropy sources, want at least 2", len(c.sources))
 	}
@@ -427,12 +392,9 @@ func (c *ceremony) checkShards() error {
 		if err := expect(s.Encoding, "slip39"); err != nil {
 			return fmt.Errorf("%s: encoding %w", s.Secret, err)
 		}
-		// A threshold of 1 is no quorum, and a threshold equal to the share count
-		// loses the secret with any one share.
 		if s.Threshold < 2 || s.Threshold >= s.Shares || s.Shares > 16 {
 			return fmt.Errorf("%s: %d-of-%d is not a survivable quorum", s.Secret, s.Threshold, s.Shares)
 		}
-		// SLIP-39 requires newly created share sets to be extendable.
 		if !s.Extendable {
 			return fmt.Errorf("%s: share set is not extendable", s.Secret)
 		}
@@ -451,8 +413,6 @@ func (c *ceremony) checkShards() error {
 }
 
 func (c *ceremony) checkPaths() error {
-	// A leaf under a branch with no share set dies with the master. This also
-	// covers branches the reserved-name list does not name.
 	sharded := make(map[string]bool, len(c.shards))
 	for _, s := range c.shards {
 		sharded[s.Secret] = true
@@ -488,14 +448,10 @@ func (c *ceremony) checkLeaves() error {
 				return fmt.Errorf("%s: an ed25519 leaf carries a 32-byte hex public key and nothing else", path)
 			}
 		case "x25519-age":
-			// Prefix and length catch a truncation; no human types a recipient.
-			// ponytail: decode bech32 if a recipient is ever hand-entered.
 			if !strings.HasPrefix(l.Recipient, "age1") || len(l.Recipient) != 62 || l.Public != "" || l.Words != 0 {
 				return fmt.Errorf("%s: an age leaf carries an age1 recipient and nothing else", path)
 			}
 		case "bip39":
-			// No digest of the mnemonic: it would let whoever holds a candidate
-			// wallet confirm it belongs to this estate.
 			if l.Words != 24 || l.Public != "" || l.Recipient != "" {
 				return fmt.Errorf("%s: a bip39 leaf records 24 words and no key material", path)
 			}
@@ -506,8 +462,6 @@ func (c *ceremony) checkLeaves() error {
 	return nil
 }
 
-// checkCerts verifies signatures carried in the transcript, and each
-// certificate's key must be a declared leaf.
 func (c *ceremony) checkCerts() error {
 	if len(c.certs) == 0 {
 		return nil
@@ -532,7 +486,6 @@ func (c *ceremony) checkCerts() error {
 		if !cert.IsCA {
 			return fmt.Errorf("%s: not a CA certificate", b.Role)
 		}
-		// Minting takes notBefore from the pinned instant so it is reproducible.
 		if !cert.NotBefore.Equal(notBefore) {
 			return fmt.Errorf("%s: notBefore %s, but the ceremony pinned %s",
 				b.Role, cert.NotBefore.UTC().Format(time.RFC3339), c.open.PinnedTime)
@@ -567,9 +520,6 @@ func (c *ceremony) checkCerts() error {
 	}
 	return nil
 }
-
-// The path syntax in apps/fml-ceremony/SPEC.md, reimplemented so a bug in the
-// ceremony's parser cannot hide from its verifier.
 
 func splitPath(path string) ([]string, error) {
 	if len(path) == 0 || len(path) > 128 {

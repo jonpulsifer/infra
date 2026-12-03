@@ -21,5 +21,4 @@ configMapGenerator:
 generatorOptions:
   disableNameSuffixHash: true
   annotations:
-    # Shell and Zeek script: their $ syntax is not Flux's to fill.
     kustomize.toolkit.fluxcd.io/substitute: disabled

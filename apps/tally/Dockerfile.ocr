@@ -1,8 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# tally-ocr: tally's virtualenv with the `ocr` extra and Docling's models baked
-# in, for the worker that runs with no egress. It serves no web, so it skips
-# the Bun stages of Dockerfile; the Python stages match that file.
 FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python
 ENV PYTHONDONTWRITEBYTECODE=1 \
   PYTHONUNBUFFERED=1
@@ -22,8 +18,6 @@ COPY apps/tally/src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
   uv sync --frozen --no-dev --extra ocr --no-editable
 
-# The worker has no egress, so the layout, table and OCR models ship in the
-# image and the Hugging Face client never reaches for the network.
 FROM venv AS models
 RUN /app/.venv/bin/docling-tools models download -o /app/models
 

@@ -67,8 +67,6 @@ spec:
   ingress:
     - fromEntities:
         - ingress
-        # The kubelet's readiness probe. Cilium's default `allow-localhost=auto` admits it;
-        # `allow-localhost=policy` does not.
         - host
       toPorts:
         - ports:

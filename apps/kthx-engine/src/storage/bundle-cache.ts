@@ -1,10 +1,3 @@
-/**
- * The commit to bundle index. A hit counts only once the depot confirms the
- * object, and nothing here throws: any miss falls through to a fresh fetch.
- * GCS `age` counts from object creation, so only a rewrite would extend a hot
- * bundle's life, and a hit does not rewrite.
- */
-
 import { gcsObjectExists, parseGcsLocation } from '@repo/archive/gcs';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
@@ -38,7 +31,6 @@ export async function cachedBundle(
     if (row === undefined) return null;
 
     const object = parseGcsLocation(row.location);
-    // A row from a previous bucket is a miss: builders get the depot's own.
     if (object === null || object.bucket !== depot.bucket) return null;
 
     const present = await gcsObjectExists({
@@ -48,7 +40,6 @@ export async function cachedBundle(
     });
     if (!present) return null;
 
-    // All three null means the row never recorded a headline, not a blank one.
     const headline =
       row.commitMessage === null &&
       row.commitAuthor === null &&
@@ -64,7 +55,6 @@ export async function cachedBundle(
     return {
       digest: row.digest,
       location: row.location,
-      // Every repository bundle is ephemeral, cached or freshly fetched.
       retention: 'ephemeral',
       ...headline,
     };
@@ -93,7 +83,6 @@ export async function rememberBundle(
         commitAuthor: bundle.commit?.author ?? null,
         commitAuthoredAt: bundle.commit?.authoredAt ?? null,
       })
-      // Re-staging refreshes `staged_at`, which operators read as freshness.
       .onConflictDoUpdate({
         target: [sourceBundles.repository, sourceBundles.commit],
         set: {
@@ -105,7 +94,5 @@ export async function rememberBundle(
           commitAuthoredAt: sql`excluded.commit_authored_at`,
         },
       });
-  } catch {
-    // Best-effort: an unindexed bundle only costs the next deploy a fetch.
-  }
+  } catch {}
 }

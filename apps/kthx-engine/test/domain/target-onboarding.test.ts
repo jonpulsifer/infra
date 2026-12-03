@@ -69,7 +69,6 @@ describe('what is still waiting to be connected', () => {
   });
 
   test('an unhealthy Target is not a pending connection', () => {
-    // An unmet checklist item is fixed on the Target, not by reconnecting it.
     const broken = { ...CLUSTER, health: 'unhealthy' as const };
     expect(pendingConnections([broken])).toEqual([]);
   });
@@ -91,7 +90,6 @@ describe('what is still waiting to be connected', () => {
   test('half a cloud project still names both Targets the act would write', () => {
     const pending = pendingConnections([CLOUD_RUN, unconfigured('static')]);
 
-    // Connecting re-registers both Targets.
     expect(pending[0]?.surfaces).toEqual(['cloudrun', 'static']);
   });
 
@@ -124,7 +122,6 @@ describe('what a connect may be prefilled with', () => {
       deliveryFlavour: 'flux-helmrelease',
       sourceRef: { name: 'infra', namespace: 'flux-system' },
     });
-    // A copied API server reads as correct and points at the other cluster.
     expect(proposal).not.toHaveProperty('apiServer');
   });
 
@@ -134,8 +131,6 @@ describe('what a connect may be prefilled with', () => {
       'gcp-project',
     );
 
-    // Each endpoint is one hostname for every project, which its adapter
-    // defaults. A policy endpoint has no default, so it is carried.
     expect(proposal).toEqual({
       carriedFrom: 'bluenose/cloudrun',
       region: 'northamerica-northeast1',

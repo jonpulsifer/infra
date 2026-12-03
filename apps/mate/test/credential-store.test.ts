@@ -1,4 +1,3 @@
-/** The ChatGPT sign-in in mate-db: pi's CredentialStore contract, and what survives a failed write. */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { Credential } from '@earendil-works/pi-ai';
 import {
@@ -62,7 +61,6 @@ async function rows(): Promise<{ provider: string; credential: string }[]> {
     .sql`SELECT provider, credential FROM mate_credentials ORDER BY provider`;
 }
 
-/** Nothing a store logs or throws carries a token. */
 function expectNoSecret(text: string): void {
   expect(text).not.toContain('SECRET');
 }
@@ -307,7 +305,6 @@ describe('a write that fails', () => {
     ]);
   });
 
-  // Postgres puts the failing row, credential and all, in the error's detail.
   test('a driver error is logged by its code alone', async () => {
     const { sql } = database();
     const store = open();
@@ -367,7 +364,6 @@ describe('a write that fails', () => {
   });
 });
 
-// mate closes the pool as soon as close() returns, then main.ts exits.
 describe('closing', () => {
   test('waits for a rotation still running, and saves it before it returns', async () => {
     const store = open();

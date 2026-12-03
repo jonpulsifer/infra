@@ -18,8 +18,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/client"
 )
 
-// printf logs to stdout only: a renewal runs in a pod, where the node's
-// consoles are not the owner's.
 func printf(format string, args ...any) {
 	os.Stdout.WriteString("renew: " + fmt.Sprintf(format, args...) + "\n")
 }
@@ -30,16 +28,11 @@ type renewOpts struct {
 	before, timeout               time.Duration
 	namespace, selector, node     string
 	check                         bool
-	// http is the client for the attest service; nil uses a one-minute timeout.
-	http *http.Client
+	http                          *http.Client
 }
 
-// errNoTPM is a run that found no TPM device: nothing is sent, so nothing
-// can quarantine the node, and the service's missing-check alert says so.
 var errNoTPM = errors.New("no TPM device")
 
-// renew runs once, or with -every forever: the next run follows a run that
-// succeeded after -every, and one that failed after -retry.
 func renew(args []string) error {
 	var o renewOpts
 	fs := flag.NewFlagSet("renew", flag.ContinueOnError)
@@ -97,15 +90,12 @@ func renew(args []string) error {
 	}
 }
 
-// renewOnce reads everything local first: a run without the TPM, the event
-// log or the CA bundle sends nothing to the service.
 func renewOnce(parent context.Context, o renewOpts) error {
 	rw, err := tpm2.OpenTPM(o.device)
 	if err != nil {
 		return fmt.Errorf("%w: open %s: %v", errNoTPM, o.device, err)
 	}
 	defer rw.Close()
-	// Read on every run, so a rotated CA in the mounted ConfigMap takes effect.
 	pem, err := os.ReadFile(o.caBundle)
 	if err != nil {
 		return fmt.Errorf("DevID CA bundle: %w", err)
@@ -165,8 +155,6 @@ func renewOnce(parent context.Context, o renewOpts) error {
 	if err != nil {
 		return fmt.Errorf("restart %s: %w", o.selector, err)
 	}
-	// The next run finds nothing due and restarts nothing, so this run keeps
-	// trying while its context lasts.
 	for {
 		deleted, err := k.restartPods(ctx, o.namespace, o.selector, o.node)
 		if err == nil {

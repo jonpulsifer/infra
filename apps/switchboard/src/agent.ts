@@ -3,8 +3,6 @@ import type { Log } from './log.ts';
 
 const AGENTS_URL = 'https://api.elevenlabs.io/v1/convai/agents';
 const PAGE_SIZE = 100;
-// Far past the account's size; the bound stops a cursor that never advances
-// from paging forever.
 const MAX_PAGES = 20;
 const TIMEOUT_MS = 10_000;
 
@@ -27,10 +25,6 @@ export class AgentLookupError extends Error {
     this.httpStatus = httpStatus;
   }
 
-  /**
-   * True when a later attempt could answer differently. A 401, 403 or 404
-   * is the account's answer, not the network's, so it is final.
-   */
   get transient(): boolean {
     if (this.reason === 'timeout' || this.reason === 'network') return true;
     if (this.reason !== 'http-error') return false;
@@ -72,12 +66,6 @@ export interface FindAgentOptions {
   readonly name: string;
 }
 
-/**
- * The id of the one agent whose name is `name`. The list's `search` is fuzzy,
- * so every page is read and the name compared here; no match, or more than
- * one, is a failure, not a guess. The thrown error never carries the URL or
- * the key.
- */
 export async function findAgentId(opts: FindAgentOptions): Promise<string> {
   const matches: string[] = [];
   let cursor: string | undefined;
@@ -92,7 +80,6 @@ export async function findAgentId(opts: FindAgentOptions): Promise<string> {
     more = body.has_more === true && typeof body.next_cursor === 'string';
     cursor = body.next_cursor ?? undefined;
   }
-  // The bound cut the listing short, so a match could still be a duplicate.
   if (more) throw new AgentLookupError('bad-response');
   if (matches.length === 0) throw new AgentLookupError('not-found');
   if (matches.length > 1) throw new AgentLookupError('ambiguous');
@@ -101,23 +88,14 @@ export async function findAgentId(opts: FindAgentOptions): Promise<string> {
 
 export interface ResolveAgentOptions {
   readonly log: Log;
-  /** Named in the ConfigError message; defaults to SWITCHBOARD_AGENT_NAME. */
   readonly envName?: string;
   readonly attempts?: number;
   readonly delayMs?: number;
-  /** Overridable for tests; defaults to a real wait. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/**
- * The agent id switchboard dials with, settled once at boot: the override
- * from `SWITCHBOARD_AGENT_ID` when set, else the agent named
- * `SWITCHBOARD_AGENT_NAME`. A transport failure is retried a bounded number
- * of times; a definitive answer (no such agent, or two of them) is a config
- * error at once.
- */
 export async function resolveAgentId(
   config: Pick<Config, 'elevenlabsApiKey' | 'agentId' | 'agentName'>,
   opts: ResolveAgentOptions,

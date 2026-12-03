@@ -1,4 +1,3 @@
-/** The web surface end to end: its port, its API, its event stream and its caps, over the thread engine and the stub brain. */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
@@ -208,7 +207,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   return built;
 }
 
-/** Opens a thread as `login` and lets its first turn finish. */
 async function opened(
   r: Rig,
   text: string,
@@ -240,7 +238,6 @@ interface Sse {
   data: unknown;
 }
 
-/** Reads server-sent events until `count` have arrived, skipping comments. */
 async function readEvents(res: Response, count: number): Promise<Sse[]> {
   const reader = res.body?.getReader();
   if (!reader) throw new Error('no body');
@@ -697,7 +694,6 @@ describe('the daily cap', () => {
     expect(r.metrics.personCaps).toEqual(['kid']);
     const me = await (await r.call('/api/me', { login: KID })).json();
     expect(me).toMatchObject({ turnsToday: 1, dailyTurns: 1 });
-    // Another person's day is their own.
     await opened(r, 'jo too');
     expect(r.brain.prompts).toEqual(['one', 'jo too']);
   });

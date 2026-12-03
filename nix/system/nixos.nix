@@ -17,7 +17,6 @@
       dates = lib.mkDefault "weekly";
       options = lib.mkDefault "--delete-older-than 30d";
     };
-    # Free up to 5GiB whenever there is less than 2GiB left.
     extraOptions = ''
       min-free = ${toString (2 * 1024 * 1024 * 1024)}
       max-free = ${toString (5 * 1024 * 1024 * 1024)}
@@ -51,7 +50,5 @@
     };
   };
 
-  # Runs pre-linked binaries such as mise tools and downloaded releases. A binary that needs more
-  # than glibc gets its libraries from a per-host NIX_LD_LIBRARY_PATH.
   programs.nix-ld.enable = lib.mkDefault true;
 }

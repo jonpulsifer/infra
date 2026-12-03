@@ -1,7 +1,3 @@
-/**
- * The Builds and Deploys feed, newest first, as the Overview and the Apps
- * screen's aside both show it. Sites add no entries: kthx keeps no event log.
- */
 import type {
   BuildListItem,
   DeployLedgerItem,
@@ -10,7 +6,6 @@ import type { ExplorerItem } from '../../components/object-explorer.tsx';
 import { buildTone } from '../supply-chain/builds.tsx';
 import { deployTone, deployWord } from './deploys.tsx';
 
-/** One Build or one Deploy in the feed, with what its inspector needs. */
 export interface ActivityEntry extends ExplorerItem {
   readonly kind: 'build' | 'deploy';
   readonly at: string;

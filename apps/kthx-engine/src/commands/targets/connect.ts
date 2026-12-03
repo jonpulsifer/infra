@@ -1,9 +1,3 @@
-/**
- * `connectTarget`: probe every surface on a vessel and register each one the
- * probe does not rule out. Reachability never blocks it; an unreachable surface
- * becomes an unhealthy Target with its checklist. Idempotent by vessel and
- * adapter, and reconnecting re-adopts orphaned Deploys.
- */
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { operatorValuesIssues } from '../../adapters/deploy/kubernetes/values.ts';
@@ -33,13 +27,11 @@ import {
 import { readVesselDiscovery } from '../../reconciler/vessel-loop.ts';
 import { type Command, failed, ok } from '../types.ts';
 
-/** Required, because any default would guess at somebody else's cluster. */
 const kubernetesDelivery = z.discriminatedUnion('flavour', [
   z
     .object({
       flavour: z.literal('flux-helmrelease'),
       namespace: z.string().trim().min(1),
-      /** The Flux source the App chart is fetched from. */
       sourceRef: z
         .object({
           name: z.string().trim().min(1),
@@ -60,10 +52,6 @@ const kubernetesDelivery = z.discriminatedUnion('flavour', [
     .strict(),
 ]);
 
-/**
- * Reach an operator states because nothing reports it. Absent means the
- * adapter's default.
- */
 const assertions = {
   reaches: z.array(z.enum(['none', 'private', 'public'])).optional(),
   authReaches: z.array(z.enum(['none', 'private', 'public'])).optional(),
@@ -87,9 +75,7 @@ export const connectTargetInput = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('cluster'),
       vessel: targetNameSchema,
-      /** Reached through OIDC trust, so the operator supplies no credential. */
       apiServer: z.url(),
-      /** Where App workloads land. It must already exist. */
       namespace: z.string().trim().min(1),
       delivery: kubernetesDelivery,
       servedHosts: z.array(z.string().trim().min(1)).optional(),
@@ -105,15 +91,9 @@ export const connectTargetInput = z.discriminatedUnion('kind', [
       vessel: targetNameSchema,
       project: z.string().trim().min(1),
       region: z.string().trim().min(1),
-      /** Absent: each adapter's default. Set behind a perimeter or mirror. */
       runEndpoint: z.url().optional(),
       hostingEndpoint: z.url().optional(),
-      /** Where this project's admission policy is read from. */
       policyEndpoint: z.url().optional(),
-      /**
-       * The identity a revision runs as and a schedule fires as. Without it the
-       * Target cannot run a scheduled job (`NO_SCHEDULER`).
-       */
       serviceAccount: z.string().trim().min(1).optional(),
       servedHosts: z.array(z.string().trim().min(1)).optional(),
       reachableRegistries: z.array(z.string().trim().min(1)).optional(),
@@ -124,9 +104,7 @@ export const connectTargetInput = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('vercel-team'),
       vessel: targetNameSchema,
-      /** A team or account slug, or its `team_…` id. */
       team: z.string().trim().min(1),
-      /** Absent: the adapter's default. Set behind a perimeter or mirror. */
       endpoint: z.url().optional(),
       servedHosts: z.array(z.string().trim().min(1)).optional(),
     })
@@ -135,12 +113,7 @@ export const connectTargetInput = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('cloudflare-account'),
       vessel: targetNameSchema,
-      /** The account id projects are created under. */
       account: z.string().trim().min(1),
-      /**
-       * The account's API root, shared by Pages, Workers and the zone listing.
-       * Absent: the adapter's default. Set behind a perimeter or mirror.
-       */
       endpoint: z.url().optional(),
       servedHosts: z.array(z.string().trim().min(1)).optional(),
     })
@@ -155,11 +128,9 @@ export interface ConnectedTarget {
   readonly adapter: TargetAdapter;
   readonly rank: number;
   readonly health: TargetHealth;
-  /** Every checklist item, met or not. */
   readonly prerequisites: readonly PrerequisiteResult[];
 }
 
-/** A surface the probe established the vessel does not carry. */
 export interface AbsentSurface {
   readonly vessel: string;
   readonly adapter: TargetAdapter;
@@ -168,17 +139,11 @@ export interface AbsentSurface {
 }
 
 export interface ConnectTargetResult {
-  /** One entry per surface the probe did not rule out. */
   readonly targets: readonly ConnectedTarget[];
   readonly absent: readonly AbsentSurface[];
-  /** Deploys a previous disconnect orphaned that are still running. */
   readonly readopted: readonly string[];
 }
 
-/**
- * The surface half of a Target. Location and reach are the vessel's, set in
- * {@link vesselFor}.
- */
 function connectionFor(
   input: ConnectTargetInput,
   adapter: TargetAdapter,
@@ -205,7 +170,6 @@ function connectionFor(
     }
     return {
       adapter,
-      // An absent key means the adapter's default endpoint.
       ...(input.endpoint === undefined ? {} : { endpoint: input.endpoint }),
     };
   }
@@ -231,8 +195,6 @@ function connectionFor(
       ...(input.policyEndpoint === undefined
         ? {}
         : { policyEndpoint: input.policyEndpoint }),
-      // Static hosting runs nothing, so only this surface takes an identity
-      // and log history.
       ...(input.serviceAccount === undefined
         ? {}
         : { serviceAccount: input.serviceAccount }),
@@ -263,7 +225,6 @@ function vesselFor(
     location: locationOf(input, existingLocation),
     servedHosts:
       input.servedHosts === undefined ? null : [...input.servedHosts],
-    // Edge vessels pull no image, so their inputs carry no registries.
     reachableRegistries:
       input.kind === 'vercel-team' ||
       input.kind === 'cloudflare-account' ||
@@ -281,7 +242,6 @@ function locationOf(
     case 'cluster':
       return { kind: 'cluster', apiServer: input.apiServer };
     case 'gcp-project':
-      // Keep the manifest-seeded network, which connect never asks for.
       return {
         kind: 'gcp-project',
         project: input.project,
@@ -304,8 +264,6 @@ export const connectTarget: Command<
   ConnectTargetInput,
   ConnectTargetResult
 > = async (input, context) => {
-  // The probe below authenticates to the endpoints in the input with the
-  // installation's own credentials, so a bearer credential must not pick them.
   if (context.principal.kind !== 'human') {
     return failed(
       'FORBIDDEN',
@@ -313,7 +271,6 @@ export const connectTarget: Command<
     );
   }
 
-  // Check chart values at save time, while the operator can still fix them.
   if (input.kind === 'cluster') {
     const issues = operatorValuesIssues(input.chartValues);
     if (issues.length > 0) {
@@ -333,8 +290,6 @@ export const connectTarget: Command<
   const absent: AbsentSurface[] = [];
   const readopted: string[] = [];
 
-  // The vessel first, since each Target row references it. Reuse by name so a
-  // reconnect keeps one vessel.
   const existingVessel = (
     await context.db
       .select()
@@ -342,8 +297,6 @@ export const connectTarget: Command<
       .where(eq(vessels.name, input.vessel))
   )[0];
   const desiredVessel = vesselFor(input, existingVessel?.location ?? null);
-  // Read now so the next screen can list the vessel's contents. `null` for a
-  // kind with no account-wide listing.
   const discovery = await readVesselDiscovery(context.adapters, {
     name: input.vessel,
     kind: desiredVessel.kind,
@@ -384,7 +337,6 @@ export const connectTarget: Command<
     const connection = connectionFor(input, adapter);
     const ref = deployTargetOf(
       { adapter, connection },
-      // `desiredVessel` always has a location; the stored column is nullable.
       {
         ...desiredVessel,
         name: input.vessel,
@@ -398,8 +350,6 @@ export const connectTarget: Command<
     const health = deriveHealth(prerequisites, adapter);
 
     if (surface.kind === 'absent' && existing === undefined) {
-      // Nothing could be placed on an established absence, so it gets no Target.
-      // An existing Target stays: the probe does not delete a deployed-to row.
       absent.push({
         vessel: input.vessel,
         adapter,
@@ -410,7 +360,6 @@ export const connectTarget: Command<
     }
 
     if (existing === undefined) {
-      // A new Target joins the end of the global rank.
       const [{ next } = { next: 0 }] = await context.db
         .select({ next: sql<number>`coalesce(max(${targets.rank}), -1) + 1` })
         .from(targets);

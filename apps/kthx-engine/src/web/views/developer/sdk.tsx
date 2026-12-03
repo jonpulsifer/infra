@@ -1,14 +1,9 @@
-/**
- * The kthx browser SDK, as it is: one classic script a kthx site loads from its
- * own origin, with no package and no types.
- */
 import { ExternalLink } from 'lucide-react';
 import type { DeveloperSurfaces } from '../../../commands/developer/surfaces.ts';
 import { Button } from '../../ui/button.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { NoKthx, Prose, Section, Snippet, SurfacesScreen } from './shared.tsx';
 
-/** Every member of `window.kthx`, in the order the script assigns them. */
 export const SDK_MEMBERS: readonly {
   readonly name: string;
   readonly is: string;
@@ -46,7 +41,6 @@ const EXAMPLE = [
   'const stop = notes.subscribe({ onCreate: (doc) => console.log(doc) })',
 ].join('\n');
 
-/** No hooks, so a static render shows every state. */
 export function SdkPage({
   surfaces,
 }: {

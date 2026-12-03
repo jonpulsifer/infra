@@ -1,7 +1,3 @@
-/**
- * Registry push credentials: proved against the registry's own challenge
- * before they are kept, sealed in the database, and never returned by a read.
- */
 import { describe, expect, test } from 'bun:test';
 import { forgetRegistryCredential } from '../../src/commands/storage/forget-registry-credential.ts';
 import { listArtifactRegistries } from '../../src/commands/storage/list-registries.ts';
@@ -35,10 +31,6 @@ function keyring(): CredentialKeyring {
   return parsed;
 }
 
-/**
- * A registry speaking the distribution token flow: `/v2/` answers 401 with a
- * Bearer challenge, and the realm mints a token for the right password.
- */
 function tokenRegistry(accepts: string) {
   const asked: string[] = [];
   const send = async (request: Request): Promise<Response> => {
@@ -105,8 +97,6 @@ describe('setting a registry credential', () => {
     if (!result.ok) return;
     expect(result.value.host).toBe(HOST);
     expect(result.value.probe.authenticated).toBe(true);
-    // A Basic-only client would skip the token endpoint and reject a correct
-    // token.
     expect(asked.some((url) => url.includes('/token'))).toBe(true);
   });
 
@@ -232,7 +222,6 @@ describe('forgetting one', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.forgotten).toBe(true);
-    // Forgetting does not revoke the token at the registry.
     expect(result.value.detail).toContain('revoke');
 
     const listed = await listArtifactRegistries({}, ctx);

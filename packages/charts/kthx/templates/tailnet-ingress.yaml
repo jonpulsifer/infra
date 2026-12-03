@@ -12,8 +12,6 @@ metadata:
   labels:
     {{- include "kthx.labels" $ | nindent 4 }}
   annotations:
-    # The tailnet policy must let `tag:k8s-operator` own this tag, or the proxy never joins
-    # and the Ingress reports no hostname.
     tailscale.com/tags: {{ required "identity.tag names the tailnet tag the grant points at" $.Values.identity.tag | quote }}
     external-dns.alpha.kubernetes.io/exclude: "true"
 spec:
@@ -24,7 +22,6 @@ spec:
       port:
         number: {{ $.Values.port }}
   tls:
-    # The MagicDNS label of the identity host; the operator appends the tailnet domain.
     - hosts:
         - {{ splitList "." . | first | quote }}
 {{- end }}

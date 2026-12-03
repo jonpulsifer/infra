@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// cmdlineValue is the value of the key=value word on a kernel command line.
 func cmdlineValue(cmdline, key string) string {
 	for _, word := range strings.Fields(cmdline) {
 		if v, ok := strings.CutPrefix(word, key+"="); ok {
@@ -26,11 +25,6 @@ func cmdlineValue(cmdline, key string) string {
 	return ""
 }
 
-// logger writes each line to stdout, which the journal keeps, to the
-// consoles, where the owner watches the machine, and to the lab's syslog
-// receiver when the command line names one. The receiver is dialed on a
-// line, at most every redial, until a dial succeeds: the first lines come
-// before DHCP has given the machine a route.
 type logger struct {
 	mu     sync.Mutex
 	host   string
@@ -47,7 +41,6 @@ func newLogger(host string) *logger {
 	}}
 }
 
-// receiver is the syslog writer, dialed now when it is due.
 func (l *logger) receiver(now time.Time) *syslog.Writer {
 	if l.syslog == nil && l.host != "" && now.Sub(l.tried) >= redial {
 		l.tried = now
@@ -74,12 +67,8 @@ func (l *logger) Printf(format string, args ...any) {
 	}
 }
 
-// ntpEpoch is 1900-01-01, where NTP's seconds count from.
 var ntpEpoch = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// clockFloor is no earlier than this fleet-boot's build: an answer that
-// would set the clock before it is refused, so a forged one cannot turn the
-// clock back to where a revoked certificate still validates.
 var clockFloor = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func ntpTime(b []byte) time.Time {
@@ -88,11 +77,6 @@ func ntpTime(b []byte) time.Time {
 	return ntpEpoch.Add(time.Duration(secs)*time.Second + time.Duration(uint64(frac)*uint64(time.Second)>>32))
 }
 
-// sntpOffset reads an SNTP server's answer to a request whose transmit
-// timestamp was origin, sent at t1 and received at t4 (RFC 4330): how far the
-// local clock is behind the server's. The answer must echo origin as its
-// originate timestamp (section 5), and must not set the clock before
-// clockFloor.
 func sntpOffset(resp, origin []byte, t1, t4 time.Time) (time.Duration, error) {
 	if len(resp) < 48 {
 		return 0, fmt.Errorf("a %d-byte answer is no NTP packet", len(resp))
@@ -117,11 +101,6 @@ func sntpOffset(resp, origin []byte, t1, t4 time.Time) (time.Duration, error) {
 	return offset, nil
 }
 
-// setClock steps the clock to the NTP server's, which fleetd checks
-// certificate dates against, and writes it to the RTC. The socket is
-// connected, so the kernel passes it answers from the server's address
-// alone, and the request's transmit timestamp is random, which only an
-// answer to it echoes.
 func setClock(server string, log *logger) {
 	if server == "" {
 		log.Printf("no fleet_ntp_server; the clock stays %s", time.Now().UTC().Format(time.RFC3339))
@@ -166,13 +145,8 @@ func setClock(server string, log *logger) {
 	log.Printf("clock set from %s: %s", server, time.Now().UTC().Format(time.RFC3339))
 }
 
-// tmpfsMagic is statfs's f_type of a tmpfs.
 const tmpfsMagic = 0x01021994
 
-// mountRAM mounts a tmpfs of most of the machine's memory at dir, for the
-// image download and the seed mounts, unless one is there, and answers its
-// free bytes. Linux stacks a second tmpfs on the first rather than refuse
-// it, so the check comes first.
 func mountRAM(dir string) (int64, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, err
@@ -192,8 +166,6 @@ func mountRAM(dir string) (int64, error) {
 	return int64(st.Bavail) * st.Bsize, nil
 }
 
-// mountSecurityfs mounts securityfs, where the kernel publishes the TCG event
-// log, unless it is there.
 func mountSecurityfs() error {
 	if _, err := os.Stat("/sys/kernel/security/tpm0"); err == nil {
 		return nil

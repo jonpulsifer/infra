@@ -1,8 +1,3 @@
-/**
- * The adapters a running installation has. A lookup answers `null`, never a
- * throw, when the installation configured none, so a command can report the gap.
- */
-
 import { createHash } from 'node:crypto';
 import { canonicalGzip } from '@repo/archive/archive-format';
 import { workloadIdentityToken } from '@repo/archive/federation';
@@ -73,7 +68,6 @@ import { VercelSecretStore } from './store/vercel.ts';
 
 export const SERVICE_ACCOUNT_TOKEN_PATH =
   '/var/run/secrets/kubernetes.io/serviceaccount/token';
-/** Installer-declared path for the reconciler's audience-scoped token. */
 export const IDENTITY_TOKEN_PATH_VAR = engineEnvVar(
   'KTHX_ENGINE_IDENTITY_TOKEN_PATH',
 );
@@ -82,7 +76,6 @@ export class AdapterUnavailableError extends Error {
   override readonly name = 'AdapterUnavailableError';
 }
 
-/** Reads the token file on every call, since the kubelet rotates it. */
 export function projectedServiceAccountToken(
   path: string = SERVICE_ACCOUNT_TOKEN_PATH,
 ): TokenProvider {
@@ -98,10 +91,6 @@ export function projectedServiceAccountToken(
   };
 }
 
-/**
- * The installer's audience-scoped token, or the default service account path
- * outside the chart.
- */
 export function installationServiceAccountToken(
   env: Record<string, string | undefined> = Bun.env,
 ): TokenProvider {
@@ -111,31 +100,19 @@ export function installationServiceAccountToken(
 
 export interface RegistryOptions {
   readonly manifest: InstallationManifest;
-  /** Without it, no GitHub App identity, registry credentials or build outbox. */
   readonly db?: Database;
-  /** Shared with commands so token expiry and rows agree on one time source. */
   readonly clock?: import('../commands/types.ts').Clock;
-  /** The cluster token; defaults to the projected service account token. */
   readonly token?: TokenProvider;
   readonly fetch?: Fetcher;
-  /** Defaults to the process environment. */
   readonly env?: Record<string, string | undefined>;
-  /** Defaults by store adapter; see {@link storeTokenFor}. */
   readonly storeToken?: () => string | Promise<string>;
   readonly vercelToken?: TokenProvider;
   readonly cloudflareToken?: TokenProvider;
-  /** Replaces the file at {@link KTHX_TOKEN_PATH_VARIABLE}. */
   readonly kthxToken?: TokenProvider;
-  /** One federated token for cloud runtimes and the cloud build service. */
   readonly cloudToken?: () => string | Promise<string>;
-  /** Replaces the default repository source stager. */
   readonly source?: RepositorySourceStager;
 }
 
-/**
- * Adapters are built once and shared: they hold no per-request state, and each
- * credential is a provider called per request.
- */
 export function createAdapterRegistry(
   options: RegistryOptions,
 ): AdapterRegistry {
@@ -145,16 +122,12 @@ export function createAdapterRegistry(
       options.token ?? installationServiceAccountToken(options.env ?? Bun.env),
   });
 
-  // One publisher on the control-plane cluster, since a platform-named Target
-  // has no cluster. This process runs there, so the same token reaches it.
   const dns = controlPlaneDnsPublisher(
     options.manifest,
     options.token ?? installationServiceAccountToken(options.env ?? Bun.env),
     options.fetch,
   );
 
-  // The App identity comes from the installation Secret or the sealed
-  // `github_app` row, read per mint: setup writes the row while this runs.
   const env = options.env ?? Bun.env;
   const keyring = CredentialKeyring.fromEnvironment(env);
   const appAuth =
@@ -174,8 +147,6 @@ export function createAdapterRegistry(
           ...(options.fetch ? { fetch: options.fetch } : {}),
         })
       : null;
-  // The concrete type, because the hosted build route needs Actions calls
-  // beyond `RepositoryHost`.
   const app =
     appAuth === null
       ? null
@@ -201,8 +172,6 @@ export function createAdapterRegistry(
           repositories: () => app.availableRepositories(),
           installationFor: (fullName) => app.installationFor(fullName),
         };
-  // A cloud API refuses the projected cluster token with a 401, so this is a
-  // federated one. Resolved first because the cloud build route uses it too.
   const cloud = cloudTokenFor(options);
 
   const store = createSecretStore(
@@ -211,8 +180,6 @@ export function createAdapterRegistry(
     options.fetch,
   );
 
-  // Beside the manifest's store, since each Target reaches its own. `null` when
-  // no team is named.
   const team = vercelTeam(options.env ?? Bun.env);
   const vercelStore =
     team === null
@@ -226,8 +193,6 @@ export function createAdapterRegistry(
   const supplyChain = new CoreSupplyChain(
     new SlsaVerifier(),
     new CosignSigner({ key: options.manifest.supplyChain.signer }),
-    // Admission re-verifies the recorded signature against the recorded digest,
-    // pinned to the manifest's signer.
     new KthxEngineSignatureVerifier({
       signerKey: options.manifest.supplyChain.signer,
     }),
@@ -245,7 +210,6 @@ export function createAdapterRegistry(
 
   const kthx = kthxFor(options);
 
-  // The bosun route claims against durable state: no database, no outbox.
   const outbox =
     options.db === undefined
       ? null
@@ -253,16 +217,12 @@ export function createAdapterRegistry(
           (options.clock ?? { now: () => new Date() }).now(),
         );
 
-  // The manifest's order is the admin rank; `buildRouteProfiles` reads it the
-  // same way.
   const buildRoutes = new Map<string, BuildAdapter>();
   for (const route of options.manifest.build.routes) {
     const built = createBuildRoute(route, options, app, cloud, outbox);
     if (built !== null) buildRoutes.set(route.name, built);
   }
 
-  // Each Target's connection carries its own endpoint and project, so one
-  // instance per adapter serves every Target.
   const deployAdapters: Partial<Record<TargetAdapter, DeployAdapter>> = {
     kubernetes,
     cloudrun: new CloudRunDeployAdapter({
@@ -271,13 +231,9 @@ export function createAdapterRegistry(
     }),
     static: new StaticDeployAdapter({
       token: cloud,
-      // A supplied upload is a `gs://` object, read by a URL signed with the
-      // federation itself, before impersonation.
       federation: options.manifest.cloud.federation,
       ...(options.fetch ? { fetch: options.fetch } : {}),
     }),
-    // The edge backends drive the platform with its own bearer and read the
-    // artifact registry with the federated token.
     vercel: new VercelDeployAdapter({
       token: options.vercelToken ?? vercelToken(options.env ?? Bun.env),
       artifactToken: cloud,
@@ -293,8 +249,6 @@ export function createAdapterRegistry(
     }),
   };
 
-  // Absent adapters answer `null`: static hosting has no runtime to dial a
-  // datastore from.
   const datastoreAdapters: Partial<Record<TargetAdapter, DatastoreAdapter>> = {
     kubernetes: new KubernetesDatastoreAdapter({
       token:
@@ -314,19 +268,15 @@ export function createAdapterRegistry(
       return datastoreAdapters[adapter] ?? null;
     },
 
-    /** An unknown route and one this process cannot construct both answer `null`. */
     build(route: string): BuildAdapter | null {
       return buildRoutes.get(route) ?? null;
     },
 
     store(adapter: StoreAdapter): SecretStore | null {
-      // A Vercel Target's functions read no reference, so only the platform's
-      // own environment can deliver to them, whatever the manifest selects.
       if (adapter === 'vercel') return vercelStore;
       return adapter === options.manifest.secretStore.adapter ? store : null;
     },
 
-    /** `null` when the installation has no GitHub App identity. */
     repository(): RepositoryHost | null {
       return repositoryHost;
     },
@@ -335,11 +285,8 @@ export function createAdapterRegistry(
       return options.fetch ?? fetch;
     },
 
-    /** `null` without both a database and a keyring: no token is kept in clear. */
     registryCredentials() {
       const now = () => (options.clock ?? { now: () => new Date() }).now();
-      // Stored rows only: GHCR accepts no App installation token, only classic
-      // PATs and an Actions run's own `GITHUB_TOKEN`.
       return keyring === null || options.db === undefined
         ? null
         : registryCredentialStore(options.db, keyring, now);
@@ -348,14 +295,10 @@ export function createAdapterRegistry(
     source() {
       if (options.source !== undefined) return options.source;
       if (app === null) return null;
-      // Commits stage into the same durable depot as uploads, since a hosted
-      // runner cannot fetch a bundle from this pod's disk.
       const depot = sourceDepotFor(options.manifest);
       const db = options.db;
       const defaultSourceStager: RepositorySourceStager = {
         async stageRepository(input) {
-          // The depot is content-addressed, so a staged commit is reused, not
-          // refetched once per App on a push. Its source receipt is already stored.
           const cached =
             db === undefined || depot === null
               ? null
@@ -370,12 +313,8 @@ export function createAdapterRegistry(
               credential: input.ref,
             },
             {
-              // The host's gzip wrapper differs between fetches, so it is
-              // reframed deterministically before the digest is taken.
               fetcher: {
                 async fetchExactCommit(fetchInput) {
-                  // Retried here, at the download: both callers turn a failure
-                  // into a `NOT_BUILDABLE` an operator must clear by hand.
                   const fetched = await retryTransient(() =>
                     app.fetchExactCommit(fetchInput),
                   );
@@ -385,12 +324,9 @@ export function createAdapterRegistry(
               depot: {
                 async putImmutable(item) {
                   const archived = await stageArchiveBytes(
-                    // The host's tarball endpoint answers with a gzipped tar,
-                    // and the reusable workflow runs `tar -xz`.
                     `bundle-${item.digest.replace('sha256:', '')}.tgz`,
                     item.bytes,
                     depot,
-                    // The declared retention routes the bundle under the expiring prefix.
                     item.retention,
                   );
                   return { location: archived.location };
@@ -443,15 +379,10 @@ export function createAdapterRegistry(
       return repositoryAuthorization;
     },
 
-    /**
-     * Shares `cloud` and its token cache. Without federation the provider
-     * refuses, so the screen says why a cloud is unreachable.
-     */
     discovery(): GcpDiscovery {
       return discovery;
     },
 
-    /** Reads a connected Cloudflare account, on the bearer its surfaces use. */
     cloudflare(): CloudflareAccounts {
       return cloudflare;
     },
@@ -466,7 +397,6 @@ export function createAdapterRegistry(
       });
     },
 
-    /** Needs only a keyring: the sealed envelope lives on the function's row. */
     functionEnv() {
       return keyring === null ? null : functionEnvSealer(keyring);
     },
@@ -479,17 +409,12 @@ export function createAdapterRegistry(
       return dns;
     },
 
-    /** `null` unless the installation names kthx's origin, zone and token. */
     kthx(): KthxClient | null {
       return kthx;
     },
   };
 }
 
-/**
- * The configured build routes in rank order, including any this process cannot
- * construct, so placement can say why one is unavailable.
- */
 export function buildRouteProfiles(
   manifest: InstallationManifest,
 ): BuildRouteProfile[] {
@@ -502,9 +427,6 @@ export function buildRouteProfiles(
   });
 }
 
-/**
- * One configured route, or `null` where this process cannot construct it.
- */
 function createBuildRoute(
   route: BuildRouteConfig,
   options: RegistryOptions,
@@ -527,11 +449,6 @@ function createBuildRoute(
   });
 }
 
-/**
- * The DNS publisher on the control-plane vessel's Kubernetes Target, from the
- * manifest seed. `null` when the manifest gives that Target no `connection` or
- * its vessel no `location`.
- */
 function controlPlaneDnsPublisher(
   manifest: InstallationManifest,
   token: TokenProvider,
@@ -542,7 +459,6 @@ function controlPlaneDnsPublisher(
       candidate.vessel === manifest.installation.controlPlaneVessel &&
       candidate.adapter === 'kubernetes',
   );
-  // `.find` does not narrow the union, so the adapter is checked again.
   if (target === undefined || target.adapter !== 'kubernetes') return null;
   if (target.connection === undefined) return null;
 
@@ -558,16 +474,10 @@ function controlPlaneDnsPublisher(
       token,
       ...(fetch === undefined ? {} : { fetch }),
     }),
-    // The namespace the cluster's GitOps operator already reconciles, not the
-    // Target's catch-all `namespace`.
     namespace: target.connection.delivery.namespace,
   });
 }
 
-/**
- * Cloud APIs are reached by federation, never a stored credential. Without it
- * the provider refuses, so a cloud Target still connects and says why.
- */
 function cloudTokenFor(options: RegistryOptions): TokenProvider {
   if (options.cloudToken !== undefined) return options.cloudToken;
 
@@ -586,7 +496,6 @@ function cloudTokenFor(options: RegistryOptions): TokenProvider {
 }
 
 export const KTHX_URL_VARIABLE = engineEnvVar('KTHX_ENGINE_KTHX_URL');
-/** Restated beside the URL: the deploy gate needs the zone without a call. */
 export const KTHX_ZONE_VARIABLE = engineEnvVar('KTHX_ENGINE_KTHX_ZONE');
 export const KTHX_TOKEN_PATH_VARIABLE = engineEnvVar(
   'KTHX_ENGINE_KTHX_TOKEN_PATH',
@@ -600,10 +509,6 @@ const KTHX_VARIABLES = [
 
 let kthxGapLogged = false;
 
-/**
- * The kthx client, only when all three variables are set. A partial set is a
- * mistake, so the process says once which variable is missing.
- */
 function kthxFor(options: RegistryOptions): KthxClient | null {
   const env = options.env ?? Bun.env;
   const [url, zone, tokenPath] = KTHX_VARIABLES.map(
@@ -629,7 +534,6 @@ function kthxFor(options: RegistryOptions): KthxClient | null {
   return null;
 }
 
-/** The 1Password Connect bearer, read per call so a rotated Secret applies. */
 export const STORE_TOKEN_VARIABLE = engineEnvVar('KTHX_ENGINE_STORE_TOKEN');
 
 export function storeToken(env: Record<string, string | undefined> = Bun.env) {
@@ -644,17 +548,8 @@ export function storeToken(env: Record<string, string | undefined> = Bun.env) {
   };
 }
 
-/**
- * The Vercel bearer, read per call like {@link storeToken}. Vercel offers no
- * inbound federation, so this is a long-lived operator token.
- */
 export const VERCEL_TOKEN_VARIABLE = engineEnvVar('KTHX_ENGINE_VERCEL_TOKEN');
 
-/**
- * The team the Vercel config store writes in. Deploys use each Target's own
- * team, so a Target on another team deploys but holds no config. Unset, there
- * is no Vercel store.
- */
 export const VERCEL_TEAM_VARIABLE = engineEnvVar('KTHX_ENGINE_VERCEL_TEAM');
 
 export function vercelTeam(
@@ -677,12 +572,6 @@ export function vercelToken(
   };
 }
 
-/**
- * The Cloudflare account bearer, read per call like {@link vercelToken}. Scope it
- * to the hosting product only: core reaches no zone with it.
- * ponytail: one account per installation. Move it to a per-vessel sealed row
- * when a second account is needed.
- */
 export const CLOUDFLARE_TOKEN_VARIABLE = engineEnvVar(
   'KTHX_ENGINE_CLOUDFLARE_TOKEN',
 );
@@ -701,11 +590,6 @@ export function cloudflareToken(
   };
 }
 
-/**
- * The store's credential follows the store: a Connect bearer from the Secret,
- * or the federated token for Secret Manager, whose hour-long tokens a Secret
- * could not hold fresh.
- */
 export function storeTokenFor(
   manifest: InstallationManifest,
   cloud: TokenProvider,
@@ -720,16 +604,11 @@ export function storeTokenFor(
   }
 }
 
-/**
- * The manifest's store. Secret Manager's endpoint defaults to its one API host;
- * a self-hosted Connect server has none, so a missing endpoint is refused here.
- */
 export function createSecretStore(
   manifest: InstallationManifest,
   token: () => string | Promise<string> = storeToken(),
   fetch?: Fetcher,
 ): SecretStore {
-  // The home vessel's container: the store of record lives in one place.
   const { secretStoreContainer } = sharedServicesOf(manifest);
   const adapter = manifest.secretStore.adapter satisfies StoreAdapter;
   const baseUrl =

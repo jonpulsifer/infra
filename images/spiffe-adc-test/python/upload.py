@@ -13,7 +13,6 @@ node = os.environ["NODE_NAME"]
 client = storage.Client(project=os.environ["GCP_PROJECT"])
 stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 name = f"uploads/{stamp}-{node}-python.txt"
-# upload_from_string is one request: the grant allows object create and nothing else.
 client.bucket(bucket_name).blob(name).upload_from_string(
     f"Uploaded by Python google-cloud-storage from {node} through spiffe-adc with no key file and no sidecar.\n",
     content_type="text/plain",

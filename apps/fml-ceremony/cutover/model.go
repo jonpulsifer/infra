@@ -1,26 +1,3 @@
-// Package cutover models the re-birth of the FML Root and Intermediate CAs
-// across the folly and offsite clusters as an explicit state machine, and
-// searches every interleaving of the steps for one that leaves a client unable
-// to verify something it has to verify.
-//
-// Why a Go search and not TLA+: the hard part of this cutover is not temporal
-// logic, it is bookkeeping — which certificate generation sits in which file,
-// which of those files a given client concatenates into one trust store, and
-// which services hold a copy in memory that no rebuild replaces. That is a
-// struct and a predicate. It also has to stay tied to the repository: the
-// checks in repo_test.go read terraform/pki/certs and nix/services/k8s so the
-// model fails when reality moves out from under it, which a specification in
-// another language cannot do. The state space is small enough that breadth-first
-// search is exhaustive in milliseconds, and apps/fml-ceremony is already a Go
-// module routed in .github/workflows/go.yml, so the check runs on every PR with
-// no new toolchain to keep alive.
-//
-// The pivot fact the whole model turns on: the re-birth mints new Root and
-// Intermediate *keys* but the per-cluster Kubernetes CA keys survive. Every
-// certificate the API server serves stays verifiable under both the old and the
-// new anchors, which is what makes this a no-maintenance-window operation.
-// TestRotatingTheClusterCAKeyReintroducesTheWindow shows what changes the moment
-// that stops being true.
 package cutover
 
 import (
@@ -28,7 +5,6 @@ import (
 	"slices"
 )
 
-// gen is the anchor generation a certificate was signed under.
 type gen uint8
 
 const (
@@ -43,7 +19,6 @@ func (g gen) String() string {
 	return "old"
 }
 
-// The index order of every per-cluster array in State.
 const (
 	folly = iota
 	offsite
@@ -52,8 +27,6 @@ const (
 
 var clusterName = [numClusters]string{"folly", "offsite"}
 
-// chain is <cluster>-ca-chain.pem: cluster CA, Intermediate, Root. An OpenSSL
-// client builds a path from it only when all three share a generation.
 type chain struct{ CA, Int, Root gen }
 
 func (c chain) homogeneous() bool { return c.CA == c.Int && c.Int == c.Root }
@@ -62,61 +35,41 @@ func (c chain) String() string {
 	return fmt.Sprintf("{ca:%s int:%s root:%s}", c.CA, c.Int, c.Root)
 }
 
-// State is one point in the cutover. Every field stays comparable, because the
-// search uses State as a map key.
 type State struct {
-	// Offline, and in 1Password.
+	Minted    bool
+	PathLenOK bool
+	OldEscrow bool
+	OPAnchors gen
+	OldBurned bool
 
-	Minted    bool // the ceremony has produced new Root and Intermediate material
-	PathLenOK bool // the minted anchors admit the two CAs beneath them
-	OldEscrow bool // the superseded Intermediate item is preserved under its own title
-	OPAnchors gen  // the ca.crt / ca.key fields terraform/pki reads at plan time
-	OldBurned bool // the superseded anchors are destroyed and cannot come back
-
-	// terraform/pki state.
-
-	TFSigned gen // generation behind the four certificates terraform/pki signs
-
-	// terraform/pki/certs, in the working tree and then on main.
+	TFSigned gen
 
 	FileRoot  gen
 	FileInt   gen
-	FileCA    [numClusters]gen   // <cluster>-ca.pem, and <cluster>-ca-bundle.pem beside it
-	FileChain [numClusters]chain // <cluster>-ca-chain.pem, written as a unit
-	JWKS      [numClusters]int   // entries published in oidc/<cluster>/jwks.json
-	Committed bool               // the certs/ edit is merged to main
-	Verified  bool               // pki:verify passed against what is on main
-
-	// clusters/offsite/apps/spindrift/ca-bundle.yaml: offsite-ca.pem plus
-	// folly-ca-chain.pem, written by post-rotate.sh and applied by Flux.
+	FileCA    [numClusters]gen
+	FileChain [numClusters]chain
+	JWKS      [numClusters]int
+	Committed bool
+	Verified  bool
 
 	FileBundleOffsiteCA  gen
 	FileBundleFollyChain chain
 	LiveBundleOffsiteCA  gen
 	LiveBundleFollyChain chain
 
-	// Live, per cluster.
+	ClosureCA    [numClusters]gen
+	ClosureChain [numClusters]chain
+	Cfssl        [numClusters]gen
+	KCMPub       [numClusters]chain
+	PodCA        [numClusters]chain
+	PodProc      [numClusters]chain
 
-	ClosureCA    [numClusters]gen   // caFile -> /var/lib/kubernetes/secrets/ca.pem
-	ClosureChain [numClusters]chain // kube-controller-manager --root-ca-file
-	Cfssl        [numClusters]gen   // cfssl's CA, loaded once at unit start
-	KCMPub       [numClusters]chain // kube-root-ca.crt, published once at unit start
-	PodCA        [numClusters]chain // ca.crt as the kubelet projects it into pods
-	PodProc      [numClusters]chain // the store a long-lived process holds
-
-	// The chain merged into <cluster>-ca-bundle.pem, which backs caFile and so
-	// clientCaFile and kubeletClientCaFile.
 	CAFilePoisoned [numClusters]bool
 }
 
-// Params selects which model to search.
 type Params struct {
-	// Guarded enforces each step's runbook precondition. Unguarded allows any
-	// order plus two wrong turns, so the search finds the orderings that break.
 	Guarded bool
 
-	// RotateClusterCAKey also replaces each cluster's Kubernetes CA key. The re-birth
-	// keeps that key, so API server certificates verify under both generations.
 	RotateClusterCAKey bool
 }
 
@@ -128,7 +81,6 @@ type action struct {
 
 func always(State, Params) bool { return true }
 
-// Action names are the runbook's step names: RunbookPlan and CUTOVER.md match on them.
 func actions(p Params) []action {
 	as := []action{
 		{
@@ -140,8 +92,6 @@ func actions(p Params) []action {
 			},
 		},
 		{
-			// Go's zero value mints pathLen:0 anchors, which only a full-path
-			// validator rejects.
 			name:    "ceremony: mint anchors (pathLen 0 — the Go zero value)",
 			enabled: func(s State, _ Params) bool { return !s.Minted },
 			apply: func(s State, _ Params) State {
@@ -160,15 +110,11 @@ func actions(p Params) []action {
 				if !s.Minted || s.OPAnchors == genNew {
 					return false
 				}
-				// The old Intermediate key signs everything deployed, and rollback
-				// must not rely on 1Password item history, so escrow it first.
 				return !p.Guarded || s.OldEscrow
 			},
 			apply: func(s State, _ Params) State { s.OPAnchors = genNew; return s },
 		},
 		{
-			// Replaces the four tls_locally_signed_cert resources, the cluster
-			// CAs and SA signers. Every tls_private_key must show no change.
 			name:    "atlantis: apply terraform/pki",
 			enabled: func(s State, _ Params) bool { return s.TFSigned != s.OPAnchors },
 			apply:   func(s State, _ Params) State { s.TFSigned = s.OPAnchors; return s },
@@ -187,7 +133,6 @@ func actions(p Params) []action {
 				if s.Committed {
 					return false
 				}
-				// Hosts auto-upgrade from main, so a merge deploys the chain.
 				return !p.Guarded || s.Verified
 			},
 			apply: func(s State, _ Params) State { s.Committed = true; return s },
@@ -210,7 +155,6 @@ func actions(p Params) []action {
 				if !p.Guarded {
 					return true
 				}
-				// The old anchors stay until every verifying store holds the new ones.
 				for c := range numClusters {
 					if s.PodProc[c] != (chain{genNew, genNew, genNew}) ||
 						s.KCMPub[c] != (chain{genNew, genNew, genNew}) ||
@@ -229,16 +173,12 @@ func actions(p Params) []action {
 		c := c
 		as = append(as,
 			action{
-				// Rewrites the shared anchors, this cluster's files and ca-bundle.yaml,
-				// so a run for one cluster leaves the other cluster's chain behind.
 				name:    "scripts/pki/post-rotate.sh " + clusterName[c],
 				enabled: always,
 				apply: func(s State, _ Params) State {
 					s.FileRoot, s.FileInt = s.OPAnchors, s.OPAnchors
 					s.FileCA[c] = s.TFSigned
 					s.FileChain[c] = chain{CA: s.FileCA[c], Int: s.FileInt, Root: s.FileRoot}
-					// The SA signer key survives, so the script's SPKI check writes
-					// no *-sa-signer-prev.pem and the JWKS keeps one entry.
 					s.JWKS[c] = 1
 					s.FileBundleOffsiteCA = s.FileCA[offsite]
 					s.FileBundleFollyChain = s.FileChain[folly]
@@ -247,8 +187,6 @@ func actions(p Params) []action {
 				},
 			},
 			action{
-				// Runs on each host's auto-upgrade timer. The decrypted keys are
-				// unchanged, so sops-nix restarts nothing and Cfssl and KCMPub stay.
 				name:    "nixos-rebuild " + clusterName[c],
 				enabled: func(s State, _ Params) bool { return s.Committed },
 				apply: func(s State, _ Params) State {
@@ -273,8 +211,6 @@ func actions(p Params) []action {
 				apply:   func(s State, _ Params) State { s.PodCA[c] = s.KCMPub[c]; return s },
 			},
 			action{
-				// NODE_EXTRA_CA_CERTS and Vector's CA file are read at process
-				// start, so a refreshed projection needs a pod restart.
 				name:    "kubectl rollout restart openssl clients (" + clusterName[c] + ")",
 				enabled: func(s State, _ Params) bool { return s.PodProc[c] != s.PodCA[c] },
 				apply:   func(s State, _ Params) State { s.PodProc[c] = s.PodCA[c]; return s },
@@ -286,20 +222,15 @@ func actions(p Params) []action {
 		return as
 	}
 
-	// Two wrong turns the guarded plan excludes.
 	for c := range numClusters {
 		c := c
 		as = append(as,
 			action{
-				// The tempting fix for "unable to get issuer certificate". caFile
-				// also backs clientCaFile and kubeletClientCaFile.
 				name:    "operator: merge the chain into " + clusterName[c] + "-ca-bundle.pem",
 				enabled: func(s State, _ Params) bool { return !s.CAFilePoisoned[c] },
 				apply:   func(s State, _ Params) State { s.CAFilePoisoned[c] = true; return s },
 			},
 			action{
-				// Treats the reissue as a rotation. The key is unchanged, so the
-				// second JWKS entry repeats the kid.
 				name:    "operator: keep " + clusterName[c] + "-sa-signer-prev.pem for overlap",
 				enabled: func(s State, _ Params) bool { return s.JWKS[c] == 1 },
 				apply:   func(s State, _ Params) State { s.JWKS[c] = 2; return s },
@@ -309,7 +240,6 @@ func actions(p Params) []action {
 	return as
 }
 
-// certsCoherent is what pki:verify asserts about the committed files.
 func (s State) certsCoherent() bool {
 	if s.FileInt != s.FileRoot {
 		return false
@@ -325,13 +255,10 @@ func (s State) certsCoherent() bool {
 	return true
 }
 
-// opensslUsable reports whether a full-path validator can verify an API server
-// leaf against store. Go treats every store entry as an anchor and never fails here.
 func (s State) opensslUsable(store chain) bool {
 	if !store.homogeneous() {
 		return false
 	}
-	// A new root with too small a pathLen fails every full-path validator at once.
 	return store.Root != genNew || s.PathLenOK
 }
 
@@ -340,8 +267,6 @@ func (s State) violations(p Params) []string {
 	for c := range numClusters {
 		name := clusterName[c]
 
-		// caFile backs clientCaFile and kubeletClientCaFile, so with the anchors in
-		// it any O=system:masters certificate under the FML Root is cluster-admin.
 		if s.CAFilePoisoned[c] {
 			v = append(v, name+": the FML anchors are in caFile, so anything issued under the FML Root authenticates to the API server")
 		}
@@ -350,30 +275,23 @@ func (s State) violations(p Params) []string {
 			v = append(v, fmt.Sprintf("%s: oidc/%s/jwks.json publishes %d entries for one signer key, so the same kid appears twice", name, name, s.JWKS[c]))
 		}
 
-		// Go clients need the store to hold the key cfssl issues under. That key
-		// survives the re-birth, so this fires only when it is rotated too.
 		if p.RotateClusterCAKey && s.ClosureCA[c] != s.Cfssl[c] {
 			v = append(v, fmt.Sprintf("%s: caFile carries the %s cluster CA while cfssl issues under the %s one, so kubectl, Flux and Prometheus cannot verify the API server", name, s.ClosureCA[c], s.Cfssl[c]))
 		}
 
-		// Vector, and any other full-path validator reading ca.crt.
 		if !s.opensslUsable(s.PodProc[c]) {
 			v = append(v, fmt.Sprintf("%s: pods hold ca.crt %s, which no full-path validator can build a path out of", name, s.PodProc[c]))
 		}
 
-		// kube-root-ca.crt itself, before any pod has picked it up.
 		if !s.opensslUsable(s.KCMPub[c]) {
 			v = append(v, fmt.Sprintf("%s: kube-root-ca.crt is %s", name, s.KCMPub[c]))
 		}
 
-		// The chain on disk, which the next KCM restart will publish.
 		if !s.opensslUsable(s.ClosureChain[c]) {
 			v = append(v, fmt.Sprintf("%s: --root-ca-file on disk is %s", name, s.ClosureChain[c]))
 		}
 	}
 
-	// NODE_EXTRA_CA_CERTS is the only trust input for the fetch to folly's API
-	// server, and the runtime does no partial-chain verification.
 	if !s.opensslUsable(s.LiveBundleFollyChain) {
 		v = append(v, fmt.Sprintf("spindrift: the folly half of NODE_EXTRA_CA_CERTS is %s, so offsite cannot reach folly.lolwtf.ca:6443", s.LiveBundleFollyChain))
 	}
@@ -395,7 +313,6 @@ func (s State) violations(p Params) []string {
 	return v
 }
 
-// Initial is the estate before the ceremony.
 func Initial() State {
 	old := chain{genOld, genOld, genOld}
 	s := State{FileBundleOffsiteCA: genOld, FileBundleFollyChain: old, LiveBundleOffsiteCA: genOld, LiveBundleFollyChain: old}
@@ -410,7 +327,6 @@ func Initial() State {
 	return s
 }
 
-// Done reports whether the cutover is complete.
 func (s State) Done() bool {
 	if !s.OldBurned || !s.Verified || !s.Committed || s.OPAnchors != genNew || s.TFSigned != genNew {
 		return false
@@ -425,7 +341,6 @@ func (s State) Done() bool {
 	return s.LiveBundleFollyChain == all && s.LiveBundleOffsiteCA == genNew
 }
 
-// Trace is a reachable sequence of steps and the violations it ends in.
 type Trace struct {
 	Steps      []string
 	Violations []string
@@ -456,8 +371,6 @@ func (n *node) steps() []string {
 	return out
 }
 
-// Search explores every reachable ordering breadth-first. It returns the
-// shortest trace to each distinct violation, at most limit of them.
 func Search(p Params, limit int) (bad []Trace, doneReachable bool, visited int) {
 	as := actions(p)
 	seen := map[State]bool{Initial(): true}
@@ -477,7 +390,6 @@ func Search(p Params, limit int) (bad []Trace, doneReachable bool, visited int) 
 				reported[v[0]] = true
 				bad = append(bad, Trace{Steps: cur.n.steps(), Violations: v})
 			}
-			// A violating state is terminal.
 			continue
 		}
 		if cur.s.Done() {
@@ -502,8 +414,6 @@ func Search(p Params, limit int) (bad []Trace, doneReachable bool, visited int) 
 	return bad, doneReachable, visited
 }
 
-// RunbookPlan is the step order in CUTOVER.md. Tests replay it against the
-// guarded model and require CUTOVER.md to list it in this order.
 var RunbookPlan = []string{
 	"ceremony: mint anchors (pathLen 2 / 1)",
 	"1password: preserve the superseded Intermediate item",
@@ -527,8 +437,6 @@ var RunbookPlan = []string{
 	"1password: destroy the superseded anchors",
 }
 
-// Replay walks plan through the model. It returns the state after each step and
-// stops at the first step that is not enabled or breaks an invariant.
 func Replay(p Params, plan []string) (states []State, err error) {
 	as := actions(p)
 	s := Initial()

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Copies the v1 kthx sites, releases and release objects into the v2 control
-# database and depot bucket. Prints the plan; `--apply` runs it. A rerun is safe:
-# inserts are ON CONFLICT DO NOTHING and copies are --no-clobber.
 set -euo pipefail
 
 CONTEXT=${KTHX_CONTEXT:-offsite}
@@ -29,10 +26,8 @@ die() {
   exit 1
 }
 
-# Spliced into SQL below, so it must be a GCS bucket name, which has no quote.
 [[ $BUCKET =~ ^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$ ]] || die "$BUCKET is not a bucket name"
 
-# `-i=false -t=false` lets the output be captured; `-Atq` prints bare values.
 source_psql() {
   kubectl cnpg psql -i=false -t=false --context "$CONTEXT" -n "$SOURCE_NAMESPACE" \
     "$SOURCE_CLUSTER" -- -d "$SOURCE_DATABASE" -Atq -v ON_ERROR_STOP=1 -c "$1"
@@ -43,7 +38,6 @@ target_psql() {
     "$TARGET_CLUSTER" -- -d "$TARGET_DATABASE" -Atq -v ON_ERROR_STOP=1 -c "$1"
 }
 
-# Captured first: inside `[[ ]]` an unreachable cluster would read as un-migrated.
 booted=$(target_psql "select to_regclass('public.sites') is not null") \
   || die "cannot reach $TARGET_CLUSTER in $TARGET_NAMESPACE on context $CONTEXT"
 [[ $booted == t ]] \
@@ -55,22 +49,16 @@ if [[ -z $names ]]; then
   exit 0
 fi
 
-# Each carried name becomes a database and a login role on first touch, and
-# provisioning would adopt an existing object with that name.
 collisions=$(target_psql "
   select datname from pg_database where datname in ($names)
   union
   select rolname from pg_roles where rolname in ($names)")
 [[ -z $collisions ]] || die "the target cluster already holds: $(tr '\n' ' ' <<<"$collisions")"
 
-# v1 digests carry a `sha256:` prefix and v2 stores bare hex. Tab-separated,
-# digest first, so a v1 location that contains a space reads as one field.
 copies=$(source_psql "
   select distinct regexp_replace(digest, '^sha256:', '') || E'\t' || location
   from kthx_releases order by 1")
 
-# `provisioned_at` stays null, so the server creates each live site's database
-# and role on first touch or at start-up. Deleted sites never get one.
 sites_sql=$(source_psql "
   select format(
     'insert into sites (name, token_hash, serving, held, created_at, deleted_at) values (%L,%L,%L,%L,%L,%L) on conflict (name) do nothing;',
@@ -93,7 +81,6 @@ while IFS=$'\t' read -r hex location; do
   echo "gcloud storage cp --no-clobber $location gs://$BUCKET/releases/$hex.tar.gz"
 done <<<"$copies"
 
-# Never print the insert text: it carries every site's `token_hash`.
 echo
 echo "# sites to insert into $TARGET_DATABASE (name | serving | held | state)"
 source_psql "
@@ -114,14 +101,11 @@ if ! "$apply"; then
 fi
 
 echo
-# Runs as a person: no service account can read the source archives and write
-# the depot, and the kthx account must never read private-repo sources.
 while IFS=$'\t' read -r hex location; do
   [[ -n $location ]] || continue
   gcloud storage cp --no-clobber "$location" "gs://$BUCKET/releases/$hex.tar.gz"
 done <<<"$copies"
 
-# One `-c` string runs as one transaction, so no release lands without its site.
 target_psql "$sites_sql
 $releases_sql"
 
@@ -133,8 +117,6 @@ target_psql "select
   || ' releases=' || (select count(*) from releases)
   || ' awaiting-database=' || (select count(*) from sites where deleted_at is null and provisioned_at is null)"
 
-# v2 refuses some archives v1 accepted, and the only symptom is a 503 on the
-# site host.
 echo
 echo "# carried sites, as the zone answers them"
 while read -r name; do

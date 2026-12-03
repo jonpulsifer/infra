@@ -1,7 +1,3 @@
-/**
- * Where a developer points a tool, read from the deployment's facts. The
- * command reaches no database and calls kthx for nothing.
- */
 import { describe, expect, test } from 'bun:test';
 import { getDeveloperSurfaces } from '../../src/commands/developer/surfaces.ts';
 import { dispatch } from '../../src/commands/registry.ts';

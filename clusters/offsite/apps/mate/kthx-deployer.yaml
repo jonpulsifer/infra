@@ -1,8 +1,4 @@
 ---
-# The identity a sandbox with the kthx grant deploys as. Its pod runs as this
-# account with a projected token for the `fml-pool` provider, which Google
-# exchanges for `kthx-deployer@bluenose.iam.gserviceaccount.com`; the binding is
-# in terraform/. The API token stays off: the projected one opens Google only.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -13,10 +9,6 @@ metadata:
     app.kubernetes.io/part-of: mate
 automountServiceAccountToken: false
 ---
-# The kthx CLI reads this as Application Default Credentials. The organization
-# policy forbids service-account keys, so the document holds no secret: it names
-# the token file that sandboxes.ts projects at /var/run/kthx/gcp-token. The
-# audience matches MATE_KTHX_GCP_AUDIENCE on the Deployment.
 apiVersion: v1
 kind: ConfigMap
 metadata:

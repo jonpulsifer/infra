@@ -1,10 +1,3 @@
-/**
- * The write side of the Storage contract: pi-durable's checks and the table
- * writes of one commit, run inside the transaction storage.ts opens. Rows
- * travel as one JSON document per statement: Bun's array parameters cannot
- * carry SQL nulls, and one parameter never meets Postgres's limit.
- */
-
 import type {
   DocumentContent,
   DocumentCopySource,
@@ -37,13 +30,11 @@ type TableWrite = Extract<
 export interface PreparedCommit {
   readonly tables: readonly TableWrite[];
   readonly actions: ReadonlyMap<DocumentId, DocumentAction>;
-  /** One past the highest id the commit writes. */
   readonly nextId: number;
 }
 
 export class CommitRefusedError extends Error {}
 
-/** Folds the batch's document writes into one action per document. */
 export function prepareCommit(writes: readonly StorageWrite[]): PreparedCommit {
   const tables: TableWrite[] = [];
   const actions = new Map<DocumentId, DocumentAction>();
@@ -124,7 +115,6 @@ export async function applyCommit(
   await writeDocuments(tx, sessionId, prepared.actions, existing, seq);
 }
 
-/** Claims every id the batch creates, refusing one that already belongs. */
 async function checkRecordIds(
   tx: SQL,
   sessionId: string,
@@ -179,7 +169,6 @@ async function checkRecordIds(
   return checkDocuments(tx, sessionId, prepared.actions);
 }
 
-/** Validates the document actions and returns the records they change. */
 async function checkDocuments(
   tx: SQL,
   sessionId: string,
@@ -444,7 +433,6 @@ async function writeDocuments(
   }
 }
 
-/** A copy is the source's base at the chosen point, checked against the new record. */
 async function copiedContent(
   tx: SQL,
   sessionId: string,

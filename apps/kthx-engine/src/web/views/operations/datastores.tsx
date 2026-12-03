@@ -1,7 +1,3 @@
-/**
- * The Datastores ledger: every store this installation holds, attached or not.
- * Create is in the header; Attach, Detach and Destroy are in the inspector.
- */
 import { Database } from 'lucide-react';
 import { useState } from 'react';
 import type {
@@ -26,7 +22,6 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import { deployTone } from './deploys.tsx';
 
-/** Detach or Destroy, by id. A refusal carries the command's own message. */
 export type DatastoreAct = (
   datastoreId: string,
 ) => Promise<
@@ -122,10 +117,6 @@ const COLUMNS: readonly Column<DatastoreListItem>[] = [
   },
 ];
 
-/**
- * Attach and Destroy for an unattached row, Detach for an attached one. Keyed
- * by id at the call site, so `busy` and `refusal` reset with the selection.
- */
 function DatastoreRowActions({
   datastore,
   apps,
@@ -244,10 +235,6 @@ function Select({
   );
 }
 
-/**
- * Offers only the engines the selected Vessel serves. The engine is derived
- * from the selection, so switching Vessel never leaves an unserved one chosen.
- */
 function NewDatastoreForm({
   vessels,
   onCreate,
@@ -389,7 +376,6 @@ export function DatastoreLedger({
   readonly onDestroy: DatastoreAct;
 }) {
   const [adding, setAdding] = useState(false);
-  // With no Vessel serving an engine, a create form has nothing to target.
   const canCreate = vessels.length > 0;
 
   return (
@@ -483,7 +469,6 @@ export function DatastoreLedger({
               <Button onClick={() => onNavigate(`/datastores/${datastore.id}`)}>
                 Open Datastore
               </Button>
-              {/* By id: two Apps may share a name. */}
               {datastore.appId !== null ? (
                 <Button
                   variant="outline"
@@ -508,7 +493,6 @@ export function DatastoreLedger({
   );
 }
 
-/** Owns the act handlers, because a successful act re-reads this list. */
 export function DatastoresScreen({
   onNavigate,
 }: {
@@ -517,7 +501,6 @@ export function DatastoresScreen({
   const read = useRead(
     [
       ['listDatastores', {}],
-      // For the attach picker.
       ['listApps', {}],
     ],
     null,
@@ -529,11 +512,8 @@ export function DatastoresScreen({
         name: create.name,
         engine: create.engine,
         vesselId: create.vesselId,
-        // The schema's default. `InputOf` is the schema's output type, where a
-        // `.default()` field is required.
         storageGiB: 10,
       });
-      // A refused create leaves no row, so there is nothing to re-read.
       if (!result.ok) return { ok: false, message: result.failure.message };
       read.reload();
       return { ok: true };

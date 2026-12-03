@@ -1,6 +1,4 @@
 ---
-# Secret names come from Datastore names chosen at runtime, so the namespace
-# bounds this grant, not `resourceNames`.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -15,7 +13,6 @@ rules:
       - get
       - list
       - watch
-  # Store validation asks what it may do; without this the store reports invalid.
   - apiGroups:
       - authorization.k8s.io
     resources:

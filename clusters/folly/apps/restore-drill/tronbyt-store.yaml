@@ -1,6 +1,4 @@
 ---
-# tronbyt's barman store, read-only in practice: the drill only recovers from
-# it. It points at the path the ObjectStore in `tronbyt` writes.
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:

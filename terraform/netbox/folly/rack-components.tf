@@ -90,7 +90,6 @@ resource "netbox_device" "rack_component" {
   }
 }
 
-# Placement writes only the rack fields; device lifecycle and attestation stay intact.
 resource "restapi_object" "mounted_device" {
   for_each                = local.mounted_devices
   path                    = "/dcim/devices"

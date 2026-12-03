@@ -1,10 +1,5 @@
 package slip39
 
-// GF(2^8) modulo the AES polynomial 0x11b, the field SLIP-0039 uses. There are
-// no log tables, because a lookup indexed by secret bytes is variable-time.
-
-// gmul uses masks in place of branches and indexes, so its running time does not
-// depend on the operands.
 func gmul(a, b byte) byte {
 	var p byte
 	for i := 0; i < 8; i++ {
@@ -17,8 +12,6 @@ func gmul(a, b byte) byte {
 	return p
 }
 
-// ginv returns a^254, the inverse, and maps 0 to 0. The branch is on the constant
-// exponent's bits, never on a.
 func ginv(a byte) byte {
 	r := byte(1)
 	for _, bit := range [8]byte{1, 1, 1, 1, 1, 1, 1, 0} {
@@ -30,8 +23,6 @@ func ginv(a byte) byte {
 	return r
 }
 
-// Lagrange interpolation at x, per byte position; subtraction is XOR. Callers
-// keep xs distinct and x outside them, so no denominator is zero.
 func interpolate(x byte, xs []byte, ys [][]byte) []byte {
 	n := len(ys[0])
 	out := make([]byte, n)

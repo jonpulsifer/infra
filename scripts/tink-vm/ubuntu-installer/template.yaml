@@ -1,13 +1,3 @@
-# Spike, not applied anywhere: the provision Template for a class whose OS is Ubuntu. It is
-# clusters/folly/tinkerbell/template.yaml with two changes. install runs INSTALLER_IMAGE, an
-# image that holds a verified Ubuntu cloud image (./Dockerfile): its entrypoint writes the image to
-# the disk, writes the NoCloud seed (the Hardware's hostname and the node's payload, its
-# user-data) over the root and adds an Ubuntu boot entry for shim, which next-boot keeps.
-# Where the Talos install gives the installer the install code, this one needs the code to exist,
-# since wipe-disk's gate is the code, and reads the payload tarball that the attest step would
-# fetch with the node's LDevID (decision 1); in the spike both are put in /worker/fleet by hand.
-# wipe-disk and reboot are the provision Template's, unchanged; next-boot is the provision
-# Template's, which serves every fleet OS.
 ---
 apiVersion: tinkerbell.org/v1alpha1
 kind: Template

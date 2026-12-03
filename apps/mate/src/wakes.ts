@@ -1,10 +1,3 @@
-/**
- * Wakes: a thread asks mate to continue it later, after some minutes or once
- * a pull request's GitHub Actions runs finish. `mate_wakes` holds one row a
- * thread, so a new wake replaces the pending one. A pull request is polled
- * here, with no model turn, until it settles or the deadline passes.
- */
-
 import type {
   ToolExecutionResult,
   ToolRegistration,
@@ -19,10 +12,7 @@ export const WAKE_TOOL = 'wake';
 export const WAKE_INTERVAL_MS = 60_000;
 export const MIN_WAKE_MINUTES = 5;
 export const MAX_WAKE_MINUTES = 24 * 60;
-/** Heads every line mate posts about a wake. */
 export const WAKE_MARK = '⏰';
-// A head with no Actions run this long after the wake was set runs none: the
-// CI routing lists paths, and an unlisted change starts nothing.
 export const NO_RUNS_MS = 15 * 60_000;
 const NOTE_LIMIT = 500;
 
@@ -41,22 +31,17 @@ function atlantic(ms: number): string {
 export interface Wake {
   readonly key: string;
   readonly ref: ThreadRef;
-  /** Whose turn set it; the woken turn runs as their reply. */
   readonly asker: string;
   readonly note: string;
-  /** When a timed wake fires, and the deadline of a pull request wake. */
   readonly dueAt: number;
   readonly pr: number | null;
   readonly createdAt: number;
 }
 
 export interface WakeStore {
-  /** Replaces the thread's pending wake. */
   put(wake: Wake): Promise<void>;
   list(): Promise<Wake[]>;
-  /** Deletes the wake if it is still the one set at `createdAt`; true when it was. */
   take(key: string, createdAt: number): Promise<boolean>;
-  /** True when there was one. */
   cancel(key: string): Promise<boolean>;
 }
 
@@ -117,19 +102,16 @@ export class PostgresWakeStore implements WakeStore {
   }
 }
 
-/** Where a pull request stands; `settled` once nothing is left to wait for. */
 export interface PullState {
   readonly settled: boolean;
   readonly summary: string;
 }
 
 export interface PullRequests {
-  /** `since` is when the wake was set. Throws when GitHub cannot answer. */
   state(pr: number, since: number): Promise<PullState>;
 }
 
 export interface RepoReader {
-  /** A GET under the repository, such as `/pulls/1`, parsed as JSON. */
   read<T>(path: string): Promise<T>;
 }
 
@@ -147,7 +129,6 @@ interface Runs {
   }[];
 }
 
-/** Reads the pull request and the Actions runs on its head, which the App's `actions: read` covers. */
 export class GithubPullRequests implements PullRequests {
   constructor(
     private readonly github: RepoReader,
@@ -197,15 +178,12 @@ export class GithubPullRequests implements PullRequests {
   }
 }
 
-/** The threads a wake continues. */
 export interface WakeTarget {
-  /** Continues a thread mate has a row for, as `asker`'s reply would; false when it cannot. */
   wake(request: {
     ref: ThreadRef;
     asker: string;
     text: string;
   }): Promise<boolean>;
-  /** Posts a line in the thread. Never throws. */
   post(ref: ThreadRef, text: string): Promise<void>;
 }
 
@@ -222,15 +200,12 @@ export class WakeRefused extends Error {
 }
 
 export interface WakesDeps {
-  /** `null` with no database: every wake is refused. */
   readonly store: WakeStore | null;
-  /** `null` with no GitHub App: a pull request wake is refused. */
   readonly pulls: PullRequests | null;
   readonly log: Log;
   readonly clock?: Clock;
 }
 
-/** Sets, cancels and fires wakes. `bind` names the threads before `start`. */
 export class Wakes {
   private target: WakeTarget | null = null;
   private timer: object | null = null;
@@ -246,7 +221,6 @@ export class Wakes {
     this.target = target;
   }
 
-  /** Replaces the thread's pending wake, and says when in the thread. */
   async schedule(request: WakeRequest): Promise<Wake> {
     const { store, pulls } = this.deps;
     if (!store)
@@ -283,7 +257,6 @@ export class Wakes {
     return wake;
   }
 
-  /** Stop: drops the thread's pending wake, and says so. Never throws. */
   async cancel(ref: ThreadRef): Promise<boolean> {
     try {
       const had = (await this.deps.store?.cancel(threadKey(ref))) ?? false;
@@ -309,7 +282,6 @@ export class Wakes {
     this.timer = null;
   }
 
-  /** Fires each wake that is due, and each pull request wake that settled. */
   async tick(): Promise<void> {
     if (this.stopped || this.active) return;
     this.active = true;
@@ -317,7 +289,6 @@ export class Wakes {
       const wakes = (await this.deps.store?.list()) ?? [];
       for (const wake of wakes) {
         if (this.stopped) break;
-        // One wake's fault leaves the rest of the tick to run.
         await this.consider(wake).catch((error: unknown) =>
           this.deps.log.warn('a wake could not be fired; retrying', {
             threadId: wake.ref.id,
@@ -377,13 +348,11 @@ export class Wakes {
     const { store, log } = this.deps;
     const target = this.target;
     if (!store || !target) return;
-    // The claim first: a wake replaced since the list is the new one's to fire.
     if (!(await store.take(wake.key, wake.createdAt))) return;
     let woke: boolean;
     try {
       woke = await target.wake({ ref: wake.ref, asker: wake.asker, text });
     } catch (error) {
-      // A draining mate refuses it; put it back for the next process.
       log.warn('a wake could not continue its thread; keeping it', {
         threadId: wake.ref.id,
         error: plain(error),
@@ -407,7 +376,6 @@ function scheduledLine(wake: Wake): string {
 }
 
 const WAKE_PARAMETERS = Type.Object({
-  // Optional so `{ cancel: true }` alone validates; `schedule` requires both.
   minutes: Type.Optional(
     Type.Integer({
       minimum: MIN_WAKE_MINUTES,
@@ -441,10 +409,6 @@ function said(text: string, isError = false): ToolExecutionResult {
   return { output: [{ type: 'text', text }], ...(isError ? { isError } : {}) };
 }
 
-/**
- * The thread's own `wake` tool. `asker` is whose turn is running, or `null`
- * between turns.
- */
 export function wakeTool(
   ref: ThreadRef,
   asker: () => string | null,

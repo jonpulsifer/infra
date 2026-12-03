@@ -1,13 +1,8 @@
-/**
- * `listArtifacts`: Builds that recorded an artifact digest, newest first, with
- * how many Deploys placed each. Uploaded finished output is marked `supplied`.
- */
 import { count, desc, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { deploys } from '../../db/schema.ts';
 import { type Command, ok } from '../types.ts';
 
-/** How many Artifacts a listing answers with before it is a data-export problem. */
 export const ARTIFACT_PAGE = 50;
 
 export const listArtifactsInput = z
@@ -21,19 +16,14 @@ export type ListArtifactsInput = z.infer<typeof listArtifactsInput>;
 export interface ArtifactView {
   readonly digest: string;
   readonly type: string;
-  /** Every registry address the same digest was pushed to. */
   readonly refs: readonly string[];
   readonly app: string;
   readonly component: string;
   readonly buildId: number;
-  /** The source bundle's digest, or `null` where none was recorded. */
   readonly sourceDigest: string | null;
   readonly commit: string;
-  /** The SLSA build level core verified, or `null` where it verified none. */
   readonly provenanceLevel: number | null;
-  /** Whether core's own cosign signature is recorded. */
   readonly signed: boolean;
-  /** Uploaded finished output that no builder ran over. */
   readonly supplied: boolean;
   readonly deploys: number;
   readonly at: string;
@@ -41,7 +31,6 @@ export interface ArtifactView {
 
 export interface ListArtifactsResult {
   readonly artifacts: readonly ArtifactView[];
-  /** The cap, so a caller can tell a full page from the full list. */
   readonly limit: number;
 }
 
@@ -77,7 +66,6 @@ export const listArtifacts: Command<
   return ok({
     limit,
     artifacts: rows.map((row) => ({
-      // Non-null by the predicate above.
       digest: row.artifactDigest ?? '',
       type: row.artifactType,
       refs: row.artifactRefs ?? [],

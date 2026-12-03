@@ -1,9 +1,3 @@
-/**
- * The bosun build route. Bosun hosts long-poll in through
- * `src/web/bosun-route.ts`, so this route writes an intent to the build outbox
- * and polls that row for a verdict.
- */
-
 import type { RegistryFlavour } from '../../domain/artifact-name.ts';
 import type {
   BuildAdapter,
@@ -24,7 +18,6 @@ import {
   type PollingOptions,
 } from './route.ts';
 
-/** A finished attempt's result, as `bosun-route.ts` stores it. */
 export interface BosunOutboxResult {
   readonly status: 'SUCCEEDED' | 'FAILED';
   readonly log: string;
@@ -33,17 +26,11 @@ export interface BosunOutboxResult {
 
 export interface BosunOutboxState {
   readonly state: 'PENDING' | 'CLAIMED' | 'DONE';
-  /** Untyped here: `bosun-route.ts` validated it with zod before storing it. */
   readonly result: unknown;
 }
 
-/**
- * The outbox verbs this route uses. `buildOutbox()` in
- * `src/storage/build-outbox.ts` satisfies it.
- */
 export interface BosunOutbox {
   enqueue(input: {
-    /** Omitted, the outbox mints one. */
     readonly id?: string;
     readonly class: string;
     readonly request: unknown;
@@ -54,27 +41,18 @@ export interface BosunOutbox {
 
 export interface BosunRouteOptions extends PollingOptions {
   readonly name: string;
-  /** The skiff pool this route enqueues onto. */
   readonly class: string;
   readonly outbox: BosunOutbox;
   readonly zeroConfigFrontend: string;
-  /** Configured, because it names this installation's own bosun host. */
   readonly provenanceBuilderId: string;
 }
 
 export class BosunBuildRoute implements BuildAdapter {
   readonly name: string;
-  /** A bosun host reports nothing until it posts its result. */
   readonly logFidelity: LogFidelity = 'ON_COMPLETION';
-  /** L2: the operator of a bosun host can reach any build running on it. */
   readonly buildLevel: BuildLevel = 2;
   readonly provenanceBuilderId: string;
-  /**
-   * Secrets travel in the authenticated claim response, and nothing renders the
-   * outbox row publicly.
-   */
   readonly carriesHeldSecret = true;
-  /** A skiff has no registry identity of its own. */
   readonly selfAuthorizedRegistries: readonly RegistryFlavour[] = [];
 
   constructor(private readonly options: BosunRouteOptions) {
@@ -102,13 +80,10 @@ export class BosunBuildRoute implements BuildAdapter {
         buildArgs: spec.buildArgs,
         zeroConfigFrontend: this.options.zeroConfigFrontend,
         registryAuth: spec.registryAuth,
-        // The hull writes each secret to a file and hands `docker buildx` the mounts.
         buildSecrets: spec.buildSecrets,
       },
     };
 
-    // Named by the dispatch id so `cancel` can find the row from the Build row
-    // alone; without one the outbox mints an id.
     const { id } = await outbox.enqueue({
       ...(dispatchId === undefined ? {} : { id: dispatchId }),
       class: this.options.class,
@@ -141,7 +116,6 @@ export class BosunBuildRoute implements BuildAdapter {
       }
 
       if (budget.expired()) {
-        // Best-effort: the Build fails either way.
         await outbox.cancel(id).catch(() => {});
         return buildFailed(
           logs,
@@ -157,8 +131,6 @@ export class BosunBuildRoute implements BuildAdapter {
 
     const result = row.result as BosunOutboxResult | null;
     if (result === null) {
-      // Only `cancel` writes DONE with no result, on this route's budget or for
-      // an operator. `TIMEOUT` is the reason that blames nobody.
       const ending = `build request ${id} was cancelled before a bosun host reported a result`;
       yield { type: 'log', at: now(), line: ending };
       return buildFailed(logs, 'TIMEOUT', ending, { id });
@@ -192,7 +164,6 @@ export class BosunBuildRoute implements BuildAdapter {
     });
   }
 
-  /** The claiming host kills the skiff when its next heartbeat is refused. */
   cancel(handle: BuildHandle): Promise<void> {
     return this.options.outbox.cancel(handle.dispatchId);
   }

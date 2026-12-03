@@ -1,4 +1,3 @@
-# GCP never deletes a KMS key ring or key, so this root imports the existing signer into the module.
 import {
   to = module.supply_chain.google_kms_key_ring.keys[0]
   id = "projects/trusted-builds/locations/northamerica-northeast1/keyRings/keys"
@@ -21,7 +20,6 @@ module "supply_chain" {
   attester_principals = local.attester_principals
   attestor_viewers    = local.attestor_viewers
 
-  # Vessel agents only; the module grants this project's own agent from its project number.
   verifier_agents = [local.bluenose_binary_authorization_service_agent]
 
   registry_readers = [
@@ -31,8 +29,6 @@ module "supply_chain" {
   ]
 }
 
-# The module grants the controller its project roles; state forgets the explicit
-# grants that duplicated them without revoking anything.
 removed {
   from = google_project_iam_member.kthx_engine_controller_named
   lifecycle {

@@ -13,18 +13,13 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/bmc"
 )
 
-// fakeBMC is one machine's BMC. Each call it takes lands in the fake Kube's
-// log as "BMC <call>", so a test can order it against the API's writes.
 type fakeBMC struct {
-	mu    sync.Mutex
-	kube  *fakeKube
-	power string
-	// refuse fails each named call as a BMC that answers 500 does.
+	mu     sync.Mutex
+	kube   *fakeKube
+	power  string
 	refuse map[string]bool
-	// stuck takes a power-off and leaves the machine on.
-	stuck bool
-	calls []string
-	// onCall, when set, runs as each call lands.
+	stuck  bool
+	calls  []string
 	onCall func(name string)
 }
 
@@ -109,8 +104,6 @@ func (f *fakeKube) logCount(line string) int {
 	return n
 }
 
-// native turns a test's reconciler to FLEET_BMC=native with one BMC for
-// every device, its machine on.
 func native(t *testing.T, r *Reconciler, kube *fakeKube) *fakeBMC {
 	t.Helper()
 	b := &fakeBMC{kube: kube, power: bmc.On, refuse: map[string]bool{}}
@@ -138,8 +131,6 @@ func reconcileN(t *testing.T, r *Reconciler, n int) {
 	}
 }
 
-// In native mode fleetd network-boots the machine itself, as Tinkerbell's
-// boot job does, before the Workflow exists, and makes nothing for Rufio.
 func TestNativeProvisionNetbootsBeforeTheWorkflow(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces()}
 	kube := &fakeKube{}
@@ -176,7 +167,6 @@ func TestNativeProvisionNetbootsBeforeTheWorkflow(t *testing.T) {
 	}
 }
 
-// Switching to native mode deletes the Machines fleetd made for Rufio.
 func TestNativeDeletesTheMachine(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "none", nil)}, Ifaces: riptideIfaces()}
 	kube := &fakeKube{}
@@ -196,9 +186,6 @@ func TestNativeDeletesTheMachine(t *testing.T) {
 	}
 }
 
-// A netboot the BMC refuses creates no Workflow, so no later boot of the
-// machine runs it. The request is consumed and journaled once with the
-// BMC's answer, the status stays, and the BMC is not asked again.
 func TestNativeNetbootFailureCreatesNoWorkflow(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -228,11 +215,6 @@ func TestNativeNetbootFailureCreatesNoWorkflow(t *testing.T) {
 	}
 }
 
-// A machine that takes longer than a pass's wait to go off, as an OS shutting
-// down on a graceful soft off does, holds its netboot: no PXE, no power-on,
-// no Workflow and the request kept, and the pass that finds it off goes on
-// under the same name without a second power-off. One that stays on for
-// powerOffTimeout fails.
 func TestNativeNetbootWaitsForASlowPowerOff(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "wipe", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -285,8 +267,6 @@ func TestNativeNetbootFailsWhenTheMachineStaysOn(t *testing.T) {
 	}
 }
 
-// A pass that ends while the netboot waits, as at a restart of fleetd,
-// records no failure and keeps the request; the next pass goes on.
 func TestNativeNetbootSurvivesARestartMidWait(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -319,8 +299,6 @@ func TestNativeNetbootSurvivesARestartMidWait(t *testing.T) {
 	}
 }
 
-// Kea that refuses the boot file fails the pass before any power changes,
-// and the request stays for the next pass.
 func TestNativeNetbootNeedsKeaFirst(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -339,8 +317,6 @@ func TestNativeNetbootNeedsKeaFirst(t *testing.T) {
 	}
 }
 
-// The boot file written before the power-on keeps the other devices' boot
-// files, from Kea's file on the first pass after a restart.
 func TestNativeNetbootKeepsTheOtherBootFiles(t *testing.T) {
 	swell := mergeID(device("swell", "active", "none", nil), 8)
 	swell["primary_ip4"] = map[string]any{"address": "10.3.0.13/26"}
@@ -365,8 +341,6 @@ func TestNativeNetbootKeepsTheOtherBootFiles(t *testing.T) {
 	}
 }
 
-// A failed netboot whose record NetBox refused is recorded on the next pass,
-// not booted again.
 func TestNativeNetbootFailureWhoseRecordFailedIsRecordedNotRetried(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -385,9 +359,6 @@ func TestNativeNetbootFailureWhoseRecordFailedIsRecordedNotRetried(t *testing.T)
 	}
 }
 
-// A retirement whose netboot failed did nothing, so fleetd starts it again
-// after the backoff, as one new run that counts the attempt in its record
-// rather than on the Workflow.
 func TestNativeRetirementRetriesAfterItsNetbootFailed(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", nil)}, Ifaces: riptideIfaces(), Apply: true}
 	kube := &fakeKube{}
@@ -427,8 +398,6 @@ func TestNativeRetirementRetriesAfterItsNetbootFailed(t *testing.T) {
 	}
 }
 
-// The supersede powers the machine off through the BMC before it deletes the
-// run, makes no Rufio Job, and boots the retirement.
 func TestNativeSupersedePowersOffBeforeTheDelete(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -453,8 +422,6 @@ func TestNativeSupersedePowersOffBeforeTheDelete(t *testing.T) {
 	}
 }
 
-// A BMC that refuses the power-off leaves the run: fleetd asks once, says
-// why once, and keeps the refusal in the run's record.
 func TestNativeRetirementWaitsWhenTheBMCRefusesPowerOff(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -476,8 +443,6 @@ func TestNativeRetirementWaitsWhenTheBMCRefusesPowerOff(t *testing.T) {
 	}
 }
 
-// A stop whose BMC fleetd could not open records nothing, so a later pass
-// asks again rather than keeping the run for good.
 func TestNativeStopThatNeverReachedTheBMCIsRetried(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -500,8 +465,6 @@ func TestNativeStopThatNeverReachedTheBMCIsRetried(t *testing.T) {
 	}
 }
 
-// A power-off the BMC took holds the supersede over passes until the machine
-// shows off, and fails once it has stayed on for powerOffTimeout.
 func TestNativeSupersedeWaitsForThePowerOff(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -522,7 +485,6 @@ func TestNativeSupersedeWaitsForThePowerOff(t *testing.T) {
 		t.Fatalf("journals %v", nb.Journals)
 	}
 
-	// Once the run ends, the retirement starts, and a new stop is a new run.
 	kube.setState(prov, "STATE_SUCCESS")
 	b.set(bmc.Off)
 	reconcileN(t, r, 1)
@@ -531,8 +493,6 @@ func TestNativeSupersedeWaitsForThePowerOff(t *testing.T) {
 	}
 }
 
-// A retirement's success waits for the BMC itself to report the machine
-// off, and the wait's start lives in the run's record.
 func TestNativeRetirementCorroboratesWithTheBMC(t *testing.T) {
 	r, nb, kube, _ := newRetiredTest(t, "")
 	b := native(t, r, kube)
@@ -553,7 +513,6 @@ func TestNativeRetirementCorroboratesWithTheBMC(t *testing.T) {
 	}
 }
 
-// Each run's record outlives a restart, and goes once nothing names its run.
 func TestRunsPersistAndPrune(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "runs.json")
 	s := &Runs{File: file}
@@ -580,7 +539,6 @@ func TestRunsPersistAndPrune(t *testing.T) {
 	}
 }
 
-// Latest is the node's newest netboot, whatever its action.
 func TestLatestIsTheNewestNetboot(t *testing.T) {
 	s := &Runs{File: filepath.Join(t.TempDir(), "runs.json")}
 	_ = s.Put("provision-riptide-1", Run{Node: "riptide", Action: "provision", BootedAt: testNow, BootFailed: "power on: 500"})
@@ -594,8 +552,6 @@ func TestLatestIsTheNewestNetboot(t *testing.T) {
 	}
 }
 
-// A failed netboot that NetBox already names, whose mark in Runs was lost,
-// is marked, not journaled again, and the retirement's retry follows.
 func TestNativeFailureNetBoxNamesIsNotRecordedTwice(t *testing.T) {
 	const retire = "retire-riptide-1699990000"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": retire})}, Ifaces: riptideIfaces(), Apply: true}

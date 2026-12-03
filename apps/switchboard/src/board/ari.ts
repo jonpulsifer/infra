@@ -6,13 +6,6 @@ import type { BoardModel } from './model.ts';
 
 const REQUEST_TIMEOUT_MS = 5_000;
 
-/**
- * Every request the board makes, and every one it may: the CiliumNetworkPolicy
- * pbx-ari admits these exact paths from the board, as GET, and refuses the
- * rest. ARI answers a GET of a channel variable by running any dialplan
- * function named in it, SET() included, so a read-only user is not read-only
- * and the path is the boundary.
- */
 export const ARI_LISTS = [
   '/ari/channels',
   '/ari/bridges',
@@ -25,7 +18,6 @@ type AriList = (typeof ARI_LISTS)[number];
 export interface AriTimings {
   readonly pollMs: number;
   readonly metricsMs: number;
-  /** The waits after one, two, … failed polls in a row. */
   readonly backoffMs: readonly number[];
 }
 
@@ -40,7 +32,6 @@ export interface AriClientOptions {
   readonly model: BoardModel;
   readonly log: Log;
   readonly timings?: Partial<AriTimings>;
-  /** Overridable for tests. */
   readonly fetch?: typeof fetch;
 }
 
@@ -52,13 +43,6 @@ class AriRequestError extends Error {
   }
 }
 
-/**
- * Keeps the model in step with Asterisk by reading ARI's channel, bridge and
- * endpoint lists every second, and /metrics every 15 s for what ARI does not
- * carry. It opens no events socket: that socket also takes REST requests from
- * the client, which no network policy can see into. The credential goes in an
- * Authorization header, never in a URL, and no log line carries it.
- */
 export class AriClient {
   private readonly timings: AriTimings;
   private readonly authorization: string;
@@ -103,7 +87,6 @@ export class AriClient {
       throw new AriRequestError('unreachable');
     }
     if (res.status === 401) throw new AriRequestError('unauthorized');
-    // Cilium's proxy answers 403 for a path pbx-ari does not admit.
     if (res.status === 403) throw new AriRequestError('forbidden');
     if (!res.ok) throw new AriRequestError('http-error');
     const body: unknown = await res.json().catch(() => undefined);
@@ -113,7 +96,6 @@ export class AriClient {
 
   private async pollMetrics(): Promise<void> {
     try {
-      // /metrics is res_prometheus's, with no auth, so it gets no credential.
       const res = await this.fetch(
         `${this.opts.config.ariUrl}${METRICS_PATH}`,
         { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
@@ -134,8 +116,6 @@ export class AriClient {
     return { channels, bridges, endpoints };
   }
 
-  // One poll at a time: the next is scheduled when this one settles, so a
-  // slow PBX slows the board instead of stacking requests on it.
   private async poll(): Promise<void> {
     const { model, log } = this.opts;
     let state: Awaited<ReturnType<AriClient['lists']>>;

@@ -1,4 +1,3 @@
-/** `listAllDeploys` lists every release across all Apps, newest first. */
 import { z } from 'zod';
 import { type Command, ok } from '../types.ts';
 import type { DeployLedgerItem } from '../views.ts';
@@ -7,7 +6,6 @@ import { RELEASE_PAGE, releasesOf } from './list.ts';
 export const listAllDeploysInput = z
   .object({
     limit: z.number().int().positive().max(RELEASE_PAGE).optional(),
-    /** Return Deploys older than this id. */
     before: z.number().int().positive().optional(),
   })
   .strict();

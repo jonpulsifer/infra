@@ -1,8 +1,3 @@
-/**
- * Declares the secrets a Component@Target's builds may read, as BuildKit secret
- * mounts in no layer or log. Core resolves them at dispatch, so no builder holds
- * a store credential. A change reaches the next build; no Deploy follows.
- */
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { SecretStore } from '../../adapters/store/contract.ts';
@@ -48,13 +43,11 @@ export const setBuildSecretsInput = z
 
 export type SetBuildSecretsInput = z.infer<typeof setBuildSecretsInput>;
 
-/** Names only, never values. */
 export interface BuildSecretsResult {
   readonly componentId: string;
   readonly targetId: string;
   readonly written: readonly string[];
   readonly removed: readonly string[];
-  /** Every build secret now declared for this pair, sorted. */
   readonly declared: readonly string[];
 }
 
@@ -91,7 +84,6 @@ export const setBuildSecrets: Command<
   if ('failure' in subject) return { ok: false, failure: subject.failure };
   const { store } = subject;
 
-  // One key, one kind: a config entry of the same name is refused, never converted.
   const keys = [...entries.map((entry) => entry.key), ...removals];
   const existing = await context.db
     .select({ key: configItems.key, kind: configItems.kind })
@@ -183,10 +175,6 @@ export const setBuildSecrets: Command<
   });
 };
 
-/**
- * Like `configSubject`, but every kind needs a store, a website included, and
- * the store must have a read path for dispatch.
- */
 async function buildSecretSubject(
   context: CommandContext,
   input: { componentId: string; targetId: string },
@@ -199,7 +187,6 @@ async function buildSecretSubject(
 
   let store = subject.store;
   if (store === null) {
-    // A website: `configSubject` skipped the store, so resolve it here.
     const target = await context.db.query.targets.findFirst({
       where: (targets, { eq }) => eq(targets.id, input.targetId),
       with: { vessel: true },
@@ -228,15 +215,10 @@ async function buildSecretSubject(
   return { ...subject, store };
 }
 
-/** The resolved values, or the sentence dispatch refuses with. */
 export type ResolvedBuildSecrets =
   | { readonly secrets: readonly { name: string; value: string }[] }
   | { readonly refusal: string };
 
-/**
- * Every failure is a refusal sentence, never a throw, because an operator can
- * fix each one before a later dispatch tick.
- */
 export async function resolveBuildSecrets(
   context: Pick<CommandContext, 'db' | 'manifest' | 'adapters'>,
   componentId: string,

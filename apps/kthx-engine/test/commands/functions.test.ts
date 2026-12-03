@@ -78,7 +78,6 @@ function fakeDeployer(
   };
 }
 
-/** With `sealed` false, the installation has no keyring to seal env with. */
 function context(
   deployers: FunctionDeployers | null = null,
   sealed = true,
@@ -259,7 +258,6 @@ describe('saveFunction environment', () => {
       (result.value as { function: { envKeys: string[] } }).function.envKeys,
     ).toEqual(['API_TOKEN']);
 
-    // A plaintext value in Postgres would pass every command-level assertion.
     const stored = await row('hello');
     expect(stored?.env).toBeString();
     expect(stored?.env).not.toContain('sekrit');
@@ -544,7 +542,7 @@ describe('probeFunction', () => {
       { name: 'hello', target: 'cloud-run-functions', source: 'v1' },
       context({ 'cloudflare-workers': null, 'cloud-run-functions': null }),
     );
-    expect(result.ok).toBe(false); // no deployer, so the row saves with no url
+    expect(result.ok).toBe(false);
 
     const probed = await dispatch(
       'probeFunction',

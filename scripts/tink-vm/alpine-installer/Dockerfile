@@ -1,11 +1,3 @@
-# Spike: an installer image that is the OS, the way the Talos installer image is. The rootfs stage
-# builds an Alpine root with apk; the uki stage packs its kernel and initramfs into one UKI with
-# the root's label on the command line; the sign stage signs it; the last stage holds the root as a
-# tarball, the signed UKI and install-alpine, which writes both to a disk.
-#
-# The sign stage copies a key from the build context, which only a throwaway key may be: the lab's
-# pipeline would sign on the runner with sbsign, as .github/workflows/talos-images.yml signs HookOS,
-# or through a BuildKit secret, so no layer ever holds the key.
 FROM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS rootfs
 COPY rootfs/ /overlay/
 RUN set -eux; \

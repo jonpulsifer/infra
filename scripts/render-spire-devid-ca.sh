@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Writes the ConfigMap that tpm-reattest checks a renewed LDevID against: every issuing DevID CA, from
-# terraform/pki/certs/folly-devid-ca.pem. With --check it fails if the committed file differs.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

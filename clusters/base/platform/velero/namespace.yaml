@@ -1,5 +1,4 @@
 ---
-# The node agent mounts the kubelet's pods directory from the host to read pod volumes.
 apiVersion: v1
 kind: Namespace
 metadata:

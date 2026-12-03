@@ -1,7 +1,3 @@
-/**
- * The bridge logs counts and codes, never audio or transcript text, so a log
- * line can carry a frame count but not what was said.
- */
 export type Fields = Record<string, unknown>;
 
 export interface Log {

@@ -8,8 +8,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// ReadTrim is a sysfs or procfs file's contents without surrounding space,
-// or "" when it cannot be read.
 func ReadTrim(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -18,8 +16,6 @@ func ReadTrim(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// LocalMachine is what this host says about itself: the serial and UUID
-// given, the MAC of the NIC it booted from, and the rest from SMBIOS.
 func LocalMachine(serial, uuid, mac string) protocol.Machine {
 	return protocol.Machine{
 		Serial:       serial,
@@ -33,10 +29,6 @@ func LocalMachine(serial, uuid, mac string) protocol.Machine {
 	}
 }
 
-// Network starts listening on the NIC with the MAC and answers what it
-// found when asked: the NIC's address, and the switch's LLDP neighbour when
-// a frame arrived. A NIC the caller cannot see, as without the host's
-// network namespace, gives nothing.
 func Network(mac string, logf func(string, ...any)) func() *protocol.Network {
 	ifname := lldp.Interface("/sys", mac)
 	if ifname == "" {

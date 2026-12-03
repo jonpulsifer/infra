@@ -1,7 +1,3 @@
-/**
- * The production {@link SignatureVerifier}: the pinned `spindrift-verifier`
- * binary's `verify-signature` subcommand, fed the recorded bundle as a file.
- */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,10 +11,6 @@ import { bunProcessExecutor, type ProcessExecutor } from './verify.ts';
 export interface KthxEngineSignatureVerifierOptions {
   readonly executable?: string;
   readonly processes?: ProcessExecutor;
-  /**
-   * The key `CosignSigner` signs with. The verifier refuses a bundle whose
-   * embedded key does not match it, so any other key fails admission.
-   */
   readonly signerKey: string;
 }
 

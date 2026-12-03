@@ -1,5 +1,3 @@
-// Selecting an unconnected repository writes nothing. Deploy connects it
-// through connectRepository, which opens the one configuration pull request.
 import { describe, expect, test } from 'bun:test';
 import {
   completeCreationDraft,
@@ -27,7 +25,6 @@ const database = withIsolatedDatabase();
 const builder = new FakeBuildAdapter({ name: 'hosted' });
 const supplyChain = new SupplyChainHarness();
 
-/** A repository the operator has granted and Spindrift has never connected. */
 function grantedRepository() {
   const fake = new FakeGitHub();
   fake.commitFiles('main', {
@@ -114,7 +111,6 @@ async function seedTarget() {
   return target!;
 }
 
-/** A draft that deploys from the granted repository, saved and not completed. */
 async function draftOn(fake: FakeGitHub, ctx: CommandContext) {
   const target = await seedTarget();
   const started = await startCreationDraft({}, ctx);
@@ -177,7 +173,6 @@ describe('a draft on a repository the grant offers', () => {
     if (!completed.ok || completed.value.app === null) {
       throw new Error('the App was not created');
     }
-    // Opened once, by the command the Repositories screen uses.
     expect(fake.pulls).toHaveLength(1);
     const [row] = await database().db.select().from(repositories);
     expect(row).toMatchObject({
@@ -185,7 +180,6 @@ describe('a draft on a repository the grant offers', () => {
       access: 'active',
       configPullRequest: 1,
     });
-    // The App points at that row.
     const [app] = await database().db.select().from(apps);
     expect(app?.repositoryId).toBe(row!.id);
     expect(completed.value.app.buildStatus).toBe('PENDING');

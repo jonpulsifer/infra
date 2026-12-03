@@ -12,16 +12,11 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/netbox/netboxtest"
 )
 
-// fakeNetBox is the shared in-memory NetBox seen through the typed helpers
-// the attestation tests use: devices with custom fields, their interfaces
-// and MACs, and a journal.
 type fakeNetBox struct {
 	*netboxtest.Fake
-	mu  *sync.Mutex
-	t   *testing.T
-	srv *httptest.Server
-	// author is the user an edit through add or set is logged as; the
-	// service's own writes are fleetd's.
+	mu     *sync.Mutex
+	t      *testing.T
+	srv    *httptest.Server
 	author string
 }
 
@@ -32,12 +27,9 @@ type fakeDevice struct {
 	Status       string
 	CustomFields map[string]any
 	Updated      time.Time
-	// Patches counts the service's writes: a pass makes two, at evidence
-	// and at confirm, and a test waits for both before it edits the device.
-	Patches int
+	Patches      int
 }
 
-// fakeTerraform is the user the fake logs Terraform's edits as.
 const fakeTerraform = "terraform"
 
 const fakeDeviceModel = "HP EliteDesk 800 G5 Desktop Mini"
@@ -82,7 +74,6 @@ func fakeDeviceOf(m map[string]any) *fakeDevice {
 	return d
 }
 
-// add seeds a device with a MAC on eno1.
 func (f *fakeNetBox) add(name, serial, status, mac string, fields map[string]any) *fakeDevice {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -100,16 +91,12 @@ func (f *fakeNetBox) add(name, serial, status, mac string, fields map[string]any
 	return d
 }
 
-// assignMAC makes mac the primary MAC of interface i, as the owner entering
-// it in NetBox would.
 func (f *fakeNetBox) assignMAC(i map[string]any, mac string) {
 	m := map[string]any{"id": f.ID(), "mac_address": strings.ToUpper(mac), "assigned_object_type": "dcim.interface", "assigned_object_id": i["id"]}
 	f.MACs = append(f.MACs, m)
 	i["primary_mac_address"] = map[string]any{"id": m["id"], "mac_address": m["mac_address"]}
 }
 
-// addExtraMAC assigns mac to the device's interfaces besides their primary,
-// as another anchor's write that has not set its primary yet leaves.
 func (f *fakeNetBox) addExtraMAC(deviceID int, mac string) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -120,8 +107,6 @@ func (f *fakeNetBox) addExtraMAC(deviceID int, mac string) {
 	}
 }
 
-// bindMAC makes mac the primary MAC of the device's interfaces, as another
-// anchor's bind would. The caller holds the lock.
 func (f *fakeNetBox) bindMAC(deviceID int, mac string) {
 	for _, i := range f.Ifaces {
 		if fmt.Sprint(i["device"].(map[string]any)["id"]) == fmt.Sprint(deviceID) {
@@ -130,8 +115,6 @@ func (f *fakeNetBox) bindMAC(deviceID int, mac string) {
 	}
 }
 
-// writeBack stores the scalar fields of a device a test edited in place
-// while it held the lock.
 func (f *fakeNetBox) writeBack(d *fakeDevice) {
 	for _, m := range f.Devices {
 		if fmt.Sprint(m["id"]) == fmt.Sprint(d.ID) {
@@ -141,14 +124,12 @@ func (f *fakeNetBox) writeBack(d *fakeDevice) {
 	}
 }
 
-// setFailing switches the fake's failure modes under the lock.
 func (f *fakeNetBox) setFailing(devices, patch bool) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	f.FailDevices, f.FailPatch = devices, patch
 }
 
-// count is how many devices the fake holds.
 func (f *fakeNetBox) count() int {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -164,8 +145,6 @@ func (f *fakeNetBox) find(serial string) map[string]any {
 	return nil
 }
 
-// bySerial is a snapshot of the device with serial, since the service's
-// recorders write the store from their own goroutines.
 func (f *fakeNetBox) bySerial(serial string) *fakeDevice {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -183,8 +162,6 @@ func (f *fakeNetBox) bySerial(serial string) *fakeDevice {
 	return d
 }
 
-// set changes the device with serial under the lock, as the owner editing
-// it in NetBox would.
 func (f *fakeNetBox) set(serial string, change func(*fakeDevice)) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -201,7 +178,6 @@ func (f *fakeNetBox) set(serial string, change func(*fakeDevice)) {
 	f.LogChange(d.ID, pre, d.CustomFields, f.author)
 }
 
-// macOf is the primary MAC on the device's interfaces.
 func (f *fakeNetBox) macOf(serial string) string {
 	id := f.bySerial(serial).ID
 	f.Mu.Lock()
@@ -217,8 +193,6 @@ func (f *fakeNetBox) macOf(serial string) string {
 	return ""
 }
 
-// journalLines is the journal as "<device> <kind>: <comment>", for a caller
-// that holds the lock.
 func (f *fakeNetBox) journalLines() []string {
 	var out []string
 	for _, j := range f.Journals {

@@ -1,5 +1,3 @@
-// The Apps screen's aside shows the Overview's Builds and Deploys feed, cut
-// to its newest rows, from a read of its own.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -56,7 +54,6 @@ const DEPLOY: DeployLedgerItem = {
   rollbackable: false,
 };
 
-/** `count` of each, a minute apart, interleaved so neither kind is all newest. */
 function ledger(count: number) {
   const minute = (n: number) =>
     new Date(Date.parse('2026-08-03T12:00:00.000Z') + n * 60_000).toISOString();

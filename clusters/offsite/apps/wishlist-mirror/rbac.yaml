@@ -8,8 +8,6 @@ metadata:
     app.kubernetes.io/name: wishlist-mirror
     app.kubernetes.io/part-of: wishlist
 ---
-# The refresh deletes the one CNPG Cluster in this namespace and creates it
-# again, and waits for it to be ready.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

@@ -12,16 +12,10 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// FleetOSEntries names the boot entries the fleet's OSes create, as a
-// regular expression: the Talos installer's, the Ubuntu and Debian
-// installers', and next-boot's own "fleet <os>" entry for an image.
-// next-boot keeps the one on this install's EFI system partition and
-// deletes the others; entries of no fleet OS stay.
 const FleetOSEntries = `Talos Linux UKI|Ubuntu|debian|fleet .*`
 
 var fleetOSEntry = regexp.MustCompile(`^(` + FleetOSEntries + `)(\s|$)`)
 
-// BootEntry is one Boot#### variable as efibootmgr -v prints it.
 type BootEntry struct {
 	Num    string
 	Active bool
@@ -29,7 +23,6 @@ type BootEntry struct {
 	Path   string
 }
 
-// BootVars is efibootmgr -v's view of the firmware's boot variables.
 type BootVars struct {
 	Next    string
 	Order   []string
@@ -38,8 +31,6 @@ type BootVars struct {
 
 var bootLine = regexp.MustCompile(`^Boot([0-9A-Fa-f]{4})(\*?) (.*)$`)
 
-// ParseBootVars reads efibootmgr's output. A label ends at the tab before
-// the device path.
 func ParseBootVars(out []byte) BootVars {
 	var v BootVars
 	s := bufio.NewScanner(bytes.NewReader(out))
@@ -66,8 +57,6 @@ func ParseBootVars(out []byte) BootVars {
 	return v
 }
 
-// ForESP is the first entry whose device path names partition n of GUID
-// guid.
 func (v BootVars) ForESP(n int, guid string) (BootEntry, bool) {
 	needle := strings.ToLower(fmt.Sprintf("HD(%d,GPT,%s,", n, guid))
 	for _, e := range v.Entries {
@@ -78,8 +67,6 @@ func (v BootVars) ForESP(n int, guid string) (BootEntry, bool) {
 	return BootEntry{}, false
 }
 
-// Stale are the fleet OS entries that do not name the partition GUID keep;
-// with keep empty, every fleet OS entry.
 func (v BootVars) Stale(keep string) []BootEntry {
 	var out []BootEntry
 	for _, e := range v.Entries {
@@ -94,7 +81,6 @@ func (v BootVars) Stale(keep string) []BootEntry {
 	return out
 }
 
-// IPv4 is the first entry that boots IPv4 from the network.
 func (v BootVars) IPv4() (BootEntry, bool) {
 	for _, e := range v.Entries {
 		if strings.Contains(strings.ToUpper(e.Label+e.Path), "IPV4") {
@@ -104,8 +90,6 @@ func (v BootVars) IPv4() (BootEntry, bool) {
 	return BootEntry{}, false
 }
 
-// OrderWithFirst is BootOrder with n first, the rest in their order, and
-// any number with no entry dropped.
 func (v BootVars) OrderWithFirst(n string) []string {
 	exists := map[string]bool{}
 	for _, e := range v.Entries {
@@ -120,14 +104,6 @@ func (v BootVars) OrderWithFirst(n string) []string {
 	return out
 }
 
-// nextBoot makes the next boot certain: after an install the disk boots,
-// through its entry on this install's EFI system partition, created when
-// none names it; after a wipe with no install, the network. The entry goes
-// first in BootOrder and is BootNext, and each is read back. Every other
-// fleet OS entry names a partition this run erased or another disk's, and
-// goes. A retired node powers off, so its next-boot only deletes them, and
-// a failure there is logged and does not stop the power-off. A run that
-// only attests leaves the boot order alone.
 func (e *Executor) nextBoot(ctx context.Context, r protocol.BootRun) (string, error) {
 	if !r.Install && !r.Wipe {
 		return "nothing installed or wiped; the firmware's boot order decides the next boot", nil

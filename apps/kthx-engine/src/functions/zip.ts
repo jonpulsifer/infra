@@ -1,17 +1,6 @@
-/**
- * A store-only ZIP writer, enough to hand Cloud Build a source archive. Every
- * entry carries one fixed DOS timestamp, so the same files give the same bytes
- * and the same digest, which names the uploaded object.
- *
- * ponytail: store-only, no Zip64; add deflate and Zip64 headers if an archive
- * ever nears 4 GiB.
- */
-
-/** 1980-01-01 00:00, the earliest a DOS timestamp can say. */
 const DOS_DATE = 0x0021;
 const DOS_TIME = 0x0000;
 
-/** Bit 11: the name is UTF-8, not the format's default code page. */
 const UTF8_NAME = 0x0800;
 
 const CRC_TABLE = (() => {
@@ -49,24 +38,24 @@ export function zip(
     const header = new Uint8Array(30 + name.length);
     const view = new DataView(header.buffer);
     view.setUint32(0, 0x04034b50, true);
-    view.setUint16(4, 20, true); // version needed
+    view.setUint16(4, 20, true);
     view.setUint16(6, UTF8_NAME, true);
-    view.setUint16(8, 0, true); // method: stored
+    view.setUint16(8, 0, true);
     view.setUint16(10, DOS_TIME, true);
     view.setUint16(12, DOS_DATE, true);
     view.setUint32(14, crc, true);
     view.setUint32(18, file.bytes.length, true);
     view.setUint32(22, file.bytes.length, true);
     view.setUint16(26, name.length, true);
-    view.setUint16(28, 0, true); // extra field length
+    view.setUint16(28, 0, true);
     header.set(name, 30);
     local.push(header, file.bytes);
 
     const entry = new Uint8Array(46 + name.length);
     const entryView = new DataView(entry.buffer);
     entryView.setUint32(0, 0x02014b50, true);
-    entryView.setUint16(4, 20, true); // version made by
-    entryView.setUint16(6, 20, true); // version needed
+    entryView.setUint16(4, 20, true);
+    entryView.setUint16(6, 20, true);
     entryView.setUint16(8, UTF8_NAME, true);
     entryView.setUint16(10, 0, true);
     entryView.setUint16(12, DOS_TIME, true);
@@ -75,7 +64,7 @@ export function zip(
     entryView.setUint32(20, file.bytes.length, true);
     entryView.setUint32(24, file.bytes.length, true);
     entryView.setUint16(28, name.length, true);
-    entryView.setUint32(42, offset, true); // local header offset
+    entryView.setUint32(42, offset, true);
     entry.set(name, 46);
     central.push(entry);
 

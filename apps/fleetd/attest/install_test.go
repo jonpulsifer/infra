@@ -21,8 +21,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// fakeInstaller stands in for fleetd's installer: it records each request
-// and answers err.
 type fakeInstaller struct {
 	mu   sync.Mutex
 	err  error
@@ -44,8 +42,6 @@ func (f *fakeInstaller) requests() []InstallRequest {
 	return append([]InstallRequest(nil), f.reqs...)
 }
 
-// installVerifier is a verifier whose NetBox holds testbox, planned and
-// bound to the ECC EK keySession makes.
 func installVerifier(t *testing.T, f Installer, audit io.Writer) (*Verifier, *fakeNetBox) {
 	nb := newFakeNetBox(t)
 	nb.add("testbox", "SIM-0001", "planned", "", map[string]any{"approved_ek_hash_ecc": "ek-under-test"})
@@ -56,9 +52,6 @@ func installVerifier(t *testing.T, f Installer, audit io.Writer) (*Verifier, *fa
 	return &Verifier{Store: store, NetBox: nb.client(), BindingAuthor: fakeTerraform, Installer: f, Audit: &Audit{W: audit, Site: "folly"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now}, nb
 }
 
-// keySession is a session with an ECC EK and an AK in AKTemplate's shape,
-// the keys a code is wrapped to, without a TPM behind them, for testbox and
-// its approved binding as installVerifier's NetBox holds them.
 func keySession(t *testing.T, nb *fakeNetBox) *session {
 	t.Helper()
 	ek, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

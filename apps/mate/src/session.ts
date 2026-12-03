@@ -5,14 +5,7 @@ import type { Database } from './store.ts';
 export interface SessionStore {
   retrieve(shardId: number): Promise<SessionInfo | null>;
   update(shardId: number, info: SessionInfo | null): Promise<void>;
-  /**
-   * Ignores every later `update`: the library wipes the session when it closes
-   * the socket, and a dispatch it reads once the listener has stopped
-   * delivering must not move the sequence past a message nobody handled.
-   * Synchronous, so it lands before the socket closes.
-   */
   seal(): void;
-  /** Writes what the debounce still holds. */
   flush(): Promise<void>;
 }
 
@@ -20,24 +13,13 @@ const WRITE_DEBOUNCE_MS = 1_000;
 const READY_WAIT_MS = 5_000;
 
 export interface PostgresSessionOptions {
-  /** How long `retrieve` waits for the migrations before identifying fresh. */
   readyWaitMs?: number;
   debounceMs?: number;
-  /**
-   * The intents this process identifies with. A resume keeps the intents of
-   * the session it resumes and delivers no READY, so a stored session that
-   * identified with other intents is dropped and the process identifies
-   * fresh.
-   */
   intents?: number;
 }
 
 type SessionDatabase = Pick<Database, 'sql' | 'up' | 'ready'>;
 
-// `mate_gateway_session` outlives the pod, so a replaced mate resumes the
-// previous one's session and Discord replays what arrived in between, unless
-// the intents changed. Writes are debounced: the sequence changes on every
-// dispatch.
 export function postgresSessionStore(
   database: SessionDatabase,
   log: Log,
@@ -49,8 +31,6 @@ export function postgresSessionStore(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let sealed = false;
   let warned = false;
-  // The library reads the session on every dispatch and heartbeat, so only
-  // the first read touches Postgres; `update` keeps the copy current.
   let current: SessionInfo | null = null;
   let first: Promise<SessionInfo | null> | null = null;
 

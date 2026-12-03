@@ -169,7 +169,6 @@ describe('the plain-text attempt log', () => {
     expect(lines[3]).toMatch(
       new RegExp(`^\\[${ISO} deploy LIVE Deployment/web\\]$`),
     );
-    // A newline follows the last row too.
     expect(lines[4]).toBe('');
   });
 
@@ -221,7 +220,6 @@ describe('the plain-text attempt log', () => {
       request(`buildId=${seeded.build.id}`),
     );
     const lines = (await response.text()).trimEnd().split('\n');
-    // The two seeded build rows, then all 700.
     expect(lines).toHaveLength(702);
     expect(lines.at(-1)).toBe('line 699');
   });

@@ -11,9 +11,6 @@ spec:
   groups:
     - name: node-saturation
       rules:
-        # Load per core, not utilisation: a CI host at 100% with load near its
-        # core count is fine. `on (instance)` aligns the two metrics' label sets;
-        # the inner count collapses hosts scraped twice.
         - alert: NodeLoadHigh
           expr: |
             max by (instance) (node_load5)

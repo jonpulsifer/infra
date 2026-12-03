@@ -33,7 +33,6 @@ const HOME: RemediationSubject = {
   declared: DECLARED,
 };
 
-/** Another boundary, whose calls still bill the home vessel's project. */
 const ELSEWHERE: RemediationSubject = {
   ...HOME,
   vessel: 'elsewhere',
@@ -42,7 +41,6 @@ const ELSEWHERE: RemediationSubject = {
   sourceBucket: null,
 };
 
-/** The fixture with a home project, which the consumer lookup needs. */
 const declaring: InstallationManifest = ((manifest: InstallationManifest) => ({
   ...manifest,
   vessels: manifest.vessels.map((vessel) =>
@@ -102,8 +100,6 @@ describe('a service the probe found switched off', () => {
   });
 
   test('the switch that is off is the consumer’s, so the stanza is too', () => {
-    // GCP refuses a call when its consumer project has the service off,
-    // whatever project the URL names.
     const change = generated(
       remediationFor(
         { name: 'PLATFORM_API', consumer: 'example-vessel' },
@@ -207,7 +203,6 @@ describe('the bucket a build stages into', () => {
   });
 
   test('with no location observed there is no stanza', () => {
-    // A bucket's location cannot change after it is created.
     const change = remediationFor(
       { name: 'SOURCE_BUCKET' },
       { ...HOME, region: null },
@@ -220,8 +215,6 @@ describe('the bucket a build stages into', () => {
 
 describe('a row the probe never got far enough to assess', () => {
   test('the change is withheld even where the name has a generator', () => {
-    // With the Run API off, OIDC_FEDERATION is unmet only because its probe
-    // never got past the disabled service.
     const change = remediationFor(
       { name: 'OIDC_FEDERATION', assessed: false },
       HOME,
@@ -232,7 +225,6 @@ describe('a row the probe never got far enough to assess', () => {
   });
 
   test('a refused listing does not become a bucket that was never missing', () => {
-    // A refused bucket listing leaves the row unmet without seeing the bucket.
     const change = remediationFor(
       { name: 'SOURCE_BUCKET', assessed: false },
       HOME,
@@ -247,7 +239,6 @@ describe('a row the probe never got far enough to assess', () => {
       'SOURCE_BUCKET',
     ] as const) {
       expect(remediationFor({ name, assessed: false }, HOME).kind).toBe('none');
-      // Assessed, the same row generates, so the gate is what withholds it.
       expect(remediationFor({ name, assessed: true }, HOME).kind).toBe(
         'generated',
       );
@@ -257,8 +248,6 @@ describe('a row the probe never got far enough to assess', () => {
 
 describe('what a stanza says it already owns', () => {
   test('each one names its resource address and the value it manages', () => {
-    // The pull request path checks these against the destination file: the
-    // address finds the same resource, the value finds it under a for_each.
     const api = generated(remediationFor({ name: 'PLATFORM_API' }, HOME));
     expect(api.declares).toContain(
       '"google_project_service" "kthx_engine_run"',
@@ -279,7 +268,6 @@ describe('what a stanza says it already owns', () => {
   });
 
   test('each one also names the address an earlier engine wrote for it', () => {
-    // A root that merged an older stanza owns the fact under the legacy label.
     const api = generated(remediationFor({ name: 'PLATFORM_API' }, HOME));
     expect(api.declares).toContain('"google_project_service" "spindrift_run"');
 
@@ -339,16 +327,12 @@ describe('the rows Terraform does not clear', () => {
       if (change.kind !== 'none') continue;
       expect(change.reason).toContain('Terraform');
       expect(change.reason).toContain('cluster');
-      // An Argo Target's chart source is a repository recorded on the Target.
       if (name === 'CHART_SOURCE') expect(change.reason).toContain('Target');
     }
   });
 });
 
-// Runs from the checklist's refusal, through the stored row, to the generated
-// stanza, since a fact can survive one hop and be lost at the next.
 describe('a refusal about the project the calls bill to', () => {
-  /** Cloud Run's answer when the caller's project has the API off. */
   const REFUSED: CloudResponse<unknown> = {
     ok: false,
     kind: 'status',

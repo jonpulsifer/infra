@@ -1,55 +1,38 @@
-/**
- * The mascot, ported from `packages/kthx/landing.html`: an ambient loop, a still
- * parked frame, or one flyover pass per {@link flyover} call. The rotor and tail
- * tick on a 70ms interval; only the crossing is CSS.
- */
 import { type ReactNode, useEffect, useState } from 'react';
 import { cn } from '../ui/utils.ts';
 
-/** Characters in every rotor frame. */
 export const ROTOR_WIDTH = 23;
 
-// The trailing `:` separates one lap of the tape from the next.
 const ROTOR_TAPE = 'ROFL:ROFL:LOL:ROFL:ROFL:';
 
-// Half a turn of a four-bladed rotor, each row three cells wide to fit the art.
 const TAIL_FRAMES: readonly (readonly [string, string, string])[] = [
   [' L ', 'LoL', ' L '],
   ['L L', ' o ', 'L L'],
 ];
 
 export interface RotorFrame {
-  /** Always {@link ROTOR_WIDTH} characters, whatever `tick` was handed. */
   readonly rotor: string;
-  /** Always three characters each. */
   readonly tail: readonly [string, string, string];
 }
 
-/** `tick` wraps, so any integer, negative included, picks a frame. */
 export function rotorFrame(tick: number): RotorFrame {
   const wrapped =
     ((tick % ROTOR_TAPE.length) + ROTOR_TAPE.length) % ROTOR_TAPE.length;
   const rotor = (
     ROTOR_TAPE.slice(wrapped) + ROTOR_TAPE.slice(0, wrapped)
   ).slice(0, ROTOR_WIDTH);
-  // The modulo keeps `wrapped` in range, so the index always hits a frame.
   const tail = TAIL_FRAMES[(wrapped >> 1) % TAIL_FRAMES.length]!;
   return { rotor, tail };
 }
 
 const FLYOVER_EVENT = 'kthx:roflcopter-flyover';
 
-/** `null`, which allows motion, where there is no `matchMedia` (the test DOM). */
 function reducedMotionQuery(): MediaQueryList | null {
   return typeof matchMedia === 'function'
     ? matchMedia('(prefers-reduced-motion: reduce)')
     : null;
 }
 
-/**
- * A window event, because the one listening `Roflcopter` sits in the shell, far
- * from the screen that sees a deploy go live. A no-op outside a browser.
- */
 export function flyover(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(FLYOVER_EVENT));
@@ -68,8 +51,6 @@ function Art({
     <pre
       aria-hidden="true"
       onAnimationEnd={onAnimationEnd}
-      // Line height goes last: tailwind-merge drops it when a caller's font size
-      // follows, and the art stretches until its lines no longer meet.
       className={cn(
         'pointer-events-none select-none font-mono',
         className,
@@ -90,10 +71,6 @@ function Art({
   );
 }
 
-/**
- * Idle while the tab is hidden or reduced motion is on, checked on each tick
- * because either can change while the interval runs.
- */
 function useRotor(active: boolean): RotorFrame {
   const [tick, setTick] = useState(0);
 
@@ -115,9 +92,7 @@ export function Roflcopter({
   parked = false,
   className,
 }: {
-  /** Draws only on a {@link flyover} call. Mount one, in the shell. */
   readonly flyover?: boolean;
-  /** Held on the first frame, ticking nothing. */
   readonly parked?: boolean;
   readonly className?: string;
 }): ReactNode {
@@ -125,7 +100,6 @@ export function Roflcopter({
 
   useEffect(() => {
     if (!flies) return;
-    // Checked when the event arrives, so callers of `flyover()` never check it.
     const reduced = reducedMotionQuery();
     const onFlyover = () => {
       if (!reduced?.matches) setPassing(true);
@@ -141,8 +115,6 @@ export function Roflcopter({
     return (
       <div
         aria-hidden="true"
-        // Mounted inside the shell's sticky header, whose bottom edge it hangs
-        // from at any scroll. The clip keeps the sweep from widening the page.
         className="pointer-events-none absolute inset-x-0 top-full h-24 overflow-hidden contain-strict"
       >
         <Art

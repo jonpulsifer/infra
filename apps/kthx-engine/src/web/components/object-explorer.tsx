@@ -1,9 +1,3 @@
-/**
- * A list beside an inspector: `ObjectExplorer` for mixed rows, `LedgerExplorer`
- * for a sortable table. Selecting a row inspects it without navigating, and the
- * selection survives a filter that hides its row. A `LedgerExplorer` with
- * `detail="inline"` opens the inspector inside the row instead.
- */
 import { Search } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '../ui/badge.tsx';
@@ -28,9 +22,7 @@ export interface ExplorerItem {
   readonly tone: ExplorerTone;
   readonly when?: string;
   readonly at?: string;
-  /** Searchable text the row does not show. */
   readonly search?: string;
-  /** Marks a status whose work is still moving. */
   readonly active?: boolean;
 }
 
@@ -61,7 +53,6 @@ export function ExplorerPageHeader({
   );
 }
 
-/** One accessible name on every screen, so a reader knows it is one control. */
 function FilterField({
   value,
   onChange,
@@ -125,8 +116,6 @@ export function ObjectExplorer({
   );
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  // Set only by an arrow press, so the effect below never steals focus on
-  // mount or when a poll replaces the rows under the reader.
   const moved = useRef(false);
 
   const visible = useMemo(() => {
@@ -200,7 +189,6 @@ export function ObjectExplorer({
                   }}
                   className={cn(
                     'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-border-soft px-4 py-3.5 text-left transition-colors',
-                    // The panel clips at its edge, cutting an outset ring.
                     'focus-visible:-outline-offset-2',
                     isSelected
                       ? 'bg-accent text-foreground shadow-[inset_3px_0_var(--accent)]'
@@ -259,7 +247,6 @@ export function ObjectExplorer({
   );
 }
 
-/** The same two panes with the list as a table, for rows of like records. */
 export function LedgerExplorer<T>({
   columns,
   rows,
@@ -275,14 +262,12 @@ export function LedgerExplorer<T>({
   readonly columns: readonly Column<T>[];
   readonly rows: readonly T[];
   readonly rowKey: (row: T) => string;
-  /** Everything a filter should match, including facts no column shows. */
   readonly rowSearch: (row: T) => string;
   readonly filterPlaceholder: string;
   readonly caption: string;
   readonly empty: ReactNode;
   readonly inspectorLabel: (row: T) => string;
   readonly renderInspector: (row: T) => ReactNode;
-  /** `inline` drops the side pane: a row opens below itself, one at a time. */
   readonly detail?: 'inspector' | 'inline';
 }) {
   const [filter, setFilter] = useState('');
@@ -398,7 +383,6 @@ export function DefinitionGrid({
     readonly label: string;
     readonly value: ReactNode;
     readonly mono?: boolean;
-    /** The untruncated value, when the rendered one is an abbreviation. */
     readonly title?: string;
   }[];
 }) {
@@ -412,7 +396,6 @@ export function DefinitionGrid({
           <dt className="text-micro font-semibold uppercase tracking-eyebrow text-muted-foreground">
             {entry.label}
           </dt>
-          {/* Every value truncates, so the title holds it whole. */}
           <dd
             title={
               entry.title ??

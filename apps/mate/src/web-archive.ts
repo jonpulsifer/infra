@@ -2,7 +2,6 @@ import type { HistoryMessage } from './surface.ts';
 import type { ThreadRow } from './thread-store.ts';
 import type { WebMessage } from './web-store.ts';
 
-/** Read-only, fail-closed access to conversations started by this person's platform identities. */
 export interface WebArchive {
   owns(row: ThreadRow, personId: string): Promise<boolean>;
   page(
@@ -14,21 +13,16 @@ export interface WebArchive {
 }
 
 export interface ArchiveSource {
-  /** The trusted platform's author of the thread's root message. */
   rootAuthor(row: ThreadRow): Promise<string | null>;
-  /** Newest first, paged by the platform's message id. */
   messages(
     row: ThreadRow,
     before: string | undefined,
     limit: number,
   ): Promise<HistoryMessage[]>;
-  /** A title obtained alongside the root ownership check, if available. */
   title?(row: ThreadRow): string;
-  /** The bot's platform id, for excluding third-party replies. */
   botId: string;
 }
 
-/** A registry person maps to one user id on each platform; never infer one from chat text. */
 export class OwnerArchive implements WebArchive {
   constructor(
     private readonly owner: string,

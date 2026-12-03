@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# A local QEMU machine for trying a Tinkerbell Template's actions without the lab: OVMF, swtpm, one
-# virtio disk and user networking. Nothing here talks to folly's Tinkerbell or NetBox.
-#
-#   tink-vm.sh hookos UKI      boot a HookOS UKI with Secure Boot off and a command line that points
-#                              the agent and the intake at nothing; the VM exits instead of rebooting
-#   tink-vm.sh disk            boot whatever the disk and the firmware's boot order hold
-#   tink-vm.sh enroll DB...    make a throwaway PK and KEK, put each DB certificate (PEM) in db and
-#                              turn Secure Boot on in the VM's variable store
-#   tink-vm.sh actions TEMPLATE DATA
-#                              print a script that runs TEMPLATE's actions, rendered against DATA (a
-#                              JSON object of .Hardware and the hardwareMap), the way tink-agent does
-#   tink-vm.sh run TIMEOUT CMD run CMD on the VM's serial console shell
-#   tink-vm.sh wait TIMEOUT TEXT
-#                              wait for TEXT on the VM's serial console
-#   tink-vm.sh stop            stop the VM and its TPM
-#
-# Needs qemu, OVMF (a Secure Boot build), swtpm, virt-firmware and openssl, for example from
-# `nix shell nixpkgs#qemu_kvm nixpkgs#OVMFFull.fd nixpkgs#swtpm nixpkgs#python3Packages.virt-firmware
-# nixpkgs#openssl`, with OVMF set to the OVMF package's FV directory, and go, yq and jq for actions.
-# State lives in TINK_VM_DIR.
 set -euo pipefail
 
 dir=${TINK_VM_DIR:?set TINK_VM_DIR to a directory for the VM state}
@@ -61,8 +41,6 @@ case ${1:-} in
       exit 1
     fi
     prepare
-    # Under Secure Boot the stub ignores this line and uses the signed one, which posts to the
-    # lab's intake and dials spore's Tinkerbell; enroll after the install, never before it.
     cmdline="facility= syslog_host=127.0.0.1 grpc_authority=127.0.0.1:42113 tinkerbell_tls=false"
     cmdline+=" tinkerbell_insecure_tls=false modules=loop,squashfs,sd-mod,usb-storage"
     cmdline+=" console=tty0 console=ttyS0,115200 talos.platform=metal fleet_intake_url="

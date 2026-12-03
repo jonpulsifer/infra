@@ -1,4 +1,3 @@
-# cloudpi4: wired Pi 4 running one half of the lab's recursive DNS pair.
 { ... }:
 {
   imports = [

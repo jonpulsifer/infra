@@ -1,8 +1,3 @@
-/**
- * `getAppSource`: the repository, subpath and config file one App builds from.
- * Kept out of the polled workspace read because it calls the repository host.
- * The file is read at the adopted commit, whose config is the one in effect.
- */
 import { z } from 'zod';
 import {
   type Declaration,
@@ -16,7 +11,6 @@ import type { AppManifestView, AppSourceView } from '../views.ts';
 
 export const getAppSourceInput = z
   .object({
-    /** The App, by name or by id. */
     app: z.string().min(1),
   })
   .strict();
@@ -43,7 +37,6 @@ export const getAppSource: Command<
   });
 
   if (!app) return failed('NOT_FOUND', `App '${input.app}' not found`);
-  // An archive App has no repository, subpath or config file.
   if (app.sourceKind !== 'repo') return ok({ source: null });
 
   const subpath = app.sourceRepoSubpath ?? '.';
@@ -68,10 +61,6 @@ export const getAppSource: Command<
   });
 };
 
-/**
- * The config file, or why it could not be read. It never throws, so a
- * repository host outage cannot fail the command.
- */
 async function manifestAt(
   host: RepositoryHost | null,
   repository: ConnectedRepository | null,

@@ -1,6 +1,3 @@
-/**
- * Each Component's own names on the workspace, as the deploy loop mints them.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { getAppWorkspace } from '../../src/commands/apps/workspace.ts';
@@ -48,7 +45,6 @@ function context(): CommandContext {
   };
 }
 
-/** One App with an exposed Component per name, each on its own Target. */
 async function appServing(
   ctx: CommandContext,
   names: readonly string[],
@@ -119,11 +115,9 @@ describe('the workspace read on each Component’s own names', () => {
     const [web] = result.value.workspace.domain?.components ?? [];
     expect(web?.component).toBe('web');
     expect(web?.label).toBe('@');
-    // `@` is the apex, so the published name is a bare zone.
     const zones = manifest.dns.zones.map((zone) => zone.name);
     expect(zones).toContain(web?.vanity as string);
     expect(web?.hostnames).toContain(web?.vanity as string);
-    // The URL is the hostname, never the `@` label.
     expect(result.value.workspace.url).toBe(web?.vanity as string);
   });
 
@@ -185,8 +179,6 @@ describe('the workspace read on each Component’s own names', () => {
         .filter((zone) => zone.reaches.includes('public'))
         .map((zone) => zone.name),
     );
-    // Each zone states its reaches, so one that cannot serve the Component
-    // still shows.
     expect(domain?.zones.length).toBe(manifest.dns.zones.length);
     for (const zone of domain?.zones ?? []) {
       expect(zone.reaches.length).toBeGreaterThan(0);

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Puts OpenBao's unseal key into the YubiKey on an anchor, from the operator machine over ssh. init
-# stores new PIV secrets, imports the RSA-2048 unseal key from 1Password into slot 9d (generating and
-# escrowing it on the first anchor), and proves that ykcs11 decrypts with it, which is what the
-# pkcs11 seal does at every start. docs/runbooks/initialize-openbao.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,8 +14,6 @@ usage() {
   exit 2
 }
 
-# unseal_key writes the escrowed unseal key to $work/unseal.pem, or generates one and escrows it.
-# Every Raft voter unseals with the same key, so it cannot be generated on a card.
 unseal_key() {
   if op item get "$key_item" --vault "$op_vault" >/dev/null 2>&1; then
     echo "==> reading the unseal key from 1Password '$key_item'" >&2

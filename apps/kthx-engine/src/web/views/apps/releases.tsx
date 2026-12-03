@@ -1,7 +1,3 @@
-/**
- * Every release of one App, with a rollback on each row the server marks
- * rollbackable. It fetches its own rows, since most visits never open the tab.
- */
 import { useCallback, useEffect, useState } from 'react';
 import type { DeployLedgerItem } from '../../../commands/views.ts';
 import { command } from '../../client.ts';
@@ -29,7 +25,6 @@ export function Releases({
   app,
   onNavigate,
 }: {
-  /** The App's id, since two Apps can share a name. */
   readonly app: string;
   readonly onNavigate?: (path: string) => void;
 }) {
@@ -106,7 +101,6 @@ export function Releases({
       cell: (row) => (
         <span className="inline-flex items-center gap-2">
           <span className="font-mono">#{row.id}</span>
-          {/* A superseded Deploy can still be LIVE, so phase cannot say this. */}
           {row.current ? <Badge tone="success">current</Badge> : null}
         </span>
       ),
@@ -150,7 +144,6 @@ export function Releases({
     {
       id: 'by',
       header: 'By',
-      // Absent on a Deploy written before its requester was recorded.
       cell: (row) =>
         row.requestedBy ?? <span className="text-muted-foreground">—</span>,
       sortable: true,
@@ -228,7 +221,6 @@ export function Releases({
   );
 }
 
-/** Reports by toast, since the reload after a rollback replaces the table. */
 function RollbackButton({
   deploy,
   onDone,

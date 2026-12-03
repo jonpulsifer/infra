@@ -18,10 +18,6 @@ func portMismatch(port int, want int, name string) string {
 	return fmt.Sprintf("on port %d, expected %d (%s)", port, want, name)
 }
 
-// where is the switch port the device's attested LLDP neighbour names, from
-// a pass at or after since, or why it cannot say. The neighbour must be a
-// NetBox switch, found by its chassis ID. Only facts the session's AK signed
-// count.
 func (r *Reconciler) where(ctx context.Context, d Device, since time.Time) (int, string) {
 	a := d.Attested
 	switch {
@@ -46,13 +42,6 @@ func (r *Reconciler) where(ctx context.Context, d Device, since time.Time) (int,
 	return 0, fmt.Sprintf("the attested port %d is on %s, which no NetBox switch has", port, netbox.Plain(a.Switch))
 }
 
-// Admit is an intake pass's install, called by the verifier after the pass's
-// signed confirm and before it answers the install code. It checks the
-// planned device against its declaration, starts its provision when one is asked for or allowed, and
-// renders its config under the code. Only nil means the config waits for the
-// code; the pass stands either way. Admit and a reconcile pass never run at
-// once, so one Workflow starts for the device. A new run starts only once
-// the render's gates pass, so no run wipes a disk it cannot install.
 func (r *Reconciler) Admit(ctx context.Context, req RenderRequest) error {
 	if r.Installer == nil {
 		return unavailable("the fleet has no installer")
@@ -109,12 +98,6 @@ func (r *Reconciler) Admit(ctx context.Context, req RenderRequest) error {
 	return r.Installer.Render(ctx, req)
 }
 
-// hookosAfterSuccess journals once per run that a planned device attested
-// from HookOS after its provision Workflow succeeded and before its node read
-// its config: the firmware did not boot the installed disk. A device with a
-// desired_action set is on its way to a run that netboots on purpose, and is
-// no failure. The Workflow's annotation keeps the journal once across a
-// restart.
 func (r *Reconciler) hookosAfterSuccess(ctx context.Context, d Device, uuid string) error {
 	if d.DesiredAction != "none" || !strings.HasPrefix(d.LastWorkflow, "provision-"+d.Name+"-") {
 		return nil
@@ -148,9 +131,6 @@ func (r *Reconciler) hookosAfterSuccess(ctx context.Context, d Device, uuid stri
 	return nil
 }
 
-// Expected says whether fleetd expects the machine with the serial in
-// HookOS: its device is planned, or its last run has not finished. A serial
-// NetBox does not hold is not expected; a failed lookup is an error.
 func (r *Reconciler) Expected(ctx context.Context, serial string) (bool, error) {
 	d, err := r.NetBox.BySerial(ctx, r.Config.Site, serial)
 	if errors.Is(err, ErrNoDevice) {
@@ -175,8 +155,6 @@ func (r *Reconciler) Expected(ctx context.Context, serial string) (bool, error) 
 	return !Finished(wf.State()), nil
 }
 
-// provisionRunning says whether the device's last_workflow is a provision
-// that has not finished, such as the run that netbooted it.
 func (r *Reconciler) provisionRunning(ctx context.Context, d Device) bool {
 	if !strings.HasPrefix(d.LastWorkflow, "provision-"+d.Name+"-") {
 		return false
@@ -185,11 +163,6 @@ func (r *Reconciler) provisionRunning(ctx context.Context, d Device) bool {
 	return err == nil && !Finished(wf.State())
 }
 
-// provisionWhy says why an admitted device starts no provision, or "" when
-// it starts one: the owner asked for it, or the device never ran a Workflow
-// and FLEET_AUTO_PROVISION lets a worker go. A
-// control plane never provisions on its own: its install hands it the
-// cluster's CA keys, so the owner sets desired_action by hand.
 func (r *Reconciler) provisionWhy(d Device) string {
 	switch {
 	case d.DesiredAction == "provision":
@@ -208,9 +181,6 @@ func (r *Reconciler) provisionWhy(d Device) string {
 	return ""
 }
 
-// missing names the declared fields a planned device lacks. Terraform
-// applies them from the nodes file, so an empty one is an apply that has not
-// run, and the owner fixes it there.
 func missing(d Device) []string {
 	var m []string
 	for _, f := range []struct {
@@ -234,9 +204,6 @@ func missing(d Device) []string {
 	return m
 }
 
-// checkDeclared refuses a device that git's declaration does not fully
-// describe in NetBox, or whose intake pass attested a switch port other than
-// its expected_port. It writes the journal and nothing else.
 func (r *Reconciler) checkDeclared(ctx context.Context, d Device) error {
 	why := ""
 	if m := missing(d); len(m) > 0 {

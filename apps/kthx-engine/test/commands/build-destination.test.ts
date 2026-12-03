@@ -1,5 +1,3 @@
-// The installation's registry is a namespace, and no registry accepts a
-// namespace as a repository.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
@@ -30,7 +28,6 @@ import {
 const database = withIsolatedDatabase();
 const baseManifest = await fixtureManifest();
 
-/** A namespace, not a repository. */
 const REGISTRY = baseManifest.supplyChain.registry;
 const BUNDLE_DIGEST =
   'sha256:3f5cbbc2a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c';
@@ -131,7 +128,6 @@ describe('the destination dispatch hands a route', () => {
     );
     expect(result.ok).toBe(true);
 
-    // A registry refuses a bare namespace as NAME_INVALID, before auth matters.
     expect(route.built[0]?.spec.destinations[0]).not.toBe(REGISTRY);
     expect(route.built[0]?.spec.destinations[0]).toBe(
       `${REGISTRY}/infra/spindrift-demo`,
@@ -163,7 +159,6 @@ describe('the destination dispatch hands a route', () => {
     const web = await seedBuild({ app: 'shop', component: 'web' });
     await dispatchBuild({ buildId: web.id, route: 'hosted' }, context);
 
-    // A second App name, because seeding reuses neither row.
     const worker = await seedBuild({ app: 'shop2', component: 'worker' });
     await dispatchBuild({ buildId: worker.id, route: 'hosted' }, context);
 
@@ -179,8 +174,6 @@ describe('the destination dispatch hands a route', () => {
 
     await dispatchBuild({ buildId: build.id, route: 'hosted' }, routing(route));
 
-    // Retention counts immutable tags, so pushing only `latest` would leave one
-    // tag that every build overwrites.
     expect(route.built[0]?.spec.tags).toEqual(artifactTags(BUNDLE_DIGEST));
     expect(route.built[0]?.spec.tags).toContain(
       `sha256-${BUNDLE_DIGEST.slice('sha256:'.length)}`,
@@ -197,11 +190,8 @@ describe('the destination dispatch hands a route', () => {
     );
 
     expect(result.ok).toBe(false);
-    // A NAME_INVALID at the push step would surface only after the build ran.
     expect(route.built).toHaveLength(0);
 
-    // No later tick makes the name legal, so the Build is closed out, not left
-    // PENDING.
     const [stored] = await ctx.db
       .select({ status: builds.status })
       .from(builds)

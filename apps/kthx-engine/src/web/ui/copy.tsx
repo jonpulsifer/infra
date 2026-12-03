@@ -1,12 +1,7 @@
-/**
- * Values meant to be pasted elsewhere. `Ref` shortens each kind for display and
- * always copies the full value.
- */
 import { Check, Copy } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { cn } from './utils.ts';
 
-/** True when the value reached the clipboard. */
 export async function copyValue(value: string): Promise<boolean> {
   try {
     const clipboard = navigator.clipboard;
@@ -14,7 +9,6 @@ export async function copyValue(value: string): Promise<boolean> {
     await clipboard.writeText(value);
     return true;
   } catch {
-    // Denied, an insecure origin, or no clipboard. The value stays selectable.
     return false;
   }
 }
@@ -27,7 +21,6 @@ export function CopyButton({
   className,
 }: {
   readonly value: string;
-  /** What is being copied, for the control's accessible name. */
   readonly label?: string;
   readonly className?: string;
 }) {
@@ -68,7 +61,6 @@ export function CopyButton({
 
 export type RefKind = 'digest' | 'commit' | 'url' | 'id';
 
-/** Twelve digest characters as registry UIs show, and seven as git does. */
 function shorten(value: string, kind: RefKind): string {
   if (kind === 'commit') return value.slice(0, 7);
   if (kind === 'id') return value.slice(0, 8);
@@ -87,7 +79,6 @@ export function Ref({
 }: {
   readonly value: string;
   readonly kind: RefKind;
-  /** Shown beside the hash, such as a commit's headline. Never copied. */
   readonly headline?: string | null;
   readonly href?: string;
   readonly className?: string;

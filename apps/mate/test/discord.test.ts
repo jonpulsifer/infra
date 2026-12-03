@@ -295,7 +295,6 @@ const APP = '1509024936717455001';
 const EXTRA_GUILD = '1509024936717455002';
 const VOICE_CHANNEL = '1509024937422356999';
 
-/** A bridge on the other end of the voice link, already through its hello. */
 async function bridged(voice: Voice) {
   const frames: string[] = [];
   const socket = {

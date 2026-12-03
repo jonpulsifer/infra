@@ -40,7 +40,5 @@
     ];
   };
 
-  # fileSystems come from the installer modules on the ISO and netboot images.
-
   swapDevices = [ ];
 }

@@ -1,7 +1,3 @@
-/**
- * Turns what a person types into a point and its MSC city page: a configured
- * place, a Tempest station, "lat,lon", or any name MSC's city search knows.
- */
 import { type Point, parsePoint, zoneForCity } from './geo.ts';
 import { type CityRef, nearestCity, searchCities } from './msc.ts';
 import type { Tempest } from './tempest.ts';
@@ -19,7 +15,6 @@ export interface Place {
   timezone: string;
 }
 
-/** "debert=45.363,-63.276;halifax=44.649,-63.602", in the order given. */
 export function parsePlaces(value: string): NamedPlace[] {
   const places: NamedPlace[] = [];
   for (const entry of value.split(';')) {
@@ -46,11 +41,8 @@ export class Places {
     readonly named: readonly NamedPlace[],
   ) {}
 
-  /** No query means the first configured place: home. */
   async resolve(query?: string): Promise<Place> {
     const text = query?.trim() ?? '';
-    // Uncached here: each upstream call below caches itself, and a place
-    // resolved while Tempest discovery fails must not outlive the outage.
     const found = await this.locate(text);
     const city = await nearestCity(this.upstream, found.point);
     if (!city) {

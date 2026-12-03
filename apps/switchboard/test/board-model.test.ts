@@ -4,7 +4,6 @@ import { FakePbx, iso } from './board-fixtures.ts';
 
 const STRANGER = { name: 'WIRELESS CALLER', number: '6135550108' };
 
-/** A screened caller on line 4 at a dialplan place, having logged `trail`. */
 function line4(
   context: string,
   exten: string,
@@ -34,7 +33,6 @@ describe('the board model', () => {
     const trunk = 'PJSIP/vms-1994-00000001';
     pbx.put('1.1', trunk, line4('from-voipms', '9028261994', 'Goto', 's,1'));
     expect(stage(pbx, 0)).toBe('arrived');
-    // The event logger is a subroutine and leaves the stage where it was.
     pbx.put('1.1', trunk, line4('pbx-event', 's', 'Log', '', 'inbound'));
     expect(stage(pbx, 1)).toBe('arrived');
     pbx.put(
@@ -87,7 +85,6 @@ describe('the board model', () => {
       trail: ['inbound', 'screened', 'lenny'],
       stage: { key: 'held', label: 'held: Robo-Lenny' },
     });
-    // So is the hangup handler.
     pbx.put(
       '1.1',
       trunk,
@@ -120,7 +117,6 @@ describe('the board model', () => {
       'inbound captcha-pass',
     );
     pbx.put('2.1', trunk, human);
-    // Dial's pre-dial handler runs on the desk's leg before Dial marks it.
     pbx.put('2.2', desk, {
       context: 'handset-leg',
       exten: 's',
@@ -254,14 +250,12 @@ describe('the board model', () => {
 
   test('knows the leg a Dial rings by the target it names', () => {
     const pbx = new FakePbx();
-    // A screened caller dialled straight at the agent from the prompt.
     pbx.put(
       '16.1',
       'PJSIP/vms-1994-00000050',
       line4('from-voipms', 's', 'Dial', 'PJSIP/19025550100@elevenlabs,60'),
     );
     pbx.put('16.2', 'PJSIP/elevenlabs-00000051', { app: 'AppDial' });
-    // Another call's leg to the desk is not this Dial's.
     pbx.put('16.3', 'PJSIP/line1-00000052', { app: 'AppDial' });
     expect(pbx.poll(0).calls.map((c) => [c.id, c.stage.label])).toEqual([
       ['16.1', 'with Jonathan'],
@@ -331,7 +325,6 @@ describe('the board model', () => {
       trail: ['inbound', 'screened', 'troll'],
       stage: { key: 'agent', label: 'with Jonathan' },
     });
-    // agent.conf's hangup handler logs the call without moving it.
     pbx.hangup('14.2');
     pbx.put(
       '14.1',
@@ -378,7 +371,6 @@ describe('the board model', () => {
       exten: 'queue',
       vars: { EATEN: '7' },
     });
-    // Its last step was before the seventh caller was eaten.
     pbx.put('10.2', 'PJSIP/vms-1994-00000011', {
       context: 'spam',
       exten: 'lenny',
@@ -395,7 +387,6 @@ describe('the board model', () => {
     const pbx = new FakePbx();
     pbx.put('11.1', 'PJSIP/vms-1994-00000012', line4('spam', 'queue'));
     pbx.poll(40);
-    // The PBX was unreachable in between, and the call ended unseen.
     const view = pbx.hangup('11.1').poll(300);
     expect(view.calls).toHaveLength(0);
     expect(view.recent[0]).toMatchObject({ id: '11.1', seconds: 40 });
@@ -428,7 +419,6 @@ describe('the board model', () => {
       version: '22.8.2',
       uptimeSeconds: 60,
     });
-    // ARI's endpoint list is newer than the scrape.
     const view = pbx.poll(0, [
       { technology: 'PJSIP', resource: 'line2', state: 'online' },
     ]);

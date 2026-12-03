@@ -1,9 +1,3 @@
-/**
- * One mate process: the core every chat surface shares, its timers, and the
- * order it all stops in. The caller brings the process's edges: the parsed
- * config, the clock, the log, the metrics, the cluster, the database, each
- * chat surface's listener and pi's providers.
- */
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import {
@@ -65,27 +59,20 @@ import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
-// A real mint at boot and on a timer keeps `mate_github_app_ready` current
-// even when no turn has pushed.
 const PREFLIGHT_MS = 15 * 60_000;
-// The profile beside the source: the repo root, or /app in the image.
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 export interface SlackSide {
-  /** Where the custodian posts its daily root. */
   readonly api: SlackApi;
   readonly listener: SurfaceListener;
 }
 
 export interface MateSurfaces {
   readonly discord: SurfaceListener;
-  /** Opens Slack, or `null` when mate answers on Discord alone. */
   readonly slack: (() => Promise<SlackSide>) | null;
-  /** The people registry and the web port, or absent when the web surface is off. */
   readonly web?: WebSide | null;
 }
 
-/** Test-only timings and sandbox layout; production leaves every one out. */
 export interface MateTuning {
   readonly threads?: Pick<
     ThreadsDeps,
@@ -96,9 +83,7 @@ export interface MateTuning {
     KubeHandsDeps,
     'ttlMs' | 'readyTimeoutMs' | 'goneTimeoutMs'
   > & { readonly layout?: HandsLayout };
-  /** How long `stop` lets running turns finish. */
   readonly drainMs?: number;
-  /** A GitHub of the test's own. */
   readonly githubApiBase?: string;
 }
 
@@ -107,18 +92,12 @@ export interface MateEdges {
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Instruments;
-  /** The cluster the sandboxes run in, with the CA a sandbox's kubeconfig names. */
   readonly kube: KubeConfig;
-  /** mate closes it last, when it stops. */
   readonly database: Database;
   readonly surfaces: MateSurfaces;
-  /** What MATE_MODEL and the fallback may name; OpenCode Go's and ChatGPT's when absent. */
   readonly providers?: readonly Provider[];
-  /** The process's HTTP routes, where the alert responder answers Alertmanager; absent, it answers nothing. */
   readonly routes?: Routes;
-  /** Given the voice lane once the models are built; absent, the engine apologises. */
   readonly speechEngine?: { setLane(lane: VoiceLane | null): void };
-  /** Given the same lane, and the threads, for calls where the bridge hears and speaks itself. */
   readonly voice?: {
     setLane(lane: VoiceLane | null): void;
     setWork(work: VoiceWorkDeps | null): void;
@@ -132,7 +111,6 @@ interface Chatgpt {
   credentials: PostgresCredentialStore;
 }
 
-/** What a start built, and so what a stop takes down. */
 interface Running {
   threads: Threads;
   hands: KubeHands;
@@ -149,7 +127,6 @@ interface Running {
   timers: (() => void)[];
 }
 
-/** A store with no pool never comes up: its URL or CA is missing. */
 function storeState(db: Database): string {
   if (db.sql === null) return 'down';
   return db.up() ? 'up' : 'migrating';
@@ -170,10 +147,6 @@ export class Mate {
 
   constructor(private readonly edges: MateEdges) {}
 
-  /**
-   * Builds the core, starts Slack, then connects Discord. Throws
-   * `ConfigError` for a model or profile model pi's catalog lacks.
-   */
   async start(): Promise<void> {
     if (this.starting || this.stopping) {
       throw new Error('mate starts once, before it stops');
@@ -203,7 +176,6 @@ export class Mate {
     await this.edges.surfaces.discord.start(running.threads);
   }
 
-  /** Waits for a start under way, then stops everything in order. Never throws. */
   stop(): Promise<void> {
     this.stopping ??= this.shutdown();
     return this.stopping;
@@ -212,14 +184,10 @@ export class Mate {
   private async build(): Promise<Running> {
     const { config, clock, log, metrics, database: db, tuning } = this.edges;
     const { brain: brainConfig, sandbox } = config;
-    // An unreadable key is not fatal: with one replica, refusing to boot would
-    // take both chat surfaces down over the credential for pushing.
     const githubApp = config.githubApp
       ? await this.openGithubApp(config.githubApp)
       : null;
     const kube = new Kube(this.edges.kube);
-    // Only a ChatGPT primary holds the sign-in, so a process answering on
-    // another model can never spend mate's refresh token.
     const credentials =
       this.chatgptPrimary() && db.sql
         ? new PostgresCredentialStore({ db, log, clock, metrics })
@@ -236,8 +204,6 @@ export class Mate {
       clock,
       metrics,
     });
-    // Voice never keeps text mate from booting: a model pi's catalog lacks
-    // leaves the lane off, and the engine apologises to the caller.
     try {
       const voice = profileModel(
         setup,
@@ -305,7 +271,6 @@ export class Mate {
       log.error('the hands could not start', { error: plain(error) });
       return [];
     });
-    // With no database the rows live in memory, and every open is refused.
     const threadStore = db.sql
       ? new PostgresThreadStore(db.sql)
       : new MemoryThreadStore();
@@ -321,7 +286,6 @@ export class Mate {
       log,
       clock,
     });
-    // The dream's own threads are left out of a listing: nothing dreams of dreams.
     const recall = db.sql
       ? new PostgresRecallSource(db.sql, {
           defaultProfile: DEFAULT_PROFILE,
@@ -356,7 +320,6 @@ export class Mate {
       ...tuning?.brain,
     });
     const chatgpt = credentials ? this.openChatgpt(setup, credentials) : null;
-    // A Slack failure is not fatal: a crash loop would take Discord down with it.
     const slack = surfaces.slack
       ? await surfaces.slack().catch((error) => {
           log.error('slack could not be opened; answering on Discord alone', {
@@ -436,7 +399,6 @@ export class Mate {
         responder.fetch(request),
       );
     } else if (responderChannel) {
-      // Still a route: Alertmanager retries a 503 and counts a 404 as failed.
       log.warn('alert responder disabled: Slack or database unavailable');
       this.edges.routes?.set(RESPONDER_PATH, () =>
         Response.json(
@@ -460,10 +422,7 @@ export class Mate {
     if (dreams) void db.ready.then(() => dreams.start());
     else if (config.dreamsChannel)
       log.warn('dreams disabled: Slack or database unavailable');
-    // Before the gateway: a revoked or rate-limited Discord token, or a wait on
-    // the identify budget, must not hold Slack back.
     if (slack) await slack.listener.start(threads);
-    // Not fatal either: a port that cannot be bound leaves Discord and Slack up.
     const webUp = web
       ? await web.start(threads).then(
           () => web,
@@ -550,28 +509,19 @@ export class Mate {
       wakes,
       mcp,
     } = running;
-    // First: envelopes are acked on receipt, so one taken during the drain is
-    // lost for good.
     slack?.listener.stop();
     web?.stop();
-    // The gateway closes keeping its session, so what arrives during the drain
-    // is replayed to the next process; posting is REST and still works.
     surfaces.discord.stop();
     custodian?.stop();
     dreams?.stop();
-    // Alertmanager retries the 503 against the next pod.
     responder?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();
-    // While both surfaces can still post: running turns finish or stay open for
-    // the next process to resume, and queued prompts are told they never started.
     await threads
       .drain(tuning?.drainMs ?? DRAIN_MS)
       .catch((error) => log.warn('drain failed', { error: plain(error) }));
     await hands.shutdown();
     chatgpt?.keeper.stop();
-    // While the surfaces can still post: a sign-in waiting for its code tells
-    // its thread that the code no longer works.
     await chatgpt?.account.stop();
     try {
       await surfaces.discord.close();
@@ -581,8 +531,6 @@ export class Mate {
     await slack?.listener.close();
     await web?.close();
     await mcp?.close().catch(() => {});
-    // Before the pool closes: a refresh still running saves its rotated token,
-    // and one that did not save gets a last try.
     await chatgpt?.credentials.close().catch(() => {});
     await database
       .close()
@@ -615,7 +563,6 @@ export class Mate {
         ...(tuning?.githubApiBase ? { apiBase: tuning.githubApiBase } : {}),
       });
     } catch (error) {
-      // An App id is set, so a key that fails to open reports not ready.
       metrics.githubAppReady(false);
       log.error('the GitHub App could not be opened', {
         keyFile: app.keyFile,
@@ -625,8 +572,6 @@ export class Mate {
     }
   }
 
-  // Read once at boot, so a failure is one log line. Unreadable is not fatal,
-  // for the same reason as the App key.
   private async readSshKey(path: string | null): Promise<string | null> {
     if (!path) return null;
     try {
@@ -640,8 +585,6 @@ export class Mate {
     }
   }
 
-  // Read once at boot, as the SSH key is. The Secret's mount is optional, so
-  // a missing file is the talosconfig not issued yet, not a fault.
   private async readTalosconfig(path: string | null): Promise<string | null> {
     if (!path) return null;
     const file = Bun.file(path);
@@ -682,8 +625,6 @@ export class Mate {
     return bridge;
   }
 
-  // Signed in from chat and kept fresh by the keeper, which tells the router of
-  // each sign-in and refusal.
   private openChatgpt(
     setup: ModelSetup,
     credentials: PostgresCredentialStore,

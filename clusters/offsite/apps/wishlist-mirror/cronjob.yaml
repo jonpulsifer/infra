@@ -1,6 +1,3 @@
-# Rebuilds the mirror from a fresh dump of production on Neon each night.
-# Writes made to the mirror do not survive it. A failed import leaves no
-# database until the next good run; KubeJobFailed alerts on it.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -65,11 +62,6 @@ spec:
                 capabilities:
                   drop: ["ALL"]
           containers:
-            # Neon stamps `pg_attver` on every column a migration adds, and
-            # pg_dump carries the stamp into `ALTER COLUMN ... SET`, which
-            # stock Postgres rejects. Those lines are dropped and nothing else.
-            # The mirror holds no live credentials: production's sessions and
-            # the Google tokens stored at link time stay in production.
             - name: restore
               image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3
               command:

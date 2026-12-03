@@ -190,7 +190,6 @@ describe('joining', () => {
     });
     expect(asked).toEqual([OWNER]);
     await voice.leave(OWNER);
-    // Known now: the gateway's word stands and the API is not asked again.
     await voice.onVoiceStateUpdate({
       guild_id: GUILD,
       user_id: OWNER,
@@ -403,7 +402,6 @@ describe('a mention', () => {
       final: true,
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    // A friend's line is answered too; the owner's second line sees three turns.
     expect(socket.frames.filter((f) => f.type === 'speak')).toEqual([
       { type: 'speak', text: 'heard 1', final: false },
       { type: 'speak', text: '', final: true },
@@ -628,7 +626,6 @@ describe('a mention', () => {
     expect(await peopleTool.execute({})).toBe(
       ['- the owner (Pat): @pat; Crew', '- Pat: @pat; Crew'].join('\n'),
     );
-    // Someone the gateway never listed, heard transmitting, is in the channel.
     await from(socket, { type: 'speaking', userId: BOT, speaking: true });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(await peopleTool.execute({})).toContain(

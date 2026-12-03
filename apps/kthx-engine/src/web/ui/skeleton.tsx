@@ -1,7 +1,3 @@
-/**
- * Placeholder blocks in the shape of content still loading. Hidden from screen
- * readers, since each screen owns its loading sentence.
- */
 import { cn } from './utils.ts';
 
 export function Skeleton({ className }: { className?: string }) {
@@ -17,7 +13,6 @@ export function Skeleton({ className }: { className?: string }) {
   );
 }
 
-/** The last line is short, since equal-length bars read as a table. */
 export function SkeletonText({ lines = 3 }: { lines?: number }) {
   return (
     <div className="flex flex-col gap-2">
@@ -31,7 +26,6 @@ export function SkeletonText({ lines = 3 }: { lines?: number }) {
   );
 }
 
-/** Rows padded as `DataTable` pads its cells. */
 export function SkeletonRows({ rows = 6 }: { rows?: number }) {
   return (
     <div className="flex flex-col divide-y divide-border-soft">

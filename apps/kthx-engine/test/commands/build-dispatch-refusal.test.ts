@@ -1,5 +1,3 @@
-// runBuildPass drops every refusal, so dispatch writes each one to the attempt
-// log itself, once per distinct sentence.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { asc, desc, eq } from 'drizzle-orm';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
@@ -34,7 +32,6 @@ const BUNDLE_DIGEST =
   'sha256:3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03';
 const DEPOT_LOCATION = `gs://bluenose-spindrift-source/${BUNDLE_DIGEST.slice(7)}.tgz`;
 
-/** Federation that impersonates, then gets a 403 from signBlob. */
 function cloudThatCannotSign() {
   return async (request: Request): Promise<Response> => {
     if (request.url.includes(':signBlob')) {
@@ -124,7 +121,6 @@ describe('a dispatch refusal the operator can see', () => {
     } as CommandContext;
   }
 
-  /** Every log line written against one Build, oldest first. */
   async function linesFor(
     context: CommandContext,
     buildId: number,
@@ -194,8 +190,6 @@ describe('a dispatch refusal the operator can see', () => {
 
   describe('a refusal no later tick can clear', () => {
     test('closes the Build out rather than retrying it forever', async () => {
-      // Staging happens where the Build is created, so no later tick supplies a
-      // location.
       const context = withFederation(FEDERATION);
       const build = await seedBuild({ location: null });
 
@@ -227,7 +221,6 @@ describe('a dispatch refusal the operator can see', () => {
         .limit(1);
       expect(status?.eventType).toBe('status');
       expect(status?.phase).toBe('FAILED');
-      // The platform held the bundle, so the developer is not to blame.
       expect(status?.reason).toBe('ARTIFACT_UNAVAILABLE');
       expect(status?.blame).toBe('platform');
     });
@@ -235,8 +228,6 @@ describe('a dispatch refusal the operator can see', () => {
 
   describe('a refusal a later tick can clear', () => {
     test('leaves the Build PENDING and records what it is waiting on', async () => {
-      // Nothing is wrong with the row, so once federation is configured a later
-      // tick dispatches it.
       const context = withFederation(null);
       const build = await seedBuild();
 
@@ -268,8 +259,6 @@ describe('a dispatch refusal the operator can see', () => {
     });
 
     test('records the signing failure build 13 sat two hours in', async () => {
-      // Impersonation works but signBlob is refused, as with only
-      // workloadIdentityUser granted.
       const context = withFederation({
         ...FEDERATION,
         fetch: cloudThatCannotSign(),
@@ -282,7 +271,6 @@ describe('a dispatch refusal the operator can see', () => {
       expect(row.status).toBe('PENDING');
       const [line] = await linesFor(context, build.id);
       expect(line).toContain('could not mint a signed URL');
-      // The object, never the signed URL.
       expect(line).toContain(DEPOT_LOCATION);
       expect(line).not.toContain('X-Goog-Signature');
     });
@@ -306,7 +294,6 @@ describe('a dispatch refusal the operator can see', () => {
     });
 
     test('a Target threshold no route meets names the Target and the route', async () => {
-      // The threshold and the routes are both configuration, so this waits.
       await ctx.db
         .update(targets)
         .set({ minBuildLevel: 3 })
@@ -326,8 +313,6 @@ describe('a dispatch refusal the operator can see', () => {
     });
 
     test('a Target no configured route can serve is recorded by the loop itself', async () => {
-      // runBuildPass skips a Build with no route before dispatchBuild runs, so
-      // the loop records the refusal.
       const context = {
         ...withFederation(FEDERATION),
         adapters: { ...ctx.adapters, build: () => null },
@@ -346,7 +331,6 @@ describe('a dispatch refusal the operator can see', () => {
 
   describe('repeat suppression', () => {
     test('a Build refused every tick is written down once', async () => {
-      // The loop runs at 1Hz and the refusal is durable, so it is written once.
       const context = withFederation(null);
       const build = await seedBuild();
 
@@ -369,7 +353,6 @@ describe('a dispatch refusal the operator can see', () => {
     });
 
     test('a refusal that changes is news, and is written again', async () => {
-      // Suppression is per sentence, not per Build.
       const build = await seedBuild();
       const unconfigured = withFederation(null);
       const unsigned = withFederation({
@@ -389,8 +372,6 @@ describe('a dispatch refusal the operator can see', () => {
     });
 
     test('a Build that dispatches stops waiting, so a later refusal reports again', async () => {
-      // The claim clears the sentence, so a later refusal is not suppressed
-      // against an attempt that is over.
       const build = await seedBuild();
       const unconfigured = withFederation(null);
       const configured = withFederation({

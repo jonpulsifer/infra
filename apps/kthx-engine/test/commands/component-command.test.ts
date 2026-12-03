@@ -1,5 +1,3 @@
-// Components off one image differ only by entrypoint. The Deploy pins it, and a
-// rollback restores it with the artifact.
 import { describe, expect, test } from 'bun:test';
 import { desc, eq } from 'drizzle-orm';
 import { workloadContainer } from '../../src/adapters/deploy/cloudrun/service.ts';
@@ -45,7 +43,6 @@ const manifest = await fixtureManifest();
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
 const clock: Clock = { now: () => FROZEN };
 
-/** The one image every Build here produces, as in a monolith. */
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 
 function registryOf(deployAdapter: FakeDeployAdapter): AdapterRegistry {
@@ -83,7 +80,6 @@ function loopContext(adapter: FakeDeployAdapter): DeployLoopContext {
   };
 }
 
-/** One App and one Kubernetes Target; Components are added per test. */
 async function fixture() {
   const db = database().db;
   const [app] = await db
@@ -110,7 +106,6 @@ async function fixture() {
   };
 }
 
-/** A Component of the App, with whatever entrypoint it declares at creation. */
 async function component(
   appId: string,
   name: string,
@@ -132,7 +127,6 @@ async function component(
   return row!;
 }
 
-/** A `SUCCEEDED` Build of the shared image, at the given commit. */
 async function build(componentId: string, commit: string) {
   const [row] = await database()
     .db.insert(builds)
@@ -152,7 +146,6 @@ async function build(componentId: string, commit: string) {
   return row!;
 }
 
-/** Ship one Build to the Target and run the loop to a verdict. */
 async function ship(
   adapters: AdapterRegistry,
   adapter: FakeDeployAdapter,
@@ -234,11 +227,8 @@ describe('one image, two Components, two entrypoints', () => {
     );
 
     const desired = adapter.applied[0]!.desired;
-    // Absent from the document when the row is null.
     expect(desired.command).toBeUndefined();
     expect(desired.args).toBeUndefined();
-    // `[]` in the values: the chart's `with` skips an empty list as it skips an
-    // absent key.
     const values = appValues(
       desired,
       `ghcr.io/example/monolith@${DIGEST}`,
@@ -272,8 +262,6 @@ describe('one image, two Components, two entrypoints', () => {
       (await build(plain.id, 'abcdef0')).id,
     );
 
-    // Rendered from the same documents, so neither adapter drops the
-    // entrypoint.
     const renderContext = {
       project: 'bluenose',
       image: `ghcr.io/example/monolith@${DIGEST}`,
@@ -287,8 +275,6 @@ describe('one image, two Components, two entrypoints', () => {
     expect(stated.command).toEqual(['/app/bin/worker']);
     expect(stated.args).toEqual(['--queue', 'default']);
 
-    // Absent here, unlike the chart: Cloud Run reads an empty `command` as an
-    // override that runs nothing.
     const own = workloadContainer(adapter.applied[1]!.desired, renderContext);
     expect(own).not.toHaveProperty('command');
     expect(own).not.toHaveProperty('args');
@@ -321,7 +307,6 @@ describe('the edit writes a Component and leaves a Deploy to be pressed', () => 
     expect(edited.value.command).toEqual(['/app/bin/cleanup']);
     expect(edited.value.args).toBeNull();
     expect(edited.value.pendingRelease).toEqual([label]);
-    // The row changed, and nothing is applied until a Deploy is pressed.
     expect(adapter.applied).toHaveLength(1);
     const [row] = await database()
       .db.select()
@@ -347,7 +332,6 @@ describe('the edit writes a Component and leaves a Deploy to be pressed', () => 
       (await build(worker.id, 'abcdef0')).id,
     );
 
-    // The pin tells a repeat from a change.
     const same = await setComponentCommand(
       {
         componentId: worker.id,
@@ -413,8 +397,6 @@ describe('the entrypoint round-trips through the pinned document', () => {
     expect(adapter.applied).toHaveLength(2);
     expect(adapter.applied[1]?.desired.command).toEqual(['/app/bin/cleanup']);
     expect(adapter.applied[1]?.desired.args).toEqual(['--all']);
-    // desiredStateFor spreads deploy.desired, so the pinned row is what is
-    // applied.
     const [newest] = await database()
       .db.select()
       .from(deploys)
@@ -452,8 +434,6 @@ describe('the entrypoint round-trips through the pinned document', () => {
 });
 
 describe('a rollback and the entrypoint the older release ran with', () => {
-  // An entrypoint says how the artifact runs, so a rollback replays it. Reach,
-  // auth and expose say where it answers, so they do not.
   test('the older release keeps its entrypoint, and the rollback runs it', async () => {
     const { app, target } = await fixture();
     const worker = await component(app.id, 'worker', {
@@ -485,8 +465,6 @@ describe('a rollback and the entrypoint the older release ran with', () => {
       .from(deploys)
       .where(eq(deploys.componentId, worker.id))
       .orderBy(deploys.id);
-    // The older release still names its entrypoint, and the rollback's new
-    // intent carries it forward.
     expect(rows.map(({ desired }) => desired.command)).toEqual([
       ['/app/bin/worker'],
       ['/app/bin/worker-v2'],
@@ -496,7 +474,6 @@ describe('a rollback and the entrypoint the older release ran with', () => {
     expect(adapter.applied[2]?.desired.command).toEqual(['/app/bin/worker']);
   });
 
-  // A schedule says how the artifact runs, so it replays with the entrypoint.
   test('a rollback restores the cadence the release ran on', async () => {
     const { app, target } = await fixture();
     const nightly = await component(app.id, 'nightly');
@@ -511,7 +488,6 @@ describe('a rollback and the entrypoint the older release ran with', () => {
     const newer = await build(nightly.id, 'bcdef01');
 
     await ship(adapters, adapter, nightly.id, target.id, older.id);
-    // Edited between the releases, so today's Component disagrees with the pin.
     await database()
       .db.update(components)
       .set({ schedule: '0 5 * * *' })
@@ -581,12 +557,8 @@ describe('a rollback and the entrypoint the older release ran with', () => {
     expect(placed?.desired.schedule).toBe('0 3 * * *');
   });
 
-  // A rollback that replayed the pinned reach would republish what an operator
-  // withdrew.
   test('a rollback does not put back a reach somebody withdrew', async () => {
     const { app, target } = await fixture();
-    // The fixture's Target asserts no `reaches`, and a public Component needs
-    // one.
     await database()
       .db.update(targets)
       .set({ reaches: ['none', 'private', 'public'] })
@@ -603,7 +575,6 @@ describe('a rollback and the entrypoint the older release ran with', () => {
     const newer = await build(web.id, 'bcdef01');
 
     await ship(adapters, adapter, web.id, target.id, older.id);
-    // Withdrawn from the public internet between the releases.
     await database()
       .db.update(components)
       .set({ reach: 'none' })
@@ -624,7 +595,6 @@ describe('a rollback and the entrypoint the older release ran with', () => {
       .orderBy(desc(deploys.id))
       .limit(1);
 
-    // The older release was public; the rollback's own intent is not.
     expect(placed?.buildId).toBe(older.id);
     expect(placed?.desired.reach).toBe('none');
   });

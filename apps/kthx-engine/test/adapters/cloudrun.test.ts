@@ -1,8 +1,3 @@
-/**
- * The Cloud Run deploy adapter against a fake runtime API. The document carries
- * an image and nothing that could build, phases come from the revision, and a
- * tightening reach writes the policy before the Service.
- */
 import { describe, expect, test } from 'bun:test';
 import { CloudRunDeployAdapter } from '../../src/adapters/deploy/cloudrun/index.ts';
 import { cloudRunJob } from '../../src/adapters/deploy/cloudrun/job.ts';
@@ -112,7 +107,6 @@ describe('§4: never the build-from-source path', () => {
     expect(template.containers[0]?.image).toBe(
       'registry.example.test/shop@sha256:abc',
     );
-    // The runtime would build from either of these.
     expect(service).not.toHaveProperty('buildConfig');
     expect(template).not.toHaveProperty('source');
     expect(JSON.stringify(service)).not.toContain('sourceArchive');
@@ -144,8 +138,6 @@ describe('§9: reach and auth reach the runtime as two mechanisms', () => {
   });
 
   test('only a public reach with no auth disables the invoker check', async () => {
-    // The open cell uses `invokerIamDisabled`, since org policy refuses an
-    // `allUsers` binding. The empty policy write strips any existing binding.
     for (const [reach, auth] of [
       ['none', 'none'],
       ['private', 'proxy'],
@@ -169,7 +161,6 @@ describe('§9: reach and auth reach the runtime as two mechanisms', () => {
   });
 
   test('tightening writes the policy before the Service, opening after it', async () => {
-    // Asserted on the request log, since the end state cannot show the order.
     const tightening = adapterFor();
     await drain(
       tightening.adapter.apply(
@@ -203,7 +194,6 @@ describe('§9: reach and auth reach the runtime as two mechanisms', () => {
   });
 
   test('a deploy whose policy assert fails is red, not quietly open', async () => {
-    // On the public cell the empty policy strips any stale `allUsers` binding.
     const { adapter } = adapterFor({ refuseIam: permissionDenied() });
     const { verdict } = await drain(
       adapter.apply(target(), desired({ reach: 'public', auth: 'none' })),
@@ -215,8 +205,6 @@ describe('§9: reach and auth reach the runtime as two mechanisms', () => {
   });
 
   test('a 404 excuses a policy that grants nothing, and only that one', async () => {
-    // A resource not there yet has no policy, and a Service's policy never
-    // grants, so a `404` on either direction proceeds.
     for (const exposure of [
       { reach: 'public', auth: 'none' },
       { reach: 'private', auth: 'none' },
@@ -230,8 +218,6 @@ describe('§9: reach and auth reach the runtime as two mechanisms', () => {
       expect(verdict.phase).toBe('LIVE');
     }
 
-    // A scheduled Job's policy grants the scheduler's identity; without it the
-    // cadence could never fire.
     const granting = adapterFor({
       refuseIam: { status: 404, body: { error: { status: 'NOT_FOUND' } } },
     });
@@ -253,7 +239,6 @@ describe('§6: phases come from the revision', () => {
     const { events, verdict } = await drain(adapter.apply(target(), desired()));
 
     expect(verdict.phase).toBe('LIVE');
-    // The default fake reports reconciling before ready.
     const phases = events
       .filter((event) => event.type === 'status')
       .map((event) => (event.type === 'status' ? event.phase : ''));
@@ -264,7 +249,6 @@ describe('§6: phases come from the revision', () => {
   test('the platform names its own, and the name comes back on the verdict', async () => {
     const { adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(target(), desired()));
-    // Core mints no address for this Target, so the verdict must carry one.
     expect(verdict.phase).toBe('LIVE');
     if (verdict.phase === 'LIVE') {
       expect(verdict.url).toBe('https://shop-web.run.example.test');
@@ -333,18 +317,14 @@ describe('§6: phases come from the revision', () => {
 
 describe('the write is asynchronous, and the document is checked', () => {
   test('apply survives the window in which the Service is not there yet', async () => {
-    // The `PATCH` answers with an Operation and creates the Service behind it,
-    // so a `GET` right after a first deploy can come back `404`.
     const { api, adapter } = adapterFor({ createLatencyReads: 3 });
     const { events, verdict } = await drain(adapter.apply(target(), desired()));
 
     expect(verdict.phase).toBe('LIVE');
-    // An absent Service reads as still applying, not a failure.
     const phases = events
       .filter((event) => event.type === 'status')
       .map((event) => (event.type === 'status' ? event.phase : ''));
     expect(phases).toEqual(['APPLYING', 'WAITING', 'LIVE']);
-    // Three reads that found nothing, then the ones that found it.
     expect(api.pathsOf('GET').length).toBeGreaterThan(3);
   });
 
@@ -354,15 +334,12 @@ describe('the write is asynchronous, and the document is checked', () => {
 
     const write = api.requests.find((request) => request.method === 'PATCH');
     expect(write?.url).toContain('allowMissing=true');
-    // An operation is polled by its `name`.
     const operation = api.operations[0];
     expect(operation?.name).toMatch(/\/operations\//);
     expect(operation?.done).toBe(false);
   });
 
   test('a Service naming a field the schema does not define is refused', async () => {
-    // Google's protobuf-JSON parsers refuse an unknown member, and so does the
-    // fake.
     const api = new FakeCloudRun();
     const refused = await api.fetch(
       new Request(
@@ -424,7 +401,6 @@ describe('observe and destroy', () => {
   test('a ref from another project is not read against this one', async () => {
     const { adapter } = adapterFor();
     await drain(adapter.apply(target(), desired()));
-    // A Target can be reconnected to a different project.
     const elsewhere = 'projects/other/locations/somewhere/services/shop-web';
     expect(await adapter.observe(target(), elsewhere)).toBeNull();
   });
@@ -485,7 +461,6 @@ describe('§13: one probe, three answers', () => {
       kind: 'carried',
     });
 
-    // With the service off in this project, no revision can be placed.
     const off = adapterFor({ refuseList: serviceDisabled() });
     const disabled = (await off.adapter.inspect(target())).surface;
     expect(disabled.kind).toBe('absent');
@@ -495,8 +470,6 @@ describe('§13: one probe, three answers', () => {
   });
 
   test('a switch off in the billing project is named, and settles nothing here', async () => {
-    // GCP refuses a call whose consumer project, the one the token bills, has
-    // the service off, and its ErrorInfo names that project.
     const { adapter } = adapterFor({
       refuseList: serviceDisabled('example-billing'),
     });
@@ -516,8 +489,6 @@ describe('§13: one probe, three answers', () => {
   });
 
   test('but a refusal establishes nothing about what is here', async () => {
-    // Neither refusal says the runtime is absent, and a cloud API answers `404`
-    // for a project this identity cannot see as readily as for a missing one.
     for (const refuseList of [
       permissionDenied(),
       { status: 404, body: { error: { message: 'no project' } } },
@@ -534,7 +505,6 @@ describe('§8 and §32: what this Target is honest about', () => {
   test('no egress filtering is advertised', async () => {
     const { adapter } = adapterFor();
     const { discovery } = await adapter.inspect(target());
-    // Egress filtering means a by-name allowlist, which this backend lacks.
     expect(discovery.egressFiltering).toBe(false);
   });
 
@@ -586,8 +556,6 @@ describe('§8 and §32: what this Target is honest about', () => {
 });
 
 describe('§20: the Datastore capability follows the vessel network', () => {
-  // Not probed: both engines sit behind PSC endpoints in the vessel network,
-  // so the network's presence gates both.
   test('a vessel with no network cannot host a Datastore', async () => {
     const { adapter } = adapterFor();
     const { discovery } = await adapter.inspect(target());
@@ -650,8 +618,6 @@ describe('the identity a revision runs as', () => {
   });
 
   test('is absent rather than invented where the Target names none', () => {
-    // Left out, the runtime falls back to the project's default compute
-    // account and refuses the apply without `iam.serviceAccounts.actAs` on it.
     const document = cloudRunService(desired({}), {
       project: 'example-vessel',
       image: 'registry.example.test/shop@sha256:abc',
@@ -667,8 +633,6 @@ describe('§16: the Service submits to the project’s own admission policy', ()
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(target(), desired()));
 
-    // Cloud Run treats a Service naming no policy as having none, which
-    // `run.allowedBinaryAuthorizationPolicies` refuses.
     expect(api.service('shop-web')).toHaveProperty('binaryAuthorization', {
       useDefault: true,
     });
@@ -722,7 +686,6 @@ describe('§3: a job is a Job with no cadence of its own', () => {
   };
 
   test('the whole document is the doubled template and nothing else', () => {
-    // Asserted whole, since only an exact comparison sees an absence.
     expect(
       cloudRunJob(
         job({
@@ -753,8 +716,6 @@ describe('§3: a job is a Job with no cadence of its own', () => {
           'kthx-engine-component': 'nightly',
           'kthx-engine-deploy': 'deploy-1',
         },
-        // `Job.template` is an ExecutionTemplate whose own `template` is the
-        // TaskTemplate; a Service nests once.
         template: {
           serviceAccount: 'runtime@example-vessel.iam.gserviceaccount.com',
           containers: [
@@ -775,8 +736,6 @@ describe('§3: a job is a Job with no cadence of its own', () => {
               resources: { limits: { cpu: '1', memory: '512Mi' } },
             },
           ],
-          // Matches the chart CronJob's `backoffLimit: 0`; the runtime's
-          // default is 3.
           maxRetries: 0,
         },
       },
@@ -784,7 +743,6 @@ describe('§3: a job is a Job with no cadence of its own', () => {
   });
 
   test('nothing that answers "who may route to this" is rendered', async () => {
-    // The Job resource has no `ingress` member, and nothing routes to a Job.
     const document = cloudRunJob(job(), RENDER);
     expect(document).not.toHaveProperty('ingress');
     expect(JSON.stringify(document)).not.toContain('containerPort');
@@ -801,13 +759,10 @@ describe('§3: a job is a Job with no cadence of its own', () => {
     expect(api.job('shop-nightly')).toBeDefined();
     expect(api.service('shop-nightly')).toBeUndefined();
     expect(verdict.phase).toBe('LIVE');
-    // A Job has no `uri` member.
     if (verdict.phase === 'LIVE') expect(verdict.url).toBeUndefined();
   });
 
   test('the Service nesting would be refused by the API, not silently taken', async () => {
-    // Google's protobuf-JSON parsers reject an unknown member, so a Job nested
-    // like a Service fails with a message about a field name.
     const { api } = adapterFor();
     const response = await api.fetch(
       new Request(
@@ -831,7 +786,6 @@ describe('§3: a job is a Job with no cadence of its own', () => {
     const { verdict } = await drain(adapter.apply(target(), job()));
     expect(verdict.phase).toBe('LIVE');
 
-    // The empty policy is written, so removing a schedule removes the grant.
     expect(api.scheduled()).toEqual([]);
     expect(api.jobPolicy('shop-nightly')).toEqual({ policy: { bindings: [] } });
     expect(await api.tick()).toEqual([]);
@@ -858,7 +812,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
     const { verdict } = await drain(adapter.apply(scheduling(), nightly()));
     expect(verdict.phase).toBe('LIVE');
 
-    // Asserted whole, since only an exact comparison sees an absence.
     expect(api.schedule('shop-nightly')).toEqual({
       name: 'projects/example-vessel/locations/somewhere/jobs/shop-nightly',
       schedule: '0 3 * * *',
@@ -875,8 +828,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('an execution appears that nobody asked for', async () => {
-    // The fire authenticates as the runtime account and is admitted only by
-    // the Job's own policy.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(scheduling(), nightly()));
 
@@ -905,8 +856,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('the grant is on the Job, so it cannot run another Component', async () => {
-    // Every workload in the vessel shares the runtime account, so a
-    // project-level grant would let one App's schedule fire another's job.
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(scheduling(), nightly()));
     await drain(
@@ -927,8 +876,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('dropping the schedule stops the firing, and clears the grant', async () => {
-    // The scheduler job is deleted before the new template is applied, so the
-    // old cadence never fires the new revision.
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(scheduling(), nightly()));
     expect(api.scheduled()).toHaveLength(1);
@@ -955,7 +902,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('destroy takes the schedule with the Job', async () => {
-    // A scheduler job left behind would keep calling `jobs.run`.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(scheduling(), nightly()));
 
@@ -965,8 +911,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('re-deploying patches the schedule rather than replacing it', async () => {
-    // Cloud Scheduler has no create-or-update: `jobs.create` answers `409` for
-    // an existing name and `jobs.patch` answers `404` for a missing one.
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(scheduling(), nightly()));
 
@@ -978,8 +922,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
     expect(verdict.phase).toBe('LIVE');
     expect(api.scheduled()).toHaveLength(1);
     expect(api.schedule('shop-nightly')?.schedule).toBe('30 4 * * 1');
-    // One PATCH and no DELETE first, which would leave a window with nothing
-    // scheduled and let a failed create stop the cadence silently.
     expect(
       api.requests
         .filter((request) => request.path.startsWith('/v1/'))
@@ -988,7 +930,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a Target naming no identity is refused before anything is written', async () => {
-    // Cloud Scheduler accepts a job with no account and refuses every tick.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(target(), nightly()));
 
@@ -1004,8 +945,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a schedule the far side refuses fails the deploy and takes the grant back', async () => {
-    // Cloud Scheduler answers an unparseable cron with `400 INVALID_ARGUMENT`.
-    // The Job is already up, since the schedule is the last thing `apply` does.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(
       adapter.apply(scheduling(), nightly({ schedule: 'every tuesday' })),
@@ -1017,8 +956,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
       expect(verdict.detail).toContain('every tuesday');
     }
     expect(api.scheduled()).toEqual([]);
-    // The runtime account is shared by every workload in the vessel, so the
-    // grant must not outlive the failed schedule.
     expect(api.jobPolicy('shop-nightly')).toEqual({ policy: { bindings: [] } });
     const ran = await api.fetch(
       new Request(
@@ -1030,10 +967,7 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a job that declares no schedule does not depend on Cloud Scheduler', async () => {
-    // Clearing an old schedule must not fail a plain job: Cloud Scheduler
-    // serves fewer regions than Cloud Run, and project IAM lags its apply.
     const refusals = [
-      // With the service off there was never a scheduler job to remove.
       { refuseScheduler: serviceDisabled(), residue: false },
       { refuseScheduler: permissionDenied(), residue: true },
       {
@@ -1052,11 +986,9 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
 
       expect(verdict.phase).toBe('LIVE');
       expect(api.job('shop-nightly')).toBeDefined();
-      // The grant goes regardless, so a surviving scheduler job cannot fire.
       expect(api.jobPolicy('shop-nightly')).toEqual({
         policy: { bindings: [] },
       });
-      // A residue this deploy could not clear is logged.
       expect(
         events.some(
           (event) =>
@@ -1067,8 +999,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('destroy raises what apply tolerates', async () => {
-    // A refusal during destroy would leave a scheduler job calling `jobs.run`
-    // at a Job that is gone.
     const { adapter } = adapterFor({ refuseScheduler: permissionDenied() });
     const { verdict } = await drain(adapter.apply(scheduling(), nightly()));
     expect(verdict.phase).toBe('FAILED');
@@ -1080,7 +1010,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a project with Cloud Scheduler switched off destroys a plain job', async () => {
-    // An API never enabled holds no scheduler job.
     const { api, adapter } = adapterFor({ refuseScheduler: serviceDisabled() });
     const { verdict } = await drain(
       adapter.apply(scheduling(), nightly({ schedule: undefined })),
@@ -1092,8 +1021,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('and a refusal that only mentions the words does not count', async () => {
-    // The tolerance reads the ErrorInfo `reason` only, never the human
-    // message.
     const denied = permissionDenied();
     const { adapter } = adapterFor({
       refuseScheduler: {
@@ -1132,7 +1059,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a scheduler job deleted out of band reads back as no cadence', async () => {
-    // The Job looks untouched, but nothing will ever fire it again.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(scheduling(), nightly()));
     expect(await api.tick()).toHaveLength(1);
@@ -1147,8 +1073,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a job that declares no schedule reads back the same way', async () => {
-    // The API answers one `404` for both, so core, which holds the
-    // declaration, tells them apart.
     const { adapter } = adapterFor();
     const { verdict } = await drain(
       adapter.apply(scheduling(), nightly({ schedule: undefined })),
@@ -1159,7 +1083,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a service reports no cadence at all, rather than an absent one', async () => {
-    // `null` would mean a cadence is gone, and a Service never had one.
     const { adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(target(), desired()));
 
@@ -1169,8 +1092,6 @@ describe('§7: a schedule on this backend is a second service in front of the Jo
   });
 
   test('a refusal that does not prove absence is not reported as absence', async () => {
-    // `null` makes core announce a stopped cadence, so only an answer that
-    // proves absence may produce it.
     const api = new FakeCloudRun();
     const denied = permissionDenied();
     const adapter = new CloudRunDeployAdapter({
@@ -1220,8 +1141,6 @@ describe('the ref an adapter hands back names its own collection', () => {
   });
 
   test('a Service ref written before jobs existed still round-trips', async () => {
-    // Stored Service refs carry no kind beside them, so the parser must still
-    // read `/services/`.
     const { api, adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(target(), desired()));
     expect(verdict.ref).toBe(LEGACY_SERVICE_REF);
@@ -1322,10 +1241,6 @@ describe('runtime log tail', () => {
   });
 });
 
-/**
- * A Job runs only when `jobs.run` asks, and a run's log entries are
- * `cloud_run_job`, which a `cloud_run_revision` filter never selects.
- */
 describe('a job is run, and its runs are read', () => {
   const JOB_REF =
     'projects/example-vessel/locations/somewhere/jobs/shop-nightly';
@@ -1350,8 +1265,6 @@ describe('a job is run, and its runs are read', () => {
 
     expect(started.kind).toBe('started');
     if (started.kind !== 'started') return;
-    // The short name, the only form the log filter's `execution_name` label
-    // carries.
     expect(started.execution.name).toBe('shop-nightly-1');
     expect(started.execution.outcome).toBe('running');
     expect(api.pathsOf('POST')).toContain(
@@ -1360,8 +1273,6 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test("sends this run's parameters as the execution's container override", async () => {
-    // A per-execution override leaves the Job's template untouched, so the
-    // next scheduled fire does not inherit this run's parameters.
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(target(), job()));
 
@@ -1402,8 +1313,6 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test('reads the names a run was started with back into its line, never the values', async () => {
-    // Config variables arrive as pinned references, so a plain `value` on the
-    // execution's template can only be a run parameter.
     const { adapter } = adapterFor({
       executions: {
         'shop-nightly': [
@@ -1506,8 +1415,6 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test('reads past the page it wants, because the API orders nothing', async () => {
-    // `executions.list` documents no ordering and takes no `orderBy`, so the
-    // adapter reads past `limit`, sorts, and reports `limit`.
     const oldestFirst = Array.from({ length: 14 }, (_, index) =>
       execution(`shop-nightly-${index + 1}`, {
         startTime: `2026-08-${String(index + 1).padStart(2, '0')}T00:00:00Z`,
@@ -1562,7 +1469,6 @@ describe('a job is run, and its runs are read', () => {
     expect(page.kind).toBe('stream');
     if (page.kind !== 'stream') return;
     expect(page.entries.map((entry) => entry.line)).toEqual(['backing up']);
-    // A run has tasks, not revisions.
     expect(page.entries[0]?.replica).toBe('task 0');
     expect(filters[0]).toContain('resource.type="cloud_run_job"');
     expect(filters[0]).toContain('resource.labels.job_name="shop-nightly"');
@@ -1619,8 +1525,6 @@ describe('restart', () => {
     expect(service.template.containers[0]?.image).toBe(
       'registry.example.test/shop@sha256:abc',
     );
-    // The runtime copies the rest of the template forward, so the masked write
-    // carries annotations only.
     const masked = api.requests.filter(
       (request) =>
         request.method === 'PATCH' && request.url.includes('updateMask'),
@@ -1662,7 +1566,6 @@ describe('restart', () => {
     const api = new FakeCloudRun();
     const adapter = new CloudRunDeployAdapter({
       token: api.token,
-      // The apply lands; only the masked write is refused.
       fetch: async (request) =>
         new URL(request.url).searchParams.has('updateMask')
           ? new Response(JSON.stringify({ error: { message: 'forbidden' } }), {
@@ -1685,8 +1588,6 @@ describe('restart', () => {
     const api = new FakeCloudRun();
     const adapter = new CloudRunDeployAdapter({
       token: api.token,
-      // Only a 404 says the service is gone; an expired token or a runtime
-      // that is down says nothing about whether it is there.
       fetch: async (request) =>
         request.method === 'GET'
           ? new Response(

@@ -1,24 +1,10 @@
-/**
- * A Google ID token, verified with `crypto.subtle` against Google's JWKS: RS256,
- * the issuer, an audience from `KTHX_ID_AUDIENCES`, the expiry and, where the
- * token carries it, `email_verified`. The answer is the token's email, which a
- * site's marker names as its owner.
- *
- * Keys are cached for the JWKS response's `max-age`. An unknown `kid` refetches
- * once, throttled, because Google publishes a key before it signs with it. A
- * failed fetch keeps serving the keys already in hand.
- */
 import { base64urlDecode } from '@repo/archive/bytes';
 import type { Config } from './env.ts';
 
-/** The two spellings Google puts in `iss`. */
 const ISSUERS = new Set(['https://accounts.google.com', 'accounts.google.com']);
 const SKEW_MS = 60_000;
-/** Longer than any ID token, short enough that garbage is cheap. */
 const MAX_TOKEN_BYTES = 8192;
-/** How often an unknown `kid` may cost a fetch. */
 const REFETCH_FLOOR_MS = 5 * 60_000;
-/** What a JWKS with no usable `max-age` is trusted for. */
 const FALLBACK_MAX_AGE_MS = 60 * 60_000;
 const JWKS_TIMEOUT_MS = 5_000;
 
@@ -31,21 +17,15 @@ interface Keys {
   readonly until: number;
 }
 
-// One replica, so a module cache is the whole cache.
 let keys: Keys | null = null;
 let fetching: Promise<Keys> | null = null;
 
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
 
-/** A dotted bearer: a site visitor's OpenAI SDK sends `Bearer <key>` to `/api/ai`. */
 export function looksLikeJwt(token: string): boolean {
   return token.length <= MAX_TOKEN_BYTES && token.split('.').length === 3;
 }
 
-/**
- * The verified email, or `null` when any check fails. Throws only when the
- * JWKS cannot be read and no keys are in hand.
- */
 export async function verifyIdToken(
   token: string,
   config: Pick<Config, 'idAudiences' | 'jwksUrl'>,
@@ -80,8 +60,6 @@ function emailOf(
   if (typeof payload.iat === 'number' && payload.iat * 1000 - SKEW_MS > now) {
     return null;
   }
-  // A service account's token may omit it; a user's says whether Google
-  // verified the address.
   if ('email_verified' in payload && payload.email_verified !== true) {
     return null;
   }
@@ -124,7 +102,6 @@ async function currentKeys(url: string, force: boolean): Promise<Keys> {
   try {
     return await fetching;
   } catch (cause) {
-    // Google briefly unreachable must not lock every owner out.
     if (held !== null) return held;
     throw cause;
   }

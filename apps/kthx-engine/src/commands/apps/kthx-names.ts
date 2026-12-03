@@ -1,17 +1,8 @@
-/**
- * The labels an App mints under kthx's site zone. kthx holds them for the App
- * before an edit stores a name or a Deploy routes one, so an App never takes a
- * site's name and a site never takes an App's.
- */
 import type { KthxClient, KthxTaken } from '../../adapters/kthx.ts';
 import { type DnsZones, isLabel } from '../../domain/naming.ts';
 import { type CommandResult, failed } from '../types.ts';
 import { namesUnder, type Placement } from './names.ts';
 
-/**
- * Each host's single label under `zone`, de-duplicated and sorted. The apex and
- * dotted or over-long prefixes are left out: kthx can never serve them as a site.
- */
 export function kthxLabels(
   hostnames: readonly (string | undefined)[],
   zone: string,
@@ -27,10 +18,6 @@ export function kthxLabels(
   return [...labels].sort();
 }
 
-/**
- * The labels one Component's placements would mint, under its own pinned zone
- * and vanity label. kthx holds them for the App the Component belongs to.
- */
 export function kthxNamesOf(
   appName: string,
   placements: readonly Pick<Placement, 'component' | 'reach' | 'adapter'>[],
@@ -47,10 +34,6 @@ export function kthxNamesOf(
   );
 }
 
-/**
- * Reserves `labels` for the App, or the failure an edit returns. `subject`
- * opens the sentence, and `path` names the input that would mint them.
- */
 export async function reserveForEdit<Output>(
   kthx: KthxClient,
   appId: string,
@@ -85,10 +68,6 @@ function hostsOf(labels: readonly string[], zone: string): string {
   return labels.map((label) => `${label}.${zone}`).join(', ');
 }
 
-/**
- * The deploy-time backstop for names no edit sees: canonical names, and vanity
- * names stored before the hook. `null` when kthx holds every name for the App.
- */
 export async function kthxRefusal(
   kthx: KthxClient,
   appId: string,

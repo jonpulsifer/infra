@@ -1,8 +1,5 @@
 name: kthx-charts
 
-# Pushes packages/charts/kthx-engine and kthx-app to GHCR at their Chart.yaml
-# versions; apps/kthx-engine/test/conformance/ checks that each consumer's OCIRepository
-# pins that tag. A new GHCR package starts private; make it public once, or pulls get a 401.
 on:
   push:
     branches:
@@ -19,8 +16,6 @@ on:
       - 'packages/charts/kthx-app/**'
       - '.github/workflows/spindrift-charts.yml'
 
-# In-progress push runs are never cancelled: a cancelled push leaves its chart
-# version unpublished, and the consumer that pins it fails to pull.
 concurrency:
   group: spindrift-charts-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,13 +46,11 @@ jobs:
           helm package packages/charts/kthx-engine -d dist
           helm package packages/charts/kthx-app -d dist
       - name: Login to GitHub Container Registry
-        # Pull requests lint and package without pushing.
         if: github.event_name != 'pull_request'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | \
             helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
       - name: Push charts
-        # Named one by one: a `dist/kthx-*.tgz` glob also matches both charts.
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail

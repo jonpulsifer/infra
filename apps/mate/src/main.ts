@@ -51,8 +51,6 @@ import { webSide } from './web-api.ts';
 import { type ArchiveSource, OwnerArchive } from './web-archive.ts';
 
 const EXIT_CONFIG = 64;
-// Must exceed EXPORT_TIMEOUT_MS, or a slow collector loses the last export,
-// which carries the fatal-close count. The extra second covers shutdown.
 const FLUSH_BUDGET_MS = EXPORT_TIMEOUT_MS + 1_000;
 
 function exitOnConfigError(error: unknown): void {
@@ -73,7 +71,6 @@ function loadConfig() {
   }
 }
 
-/** The registry, or null when the web surface stays off; a bad file is a ConfigError. */
 function loadPeople(web: WebConfig): People | null {
   if (!web.peopleFile) {
     log.info('no MATE_PEOPLE_FILE; the web surface is off');
@@ -89,8 +86,6 @@ function loadPeople(web: WebConfig): People | null {
 }
 
 const { config, people } = loadConfig();
-// Before any meter is used: an instrument created ahead of the SDK stays a
-// no-op for the life of the process.
 startTelemetry(process.env, log);
 
 function exitAfterFlush(code: number): void {
@@ -118,7 +113,6 @@ if (
 const health = new Health();
 const routes = new Routes();
 routes.set('/healthz', (request) => health.fetch(request));
-// Until mate's core is built: Alertmanager retries a 503 and counts a 404 as failed.
 if (config.responderChannel) {
   routes.set(RESPONDER_PATH, () => new Response('starting', { status: 503 }));
 }
@@ -219,7 +213,6 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
         : null;
       socket = new SocketMode({
         open: () => openSocket(slack.appToken),
-        // The DOM lib types the global without ping; Bun's client has it.
         connect: (url) => new WebSocket(url) as Bun.WebSocket,
         clock: systemClock,
         log,
@@ -337,7 +330,6 @@ const voice = new Voice({
     };
   },
 });
-// Role names, read once; a role renamed mid-process keeps its old name here.
 let rolesOnce: Promise<Map<string, string>> | null = null;
 function guildRoles(): Promise<Map<string, string>> {
   rolesOnce ??= client.api.guilds
@@ -360,7 +352,6 @@ const voiceSocket = voiceHandlers(voice);
 const engineSocket = speechEngineHandlers(speechEngine);
 const server = Bun.serve<SocketData>({
   port: config.port,
-  // An Alertmanager notification is kilobytes; nothing else posts here.
   maxRequestBodySize: 1_048_576,
   fetch: (request, server) => {
     const path = new URL(request.url).pathname;
@@ -424,8 +415,6 @@ const mate = new Mate({
   surfaces: {
     discord: {
       ...discord,
-      // Mate starts Discord once its core is built. A signal before then
-      // ends the process at once, as no turn has run yet to drain.
       start: (threads) => {
         process.on('SIGINT', () => void shutdown('SIGINT'));
         process.on('SIGTERM', () => void shutdown('SIGTERM'));

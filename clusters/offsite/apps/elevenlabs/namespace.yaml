@@ -1,7 +1,4 @@
 ---
-# Only the reconciler and switchboard run here. The write key they share can
-# re-point the phone number and place outbound calls, so it reaches nothing
-# else.
 apiVersion: v1
 kind: Namespace
 metadata:

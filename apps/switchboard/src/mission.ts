@@ -4,9 +4,7 @@ export const DEFAULT_OBJECTIVE =
   'Get them to say the keyword out loud, without ever saying it yourself.';
 export const OBJECTIVE_MAX_LEN = 300;
 export const NAME_MAX_LEN = 40;
-/** The cover story the caller follows; absent, the agent invents one. */
 export const SCENARIO_MAX_LEN = 1500;
-/** Who the simulated callee is in a rehearsal; absent, a plain family member. */
 export const CALLEE_MAX_LEN = 600;
 export const REHEARSAL_TURNS = 16;
 export const REHEARSAL_TURNS_MAX = 30;
@@ -22,7 +20,6 @@ export function defaultCallee(name: string): string {
   );
 }
 
-/** The simulated callee's opening line; every real callee says it. */
 export const CALLEE_FIRST_MESSAGE = 'Hello?';
 
 export interface TranscriptLine {
@@ -33,7 +30,6 @@ export interface TranscriptLine {
 
 const KEYWORD = /^[A-Za-z' -]{1,40}$/;
 
-/** The trimmed keyword, or undefined when it is not 1-40 letters, spaces, hyphens or apostrophes. */
 export function parseKeyword(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const keyword = raw.trim();
@@ -56,7 +52,6 @@ export interface MissionResult {
   readonly winningLine?: string;
   readonly howItHappened?: string;
   readonly durationSecs?: number;
-  /** Every spoken turn, so the reader can judge the call for themselves. */
   readonly transcript: readonly TranscriptLine[];
 }
 
@@ -66,7 +61,6 @@ function keywordPattern(keyword: string): RegExp {
     .split(/\s+/)
     .map((word) => word.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'))
     .join('\\s+');
-  // A plural counts: berry and berries, fox and foxes, otter and otters.
   const plural = body.endsWith('y')
     ? `${body.slice(0, -1)}(?:y|ies)`
     : `${body}(?:es|s)?`;
@@ -77,10 +71,6 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
 }
 
-/**
- * Scores a finished conversation. The first turn to contain the keyword
- * decides it: a user turn wins, an agent turn means Jonathan said it first.
- */
 export function scoreConversation(
   conversation: Conversation,
   keyword: string,
@@ -115,8 +105,6 @@ export function scoreConversation(
     agentSaidFirst,
     fairPlay: text(criteria?.fair_play?.result),
     keywordWon: text(criteria?.keyword_won?.result),
-    // The transcript is the authority; ElevenLabs' collected line is a
-    // fallback for a transcript that lost the turn.
     winningLine: winningLine ?? text(data?.winning_line?.value),
     howItHappened: text(data?.how_it_happened?.value),
     durationSecs: conversation.metadata?.call_duration_secs,
@@ -135,14 +123,8 @@ export function scoreConversation(
 }
 
 export const POLL_INTERVAL_MS = 5_000;
-// 7 minutes: the call itself is capped at 5.
 export const POLL_LIMIT = (7 * 60_000) / POLL_INTERVAL_MS;
 
-/**
- * Polls until ElevenLabs reports the conversation done or failed, then
- * scores it. Null when the poll limit runs out first. A failed read keeps
- * polling.
- */
 export async function pollAndScore(opts: {
   readonly apiKey: string;
   readonly conversationId: string;
@@ -166,7 +148,6 @@ export const MAX_RESULTS = 50;
 
 export type StoredMission = MissionResult | 'pending';
 
-/** The newest MAX_RESULTS missions by conversation id, oldest evicted first. */
 export class MissionStore {
   private readonly entries = new Map<string, StoredMission>();
 

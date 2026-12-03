@@ -2,7 +2,6 @@ import { ChevronUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { MetricExtremes } from '~/lib/weatherflow/types';
 
-/** Nullish checks only: `0` is a real reading, never missing data. */
 export function formatMetricNumber(
   value: number | undefined,
   {
@@ -14,7 +13,6 @@ export function formatMetricNumber(
     decimals?: number;
     unit?: string;
     showUnitWhenEmpty?: boolean;
-    /** Thousands-separate the value (e.g. lux). */
     locale?: boolean;
   } = {},
 ): string {
@@ -30,25 +28,17 @@ export function formatMetricNumber(
 export interface MetricCellProps {
   icon: ReactNode;
   label: string;
-  /** This station holds the highest reading for this metric across the group. */
   isLeader?: boolean;
-  /** Trailing content after the value, e.g. the barometric trend arrow. */
   trailing?: ReactNode;
   value?: number;
   unit?: string;
   decimals?: number;
   showUnitWhenEmpty?: boolean;
   locale?: boolean;
-  /** Pre-formatted number text, bypassing formatMetricNumber. */
   displayText?: string;
-  /** This metric's 24 h low and high, shown under the value. */
   range?: MetricExtremes;
 }
 
-/**
- * A caret marks the group leader, because the palette's hues identify stations
- * and a reading change must not recolour a panel.
- */
 export function MetricCell({
   icon,
   label,

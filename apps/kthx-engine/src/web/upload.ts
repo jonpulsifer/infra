@@ -1,7 +1,3 @@
-/**
- * The session-authenticated archive upload. It normalizes the bytes, stages
- * them in the installation's source depot, and returns the digest and location.
- */
 import {
   ArchiveFormatError,
   normalizeArchive,
@@ -105,8 +101,6 @@ export async function handleUpload(
       bytes = new Uint8Array(buffer);
     }
 
-    // Before anything is staged: a ZIP is transcoded and other formats refused,
-    // so the digest covers the converted bytes.
     let archive: ReturnType<typeof normalizeArchive>;
     try {
       archive = normalizeArchive(filename, bytes);
@@ -120,7 +114,6 @@ export async function handleUpload(
       throw error;
     }
 
-    // The depot comes from the manifest, never from the request.
     const context = await deps.context(authentication.principal);
     const depot = sourceDepotFor(context.manifest);
 

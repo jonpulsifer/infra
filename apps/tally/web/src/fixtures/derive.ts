@@ -1,5 +1,3 @@
-// Derivations over the Ledger. Pure. src/tally/report.py mirrors them.
-
 import type { Category, Ledger, Transaction } from './types';
 
 export const cad = new Intl.NumberFormat('en-CA', {
@@ -58,7 +56,6 @@ export function topLevel(ledger: Ledger, categoryId: string): Category {
   return topOf(ledger.categories, categoryId);
 }
 
-/** The top-level category of any id; unknown ids read as uncategorised. */
 export function topOf(categories: Category[], categoryId: string): Category {
   let tops = topCache.get(categories);
   if (!tops) {
@@ -95,7 +92,6 @@ export function months(ledger: Ledger): string[] {
   return Array.from(set).sort();
 }
 
-/** Rows of { month, [topLevelCategoryId]: spend } for a stacked chart. */
 export function monthlySpendByCategory(
   ledger: Ledger,
   opts: { from?: string; to?: string; level?: 'top' | 'leaf' } = {},
@@ -153,7 +149,6 @@ export function topMerchants(
     .slice(0, opts.limit ?? 10);
 }
 
-/** Per month: income in, spend out, net. */
 export function cashFlow(
   ledger: Ledger,
   opts: { from?: string; to?: string } = {},
@@ -175,7 +170,6 @@ export function cashFlow(
   return Array.from(rows.values()).sort((a, b) => (a.month < b.month ? -1 : 1));
 }
 
-/** Running balance per account per month end, from transactions. */
 export function balancesByMonth(ledger: Ledger) {
   const ms = months(ledger);
   const cents = monthlyCents(ledger);
@@ -211,7 +205,6 @@ export type NetWorthPoint = {
   house: number;
   mortgage: number;
   total: number;
-  /** True when at least one component is carried forward from an older statement. */
   estimated: boolean;
 };
 
@@ -229,7 +222,6 @@ function byDate<T extends { date: string }>(rows: T[]) {
   );
 }
 
-/** What each account states for itself: snapshots, valuations or statements. */
 function statedPoints(
   ledger: Ledger,
   accountId: string,
@@ -252,17 +244,10 @@ function statedPoints(
 
 type AccountValue = {
   cents: number;
-  /** The value is an older statement carried forward. */
   carried: boolean;
-  /** False before an account's first statement or valuation. */
   stated: boolean;
 };
 
-/**
- * Every account's value at every ledger month end, in integer cents. The
- * reader's net worth and the Accounts screen both sum this one table, so the
- * two can never disagree by a rounding.
- */
 export function accountValues(ledger: Ledger) {
   const hit = valuesCache.get(ledger);
   if (hit) return hit;
@@ -320,7 +305,6 @@ const PART: Record<
   mortgage: 'mortgage',
 };
 
-/** Net worth per month end. Investments, assets and the mortgage use their latest statement on or before the month. */
 export function netWorthSeries(ledger: Ledger): NetWorthPoint[] {
   const { months: ms, values } = accountValues(ledger);
   return ms.map((month, i) => {
@@ -349,7 +333,6 @@ export type SankeyData = {
   links: { source: string; target: string; value: number }[];
 };
 
-/** Income sources -> top-level groups -> leaf categories, for one period. */
 export function sankey(
   ledger: Ledger,
   opts: { from: string; to: string },
@@ -413,14 +396,12 @@ export function latestHoldings(ledger: Ledger, accountId: string) {
   );
 }
 
-/** An account's value at the ledger's last month end, from the same table as net worth. */
 export function accountBalance(ledger: Ledger, accountId: string) {
   const { values } = accountValues(ledger);
   const v = values.get(accountId);
   return v?.length ? v[v.length - 1].cents / 100 : 0;
 }
 
-/** Every account's latest value, keyed by id. */
 export function accountBalances(ledger: Ledger) {
   const { values } = accountValues(ledger);
   return new Map(

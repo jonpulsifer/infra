@@ -1,5 +1,3 @@
-// The move form reads its keys from the `supply.<KEY>` issues, never from the
-// refusal sentence, so rewording the sentence cannot empty the form.
 import { describe, expect, test } from 'bun:test';
 import { demandSentence } from '../../src/commands/config/migration.ts';
 import { demandedKeys } from '../../src/web/views/apps/workspace.tsx';
@@ -32,8 +30,6 @@ describe('the keys a refused move demands', () => {
       }),
     ).toEqual([]);
 
-    // `deployApp` refuses a different Target with an issue at `target`, which
-    // is not a key to supply.
     expect(
       demandedKeys({
         code: 'INVALID_INPUT',

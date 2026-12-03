@@ -1,15 +1,7 @@
-/**
- * `sdk.js` evaluated as a classic script against the real server, which checks
- * the paths, verbs and headers that are only strings in the SDK.
- *
- * ponytail: the socket is stubbed. Its server half is `ws.test.ts`; its
- * reconnection logic needs a headless browser to test.
- */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { SDK_PATH } from '@repo/kthx/assets';
 import { ask, withServer, ZONE } from '../harness/server.ts';
 
-/** Enough of an upstream for `ai.chat` to read a string out of. */
 const upstream = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -19,7 +11,6 @@ const upstream = Bun.serve({
         usage: { total_tokens: 9 },
       });
     }
-    // Split across a frame boundary: the reader must hold half a frame back.
     return new Response(
       new ReadableStream<Uint8Array>({
         start(controller) {
@@ -102,7 +93,6 @@ interface Sdk {
   };
 }
 
-/** `sdk.js` run as a classic script over the given `fetch`. */
 async function evaluated(
   location: { origin: string; protocol: string; host: string },
   call: (path: string, init?: RequestInit) => Promise<Response>,
@@ -135,7 +125,6 @@ async function evaluated(
   return sdk;
 }
 
-/** The SDK as a `<script>` tag loads it, pointed at one site. */
 async function loaded(label: string): Promise<Sdk> {
   const { name, host } = await kthx().site(label);
   const cookies: string[] = [];
@@ -144,7 +133,6 @@ async function loaded(label: string): Promise<Sdk> {
     protocol: 'https:',
     host,
   };
-  // A cookie jar, so two calls are the same visitor.
   const call = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
     if (cookies.length > 0) headers.set('cookie', cookies.join('; '));
@@ -169,7 +157,6 @@ describe('sdk.js', () => {
     const made = (await notes.create({ title: 'one', n: 1 })) as Doc;
     expect(made.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(await notes.get(made.id)).toEqual(made);
-    // `findById` is Quick's name for `get`.
     expect(await notes.findById(made.id)).toEqual(made);
     expect(await notes.get('missing')).toBeNull();
     expect(await notes.findById('missing')).toBeNull();
@@ -235,8 +222,6 @@ describe('sdk.js', () => {
             }),
           ),
       );
-      // `ready` rejects instead of hanging, and socket-backed calls must not
-      // each raise an unhandled rejection.
       await expect(sdk.ready).rejects.toThrow(/503/);
       expect(sdk.db.collection('notes').subscribe({})).toBeInstanceOf(Function);
       await Bun.sleep(20);
@@ -250,11 +235,9 @@ describe('sdk.js', () => {
 
   test('ai.chat reaches the passthrough, and baseURL is absolute', async () => {
     const sdk = await loaded('ai');
-    // Absolute: the OpenAI SDK throws on a relative one at request time.
     expect(sdk.ai.baseURL).toBe(
       `https://${kthx().name('ai')}.${ZONE}/api/ai/v1`,
     );
-    // A string prompt becomes one user message; the answer is the content.
     expect(await sdk.ai.chat('hello')).toBe('an answer');
 
     const deltas: string[] = [];
@@ -277,7 +260,6 @@ describe('sdk.js', () => {
     });
     expect(sdk.files.url('notes/a.txt')).toBe(text.url);
 
-    // An object is sent as JSON; a Blob carries its own type.
     const json = await sdk.files.upload('data.json', { a: 1 });
     expect(json.type).toBe('application/json');
     const blob = await sdk.files.upload(
@@ -285,7 +267,6 @@ describe('sdk.js', () => {
       new Blob([new Uint8Array([1, 2])], { type: 'image/png' }),
     );
     expect(blob).toMatchObject({ type: 'image/png', size: 2 });
-    // A File brings its own name.
     const named = await sdk.files.upload(
       new File(['x,y'], 'table.csv', { type: 'text/csv' }),
     );

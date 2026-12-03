@@ -1,7 +1,3 @@
-# The signing key, attestor and grants one artifacts project holds for every vessel. Pass
-# signer_key or attestor to bring your own; every grant is an additive *_iam_member.
-# GCP never deletes KMS rings and keys, so a destroy orphans them; their names are variables.
-
 locals {
   create_key      = var.signer_key == null
   create_attestor = var.attestor == null

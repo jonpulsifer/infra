@@ -1,5 +1,3 @@
-// Screens rendered to static markup from `test/fixtures/scenarios.ts`. Each
-// rule is about what appears in a given state, so none needs a click.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type {
@@ -44,7 +42,6 @@ const deploy = (view: DeployView) =>
 const workspace = (view: WorkspaceView) =>
   renderToStaticMarkup(<Workspace view={view} />);
 
-/** The rendered text, so a sentence split across spans is asserted whole. */
 const words = (markup: string) =>
   markup
     .replace(/<[^>]*>/g, ' ')
@@ -157,7 +154,6 @@ describe('the GitHub repository connector', () => {
     expect(markup).not.toContain('PRIVATE KEY');
   });
 
-  // The detector reads each of these fields from the repository.
   test('offers a repository to connect and asks for nothing', () => {
     const markup = renderToStaticMarkup(
       <RepositoryList
@@ -207,7 +203,6 @@ describe('the deploy screen names the builder', () => {
     expect(view.build?.runnerAdapter).toBe('github-actions');
 
     const markup = deploy(view);
-    // `Logo` is `aria-hidden`, so the platform is also named in words.
     expect(words(markup)).toContain('GitHub Actions');
     expect(markup).toContain(view.build!.runner);
     expect(markup).toContain(logos.github);
@@ -230,7 +225,6 @@ describe('the deploy screen, on red', () => {
 
   for (const [name, view] of RED) {
     test(`${name} says the previous release is still serving`, () => {
-      // A failed deploy never changes exposure, so the previous release is up.
       expect(view.previousReleaseServing).toBe(true);
       expect(deploy(view)).toContain('previous release is still serving');
     });
@@ -245,8 +239,6 @@ describe('the deploy screen, on red', () => {
     });
 
     test(`${name} opens the build log only if the build is what failed`, () => {
-      // Radix leaves closed content unmounted, so a step name appears only when
-      // the build log is open.
       expect(view.build).not.toBeNull();
       const build = view.build!;
       const opened = deploy(view).includes(build.steps[0]!.name);
@@ -284,8 +276,6 @@ describe('the deploy screen, on red', () => {
   });
 
   test('shows the deploy stage even when the Build row is red', () => {
-    // Supply-chain admission produces this pair: the runner pushed an image,
-    // the artifact was refused, and the Deploy over it failed too.
     const view: DeployView = {
       ...DEPLOY_SCENARIOS.imageUnpullable,
       build: { ...DEPLOY_SCENARIOS.buildFailed.build, status: 'failed' },
@@ -308,8 +298,6 @@ describe('the deploy screen, on red', () => {
 });
 
 describe('a red deploy that recorded nothing', () => {
-  // With `debug` null and no `log` event, `getDeployDetail` projects no
-  // evidence and a null deploy log.
   const silent: DeployView = {
     ...DEPLOY_SCENARIOS.imageUnpullable,
     diagnosis: {
@@ -351,7 +339,6 @@ describe('the build stage, on the transcript it carries', () => {
   });
 
   test('says how much of the log it is showing, and how much it is not', () => {
-    // Asserted on the red build: the green build's drawer is shut.
     const clipped: DeployView = {
       ...DEPLOY_SCENARIOS.buildFailed,
       build: { ...DEPLOY_SCENARIOS.buildFailed.build, logTotal: 812 },
@@ -452,8 +439,6 @@ describe('a release that was extracted rather than built', () => {
 });
 
 describe('an attempt that is only a Build', () => {
-  // Deploy with nothing deployable writes only a PENDING Build, and this is the
-  // screen the press lands on.
   const markup = renderToStaticMarkup(
     <DeployDetail
       view={BUILD_ATTEMPT}
@@ -485,7 +470,6 @@ describe('the compact App history', () => {
   );
 
   test('shows every checkpoint it was handed, not the first three', () => {
-    // `getAppWorkspace` owns the bound, so the screen applies none of its own.
     expect(view.activity.length).toBeGreaterThan(3);
     for (const entry of view.activity) {
       expect(markup).toContain(entry.title);
@@ -501,7 +485,6 @@ describe('the compact App history', () => {
 
 describe('the App workspace', () => {
   test('every activity entry leads to the attempt it came from', () => {
-    // `attempt_events` ties every row to exactly one attempt.
     const view = WORKSPACE_SCENARIOS.service;
     const markup = renderToStaticMarkup(
       <Workspace view={view} onNavigate={() => undefined} />,
@@ -511,7 +494,6 @@ describe('the App workspace', () => {
       expect(entry.deployId ?? entry.buildId).not.toBeNull();
       expect(markup).toContain(entry.title);
     }
-    // One button per checkpoint, plus the ledger links and the release link.
     const buttons = markup.split('<button').length - 1;
     expect(buttons).toBeGreaterThanOrEqual(view.activity.length);
   });
@@ -527,7 +509,6 @@ describe('the App workspace', () => {
   });
 
   test('an App no push can reach is not offered a dead switch', () => {
-    // `autoDeploy: null` is an archive App, which has no repository to push to.
     const archive = {
       ...WORKSPACE_SCENARIOS.service,
       autoDeploy: null,
@@ -563,15 +544,11 @@ describe('the App workspace', () => {
     expect(markup).toContain('Execution 118');
     expect(markup).toContain('passed');
     expect(markup).toContain('failed');
-    // `retained` is a retention depth only on `kubernetes`; Cloud Run keeps its
-    // own number and reports it nowhere, so the caption says nothing about it.
     expect(markup).toContain('Showing the last 10 runs');
     expect(markup).not.toContain('are kept');
   });
 
   test('runs that could not be read say so, and stay runnable', () => {
-    // A `403` on the runs read keeps Run now on the card, because pressing it
-    // is the diagnosis.
     const refused = {
       ...WORKSPACE_SCENARIOS.job,
       runtime: {
@@ -591,14 +568,11 @@ describe('the App workspace', () => {
     expect(markup).toContain('Run now');
     expect(markup).toContain('could not be read');
     expect(markup).toContain('403');
-    // Whether the job has ever run is unknown.
     expect(markup).not.toContain('has not run yet');
     expect(markup).not.toContain('Showing the last');
   });
 
   test('running a job is offered where the runs are, and only there', () => {
-    // The header's Deploy places the job without running it, so `Run now`
-    // belongs only to the act that runs it.
     const job = WORKSPACE_SCENARIOS.job;
     const withoutAct = workspace(job);
     expect(withoutAct).toContain('Deploy');
@@ -613,7 +587,6 @@ describe('the App workspace', () => {
   });
 
   test('restarting a service is offered where its output is, and only there', () => {
-    // A job has no process to restart, whatever the screen wires.
     const service = WORKSPACE_SCENARIOS.service;
     expect(service.runtime.kind).toBe('stream');
     expect(workspace(service)).not.toContain('Restart');
@@ -647,8 +620,6 @@ describe('the App workspace', () => {
     });
 
     test('and the config of that Component, on the view that holds config', () => {
-      // Config is scoped to one (Component, Target) pair, so the heading names
-      // the Component.
       const markup = renderToStaticMarkup(
         <Workspace view={view} tab="config" />,
       );
@@ -658,7 +629,6 @@ describe('the App workspace', () => {
     });
 
     test('offers Run now for that job', () => {
-      // Only an `executions` runtime renders the control.
       const markup = renderToStaticMarkup(
         <Workspace view={view} onRunJob={async () => ({ ok: true })} />,
       );
@@ -702,7 +672,6 @@ describe('the App workspace', () => {
     });
 
     test('offers nothing to open for a Component that answers nowhere', () => {
-      // A job has no address, and an anchor with `href=""` reloads the page.
       const markup = workspace(view);
 
       expect(markup).not.toContain('href=""');
@@ -751,7 +720,6 @@ describe('the App workspace', () => {
       <Workspace view={WORKSPACE_SCENARIOS.service} tab="config" />,
     );
     expect(markup).toContain('App structure');
-    // Datastore lifetime acts belong to the ledger.
     expect(markup).not.toContain('Attached resources');
     expect(markup).not.toContain('Create Datastore');
     expect(markup).not.toContain('>Detach<');
@@ -769,7 +737,6 @@ describe('the App workspace', () => {
     });
 
     test('offers the unattached ones, and only those', () => {
-      // `attachDatastore` refuses a Datastore attached to another App.
       const markup = renderToStaticMarkup(
         <Workspace
           view={WORKSPACE_SCENARIOS.service}
@@ -975,7 +942,6 @@ describe('the App workspace has views rather than one column', () => {
   });
 
   test('the live tail follows, and says what it dropped', () => {
-    // The workspace appends every socket page, so the pane caps its lines.
     const chatty = workspace({
       ...service,
       runtime: {
@@ -991,12 +957,10 @@ describe('the App workspace has views rather than one column', () => {
 
     expect(chatty).toContain('Showing the last 2000 lines');
     expect(chatty).not.toContain('line 0\n');
-    // `follow` bounds the pane's height, which gives it a bottom to scroll to.
     expect(chatty).toContain('max-h-[420px]');
   });
 
   test('no button on this screen does nothing when it is pressed', () => {
-    // With no handlers wired, `SectionHeader` renders neither verb.
     const markup = workspace(service);
 
     expect(markup).not.toContain('Add Component');
@@ -1082,10 +1046,7 @@ describe('the Targets surface', () => {
     expect(markup).toContain(
       'connection.chartValues.platform.gateway.name, connection.chartValues.platform.gateway.namespace',
     );
-    // The row wins: a restart keeps the correction, and saving the manifest in
-    // Settings replaces it.
     expect(markup).toContain('a restart leaves it alone');
-    // Paths only, never values, as `diffManifestPaths` returns them.
     expect(markup).not.toContain('spindrift-apps');
   });
 
@@ -1119,7 +1080,6 @@ describe('the Targets surface', () => {
   test('the boundaries carry a checklist of their own, and say which they are', () => {
     const markup = words(targets());
     expect(markup).toContain('Boundaries this installation is built on');
-    // Asked only of the home vessel, never of a Target or an app vessel.
     for (const item of [
       'SOURCE_BUCKET',
       'SECRET_STORE',
@@ -1130,7 +1090,6 @@ describe('the Targets surface', () => {
     }
     expect(markup).toContain('home vessel');
     expect(markup).toContain('where this control plane runs');
-    // A boundary is healthy only when every catalogued row is met.
     expect(markup).toContain('unhealthy');
   });
 
@@ -1148,7 +1107,6 @@ describe('the Targets surface', () => {
     const markup = words(targets());
     expect(markup).toContain('No generated remediation');
     expect(markup).toContain('cannot be changed afterwards');
-    // A row cleared outside Terraform names the tree that owns it.
     expect(markup).toContain('GitOps tree rather than Terraform');
   });
 
@@ -1185,8 +1143,6 @@ describe('the Targets surface', () => {
     );
     expect(markup).toContain('has no Terraform root');
     expect(markup).toContain('what one would contain');
-    // With no root there is nowhere to open a pull request, but the stanza can
-    // still be copied.
     expect(markup).not.toContain('Open a pull request');
     expect(markup).toContain('google_storage_bucket');
   });
@@ -1239,8 +1195,6 @@ describe('changing how a Component is reached (§9)', () => {
       ),
     );
 
-    // The App chart renders the route and the filter from values written at
-    // deploy time.
     expect(markup).toContain(
       'takes effect on the next Deploy rather than on the one that is serving',
     );
@@ -1254,8 +1208,6 @@ describe('moving a placed Component from the App workspace (§3, §10)', () => {
   const view = WORKSPACE_SCENARIOS.service;
   const component = {
     ...view.components[0]!,
-    // Mid-move: placed on one Target and still serving on both, the state
-    // `placeComponent` leaves behind.
     target: 'primary/kubernetes',
     serving: [
       { targetId: 'target-primary', label: 'primary/kubernetes' },
@@ -1267,7 +1219,6 @@ describe('moving a placed Component from the App workspace (§3, §10)', () => {
   const unplace = async () => ({ ok: true as const, destroyed: true });
 
   test('the verb is on the row only where both acts and a list of Targets are', () => {
-    // Move without Unplace could strand a workload it cannot tear down.
     expect(workspace(placed)).not.toContain('Move');
     expect(
       renderToStaticMarkup(
@@ -1294,7 +1245,6 @@ describe('moving a placed Component from the App workspace (§3, §10)', () => {
   });
 
   test('a Component nothing has placed is not offered a move', () => {
-    // A first placement belongs to `deployApp`, which writes it while null.
     expect(
       renderToStaticMarkup(
         <Workspace
@@ -1319,7 +1269,6 @@ describe('moving a placed Component from the App workspace (§3, §10)', () => {
       />,
     );
 
-    // One control per pair, because `unplaceComponent` takes a pair.
     expect(markup).toContain('primary/kubernetes');
     expect(markup).toContain('vessel-a/cloudrun');
     expect(markup.match(/Unplace/g)?.length).toBe(2);
@@ -1375,7 +1324,6 @@ describe('moving a placed Component from the App workspace (§3, §10)', () => {
     expect(markup).toContain(sentence);
     expect(markup).toContain('name="supply-API_KEY"');
     expect(markup).toContain('name="supply-TOKEN"');
-    // Supplying the keys and moving is one post.
     expect(markup).toContain('Supply and move');
     expect(markup).not.toContain('Save');
   });
@@ -1410,8 +1358,6 @@ describe('adding a Component from the App it belongs to (§2)', () => {
   });
 
   test('a schedule is asked for on a job and on nothing else', () => {
-    // The command's input is a `.strict()` union, so a schedule on any other
-    // kind fails validation.
     expect(form()).not.toContain('Schedule');
     expect(form('website')).not.toContain('Schedule');
 
@@ -1426,7 +1372,6 @@ describe('adding a Component from the App it belongs to (§2)', () => {
     for (const kind of ['service', 'website', 'job']) {
       expect(markup).toContain(kind);
     }
-    // Reach and auth take the command's defaults; `ReachEditor` changes them.
     expect(markup).not.toContain(REACH_NOTE.public);
     expect(markup).not.toContain(AUTH_NOTE.proxy);
   });
@@ -1467,7 +1412,6 @@ describe('editing config from the workspace (§10)', () => {
   });
 
   test('pressing Delete on a key dispatches setConfig’s removal shape, and nothing else', () => {
-    // Called directly, because `renderToStaticMarkup` cannot click.
     const calls: {
       entries: readonly { key: string; value: string }[];
       removals: readonly string[];
@@ -1492,7 +1436,6 @@ describe('editing config from the workspace (§10)', () => {
     });
     (button.props as { onClick: () => void }).onClick();
 
-    // A removal names only the key; values are write-only.
     expect(calls).toEqual([{ entries: [], removals: ['DATABASE_URL'] }]);
   });
 });
@@ -1619,7 +1562,6 @@ describe('the Apps list holds both kinds', () => {
     expect(text).toContain('release 7');
     expect(text).toContain('ada@example.org');
     expect(text).toContain('acme.sites.example');
-    // An anonymous claim says so; the scheme is not part of the domain.
     expect(text).toContain('anonymous');
     expect(text).not.toContain('https://acme.sites.example');
   });

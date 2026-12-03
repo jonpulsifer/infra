@@ -1,15 +1,3 @@
-/**
- * The wire protocol between mate and mate-hands, the tool daemon in each
- * sandbox. Messages are newline-delimited JSON on one stdio stream. mate sends
- * `{id, method, params}` and the daemon answers `{id, result}` or
- * `{id, error}`. Calls run at the same time, so a caller that needs one to
- * follow another waits for its answer. Notifications have no id: the daemon
- * streams `exec.update`, and mate sends `cancel` and `shutdown`.
- *
- * The file and shell shapes mirror the `FileSystem` and `Shell` interfaces of
- * pi-durable's `ExecutionEnv`, and error codes are its `FileError` and
- * `ExecutionError` codes, so an adapter maps each one straight across.
- */
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,19 +23,13 @@ export type ExecErrorCode =
   | 'unknown';
 
 export type ProtocolErrorCode =
-  /** A malformed message or parameter. */
   | 'bad_request'
   | 'unknown_method'
-  /** A request line over `Limits.maxRequestBytes`. */
   | 'too_large'
-  /** Too many calls, commands or readers open at once. */
   | 'busy'
-  /** A live daemon with an epoch at or above this one owns the sandbox. */
   | 'superseded'
-  /** The daemon speaks another protocol version or epoch. */
   | 'mismatch'
   | 'closed'
-  /** The daemon stopped answering pings. */
   | 'unresponsive';
 
 export type WireError =
@@ -57,7 +39,6 @@ export type WireError =
       kind: 'protocol';
       code: ProtocolErrorCode;
       message: string;
-      /** On `superseded`, the epoch of the daemon that owns the sandbox. */
       epoch?: number;
     };
 
@@ -67,7 +48,6 @@ export class HandsError extends Error {
     super(detail.message);
   }
 
-  /** The owner's epoch on a `superseded` error, for a retry past it. */
   get ownerEpoch(): number | undefined {
     const { detail } = this;
     if (detail.kind !== 'protocol' || detail.code !== 'superseded') {
@@ -114,7 +94,6 @@ export type FileKind = 'file' | 'directory' | 'symlink';
 
 export interface FileInfo {
   name: string;
-  /** Absolute and normalized; symlinks are not followed. */
   path: string;
   kind: FileKind;
   size: number;
@@ -123,20 +102,17 @@ export interface FileInfo {
 
 export interface TextLine {
   text: string;
-  /** False for a final line with no `\n`. */
   terminated: boolean;
 }
 
 export interface ShellOutputLimits {
   maxBytes: number;
   maxLines: number;
-  /** Defaults to `tail`. */
   retain?: 'head' | 'tail';
 }
 
 export interface ShellOutputCapture {
   limits: ShellOutputLimits;
-  /** Keep the complete output in a file once the limits are crossed. */
   spill?: boolean;
 }
 
@@ -175,28 +151,19 @@ export interface ShellExecResult extends ShellOutputMetadata {
 
 export interface ExecParams {
   command: string;
-  /** Defaults to the daemon's cwd. */
   cwd?: string;
   env?: Record<string, string>;
-  /** Defaults to true. */
   inheritEnv?: boolean;
-  /** Seconds. */
   timeout?: number;
-  /** Defaults to 50 KiB and 2000 lines of tail, without a spill file. */
   capture?: ShellOutputCapture;
-  /** Stream `exec.update` notifications for this call. */
   updates?: boolean;
 }
 
 export interface Limits {
-  /** The largest file a read returns, in bytes. */
   maxReadBytes: number;
-  /** The longest request line the daemon reads, in bytes. */
   maxRequestBytes: number;
-  /** Ceilings on `capture.limits`. */
   maxCaptureBytes: number;
   maxCaptureLines: number;
-  /** Output past this is left out of a spill file. */
   maxSpillBytes: number;
   maxListEntries: number;
   maxInflight: number;
@@ -212,7 +179,6 @@ export interface Hello {
   cwd: string;
   home: string;
   tmp: string;
-  /** The daemon exits when no message arrives for this long. */
   watchdogMs: number;
   limits: Limits;
 }
@@ -222,12 +188,10 @@ type PathParams = { path: string };
 type WriteParams = {
   path: string;
   content: string;
-  /** Defaults to `utf8`. */
   encoding?: 'utf8' | 'base64';
 };
 
 export interface FileWrite extends WriteParams {
-  /** Permission bits, which the daemon's umask does not narrow. */
   mode: number;
 }
 
@@ -239,19 +203,12 @@ export interface Methods {
     params: { path: string; maxLines?: number };
     result: string[];
   };
-  /** Base64. */
   readBinaryFile: { params: PathParams; result: string };
   writeFile: { params: WriteParams; result: null };
   appendFile: { params: WriteParams; result: null };
-  /**
-   * Replaces each file through a temp file and a rename, so a symlink at a
-   * path is replaced, not followed. A failure names its path; the files
-   * before it stay written.
-   */
   writeFiles: {
     params: {
       files: FileWrite[];
-      /** The mode of each missing parent it makes. Defaults to 0o700. */
       dirMode?: number;
     };
     result: { written: number };
@@ -275,7 +232,6 @@ export interface Methods {
   'reader.readLine': { params: { reader: number }; result: TextLine | null };
   'reader.close': { params: { reader: number }; result: null };
   exec: { params: ExecParams; result: ShellExecResult };
-  /** Closes every reader and kills every running command. */
   cleanup: { params: NoParams; result: null };
 }
 
@@ -286,7 +242,6 @@ export type Result<M extends Method> = Methods[M]['result'];
 export interface Notifications {
   'exec.update': { id: number; update: ShellOutputUpdate };
   cancel: { id: number };
-  /** Kill every child and exit, for a stream that cannot deliver EOF. */
   shutdown: NoParams;
 }
 
@@ -309,11 +264,6 @@ export function encode(message: Request | Response | Notification): string {
   return `${JSON.stringify(message)}\n`;
 }
 
-/**
- * The id of the request a line starts with, read from its first bytes, so a
- * line too long to parse can still be answered. JSON.stringify keeps key
- * order, and both sides write `id` first.
- */
 export function leadingId(head: string): number | undefined {
   const match = /^\s*\{\s*"id"\s*:\s*(\d+)/.exec(head);
   return match ? Number(match[1]) : undefined;
@@ -322,10 +272,6 @@ export function leadingId(head: string): number | undefined {
 const HEAD_BYTES = 64;
 const decoder = new TextDecoder();
 
-/**
- * Splits a byte stream on `\n`. A line longer than `maxBytes` is dropped
- * without being buffered, and `onOversize` gets its first bytes.
- */
 export class LineSplitter {
   private parts: Uint8Array[] = [];
   private size = 0;
@@ -387,7 +333,6 @@ function joined(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** pi's path rules: `~` is home, a `file://` URL is its path, and a relative path is under `cwd`. */
 export function resolvePath(path: string, cwd: string, home: string): string {
   if (path === '~') return home;
   if (path.startsWith('~/')) return posix.join(home, path.slice(2));
@@ -399,7 +344,6 @@ export function resolvePath(path: string, cwd: string, home: string): string {
   return posix.resolve(cwd, path);
 }
 
-/** Applies one update to the view it was made against. */
 export function applyUpdate(
   view: ShellOutputView | undefined,
   update: ShellOutputUpdate,

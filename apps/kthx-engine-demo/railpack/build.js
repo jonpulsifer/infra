@@ -1,4 +1,3 @@
-// Writes build-stamp.json; server.js reports it missing when the build phase never ran.
 import { writeFileSync } from 'node:fs';
 
 const stamp = {

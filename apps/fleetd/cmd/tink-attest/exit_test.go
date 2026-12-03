@@ -15,8 +15,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// A verdict exits 3, so HookOS's entrypoint stops trying; an outage, a
-// rate limit or a lost session exits 1, and it tries again.
 func TestExitCode(t *testing.T) {
 	for _, c := range []struct {
 		err  error
@@ -35,9 +33,6 @@ func TestExitCode(t *testing.T) {
 	}
 }
 
-// HookOS on a machine whose TPM is off or gone sends fleetd nothing, so no
-// verdict, and no quarantine, can follow from it; the entrypoint may try
-// again.
 func TestAttestWithoutATPMSendsNothing(t *testing.T) {
 	var requests atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

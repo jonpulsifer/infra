@@ -1,8 +1,3 @@
-/**
- * `/api/engine/*`: the engine's projected token, checked against an issuer
- * served from loopback, and the routes it opens. Each unit test gets its own
- * issuer path, so its fetch counts are its own.
- */
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { base64urlEncode } from '@repo/archive/bytes';
 import {
@@ -52,10 +47,8 @@ async function pair(kid: string): Promise<Pair> {
 const SIGNER = await pair('signer');
 const OTHER = await pair('other');
 
-/** What one issuer path publishes, and how often each document was read. */
 interface Issuer {
   keys: JsonWebKey[];
-  /** Replaces the discovery document's `jwks_uri`. */
   jwksUri?: string;
   down?: boolean;
   discovery: number;
@@ -94,7 +87,6 @@ afterAll(() => {
   server.stop(true);
 });
 
-/** A fresh issuer path publishing `keys`. */
 function issue(
   keys: readonly Pair[] = [SIGNER],
   extra: Partial<Issuer> = {},
@@ -229,7 +221,6 @@ describe('the engine credential', () => {
       for (const token of Object.values(refused)) {
         if (token === undefined) continue;
         expect(logged).not.toContain(token);
-        // Not even the signature, which alone is the credential's secret part.
         expect(logged).not.toContain(token.split('.')[2] ?? token);
       }
       expect(logged).not.toContain(TOKEN);
@@ -262,7 +253,6 @@ describe('the engine credential', () => {
   });
 
   describe('with no control host', () => {
-    // The public host has `control` here, which must not open the surface.
     const open = withServer({
       engine: { issuer: ENGINE.issuer, audience: AUDIENCE, subject: SUBJECT },
     });
@@ -296,7 +286,6 @@ describe('the issuer keys', () => {
       ok: true,
     });
 
-    // A port that was just closed refuses at once.
     const closed = Bun.serve({ port: 0, fetch: () => new Response() });
     const port = closed.port;
     closed.stop(true);
@@ -359,7 +348,6 @@ describe('the issuer keys', () => {
 
   test('refuses a jwks_uri on another origin and never fetches it', async () => {
     const issuer = issue([SIGNER]);
-    // The same server under another name is another origin.
     issuer.served.jwksUri = `http://localhost:${server.port}${new URL(issuer.issuer).pathname}/openid/v1/jwks`;
     const errors = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -427,7 +415,6 @@ describe('the issuer keys', () => {
       expect(performance.now() - started).toBeLessThan(RELOAD_WAIT_MS * 2);
       expect(hung).toHaveLength(1);
 
-      // Once a reload has failed, the next one is not waited on at all.
       hung.shift()?.();
       await Bun.sleep(0);
       now += FAILED_RELOAD_MS;
@@ -489,7 +476,6 @@ describe('the admin list', () => {
     );
     const gone = await kthx().site('gone');
     await remove(gone.name, gone.token);
-    // A site whose API wrote a document has its database.
     const wrote = await kthx().fetch(
       ask('/api/db/notes', {
         host: second.host,
@@ -529,7 +515,6 @@ describe('the admin list', () => {
       next: null,
     });
 
-    // The public directory keeps its keys and still hides the owner.
     const directory = await kthx().fetch(ask('/api/sites', { host: ZONE }));
     const items = (await directory.json()).items as Record<string, unknown>[];
     expect(items.find((item) => item.name === second.name)?.owner).toBeNull();

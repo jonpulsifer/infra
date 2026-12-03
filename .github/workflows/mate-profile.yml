@@ -1,8 +1,5 @@
 name: mate-profile
 
-# apps/mate/profile is a copy of files that live in the dotfiles repo. A
-# failure means the copy drifted: run `mise run mate:profile` and commit.
-
 on:
   pull_request:
     paths:

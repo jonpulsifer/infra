@@ -43,10 +43,6 @@ func tlv(typ int, value ...byte) []byte {
 
 func cat(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
 
-// uswFrame is shaped after a frame a USW-24-PoE sent an anchor's NIC, with its addresses replaced:
-// a MAC chassis ID, a local port ID "Port <n>", the TTL, two LLDP-MED TLVs, the port's name as
-// its description, the system name and description, capabilities, three management addresses
-// and the port VLAN.
 func uswFrame(port, description string) []byte {
 	chassis := []byte{0x02, 0x00, 0x00, 0x00, 0x24, 0x01}
 	return cat(
