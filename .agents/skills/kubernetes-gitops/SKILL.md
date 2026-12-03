@@ -72,6 +72,11 @@ beyond them.
   Query the claim in that namespace before deciding it is gone; a workload
   with the same name in another namespace is not the claim. If no pod mounts
   an uncovered claim, inspect its ownership and data before excluding it.
+- If a pod from an alert is absent, query the Prometheus
+  `ALERTS` series over the alert window to recover its labels and firing
+  interval. Use the pod name and time window to find retained logs, as shown
+  in `docs/runbooks/query-grafana-as-mate.md`. Current pod status alone does
+  not explain an earlier alert.
 - When a Job alert fires, inspect the named Job's final conditions before
   treating failed pods as a failed run. A successful Job can retain failed
   retry pods. Check the alert's rule and labels before calling it stale or

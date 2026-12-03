@@ -116,7 +116,9 @@ mate downloads no file on a message. The prompt ends with a line naming each fil
 
 Use `/join` to join your current voice channel, `/join channel:` to choose a voice channel in the same server, and `/leave` to leave. Only the Discord owner can use the commands (`MATE_DISCORD_OWNER_ID`, or the sole entry in `MATE_ALLOWED_USER_IDS`). The owner must be allowlisted. Discord settings control who sees the commands; mate checks who runs them.
 
-To add a voice-only server, install the Discord app there with application commands and grant it View Channel, Connect, and Speak in the desired rooms. Add the server ID to the comma-separated `MATE_VOICE_GUILD_IDS` and restart mate to register its commands. Extra servers have no text tasks, call threads, or transcript posts.
+To add a voice-only server, use Discord’s Add to Server with the `bot` and `applications.commands` scopes. Grant the bot View Channel, Connect, and Speak in the voice channels. Add the server ID to the comma-separated `MATE_VOICE_GUILD_IDS` and restart mate to register its commands.
+
+The slash command picker shows command registration, not bot membership. If `/join` says to join a voice channel while you are in one, check the server’s member list for the bot. Extra servers have no text tasks, call threads, or transcript posts.
 
 Neither what people say nor mate’s spoken replies are copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This only controls transcript posts. It does not stop live transcription, change what the speech provider retains, or prevent voice tasks from posting to the thread.
 
@@ -132,7 +134,9 @@ The bridge can hear and speak itself, when `MATE_VOICE_ELEVENLABS_VOICE_ID` name
 
 Both files are Discord wrappers, Opus in and the 48 kHz stereo player out, around `packages/mate-voice-speech/`, which holds the Scribe and dialogue sessions, their URLs and message schemas, and the clause splitter. mate's browser calls in `apps/mate/src/web-call.ts` run the same sessions on raw PCM.
 
-Before starting a browser call, choose a **Voice profile** beside the call button. The options in `apps/mate/src/voice-profiles.ts` change how mate phrases its spoken replies for that call, not which ElevenLabs voice reads them. **Default voice** adds no style instructions. Discord calls and text replies are unchanged.
+Before starting a browser call, choose a **Voice profile** beside the call button. Each profile changes how mate phrases its spoken replies. Its `voiceEnv` setting in `apps/mate/src/voice-profiles.ts` can also select a distinct ElevenLabs voice.
+
+Without a profile voice, mate uses the person’s voice if set, or `MATE_WEB_VOICE_ID`. **Default voice** uses that same order and adds no style instructions. These settings apply only to browser calls.
 
 `playback.ts` plays each utterance as one stream through the same player as the join tone, in its turn in the queue: the stream starts once it holds `JITTER_MS` of audio, the chunks after it join the same resource, the player fills an underrun of up to `MAX_MISSED_FRAMES` frames with silence, and the context's final message ends the stream.
 
