@@ -53,7 +53,7 @@ export function Sidebar({
             mate
           </span>
           <button type="button" className="new-chat" onClick={onNew}>
-            <span aria-hidden="true">＋</span> New chat
+            <span aria-hidden="true">+</span> New chat
           </button>
         </div>
         <input

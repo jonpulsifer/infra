@@ -1,3 +1,5 @@
+@import "@fontsource-variable/playfair-display";
+
 :root {
   --bg: light-dark(#fcf8f2, #191820);
   --panel: light-dark(#fffdf9, #25222c);
@@ -15,7 +17,7 @@
   --ok: light-dark(#34704f, #86bd9c);
   --radius: 14px;
   --sidebar: 17rem;
-  --display: "Iowan Old Style", "Baskerville", Georgia, serif;
+  --display: "Playfair Display Variable", Georgia, serif;
   color-scheme: light dark;
   font-family: "Inter", system-ui, sans-serif;
   font-size: 16px;
