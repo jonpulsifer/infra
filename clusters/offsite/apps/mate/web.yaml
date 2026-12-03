@@ -36,7 +36,7 @@ spec:
         - name: mate-web
           # CD rewrites this digest (`.github/containers.json`) by matching the
           # whole `ghcr.io/…/mate-web…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/mate-web:latest@sha256:cc3c5f54a7f28fc534c9a9c5ddf6d87a6ff1fd16b052140b5770c7fba73f3b41
+          image: ghcr.io/jonpulsifer/mate-web:latest@sha256:1b1e8794e0d13edb264eb2113553370dcf3aa33e009dad0559982565dc959d48
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
