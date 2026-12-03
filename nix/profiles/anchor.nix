@@ -24,6 +24,8 @@ in
   ];
 
   config = {
+    boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
+
     services.prometheus.exporters.node = {
       enabledCollectors = [ "textfile" ];
       extraFlags = [ "--collector.textfile.directory=${metricsDir}" ];
