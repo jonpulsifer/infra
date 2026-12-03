@@ -1,8 +1,3 @@
-/**
- * The Targets section: manifest seeds waiting to be connected, with the form
- * that finishes them, and each Target with its standing checklist. The
- * checklist starts open on an unhealthy Target and collapsed on a healthy one.
- */
 import {
   Activity,
   AlertTriangle,
@@ -52,10 +47,6 @@ import { ConnectTargetForm } from './connect.tsx';
 
 type ConnectTargetInput = InputOf<'connectTarget'>;
 
-/**
- * Both cloud adapters run on one project and share a mark. An adapter missing
- * here falls back to the health icon in `TargetCard`.
- */
 const ADAPTER_LOGO: Record<string, LogoName> = {
   kubernetes: 'kubernetes',
   cloudrun: 'google-cloud',
@@ -86,17 +77,12 @@ function AbsentSurfaces({ absent }: { absent: readonly string[] }) {
   );
 }
 
-/**
- * An unmet row shows the Terraform that clears it, or a sentence saying why
- * none was generated.
- */
 function ChecklistRow({
   vessel,
   adapter,
   item,
 }: {
   readonly vessel: string;
-  /** Omitted for a boundary's own row, which is not on any surface. */
   readonly adapter?: TargetAdapter;
   readonly item: PrerequisiteRowView;
 }) {
@@ -156,7 +142,6 @@ function RemediationDisclosure({
     { kind: 'generated' }
   >;
 }) {
-  // Starts open: only an unmet row has a remediation.
   const [open, setOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const [state, setState] = useState<OpenState>({ type: 'idle' });
@@ -274,11 +259,9 @@ export function TargetList({
 }: {
   targets: readonly TargetListItem[];
   pending: readonly PendingTargetConnection[];
-  /** The boundaries themselves, with the checklist that is theirs. */
   vessels: readonly VesselListItem[];
   connecting: boolean;
   error: string | null;
-  /** One sentence per surface the last connect found was not there. */
   absent?: readonly string[];
   onConnect: (input: ConnectTargetInput) => void;
   onChanged?: () => void;
@@ -287,10 +270,6 @@ export function TargetList({
 }) {
   const configured = targets.filter((target) => target.configured);
   const [adding, setAdding] = useState(false);
-  /**
-   * The proposal is derived per adapter kind, so the first pending cluster's is
-   * the only one. With no pending cluster there is nothing to carry.
-   */
   const clusterProposal = pending.find((entry) => entry.kind === 'cluster')
     ?.proposal ?? { carriedFrom: null };
 
@@ -479,9 +458,7 @@ function ProviderTargets({
   readonly name: string;
   readonly logo: LogoName;
   readonly description: string;
-  /** Rendered under the description, beside the logo. */
   readonly detail?: ReactNode;
-  /** Rendered under the Target cards, in the wide column. */
   readonly inventory?: ReactNode;
 } & Parameters<typeof TargetCollection>[0]) {
   const connected = collection.targets.filter(
@@ -520,10 +497,6 @@ function ProviderTargets({
   );
 }
 
-/**
- * An account's zones, Workers subdomain and Pages projects. A refused listing
- * shows the platform's sentence, so it never reads as an empty one.
- */
 function CloudflareAccountDetail({
   accounts,
 }: {
@@ -532,7 +505,6 @@ function CloudflareAccountDetail({
   const read = accounts.filter(
     (vessel) => vessel.discovery?.kind === 'cloudflare-account',
   );
-  // Before the emptiness return: a hook must run on every render.
   const manifest = useRead([['getInstallationManifest', {}]], null);
   if (read.length === 0) return null;
 
@@ -593,10 +565,6 @@ function CloudflareAccountDetail({
   );
 }
 
-/**
- * A zone already in `dns.zones` shows a check. Any other gets a one-click grant
- * that appends it with `reaches: [public]`; other reaches are set in Settings.
- */
 function ZonesFact({
   zones,
   unreadable,
@@ -605,10 +573,6 @@ function ZonesFact({
 }: {
   readonly zones: CloudflareAccountDiscovery['zones'];
   readonly unreadable: string | undefined;
-  /**
-   * Zones the manifest mints App names in, or `null` while the manifest is
-   * unread or unconfigured.
-   */
   readonly minted: ReadonlySet<string> | null;
   onMinted(): void;
 }) {
@@ -629,8 +593,6 @@ function ZonesFact({
   const mint = async (name: string) => {
     setBusy(name);
     setRefused(null);
-    // `configureInstallation` takes the whole document, so re-read it and
-    // append to what the manifest says now.
     const current = await command('getInstallationManifest', {});
     if (!current.ok) {
       setRefused(current.failure.message);
@@ -713,10 +675,6 @@ function ZonesFact({
   );
 }
 
-/**
- * `unreadable` wins: it is only set beside a `null` value, and its sentence
- * keeps "nobody could look" from reading as "nothing there".
- */
 function AccountFact({
   label,
   value,
@@ -834,10 +792,6 @@ function TargetCollection({
   );
 }
 
-/**
- * Vessel checklists, apart from the Target cards since one Vessel may carry two
- * surfaces. A Vessel with no checklist and no declared role is left out.
- */
 function VesselChecklists({
   vessels,
 }: {
@@ -953,7 +907,6 @@ function PendingConnections({
   );
 }
 
-/** The boundary's roles as a sentence fragment, `null` for an ordinary one. */
 function declaredRole(roles: readonly VesselRole[]): string | null {
   const named = roles.flatMap((role) =>
     role === 'home'
@@ -965,10 +918,6 @@ function declaredRole(roles: readonly VesselRole[]): string | null {
   return named.length === 0 ? null : named.join(' and ');
 }
 
-/**
- * Exhaustive over boundary kinds, so no kind gets another's address. `carried`
- * goes back with the edit, because one act rewrites the whole connection.
- */
 function boundaryAddress(
   edit: NonNullable<TargetListItem['edit']>,
 ): Partial<Parameters<typeof ConnectTargetForm>[0]> {
@@ -1034,7 +983,6 @@ function TargetCard({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {target.canonical === null ? (
-                  // `cloudrun` and `static` name their own workloads.
                   <span className="text-xs text-subtle">
                     platform names its own
                   </span>
@@ -1058,8 +1006,6 @@ function TargetCard({
                 {kind}
               </span>
             ))}
-            {/* An edit re-runs the connect, which is idempotent by name and
-                probes every surface on the boundary again. */}
             {declared === null && target.edit ? (
               <Button
                 variant={editing ? 'ghost' : 'outline'}
@@ -1075,8 +1021,6 @@ function TargetCard({
           </div>
         </div>
 
-        {/* The row wins over the manifest at boot, but a Settings save sends
-            the whole manifest, so this names the paths a save would revert. */}
         {target.connectionDivergence.length > 0 ? (
           <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
             <AlertTriangle
@@ -1096,10 +1040,6 @@ function TargetCard({
         ) : null}
 
         {declared === null ? null : (
-          /*
-            Read-only: this boundary reconciles from the mounted declaration on
-            every boot, so an edit here would last only until the next restart.
-          */
           <div className="flex items-start gap-2 rounded-md border border-border-soft bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
             <Server aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             <span>
@@ -1117,7 +1057,6 @@ function TargetCard({
               kind={target.edit.kind}
               vessel={target.vessel}
               {...boundaryAddress(target.edit)}
-              // The connect probes every surface on the boundary.
               surfaces={surfacesToProbe(target.edit.kind)}
               proposal={target.edit.proposal}
               connecting={connecting}
@@ -1174,7 +1113,6 @@ type DisconnectState =
   | { readonly type: 'done'; readonly impact: DisconnectImpact }
   | { readonly type: 'error'; readonly message: string };
 
-/** Inline impact review: disconnect strands Deploys and destroys no workload. */
 function DisconnectTargetControl({
   target,
   onChanged,
@@ -1307,10 +1245,6 @@ function DisconnectTargetControl({
   );
 }
 
-/**
- * Read once: a Target changes when it is connected, and a connect re-reads. It
- * renders inside the Connections stack, so a failure is an inline `ErrorState`.
- */
 export function TargetsScreen({
   embedded = false,
   onNavigate,
@@ -1321,10 +1255,6 @@ export function TargetsScreen({
   const read = useRead([['listTargets', {}]], null);
   const [connecting, setConnecting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  /**
-   * Surfaces the last connect found missing, which the reloaded list cannot
-   * show.
-   */
   const [absent, setAbsent] = useState<readonly string[]>([]);
 
   const connect = async (input: InputOf<'connectTarget'>) => {

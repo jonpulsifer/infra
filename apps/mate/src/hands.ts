@@ -1,8 +1,3 @@
-/**
- * mate's end of mate-hands, the tool daemon in each sandbox: typed calls over
- * one exec stream, cancellation, streamed command output, and a ping that
- * keeps the daemon's watchdog fed.
- */
 import {
   encode,
   execError,
@@ -26,18 +21,12 @@ import { type Log, plain } from './log.ts';
 export { HandsError };
 
 export const HANDS_BINARY = '/usr/local/bin/mate-hands';
-/** The sandbox container the daemon, and every one-shot command, runs in. */
 export const HARNESS_CONTAINER = 'harness';
 const HELLO_TIMEOUT_MS = 30_000;
-// Far over the largest answer the daemon sends: a whole file at its read
-// limit, in base64.
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
-// How long a closing client waits for its `shutdown` to be written, and a
-// finished output stream for the exec close status.
 const CLOSE_GRACE_MS = 1_000;
 
 export interface HandsCommand {
-  /** Newer than every epoch before it in this sandbox. */
   epoch: number;
   cwd: string;
   watchdogMs?: number;
@@ -55,19 +44,15 @@ export function handsCommand(opts: HandsCommand): string[] {
 }
 
 export interface CallOptions {
-  /** Cancels the call; the daemon answers `aborted` once it has stopped. */
   signal?: AbortSignal;
-  /** Output updates of an `exec` call. A throw cancels the command. */
   onUpdate?: (update: ShellOutputUpdate) => void;
 }
 
 export interface HandsOptions {
-  /** The epoch in the command that started the daemon. */
   epoch: number;
   log: Log;
   clock?: Clock;
   fields?: Record<string, unknown>;
-  /** Capped at a third of the daemon's watchdog window. */
   pingEveryMs?: number;
   helloTimeoutMs?: number;
 }
@@ -76,7 +61,6 @@ interface Pending {
   resolve(value: unknown): void;
   reject(error: HandsError): void;
   onUpdate?: (update: ShellOutputUpdate) => void;
-  /** Set when `onUpdate` threw; the call fails with it. */
   failed?: HandsError;
 }
 
@@ -120,7 +104,6 @@ export class HandsClient {
     void this.read();
   }
 
-  /** Opens the client with a `hello`, checking the protocol and epoch. */
   static async connect(
     exec: ExecStream,
     opts: HandsOptions,
@@ -153,7 +136,6 @@ export class HandsClient {
     return client;
   }
 
-  /** What the daemon said at connect: its cwd, home, limits and watchdog. */
   get hello(): Hello {
     if (!this.greeting) throw new Error('hands are not connected');
     return this.greeting;
@@ -163,12 +145,10 @@ export class HandsClient {
     return this.ended !== null;
   }
 
-  /** Why the client ended, or `null` while it is open. */
   get failure(): HandsError | null {
     return this.ended;
   }
 
-  /** Rejects with a `HandsError` whose kind and code say what failed. */
   call<M extends Method>(
     method: M,
     params: Params<M>,
@@ -204,10 +184,6 @@ export class HandsClient {
     });
   }
 
-  /**
-   * Asks the daemon to kill its children and exit, then closes the stream.
-   * The request goes first because a pods/exec v4 stream cannot send EOF.
-   */
   async close(): Promise<void> {
     if (!this.ended) {
       const line = encode({ method: 'shutdown', params: {} });
@@ -230,8 +206,6 @@ export class HandsClient {
     this.pinger = this.clock.after(every, () => void this.ping());
   }
 
-  // A ping unanswered for a whole watchdog window means the daemon has
-  // stopped or is about to, so the client gives up too.
   private async ping(): Promise<void> {
     this.pinger = null;
     if (this.ended) return;
@@ -294,7 +268,6 @@ export class HandsClient {
         splitter.push(value);
       }
     } catch {}
-    // The close status says more than the end of the output does.
     await Promise.race([this.closed, this.clock.sleep(CLOSE_GRACE_MS)]);
     this.end(protocolError('closed', 'hands output ended'));
   }

@@ -1,10 +1,3 @@
-/**
- * Someone's words, from ElevenLabs Scribe over one realtime WebSocket: PCM
- * s16le mono at 48 kHz goes up, and partial and committed transcripts come
- * back. Scribe's own VAD decides when an utterance ends. A session that
- * drops is redialled a bounded number of times; past the cap the session
- * ends. Logs carry counts, never audio or words.
- */
 import { z } from 'zod';
 import {
   type Connect,
@@ -17,17 +10,12 @@ import {
 export const SCRIBE_PATH = '/v1/speech-to-text/realtime';
 export const SCRIBE_MODEL = 'scribe_v2_realtime';
 export const SCRIBE_SAMPLE_RATE = 48_000;
-/** Frames per chunk: five 20 ms frames, 100 ms. */
 export const FRAMES_PER_CHUNK = 5;
-/** The first redial's wait; a refused key would otherwise burn the cap in a second. */
 export const REDIAL_MS = 1_000;
-/** Quiet after speech before Scribe's VAD closes the utterance. */
 export const VAD_SILENCE_SECS = 0.8;
-/** One chunk's span: when the source sends nothing, the session sends silence. */
 export const CHUNK_MS = FRAMES_PER_CHUNK * 20;
 const SILENCE = Buffer.alloc((SCRIBE_SAMPLE_RATE * 2 * CHUNK_MS) / 1_000);
 
-/** Turns one frame as it arrives into s16le 48 kHz mono. */
 export interface FrameDecoder {
   decode(frame: Buffer): Buffer;
   delete(): void;
@@ -36,47 +24,36 @@ export interface FrameDecoder {
 const PCM: FrameDecoder = { decode: (frame) => frame, delete() {} };
 
 export interface ScribeSessionOptions {
-  /** `https://api.elevenlabs.io`; the socket URL is derived. */
   api: string;
   readKey(): Promise<string>;
   connect: Connect;
-  /** Made when the session opens and deleted when it ends; unset, frames are PCM already. */
   decoder?: () => FrameDecoder;
   log: SpeechLog;
   connectTimeoutMs: number;
-  /** Redials in one session before it gives up. */
   redialCap: number;
-  /** Quiet, with no frame heard, after which the session ends as `idle`; unset keeps it open. */
   idleMs?: number;
-  /** The wait before the first redial; each later one waits a step longer. */
   redialMs?: number;
   setTimer?: typeof setTimeout;
   setTicker?: typeof setInterval;
   clearTicker?: typeof clearInterval;
   now?: () => number;
-  /** An interim transcript of the utterance in progress; it may change. */
   onPartial(text: string): void;
-  /** The utterance Scribe's VAD closed. */
   onCommitted(text: string): void;
-  /** Called once, when the session ends for any reason. */
   onEnd(reason: string): void;
 }
 
 export interface ScribeCounts {
   heardFrames: number;
   sentChunks: number;
-  /** Chunks of silence sent while the source sent nothing. */
   silentChunks: number;
   partials: number;
   commits: number;
   redials: number;
 }
 
-/** A field Scribe may leave out, or send as null. */
 const maybe = <T extends z.ZodType>(schema: T) =>
   schema.optional().catch(undefined);
 
-/** One message from Scribe; a field of an unexpected shape reads as absent. */
 export const ScribeMessage = z.looseObject({
   message_type: maybe(z.string()),
   text: maybe(z.string()),
@@ -92,7 +69,6 @@ export const ScribeMessage = z.looseObject({
 });
 export type ScribeMessage = z.infer<typeof ScribeMessage>;
 
-/** The `input_audio_chunk` that carries one chunk of PCM up. */
 export function audioChunk(pcm: Buffer): string {
   return JSON.stringify({
     message_type: 'input_audio_chunk',
@@ -102,7 +78,6 @@ export function audioChunk(pcm: Buffer): string {
   });
 }
 
-/** A text frame from Scribe, or null for one that is not a JSON object. */
 export function parseScribeMessage(text: string): ScribeMessage | null {
   let raw: unknown;
   try {
@@ -114,7 +89,6 @@ export function parseScribeMessage(text: string): ScribeMessage | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The socket URL for one session. */
 export function scribeUrl(api: string): string {
   const url = socketUrl(api, SCRIBE_PATH);
   url.searchParams.set('model_id', SCRIBE_MODEL);
@@ -150,7 +124,6 @@ export class ScribeSession {
     return this.socket?.readyState === OPEN;
   }
 
-  /** Dials Scribe; a failure to read the key ends the session. */
   async start(): Promise<void> {
     if (this.ended) return;
     const { log } = this.options;
@@ -220,7 +193,6 @@ export class ScribeSession {
     };
   }
 
-  /** One 20 ms frame, in the decoder's format; dropped while the session is not open. */
   hear(frame: Buffer): void {
     this.counts.heardFrames += 1;
     this.lastHeardAt = this.now();
@@ -257,11 +229,6 @@ export class ScribeSession {
     return true;
   }
 
-  /**
-   * A source may carry no silence, as Discord does not, and Scribe's VAD
-   * closes an utterance only after hearing some: every chunk's span with
-   * nothing sent gets a silent one, which also keeps an idle session alive.
-   */
   private startTicker(): void {
     this.stopTicker();
     const tick = () => {
@@ -332,7 +299,6 @@ export class ScribeSession {
         });
         return;
       default:
-        // Every other message type is an error; Scribe closes after most.
         if (message.message_type) {
           log.warn('scribe: error', {
             type: message.message_type,

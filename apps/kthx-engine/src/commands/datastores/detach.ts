@@ -1,7 +1,3 @@
-/**
- * `detachDatastore` unbinds a Datastore from its App and destroys nothing: the
- * row outlives the App. Detaching a detached Datastore is not an error.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { datastores } from '../../db/schema.ts';
@@ -17,7 +13,6 @@ export type DetachDatastoreInput = z.infer<typeof detachDatastoreInput>;
 
 export interface DetachDatastoreResult {
   readonly datastoreId: string;
-  /** The App it was attached to, or `null` when it already was not. */
   readonly detachedFrom: string | null;
 }
 

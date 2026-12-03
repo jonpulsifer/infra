@@ -1,8 +1,3 @@
-/**
- * Discord resets the bot token when the daily IDENTIFY budget runs out, and
- * `@discordjs/ws` checks it only at startup. The shard calls this throttler
- * before every IDENTIFY and never before a RESUME.
- */
 import type { APIGatewaySessionStartLimit } from 'discord-api-types/v10';
 import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
@@ -12,7 +7,6 @@ export type SessionStartLimit = APIGatewaySessionStartLimit;
 export const RESERVE_DIVISOR = 5;
 export const MAX_IDENTIFIES_PER_HOUR = 10;
 export const MIN_IDENTIFY_SPACING_MS = 5_000;
-/** The shortest sleep before re-reading the budget, so a zero never spins. */
 export const MIN_RESET_SLEEP_MS = 5_000;
 export const FETCH_RETRY_MS = 5_000;
 export const FETCH_RETRY_MAX_MS = 60_000;
@@ -22,7 +16,6 @@ export interface IdentifyBudgetOptions {
   fetchLimit(): Promise<SessionStartLimit>;
   clock: Clock;
   log: Log;
-  /** Called when the process-local cap is breached; expected not to return. */
   onBreach(reason: string): void;
   onLimit?(limit: SessionStartLimit): void;
   maxPerHour?: number;
@@ -45,8 +38,6 @@ export class IdentifyBudget {
     return this.identifies.length;
   }
 
-  // Throw only on abort or breach: the shard answers any other rejection by
-  // reconnecting and identifying again.
   async waitForIdentify(_shardId: number, signal: AbortSignal): Promise<void> {
     const { clock, log } = this.opts;
     this.prune();

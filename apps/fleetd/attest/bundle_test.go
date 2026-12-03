@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-// The anchors issue under their own CAs. A leaf from any issuing CA in the
-// bundle verifies here; one from outside the bundle does not.
 func TestVerifyLeafAcceptsEveryIssuerInTheBundle(t *testing.T) {
 	root := newTestCA(t, "Test Root", nil, 2)
 	inter := newTestCA(t, "Test Intermediate", root, 1)
@@ -47,7 +45,6 @@ func TestVerifyLeafAcceptsEveryIssuerInTheBundle(t *testing.T) {
 	if _, err := mine.VerifyLeaf(string(theirs.LeafPEM(fromCapsule)), "riptide", "MXL0172Q6L", now); err == nil {
 		t.Fatal("a leaf from a CA outside the bundle verified")
 	}
-	// The bundle: the site's issuing CAs, as terraform/pki/certs/folly-devid-ca.pem holds them.
 	if err := mine.AddIssuers([]*x509.Certificate{spore.cert, capsule.cert}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +64,6 @@ func TestVerifyLeafAcceptsEveryIssuerInTheBundle(t *testing.T) {
 	}
 }
 
-// A pass this anchor issued before NetBox had the verdict fields is written
-// there, once, and never over a verdict NetBox already holds.
 func TestBackfillWritesAnchorPassesToEmptyNetBoxVerdicts(t *testing.T) {
 	f := newFakeNetBox(t)
 	s, err := OpenStore(t.TempDir())
@@ -82,12 +77,10 @@ func TestBackfillWritesAnchorPassesToEmptyNetBoxVerdicts(t *testing.T) {
 	for _, name := range ServedFiles {
 		files[name] = []byte("x")
 	}
-	// riptide: attested by this anchor before ek_proven existed, with its files here.
 	f.add("riptide", "MXL0172Q6L", "active", "38:22:e2:2d:96:44", nil)
 	if err := s.Save(Record{Machine: "riptide", Serial: "MXL0172Q6L", Status: StatusAttested, LDevIDSerial: "0a", LDevIDNotAfter: at.Add(90 * 24 * time.Hour), LAKSerial: "0b", AttestedAt: at, UpdatedAt: at}, files); err != nil {
 		t.Fatal(err)
 	}
-	// reef and wreck: this anchor's passes, on devices leaving the fleet.
 	f.add("reef", "RF-1", statusDecommissioning, "", nil)
 	f.add("wreck", "WR-1", statusOffline, "", nil)
 	for machine, serial := range map[string]string{"reef": "RF-1", "wreck": "WR-1"} {
@@ -95,17 +88,14 @@ func TestBackfillWritesAnchorPassesToEmptyNetBoxVerdicts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// swell: NetBox already holds a verdict.
 	f.add("swell", "SW-1", "active", "", map[string]any{"attest_verdict": "quarantined: policy"})
 	if err := s.Save(Record{Machine: "swell", Serial: "SW-1", Status: StatusAttested, EKProven: true, LDevIDSerial: "0c", LAKSerial: "0d", AttestedAt: at, UpdatedAt: at}, files); err != nil {
 		t.Fatal(err)
 	}
-	// surge: adopted from a peer, stamped with its issue time; not this anchor's to write.
 	f.add("surge", "SU-1", "active", "", nil)
 	if err := s.Save(Record{Machine: "surge", Serial: "SU-1", Status: StatusAttested, LDevIDNotBefore: at, LDevIDSerial: "0e", LAKSerial: "0f", AttestedAt: at, UpdatedAt: at}, files); err != nil {
 		t.Fatal(err)
 	}
-	// shoal: a record with no files, not an intake here.
 	f.add("shoal", "SH-1", "active", "", nil)
 	if err := s.Save(Record{Machine: "shoal", Serial: "SH-1", Status: StatusAttested, LDevIDSerial: "10", LAKSerial: "11", AttestedAt: at, UpdatedAt: at}, nil); err != nil {
 		t.Fatal(err)
@@ -131,16 +121,12 @@ func TestBackfillWritesAnchorPassesToEmptyNetBoxVerdicts(t *testing.T) {
 	if !strings.Contains(audit.String(), `"node":"riptide","serial":"MXL0172Q6L","status":"backfilled"`) {
 		t.Fatalf("no audit line for the backfill:\n%s", audit.String())
 	}
-	// A second pass writes nothing more.
 	v.BackfillNetBox(context.Background())
 	if d := f.bySerial("MXL0172Q6L"); d.Patches != 1 {
 		t.Fatalf("the backfill wrote again: %d writes", d.Patches)
 	}
 }
 
-// The chain's last certificate is the only root: a self-signed CA in the
-// bundle, or a foreign CA brought in with its own root, is refused, and a
-// refused bundle admits none of its CAs.
 func TestAddIssuersAdmitsOnlyCAsUnderTheChainRoot(t *testing.T) {
 	root := newTestCA(t, "Test Root", nil, 2)
 	inter := newTestCA(t, "Test Intermediate", root, 1)
@@ -175,11 +161,9 @@ func TestAddIssuersAdmitsOnlyCAsUnderTheChainRoot(t *testing.T) {
 	}
 }
 
-// The site's real bundle loads over the software CA's real chain.
 func TestTerraformBundleChainsToTheSoftwareChainRoot(t *testing.T) {
 	certs := filepath.Join("..", "..", "terraform", "pki", "certs")
 	if _, err := os.Stat(filepath.Join(certs, "folly-devid-ca.pem")); err != nil {
-		// The Nix build sees only the app directory; the repo checkout runs it.
 		t.Skip("terraform/pki/certs is not in this build's source")
 	}
 	chain, err := readChain(filepath.Join(certs, "folly-devid-ca-software-chain.pem"))
@@ -205,7 +189,6 @@ func TestTerraformBundleChainsToTheSoftwareChainRoot(t *testing.T) {
 	}
 }
 
-// A shutdown during the backfill stops it between records.
 func TestBackfillStopsWhenTheContextEnds(t *testing.T) {
 	f := newFakeNetBox(t)
 	s, err := OpenStore(t.TempDir())

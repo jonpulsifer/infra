@@ -1,25 +1,3 @@
-// rackstat aggregates homelab health into a single JSON snapshot for the
-// rack-top Tidbyt/Tronbyt display (apps/rackstat/rackstat.star). It fans out
-// to four sources and degrades gracefully when any of them is unavailable:
-//
-//   - Prometheus: node up/temp/cpu/mem (node-exporter, incl. bare hosts),
-//     firing alerts (minus the always-firing Watchdog/InfoInhibitor), k8s
-//     node readiness, and a 24h cluster CPU history for the sparkline page.
-//     Read through the promSource port (prom.go), modelled in fleet.go.
-//   - Kubernetes API: Flux Kustomization/HelmRelease readiness and the last
-//     applied revision. Flux metrics aren't scraped into Prometheus, so we
-//     read the CRDs directly with a read-only ClusterRole (kube.go).
-//   - Prometheus, again: the office phone's four handset lines, their
-//     voip.ms trunks, and whether a call is live, all scraped from the folly
-//     PBX (pbx.go). An absent PBX degrades to every line off, same as the
-//     other Prometheus queries.
-//   - TCP probes: WAN, the offsite cluster over the Site Magic tunnel, and a
-//     local LB VIP. Probing the data path catches "BGP looks fine but the
-//     gateway isn't programming routes" failures that session-state metrics
-//     miss.
-//
-// The snapshot is cached briefly so a wall of Tronbyt render ticks doesn't
-// hammer Prometheus.
 package main
 
 import (
@@ -35,7 +13,6 @@ import (
 	"time"
 )
 
-// Snapshot is the JSON blob served to the pixlet app.
 type Snapshot struct {
 	GeneratedAt time.Time         `json:"generated_at"`
 	Cluster     string            `json:"cluster"`
@@ -49,8 +26,6 @@ type Snapshot struct {
 	Errors      map[string]string `json:"errors,omitempty"`
 }
 
-// Node is one machine known to Prometheus' node-exporter job. K8s nodes also
-// carry cluster readiness; bare hosts just have exporter reachability.
 type Node struct {
 	Name   string   `json:"name"`
 	Up     bool     `json:"up"`
@@ -87,7 +62,6 @@ type ProbeResult struct {
 	Ms   int64  `json:"ms"`
 }
 
-// Probe is a named TCP dial target, configured via PROBES.
 type Probe struct {
 	Name string
 	Addr string
@@ -97,7 +71,7 @@ type server struct {
 	prom        promSource
 	clusterName string
 	probes      []Probe
-	kube        *kubeClient // nil when not running in-cluster
+	kube        *kubeClient
 	cacheTTL    time.Duration
 
 	mu       sync.Mutex
@@ -153,7 +127,6 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// parseProbes parses "wan=1.1.1.1:443,offsite=10.89.0.10:6443".
 func parseProbes(raw string) ([]Probe, error) {
 	if raw == "" {
 		return nil, nil

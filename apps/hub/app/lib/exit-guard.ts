@@ -1,6 +1,5 @@
 import { BlockList, isIP } from 'node:net';
 
-// LAN, tailnet and loopback. A public address is never in these ranges.
 const DEFAULT_ALLOWED = [
   '127.0.0.0/8',
   '10.0.0.0/8',
@@ -22,8 +21,6 @@ function buildList(cidrs: string[]): BlockList {
   return list;
 }
 
-// Envoy appends the address it saw to X-Forwarded-For, so the last entry is
-// the peer the gateway accepted. Earlier entries are caller-supplied.
 export function clientAddress(headers: Headers): string | null {
   const parts = (headers.get('x-forwarded-for') ?? '').split(',');
   const last = parts[parts.length - 1]?.trim().replace(/^::ffff:/i, '');

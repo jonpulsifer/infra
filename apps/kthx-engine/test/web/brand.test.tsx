@@ -9,12 +9,10 @@ import {
 } from '../../src/web/brand.ts';
 import { Wordmark } from '../../src/web/components/wordmark.tsx';
 
-// Every other test reads the name from the module; this one pins the words.
 test('the name, as each surface spells it', () => {
   expect(PRODUCT_NAME).toBe('kthx');
   expect(WORDMARK).toBe('kthx');
   expect(WORDMARK_GLYPH).toBe('k');
-  // Distinct from the per-site MCP, which answers as plain kthx.
   expect(MACHINE_NAME).toBe('kthx-engine');
 });
 
@@ -35,7 +33,6 @@ describe('Wordmark', () => {
     );
     expect(markup).toContain('font-mono');
     expect(markup).toContain('text-[15px]');
-    // DM Mono is imported at 400 and 500 only; 600 would be a synthesized bold.
     expect(markup).toContain('font-medium');
     expect(markup).toContain('tracking-tight');
     expect(markup).toContain('truncate');

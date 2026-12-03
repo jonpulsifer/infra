@@ -1,8 +1,3 @@
-/**
- * A tab strip with `role="tablist"` and a roving `tabIndex`. Arrowing selects
- * at once, which suits loaded data. No `aria-controls`, since no caller has one
- * panel.
- */
 import { useEffect, useRef } from 'react';
 import { cn } from './utils.ts';
 
@@ -28,7 +23,6 @@ export function Tabs({
   readonly className?: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
-  // Set only by an arrow press, so focus stays put on mount or a route change.
   const moved = useRef(false);
 
   useEffect(() => {

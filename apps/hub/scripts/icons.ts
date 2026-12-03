@@ -1,7 +1,3 @@
-// Regenerates the PWA icons in public/: bun run apps/hub/scripts/icons.ts
-// iOS and Android's maskable slot want PNGs, so this rasterises the mark with its
-// own encoder.
-
 const OUT = new URL('../public/', import.meta.url);
 
 const GROUND = [0x0b, 0x0f, 0x15] as const;
@@ -12,11 +8,8 @@ type Rgb = readonly [number, number, number];
 
 const SUPERSAMPLE = 4;
 
-// A day's temperature, coldest before dawn. The mark shows a little under one
-// cycle, so it ends on the afternoon descent.
 const SPAN = 0.88;
 
-/** Height of the curve at `t` across the mark, 0 at the bottom of the box. */
 function curveAt(t: number): number {
   return 0.5 - 0.5 * Math.cos(2 * Math.PI * (t * SPAN - 0.15));
 }
@@ -104,7 +97,6 @@ function render(size: number, options: { rounded: boolean; inset: number }) {
             dot++;
             continue;
           }
-          // A ground-coloured ring keeps the dot legible on its own curve.
           if (toPeak <= peakRadius + stroke * 0.34) continue;
 
           let onLine = false;
@@ -190,7 +182,6 @@ function chunk(type: string, body: Uint8Array): Uint8Array {
 
 function encodePng(pixels: Uint8Array, size: number): Uint8Array {
   const stride = size * 4;
-  // Filter 0 (None) on every scanline: flat colour gains nothing from prediction.
   const raw = new Uint8Array((stride + 1) * size);
   for (let y = 0; y < size; y++) {
     raw.set(
@@ -199,7 +190,6 @@ function encodePng(pixels: Uint8Array, size: number): Uint8Array {
     );
   }
 
-  // Bun.deflateSync emits a raw deflate stream; PNG wants it wrapped in zlib.
   const deflated = Bun.deflateSync(raw);
   const zlib = new Uint8Array(deflated.length + 6);
   zlib[0] = 0x78;
@@ -211,8 +201,8 @@ function encodePng(pixels: Uint8Array, size: number): Uint8Array {
   const header = new DataView(ihdr.buffer);
   header.setUint32(0, size);
   header.setUint32(4, size);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // colour type: RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
 
   const parts = [
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -232,10 +222,7 @@ function encodePng(pixels: Uint8Array, size: number): Uint8Array {
 const ICONS = [
   { file: 'icon-192.png', size: 192, rounded: true, inset: 0.18 },
   { file: 'icon-512.png', size: 512, rounded: true, inset: 0.18 },
-  // Android crops a maskable icon to the launcher's shape, so the mark stays in
-  // the safe circle and the ground fills the square.
   { file: 'icon-maskable-512.png', size: 512, rounded: false, inset: 0.28 },
-  // iOS masks the home-screen icon itself; a pre-rounded one gets rounded twice.
   { file: 'apple-touch-icon.png', size: 180, rounded: false, inset: 0.18 },
 ];
 

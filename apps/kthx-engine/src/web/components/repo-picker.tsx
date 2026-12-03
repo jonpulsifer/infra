@@ -1,8 +1,3 @@
-/**
- * The creation flow's repository picker. It merges the repositories GitHub
- * grants with those already connected, so a fresh install lists its grant.
- * Selecting writes nothing; Deploy connects a grant-only repository.
- */
 import { GitBranch, Search } from 'lucide-react';
 import { useState } from 'react';
 import type {
@@ -12,18 +7,11 @@ import type {
 import { Badge } from '../ui/badge.tsx';
 import { cn } from '../ui/utils.ts';
 
-export type RepositoryChoiceState =
-  /** An App already deploys from it. */
-  | 'deploys'
-  /** Connected, and nothing deploys from it yet. */
-  | 'connected'
-  /** Granted by GitHub and not connected: Deploy connects it. */
-  | 'grant-only';
+export type RepositoryChoiceState = 'deploys' | 'connected' | 'grant-only';
 
 export interface RepositoryChoice {
   readonly fullName: string;
   readonly defaultBranch: string;
-  /** From the response, since only the installation knows its host. */
   readonly cloneUrl: string;
   readonly state: RepositoryChoiceState;
 }
@@ -37,7 +25,6 @@ const STATE_BADGE = {
   { tone: 'success' | 'accent' | 'idle'; label: string }
 >;
 
-/** A connection's row wins over the grant entry for the same repository. */
 export function repositoryChoices(
   connections: readonly RepositoryOptionView[],
   grant: readonly GrantedRepositoryView[],
@@ -71,7 +58,6 @@ export function RepoPicker({
   onSelect,
 }: {
   repos: readonly RepositoryChoice[];
-  /** The fullName of the currently selected repo, or `null`. */
   selected: string | null;
   onSelect: (repo: RepositoryChoice) => void;
 }) {

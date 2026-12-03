@@ -1,8 +1,5 @@
 //go:build cgo
 
-// The end-to-end tests run the real client against the real server with a
-// software TPM whose PCRs replay riptide's event log, and whose NV holds EK
-// certificates from a test manufacturer. They need cgo for the simulator.
 package attest
 
 import (
@@ -37,42 +34,35 @@ const (
 )
 
 type harness struct {
-	t        *testing.T
-	sim      *simulator.Simulator
-	v        *Verifier
-	srv      *Server
-	ts       *httptest.Server
-	eventLog []byte
-	hashes   map[string]string
-	tamper   func(*protocol.EvidenceRequest)
-	// tamperRenew rewrites a renewal's or a check's evidence, by session.
+	t           *testing.T
+	sim         *simulator.Simulator
+	v           *Verifier
+	srv         *Server
+	ts          *httptest.Server
+	eventLog    []byte
+	hashes      map[string]string
+	tamper      func(*protocol.EvidenceRequest)
 	tamperRenew func(session string, e *protocol.RenewEvidence)
 	audit       strings.Builder
 	nb          *fakeNetBox
-	// mfr is the maker that certified the TPM's EKs.
-	mfr *testCA
+	mfr         *testCA
 }
 
 type harnessOpts struct {
-	eventLog   string
-	policy     func(*Policy)
-	inventory  func(rsa, ecc string) string
-	foreignMfr bool
-	// noEKCerts leaves the maker's certificates out of NV: the TPM sends its RSA EK alone, uncertified.
-	noEKCerts bool
-	// ekTemplates, by algorithm, make the EKs the maker certifies in place
-	// of the defaults, and ekNV holds the maker's other EK indexes.
+	eventLog    string
+	policy      func(*Policy)
+	inventory   func(rsa, ecc string) string
+	foreignMfr  bool
+	noEKCerts   bool
 	ekTemplates map[string]tpm2.Public
 	ekNV        map[uint32][]byte
-	// netbox is the fake NetBox; without one the harness makes it from inventory.
-	netbox *fakeNetBox
+	netbox      *fakeNetBox
 }
 
 func defaultInventory(rsa, ecc string) string {
 	return fmt.Sprintf("machines:\n  testbox:\n    serial: %s\n    mac: %q\n    tpm: \"2.0\"\n    class: worker-g5\n    ek_hash: %s\n    ek_hash_ecc: %s\n", simSerial, simMAC, rsa, ecc)
 }
 
-// simClaim is what the simulated machine says about itself.
 var simClaim = protocol.Machine{Serial: simSerial, UUID: "4c4c4544-0000-0000-0000-000000000000", MAC: simMAC, Hostname: "testbox", Manufacturer: "Test", Model: "Test Box", SKU: "TB-1", BIOS: "1.0"}
 
 func newHarness(t *testing.T, o harnessOpts) *harness {
@@ -84,7 +74,6 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 		o.inventory = defaultInventory
 	}
 	if o.policy == nil {
-		// riptide's log is a disk boot of Talos, not HookOS.
 		o.policy = func(p *Policy) { p.RequiredAuthorities = nil }
 	}
 	sim, err := simulator.Get()
@@ -173,8 +162,6 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 	return h
 }
 
-// bothListeners serves the boot listener's routes and the DevID listener's on
-// one address, as the tests' single base URL needs.
 func bothListeners(s *Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", s.DevIDHandler())
@@ -198,7 +185,6 @@ func writeSimNV(t *testing.T, rw io.ReadWriter, index uint32, data []byte) {
 	}
 }
 
-// tamperEvidence lets a test rewrite the evidence between client and server.
 func (h *harness) tamperEvidence(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		renewal := strings.HasPrefix(r.URL.Path, "/v1/renew/")
@@ -260,7 +246,6 @@ func TestAttestPassesAndServesTheDevID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The subject contract: CN=<node>, serialNumber=<serial>, OU=<class>, O=<site>.
 	if ldevid.Subject.CommonName != "testbox" || ldevid.Subject.SerialNumber != simSerial ||
 		strings.Join(ldevid.Subject.OrganizationalUnit, ",") != "worker-g5" || strings.Join(ldevid.Subject.Organization, ",") != "folly" {
 		t.Fatalf("LDevID subject %s", ldevid.Subject)
@@ -285,7 +270,6 @@ func TestAttestPassesAndServesTheDevID(t *testing.T) {
 	if d.Machine != "testbox" || d.SRK != protocol.SRKECCHighRange || !strings.Contains(d.LDevIDCert, "BEGIN CERTIFICATE") || len(d.EKHashes) != 2 || !d.RSAEKCert {
 		t.Fatalf("devid %+v", d)
 	}
-	// The field names images/spire-agent-tpm/devid-init reads.
 	for _, field := range []string{`"ldevid_cert_pem"`, `"ldevid_pub_blob_b64"`, `"ldevid_priv_blob_b64"`} {
 		if !strings.Contains(string(body), field) {
 			t.Fatalf("GET /devid lacks %s", field)
@@ -300,8 +284,6 @@ func TestAttestPassesAndServesTheDevID(t *testing.T) {
 		t.Fatalf("an unknown serial's verdict answered %d", code)
 	}
 
-	// The blobs load under the SRK SPIRE's agent recreates, and hold the
-	// key the LDevID certificate names.
 	srk, _, err := tpm2.CreatePrimary(h.sim, tpm2.HandleOwner, tpm2.PCRSelection{}, "", "", client.SRKTemplate)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +322,6 @@ func TestAttestPassesAndServesTheDevID(t *testing.T) {
 		t.Fatalf("metrics: %v\n%s", err, metrics)
 	}
 
-	// A passed session cannot be replayed.
 	if _, err := h.v.Evidence(context.Background(), "no-such-session", protocol.EvidenceRequest{}); reasonOf(err) != reasonSession {
 		t.Fatalf("unknown session: %v", err)
 	}
@@ -349,14 +330,12 @@ func TestAttestPassesAndServesTheDevID(t *testing.T) {
 func TestAttestRefusals(t *testing.T) {
 	flip := func(b []byte) { b[len(b)-1] ^= 0xff }
 	cases := []struct {
-		name   string
-		opts   harnessOpts
-		serial string
-		mac    string
-		tamper func(*protocol.EvidenceRequest)
-		reason string
-		// refused marks a check that nothing the TPM signed led to: the
-		// answer is a refusal, and no record is written.
+		name    string
+		opts    harnessOpts
+		serial  string
+		mac     string
+		tamper  func(*protocol.EvidenceRequest)
+		reason  string
 		refused bool
 	}{
 		{name: "MAC is not NetBox's", mac: "02:00:00:00:00:99", reason: reasonMACMismatch, refused: true},
@@ -428,7 +407,6 @@ func TestAttestRefusals(t *testing.T) {
 	}
 }
 
-// NetBox's approved_ek_hash binds the RSA EK, and another binding refuses.
 func TestNetBoxBindsTheEK(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -436,7 +414,6 @@ func TestNetBoxBindsTheEK(t *testing.T) {
 	if res, err := h.run(simSerial, simMAC); err != nil || res.Verdict.Verdict != protocol.VerdictPass {
 		t.Fatalf("bound in NetBox: %v", err)
 	}
-	// The pass's recorder writes the pins back; let it land before the owner's edit.
 	f.settled(t, simSerial, 2)
 	f.set(simSerial, func(d *fakeDevice) { d.CustomFields["approved_ek_hash"] = strings.Repeat("ab", 32) })
 	_, err := h.run(simSerial, simMAC)
@@ -446,8 +423,6 @@ func TestNetBoxBindsTheEK(t *testing.T) {
 	}
 }
 
-// A claim no binding admits waits apart from the machine records, and the
-// admin API has no route that authorizes it.
 func TestAnUnboundIntakeWaits(t *testing.T) {
 	h := newHarness(t, harnessOpts{inventory: func(_, _ string) string {
 		return fmt.Sprintf("machines:\n  testbox:\n    serial: %s\n    mac: %q\n", simSerial, simMAC)

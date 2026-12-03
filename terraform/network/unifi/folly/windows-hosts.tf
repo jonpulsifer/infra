@@ -1,5 +1,3 @@
-# Prometheus scrape targets need fixed addresses, and `future`'s DHCP pool spans
-# its whole range. prometheus_windows_exporters in firewall.tf opens the port.
 locals {
   windows_hosts = {
     tallboy = {
@@ -26,7 +24,6 @@ resource "unifi_client" "windows_hosts" {
   network_id = each.value.network_id
   note       = "terraform managed - windows_exporter scrape target"
 
-  # The controller already knows these MACs.
   allow_existing         = true
   skip_forget_on_destroy = true
 

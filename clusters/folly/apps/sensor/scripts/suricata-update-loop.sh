@@ -1,6 +1,4 @@
 #!/bin/bash
-# Refreshes the ET Open rules each day and tells the running Suricata, over its
-# command socket, to reload them. suricata-run.sh fetched the first set.
 while :; do
   sleep 86400
   if suricata-update --no-test --no-reload --disable-conf /scripts/suricata-disable.conf; then

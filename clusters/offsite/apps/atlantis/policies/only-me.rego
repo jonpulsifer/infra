@@ -2,9 +2,6 @@ package hooks
 
 import rego.v1
 
-# Who may run `atlantis plan`. jonpulsifer[bot] opens the continuous-delivery
-# pull requests, and clanky-bot[bot] is the identity a Rowbutt sandbox pushes
-# as. appliers.rego limits `atlantis apply` separately.
 atlantis_users := {
     "jonpulsifer",
     "jonpulsifer[bot]",

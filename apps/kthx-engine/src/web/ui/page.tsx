@@ -1,7 +1,3 @@
-/**
- * The three column widths and the page header. A skeleton and its content share
- * a width, so the page does not shift sideways when data arrives.
- */
 import type { ReactNode } from 'react';
 import { Eyebrow } from './card.tsx';
 import { cn } from './utils.ts';

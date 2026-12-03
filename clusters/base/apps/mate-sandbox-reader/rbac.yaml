@@ -1,9 +1,4 @@
 ---
-# What a read-only Rowbutt sandbox reads beyond `view`, on both clusters:
-# get, list and watch only. RBAC cannot subtract and core `*` holds Secrets,
-# so groups are enumerated. Never add secrets, pods/exec, pods/attach,
-# pods/portforward, nodes/proxy or serviceaccounts/token. Each cluster binds
-# its own subject: clusters/offsite/apps/mate/ and clusters/folly/apps/mate-sandbox/.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -46,7 +41,6 @@ rules:
   - apiGroups: [events.k8s.io]
     resources: [events]
     verbs: [get, list, watch]
-  # Groups whose kinds hold no Secret values, only references to Secrets by name.
   - apiGroups:
       - monitoring.coreos.com
       - cilium.io

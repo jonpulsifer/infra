@@ -69,7 +69,6 @@ describe('a cluster connect plan', () => {
   });
 
   test('a gateway beside the workloads needs no entry of its own', () => {
-    // The chart already admits pods from the workload namespace.
     const plan = clusterConnectPlan({
       ...BLENDED,
       gateway: { name: 'apps', namespace: 'apps', privateAddress: '10.0.0.9' },
@@ -93,7 +92,6 @@ describe('a cluster connect plan', () => {
     const plan = clusterConnectPlan(BLENDED);
 
     expect(plan.reaches).toEqual(['none', 'private', 'public']);
-    // The proxy fronts the public address too, but nobody vouched for it there.
     expect(plan.authReaches).toEqual(['private']);
   });
 
@@ -109,7 +107,6 @@ describe('a cluster connect plan', () => {
   test('writes only the operator’s value class', () => {
     const plan = clusterConnectPlan(BLENDED);
 
-    // app and shared are rendered per deploy and would overwrite a saved value.
     expect(Object.keys(plan.chartValues)).toEqual(['platform']);
   });
 
@@ -164,7 +161,6 @@ describe('a cluster connect plan', () => {
   });
 });
 
-/** The operator's class, as the App chart reads it. */
 function platformOf(plan: {
   chartValues: Record<string, unknown>;
 }): Record<string, unknown> {

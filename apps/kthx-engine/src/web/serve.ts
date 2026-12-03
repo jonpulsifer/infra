@@ -1,7 +1,3 @@
-/**
- * What the production and dev entries share: load the manifest, assemble the
- * route table, and listen. They differ only in how the client is served.
- */
 import { createAdapterRegistry } from '../adapters/registry.ts';
 import type { EnrolmentDeps } from '../auth/enrol.ts';
 import { authenticateRequest, type GatewayDeps } from '../auth/gateway.ts';
@@ -24,10 +20,6 @@ import { inClusterHostnames, scopeToHost } from './host-scope.ts';
 import { type ClientRoute, webRoutes } from './routes.ts';
 import { type StreamSocketData, streamWebSocket } from './streams.ts';
 
-/**
- * Read from the installation Secret, never the manifest, which operators share.
- * Unset means enrolment is impossible.
- */
 export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
 
 import {
@@ -38,10 +30,6 @@ import {
   tracer,
 } from '../telemetry/index.ts';
 
-/**
- * WebSocket upgrades need the `server` argument passed through, and return
- * `undefined` once Bun takes the socket. Losing either breaks every stream.
- */
 export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
   const instrumented: Record<string, any> = {};
   for (const [path, handler] of Object.entries(routes)) {
@@ -65,7 +53,6 @@ export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
                 ) => Promise<Response | undefined> | Response | undefined
               )(req, server);
               const durationSec = (Date.now() - startTime) / 1000;
-              // An upgraded WebSocket returns no Response, so it counts as 101.
               const status = res?.status ?? 101;
 
               httpRequestCounter.add(1, { path, status: String(status) });
@@ -118,8 +105,6 @@ export async function start(
     clock: systemClock,
   });
 
-  // Re-read per request because `configureInstallation` writes the row at
-  // runtime. The adapters are rebuilt only when the document changed.
   let current = { manifest, adapters };
   const installationNow = async () => {
     const stored = await currentStoredManifest(db);
@@ -148,8 +133,6 @@ export async function start(
     };
   };
 
-  // Read once: the hostname is the passkey relying-party id, so changing it
-  // needs a restart.
   const auth: EnrolmentDeps & GatewayDeps = {
     db,
     clock: systemClock,
@@ -162,8 +145,6 @@ export async function start(
     gateway: manifest.auth.gateway,
   };
 
-  // The `github_app` row it opens is re-read per request: the setup route
-  // writes it at runtime.
   const keyring = CredentialKeyring.fromEnvironment(Bun.env);
 
   const rawRoutes = webRoutes(
@@ -204,8 +185,6 @@ export async function start(
     },
     { db, current: installationNow },
     {
-      // Agent tokens only: `/mcp` never reads the session cookie or a Gateway
-      // header.
       authenticate: async (request) => {
         const principal = await resolveAgentToken(request, auth);
         return principal === null
@@ -221,7 +200,6 @@ export async function start(
   const server = Bun.serve<StreamSocketData>({
     port: Number(Bun.env.PORT ?? 3000),
     development,
-    // Development's client is an HTMLBundle, which no handler can wrap.
     routes: development
       ? instrumented
       : scopeToHost(instrumented, {
@@ -230,7 +208,6 @@ export async function start(
           inCluster: inClusterHostnames(Bun.env),
         }),
     websocket: streamWebSocket,
-    // Caps what anybody can post to a public route.
     maxRequestBodySize: 32 * 1024 * 1024,
   });
 

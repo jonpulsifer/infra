@@ -1,10 +1,4 @@
 name: talos-images
-# Builds folly's signed Talos boot assets with the siderolabs imager (the
-# installer, the ISO and the metal disk image fleet-boot writes), and its
-# signed netboot iPXE, HookOS and fleet-boot with Nix, and the Alpine
-# fleet-boot UKI from the image netboot.json pins, using the Secure Boot
-# keys in 1Password, then publishes them. A pull request only checks the inputs: the
-# build needs the keys.
 on:
   push:
     branches: [main]
@@ -14,7 +8,6 @@ on:
       - nix/images/ipxe-folly.nix
       - nix/images/hookos-folly.nix
       - nix/images/fleet-boot.nix
-      # The fleet-boot binary the fleet-boot UKI carries, and what it imports.
       - apps/fleetd/package.nix
       - apps/fleetd/go.mod
       - apps/fleetd/go.sum
@@ -24,7 +17,6 @@ on:
       - apps/fleetd/lldp/**
       - apps/fleetd/fleetboot/**
       - apps/fleetd/classes/**
-      # HookOS's fleet_attest_url reads this.
       - terraform/network/tailscale/fleet.tf.json
       - .github/scripts/talos-image-inputs.sh
       - .github/scripts/talos-image-inputs_test.sh
@@ -44,7 +36,6 @@ on:
     paths: *paths
   workflow_dispatch:
 
-# An evicted pending run publishes nothing, so runs queue.
 concurrency:
   group: talos-images-${{ github.ref }}
   queue: max
@@ -55,8 +46,6 @@ permissions:
 env:
   SITE: folly
   ROOT: clusters/folly/talos
-  # The installer's UKI fetches a new node's config from here on its first boot. Talos fills in
-  # ${uuid} and ${code}, and Actions expands only ${{ }}.
   CONFIG_URL: 'https://enroll.lolwtf.ca/talos/config?uuid=${uuid}&code=${code}'
   INSTALLER_REPO: ghcr.io/jonpulsifer/talos-installer-folly
   OP_ITEM: op://homelab/talos-secureboot
@@ -96,10 +85,6 @@ jobs:
               exit 1
             }
           done
-      # A push builds only when the version, the extensions, the baked kernel
-      # arguments, the public keys, the netboot inputs or this pipeline changed.
-      # HookOS pins the agent image by digest, so nothing builds until the
-      # containers workflow's delivery has pinned one.
       - name: Decide whether to build
         id: gate
         env:
@@ -186,9 +171,6 @@ jobs:
           HOOKOS_SIGNING_KEY: ${{ env.OP_ITEM }}/hookos_signing_key
           HOOKOS_SIGNING_CERT: ${{ env.OP_ITEM }}/hookos_signing_cert
 
-      # The imager reads /secureboot. The .auth files are public and come from
-      # git; the private keys live only in this runner's temp directory. The
-      # HookOS key stays out of the imager's directory.
       - name: Stage the keys
         env:
           UKI_SIGNING_KEY: ${{ steps.op.outputs.UKI_SIGNING_KEY }}
@@ -266,8 +248,6 @@ jobs:
             sed -n 's/^.*\/\(fleet-boot[^/]*\.efi\): \([0-9]*\) bytes$/\1: \2 bytes/p' "$RUNNER_TEMP/netboot.txt"
           } >>"$GITHUB_STEP_SUMMARY"
 
-      # fleet-boot writes this image for a Talos class and puts the install
-      # code in its META, so the image must carry none.
       - name: The metal image's UKI must verify and fetch its config by code
         id: metal
         run: |
@@ -300,11 +280,6 @@ jobs:
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
           echo "Installer: \`$image@$digest\`" >>"$GITHUB_STEP_SUMMARY"
 
-      # Releases in this repository are immutable, and a tag name that an
-      # immutable release used is spent for good. Each build is its own release,
-      # tagged with the run id; gh uploads the assets to a draft and publishes
-      # once. The mirror on each anchor takes the newest release of the version.
-      # The Alpine fleet-boot UKI is there once netboot.json pins its image.
       - name: Publish the ISO, metal image, iPXE, HookOS and fleet-boot
         env:
           GH_TOKEN: ${{ github.token }}
@@ -327,12 +302,6 @@ jobs:
             "${assets[@]}"
           echo "Release: \`$tag\`" >>"$GITHUB_STEP_SUMMARY"
 
-  # fleetd installs only an image pinned by digest, so each build pins the
-  # installer it pushed, and the metal image it published for fleet-boot, in
-  # clusters/folly/fleet/classes.json, through a pull request the
-  # continuous-delivery App opens and merges, as containers.yml does for the
-  # other images. The tag in class-inputs.json is the Talos root's
-  # own and stays; fleetd prefers the class table's pin.
   pin:
     needs: [inputs, build]
     if: >-
@@ -347,8 +316,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          # The pull request's checks run only when the identity that opens it
-          # also pushes the branch, so git must not send GITHUB_TOKEN.
           persist-credentials: false
       - name: Mint a continuous-delivery App token
         id: cd-app-token

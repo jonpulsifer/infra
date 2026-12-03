@@ -1,7 +1,3 @@
-/**
- * Results of an act, announced once. A module-level store lets `notify()` run
- * from any handler or promise; `ToastHost` in the shell is its only reader.
- */
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './utils.ts';
@@ -18,13 +14,11 @@ export interface Toast {
 
 const DWELL_MS = 6_000;
 
-/** A refusal is read in full, and the reader may have been in another tab. */
 const DWELL_DESTRUCTIVE_MS = 12_000;
 
 let toasts: readonly Toast[] = [];
 const listeners = new Set<() => void>();
 
-/** One object for every call, so the server snapshot stays stable. */
 const NONE: readonly Toast[] = [];
 
 let sequence = 0;
@@ -60,10 +54,6 @@ const TONE = {
   accent: 'border-l-primary text-accent-foreground',
 } as const satisfies Record<Tone, string>;
 
-/**
- * Polite, since the reader caused every result. The region always exists: one
- * inserted together with its content is not reliably announced.
- */
 export function ToastHost() {
   const items = useSyncExternalStore(onToastChange, activeToasts, () => NONE);
 
@@ -84,7 +74,6 @@ export function ToastHost() {
 function ToastRow({ toast }: { toast: Toast }) {
   const dismiss = useCallback(() => dismissToast(toast.id), [toast.id]);
 
-  // The timer lives here, so a server render or a test never starts one.
   useEffect(() => {
     const timer = setTimeout(
       dismiss,

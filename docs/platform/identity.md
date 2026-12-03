@@ -326,6 +326,7 @@ Only riptide has the `lolwtf.ca/tpm=true` label among the ready nodes. `clusters
 
 ## Related
 
+- Decisions: [Identity decisions](identity/decisions.md)
 - [PKI](pki.md#workload-identity): the cluster ServiceAccount issuers in the same pool
 - [Cloud](cloud.md)
 - [spore](../hosts/spore.md)

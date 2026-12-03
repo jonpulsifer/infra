@@ -31,9 +31,6 @@ var (
 	uuidPattern    = regexp.MustCompile(`^[0-9a-f-]+$`)
 )
 
-// preflight refuses a run whose install inputs are malformed before the
-// wipe, so a refused run keeps its disk. The Templates check the same
-// inputs after the wipe; checking first loses nothing.
 func preflight(r protocol.BootRun, code string) error {
 	if r.Install && !r.Wipe {
 		return errors.New("the run installs without wiping; nothing wiped")
@@ -60,7 +57,6 @@ func preflight(r protocol.BootRun, code string) error {
 	case !classes.WritesImage(r.PayloadKind):
 		return fmt.Errorf("the payload kind %q is not an image's; nothing wiped", r.PayloadKind)
 	case !classes.ImagePayload(r.PayloadKind):
-		// A Talos image's seed is the code in META; its config URL is in its UKI.
 	case !strings.HasPrefix(r.SeedURL, "https://"):
 		return fmt.Errorf("the seed URL %q is not https; nothing wiped", r.SeedURL)
 	case !seedURLPattern.MatchString(r.SeedURL):
@@ -69,16 +65,12 @@ func preflight(r protocol.BootRun, code string) error {
 	return nil
 }
 
-// Magic numbers of the packed formats.
 var (
 	magicZstd = []byte{0x28, 0xb5, 0x2f, 0xfd}
 	magicGzip = []byte{0x1f, 0x8b}
 	magicXZ   = []byte{0xfd, '7', 'z', 'X', 'Z', 0x00}
 )
 
-// DetectFormat names the format a file's first bytes say it has: raw.zst,
-// raw.gz, tar.xz, or raw for a disk with a protective MBR's signature or
-// a GPT header at 512 or 4096 bytes. "" is none of these.
 func DetectFormat(head []byte) string {
 	switch {
 	case bytes.HasPrefix(head, magicZstd):
@@ -97,9 +89,6 @@ func DetectFormat(head []byte) string {
 	return ""
 }
 
-// decodeCommands is the pipeline that unpacks a format on stdout, from the
-// file at path: the raw disk for raw, zstd and gzip, and for a tar.xz the
-// tarball, whose one member writeDisk reads.
 func decodeCommands(format, path string) [][]string {
 	switch format {
 	case "raw":
@@ -114,10 +103,6 @@ func decodeCommands(format, path string) [][]string {
 	return nil
 }
 
-// pipeline runs commands with each one's stdout feeding the next, and
-// answers the last one's stdout and a wait that fails when any of them did.
-// The parent keeps no end of an inner pipe, so a command that stops early
-// ends the one that feeds it.
 func pipeline(ctx context.Context, cmds [][]string) (io.ReadCloser, func() error, error) {
 	if len(cmds) == 0 {
 		return nil, nil, errors.New("no command")
@@ -175,9 +160,6 @@ func pipeline(ctx context.Context, cmds [][]string) (io.ReadCloser, func() error
 	return out, wait, nil
 }
 
-// diskMember reads a tarball's first member, which must be a file: a
-// cloud image's disk is a GNU sparse member, whose holes the reader fills
-// with zeros.
 func diskMember(tr *tar.Reader) (io.Reader, error) {
 	h, err := tr.Next()
 	if err != nil {
@@ -190,7 +172,6 @@ func diskMember(tr *tar.Reader) (io.Reader, error) {
 	return nil, fmt.Errorf("the tarball's first member %q is no file", h.Name)
 }
 
-// onlyMember says whether a tarball holds nothing after the member read.
 func onlyMember(tr *tar.Reader) error {
 	h, err := tr.Next()
 	switch {
@@ -202,8 +183,6 @@ func onlyMember(tr *tar.Reader) error {
 	return fmt.Errorf("the tarball has a second member, %q, so it is no one disk image", h.Name)
 }
 
-// download fetches url into path with at most max bytes and answers the
-// file's sha256 in hex.
 func download(ctx context.Context, c *http.Client, url, path string, max int64) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -236,13 +215,8 @@ func download(ctx context.Context, c *http.Client, url, path string, max int64) 
 	return hex.EncodeToString(h.Sum(nil)), f.Close()
 }
 
-// writeHeadroom is memory a download leaves for the disk write's page cache
-// and fleet-boot itself.
 const writeHeadroom = 512 * mib
 
-// MemoryBudget is how much a download may take: a quarter less than the
-// memory /proc/meminfo says is available, less writeHeadroom, and no more
-// than the RAM directory's file system has free.
 func MemoryBudget(meminfo []byte, tmpfsFree int64) (int64, error) {
 	s := bufio.NewScanner(bytes.NewReader(meminfo))
 	for s.Scan() {
@@ -259,7 +233,6 @@ func MemoryBudget(meminfo []byte, tmpfsFree int64) (int64, error) {
 	return 0, errors.New("/proc/meminfo has no MemAvailable")
 }
 
-// install writes the class's image to the wiped disk, then the seed.
 func (e *Executor) install(ctx context.Context, r protocol.BootRun) (string, error) {
 	if !r.Install {
 		return "nothing installed this run", nil
@@ -316,7 +289,6 @@ func (e *Executor) install(ctx context.Context, r protocol.BootRun) (string, err
 	return fmt.Sprintf("installed %s image to %s", r.ImageFormat, d.Path), nil
 }
 
-// writeDisk streams the unpacked image onto the disk and syncs it.
 func (e *Executor) writeDisk(ctx context.Context, d Disk, format, img string) error {
 	out, wait, err := pipeline(ctx, decodeCommands(format, img))
 	if err != nil {
@@ -343,7 +315,6 @@ func (e *Executor) writeDisk(ctx context.Context, d Disk, format, img string) er
 	if cerr == nil && tr != nil {
 		merr = onlyMember(tr)
 	}
-	// The decompressor writes the tarball's end blocks too.
 	_, _ = io.Copy(io.Discard, out)
 	out.Close()
 	serr := f.Sync()
@@ -362,8 +333,6 @@ func (e *Executor) writeDisk(ctx context.Context, d Disk, format, img string) er
 	return nil
 }
 
-// waitESP reads the written disk's GPT and waits up to 30 seconds for the
-// kernel's node of its EFI system partition.
 func (e *Executor) waitESP(ctx context.Context, d Disk) (GPT, Partition, string, error) {
 	var lastErr error
 	for i := 0; i < 30; i++ {

@@ -373,7 +373,6 @@ describe('config from the environment', () => {
       repo: 'infra',
       extraRepos: [],
     });
-    // The sandbox gets the flag and never the App key.
     expect(
       readSandboxConfig({ ...minimal, MATE_GITHUB_APP_ID: '334190' }).github,
     ).toBe(true);
@@ -383,7 +382,6 @@ describe('config from the environment', () => {
       ).some((key) => /key|app/i.test(key)),
     ).toBe(false);
 
-    // A turn could outlive its hour-long installation token.
     expect(() =>
       readConfig({
         ...minimal,
@@ -417,7 +415,6 @@ describe('config from the environment', () => {
       mcp: [],
     });
 
-    // The CLI half alone, with the origin normalised the way the CLI does it.
     expect(
       halves({
         ...minimal,
@@ -428,7 +425,6 @@ describe('config from the environment', () => {
       mcp: [],
     });
 
-    // Google federation is its own switch, with names that default.
     expect(
       halves({ ...minimal, MATE_KTHX_GCP_AUDIENCE: ' //iam/pool/provider ' })
         .cli.gcp,
@@ -450,7 +446,6 @@ describe('config from the environment', () => {
       credentialsConfigMap: 'other-cm',
     });
 
-    // The MCP half alone: mate holds the token, and the sandbox sees none of it.
     expect(
       halves({
         ...minimal,
@@ -472,7 +467,6 @@ describe('config from the environment', () => {
     }
   });
 
-  // A spare holds a whole sandbox's memory.
   test('keeps no warm spares unless a number is given', () => {
     const spares = (env: Record<string, string>) =>
       readConfig(env).sandbox.spares;

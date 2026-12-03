@@ -1,13 +1,3 @@
-// netbench is a small web UI for running iperf3 throughput/latency tests
-// against a fixed set of configured targets. It is meant to characterise the
-// homelab network across three axes:
-//
-//   - node:          pod -> in-cluster node (inter-node fabric / wire)
-//   - lan:           pod -> bare host on another VLAN (inter-LAN routing)
-//   - cross-cluster: pod -> remote cluster over the site-to-site tunnel
-//
-// The browser only ever sends a target *name*; the host/port comes from the
-// server-side config, so a client can never point iperf3 at an arbitrary host.
 package main
 
 import (
@@ -28,16 +18,14 @@ import (
 //go:embed index.html
 var staticFS embed.FS
 
-// Target is a single iperf3 server reachable from this pod.
 type Target struct {
 	Name        string `json:"name"`
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
-	Category    string `json:"category"` // node | lan | cross-cluster
+	Category    string `json:"category"`
 	Description string `json:"description,omitempty"`
 }
 
-// Result is the trimmed-down summary we hand back to the browser.
 type Result struct {
 	Target       string  `json:"target"`
 	Host         string  `json:"host"`
@@ -53,7 +41,6 @@ type Result struct {
 	RanAt        string  `json:"ran_at"`
 }
 
-// iperf3JSON mirrors just the fields of `iperf3 -J` output that we consume.
 type iperf3JSON struct {
 	Error string `json:"error"`
 	End   struct {
@@ -64,7 +51,6 @@ type iperf3JSON struct {
 		SumReceived struct {
 			BitsPerSecond float64 `json:"bits_per_second"`
 		} `json:"sum_received"`
-		// UDP runs report a single "sum" block with loss/jitter instead.
 		Sum struct {
 			BitsPerSecond float64 `json:"bits_per_second"`
 			JitterMs      float64 `json:"jitter_ms"`
@@ -76,7 +62,7 @@ type iperf3JSON struct {
 type server struct {
 	mu      sync.RWMutex
 	targets []Target
-	iperf3  string // path to the iperf3 binary
+	iperf3  string
 }
 
 func main() {
@@ -90,7 +76,6 @@ func main() {
 
 	targets, err := loadTargets(targetsFile)
 	if err != nil {
-		// The UI still starts, with an empty target list.
 		log.Printf("warning: could not load targets from %s: %v", targetsFile, err)
 	}
 	log.Printf("loaded %d targets from %s", len(targets), targetsFile)
@@ -109,7 +94,7 @@ func main() {
 		Addr:         addr,
 		Handler:      mux,
 		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 120 * time.Second, // long enough for a 60s run + overhead
+		WriteTimeout: 120 * time.Second,
 	}
 	log.Printf("netbench listening on %s", addr)
 	log.Fatal(srv.ListenAndServe())
@@ -124,7 +109,7 @@ func (s *server) handleTargets(w http.ResponseWriter, _ *http.Request) {
 type runRequest struct {
 	Target   string `json:"target"`
 	Duration int    `json:"duration"`
-	Protocol string `json:"protocol"` // tcp | udp
+	Protocol string `json:"protocol"`
 	Reverse  bool   `json:"reverse"`
 	Parallel int    `json:"parallel"`
 }
@@ -189,13 +174,12 @@ func (s *server) runIperf3(ctx context.Context, t Target, duration, parallel int
 	}
 	if udp {
 		res.Protocol = "udp"
-		args = append(args, "-u", "-b", "0") // 0 = saturate the link
+		args = append(args, "-u", "-b", "0")
 	}
 	if reverse {
 		args = append(args, "-R")
 	}
 
-	// Bound the run so a hung connection can't hold the request open forever.
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(duration+15)*time.Second)
 	defer cancel()
 
@@ -247,7 +231,7 @@ func loadTargets(path string) ([]Target, error) {
 }
 
 func bpsToMbps(bps float64) float64 {
-	return float64(int64(bps/1e6*100+0.5)) / 100 // round to 2 dp
+	return float64(int64(bps/1e6*100+0.5)) / 100
 }
 
 func clamp(v, lo, hi, def int) int {

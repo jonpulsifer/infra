@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The machine rackMAC is on port 5 by its attested LLDP, and prepMAC on port
-// 24, both on the switch switchMAC.
 const (
 	rackMAC   = "38:22:e2:aa:bb:05"
 	prepMAC   = "38:22:e2:aa:bb:01"
@@ -40,9 +38,6 @@ func nbDevice(id int, name, status, serial, model string, cf map[string]any) map
 	}
 }
 
-// declared is the planned device Terraform applies for the box, with every
-// declared field, after its intake pass: the verifier wrote the MAC it proved
-// and its verdict.
 func declared(cf map[string]any) map[string]any {
 	fields := map[string]any{
 		"attest_verdict": "attested", "tpm_version": "2.0", "class": "worker-g5", "install_disk": "/dev/nvme0n1", "install_disk_serial": "30DF7020FGKL",
@@ -105,13 +100,10 @@ func newAdmitTest(t *testing.T, mac string, devices []map[string]any, ifaces []m
 		TTL: 2 * time.Hour, Metrics: r.Metrics, Now: func() time.Time { return testNow },
 	}
 	at.r = r
-	// The intake pass attested the machine's port a minute ago.
 	at.attest(mac, testNow.Add(-time.Minute))
 	return at
 }
 
-// attest sets the node's attested network fields as the verifier writes them
-// on a pass at the time: rackMAC on port 5, prepMAC on port 24.
 func (at *admitTest) attest(mac string, when time.Time) {
 	n := at.node()
 	if n == nil {
@@ -161,8 +153,6 @@ func (at *admitTest) held(code string) bool {
 	return ok
 }
 
-// The declared device's intake pass checks it, starts its provision with no
-// boot mode, since the machine waits in HookOS, and renders its config.
 func TestAdmitProvisionsADeclaredDevice(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(nil)}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	if code, why := at.admit(testCode); code != http.StatusCreated {
@@ -194,8 +184,6 @@ func TestAdmitProvisionsADeclaredDevice(t *testing.T) {
 		t.Errorf("journals %v autoprovisioned %d", at.nb.Journals, at.r.Metrics.AutoProvisioned.Load())
 	}
 
-	// A second pass from the same boot renders under its new code in the
-	// same run, and writes nothing again.
 	patches := len(at.nb.Patches)
 	again := strings.Repeat("Q", 43)
 	if code, why := at.admit(again); code != http.StatusCreated {
@@ -212,10 +200,6 @@ func TestAdmitProvisionsADeclaredDevice(t *testing.T) {
 	}
 }
 
-// A declared device of a seed class is admitted the same way: its class's
-// Template runs with the class's image and the seed URL, no installer image,
-// and its seed waits under the code, rendered by the seed renderer with no
-// bootstrap token.
 func TestAdmitProvisionsASeedClassDevice(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"class": "nixos"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	at.r.Config.ImageInstalls, at.r.Config.SeedURL = map[string]bool{"nixos": true}, testSeedURL
@@ -242,9 +226,6 @@ func TestAdmitProvisionsASeedClassDevice(t *testing.T) {
 	}
 }
 
-// A declared device of a cloud-init class is admitted alike: its Workflow
-// carries the class's image and the seed URL, and its cloud-init tar waits
-// under the code.
 func TestAdmitProvisionsACloudInitClassDevice(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"class": "debian"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	at.r.Config.ImageInstalls, at.r.Config.SeedURL = map[string]bool{"debian": true}, testSeedURL
@@ -275,8 +256,6 @@ func TestAdmitProvisionsACloudInitClassDevice(t *testing.T) {
 	}
 }
 
-// An image class whose seed gates fail starts no run: the gates run before
-// the Workflow, as a Talos class's do.
 func TestAdmitRunsTheSeedGatesBeforeAnImageProvision(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"class": "debian"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	at.r.Config.ImageInstalls, at.r.Config.SeedURL = map[string]bool{"debian": true}, testSeedURL
@@ -289,9 +268,6 @@ func TestAdmitRunsTheSeedGatesBeforeAnImageProvision(t *testing.T) {
 	}
 }
 
-// Terraform declares every field the install needs. A device that lacks one
-// is refused, named in the journal, and nothing is written, so fleetd fills in
-// nothing the declaration owns.
 func TestAdmitRefusesAnIncompleteDeclaration(t *testing.T) {
 	for field, name := range map[string]string{
 		"class": "class", "install_disk": "install_disk", "install_disk_serial": "install_disk_serial", "bmc_type": "bmc_type", "tpm_version": "tpm_version",
@@ -320,8 +296,6 @@ func TestAdmitRefusesAnIncompleteDeclaration(t *testing.T) {
 	})
 }
 
-// A declared bmc_type of none and an amt of false are values, not blanks: the
-// device admits and keeps them.
 func TestAdmitKeepsAnExplicitNoBMC(t *testing.T) {
 	d := declared(map[string]any{"bmc_type": "none", "amt": false, "secure_boot_expected": false})
 	at := newAdmitTest(t, rackMAC, []map[string]any{d}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
@@ -369,7 +343,6 @@ func TestAdmitChecksTheExpectedPort(t *testing.T) {
 	}
 }
 
-// Port 24 is a node port like any other.
 func TestAdmitOnPort24IsLikeAnyPort(t *testing.T) {
 	for want, ok := range map[int]bool{24: true, 7: false} {
 		at := newAdmitTest(t, prepMAC, []map[string]any{declared(map[string]any{"expected_port": want})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", prepMAC)})
@@ -383,8 +356,6 @@ func TestAdmitOnPort24IsLikeAnyPort(t *testing.T) {
 	}
 }
 
-// A machine whose pass attested no port, or a port from more than an hour
-// ago, is refused as one on another port is.
 func TestAdmitWithoutAFreshPortIsRefused(t *testing.T) {
 	for name, mut := range map[string]func(*admitTest){
 		"no Port <n>": func(at *admitTest) { at.node()["custom_fields"].(map[string]any)["attested_switch_port"] = "eth4" },
@@ -411,8 +382,6 @@ func TestAdmitWithoutAFreshPortIsRefused(t *testing.T) {
 	}
 }
 
-// A device that ran a Workflow before waits for the owner; with
-// desired_action provision it goes.
 func TestAdmitAfterAnEarlierRunWaitsForTheOwner(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"last_workflow": "wipe-swell-1"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	if code, why := at.admit(testCode); code != http.StatusConflict || !strings.Contains(why, "its last run is wipe-swell-1") {
@@ -430,7 +399,6 @@ func TestAdmitAfterAnEarlierRunWaitsForTheOwner(t *testing.T) {
 	}
 }
 
-// The provision that netbooted the machine takes the code: no second run.
 func TestAdmitRendersUnderTheRunningProvision(t *testing.T) {
 	run := "provision-swell-1699990000"
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"last_workflow": run, "class": "worker-g5", "install_disk": "/dev/nvme0n1", "bmc_type": "amt"})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
@@ -460,8 +428,6 @@ func TestAdmitRefusesADeviceThatIsNotPlanned(t *testing.T) {
 	}
 }
 
-// A node off its expected port is journaled once, and never cabled: the cable
-// is Terraform's, and a move after the port check is the owner's to judge.
 func TestCheckPortJournalsANodeOffItsExpectedPort(t *testing.T) {
 	d := nbDevice(nodeID, "swell", "active", boxSerial, g5, map[string]any{"class": "worker-g5", "expected_port": 7})
 	at := newAdmitTest(t, rackMAC, []map[string]any{d}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
@@ -489,8 +455,6 @@ func reconcile(t *testing.T, r *Reconciler) {
 	}
 }
 
-// A run starts only once the device is fully declared, so no Workflow wipes
-// a disk the install cannot follow.
 func TestAdmitStartsNoRunTheRenderRefuses(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(map[string]any{"tpm_version": nil})}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	if code, why := at.admit(testCode); code != http.StatusConflict || !strings.Contains(why, "tpm_version") {
@@ -501,8 +465,6 @@ func TestAdmitStartsNoRunTheRenderRefuses(t *testing.T) {
 	}
 }
 
-// An admission waits for a reconcile pass, and gives up when its context
-// ends, with nothing written.
 func TestAdmitGivesUpWhileAPassRuns(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(nil)}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	if err := at.r.lock(context.Background()); err != nil {
@@ -520,9 +482,6 @@ func TestAdmitGivesUpWhileAPassRuns(t *testing.T) {
 	}
 }
 
-// fleetd expects a machine in HookOS when its device is planned or its last
-// run has not finished; an active node with no run, or a finished one, is
-// not expected, and neither is a serial NetBox lacks.
 func TestExpected(t *testing.T) {
 	run := "attest-swell-1699990000"
 	for _, c := range []struct {

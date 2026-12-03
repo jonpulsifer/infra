@@ -19,7 +19,6 @@ import { AssistantMessage, SystemMessage, UserMessage } from './Messages.tsx';
 type Props = {
   personName: string;
   thread: Thread | null;
-  /** The profile a new thread asks for, or undefined for the person's own. */
   profile: string | undefined;
   model: string | undefined;
   onCreated: (thread: Thread) => void;

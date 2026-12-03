@@ -38,7 +38,6 @@ func TestLoadCAChoosesTheSigner(t *testing.T) {
 		t.Error("the software key loaded another CA")
 	}
 
-	// A configured token wins over the software key, so a broken token never falls back silently.
 	t.Setenv("ATTEST_CA_PKCS11_MODULE", filepath.Join(dir, "absent.so"))
 	if !pkcs11Configured() {
 		t.Fatal("ATTEST_CA_PKCS11_MODULE should select the token")

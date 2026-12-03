@@ -1,8 +1,3 @@
-# tsidp, Tailscale's OIDC provider, as its own tailnet node at https://<hostname>.<tailnet>. People
-# on the tailnet sign in at it with kubelogin (scripts/kube-login.sh), and the folly and offsite API
-# servers, which have no tailnet, read its discovery document and keys through Funnel. /authorize,
-# the admin UI and client registration answer only on the tailnet. The node key, the signing key
-# and the registered clients live in /var/lib/tsidp; losing it means a new node and a new client.
 {
   config,
   lib,
@@ -15,8 +10,6 @@ let
   issuer = "https://${login.hostname}.${(import ../lib/fleet.nix).tailnet}";
   metricsDir = "/var/lib/prometheus-node-exporter-text-files";
 
-  # nixpkgs ships 0.0.12. 0.0.16 reads the auth key from a file, and 0.0.18 needs Go 1.27.3. The
-  # vendor hash is upstream's go.mod.sri at the tag.
   tsidp =
     (pkgs.tsidp.override {
       buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_27; };
@@ -51,18 +44,12 @@ in
       enable = true;
       package = tsidp;
       settings = {
-        # The Talos roots and kube-login.sh build the issuer URL from the same name.
         hostName = login.hostname;
         enableFunnel = true;
         enableSts = false;
       };
     };
 
-    # The secret of the OAuth client tsidp_enrollment (terraform/network/tailscale/, escrowed in
-    # 1Password as "tailscale OAuth (tsidp)") with ?ephemeral=false&preauthorized=true appended, so
-    # tsnet mints a non-ephemeral key and the node keeps its identity across restarts. tsidp reads it
-    # only while /var/lib/tsidp holds no node key, so a new value restarts nothing: a restart drops
-    # the refresh tokens tsidp keeps in memory and signs everyone out.
     sops.secrets."tsidp/authkey" = { };
 
     systemd.services.tsidp = {
@@ -73,9 +60,6 @@ in
       serviceConfig.LoadCredential = "authkey:${config.sops.secrets."tsidp/authkey".path}";
     };
 
-    # Whether the discovery document answers through Funnel with the issuer the API servers expect.
-    # Public DNS, as they resolve it, so a Funnel denial, a certificate failure, a node stuck at
-    # NeedsLogin or a node registered as idp-1 each read 0 while tsidp.service stays active.
     systemd.services.tsidp-check = {
       description = "Export whether tsidp serves its issuer through Funnel";
       path = [

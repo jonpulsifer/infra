@@ -1,9 +1,3 @@
-/**
- * Every upstream request goes through here: bounded, because Bun's fetch has
- * no happy-eyeballs fallback and an unanswered AAAA route hangs forever, and
- * cached, so a chatty agent costs the providers one request per TTL.
- */
-
 export const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_ENTRIES = 2_000;
 
@@ -34,7 +28,6 @@ export class Upstream {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** A failed request is not cached, so the next caller retries it. */
   json<T>(url: string, ttlMs: number, timeoutMs = DEFAULT_TIMEOUT_MS) {
     return this.cached(url, ttlMs, async () => {
       const res = await this.get(url, timeoutMs);
@@ -59,7 +52,6 @@ export class Upstream {
     value.catch(() => {
       if (this.cache.get(key)?.value === value) this.cache.delete(key);
     });
-    // Map keeps insertion order, so the first key is the oldest.
     while (this.cache.size > MAX_ENTRIES) {
       const oldest = this.cache.keys().next().value;
       if (oldest === undefined) break;

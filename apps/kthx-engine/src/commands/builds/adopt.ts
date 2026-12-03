@@ -1,8 +1,3 @@
-/**
- * `adoptBuild`: copies a sibling Component's succeeded Build, provenance and
- * registry address included, so a Component runs that artifact without a
- * rebuild. Both Components must be in one App, which carries the source.
- */
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { builds, components } from '../../db/schema.ts';
@@ -10,9 +5,7 @@ import { type Command, failed, ok } from '../types.ts';
 
 export const adoptBuildInput = z
   .object({
-    /** The Component that will run the artifact. */
     componentId: z.uuid(),
-    /** The sibling's Build whose artifact is being adopted. */
     fromBuildId: z.number().int().positive(),
   })
   .strict();
@@ -20,7 +13,6 @@ export const adoptBuildInput = z
 export type AdoptBuildInput = z.infer<typeof adoptBuildInput>;
 
 export interface AdoptBuildResult {
-  /** The adopter's own Build, which a Deploy may now name. */
   readonly buildId: number;
   readonly artifactDigest: string;
 }
@@ -40,7 +32,6 @@ export const adoptBuild: Command<AdoptBuildInput, AdoptBuildResult> = async (
     );
   }
 
-  // With the Component, whose App decides whether adoption is allowed.
   const source = await context.db.query.builds.findFirst({
     where: (build, { eq: eqOp }) => eqOp(build.id, input.fromBuildId),
     with: { component: true },
@@ -73,8 +64,6 @@ export const adoptBuild: Command<AdoptBuildInput, AdoptBuildResult> = async (
     .insert(builds)
     .values({
       componentId: component.id,
-      // A copy: `createDeploy` refuses another Component's Build. The commit
-      // is kept too, so the row joins to the source it ran.
       commit: source.commit,
       commitMessage: source.commitMessage,
       commitAuthor: source.commitAuthor,
@@ -87,26 +76,17 @@ export const adoptBuild: Command<AdoptBuildInput, AdoptBuildResult> = async (
       bundleLocation: source.bundleLocation,
       bundleSubpath: source.bundleSubpath,
       status: 'SUCCEEDED',
-      // Same digest, same attestation; `checkDeployable` re-checks both at
-      // the destination.
       verifiedBuildLevel: source.verifiedBuildLevel,
       signature: source.signature,
       provenance: source.provenance,
-      // Carried: a null runner on a succeeded Build marks a supplied artifact,
-      // so nulling it would misfile a built one.
       runner: source.runner,
-      // Execution columns such as `runUrl` and `dispatchId` stay on the source.
       createdAt: context.clock.now(),
     })
-    // A repeat adoption hits the key the first one wrote. Never overwrite: a
-    // Deploy may already name that row.
     .onConflictDoNothing()
     .returning();
 
   if (row !== undefined) return ok({ buildId: row.id, artifactDigest });
 
-  // Something holds this key. The same digest is a repeat adoption; another is
-  // this Component's own Build of that commit, refused so it is not retargeted.
   const [existing] = await context.db
     .select()
     .from(builds)

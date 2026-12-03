@@ -32,7 +32,6 @@ export function CardContent({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('px-4 pt-2 pb-4', className)} {...props} />;
 }
 
-/** The uppercase micro-label above a value. */
 export function Eyebrow({ className, ...props }: ComponentProps<'span'>) {
   return (
     <span

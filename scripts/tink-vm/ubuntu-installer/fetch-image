@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Downloads Ubuntu 24.04's cloud image, pinned by release serial and SHA-256, into DIR, which should
-# be new and empty: nothing in it is ever run. SHA256SUMS must carry a good signature from Ubuntu's
-# cloud image signing key (pinned by fingerprint, fetched into a throwaway keyring), and both the
-# listed hash and the file's own must equal the pin. Prints the image's path.
-#
-# To move the pin: pick a serial from https://cloud-images.ubuntu.com/releases/noble/, verify its
-# SHA256SUMS the same way and put the new serial and hash here.
 set -euo pipefail
 
 dir=${1:?fetch-image needs a download directory}

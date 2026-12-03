@@ -6,32 +6,30 @@ import {
   type HistorySample,
 } from '~/lib/weatherflow/history';
 
-const NOW = 1_789_862_400_000; // ms
+const NOW = 1_789_862_400_000;
 const NOW_SECONDS = NOW / 1000;
 
-// One obs_st row as the API documents it. The indices are under test: reading
-// temperature from the pressure slot gives a 1017-degree high.
 function tempestRow(at: number, temperature: number): Array<number | null> {
   return [
-    at, // 0 timestamp
-    0.4, // 1 wind lull
-    1.2, // 2 wind avg
-    2.6, // 3 wind gust
-    51, // 4 wind direction
-    3, // 5 wind sample interval
-    1017.3, // 6 pressure
-    temperature, // 7 air temperature
-    95, // 8 relative humidity
-    120, // 9 illuminance
-    0.4, // 10 UV
-    88, // 11 solar radiation
-    0.2, // 12 rain accumulation this interval
-    1, // 13 precipitation type
-    0, // 14 lightning average distance
-    0, // 15 lightning strike count
-    2.7, // 16 battery
-    1, // 17 reporting interval
-    3.5, // 18 local day rain accumulation
+    at,
+    0.4,
+    1.2,
+    2.6,
+    51,
+    3,
+    1017.3,
+    temperature,
+    95,
+    120,
+    0.4,
+    88,
+    0.2,
+    1,
+    0,
+    0,
+    2.7,
+    1,
+    3.5,
   ];
 }
 
@@ -100,7 +98,6 @@ describe('decodeDeviceObs', () => {
 });
 
 describe('buildHistory', () => {
-  // A day of one-minute samples, warm in the afternoon and coldest near dawn.
   function day(): HistorySample[] {
     const samples: HistorySample[] = [];
     for (let minute = 0; minute < 24 * 60; minute++) {
@@ -124,7 +121,6 @@ describe('buildHistory', () => {
     expect(temperature?.min).toBeCloseTo(6, 5);
     expect(temperature?.max).toBeCloseTo(18, 1);
     expect(temperature?.minAt).toBeLessThan(temperature?.maxAt ?? 0);
-    // A metric that never varies still has a low and a high.
     expect(history?.extremes.humidity).toMatchObject({ min: 70, max: 70 });
   });
 
@@ -150,7 +146,6 @@ describe('buildHistory', () => {
       WEATHERFLOW_CONFIG.HISTORY_POINTS,
     );
     expect(series.length).toBeGreaterThan(40);
-    // Averaging alone would clip both ends short of the extremes the panel prints.
     expect(Math.min(...values)).toBeCloseTo(
       history?.extremes.temperature?.min ?? 0,
       1,
@@ -159,7 +154,6 @@ describe('buildHistory', () => {
       history?.extremes.temperature?.max ?? 0,
       1,
     );
-    // Oldest first, so the sparkline reads left to right.
     expect(series[0][0]).toBeLessThan(series[series.length - 1][0]);
   });
 

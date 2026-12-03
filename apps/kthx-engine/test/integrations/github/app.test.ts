@@ -1,7 +1,3 @@
-/**
- * The GitHub App client. Nothing it returns carries a bearer credential, and
- * `ACCESS_LOST` covers a `401`, `403` or `404` but never a rate limit.
- */
 import { describe, expect, test } from 'bun:test';
 import { stageSourceBundle } from '../../../src/domain/source-bundle.ts';
 import { GitHubApp } from '../../../src/integrations/github/app.ts';
@@ -33,7 +29,6 @@ describe('reading a repository', () => {
     const { app: github } = await app(fake);
     fake.rename('example/renamed');
 
-    // GitHub redirects the old name; only the body shows the rename.
     await expect(
       github.repository({ installationId: fake.installationId }, 'example/app'),
     ).resolves.toEqual({ defaultBranch: 'main', fullName: 'example/renamed' });
@@ -81,7 +76,6 @@ describe('fetching one exact commit', () => {
     const commit = fake.commitFiles('main', { 'README.md': 'hello' });
     const { app: github } = await app(fake);
 
-    // Only a resolved sha lets `stageSourceBundle` catch a branch name.
     const fetched = await github.fetchExactCommit({
       repository: fake.fullName,
       commit: 'main',
@@ -164,7 +158,6 @@ describe('fetching one exact commit', () => {
       kind: 'githubApp',
       subject: `installation:${fake.installationId}`,
     });
-    // The minted token reached the transport and nothing else.
     expect(JSON.stringify(staged)).not.toContain('installation-token');
     expect(new TextDecoder().decode(signedPayloads[0])).not.toContain(
       'installation-token',
@@ -203,7 +196,6 @@ describe('what the far side refusing means', () => {
     const fake = new FakeGitHub();
     const { app: github } = await app(fake);
 
-    // Only `readFile` tolerates a 404; a repository's own 404 is lost access.
     await expect(
       github.repository(
         { installationId: fake.installationId },
@@ -213,7 +205,6 @@ describe('what the far side refusing means', () => {
   });
 });
 
-/** The fake's content negotiation, matching the real API's refusals. */
 describe('the media types this host serves', () => {
   function get(fake: FakeGitHub, path: string, accept: string) {
     return fake.fetch(
@@ -241,7 +232,6 @@ describe('the media types this host serves', () => {
       'application/vnd.github+json',
     );
 
-    // No run was dispatched, so a 404 means negotiation let the request through.
     expect(answered.status).toBe(404);
   });
 
@@ -253,7 +243,6 @@ describe('the media types this host serves', () => {
     const raw = await get(fake, path, 'application/vnd.github.raw');
     expect(await raw.text()).toBe('version: 1');
 
-    // The default media type answers with a JSON metadata envelope.
     const envelope = await get(fake, path, 'application/vnd.github+json');
     expect(await envelope.json()).toMatchObject({ encoding: 'base64' });
   });
@@ -274,8 +263,6 @@ describe('which installations this App operates for', () => {
   });
 
   test('a stranger account is refused, never operated on', async () => {
-    // Anyone can install a public App; an unrecognized account gets the same
-    // refusal as a missing repository.
     const fake = new FakeGitHub({ accountLogin: 'a-stranger' });
     const github = new GitHubApp({
       baseUrl: fake.baseUrl,
@@ -302,7 +289,6 @@ describe('which installations this App operates for', () => {
         installationId: '37547020',
       },
     ]);
-    // The enumeration is JWT-side; the grant read is installation-side.
     expect(
       fake.requests.find((request) =>
         request.path.startsWith('/app/installations?'),
@@ -354,13 +340,11 @@ describe('what one exact commit says beyond its sha', () => {
       credential: { installationId: fake.installationId },
     });
 
-    // The whole message; core decides the headline.
     expect(fetched.message).toBe(
       'fix(web): stop the header wrapping\n\nBody text.',
     );
     expect(fetched.author).toBe('octocat');
     expect(fetched.authoredAt).toEqual(new Date('2026-08-20T10:15:00Z'));
-    // Still one archive: the metadata rides on the resolve call.
     expect(fake.tarballs).toEqual([commit]);
   });
 

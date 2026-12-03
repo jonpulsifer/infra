@@ -1,7 +1,3 @@
-/**
- * The cadence screens re-read on. Each read is scheduled from the end of the
- * last, so one is outstanding at a time, and a hidden tab skips its ticks.
- */
 import { useCallback, useEffect, useState } from 'react';
 import {
   type Call,
@@ -14,10 +10,6 @@ function hidden(): boolean {
   return document.visibilityState === 'hidden';
 }
 
-/**
- * `ms` of `null` reads once per change of `deps` and ignores visibility, for
- * screens backed by rate-limited listings. `deps` works as in `useEffect`.
- */
 export function usePoll(
   read: (signal: AbortSignal) => Promise<unknown>,
   ms: number | null,
@@ -43,7 +35,6 @@ export function usePoll(
         return;
       }
       reading = true;
-      // The caller reports its own failures, and the chain continues past one.
       void read(controller.signal)
         .catch(() => {})
         .finally(() => {
@@ -53,8 +44,6 @@ export function usePoll(
     };
 
     const onVisibility = () => {
-      // A null cadence reads once per `deps` change, so returning to the tab
-      // spends no call.
       if (ms === null) return;
       if (hidden()) return;
       if (timer !== null) {
@@ -79,32 +68,18 @@ export type ReadState<Value> =
   | { readonly type: 'error'; readonly failure: TransportFailure }
   | { readonly type: 'success'; readonly value: Value };
 
-/**
- * `null` reads once. A function picks the delay from the last value read, and
- * is handed `null` until one arrives.
- */
 export type Cadence<Value> = number | null | ((value: Value | null) => number);
 
-/**
- * `update` changes the value on screen without a request, and does nothing
- * unless the last read succeeded.
- */
 export type Read<Value> = ReadState<Value> & {
   readonly pending: boolean;
   reload(): void;
   update(next: (value: Value) => Value): void;
 };
 
-/**
- * Reads commands on a cadence as one answer. The first refusal replaces the
- * screen; a thrown read shows only when nothing readable is on screen yet.
- */
 export function useRead<const Calls extends readonly Call[]>(
   calls: Calls,
   cadence: Cadence<OutputsOf<Calls>>,
   deps: readonly unknown[] = [],
-  // Captured when the chain starts, so it must not close over state that
-  // changes between reads.
   merge?: (
     fresh: OutputsOf<Calls>,
     current: OutputsOf<Calls>,
@@ -126,8 +101,6 @@ export function useRead<const Calls extends readonly Call[]>(
       setPending(true);
       try {
         const results = await Promise.all(
-          // `Call` checks each pairing at the call site. No mapped type can
-          // recover it per element for `command`'s correlated parameters.
           calls.map(([name, input]) => command(name, input as never)),
         );
         if (signal.aborted) return;
@@ -136,7 +109,6 @@ export function useRead<const Calls extends readonly Call[]>(
           setState({ type: 'error', failure: refused.failure });
           return;
         }
-        // All `ok` by here, but a union does not narrow through `find`.
         const fresh = results.map((result) =>
           result.ok ? result.value : null,
         ) as OutputsOf<Calls>;
@@ -175,8 +147,6 @@ export function useRead<const Calls extends readonly Call[]>(
       setState((current) => {
         if (current.type !== 'success') return current;
         const value = next(current.value);
-        // Returning the value it was handed means nothing changed, and costs no
-        // render.
         return value === current.value ? current : { type: 'success', value };
       }),
     [],

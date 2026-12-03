@@ -16,9 +16,6 @@
   ],
   dependencyDashboardTitle: 'Renovate Dashboard',
   dependencyDashboard: true,
-  // Bound the repository-wide dependency queue. This also limits concurrent
-  // branches, so workspace updates do not pile up against shared lockfiles.
-  // Vulnerability alerts bypass these limits by design.
   prConcurrentLimit: 15,
   branchConcurrentLimit: 15,
   lockFileMaintenance: {
@@ -29,18 +26,8 @@
     'prEditedNotification',
     'prIgnoreNotification',
   ],
-  // Rebase a PR only when it conflicts with main. main requires no branch to
-  // be up to date, and main moves dozens of times a day, so rebasing on every
-  // move reruns each PR's checks and, for a bun.lock PR, rebuilds every Bun
-  // image on the PR. The trade-off is that an automerged PR can merge on
-  // checks run against an older main. Terraform and Talos PRs are forced to
-  // behind-base-branch below, because Atlantis applies the PR's own plan.
   rebaseWhen: 'conflicted',
-  // Use GitHub's native auto-merge so PRs merge as soon as required checks
-  // pass, instead of waiting for the next Renovate run.
   platformAutomerge: true,
-  // Safety net: never auto-merge a release that is less than 3 days old.
-  // Per-manager rules below can opt back in to a faster window.
   minimumReleaseAge: '3 days',
   internalChecksFilter: 'strict',
   flux: {
@@ -72,8 +59,6 @@
         '/\\.yaml$/',
       ],
       matchStrings: [
-        // # renovate: datasource=github-releases depName=foo/bar
-        // version: v1.0.0
         'datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n.+(:s|=)(&\\S+\\s)?(?<currentValue>\\S+)',
       ],
       datasourceTemplate: '{{#if datasource}}{{{datasource}}}{{else}}github-releases{{/if}}',
@@ -85,24 +70,18 @@
         '/clusters/.+\\.ya?ml$/',
       ],
       matchStrings: [
-        // # renovate: datasource=docker
-        // value: registry.k8s.io/owner/image:v1.2.3
         '# renovate: datasource=(?<datasource>\\S+)(?: versioning=(?<versioning>\\S+))?\\s*\\n\\s*value:\\s*(?<depName>[^:\\s]+):(?<currentValue>\\S+)',
       ],
       datasourceTemplate: '{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}',
       versioningTemplate: '{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}',
     },
     {
-      // The annotated-dependency manager above reads .env, .sh and .yaml, and
-      // its value pattern does not fit a quoted HCL string.
       customType: 'regex',
       description: 'Talos OS and Kubernetes pins in the Talos roots',
       managerFilePatterns: [
         '/^clusters/[^/]+/talos/.+\\.tf$/',
       ],
       matchStrings: [
-        // # renovate: datasource=github-releases depName=siderolabs/talos
-        // talos_version = "v1.14.2"
         '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\n\\s*\\S+\\s*=\\s*"(?<currentValue>[^"]+)"',
       ],
       versioningTemplate: '{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}',
@@ -114,16 +93,11 @@
       ],
       customType: 'regex',
       matchStrings: [
-        // # renovate: datasource=github-releases depName=tinkerbell/tinkerbell
-        // version = "v0.25.0";
         '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*version\\s*=\\s*"(?<currentValue>[^"]+)";',
       ],
       versioningTemplate: 'semver',
     },
     {
-      // JSON has no comments, so this file has its own pattern. The
-      // release-attachments datasource finds the sha512 in the release's
-      // checksum.txt and bumps it with the version.
       customType: 'regex',
       description: 'HookOS release that the signed HookOS UKI packs',
       managerFilePatterns: [
@@ -137,14 +111,6 @@
     },
   ],
   customDatasources: {
-    // The CloudNativePG operator versions that a cloudnative-pg chart ships,
-    // read from the appVersions in the chart index. The operator's GitHub
-    // releases include versions that no chart ships, such as backports to an
-    // older minor. Each version carries the time of the first chart that
-    // ships it: entries sort oldest first and Renovate keeps the first of a
-    // repeated version. The release-age gate then holds the version exactly
-    // as long as it holds that chart, and without a time it would hold the
-    // version forever.
     'cnpg-operator': {
       defaultRegistryUrlTemplate: 'https://cloudnative-pg.github.io/charts/index.yaml',
       format: 'yaml',
@@ -154,35 +120,13 @@
     },
   },
   packageRules: [
-    // ============================================================
-    // cosign is pinned to 2.x deliberately, and must stay there
-    // ============================================================
     {
       description: 'cosign: 2.x is a deliberate floor, not a stale pin',
       matchManagers:    ['github-actions'],
       matchDepNames:    ['sigstore/cosign'],
-      // Cosign 3 refuses `--tlog-upload=false` outright — signing is configured
-      // through a signing config that names a transparency log, and there is no
-      // transparency log in this trust model: the signer is a KMS key whose
-      // public half `spindrift-verify-images` pins, and that policy says the
-      // same thing from its own side with `ctlog.ignoreTlog`. 2.x is also the
-      // keyed-signature format Kyverno 1.18 reads.
-      //
-      // Renovate bumped this to 3.1.2 and automerged it three minutes after the
-      // pin landed, and the next build failed on the flag again. Moving off 2.x
-      // means writing a signing config and re-checking what Kyverno accepts —
-      // tracked as its own piece of work, not a version bump.
       enabled: false,
     },
-    // ============================================================
-    // Terraform providers — group by kind, not by stack
-    // Keep major+minor together so we don't get PR-per-update-type
-    // ============================================================
     {
-      // Atlantis applies the PR's plan: keep every Terraform PR rebased on main
-      // so the plan that gets applied always matches the merge result. The
-      // terraform manager also reads the container images the modules pin,
-      // such as CoreDNS in flux-bootstrap, so this covers more than providers.
       description: 'Terraform: every update rebases when it falls behind main',
       matchManagers: ['terraform'],
       rebaseWhen: 'behind-base-branch',
@@ -195,12 +139,6 @@
       separateMajorMinor: false,
       automerge:          true,
     },
-    // Provider groups match on depName (the required_providers key, e.g.
-    // "google"). packageName is the full registry source ("hashicorp/google"),
-    // so matchPackageNames regexes like /^google$/ silently stopped grouping
-    // when Renovate dropped the depName fallback — hence matchDepNames.
-    // Google GA + Beta must travel together; group across all stacks so
-    // Atlantis sees a single combined constraint change per bump.
     {
       description:      'Terraform Google providers (GA + Beta) — single PR',
       matchManagers:    ['terraform'],
@@ -209,7 +147,6 @@
       groupName:       'terraform google providers',
       groupSlug:       'terraform-google-providers',
     },
-    // Per-provider grouping for the rest of the terraform ecosystem
     {
       description:      'Terraform Cloudflare provider',
       matchManagers:    ['terraform'],
@@ -231,8 +168,6 @@
       matchManagers:    ['terraform'],
       matchDatasources: ['terraform-provider'],
       matchDepNames:    ['unifi'],
-      // 0.56.0 and 0.56.1 fail every OpenTofu plan against state written by
-      // 0.55.0: identity gained `site` without a schema version bump.
       allowedVersions: '!/^0\\.56\\.[01]$/',
       groupName: 'terraform unifi provider',
       groupSlug: 'terraform-unifi-provider',
@@ -274,15 +209,10 @@
       matchManagers:    ['terraform'],
       matchDatasources: ['terraform-provider'],
       matchDepNames:    ['talos'],
-      // 0.x: a minor can change how talos_machine applies and upgrades a
-      // node. Read the release notes before the apply.
       automerge: false,
       groupName: 'terraform talos provider',
       groupSlug: 'terraform-talos-provider',
     },
-    // ============================================================
-    // Semantic commit formatting
-    // ============================================================
     {
       matchUpdateTypes: ['major'],
       semanticCommitType: 'feat',
@@ -304,7 +234,6 @@
       semanticCommitType: 'chore',
       commitMessageExtra: '( {{currentDigestShort}} → {{newDigestShort}} )',
     },
-    // Datasource-specific semantic scopes
     {
       matchDatasources: ['docker'],
       semanticCommitScope: 'container',
@@ -332,9 +261,6 @@
       semanticCommitScope: 'typescript',
       commitMessageTopic: 'package {{depName}}',
     },
-    // ============================================================
-    // Labels
-    // ============================================================
     {
       matchUpdateTypes: ['major'],
       labels: ['type/major'],
@@ -372,21 +298,13 @@
       matchDatasources: ['npm'],
       addLabels: ['renovate/typescript'],
     },
-    // ============================================================
-    // TypeScript / Bun — conservative intake, automated upkeep
-    // ============================================================
     {
-      // Bun uses its own Renovate manager, but registry dependencies still
-      // come from the npm datasource. Give npm releases extra time for
-      // malware reports and unpublishes to surface before opening a PR.
       description: 'npm packages: seven-day cooldown and stale-package signal',
       matchDatasources: ['npm'],
       minimumReleaseAge: '7 days',
       abandonmentThreshold: '2 years',
     },
     {
-      // Pre-1.0 releases may contain breaking changes. Keep those and every
-      // major update for manual review.
       description: 'Auto-merge stable npm non-major updates after cooldown and CI',
       matchDatasources: ['npm'],
       matchCurrentVersion: '!/^0/',
@@ -394,14 +312,6 @@
       automerge: true,
     },
     {
-      // Every npm bump changes bun.lock, which every Bun image watches, so
-      // each one rebuilds and redeploys all of them. One weekly group is one
-      // rebuild a week. matchCurrentVersion matches the automerge rule above:
-      // Renovate automerges a group only when every update in it may
-      // automerge, so one 0.x bump would turn the group into a review. Majors
-      // and 0.x updates stay their own PRs. The pi and x402 groups below keep
-      // their own pull requests but inherit this window, so they open weekly
-      // too. Vulnerability alerts bypass the schedule.
       description: 'npm stable non-major: one weekly pull request',
       matchDatasources: ['npm'],
       matchCurrentVersion: '!/^0/',
@@ -410,9 +320,6 @@
       groupSlug: 'npm-non-major',
       schedule: ['before 6am on monday'],
     },
-    // ============================================================
-    // Grouping
-    // ============================================================
     {
       description: 'Actions Runner Controller Group',
       groupName: 'actions-runner-controller',
@@ -438,32 +345,13 @@
       groupSlug: 'agent-sandbox',
     },
     {
-      // The mate sandbox image pins roughly two dozen tools, so ungrouped they
-      // would be two dozen pull requests against a prConcurrentLimit of 15 and
-      // would crowd out everything else. The image build starts every binary
-      // it bakes, which is the check a reviewer would run anyway, so one
-      // grouped PR is one review.
       description: 'mate sandbox toolset: one pull request for the whole image',
       matchFileNames: ['images/mate-sandbox/Dockerfile'],
       groupName: 'mate sandbox toolset',
       groupSlug: 'mate-sandbox-toolset',
-      // The bun pin is an npm dependency, and a group takes its schedule from
-      // whichever member Renovate lists first. Without this the toolset would
-      // wait for the npm window in some weeks and open at once in others.
       schedule: ['at any time'],
     },
     {
-      // The sandbox's kthx CLI is a digest pin on the first-party kthx image,
-      // which CD moves on every kthx build on main. In the toolset group each
-      // build would reopen that PR and, since a first-party digest is never
-      // automerged, hold two dozen tool bumps behind a digest review. Its own
-      // group keeps the digest reviewed on its own and the toolset moving.
-      //
-      // kthx builds several times a day, mostly for lockfile and base-image
-      // bumps that leave the CLI unchanged. A weekly schedule, with
-      // updateNotScheduled off so the open branch does not follow each build,
-      // makes it one review a week. The sandbox CLI may lag the apex by up to
-      // a week.
       description: 'mate sandbox kthx cli: the first-party digest is its own pull request',
       matchFileNames: ['images/mate-sandbox/Dockerfile'],
       matchPackageNames: ['ghcr.io/jonpulsifer/kthx'],
@@ -473,11 +361,6 @@
       updateNotScheduled: false,
     },
     {
-      // The engine builds its verifier stage from a digest pin on the
-      // first-party verifier image, and Renovate is the only thing that moves
-      // it. Every verifier build has a new digest, even with no source change,
-      // and each pin PR is a review and an engine rebuild. Weekly, as for the
-      // sandbox's kthx CLI above.
       description: 'kthx-engine verifier: the first-party digest moves weekly',
       matchFileNames: ['apps/kthx-engine/Dockerfile'],
       matchPackageNames: ['ghcr.io/jonpulsifer/kthx-engine-verifier'],
@@ -485,16 +368,6 @@
       updateNotScheduled: false,
     },
     {
-      // Two of the sandbox's tools have to be the versions the repo already
-      // runs, not merely current ones: Atlantis applies with the `opentofu`
-      // the root mise.toml names, and `docs:diagrams` commits d2's output, so
-      // a sandbox on a different d2 rewrites every SVG it touches. Renovate
-      // sees each of them twice — once through the mise manager reading
-      // mise.toml, once through the ARG in the Dockerfile — and left ungrouped
-      // the two PRs merge minutes or days apart. A group each, rather than
-      // joining the toolset group above: these two carry pins the whole repo
-      // depends on, and any one tool whose release breaks the image build
-      // would otherwise hold them red indefinitely.
       description: 'opentofu: the repo pin, the Atlantis image and the sandbox image move together',
       matchDepNames: ['opentofu', 'opentofu/opentofu'],
       groupName: 'opentofu',
@@ -507,14 +380,6 @@
       groupSlug: 'd2',
     },
     {
-      // The sandbox's kubectl-cnpg has to be the operator's version. Unlike
-      // opentofu and d2 the two pins are different numbers: the chart is
-      // versioned apart from the operator it ships, its appVersion. The
-      // plugin's versions come from the cnpg-operator datasource above, which
-      // offers only appVersions that a chart ships, so the newest chart and
-      // the newest plugin are a matching pair. The group puts the two bumps in
-      // one pull request, out of the toolset group, and separateMajorMinor
-      // keeps them together when one of them is a major.
       description: 'cloudnative-pg: the operator chart and the sandbox kubectl-cnpg move together',
       matchDepNames: ['cloudnative-pg', 'cloudnative-pg/cloudnative-pg'],
       separateMajorMinor: false,
@@ -522,24 +387,12 @@
       groupSlug: 'cloudnative-pg',
     },
     {
-      // The crds chart and the stack chart each carry their own copy of the
-      // same prometheus-operator CRDs. Offsite takes its CRDs from the crds
-      // release and its operator from the stack, so splitting them into two
-      // PRs puts an operator against a schema it was not built against. They
-      // are one bump.
       description: 'prometheus-operator: CRDs chart + kube-prometheus-stack move together',
       matchPackageNames: ['prometheus-operator-crds', 'kube-prometheus-stack'],
       groupName: 'prometheus-operator',
       groupSlug: 'prometheus-operator',
     },
     {
-      // pi-durable requires pi-ai and chord at its own major, so bumping one
-      // alone installs two copies. They are one bump, and it stays manual:
-      // pi marks pi-durable experimental and changes its API without notice.
-      // apps/mate and packages/pi-store-postgres pin all three exactly,
-      // because mate-db holds sessions in pi-durable's storage format, and a
-      // run left open when mate restarts is resumed by the new version. Merge
-      // a bump while no mate turn is running.
       description: 'pi: durable, ai and chord move together',
       matchDatasources: ['npm'],
       matchPackageNames: ['@earendil-works/**'],
@@ -548,49 +401,29 @@
       automerge: false,
     },
     {
-      // apps/clankerbanker pins the @x402 packages exactly. They are the
-      // scheme and transport packages of one protocol on top of @x402/core, so
-      // one pull request keeps them on compatible versions.
       description: 'x402: the @x402 packages move together',
       matchDatasources: ['npm'],
       matchPackageNames: ['@x402/**'],
       groupName: 'x402',
       groupSlug: 'x402',
     },
-    // ============================================================
-    // Flux helm charts
-    // ============================================================
     {
       matchManagers: ['flux'],
       matchUpdateTypes: ['minor', 'patch'],
       automerge: true,
     },
-    // ============================================================
-    // Containers & Helm charts — auto-merge low-risk updates
-    // ============================================================
     {
       description: 'Auto-merge container & Helm patch + digest updates',
       matchDatasources: ['docker', 'helm'],
       matchUpdateTypes: ['patch', 'digest', 'pin', 'pinDigest'],
       automerge: true,
     },
-    // ============================================================
-    // Digest updates are always safe to auto-merge
-    // ============================================================
     {
       description: 'Auto-merge all digest pins',
       matchUpdateTypes: ['digest', 'pinDigest'],
       automerge: true,
     },
     {
-      // Chainguard republishes node almost daily, and each image built on it
-      // pins :latest-dev in its build stages and :latest in its runner, so
-      // each tag's PR rebuilds and redeploys every one of them. One group
-      // keeps both stages on the same publish, and twice a week bounds how
-      // long a base-image fix waits: no advisory feed covers Docker digests,
-      // so vulnerability alerts do not bypass this schedule. 'node' stays
-      // out, or the node:24-alpine pins would join. Automerge comes from the
-      // rule above.
       description: 'Chainguard node: both tags in one pull request, twice a week',
       matchDatasources: ['docker'],
       matchPackageNames: ['cgr.dev/chainguard/node'],
@@ -600,10 +433,6 @@
       schedule: ['before 6am on monday', 'before 6am on thursday'],
     },
     {
-      // A first-party :latest digest can be built from main immediately before
-      // another merge. Automatic merging can then deploy that older revision
-      // after newer code lands. Keep these pins reviewed so the image revision
-      // can be checked against the desired rollout.
       description: 'Require review for first-party moving-tag digest pins',
       matchDatasources: ['docker'],
       matchPackageNames: ['/^ghcr\\.io\\/jonpulsifer\\//'],
@@ -611,24 +440,15 @@
       automerge: false,
     },
     {
-      // Digest lookups carry no release timestamp, so the global 3-day age
-      // gate would hold them as pending forever (timestamp-required). Digests
-      // track moving tags we already chose (first-party :latest pins), so no
-      // age gate applies.
       description: 'Digest pins are exempt from the release-age gate',
       matchUpdateTypes: ['digest', 'pin', 'pinDigest'],
       minimumReleaseAge: null,
     },
     {
-      // Lockfile maintenance is a package-manager operation, not a release,
-      // so there is no individual release timestamp for Renovate to check.
       description: 'Lockfile maintenance is exempt from the release-age gate',
       matchUpdateTypes: ['lockFileMaintenance'],
       minimumReleaseAge: null,
     },
-    // ============================================================
-    // GitHub Actions — fully automated CI updates
-    // ============================================================
     {
       description: 'Group all non-major GitHub Actions updates into one PR',
       matchManagers: ['github-actions'],
@@ -648,31 +468,18 @@
       matchUpdateTypes: ['minor', 'patch', 'digest'],
       minimumReleaseAge: '1 minute',
     },
-    // ============================================================
-    // Nix
-    // ============================================================
     {
       matchManagers: ['nix'],
       matchPackageNames: ['dotfiles'],
       automerge: true,
     },
     {
-      // Renovate bumps the version but not the fetchurl hash beside it, and
-      // only a build checks the hash, so a person replaces it before merging.
       description: 'Pinned release binaries in NixOS modules: replace the hash by hand',
       matchFileNames: ['nix/**/*.nix'],
       matchManagers: ['custom.regex'],
       automerge: false,
     },
-    // ============================================================
-    // Talos roots — an apply reboots nodes, so a pin is never merged unapplied
-    // ============================================================
     {
-      // Atlantis applies a Talos root on the PR. An apply that changes the
-      // installer image reboots the control plane and then the workers, and
-      // one that changes the Kubernetes version upgrades every node's
-      // Kubernetes components. A green plan is not an apply, so these pins
-      // wait for the owner to apply each root and merge by hand.
       description: 'Talos roots: review and apply by hand, one minor at a time',
       matchFileNames: ['clusters/*/talos/*.tf'],
       automerge: false,
@@ -680,48 +487,16 @@
       semanticCommitScope: 'talos',
     },
     {
-      // Talos 1.14 supports Kubernetes 1.33 to 1.37, and the Talos roots pin
-      // one minor below the ceiling. The owner lifts the bound one minor at
-      // a time.
       description: 'Kubernetes stays inside the Talos support matrix until the owner lifts it',
       matchDepNames: ['ghcr.io/siderolabs/kubelet'],
       allowedVersions: '<1.37',
     },
-    // ============================================================
-    // Blocked
-    // ============================================================
     {
-      // gateway-api CRD version is coupled to each cluster's cluster-gateway
-      // config; bump it manually, not via Renovate. Colocated per-cluster.
       matchManagers: ['flux'],
       matchFileNames: ['clusters/*/networking/git-repository-gateway-api.yaml'],
       enabled: false,
     },
     {
-      // Under `clusters/`, everything this owner publishes is delivered by CD,
-      // and Renovate tracking it is Renovate chasing this repository's own
-      // output. The registry is downstream of the tree in both directions:
-      //
-      //   images — `.github/containers.json` maps each image to the manifests
-      //     that pin it, and `containers.yml` rewrites the digest on the merge
-      //     that built it. A Renovate digest PR duplicates that work and races
-      //     it: `:latest` can move between the lookup and the merge, which is
-      //     how an older revision gets deployed after newer code lands.
-      //
-      //   charts — `spindrift-charts.yml` pushes each chart under the version
-      //     its own Chart.yaml carries, and a conformance test asserts each
-      //     consumer's `ref.tag` equals that version. GHCR therefore never
-      //     holds a tag the tree has not already named, so there is nothing to
-      //     bump toward; a tag moved on its own is a red test, not an upgrade.
-      //
-      // Scoped to `clusters/` on purpose, not to the owner. `apps/kthx-engine/`'s
-      // Dockerfile pins `ghcr.io/jonpulsifer/kthx-engine-verifier` by digest to
-      // build the verifier binary in, that image has no `deploy` entry, and
-      // Renovate is the only thing that updates it — an owner-wide block would
-      // strand a supply-chain pin. The rule above keeps that one reviewed.
-      //
-      // Third-party charts and images consumed the same way are untouched and
-      // still bump.
       description: 'Under clusters/, first-party artifacts are delivered by CD, not Renovate',
       matchFileNames: ['clusters/**'],
       matchPackageNames: [

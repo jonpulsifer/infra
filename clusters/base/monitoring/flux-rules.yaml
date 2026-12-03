@@ -1,5 +1,4 @@
 ---
-# Alerts on flux-operator's `flux_resource_info`, scraped in flux-monitoring.yaml.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -12,8 +11,6 @@ spec:
   groups:
     - name: flux
       rules:
-        # `ready` is True, False or Unknown; `!= "True"` also catches a wedge on
-        # Progressing. 15m is past the slowest healthy reconcile.
         - alert: FluxResourceNotReady
           expr: flux_resource_info{ready!="True", suspended="False"} == 1
           for: 15m
@@ -23,7 +20,6 @@ spec:
             message: "{{ $labels.kind }}/{{ $labels.name }} in {{ $labels.exported_namespace }} has not reconciled: {{ $labels.reason }}"
             description: "Flux has been unable to converge this object for 15 minutes, so every change behind it is undelivered while the cluster keeps running what was applied last. `flux get all -A --status-selector ready=false` names it; the object's conditions carry the error. A dangling HelmChart whose HelmRepository is gone reports SourceUnavailable and has no owner to prune it — that one is deleted by hand."
 
-        # A parked object looks up to date; a day leaves room for deliberate work.
         - alert: FluxResourceSuspended
           expr: flux_resource_info{suspended="True"} == 1
           for: 24h
@@ -33,7 +29,6 @@ spec:
             message: "{{ $labels.kind }}/{{ $labels.name }} in {{ $labels.exported_namespace }} has been suspended for a day"
             description: "A suspended object ignores git. Resume it with `flux resume {{ $labels.kind | toLower }} -n {{ $labels.exported_namespace }} {{ $labels.name }}`, or delete it if it is no longer wanted."
 
-        # The deadman: without the exporter, both alerts above go silent.
         - alert: FluxMetricsMissing
           expr: absent(flux_instance_info)
           for: 15m

@@ -19,27 +19,16 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// seedFile is what a NixOS or Alpine image's first boot reads from the root
-// of its EFI system partition.
 type seedFile struct {
 	URL  string `json:"url"`
 	UUID string `json:"uuid"`
 	Code string `json:"code"`
 }
 
-// NoCloudDir is where cloud-init's NoCloud source reads a seed on the root
-// file system.
 const NoCloudDir = "var/lib/cloud/seed/nocloud"
 
-// maxSeed caps a NoCloud seed's tar.
 const maxSeed = 8 * mib
 
-// seed writes the run's seed by payload kind. A NixOS or Alpine image gets
-// fleet-seed.json on its EFI system partition, and its first boot fetches
-// the seed itself. A cloud-init image gets the seed now, on its root, so
-// for it the install code is spent here. A Talos image gets the install
-// code in META, as the installer's --meta 0x0b=<code> writes it, and its
-// first boot fetches its config from talos.config with it.
 func (e *Executor) seed(ctx context.Context, r protocol.BootRun, d Disk, g GPT, esp Partition, espDev string) error {
 	switch r.PayloadKind {
 	case classes.PayloadTalosConfig:
@@ -77,9 +66,6 @@ func (e *Executor) seed(ctx context.Context, r protocol.BootRun, d Disk, g GPT, 
 	return fmt.Errorf("the payload kind %q has no seed", r.PayloadKind)
 }
 
-// writeCode writes the install code into the Talos image's META partition
-// through the disk, then drops the disk's buffers and reads it back from a
-// new descriptor, so the check reads what the device holds.
 func (e *Executor) writeCode(ctx context.Context, d Disk, g GPT) error {
 	p, ok := g.Named(MetaPartition)
 	if !ok {
@@ -115,8 +101,6 @@ func (e *Executor) writeCode(ctx context.Context, d Disk, g GPT) error {
 	return nil
 }
 
-// withMount mounts dev at a directory under RAM, runs fn, syncs and
-// unmounts; an unmount that fails fails the step.
 func (e *Executor) withMount(dev, fstype, name string, fn func(dir string) error) error {
 	dir := filepath.Join(e.RAM, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -133,8 +117,6 @@ func (e *Executor) withMount(dev, fstype, name string, fn func(dir string) error
 	return err
 }
 
-// fetchSeed fetches the NoCloud tar from fleetd with the UUID and the code,
-// and takes nothing but a 200.
 func (e *Executor) fetchSeed(ctx context.Context, seedURL string) ([]byte, error) {
 	u, err := url.Parse(seedURL)
 	if err != nil {
@@ -166,8 +148,6 @@ func (e *Executor) fetchSeed(ctx context.Context, seedURL string) ([]byte, error
 	return b, nil
 }
 
-// checkSeed refuses a seed tar with a member outside its directory, or one
-// that is neither a directory nor a regular file.
 func checkSeed(b []byte) error {
 	tr := tar.NewReader(bytes.NewReader(b))
 	for {
@@ -189,8 +169,6 @@ func checkSeed(b []byte) error {
 	}
 }
 
-// extractSeed writes a seed tar checkSeed passed under dest and requires
-// its user-data and meta-data.
 func extractSeed(b []byte, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
@@ -236,18 +214,12 @@ func extractSeed(b []byte, dest string) error {
 	return nil
 }
 
-// ext4Magic is the superblock's magic, 1080 bytes into an ext2, 3 or 4
-// file system.
 const ext4Magic = 0xef53
 
-// isExt4 says whether the bytes at a partition's start hold an ext
-// superblock.
 func isExt4(head []byte) bool {
 	return len(head) >= 1082 && binary.LittleEndian.Uint16(head[1080:1082]) == ext4Magic
 }
 
-// rootPartition is the device of the image's Linux root: the partition of
-// the x86-64 root type, or else the largest ext4 partition.
 func (e *Executor) rootPartition(d Disk, g GPT) (string, error) {
 	if p, ok := g.OfType(TypeLinuxRoot); ok {
 		if dev, ok := e.partDevice(d, p.Number); ok {
@@ -267,8 +239,6 @@ func (e *Executor) rootPartition(d Disk, g GPT) (string, error) {
 	return "", fmt.Errorf("%s has no Linux root partition; the image is written without a seed", d.Path)
 }
 
-// largestExt4 picks the largest partition of the table whose start holds
-// an ext superblock.
 func largestExt4(r io.ReaderAt, g GPT) (Partition, bool) {
 	var best Partition
 	var bestLen int64

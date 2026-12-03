@@ -17,10 +17,8 @@ export const INTENTS =
   GatewayIntentBits.Guilds |
   GatewayIntentBits.GuildMessages |
   GatewayIntentBits.MessageContent |
-  // Who is in which voice channel, for the voice bridge.
   GatewayIntentBits.GuildVoiceStates;
 
-/** Configuration errors that reconnecting cannot fix, so the process exits. */
 export const FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([
   GatewayCloseCodes.AuthenticationFailed,
   GatewayCloseCodes.InvalidShard,
@@ -40,7 +38,6 @@ export interface GatewayDeps {
   health: Health;
   clock: Clock;
   onLimit?(limit: SessionStartLimit): void;
-  /** Called on every close, before a fatal one exits. */
   onClose?(code: number, fatal: boolean): void;
   exit(code: number): void;
 }
@@ -50,7 +47,6 @@ export interface Gateway {
   manager: WebSocketManager;
   rest: REST;
   budget: IdentifyBudget;
-  /** Closes the socket keeping the stored session, so the next process resumes it. */
   leave(reason: string): Promise<void>;
 }
 
@@ -90,7 +86,6 @@ export function createGateway(deps: GatewayDeps): Gateway {
   manager.on(WebSocketShardEvents.Closed, (code) => {
     health.connected = false;
     const fatal = FATAL_CLOSE_CODES.has(code);
-    // Before exit, which flushes metrics, so the close code gets exported.
     deps.onClose?.(code, fatal);
     if (fatal) {
       log.error('gateway closed with a non-recoverable code; exiting', {

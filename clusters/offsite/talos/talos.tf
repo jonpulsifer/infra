@@ -18,7 +18,6 @@ terraform {
 
 provider "talos" {}
 
-# OP_SERVICE_ACCOUNT_TOKEN on Atlantis, or OP_ACCOUNT for the owner's sign-in.
 provider "onepassword" {}
 
 variable "secrets_item_uuid" {
@@ -33,20 +32,10 @@ variable "secrets_item_uuid" {
 }
 
 locals {
-  # The vault the Atlantis 1Password service account reads.
   op_vault_homelab = "ib23znjeikv74p37f6mbfk7uya"
 
   node_addresses = jsondecode(module.topology.data.NODE_ADDRESSES)
 
-  # install is a CEL disk selector. ephemeral caps EPHEMERAL so that the
-  # data user volume takes the rest of the one disk.
-  #
-  # hotrod is the sandbox node: Rowbutt's sandboxes, the ARC runners and the
-  # kthx engine's in-cluster build Jobs select its label and tolerate its
-  # taint, and the taint keeps every other pod off it.
-  # generation changes when a node's recorded install must be re-created
-  # without a reboot: the module re-creates its talos_machine, which upgrades
-  # only when the running version differs from the image's.
   nodes = {
     retrofit = {
       role       = "controlplane"
@@ -71,9 +60,6 @@ locals {
   }
 }
 
-# Each node's install record is imported, not created. The generation set
-# above then changes the record, which re-creates the node's talos_machine
-# through Create: no reboot while the running version matches the image's.
 import {
   for_each = local.nodes
   to       = module.talos.terraform_data.install[each.key]
@@ -91,8 +77,6 @@ module "talos" {
   # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
   kubernetes_version = "v1.36.3"
 
-  # Order is part of the schematic ID, which the install media must match.
-  # The same list as folly's, so both clusters share one schematic.
   extensions = [
     "siderolabs/gvisor",
     "siderolabs/i915",

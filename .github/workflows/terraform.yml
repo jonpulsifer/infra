@@ -36,9 +36,7 @@ jobs:
     name: Get Changed Files
     runs-on: ubuntu-latest
     outputs:
-      # JSON list of the Terraform roots the changed paths affect.
       directories: ${{ steps.routing.outputs.directories }}
-      # The string 'true' or 'false'.
       any_changed: ${{ steps.routing.outputs.any_changed }}
     steps:
       - name: Checkout
@@ -89,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     if: needs.changed-directories.outputs.any_changed == 'true'
     strategy:
-      fail-fast: false # Keep running other matrix jobs even if one fails
+      fail-fast: false
       matrix:
         dir: ${{ fromJSON(needs.changed-directories.outputs.directories) }}
     defaults:
@@ -98,8 +96,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # Atlantis applies with OpenTofu, which also fetches the opentofu/* forked
-      # providers.
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
       - name: Tofu Init
         id: init
@@ -110,8 +106,6 @@ jobs:
       - name: Tofu Test
         run: tofu test
 
-  # Branch protection rejects bot pushes, so formatting is a check. Fix drift with
-  # `mise run tf:fmt` and `mise run tf:docs`.
   fmt:
     needs: [changed-directories]
     runs-on: ubuntu-latest

@@ -1,8 +1,3 @@
-/**
- * Reading a connected Cloudflare account. An empty listing (`[]`) and a
- * refused one (`null` plus the reason) stay distinct, and one refusal spares
- * the others.
- */
 import { describe, expect, test } from 'bun:test';
 import { readCloudflareAccount } from '../../src/adapters/cloudflare.ts';
 
@@ -80,7 +75,6 @@ describe('readCloudflareAccount', () => {
 
     expect(found.zones).toEqual([]);
     expect(found.pagesProjects).toEqual([]);
-    // Null here means the account has no subdomain, not a refused read.
     expect(found.workersSubdomain).toBeNull();
     expect(found.unreadable).toBeUndefined();
   });
@@ -107,7 +101,6 @@ describe('readCloudflareAccount', () => {
   });
 
   test('a refused account read costs only the pretty name', async () => {
-    // A token scoped to zones alone cannot read the account object.
     const far = api({
       'GET /client/v4/accounts/account-1': () =>
         Response.json(
@@ -126,8 +119,6 @@ describe('readCloudflareAccount', () => {
   });
 
   test('the Pages listing sends no pagination options', async () => {
-    // The live endpoint refuses `page` and `per_page` (error 8000024) though
-    // it documents them.
     let pagesQuery: string | null = null;
     const found = await read(async (request) => {
       const url = new URL(request.url);

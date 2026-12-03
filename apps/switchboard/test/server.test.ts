@@ -64,8 +64,6 @@ function clock(startMs: number) {
   return { fn: () => now, set: (ms: number) => (now = ms) };
 }
 
-// Outside quiet hours (23:00-08:00 UTC in baseConfig), so tests that do not
-// exercise quiet hours themselves are not at the mercy of the wall clock.
 const DAYTIME = new Date('2026-01-01T12:00:00Z').getTime();
 
 describe('GET /healthz', () => {
@@ -333,7 +331,6 @@ describe('POST /alertmanager', () => {
       action: 'skipped-quiet-hours',
     });
     expect(calls).toHaveLength(0);
-    // Outside quiet hours, the same still-firing alert can still page.
     c.set(new Date('2026-01-01T12:00:00Z').getTime());
     const awake = await send(app, { alerts: [critical('fp1')] });
     expect(await awake.json()).toMatchObject({ action: 'called' });
@@ -392,7 +389,6 @@ describe('/mission', () => {
       body: JSON.stringify(body),
     });
 
-  // Answers the outbound call, then the conversation polls with `statuses`.
   function mockMission(...statuses: string[]) {
     const sent: { url: string; body: string }[] = [];
     let polls = 0;
@@ -517,8 +513,6 @@ describe('/mission', () => {
     const vars = JSON.parse(sent[0]?.body ?? '{}')
       .conversation_initiation_client_data.dynamic_variables;
     expect(vars).toMatchObject({ target_name: 'Sammy', objective: 'be nice' });
-    // No scenario given: the variable is absent, so the agent's own
-    // placeholder tells it to invent a cover story.
     expect(vars).not.toHaveProperty('scenario');
   });
 
@@ -820,7 +814,6 @@ describe('/persona', () => {
     };
   }
 
-  /** ElevenLabs: a GET answers the agent, a PATCH applies the body to it. */
   function mockAgent(start: Record<string, unknown>) {
     let agent = structuredClone(start);
     const calls: { method: string; url: string; body: unknown }[] = [];

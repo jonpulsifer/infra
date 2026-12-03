@@ -1,8 +1,3 @@
-# The SPIRE agent with the TPM node attestor from boxboat/spire-tpm-plugin,
-# rebuilt against the plugin SDK of the SPIRE release below, and
-# spire-devid-init (./devid-init), the init container that picks the agent's
-# node attestor. That SDK adds a Validate RPC, which the plugin answers as
-# unimplemented. SPIRE's own tpm_devid attestor is built into the agent.
 FROM golang:1.27-alpine AS plugin
 ARG PLUGIN_COMMIT=dc65abf6a51d08c67f0f2b40901344c8a1c7d714
 ARG PLUGIN_SDK=v1.15.3

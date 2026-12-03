@@ -1,8 +1,3 @@
-/**
- * The Cloudflare Pages API behind the real adapter. The asset store takes only
- * the minted upload token, `check-missing` asks only for hashes it lacks, and a
- * deployment manifest may name only hashes the store holds.
- */
 import type { Fetcher } from '../../../src/adapters/deploy/cloud/http.ts';
 import { CLOUDFLARE_ENDPOINT } from '../installation.ts';
 
@@ -16,34 +11,21 @@ export interface RecordedCloudflareRequest {
 export interface FakeCloudflarePagesOptions {
   readonly account?: string;
   readonly projects?: readonly string[];
-  /** Appears between the adapter's read and its create, which then gets 409. */
   readonly appearsBeforeCreate?: string;
-  /** Hashes the store already holds, which `check-missing` leaves out. */
   readonly held?: readonly string[];
-  /** An artifact origin that serves `bytes` at every address. */
   readonly bundle?: {
     readonly origin: string;
     readonly bytes: Uint8Array;
   };
-  /** When set, listing projects answers with this. */
   readonly refuseList?: { status: number; body?: unknown };
   readonly refuseToken?: { status: number; body?: unknown };
   readonly refuseDeployment?: { status: number; body?: unknown };
-  /** When set, deleting a project answers with this and keeps the project. */
   readonly refuseDelete?: { status: number; body?: unknown };
-  /** When set, adding a domain answers with this. */
   readonly domainAnswer?: { status: number; body?: unknown };
-  /**
-   * An added domain's status: Cloudflare reports `initializing` until the
-   * certificate issues, then `active`; `blocked` and `error` are terminal.
-   */
   readonly domainStatus?: string;
-  /** Domains on each project before the adapter runs, by project. */
   readonly domainsAlready?: Readonly<Record<string, readonly string[]>>;
   readonly token?: string;
-  /** The `production_branch` every project reports. */
   readonly productionBranch?: string;
-  /** Every created deployment's stage; defaults to a successful deploy. */
   readonly stage?: { readonly name: string; readonly status: string };
 }
 
@@ -56,7 +38,6 @@ interface FakeDeployment {
   stage: { name: string; status: string };
 }
 
-/** What `upload-token` mints and the asset store requires. */
 const UPLOAD_TOKEN = 'minted-upload-token';
 
 export class FakeCloudflarePages {
@@ -64,9 +45,7 @@ export class FakeCloudflarePages {
   readonly requests: RecordedCloudflareRequest[] = [];
 
   private readonly projects = new Set<string>();
-  /** Each project's deployments, newest first. */
   private readonly deployments = new Map<string, FakeDeployment[]>();
-  /** Project to domain name to status. */
   private readonly domains = new Map<string, Map<string, string>>();
   private readonly held: Set<string>;
   private readonly uploaded = new Set<string>();
@@ -89,7 +68,6 @@ export class FakeCloudflarePages {
     return this.options.account ?? 'example-account';
   }
 
-  /** The adapter's token provider, which yields the account credential. */
   token = (): string => this.options.token ?? 'account-credential';
 
   hasProject(project: string): boolean {
@@ -128,7 +106,6 @@ export class FakeCloudflarePages {
   fetch: Fetcher = async (request) => {
     const url = new URL(request.url);
 
-    // The bundle is an artifact address outside the hosting API, with no token.
     const bundle = this.options.bundle;
     if (bundle !== undefined && url.origin === new URL(bundle.origin).origin) {
       return new Response(bundle.bytes as unknown as BodyInit);
@@ -153,7 +130,6 @@ export class FakeCloudflarePages {
 
     const authorization = request.headers.get('authorization');
     const store = url.pathname.startsWith('/pages/assets/');
-    // Each credential is refused where the other belongs.
     const expected = store ? UPLOAD_TOKEN : this.token();
     if (authorization !== `Bearer ${expected}`) {
       return envelope(401, null, [
@@ -206,7 +182,6 @@ export class FakeCloudflarePages {
         if (this.options.appearsBeforeCreate === name) {
           this.projects.add(name);
         }
-        // An existing name answers 409, as the real API does.
         if (this.projects.has(name)) {
           return envelope(409, null, [
             {
@@ -220,7 +195,6 @@ export class FakeCloudflarePages {
       }
     }
 
-    // Up to two segments, so `/domains/{name}` reaches its handler.
     const projectMatch = path.match(
       new RegExp(`^${quoted(base)}/([^/]+)((?:/[^/]+){0,2})$`),
     );
@@ -266,7 +240,6 @@ export class FakeCloudflarePages {
 
     if (sub === '/deployments') {
       if (method === 'GET') {
-        // The create answer's shape, so a field the real API lacks is absent.
         const page = Number(url.searchParams.get('per_page') ?? '0');
         const all = (this.deployments.get(project) ?? []).map((deployment) =>
           this.asDeployment(deployment),
@@ -291,8 +264,6 @@ export class FakeCloudflarePages {
       return envelope(200, { name, status });
     }
 
-    // The adapter reads a domain back to learn whether a refused POST means it
-    // is already attached.
     if (sub.startsWith('/domains/') && method === 'GET') {
       const name = decodeURIComponent(sub.slice('/domains/'.length));
       const status = this.domains.get(project)?.get(name);
@@ -304,10 +275,6 @@ export class FakeCloudflarePages {
     return envelope(404, null, [{ message: 'no such path' }]);
   }
 
-  /**
-   * Checks each key's shape only: the real formula folds in the file extension,
-   * which the payload lacks. `test/adapters/pages.test.ts` pins the formula.
-   */
   private upload(body: unknown): Response {
     const files = Array.isArray(body) ? body : [];
     for (const file of files) {
@@ -349,7 +316,6 @@ export class FakeCloudflarePages {
       string,
       string
     >;
-    // A manifest naming an unheld hash would finalize and serve a broken site.
     const absent = Object.entries(manifest)
       .filter(([, hash]) => !this.held.has(hash))
       .map(([path]) => path);
@@ -397,7 +363,6 @@ export class FakeCloudflarePages {
   }
 }
 
-/** Every answer is enveloped, success included. */
 function envelope(
   status: number,
   result: unknown,

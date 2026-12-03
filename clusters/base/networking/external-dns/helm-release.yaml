@@ -36,8 +36,6 @@ spec:
             name: external-dns-cloud-credentials
             key: api-token
     extraArgs:
-      # App v0.22.0 moved the default prefix with no fallback. Switch it only once
-      # every live object carries `external-dns.kubernetes.io/` keys.
       - --annotation-prefix=external-dns.alpha.kubernetes.io/
     policy: sync
     sources:
@@ -46,8 +44,6 @@ spec:
       - gateway-httproute
     txtPrefix: "k8s."
     txtOwnerId: "${CLUSTER_NAME}"
-    # An App zone in `dns.zones` that is missing here deploys green and
-    # resolves nowhere.
     domainFilters:
       - "${SECRET_DOMAIN}"
       - "${GATEWAY_ZONE}"

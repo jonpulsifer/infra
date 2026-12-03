@@ -27,12 +27,10 @@ export const PLAN: LinePlan[] = [
 
 const T0 = Date.parse('2026-09-26T12:00:00.000Z');
 
-/** An ARI timestamp `seconds` after the fixture's start, in ARI's format. */
 export function at(seconds: number): string {
   return new Date(T0 + seconds * 1000).toISOString().replace('Z', '+0000');
 }
 
-/** The ISO time the board reports for `seconds` after the fixture's start. */
 export function iso(seconds: number): string {
   return new Date(T0 + seconds * 1000).toISOString();
 }
@@ -80,11 +78,6 @@ export function channel(
   };
 }
 
-/**
- * A PBX as ARI lists it. A test puts channels where it wants them, bridges
- * and hangs them up, then polls: each poll hands the model the lists as they
- * stand, at a time on the fixture's clock.
- */
 export class FakePbx {
   readonly ended: RecentCall[] = [];
   readonly model: BoardModel;

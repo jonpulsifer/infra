@@ -63,10 +63,6 @@ func certAuthority(guid []byte, name string, der []byte) attest.Event {
 	return authorityEvent(guid, name, data)
 }
 
-// ubuntuEvents is riptide's Secure Boot log with its post-separator
-// authorities swapped for an Ubuntu boot's: firmware verifies shim with the
-// Microsoft CA in db, shim measures its SBAT level and verifies GRUB and the
-// kernel with the vendor CA from MokListRT.
 func ubuntuEvents(t *testing.T, shimCA, vendorCA []byte) []attest.Event {
 	t.Helper()
 	var out []attest.Event
@@ -147,9 +143,6 @@ func TestUbuntuProfileRefusesAnUnlistedCA(t *testing.T) {
 	}
 }
 
-// The debian profile is the ubuntu one with Debian's Secure Boot CA as the
-// vendor authority: it accepts a Debian boot, refuses a Canonical one, and
-// still needs HookOS at intake.
 func TestDebianProfileAcceptsADebianShimBoot(t *testing.T) {
 	debian := readFile(t, "testdata/debian-secure-boot-ca.der")
 	canonical := readFile(t, "testdata/canonical-master-ca.der")
@@ -242,14 +235,12 @@ func TestNetBoxRecordWritesDBXAndSBAT(t *testing.T) {
 	if cf := f.bySerial("SW-1").CustomFields; cf["dbx_hash"] != one || cf["sbat_level"] != two {
 		t.Fatalf("after the first pass: %+v", cf)
 	}
-	// A pass that measured no SBAT level leaves the one on file.
 	if err := nb.Record(context.Background(), pass("SW-1", one, "")); err != nil {
 		t.Fatal(err)
 	}
 	if cf := f.bySerial("SW-1").CustomFields; cf["sbat_level"] != two {
 		t.Fatalf("an unmeasured SBAT level cleared the field: %+v", cf)
 	}
-	// A change replaces the value, journals a warning and quarantines nothing.
 	if err := nb.Record(context.Background(), pass("SW-1", three, two)); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +255,6 @@ func TestNetBoxRecordWritesDBXAndSBAT(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// A NetBox without the fields takes the pass and writes nothing for them.
 	if err := nb.Record(context.Background(), pass("SW-2", one, two)); err != nil {
 		t.Fatal(err)
 	}

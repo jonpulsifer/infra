@@ -327,6 +327,20 @@
         "typescript": "5.9.3",
       },
     },
+    "packages/comments": {
+      "name": "@repo/comments",
+      "version": "0.0.0",
+      "bin": {
+        "comments": "./cli.ts",
+      },
+      "dependencies": {
+        "typescript": "5.9.3",
+      },
+      "devDependencies": {
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "1.4.3",
+      },
+    },
     "packages/k6": {
       "name": "k6-scripts",
       "version": "0.0.1",
@@ -1090,6 +1104,8 @@
     "@repo/archive": ["@repo/archive@workspace:packages/archive"],
 
     "@repo/charts": ["@repo/charts@workspace:packages/charts"],
+
+    "@repo/comments": ["@repo/comments@workspace:packages/comments"],
 
     "@repo/kthx": ["@repo/kthx@workspace:packages/kthx"],
 

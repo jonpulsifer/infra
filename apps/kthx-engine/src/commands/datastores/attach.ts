@@ -1,8 +1,3 @@
-/**
- * `attachDatastore` binds an existing Datastore to an App. Nothing restarts:
- * the App gets the connection on its next Deploy. Every refusal that would
- * leave the App undeployable is made here, where it can still be prevented.
- */
 import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { apps, components, datastores, targets } from '../../db/schema.ts';
@@ -22,11 +17,9 @@ export type AttachDatastoreInput = z.infer<typeof attachDatastoreInput>;
 export interface AttachDatastoreResult {
   readonly datastoreId: string;
   readonly appId: string;
-  /** The engine fixes the variable the connection arrives as. */
   readonly engine: 'postgres' | 'valkey';
 }
 
-/** Placement's own sentence; this branch of `sentence` ignores the rest. */
 const CLUSTER_LOCAL = sentence('DATASTORE_IS_CLUSTER_LOCAL', {
   kind: 'service',
   reach: 'none',
@@ -56,7 +49,6 @@ export const attachDatastore: Command<
     return failed('NOT_FOUND', `there is no App with id ${input.appId}`);
   }
 
-  // Idempotent, so retrying a dropped response is not an error.
   if (datastore.appId === app.id) {
     return ok({
       datastoreId: datastore.id,
@@ -88,8 +80,6 @@ export const attachDatastore: Command<
     );
   }
 
-  // A cluster vessel's Datastore is reachable from that vessel only. The inner
-  // join skips unplaced Components, which constrain nothing.
   if (datastore.vessel.kind === 'cluster') {
     const [elsewhere] = await context.db
       .select({

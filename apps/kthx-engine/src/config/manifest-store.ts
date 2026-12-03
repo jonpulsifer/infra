@@ -1,7 +1,3 @@
-/**
- * The installation manifest's singleton row, and the vessel and Target rows a
- * written document reconciles into.
- */
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { installation, targets, vessels } from '../db/schema.ts';
@@ -22,10 +18,6 @@ import {
 
 type Env = Record<string, string | undefined>;
 
-/**
- * Seeds the placeholder when no row exists. A row this build cannot parse
- * throws: there is no other document to fall back to.
- */
 export async function loadStoredManifest(
   db: Database,
   env: Env = Bun.env,
@@ -40,17 +32,8 @@ export async function loadStoredManifest(
   return resolveManifest(declared, env);
 }
 
-/**
- * `declared`: an operator submitted the document, so its Target connections
- * and reach override the rows. `booted`: a restart writes it back and existing
- * Target rows keep operator edits. Both create missing Targets and set rank.
- */
 export type ManifestWrite = 'declared' | 'booted';
 
-/**
- * Dotted paths where two documents disagree, never values, so a future secret
- * field cannot leak. Stops at a differing leaf or a key missing on one side.
- */
 export function diffManifestPaths(
   a: unknown,
   b: unknown,
@@ -78,10 +61,6 @@ export function diffManifestPaths(
   return diffs;
 }
 
-/**
- * Paths the next `declared` write would change on this Target's connection;
- * `[]` when the manifest declares none, since the row's connection then stands.
- */
 export function targetConnectionDivergence(
   seed: TargetSeed | undefined,
   connection: TargetConnection | null,
@@ -104,11 +83,9 @@ function containerEntries(value: unknown): [string, unknown][] | null {
   return null;
 }
 
-/** The document, its vessels and its Targets are written in one transaction. */
 export async function writeStoredManifest(
   db: Database,
   manifest: AuthoredManifest,
-  /** Defaults to the stricter `declared`; only the boot path passes `booted`. */
   write: ManifestWrite = 'declared',
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -120,7 +97,6 @@ export async function writeStoredManifest(
   });
 }
 
-/** Read-only and outside a transaction, cheap enough to call per command. */
 export async function currentStoredManifest(
   db: Database,
   env: Env = Bun.env,
@@ -129,10 +105,6 @@ export async function currentStoredManifest(
   return stored === null ? null : resolveManifest(stored, env);
 }
 
-/**
- * On a `declared` write, a changed connection resets the Target to unhealthy,
- * awaiting inspection. A disconnected row stays disconnected.
- */
 async function reconcileManifestTargets(
   db: Pick<Database, 'insert' | 'query'>,
   manifest: AuthoredManifest,
@@ -142,7 +114,6 @@ async function reconcileManifestTargets(
 
   for (const [rank, target] of manifest.targets.entries()) {
     const { adapter } = target;
-    // The schema refuses a Target whose vessel is not declared.
     const vessel = reconciledVessels.get(target.vessel)!;
     const declaredConnection = connectionFromSeed(target);
     const existing = await db.query.targets.findFirst({
@@ -158,8 +129,6 @@ async function reconcileManifestTargets(
       write === 'declared' &&
       declaredConnection !== null &&
       !Bun.deepEquals(existing?.connection, declaredConnection, true);
-    // A moved vessel reassesses without rewriting the connection: on a boot
-    // the stored copy can be null and would wipe the connect screen's.
     const reassess = vessel.moved || connectionAsserted;
 
     await db
@@ -187,8 +156,6 @@ async function reconcileManifestTargets(
         target: [targets.vesselId, targets.adapter],
         set: {
           rank,
-          // Reach can be set on the row from the connect screen. Kept apart
-          // from `connectionAsserted` so a declaration can correct reach alone.
           ...(write === 'declared' ? assertedBySeed(target) : {}),
           ...(connectionAsserted
             ? {
@@ -201,7 +168,6 @@ async function reconcileManifestTargets(
           ...(reassess
             ? {
                 health: 'unhealthy' as const,
-                // The reason names whichever half moved.
                 prerequisites: connectionAsserted
                   ? awaitingInspection
                   : unreachablePrerequisites(
@@ -218,7 +184,6 @@ async function reconcileManifestTargets(
   }
 }
 
-/** Omits an absent reach, so an update keeps what an operator set in the UI. */
 function assertedBySeed(target: TargetSeed): {
   reaches?: ('none' | 'private' | 'public')[];
   authReaches?: ('none' | 'private' | 'public')[];
@@ -237,7 +202,6 @@ function connectionFromSeed(target: TargetSeed): TargetConnection | null {
   return { adapter: target.adapter, ...target.connection } as TargetConnection;
 }
 
-/** Keyed by name. `null` is an unstated fact in a nullable column. */
 function vesselRowsOf(manifest: AuthoredManifest): Map<
   string,
   {
@@ -252,8 +216,6 @@ function vesselRowsOf(manifest: AuthoredManifest): Map<
       vessel.name,
       {
         kind: vessel.kind,
-        // VesselLocation is discriminated on `kind`, which the document states
-        // once on the vessel.
         location:
           vessel.location === undefined
             ? null
@@ -271,14 +233,9 @@ function vesselRowsOf(manifest: AuthoredManifest): Map<
 
 interface ReconciledVessel {
   readonly id: string;
-  /** The location changed, so every Target on the vessel is reassessed. */
   readonly moved: boolean;
 }
 
-/**
- * The control-plane and home vessels are reconciled from the document on every
- * write, boot included. Other vessels keep operator edits on a boot.
- */
 async function reconcileManifestVessels(
   db: Pick<Database, 'insert' | 'query'>,
   manifest: AuthoredManifest,
@@ -303,8 +260,6 @@ async function reconcileManifestVessels(
         set: asserted
           ? {
               kind: vessel.kind,
-              // Stated facts only: an address often comes later from the
-              // connect screen, and an unstated one must not wipe it.
               ...(vessel.location === null
                 ? {}
                 : { location: vessel.location }),
@@ -315,9 +270,7 @@ async function reconcileManifestVessels(
                 ? {}
                 : { reachableRegistries: vessel.reachableRegistries }),
             }
-          : // The row wins; rewriting the matched `name` makes this a no-op
-            // update that still returns the id.
-            { name },
+          : { name },
       })
       .returning({ id: vessels.id });
     reconciled.set(name, { id: row!.id, moved });
@@ -325,10 +278,6 @@ async function reconcileManifestVessels(
   return reconciled;
 }
 
-/**
- * Before environment resolution. An edit that writes the document back starts
- * here: {@link currentStoredManifest} would bake this pod's environment in.
- */
 export async function readStoredManifest(
   db: Database,
 ): Promise<AuthoredManifest | null> {

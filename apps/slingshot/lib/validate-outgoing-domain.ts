@@ -1,5 +1,3 @@
-// Outside production every domain passes. In production the hostname must be
-// in the comma-separated WEBHOOK_ALLOWED_OUTGOING_DOMAINS, and unset denies all.
 export function validateOutgoingDomain(url: string): {
   allowed: boolean;
   error?: string;
@@ -28,7 +26,6 @@ export function validateOutgoingDomain(url: string): {
         return true;
       }
 
-      // *.example.com matches example.com and all of its subdomains.
       if (allowedDomain.startsWith('*.')) {
         const baseDomain = allowedDomain.slice(2);
         return hostname === baseDomain || hostname.endsWith(`.${baseDomain}`);

@@ -6,8 +6,6 @@ import (
 	"github.com/google/go-tpm/legacy/tpm2"
 )
 
-// The TCG EK credential profile's PolicyA, PolicySecret(TPM_RH_ENDORSEMENT),
-// and the attributes of its Low Range templates L-1 and L-2 (5.3).
 var (
 	ekPolicyA = []byte{
 		0x83, 0x71, 0x97, 0x67, 0x44, 0x84, 0xB3, 0xF8, 0x1A, 0x90, 0xCC, 0x8D,
@@ -18,9 +16,6 @@ var (
 		tpm2.FlagAdminWithPolicy | tpm2.FlagRestricted | tpm2.FlagDecrypt
 )
 
-// DefaultEKTemplateRSA is template L-1 (RSA 2048), which a manufacturer's
-// low-range RSA EK certificate certifies unless NV holds an EK Template.
-// Each call answers buffers of its own.
 func DefaultEKTemplateRSA() tpm2.Public {
 	return tpm2.Public{
 		Type:       tpm2.AlgRSA,
@@ -35,7 +30,6 @@ func DefaultEKTemplateRSA() tpm2.Public {
 	}
 }
 
-// DefaultEKTemplateECC is template L-2 (ECC NIST P256).
 func DefaultEKTemplateECC() tpm2.Public {
 	return tpm2.Public{
 		Type:       tpm2.AlgECC,
@@ -51,10 +45,6 @@ func DefaultEKTemplateECC() tpm2.Public {
 }
 
 var (
-	// SRKTemplate is the parent of the AK and the LDevID: the H-2 template
-	// (ECC NIST P-256 storage key, empty unique), the one SPIRE's tpm_devid
-	// agent recreates to load an ECC DevID. A TPM derives the same key from
-	// it until the TPM is cleared, so it is never made persistent.
 	SRKTemplate = tpm2.Public{
 		Type:       tpm2.AlgECC,
 		NameAlg:    tpm2.AlgSHA256,
@@ -65,9 +55,6 @@ var (
 		},
 	}
 
-	// AKTemplate is a restricted ECDSA P-256 signing key: it signs only
-	// TPM-made structures, so a quote or a certification it signs is the
-	// TPM's own statement.
 	AKTemplate = tpm2.Public{
 		Type:       tpm2.AlgECC,
 		NameAlg:    tpm2.AlgSHA256,
@@ -78,9 +65,6 @@ var (
 		},
 	}
 
-	// LDevIDTemplate is an unrestricted ECDSA P-256 signing key that cannot
-	// leave the TPM, as the TCG device identity specification describes an
-	// LDevID.
 	LDevIDTemplate = tpm2.Public{
 		Type:    tpm2.AlgECC,
 		NameAlg: tpm2.AlgSHA256,

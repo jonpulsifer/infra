@@ -67,3 +67,4 @@ The API is open to the Anchor network, folly's nodes and pods, and the tailnet. 
 - [Manage SOPS secrets](../runbooks/manage-sops-secrets.md)
 - [Initialize OpenBao](../runbooks/initialize-openbao.md)
 - [PKI](pki.md)
+- Decisions: [Secrets decisions](secrets/decisions.md)

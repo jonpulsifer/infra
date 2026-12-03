@@ -1,11 +1,5 @@
-/**
- * Editing a JSON document by path. A key the schema does not render is carried
- * through, so an older UI cannot drop a key a newer server requires. Every edit
- * returns a new document, and absence stays distinct from `null`.
- */
 import type { FormNode, FormVariant } from './schema.ts';
 
-/** Object keys and array indices, outermost first. */
 export type Path = readonly (string | number)[];
 
 export function pathKey(path: Path): string {
@@ -21,7 +15,6 @@ export function valueAt(document: unknown, path: Path): unknown {
   return current;
 }
 
-/** Copies every container along the path, creating any that is missing. */
 export function withValueAt(
   document: unknown,
   path: Path,
@@ -60,10 +53,6 @@ export function withoutValueAt(document: unknown, path: Path): unknown {
   return kept;
 }
 
-/**
- * A value of the right shape with nothing filled in. Optional keys are left
- * out, and an empty required string fails `min(1)` against its own path.
- */
 export function blankValue(node: FormNode): unknown {
   switch (node.kind) {
     case 'string':
@@ -95,7 +84,6 @@ export function blankValue(node: FormNode): unknown {
   }
 }
 
-/** Matched by discriminator, since a half-edited value parses as no arm. */
 export function variantOf(
   variants: readonly FormVariant[],
   discriminator: string | null,
@@ -106,10 +94,6 @@ export function variantOf(
   return variants.find((variant) => variant.tag === tag);
 }
 
-/**
- * Keeps each key the new arm also declares, except literals such as the
- * discriminator, which the new arm sets.
- */
 export function switchVariant(value: unknown, to: FormVariant): unknown {
   const blank = blankValue(to.node);
   if (

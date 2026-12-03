@@ -1,8 +1,3 @@
-/**
- * `setAppLock`: holds every new Deploy of an App, or releases the hold. A lock
- * refuses every intent except a rollback. Unlocking dispatches the adopted
- * commit a push skipped while locked.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
@@ -22,7 +17,6 @@ import {
 export const setAppLockInput = z
   .object({
     appId: z.uuid(),
-    /** The sentence a refused deploy will carry, or `null` to unlock. */
     reason: z.string().trim().min(1).nullable(),
   })
   .strict();
@@ -31,16 +25,10 @@ export type SetAppLockInput = z.infer<typeof setAppLockInput>;
 
 export interface SetAppLockResult {
   readonly appId: string;
-  /** The hold's reason, or `null` when unlocked. */
   readonly reason: string | null;
-  /**
-   * The push an unlock resumed, one attempt per Component, with `deployApp`'s
-   * answer, refusal included. Empty when there was nothing to resume.
-   */
   readonly resumed: readonly AutoDeployAttempt[];
 }
 
-/** Also used by `rollbackDeploy`, inside the transaction writing its intent. */
 export async function lockApp(
   db: Pick<Database, 'update'>,
   appId: string,
@@ -54,11 +42,6 @@ export async function lockApp(
     .where(eq(apps.id, appId));
 }
 
-/**
- * Dispatches the push the lock held back to each placed Component, as a push
- * would have, unless its newest Build of the adopted commit was deployed or
- * failed.
- */
 async function resumeHeldPush(
   appId: string,
   context: CommandContext,
@@ -89,16 +72,12 @@ async function resumeHeldPush(
   for (const { id, name, placedTargetId, builds } of app.components) {
     if (placedTargetId === null) continue;
     const newest = builds[0];
-    // Deployed: after a rollback, redeploying it would undo the rollback. A
-    // Build that finished under the lock was refused, so it has no Deploy.
     if (
       newest?.commit.split('#')[0] === adopted &&
       (newest.deploys.length > 0 || newest.status === 'FAILED')
     ) {
       continue;
     }
-    // Never throws: the App is already unlocked, so a fault on one Component
-    // must not leave the rest unresumed.
     attempts.push(
       await deployComponentAt(
         context,

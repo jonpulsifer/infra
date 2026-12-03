@@ -1,6 +1,3 @@
-# The module creates the key; the attestor lives elsewhere. Registering the key on it takes
-# these outputs: the version URI as the public key id, the PEM and the algorithm.
-
 module "supply_chain" {
   source = "../.."
 

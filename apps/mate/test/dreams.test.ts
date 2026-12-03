@@ -128,7 +128,6 @@ test('the night starts its thread under the dreamer profile, asked by the owner,
   };
   const job = make(ledger, slack, threads);
   await job.tick();
-  // The thread exists, so the tick does nothing more.
   await job.tick();
   job.stop();
   const first: Start = {

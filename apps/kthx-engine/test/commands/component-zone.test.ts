@@ -43,7 +43,6 @@ function context(
   };
 }
 
-/** An App with one placed, `private`-reach Component that has a vanity name. */
 async function seed(
   zone: string | null = null,
   values: {
@@ -69,7 +68,6 @@ async function seed(
       zone,
     })
     .returning();
-  // One Target holds every placement: it is unique per vessel and adapter.
   const existing = await db.select().from(targets).limit(1);
   const [target] =
     existing.length > 0
@@ -102,7 +100,6 @@ describe('setComponentZone', () => {
   });
 
   test('refuses a zone that does not serve the reach, saying which', async () => {
-    // `example.test` serves only public; this Component is private.
     const { componentId } = await seed();
 
     const result = await setComponentZone(
@@ -140,7 +137,6 @@ describe('setComponentZone', () => {
 
   test('refuses a move onto a name another Component holds, naming the holder', async () => {
     const { componentId } = await seed();
-    // Holds `shop.<kthx zone>` already, as its vanity name.
     await seed(KTHX_ZONE, { app: 'store', component: 'front' });
 
     const result = await setComponentZone(

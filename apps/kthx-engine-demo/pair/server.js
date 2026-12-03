@@ -1,8 +1,3 @@
-// The pair's service entrypoint: renders the runs job.js records in Valkey. Both
-// Components get the same REDIS_URL from the valkey Datastore on their App.
-// Deploy as a service (a website gets no REDIS_URL); no kthx.yaml, as its two Components differ in kind.
-// Node built-ins only and no Dockerfile: railpack builds it with this directory as context.
-
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { hostname } from 'node:os';
@@ -11,12 +6,9 @@ import { talk } from './resp.js';
 const port = Number(process.env.PORT) || 3000;
 const startedAt = new Date();
 
-// Must match the keys job.js writes.
 const COUNTER = 'spindrift-demo:runs';
 const LOG = 'spindrift-demo:log';
 
-// `unattached` means no REDIS_URL: no valkey Datastore, or no Deploy since one
-// was attached.
 async function readStore() {
   const url = process.env.REDIS_URL;
   if (!url) return { state: 'unattached' };
@@ -135,7 +127,6 @@ ${body}
 createServer((request, response) => {
   const path = new URL(request.url, `http://${request.headers.host}`).pathname;
 
-  // Answered before the store is read, so a missing Datastore never fails a probe.
   if (path === '/healthz') {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ ok: true, since: startedAt.toISOString() }));

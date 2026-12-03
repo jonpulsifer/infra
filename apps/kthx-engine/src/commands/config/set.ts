@@ -1,8 +1,3 @@
-/**
- * Writes config for one Component@Target. Values go to the store write-only and
- * rows hold the pinned reference; a website's values are plain rows. A change
- * redeploys the Build already desired there.
- */
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type {
@@ -54,7 +49,6 @@ const configEntry = z
     key: z
       .string()
       .regex(VARIABLE_NAME, 'must be an environment variable name'),
-    /** Empty is legal: set but blank is a different state from unset. */
     value: z.string(),
   })
   .strict();
@@ -74,18 +68,13 @@ export const setConfigInput = z
 
 export type SetConfigInput = z.infer<typeof setConfigInput>;
 
-/** Keys and a hash, never values. */
 export interface ConfigChangeResult {
   readonly componentId: string;
   readonly targetId: string;
-  /** Sorted. */
   readonly written: readonly string[];
-  /** Sorted. */
   readonly removed: readonly string[];
   readonly configVersion: string;
-  /** Null when no Deploy followed. */
   readonly deployId: number | null;
-  /** Why no Deploy followed, as a sentence. */
   readonly notDeployed: string | null;
 }
 
@@ -126,17 +115,11 @@ export const setConfig: Command<SetConfigInput, ConfigChangeResult> = async (
 export interface ConfigSubject {
   readonly componentId: string;
   readonly targetId: string;
-  /** The website exception is derived from this alone. */
   readonly kind: ComponentKind;
   readonly scope: ConfigScope;
-  /** Null exactly when the config is baked at build time, as a website's is. */
   readonly store: SecretStore | null;
 }
 
-/**
- * Refuses a Target that reaches no writable store: config written there would
- * deploy green with no environment.
- */
 export async function configSubject(
   context: CommandContext,
   input: { componentId: string; targetId: string },
@@ -154,7 +137,6 @@ export async function configSubject(
     };
   }
 
-  // With its vessel, because part of a Target's label lives there.
   const target = await context.db.query.targets.findFirst({
     where: (targets, { eq }) => eq(targets.id, input.targetId),
     with: { vessel: true },
@@ -168,8 +150,6 @@ export async function configSubject(
     };
   }
 
-  // A website's config is baked into the build, never delivered, so it needs no
-  // store this Target reaches.
   const buildTime = isBuildTimeConfig(component.kind);
   const adapter = buildTime ? null : storeOfRecordOf(context, target);
   if (!buildTime && adapter === null) {
@@ -196,16 +176,10 @@ export async function configSubject(
     targetId: target.id,
     kind: component.kind,
     scope,
-    // Non-null unless this is a website: `storeOfRecordOf` only picks an adapter
-    // the registry answered for.
     store: adapter === null ? null : context.adapters.store(adapter),
   };
 }
 
-/**
- * A store this Target can reach and this installation has an adapter for, or
- * `null`.
- */
 export function storeOfRecordOf(
   context: {
     readonly manifest: CommandContext['manifest'];
@@ -225,18 +199,12 @@ export function storeOfRecordOf(
   );
 }
 
-/**
- * Each key's `put` precedes its row, so a store that fails partway leaves every
- * pin written so far naming a version that exists.
- */
 export async function applyConfigChange(
   context: CommandContext,
   subject: ConfigSubject,
   entries: readonly { key: string; value: string }[],
   removals: readonly string[],
 ): Promise<CommandResult<ConfigChangeResult>> {
-  // A build secret changes only through setBuildSecrets. Converting it here would
-  // hand the runtime the credential that list keeps away from it.
   const touched = [...entries.map((entry) => entry.key), ...removals];
   if (touched.length > 0) {
     const [held] = await context.db
@@ -266,8 +234,6 @@ export async function applyConfigChange(
   const { store } = subject;
 
   for (const entry of entries) {
-    // A website's value becomes public once the site is served, so it is a plain
-    // row and never crosses the store seam.
     const row =
       store === null
         ? {
@@ -316,8 +282,6 @@ export async function applyConfigChange(
     await auditConfigChange(context, subject, key, 'removed', now);
   }
 
-  // Removed keys are reaped too, because their store versions outlive the
-  // document. The newest versions survive, so a rollback inside the window resolves.
   if (store !== null) {
     for (const key of [...written, ...removals]) {
       await reapKey(subject, key);
@@ -342,7 +306,6 @@ export async function applyConfigChange(
   });
 }
 
-/** The value goes in; only the store's reference comes back. */
 async function pinnedRow(
   store: SecretStore,
   scope: ConfigScope,
@@ -362,7 +325,6 @@ async function pinnedRow(
   };
 }
 
-/** Destroys every version past the retention depth and returns how many. */
 export async function reapKey(
   subject: ConfigSubject,
   key: string,
@@ -377,17 +339,11 @@ export async function reapKey(
   return expired.length;
 }
 
-/**
- * Redeploys the Build already desired here with the new config. With nothing
- * desired, the first deploy picks the config up.
- */
 async function deployChange(
   context: CommandContext,
   subject: ConfigSubject,
   pinned: PinnedConfig,
 ): Promise<{ deployId: number | null; notDeployed: string | null }> {
-  // A website's value is baked into the serving artifact. Re-applying it would
-  // deliver the old value under a new `configVersion`.
   if (isBuildTimeConfig(subject.kind)) {
     return {
       deployId: null,
@@ -436,7 +392,6 @@ async function deployChange(
     : { deployId: null, notDeployed: placed.failure.message };
 }
 
-/** Metadata only: who changed which key, and when. */
 export async function auditConfigChange(
   context: CommandContext,
   subject: ConfigSubject,
@@ -464,10 +419,6 @@ function firstDuplicate(keys: readonly string[]): string | null {
   return null;
 }
 
-/**
- * Secret references and plain rows, sorted. Build secrets are a separate list
- * that no runtime document contains.
- */
 export async function configuredKeys(
   db: Database,
   componentId: string,

@@ -185,12 +185,8 @@ spec:
                 - RemoveDuplicates
                 - RemovePodsViolatingTopologySpreadConstraint
                 - LowNodeUtilization
-        # A node shutdown leaves its Deployment pods Succeeded or Failed after
-        # the ReplicaSet has replaced them. PodLifeTime is already configured
-        # above, so these records are cleared in a profile of their own.
         - name: finished-pods
           pluginConfig:
-            # A finished pod holds no running storage or critical service.
             - name: DefaultEvictor
               args:
                 podProtections:

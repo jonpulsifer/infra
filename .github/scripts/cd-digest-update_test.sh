@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests cd-digest-update.sh without the network: a curl stub answers the
-# registry reads. cd-digest-step_test.sh covers the workflow step.
 
 set -euo pipefail
 
@@ -25,8 +23,6 @@ assert_equal() {
   fi
 }
 
-# Two sibling images in one manifest: only the name anchor keeps one build's
-# digest off the other.
 siblings="$work/deployment.yaml"
 cat >"$siblings" <<EOF
 spec:
@@ -135,8 +131,6 @@ git -C "$repo" checkout -q main
 
 decide() { (cd "$repo" && "$script" decide "$@" 2>/dev/null); }
 
-# Several branches end in `write`, so the ones that refuse to guess are
-# asserted on their stderr reason.
 decide_reason() { (cd "$1" && "$script" decide "${@:2}" >/dev/null) 2>&1; }
 
 assert_equal 'decide writes when nothing is pinned to compare against' \
@@ -176,8 +170,6 @@ git clone -q --depth=1 "file://$repo" "$shallow"
 assert_equal 'decide writes rather than guess from a shallow checkout' \
   write "$( (cd "$shallow" && "$script" decide "$first" "$last" 2>/dev/null) )"
 
-# Depth 1 fails the missing-commit check first. Depth 2 holds both commits, so
-# only the shallow check stops merge-base from answering.
 shallow2="$work/shallow2"
 git clone -q --depth=2 "file://$repo" "$shallow2"
 assert_equal 'a two-deep clone really is shallow and really holds both commits' \
@@ -219,8 +211,6 @@ assert_equal 'pins-at is silent about a file that ref does not carry' \
 assert_equal 'pins-at leaves nothing behind in the working tree' \
   '' "$(git -C "$queued" status --porcelain)"
 
-# The batched branch carries every manifest, and only the images it changed
-# are waiting on it.
 other_manifest=clusters/app/weather.yaml
 printf 'image: ghcr.io/jonpulsifer/weather:latest@%s\n' "$one" >"$queued/$other_manifest"
 git -C "$queued" add -A
@@ -243,8 +233,6 @@ assert_equal 'queued is silent about an image the branch left as main had it' \
 assert_equal 'queued is silent about a branch that does not exist' \
   '' "$(queued_at refs/cd/queued/nothing-here mate "$queued_manifest")"
 
-# The registry is a directory of canned answers behind a curl stub, which logs
-# each URL so the test can name every call `fingerprint` makes.
 registry="$work/registry"
 mkdir -p "$registry/manifests" "$registry/blobs" "$work/bin"
 cat >"$work/bin/curl" <<'STUB'
@@ -265,8 +253,6 @@ chmod +x "$work/bin/curl"
 export REGISTRY="$registry"
 export PATH="$work/bin:$PATH"
 
-# Publishes <ref> as buildx pushes it: an index of one image per platform beside
-# an attestation manifest. Each platform is `os/arch=config-json`, in order.
 publish() {
   local ref="$1" entry platform config children='[]'
   shift
@@ -331,8 +317,6 @@ assert_equal 'fingerprint reads a commit tag as it reads a digest' \
 assert_equal 'revision still reads the first platform image after the shared fetch' \
   aaa "$("$script" revision jonpulsifer/app arm-first)"
 
-# Every failure is silent and exits 0, so the caller opens the pull request.
-# The last case is a registry that issues no token.
 for ref in arm-only no-layers absent built-once; do
   [ "$ref" != built-once ] || touch "$registry/no-token"
   out=$(fingerprint "$ref") || fail "fingerprint of $ref failed instead of printing nothing"

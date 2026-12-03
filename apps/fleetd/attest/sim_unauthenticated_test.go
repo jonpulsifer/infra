@@ -1,6 +1,5 @@
 //go:build cgo
 
-// What a request that proves nothing may do: nothing.
 package attest
 
 import (
@@ -14,9 +13,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// Serials are public: a request that proves nothing withdraws nothing. A
-// wrong MAC at intake and junk renewal evidence leave the record, the DevID
-// and NetBox as they were.
 func TestUnauthenticatedRequestsWithdrawNothing(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -28,7 +24,6 @@ func TestUnauthenticatedRequestsWithdrawNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.settled(t, simSerial, 2)
-	// The node fetched its config: a planned device gets no renewal.
 	f.set(simSerial, func(d *fakeDevice) { d.Status = "active" })
 	before := f.bySerial(simSerial)
 	rec, _, _ := h.v.Store.Record("testbox")
@@ -50,7 +45,6 @@ func TestUnauthenticatedRequestsWithdrawNothing(t *testing.T) {
 	}
 	unchanged("a wrong MAC")
 
-	// Junk renewal evidence: a session anyone can open, then a quote the LAK did not sign.
 	rr := httptest.NewRecorder()
 	h.srv.DevIDHandler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, protocol.PathRenew, strings.NewReader(`{"serial":"`+simSerial+`"}`)))
 	if rr.Code != http.StatusOK {

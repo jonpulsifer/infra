@@ -1,9 +1,3 @@
-/**
- * The web process's route table, as a function a test can import. A new
- * hand-authored route is a decision made on purpose, in this file, against the
- * route test that names it.
- */
-
 import { sql } from 'drizzle-orm';
 import type { EnrolmentDeps } from '../auth/enrol.ts';
 import type { GatewayDeps } from '../auth/gateway.ts';
@@ -21,16 +15,8 @@ import { attemptLogTextRoutes, streamRoutes } from './streams.ts';
 import { uploadRoutes } from './upload.ts';
 import { type WebhookRouteDeps, webhookRoutes } from './webhook-route.ts';
 
-/**
- * Liveness answers ok while the database is down, so the kubelet never restarts
- * the process that would reconnect.
- */
 export const HEALTH_PATH = '/healthz';
 
-/**
- * Readiness fails while the database is down, which takes the pod out of
- * rotation without a restart.
- */
 export const READY_PATH = '/readyz';
 
 async function readyResponse(db: Database): Promise<Response> {
@@ -43,13 +29,8 @@ async function readyResponse(db: Database): Promise<Response> {
   }
 }
 
-/** A built file in production, or Bun's `HTMLBundle` in development. */
 export type ClientRoute = Response | Bun.HTMLBundle;
 
-/**
- * Client routes are a parameter: `server.ts` reads a built directory and
- * `dev.ts` imports the HTML for Bun to compile.
- */
 export function webRoutes<Client extends Record<string, ClientRoute>>(
   client: Client,
   deps: DispatchDeps,

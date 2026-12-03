@@ -49,7 +49,6 @@ describe('the address a Target pulls an artifact by', () => {
   });
 
   test('is null where a Target reaches none of the registries pushed to', () => {
-    // Placement already excludes this Target; null is the adapter's backstop.
     expect(artifactAddress(PUSHED, ['registry.internal.example'])).toBeNull();
   });
 

@@ -144,7 +144,6 @@ func TestSign_WrongDigestFailsVerification(t *testing.T) {
 }
 
 func TestSign_BundleFromAnotherSignerIsRefusedAtAdmission(t *testing.T) {
-	// The bundle verifies under its own embedded key; only the pin refuses it.
 	otherKey := writeEd25519Key(t)
 	trustedKey := writeEd25519Key(t)
 	resp := Sign(SignRequest{

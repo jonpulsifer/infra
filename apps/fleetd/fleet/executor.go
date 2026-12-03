@@ -6,17 +6,11 @@ import (
 	"time"
 )
 
-// The executors that run a device's runs. Under tinkerbell, Tinkerbell runs
-// each Workflow from HookOS; under boot, fleet-boot runs it, fleetd keeps the
-// run as an attempt record, and Tinkerbell holds no Workflow.
 const (
 	ExecutorTinkerbell = "tinkerbell"
 	ExecutorBoot       = "boot"
 )
 
-// LoadExecutor reads FLEET_EXECUTOR, tinkerbell when unset, and under boot
-// FLEET_ATTEMPTS_FILE, the attempt records' file in fleetd's state
-// directory. The attempts are nil under tinkerbell.
 func LoadExecutor(now func() time.Time) (string, *Attempts, error) {
 	executor := os.Getenv("FLEET_EXECUTOR")
 	switch executor {

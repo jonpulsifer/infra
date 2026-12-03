@@ -1,5 +1,3 @@
-# Each per-App namespace copies its `pod-security.kubernetes.io/*` labels from
-# `kthx-apps`, so an edit here reaches every App.
 ---
 apiVersion: v1
 kind: Namespace

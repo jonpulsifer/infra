@@ -25,7 +25,6 @@ export function daysIn(y: number, m: number) {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
-/** Shift an ISO date by whole months, clamping the day. */
 export function shiftIso(iso: string, n: number) {
   const [y, m, d] = iso.split('-').map(Number);
   const idx = y * 12 + (m - 1) + n;

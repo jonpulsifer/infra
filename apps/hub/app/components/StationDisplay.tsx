@@ -28,13 +28,13 @@ interface StationDisplayProps {
   observation: StationObservation | null;
   history?: StationHistory;
   burn?: BurnRestriction;
-  now: number; // ms epoch, from the dashboard clock
-  index: number; // this station's position in the compared group
-  accent: string; // this station's identity colour
-  leaders: LeaderMap; // per-metric leading station index
-  tempDelta?: number | null; // signed °C vs the other station (2-station mode)
-  otherName?: string; // the station tempDelta is measured against
-  onRemove?: () => void; // dev builds only
+  now: number;
+  index: number;
+  accent: string;
+  leaders: LeaderMap;
+  tempDelta?: number | null;
+  otherName?: string;
+  onRemove?: () => void;
 }
 
 const WIND_DIRECTIONS = [
@@ -119,7 +119,6 @@ export function StationDisplay({
   const leads = (field: keyof LeaderMap) => leaders[field] === index;
   const range = history?.extremes;
 
-  // History records wind in m/s and the panel shows km/h.
   const kmhRange = (field: 'windSpeed' | 'windGust') => {
     const extremes = range?.[field];
     if (!extremes) return undefined;
@@ -164,7 +163,6 @@ export function StationDisplay({
     </div>
   );
 
-  // Skeleton while a discovered station has no observation yet.
   if (observation == null) {
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-2.5 bg-[#10151d] p-3.5 sm:p-4">

@@ -1,8 +1,3 @@
-/**
- * An MCP server double, stateless like `apps/kthx-engine/src/web/mcp-route.ts`:
- * one JSON-RPC request per POST, answered as JSON or, in `sse` mode, as one
- * event on a `text/event-stream`.
- */
 import type { McpInstruments } from '../src/brain-inputs.ts';
 
 export interface FakeTool {
@@ -35,7 +30,6 @@ interface Rpc {
 export class FakeMcp {
   tools: FakeTool[];
   readonly handlers = new Map<string, FakeHandler>();
-  /** Answers every POST with this HTTP status and a JSON-RPC error, as spindrift does a bad bearer. */
   status: number | null = null;
   readonly requests: Recorded[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
@@ -65,7 +59,6 @@ export class FakeMcp {
     return this;
   }
 
-  /** Drops every open connection unless `graceful`, which lets requests in flight finish. */
   async stop(graceful = false): Promise<void> {
     const server = this.server;
     this.server = null;
@@ -101,8 +94,6 @@ export class FakeMcp {
     try {
       return this.reply(rpc.id, await this.answer(rpc));
     } catch {
-      // spindrift's route has no catch around a command, so Bun answers a
-      // command that throws with a bare 500.
       return new Response('Internal Server Error', { status: 500 });
     }
   }
@@ -178,7 +169,6 @@ export class RecordingMcpInstruments implements McpInstruments {
   }
 }
 
-/** Polls in real time: the bridge's fetches run on the real event loop even under a FakeClock. */
 export async function eventually(
   check: () => boolean,
   what: string,

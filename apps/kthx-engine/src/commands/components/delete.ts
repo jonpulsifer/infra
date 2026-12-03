@@ -1,7 +1,3 @@
-/**
- * Deletes one Component and what only it owns, reviewed before `confirm` like
- * `deleteApp`. A refused teardown is reported, not fatal.
- */
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -27,7 +23,6 @@ import { type Command, failed, ok } from '../types.ts';
 export const deleteComponentInput = z
   .object({
     componentId: z.uuid(),
-    /** False, the default, reviews and deletes nothing. */
     confirm: z.boolean().default(false),
   })
   .strict();
@@ -39,9 +34,7 @@ export interface DeleteComponentEffects {
   readonly component: string;
   readonly builds: number;
   readonly deploys: number;
-  /** Live placements, torn down on confirm. */
   readonly stranded: readonly StrandedWorkload[];
-  /** Config keys whose store items this reaps. */
   readonly configKeys: readonly string[];
 }
 
@@ -49,9 +42,7 @@ export type DeleteComponentResult =
   | ({ readonly deleted: false } & DeleteComponentEffects)
   | ({
       readonly deleted: true;
-      /** Store items that could not be destroyed. */
       readonly retainedSecrets: readonly string[];
-      /** Workloads whose teardown was refused, as `<target> — <why>`. */
       readonly retainedWorkloads: readonly string[];
     } & DeleteComponentEffects);
 
@@ -85,8 +76,6 @@ export const deleteComponent: Command<
     .from(deploys)
     .where(eq(deploys.componentId, component.id));
 
-  // Read before the write, because these rows stop being observable after it.
-  // Whole Target and vessel rows, because the teardown is addressed with them.
   const live = await context.db
     .select({
       deployId: deploys.id,
@@ -106,12 +95,10 @@ export const deleteComponent: Command<
     )
     .orderBy(desc(deploys.id));
 
-  // The review names the phases in which something is up and answering.
   const strandable = live.filter((deploy) =>
     STRANDABLE_PHASES.some((phase) => phase === deploy.phase),
   );
 
-  // The teardown addresses the newest non-orphaned Deploy per Target that has a ref.
   const addresses = new Map<string, (typeof live)[number]>();
   for (const deploy of live) {
     if (deploy.ref === null) continue;
@@ -155,15 +142,12 @@ export const deleteComponent: Command<
     return ok({ deleted: false, ...effects });
   }
 
-  // Resolved before the rows go, used after.
   const scopes = await reapableScopes(
     context,
     pinned,
     new Map([[component.id, component.name]]),
   );
 
-  // Torn down before the row goes, so a crash in between leaves a retryable
-  // delete instead of an orphan nothing names.
   const retainedWorkloads: string[] = [];
   for (const deploy of addresses.values()) {
     const refusal = await teardown(context, deploy);
@@ -175,18 +159,13 @@ export const deleteComponent: Command<
       retainedWorkloads.push(`${target} — ${refusal}`);
       continue;
     }
-    // Withdraw the vanity record. Idempotent and best effort.
     try {
       await context.adapters
         .dns?.()
         ?.withdraw(dnsHandleFor(app!.name, component.name));
-    } catch {
-      // Converges the next time this handle is published or withdrawn.
-    }
+    } catch {}
   }
 
-  // Deleted in order, not by cascade: `deploys.build_id` and the desired row's
-  // links are `restrict`, which Postgres enforces even within one cascade.
   await context.db.transaction(async (tx) => {
     await tx
       .delete(componentTargetDesired)
@@ -204,7 +183,6 @@ export const deleteComponent: Command<
         continue;
       }
       try {
-        // Retention zero: nothing is left to roll back to.
         await reapKey(scope.subject, key, 0);
       } catch {
         retainedSecrets.push(key);

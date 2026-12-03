@@ -1,4 +1,3 @@
-# Keep in step with the `rust` entry in the repo-root mise.toml.
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]

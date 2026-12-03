@@ -1,6 +1,4 @@
 ---
-# Scoped to the calls the code in `apps/mate/src/` makes. Of the namespace's
-# Secrets it can read and patch one, the kthx site-token ledger.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -19,8 +17,6 @@ metadata:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
 rules:
-  # `patch` slides `spec.shutdownTime` forward after each turn; without it a
-  # sandbox expires under a live thread.
   - apiGroups:
       - agents.x-k8s.io
     resources:
@@ -32,7 +28,6 @@ rules:
       - watch
       - patch
       - delete
-  # mate finds pods by the Sandbox's `status.selector`, never by name.
   - apiGroups:
       - ""
     resources:
@@ -40,7 +35,6 @@ rules:
     verbs:
       - list
       - watch
-  # A WebSocket exec client sends a GET, which a `create`-only Role answers 403.
   - apiGroups:
       - ""
     resources:
@@ -48,8 +42,6 @@ rules:
     verbs:
       - get
       - create
-  # Only for the sandbox accounts; without resourceNames mate could mint a
-  # token for any ServiceAccount here, its own included.
   - apiGroups:
       - ""
     resources:
@@ -59,8 +51,6 @@ rules:
       - mate-sandbox-reader
     verbs:
       - create
-  # A read-only sandbox's checkout window closes only once Cilium has the
-  # pod's new label (sandboxes.ts `closeCheckout`).
   - apiGroups:
       - cilium.io
     resources:

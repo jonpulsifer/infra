@@ -1,7 +1,3 @@
-/**
- * A push reaches a running deploy. A commit lands on a fake git host, and real
- * repository passes read it through the real `GitHubApp` client.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -55,13 +51,8 @@ const manifest = await fixtureManifest();
 const NOW = new Date('2026-07-28T12:00:00.000Z');
 const clock = { now: () => NOW };
 
-/** Nobody is at the keyboard for a push; this is who opens the screen. */
 const operator = { id: crypto.randomUUID(), displayName: 'Operator' };
 
-/**
- * Records what it was asked to stage. An `https://` location passes through
- * `dispatchBuild` untouched, where a `gs://` one would need a signed URL.
- */
 class FakeSourceStager implements RepositorySourceStager {
   readonly staged: Array<{ repository: string; commit: string }> = [];
 
@@ -89,10 +80,6 @@ function host(fake: FakeGitHub): GitHubApp {
   });
 }
 
-/**
- * `build` answers only for the fixture's `hosted` route, so a null `route` is
- * an installation with no build route configured.
- */
 function adapters(
   fake: FakeGitHub,
   route: FakeBuildAdapter | null,
@@ -129,10 +116,6 @@ function autoContext(fake: FakeGitHub): AutoDeployContext {
   return { db: database().db, clock, adapters: adapters(fake, null), manifest };
 }
 
-/**
- * A repo App with a SUCCEEDED Build of the repository's current commit, so a
- * new Build is reachable only because a push moved the commit.
- */
 async function pushableApp(autoDeploy: boolean) {
   const db = database().db;
   const fake = new FakeGitHub({ fullName: `example/${crypto.randomUUID()}` });
@@ -142,7 +125,6 @@ async function pushableApp(autoDeploy: boolean) {
     .insert(repositories)
     .values({
       fullName: fake.fullName,
-      // A TEXT column: it stores the id as the host spells it.
       installationId: fake.installationId,
       defaultBranch: fake.defaultBranch,
       authoritativeCommit: base,
@@ -192,8 +174,6 @@ async function pushableApp(autoDeploy: boolean) {
       status: 'SUCCEEDED',
       verifiedBuildLevel: 2,
       signature: testSignature(digest, NOW.toISOString()),
-      // The column defaults to the database's wall-clock `now()`, which is
-      // newer than every row a dispatch writes at the frozen `NOW`.
       createdAt: new Date(NOW.getTime() - 60_000),
     })
     .returning();
@@ -204,7 +184,6 @@ async function pushableApp(autoDeploy: boolean) {
     repository: repository!,
     app: app!,
     component: component!,
-    // Returned so a test can disconnect it between the push and the verdict.
     target: target!,
     build: build!,
   };
@@ -231,10 +210,6 @@ async function deploysFor(componentId: string) {
     .where(eq(deploys.componentId, componentId));
 }
 
-/**
- * The "deploying it was refused" lines on one Build's leg of the attempt log,
- * read through `readAttemptStream`, which the attempt screen subscribes with.
- */
 async function refusalsOn(
   componentId: string,
   buildId: number,
@@ -247,7 +222,6 @@ async function refusalsOn(
   );
 }
 
-/** One real pass over every repository, dispatched exactly as the loop does. */
 async function tick(fake: FakeGitHub) {
   const passes = await reconcileAllRepositories(repoContext(fake));
   const attempts = await dispatchAutoDeploys(autoContext(fake), passes);
@@ -260,14 +234,11 @@ describe('a push reaches a running deploy', () => {
     const { fake, base, component, build } = await pushableApp(true);
     const pushed = pushCommit(fake);
 
-    // Opening the Repositories screen between the merge and the next tick
-    // refreshes every active repository against the host.
     const listed = await listRepositories({}, commandContext(fake));
     if (!listed.ok) throw new Error(listed.failure.message);
     const row = listed.value.repos.find(
       (repo) => repo.fullName === fake.fullName,
     );
-    // The read refreshes the row without claiming the new head.
     expect(row?.lastReconciledSha).toBe(base);
 
     const { passes, attempts } = await tick(fake);
@@ -283,7 +254,6 @@ describe('a push reaches a running deploy', () => {
     expect(rows).toHaveLength(2);
     const pending = rows.find((one) => one.id !== build.id);
     expect(pending?.status).toBe('PENDING');
-    // Compare the base commit, before the `#<millis>` uniqueness suffix.
     expect(pending?.commit.split('#')[0]).toBe(pushed);
     expect(stager.staged.map((entry) => entry.commit)).toEqual([pushed]);
   });
@@ -299,7 +269,6 @@ describe('a push reaches a running deploy', () => {
       commit: pushed,
       result: { ok: true, value: { phase: 'BUILDING' } },
     });
-    // Nothing deploys yet: the existing artifact is the previous commit's.
     expect(await deploysFor(component.id)).toHaveLength(0);
 
     const route = new FakeBuildAdapter();
@@ -310,15 +279,11 @@ describe('a push reaches a running deploy', () => {
     expect(built?.status).toBe('SUCCEEDED');
     expect(built?.commit.split('#')[0]).toBe(pushed);
     expect(built?.artifactDigest).not.toBeNull();
-    // The origin names the pushed commit without the row's `#<millis>` suffix,
-    // which no git host can resolve.
     expect(route.built).toHaveLength(1);
     expect(route.built[0]?.source.origin).toMatchObject({
       commit: pushed,
     });
 
-    // Nobody is left to place a pushed Build's artifact, so the build loop
-    // places it.
     const placed = await deploysFor(component.id);
     expect(placed).toHaveLength(1);
     expect(placed[0]?.buildId).toBe(built!.id);
@@ -336,7 +301,6 @@ describe('a push reaches a running deploy', () => {
     pushCommit(fake);
 
     const { passes, attempts } = await tick(fake);
-    // Opting out of deploys still adopts the commit.
     expect(passes.map((pass) => pass.outcome)).toEqual(['adopted']);
     expect(attempts).toEqual([]);
 
@@ -355,10 +319,7 @@ describe('a push reaches a running deploy', () => {
     stager = new FakeSourceStager();
     const { fake, app, component, build } = await pushableApp(true);
 
-    // Nothing is pushed, so only the opt-in misread as a trigger could place a
-    // Deploy.
     const pressed = await deployApp(
-      // A Rebuild press: the App by id, `rebuild`, and no commit.
       { name: app.id, rebuild: true },
       commandContext(fake),
     );
@@ -372,12 +333,8 @@ describe('a push reaches a running deploy', () => {
       (one) => one.id !== build.id,
     );
     expect(rebuilt?.status).toBe('SUCCEEDED');
-    // `deployApp` sets this only for a caller that names a commit, as a push
-    // does.
     expect(rebuilt?.deployOnSuccess).toBe(false);
 
-    // `apps.autoDeploy` means deploy on push, and this Build did not come from
-    // one.
     expect(await deploysFor(component.id)).toHaveLength(0);
   });
 
@@ -385,7 +342,6 @@ describe('a push reaches a running deploy', () => {
     stager = new FakeSourceStager();
     const { fake, base, app, component } = await pushableApp(true);
 
-    // A Rebuild press, then a push, on the same App.
     const pressed = await deployApp(
       { name: app.id, rebuild: true },
       commandContext(fake),
@@ -407,8 +363,6 @@ describe('a push reaches a running deploy', () => {
     expect(rebuilt?.commit.split('#')[0]).toBe(base);
     expect(fromPush?.commit.split('#')[0]).toBe(pushed);
 
-    // Recorded on the Build because the opt-in can flip before the verdict,
-    // and the build loop keys on it.
     expect(fromPush?.deployOnSuccess).toBe(true);
     expect(rebuilt?.deployOnSuccess).toBe(false);
   });
@@ -417,8 +371,6 @@ describe('a push reaches a running deploy', () => {
     stager = new FakeSourceStager();
     const { fake, component } = await pushableApp(true);
 
-    // A second push while the first is queued writes a second PENDING row, so
-    // two queued Builds both ask to be placed.
     const first = fake.commitFiles('main', {
       'README.md': 'hello',
       'src/index.ts': 'export const answer = 42;\n',
@@ -442,8 +394,6 @@ describe('a push reaches a running deploy', () => {
     const route = new FakeBuildAdapter();
     expect(await runBuildPass(commandContext(fake, route))).toBe(2);
 
-    // Each Deploy names the Build that just succeeded, and only while its
-    // commit is still the one the repository adopted.
     const placed = await deploysFor(component.id);
     expect(placed.map((one) => one.buildId)).toEqual([queued[1]!.id]);
     const refusals = await refusalsOn(component.id, queued[0]!.id);
@@ -457,7 +407,6 @@ describe('a push reaches a running deploy', () => {
     pushCommit(fake);
     await tick(fake);
 
-    // A reconciler that claimed the Build and died: RUNNING, lease expired.
     const [stranded] = await database()
       .db.update(builds)
       .set({
@@ -500,7 +449,6 @@ describe('a push reaches a running deploy', () => {
 
   test('two overlapping passes place a push Build once', async () => {
     stager = new FakeSourceStager();
-    // Queued first, so a pass reaches it before the push Build.
     const other = await pushableApp(false);
     const pressed = await deployApp(
       { name: other.app.id, rebuild: true },
@@ -512,8 +460,6 @@ describe('a push reaches a running deploy', () => {
     pushCommit(fake);
     await tick(fake);
 
-    // The first build the route is asked for is held open, so the slow pass
-    // reaches the push Build only after the other pass has placed it.
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -582,8 +528,6 @@ describe('a push reaches a running deploy', () => {
     pushCommit(fake);
     await tick(fake);
 
-    // `checkDeployable` refuses a disconnected Target, but nothing sweeps its
-    // PENDING Build, so the build runs and the deploy is refused.
     await database()
       .db.update(targets)
       .set({ status: 'disconnected' })
@@ -598,7 +542,6 @@ describe('a push reaches a running deploy', () => {
     expect(built?.status).toBe('SUCCEEDED');
     expect(await deploysFor(component.id)).toHaveLength(0);
 
-    // The refusal lands on the attempt log of the Build the push points at.
     const refusals = await refusalsOn(component.id, built!.id);
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toStartWith(

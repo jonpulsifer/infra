@@ -86,14 +86,8 @@ export interface CompletedCreation extends CreateAppResult {
   readonly targetId: string;
   readonly buildId: number;
   readonly buildStatus: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
-  /**
-   * The configuration pull request this creation opened. Read from the
-   * repository row, so a reload of a completed draft still names it.
-   */
   readonly configPullRequest: number | null;
-  /** Why no pull request was opened. Null whenever one was, or none was due. */
   readonly configPullRequestError: string | null;
-  /** `owner/name`, so the number can be made into a link. */
   readonly configRepository: string | null;
 }
 
@@ -122,7 +116,6 @@ export const startCreationDraft: Command<
       userId: context.principal.id,
       draft: initialCreationDraft({
         targetId: target?.id ?? null,
-        // By name: a project is only one shape of a vessel's address.
         vessel: context.manifest.installation.homeVessel,
       }),
       createdAt: now,
@@ -176,10 +169,6 @@ export const saveCreationDraft: Command<
   return ok(await viewOf(row, context));
 };
 
-/**
- * Revalidate and create as one locked database act. The same draft revision
- * can be retried after a lost response and returns the App it already made.
- */
 export const completeCreationDraft: Command<
   CompleteCreationDraftInput,
   CompleteCreationDraftResult
@@ -195,15 +184,11 @@ export const completeCreationDraft: Command<
     return stale<CompleteCreationDraftResult>();
   }
 
-  // A completed draft is a receipt for an act that already happened. Replaying
-  // it must not be re-blocked by source access or Target health changing later.
   let prepared: CommandResult<PreparedCreation> | null = null;
   if (before.completedAppId === null) {
     const beforeView = await viewOf(before, context);
     if (!beforeView.ready) return ok({ draft: beforeView, app: null });
 
-    // Staged first: immutable storage makes a retry harmless, and a failure
-    // leaves the draft resumable with no half-created App.
     prepared = await prepareOnce(before.id, before.revision, () =>
       prepareCreation(before.draft, context),
     );
@@ -282,7 +267,6 @@ export const completeCreationDraft: Command<
               ? row.draft.source.digest
               : null,
           repositoryId: prepared.value.repositoryId,
-          // No vessel column: the draft's vessel only gates creation.
           createdAt: now,
           updatedAt: now,
         })
@@ -301,7 +285,6 @@ export const completeCreationDraft: Command<
           expose: row.draft.kind === 'job' ? null : true,
           reach: row.draft.reach,
           auth: row.draft.auth,
-          // The draft's Target is this Component's first placement of record.
           placedTargetId: row.draft.targetId,
           createdAt: now,
           updatedAt: now,
@@ -370,14 +353,8 @@ interface PreparedCreation {
   readonly bundleLocation: string;
   readonly subpath: string;
   readonly supplied: boolean;
-  /** What staging knew of the commit beyond its sha; null for an archive. */
   readonly headline: CommitHeadline | null;
-  /**
-   * The configuration pull request this creation opened. Merging it is what
-   * connects the repository, so its number must reach the screen.
-   */
   readonly configPullRequest: number | null;
-  /** Why there is no number, when there is none. Null on every other path. */
   readonly configPullRequestError: string | null;
 }
 
@@ -479,8 +456,6 @@ async function prepareCreation(
     repository.access === 'active' &&
     repository.authoritativeCommit === null
   ) {
-    // A connected row no repo-loop tick has adopted has no commit to stage.
-    // Adopt now, and dispatch what that adopts, as any adopting writer must.
     const host = context.adapters.repository?.() ?? null;
     if (host !== null) {
       const pass = await reconcileRepository(
@@ -546,10 +521,6 @@ function noBuildRoute(target: string) {
   );
 }
 
-/**
- * Dispatches an adopted pass, as any adopting writer must. A failure is logged,
- * not thrown: those Apps belong to others, and the loop retries the commit.
- */
 async function dispatchAdopted(
   pass: RepositoryReconciliation,
   context: CommandContext,
@@ -582,10 +553,6 @@ async function repositoryRow(context: CommandContext, fullName: string) {
   return row;
 }
 
-/**
- * Connects the draft's repository, scoped to its directory, then adopts and
- * dispatches the default branch so creation need not wait for a repo-loop tick.
- */
 async function connectAndAdopt(
   fullName: string,
   subpath: string,
@@ -664,7 +631,6 @@ async function completedCreation(
   if (!completed || !component || !build || !placement) {
     throw new Error('creation draft points at an incomplete App intent');
   }
-  // From the row: the connect's response is gone after a reload.
   const repository =
     completed.repositoryId === null
       ? undefined
@@ -735,8 +701,6 @@ async function viewOf(
   row: typeof creationDrafts.$inferSelect,
   context: CommandContext,
 ): Promise<CreationDraftView> {
-  // Through storedDraft, so a row holding a retired key hands the browser only
-  // keys the strict save schema accepts.
   const draft = storedDraft(row.draft);
   const blockers = await revalidate(draft, context);
   return {
@@ -791,8 +755,6 @@ async function revalidate(
       .from(repositories)
       .where(eq(repositories.fullName, draft.source.repo))
       .limit(1);
-    // A granted repository with no row is connected by completion itself, so
-    // its absence is no blocker.
     const connectsOnDeploy =
       repository === undefined && draft.source.connect === true;
     if (!connectsOnDeploy) {
@@ -843,7 +805,6 @@ async function revalidate(
     blockers.push({
       code: 'BUILD_ROUTE_UNAVAILABLE',
       title: `No eligible build route can build for ${targetRowLabel(selectedTarget)}.`,
-      // Build routes are not on this screen, so this names where they are.
       remediation:
         'Configure a route that clears this Target’s minimum Build Level under Settings → Build routes, then come back to this draft — it is kept.',
     });

@@ -37,7 +37,6 @@ import {
   withRemediations,
 } from './remediation.ts';
 
-/** Placement `options` are listed only when all three are given. */
 export const listTargetsInput = z.object({
   kind: componentKind.optional(),
   reach: reach.optional(),
@@ -45,17 +44,12 @@ export const listTargetsInput = z.object({
 });
 export type ListTargetsInput = z.infer<typeof listTargetsInput>;
 
-/**
- * The zones this Target's canonical names would join. `null` where the platform
- * names its own workloads or no zone serves the Target's reach.
- */
 function canonicalBoundary(
   adapter: TargetAdapter,
   zones: DnsZones,
   reaches: readonly Reach[] | null,
 ): string | null {
   if (!coreMintsCanonical(adapter)) return null;
-  // Unknown reach matches every zone.
   const served = zones.filter((zone) =>
     zone.reaches.some((reach) => reaches?.includes(reach) ?? true),
   );
@@ -77,7 +71,6 @@ type SurfaceOnVessel = OnboardingTargetRow & {
   };
 };
 
-/** Facts an edit must hand back, or re-running `connectTarget` drops them. */
 function carriedFacts(
   vessel: SurfaceOnVessel['vessel'],
   onVessel: readonly SurfaceOnVessel[],
@@ -102,10 +95,6 @@ function carriedFacts(
   };
 }
 
-/**
- * Editing re-runs `connectTarget`, so only a surface it probes is editable. A
- * cluster edit reads only this Target, never another cluster's values.
- */
 function editStart(
   target: SurfaceOnVessel,
   allTargets: readonly SurfaceOnVessel[],
@@ -132,7 +121,6 @@ function editStart(
     };
   }
   if (location.kind === 'cloudflare-account') {
-    // One surface holds the one endpoint, so the proposal carries everything.
     return {
       kind: 'cloudflare-account',
       account: location.account,
@@ -143,8 +131,6 @@ function editStart(
     kind: 'gcp-project',
     project: location.project,
     carried: carriedFacts(target.vessel, onVessel),
-    // This vessel's surfaces first. Region and endpoints are installation-wide,
-    // so other projects fill in for a surface this vessel lacks.
     proposal: connectionProposal(
       [
         ...onVessel,
@@ -188,9 +174,7 @@ function checklistView(
 export interface ListTargetsResult {
   readonly targets: readonly TargetListItem[];
   readonly options: readonly TargetOptionView[];
-  /** Connect acts this installation is waiting on. */
   readonly pending: readonly PendingTargetConnection[];
-  /** Each vessel with its own checklist, oldest first. */
   readonly vessels: readonly VesselListItem[];
 }
 
@@ -267,7 +251,6 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
     const isHealthy = target.health === 'healthy';
 
     if (requirements === null) {
-      // Nothing to place, so no options.
     } else if (isConnected && isHealthy) {
       const placementTarget = placementTargetOf(target, {
         artifactTypes:
@@ -361,8 +344,6 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
         name: vessel.name,
         kind: vessel.kind,
         roles,
-        // Derived on read: a release can add checklist rows a stored verdict
-        // would miss.
         health: deriveVesselHealth(prerequisites, vessel.kind, roles),
         prerequisites: checklistView(
           withRemediations(

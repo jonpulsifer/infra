@@ -9,11 +9,6 @@ metadata:
     app.kubernetes.io/part-of: spire
 automountServiceAccountToken: false
 ---
-# Mounts the agent's socket directory into a pod as an ephemeral csi.spiffe.io
-# volume, so a workload reaches the Workload API with no hostPath and under the
-# restricted Pod Security level. The driver shares /run/spire/sockets with the
-# agent through the host, as the agent's DaemonSet does: a directory inside
-# one pod would go stale for every workload when that pod restarts.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -37,7 +32,6 @@ spec:
       serviceAccountName: spiffe-csi-driver
       automountServiceAccountToken: false
       priorityClassName: system-node-critical
-      # Only these nodes run a SPIRE agent, so only they have a socket to mount.
       nodeSelector:
         lolwtf.ca/tpm: "true"
       containers:
@@ -54,8 +48,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-          # The driver bind-mounts into other pods' volume directories, which
-          # takes a privileged container with bidirectional propagation.
           securityContext:
             privileged: true
             readOnlyRootFilesystem: true
@@ -76,7 +68,6 @@ spec:
             - name: kubelet-pods
               mountPath: /var/lib/kubelet/pods
               mountPropagation: Bidirectional
-        # Registers the driver's socket with the kubelet.
         - name: node-driver-registrar
           image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.0
           imagePullPolicy: IfNotPresent
@@ -102,7 +93,6 @@ spec:
             - name: kubelet-registration
               mountPath: /registration
       volumes:
-        # The agent's socket directory, the same hostPath the agent writes.
         - name: sockets
           hostPath:
             path: /run/spire/sockets
@@ -128,10 +118,8 @@ metadata:
     app.kubernetes.io/name: spiffe-csi-driver
     app.kubernetes.io/part-of: spire
 spec:
-  # Ephemeral inline volumes only: nothing is provisioned or attached.
   attachRequired: false
   podInfoOnMount: true
-  # The socket is open to all, so no ownership change on the mount.
   fsGroupPolicy: None
   volumeLifecycleModes:
     - Ephemeral

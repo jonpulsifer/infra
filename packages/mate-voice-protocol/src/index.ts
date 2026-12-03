@@ -1,23 +1,3 @@
-/**
- * The wire protocol between mate and mate-voice, the bridge that holds the
- * Discord voice connection. mate listens and the bridge dials in over one
- * WebSocket; every message is one JSON text frame with a `type`. Both sides
- * send `heartbeat` on a fixed cadence and treat silence as a lost link.
- *
- * mate stays the only gateway session. The bridge's voice library asks for
- * gateway sends (op 4, to join or leave) through `gateway`, and mate relays
- * the bot's own `VOICE_STATE_UPDATE` and the `VOICE_SERVER_UPDATE` back as
- * `voice_state` and `voice_server`.
- *
- * `speaking` says who in the channel is transmitting, so mate knows who is
- * talking without hearing anyone but the owner.
- *
- * `speak`, `announce`, `transcript` and `barge_in` are the speech half, for
- * the bridge that hears and speaks itself: the owner's words go up as
- * `transcript`, mate's reply comes back as `speak` deltas and an empty final,
- * `announce` is a line outside a reply, and `barge_in` says how much of a
- * reply the owner heard before speaking over it.
- */
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
@@ -37,15 +17,12 @@ export const CallState = z.object({
   channelId: snowflake,
   ownerId: snowflake,
   status: CallStatus,
-  /** Opus frames heard from the owner since the join. */
   ownerFrames: z.number().int().nonnegative(),
-  /** Times the owner's receive stream was rebuilt. */
   resubscribes: z.number().int().nonnegative(),
   rejoins: z.number().int().nonnegative(),
 });
 export type CallState = z.infer<typeof CallState>;
 
-/** Gateway dispatch data is relayed as mate received it; the voice library parses it. */
 const dispatch = z.looseObject({ guild_id: snowflake.optional() });
 
 export const FromMate = z.discriminatedUnion('type', [
@@ -81,7 +58,6 @@ export const FromBridge = z.discriminatedUnion('type', [
     protocol: z.number().int(),
     version: z.string(),
   }),
-  /** A payload for mate to send on the gateway shard that holds the guild. */
   z.object({
     type: z.literal('gateway'),
     payload: z.looseObject({ op: z.number().int() }),
@@ -94,7 +70,6 @@ export const FromBridge = z.discriminatedUnion('type', [
     final: z.boolean(),
   }),
   z.object({ type: z.literal('barge_in'), heardChars: z.number().int() }),
-  /** Who is transmitting in the channel, from Discord's speaking map; no audio of theirs is heard. */
   z.object({
     type: z.literal('speaking'),
     userId: snowflake,
@@ -113,7 +88,6 @@ export function encode(message: FromBridge | FromMate): string {
   return JSON.stringify(message);
 }
 
-/** The message a text frame holds, or `null` for a frame that is not one. */
 export function decodeFromMate(text: string): FromMate | null {
   let raw: unknown;
   try {

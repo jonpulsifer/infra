@@ -1,8 +1,3 @@
-/**
- * The command registry: every dispatchable command by name, with its input
- * schema. The browser dispatch endpoint is generated from it, so a route that
- * is not a command cannot exist.
- */
 import type { z } from 'zod';
 import {
   listAgentTokens,
@@ -182,7 +177,6 @@ import {
 } from './types.ts';
 
 export interface CommandDescriptor<Input, Output> {
-  /** Validates untrusted input before the handler ever sees it. */
   readonly input: z.ZodType<Input>;
   readonly handler: Command<Input, Output>;
 }
@@ -393,10 +387,6 @@ export function isCommandName(name: string): name is CommandName {
   return Object.hasOwn(commandRegistry, name);
 }
 
-/**
- * Validate, then run. Sessions, JSON decoding and status codes stay with the
- * transport.
- */
 export async function dispatch(
   name: string,
   input: unknown,
@@ -409,7 +399,6 @@ export async function dispatch(
   const descriptor: AnyCommandDescriptor = commandRegistry[name];
   const parsed = descriptor.input.safeParse(input);
   if (!parsed.success) {
-    // Operators read this verbatim, so the camelCase command name stays out.
     return failed(
       'INVALID_INPUT',
       'the input given to this command is not valid',

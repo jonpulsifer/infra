@@ -24,7 +24,6 @@ resources:
   - spire-test
   - kthx-engine-target
   - ../../base/apps/reloader
-  # - satisfactory
   - tronbyt
 patches:
   - target:
@@ -41,8 +40,6 @@ patches:
       - op: replace
         path: /spec/upgrade
         value: { cleanupOnFail: true, remediation: { retries: 5 } }
-  # chart.spec.interval only exists on HelmRepository-backed HelmReleases;
-  # OCIRepository-backed ones (chartRef) are labeled to skip it.
   - target:
       group: helm.toolkit.fluxcd.io
       version: v2

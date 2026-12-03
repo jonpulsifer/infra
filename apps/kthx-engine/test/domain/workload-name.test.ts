@@ -19,7 +19,6 @@ describe('over the limit, the tail is a digest and never a cut', () => {
   const app = 'a-very-long-application-name-indeed';
 
   test('the result fits, at every limit a backend imposes', () => {
-    // 30 is the static site id, 63 the Service and the Kubernetes object.
     for (const limit of [30, 63]) {
       expect(
         workloadName({ app, component: 'the-front-end' }, limit).length,
@@ -28,14 +27,12 @@ describe('over the limit, the tail is a digest and never a cut', () => {
   });
 
   test('two Components of one App stay two names', () => {
-    // Truncated, both collide and the second deploy replaces the first.
     const front = workloadName({ app, component: 'the-front-end' }, 30);
     const back = workloadName({ app, component: 'the-back-end' }, 30);
     expect(front).not.toBe(back);
   });
 
   test('the same input is the same name, every time', () => {
-    // A different name on redeploy would create a second workload.
     expect(workloadName({ app, component: 'web' }, 30)).toBe(
       workloadName({ app, component: 'web' }, 30),
     );

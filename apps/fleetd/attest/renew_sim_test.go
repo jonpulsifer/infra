@@ -22,18 +22,14 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// renewalService stands in for the renewal routes: it serves the real DevID
-// lookup, and checks the evidence against the LAK on file the way the
-// contract says the service does, before it issues the LDevID again.
 type renewalService struct {
 	h       *harness
 	nonce   []byte
 	refuse  int
 	calls   int
 	withLAK bool
-	// signer and name, when set, issue as another CA or for another machine.
-	signer *CA
-	name   string
+	signer  *CA
+	name    string
 }
 
 func (r *renewalService) handler() http.Handler {
@@ -116,8 +112,6 @@ func (r *renewalService) check(ev protocol.RenewEvidence) (protocol.Renewed, err
 	if r.name != "" {
 		name = r.name
 	}
-	// A minute on: a later expiry than the intake's, while CA.Issue's
-	// NotBefore stays in the past.
 	later := time.Now().Add(time.Minute)
 	subject := Subject{Machine: name, Serial: simSerial}
 	ldevid, err := ca.Issue(key, subject, "LDevID", later)
@@ -231,8 +225,6 @@ func TestRenewWithoutAnLDevID(t *testing.T) {
 	}
 }
 
-// The routes are plain HTTP, so an answer that does not chain to a pinned
-// DevID CA, or names another machine, must not reach NV.
 func TestRenewRefusesAnUnpinnedOrMisnamedCertificate(t *testing.T) {
 	for name, svc := range map[string]func(h *harness) *renewalService{
 		"another CA":      func(h *harness) *renewalService { return &renewalService{h: h, signer: devIDCA(t)} },
@@ -255,9 +247,6 @@ func TestRenewRefusesAnUnpinnedOrMisnamedCertificate(t *testing.T) {
 	}
 }
 
-// A run that lost the LDevID in NV, as a failed write leaves it, renews on
-// the next run while the LAK is there, and an unparseable index counts as
-// empty.
 func TestRenewRecoversAnEmptyLDevIDIndex(t *testing.T) {
 	for name, damage := range map[string]func(h *harness){
 		"undefined": func(h *harness) {

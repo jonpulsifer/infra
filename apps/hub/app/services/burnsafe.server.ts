@@ -5,16 +5,9 @@ import {
   parseCountyMap,
 } from '~/lib/burnsafe';
 
-// The page changes twice a day (8 am and 2 pm), so a 10 minute poll is at
-// most 10 minutes late and costs the province 144 requests a day.
-const POLL_INTERVAL = 10 * 60_000; // ms
-const TIMEOUT = 10_000; // ms
+const POLL_INTERVAL = 10 * 60_000;
+const TIMEOUT = 10_000;
 
-/**
- * Polls the BurnSafe page for the counties named in BURNSAFE_COUNTIES
- * (`<station id>=<county>,...`). Nothing is fetched when it is unset. A failed
- * fetch keeps the last restrictions, which the page dates itself.
- */
 class BurnSafePoller {
   private stationCounties = parseCountyMap(process.env.BURNSAFE_COUNTIES ?? '');
   private counties = new Map<string, BurnRestriction>();

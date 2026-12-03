@@ -86,14 +86,11 @@ function store(key: string, value: string | null) {
   try {
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, value);
-  } catch {
-    // Storage can be blocked; the theme then lasts only this visit.
-  }
+  } catch {}
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Follows the OS until the viewer picks; ?theme= wins for one visit. */
 function useDark() {
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const [choice, setChoice] = useState<string | null>(
@@ -193,7 +190,6 @@ function scope(ledger: Ledger, query: string): Ledger {
   };
 }
 
-/** The calls that change the ledger: optimistic first, then the server's answer. */
 function useOps(api: Api, state: State, dispatch: Dispatch<Action>) {
   const fail = (e: unknown) => dispatch({ type: 'error', error: message(e) });
   const recategorise = (t: Transaction, categoryId: string) => {
@@ -362,7 +358,6 @@ function Shell({
     if (s === 'import') setQuery('');
   };
 
-  // Capture phase, so a g-chord wins over a screen's single-key binding.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '/' && !isTyping(e)) {

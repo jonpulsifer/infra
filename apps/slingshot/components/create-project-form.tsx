@@ -39,7 +39,6 @@ export function CreateProjectForm({ onSuccess }: CreateProjectFormProps = {}) {
       const result = await createProjectAction(slug);
 
       toast.success('Webhook project created successfully');
-      // The action revalidates the layout, which refreshes the sidebar.
 
       if (onSuccess) {
         onSuccess(result.slug);

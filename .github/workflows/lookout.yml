@@ -1,14 +1,5 @@
 name: lookout
 
-# The Windows monitoring agent. The only .NET project in the repo, and the only
-# one that needs a Windows runner: WiX builds the MSI only there. Core's tests
-# also run on Linux through `mise run lookout:test`.
-#
-# The MSI is unsigned on purpose: msiexec installs it, SmartScreen asks once,
-# and nothing has to trust a certificate. A push to main publishes it as the
-# GitHub release lookout-v<version> when that release does not exist yet, and
-# the policy names the release's URL and SHA256 for the agent's self-update.
-
 on:
   pull_request:
     paths:
@@ -46,7 +37,6 @@ jobs:
       - name: Test
         run: dotnet test apps/lookout/tests/Lookout.Core.Tests --configuration Release
 
-      # WiX 6 is MIT. WiX 7 asks for a maintenance-fee EULA; stay on 6.
       - name: Install WiX
         run: dotnet tool install --global wix --version 6.0.2
 
@@ -80,7 +70,6 @@ jobs:
         with:
           name: lookout-msi
 
-      # A version that is already released stays as it was: the policy pins its SHA256.
       - name: Release
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

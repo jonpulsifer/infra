@@ -1,13 +1,3 @@
-/**
- * mate's side of the voice bridge. mate stays the only gateway session: the
- * bridge dials mate's `/voice` WebSocket, asks for each gateway send through
- * it, and mate relays the bot's own voice state and the voice server update
- * back. At most one call is open, in the voice channel the owner is in.
- *
- * mate leaves when the owner leaves the channel, when the channel empties,
- * and when the bridge goes quiet; the bridge leaves on its own when mate is
- * gone for too long.
- */
 import {
   type CallState as BridgeCallState,
   decodeFromBridge,
@@ -38,23 +28,19 @@ import {
 } from './voice-tools.ts';
 
 export const VOICE_PATH = '/voice';
-/** The bridge beats at the same cadence; three missed beats end the link. */
 export const HEARTBEAT_MS = 5_000;
 export const QUIET_BEATS = 3;
-/** Codes mate closes the link with. */
 export const CLOSE_QUIET = 4000;
 export const CLOSE_REPLACED = 4001;
 export const CLOSE_PROTOCOL = 4002;
 export const CLOSE_RESTARTING = 1001;
 
-/** One bridge connection, as mate sees it. */
 export interface LinkSocket {
   send(text: string): void;
   close(code: number, reason: string): void;
 }
 
 export interface VoiceGateway {
-  /** Sends a payload on the shard that holds mate's guild. */
   send(payload: GatewaySendPayload): Promise<void>;
 }
 
@@ -62,9 +48,7 @@ export interface Call {
   guildId: string;
   channelId: string;
   ownerId: string;
-  /** The text channel the join came from, where status lines go. */
   originChannelId: string | null;
-  /** The call's thread in that channel, opened at the first spoken turn. */
   threadId: string | null;
   status: BridgeCallState['status'];
 }
@@ -85,62 +69,45 @@ export interface VoiceOptions {
   voiceGuildIds?: ReadonlySet<string>;
   transcripts?: boolean;
   allowedUserIds: ReadonlySet<string>;
-  /** The text channels a call's words and work may go to; voice channels are not gated. */
   allowedChannelIds: ReadonlySet<string>;
   gateway: VoiceGateway;
   clock: Clock;
   log: Log;
-  /** A status line for the humans in the text channel the call came from. */
   post(channelId: string, line: string): Promise<void>;
-  /**
-   * Where a member is, asked of the API when the gateway has not said: a
-   * resumed session replays no GUILD_CREATE, so the map starts cold.
-   */
   voiceChannelOf?(userId: string, guildId: string): Promise<string | null>;
-  /** Posts a message in a text channel or thread and resolves to its id. */
   rootMessage?(channelId: string, content: string): Promise<string>;
-  /** Opens a thread off a message and resolves to the thread's id. */
   openThread?(
     channelId: string,
     messageId: string,
     name: string,
   ): Promise<string>;
-  /** A guild member's names and roles, for who is in the channel. */
   member?(userId: string, guildId: string): Promise<Member>;
   heartbeatMs?: number;
 }
 
 export interface Member {
-  /** The display name in the guild. */
   name: string;
   username: string;
   roles: readonly string[];
 }
 
-/** How long after their last packet someone still counts as talking. */
 export const SPOKE_RECENTLY_MS = 15_000;
 
-/** What the Speech Engine path gets of a call, per reply. */
 export interface EngineCallContext {
   readonly call: Call;
   readonly tools: VoiceTool[];
-  /** The owner's last words, set before each reply. */
   readonly heard: { value: string };
-  /** Results of work started from the call, told on the next turn. */
   readonly news: string[];
   preferences?(): Promise<string | null>;
   command?(line: string): Promise<string | null>;
   transcript(role: 'user' | 'agent', text: string): void;
-  /** A line about the channel, before the owner's latest words; null for nothing to say. */
   context(): string | null;
 }
 
-/** mate's threads, for work started from a call; given once they are built. */
 export interface VoiceWorkDeps {
   threads: {
     onMessage(message: Inbound): Promise<void>;
     stateOf(key: string): ThreadState | undefined;
-    /** Registers the call's thread, so a message in it needs no mention. */
     adopt(ref: ThreadRef): void;
   };
   recall: RecallSource | null;
@@ -164,7 +131,6 @@ export class Voice {
   private bridgeReady = false;
   private call: Call | null = null;
   private me = '';
-  /** Who is in which voice channel of the guild, from the gateway. */
   private readonly guildChannels = new Map<
     string,
     Map<string, string | null>
@@ -200,17 +166,12 @@ export class Voice {
   private beat: Handle | null = null;
   private lastHeard = 0;
   private readonly heartbeatMs: number;
-  /** The brain's voice lane, known once mate has built its models. */
   private lane: VoiceLane | null = null;
-  /** The conversation of the current call, once the bridge hears. */
   private talk: Talk | null = null;
   private work: VoiceWorkDeps | null = null;
-  /** Work started from the current call, by thread key. */
   private started: StartedTask[] = [];
   private engineContext: EngineCallContext | null = null;
-  /** The call's thread being opened, so two first lines open one thread. */
   private readonly opening = new WeakMap<Call, Promise<string | null>>();
-  /** Who transmitted when, from the bridge; the owner included. */
   private readonly spoke = new Map<string, { at: number; now: boolean }>();
   private readonly members = new Map<string, Member | null>();
   private readonly fetching = new Set<string>();
@@ -227,11 +188,6 @@ export class Voice {
     this.work = work;
   }
 
-  /**
-   * The call's tools and gates for the Speech Engine path, where the
-   * transcript comes whole from ElevenLabs: `heard` is set to the owner's
-   * last words before each reply, and `news` holds results to tell.
-   */
   engineCall(): EngineCallContext | null {
     const call = this.call;
     if (!call || call.status === 'destroyed') {
@@ -262,7 +218,6 @@ export class Voice {
     return this.call;
   }
 
-  /** The bot user, known at READY. On a fresh identify a held call is rejoined. */
   async onReady(me: string): Promise<void> {
     this.me = me;
     const call = this.call;
@@ -271,12 +226,10 @@ export class Voice {
     await this.sendVoiceState(call.guildId, call.channelId);
   }
 
-  /** The bot user, learnt from the API when the session resumed without a READY. */
   onResumed(me: string): void {
     this.me = me;
   }
 
-  /** The guild's voice states as GUILD_CREATE lists them. */
   onGuildCreate(
     states: readonly APIBaseVoiceState[] | undefined,
     guildId = this.options.guildId,
@@ -314,7 +267,6 @@ export class Voice {
     this.send({ type: 'voice_server', data: data as never });
   }
 
-  /** Puts mate in the voice channel the user is in. */
   async join(
     userId: string,
     originChannelId: string | null,
@@ -367,7 +319,6 @@ export class Voice {
     return { ok: true };
   }
 
-  /** A bridge connected; a second one replaces the first. */
   attach(socket: LinkSocket): void {
     const previous = this.socket;
     if (previous) {
@@ -394,7 +345,6 @@ export class Voice {
     await this.handle(message);
   }
 
-  /** The bridge's socket closed, by either side. */
   async detach(socket: LinkSocket): Promise<void> {
     if (socket !== this.socket) return;
     this.socket = null;
@@ -404,13 +354,11 @@ export class Voice {
     this.options.log.warn('voice: bridge link lost', { inCall: call !== null });
     this.endTalk();
     if (!call) return;
-    // The bridge cannot ask for the leave any more, so mate sends it itself.
     this.call = null;
     await this.sendVoiceState(call.guildId, null);
     await this.tell(call, 'the voice bridge went away, so I left the call');
   }
 
-  /** mate is restarting: the bridge keeps the call for the next process. */
   async stop(): Promise<void> {
     this.endTalk();
     const call = this.call;
@@ -460,8 +408,6 @@ export class Voice {
       case 'transcript': {
         const call = this.call;
         if (!call) return;
-        // Anyone in the channel may talk to mate; who they are rides along,
-        // and only the owner's words reach a tool.
         const owner = message.speakerId === call.ownerId;
         if (!owner) this.learn(message.speakerId);
         this.talk ??= this.startTalk(call);
@@ -480,9 +426,6 @@ export class Voice {
           at: this.options.clock.now(),
           now: message.speaking,
         });
-        // A resumed gateway session lists no voice states, so someone who
-        // was already in the channel is unknown until they move; a packet
-        // from them is proof enough that they are here.
         const call = this.call;
         if (call && !this.channels(call.guildId).has(message.userId))
           this.channels(call.guildId).set(message.userId, call.channelId);
@@ -541,9 +484,6 @@ export class Voice {
             throw new Error('the call has no text channel');
           }
           const id = await rootMessage(threadId, `voice: ${task}`);
-          // The thread is adopted, so the owner's message in it runs a turn.
-          // A message in a thread is addressed by the thread, as Discord
-          // delivers it, so the marks on it land.
           await work.threads.onMessage({
             surface: 'discord',
             id,
@@ -582,7 +522,6 @@ export class Voice {
     );
   }
 
-  /** Everyone in the call's channel but mate, the owner first. */
   private instructionHooks(call: Call) {
     return {
       preferences: async () => {
@@ -655,10 +594,6 @@ export class Voice {
       : null;
   }
 
-  /**
-   * A line for the lane when others are in the channel: who they are and
-   * who is talking, by name. Nothing when it is just the owner.
-   */
   private channelNote(call: Call): string | null {
     const others = this.inChannel(call).filter((id) => id !== call.ownerId);
     if (others.length === 0) return null;
@@ -671,7 +606,6 @@ export class Voice {
     return `[channel] With the owner in the channel: ${parts.join(', ')}. Anyone may talk to you; only the owner can ask you for work.`;
   }
 
-  /** The channel_members tool's answer. */
   private async people(call: Call): Promise<string> {
     const ids = this.inChannel(call);
     const { member } = this.options;
@@ -701,11 +635,6 @@ export class Voice {
     return lines.length > 0 ? lines.join('\n') : 'Nobody is in the channel.';
   }
 
-  /**
-   * The call's thread in the text channel the join came from, opened once
-   * when there is a transcript or task to post, and registered with the
-   * threads so work from the call runs in it.
-   */
   private callThread(call: Call): Promise<string | null> {
     if (call.threadId) return Promise.resolve(call.threadId);
     const pending = this.opening.get(call);
@@ -727,8 +656,6 @@ export class Voice {
         threadId = await openThread(channelId, root, `voice ${when}`);
         log.info('voice: call thread open', { threadId });
       } catch (error) {
-        // A join from inside a thread, or from a voice channel's own chat:
-        // Discord opens no thread there, so the call keeps to that channel.
         log.info('voice: the call keeps to its channel', {
           channelId,
           error: plain(error),
@@ -751,7 +678,6 @@ export class Voice {
     return opening;
   }
 
-  /** A line of the call, in its thread. Never throws. */
   private note(
     call: Call,
     role: 'user' | 'agent',
@@ -803,7 +729,6 @@ export class Voice {
       return;
     }
     const call = this.call;
-    // The old call's last state, when a join replaced it on the bridge.
     if (
       call &&
       call.channelId !== state.channelId &&
@@ -811,7 +736,6 @@ export class Voice {
     )
       return;
     if (!call || call.channelId !== state.channelId) {
-      // The bridge held a call across a mate restart.
       this.endTalk();
       log.info('voice: adopting the call the bridge holds', {
         channelId: state.channelId,
@@ -909,7 +833,6 @@ export class Voice {
           quietMs: this.heartbeatMs * QUIET_BEATS,
         });
         socket.close(CLOSE_QUIET, 'quiet');
-        // Bun reports the close back through `detach`; a fake may not.
         return;
       }
       this.send({ type: 'heartbeat' });
@@ -923,7 +846,6 @@ export class Voice {
   }
 }
 
-/** `join` or `leave` when a message to mate is only that word. */
 export function voiceCommand(
   content: string,
   me: string,
@@ -939,7 +861,6 @@ export interface VoiceSocketData {
   link: LinkSocket | null;
 }
 
-/** Bun's handlers for the `/voice` upgrade. */
 export function voiceHandlers(
   voice: Voice,
 ): Bun.WebSocketHandler<VoiceSocketData> {

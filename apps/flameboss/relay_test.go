@@ -56,7 +56,6 @@ func TestAllowedServer(t *testing.T) {
 			t.Errorf("allowedServer(%q) = %v, want %v", server, got, want)
 		}
 	}
-	// A simulator or LAN broker has no domain to compare against.
 	local := &Relay{opts: Options{Host: "localhost"}}
 	if !local.allowedServer("anything") {
 		t.Error("a bare hostname should accept the server it is told")
@@ -81,7 +80,6 @@ func TestControlMessageShapes(t *testing.T) {
 	}
 }
 
-// Captured from a live controller.
 func TestTempsDecodesTheWirePayload(t *testing.T) {
 	const payload = `{"name":"temps","cook_id":5242100,"sec":1789943581,"temps":[1305,-32767,-32767,-32767],"set_temp":1212,"blower":0}`
 	var got Temps

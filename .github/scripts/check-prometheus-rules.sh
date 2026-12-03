@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Lints every PrometheusRule both clusters deploy, and runs the unit tests
-# written beside them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -9,8 +7,6 @@ cd "$ROOT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# One directory per overlay: a per-cluster patch makes two rules with one
-# metadata.name, and a shared directory would keep only the last one written.
 for overlay in clusters/folly/monitoring clusters/offsite/monitoring; do
   site="$(basename "$(dirname "$overlay")")"
   mkdir -p "$WORK/$site"
@@ -31,8 +27,6 @@ fi
 
 promtool check rules "$WORK"/*/*.yaml
 
-# promtool resolves `rule_files` relative to the test file, so each test is
-# copied beside the rendered rules. A base test runs against both clusters.
 for dir in "$WORK"/*/; do
   site="$(basename "$dir")"
   cp clusters/base/monitoring/*_test.yaml "$dir"

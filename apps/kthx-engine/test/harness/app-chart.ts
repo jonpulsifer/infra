@@ -1,8 +1,3 @@
-/**
- * Renders the App chart with only the values blob the adapter wrote onto the
- * delivery object, over no baseline, so a value that core stops writing falls
- * back to the chart's `values.yaml` default.
- */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 

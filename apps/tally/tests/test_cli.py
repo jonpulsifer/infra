@@ -53,8 +53,6 @@ def _db(tmp_path: Path) -> Store:
     return Store.open(tmp_path / "state" / "tally.db")
 
 
-# config
-
 
 @pytest.mark.parametrize(
     "rel",
@@ -115,8 +113,6 @@ def test_token_prefers_env_then_command(monkeypatch):
     monkeypatch.setenv("TALLY_TOKEN", "from-env")
     assert s.token() == "from-env"
 
-
-# inventory
 
 
 class FakeParser:
@@ -184,8 +180,6 @@ def test_inventory_table_has_no_row_values(tmp_path, monkeypatch):
     assert not any(d in result.output for d in DESCRIPTORS)
     assert "12.34" not in result.output
 
-
-# preview
 
 
 def _parsed(name: str, profile: str | None = None) -> ParsedFile:
@@ -370,8 +364,6 @@ def test_preview_through_the_real_engine(tmp_path, monkeypatch):
     assert "Summary" in result.output
 
 
-# push
-
 
 def _server(seen: list[httpx.Request], status: int = 200):
     def handler(request: httpx.Request) -> httpx.Response:
@@ -422,8 +414,6 @@ def test_push_refuses_excluded_files(monkeypatch, tmp_path):
         assert runner.invoke(cli.app, ["push", str(p)]).exit_code == 2
     assert seen == []
 
-
-# report
 
 
 def _fake_report() -> types.ModuleType:
@@ -492,8 +482,6 @@ def test_window_for_each_period():
     assert (end.year * 12 + end.month) - (start.year * 12 + start.month) == 2
 
 
-# rules
-
 
 REGISTER_HEADER = (
     '"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category",'
@@ -530,8 +518,6 @@ def test_rules_export_to_a_file(tmp_path):
     assert result.exit_code == 0, result.output
     assert json.loads(out.read_text()) == {"rules": [], "answers": []}
 
-
-# serve
 
 
 def test_serve_passes_synthetic_and_port_to_uvicorn(monkeypatch):

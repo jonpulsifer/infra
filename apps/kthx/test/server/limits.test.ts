@@ -1,7 +1,3 @@
-/**
- * The rate limits on their own: what a bucket refuses, and what a flood of
- * fresh keys does to a key that is being held.
- */
 import { describe, expect, test } from 'bun:test';
 import { addressOf } from '../../server/http.ts';
 import {
@@ -29,7 +25,6 @@ describe('the token bucket', () => {
       expect(bucket.spend('one', start)).toBe(false);
     }
     expect(bucket.spend('one', start)).toBe(true);
-    // Six a minute: ten seconds buys exactly one.
     expect(bucket.spend('one', start + 10_000)).toBe(false);
     expect(bucket.spend('one', start + 10_000)).toBe(true);
   });
@@ -41,9 +36,7 @@ describe('the token bucket', () => {
   test('a flood of fresh keys does not reset one being held', () => {
     const bucket = new TokenBucket(CLAIM_BUCKET);
     const now = Date.now();
-    while (!bucket.spend('held', now)) {
-      // drain it
-    }
+    while (!bucket.spend('held', now)) {}
     for (let i = 0; i < 10_001; i += 1) {
       bucket.spend(`10.0.${i >> 8}.${i & 255}`, now);
     }
@@ -65,8 +58,6 @@ describe('the three write buckets', () => {
         now,
       ),
     ).toBe(false);
-    // The site bucket is empty, so this is refused and the visitor keeps its
-    // allowance.
     expect(
       spendAll(
         [
@@ -80,7 +71,6 @@ describe('the three write buckets', () => {
   });
 
   test('a bucket this request cannot be keyed by is skipped, not refused', () => {
-    // No cookie yet, and no address behind an untrusted proxy.
     const address = new TokenBucket(WRITE_ADDRESS);
     const site = new TokenBucket(WRITE_SITE);
     expect(
@@ -113,7 +103,6 @@ describe('the daily cap', () => {
 
 describe('the address a bucket is keyed by', () => {
   test('two addresses in one /64 are one key', () => {
-    // A residential customer gets one /64, and addresses arrive compressed.
     expect(addressOf(from('2001:db8::1'), undefined)).toBe(
       addressOf(from('2001:db8::2'), undefined),
     );

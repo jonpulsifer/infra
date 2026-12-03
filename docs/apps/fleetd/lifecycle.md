@@ -94,4 +94,5 @@ Only a `planned` device can fetch its configuration. Leaving that state, disappe
 - [Provision a node](../../runbooks/provision-a-node.md)
 - [Reprovision a node](../../runbooks/reprovision-a-node.md)
 - [Retire a node](../../runbooks/retire-a-node.md)
+- Decisions: [fleetd lifecycle decisions](lifecycle/decisions.md)
 - Workflow rules: "One run per machine" in `apps/fleetd/README.md`

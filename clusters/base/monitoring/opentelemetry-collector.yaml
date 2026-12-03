@@ -49,7 +49,6 @@ spec:
       exporters:
         debug:
           verbosity: basic
-        # Each cluster runs its own Tempo, so traces never cross the WAN.
         otlp/tempo:
           endpoint: tempo.monitoring.svc.cluster.local:4317
           tls:
@@ -59,7 +58,6 @@ spec:
       service:
         telemetry:
           metrics:
-            # Self-telemetry only. The collector rejects the flat `address` form.
             readers:
               - pull:
                   exporter:
@@ -90,7 +88,6 @@ spec:
         containerPort: 4318
         servicePort: 4318
         protocol: TCP
-      # The ServiceMonitor selects this port by name.
       monitoring:
         enabled: true
         containerPort: 8888

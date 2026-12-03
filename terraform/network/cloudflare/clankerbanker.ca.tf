@@ -1,5 +1,3 @@
-# At the registrar (Porkbun), by hand: set NS to the name_servers output, then
-# publish the ds_record output so DNSSEC leaves pending.
 locals {
   clankerbanker_ca_zone_settings = {
     always_online            = "on"
@@ -42,7 +40,6 @@ resource "cloudflare_zone_setting" "clankerbanker_ca" {
   value      = each.value
 }
 
-# The App's DNSEndpoint publishes the apex record. www only redirects to the apex.
 resource "cloudflare_dns_record" "www_clankerbanker_ca" {
   zone_id = cloudflare_zone.clankerbanker_ca.id
   comment = "terraform managed"

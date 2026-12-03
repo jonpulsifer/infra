@@ -15,7 +15,6 @@ export function distanceKm(a: Point, b: Point): number {
   return Math.round(2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h)) * 10) / 10;
 }
 
-/** `minLon,minLat,maxLon,maxLat`, as OGC API bbox wants it. */
 export function bbox({ lat, lon }: Point, degrees: number): string {
   const r = (n: number) => Math.round(n * 1e4) / 1e4;
   return [lon - degrees, lat - degrees, lon + degrees, lat + degrees]
@@ -23,7 +22,6 @@ export function bbox({ lat, lon }: Point, degrees: number): string {
     .join(',');
 }
 
-/** "45.36,-63.28" or "45.36, -63.28"; anything else is null. */
 export function parsePoint(text: string): Point | null {
   const match = text
     .trim()
@@ -35,9 +33,6 @@ export function parsePoint(text: string): Point | null {
   return { lat, lon };
 }
 
-// Province of the MSC city page id to its main zone. Parts of Ontario, Quebec,
-// BC, Saskatchewan and Nunavut differ; times are labelled, so a wrong zone
-// shifts the label and never the instant.
 const ZONES: Record<string, string> = {
   nl: 'America/St_Johns',
   ns: 'America/Halifax',
@@ -58,7 +53,6 @@ export function zoneForCity(cityId: string): string {
   return ZONES[cityId.split('-')[0]?.toLowerCase() ?? ''] ?? 'America/Toronto';
 }
 
-/** "2026-09-29 19:00 ADT": what a person reads, with the zone named. */
 export function localTime(
   instant: string | number | undefined | null,
   zone: string,
@@ -83,7 +77,6 @@ export function localTime(
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
 }
 
-/** The calendar date at `zone`, as YYYY-MM-DD. */
 export function localDate(instant: number, zone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(
     new Date(instant),

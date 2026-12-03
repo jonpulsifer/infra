@@ -1,7 +1,3 @@
-/**
- * Proposes candidate directories in a repository for a person to choose from.
- * The chosen one becomes a named scope; nothing here writes an App.
- */
 import {
   type DetectionResult,
   detectScope,
@@ -10,7 +6,6 @@ import {
 import type { SourceTree } from './tree.ts';
 import { workspaceDirectories } from './watch-paths.ts';
 
-/** Matched as any path segment, so a deep vendored tree never floods the list. */
 const IGNORED_SEGMENTS = new Set([
   'node_modules',
   'vendor',
@@ -27,7 +22,6 @@ const IGNORED_SEGMENTS = new Set([
   'out',
 ]);
 
-/** `index.html` is here because detection can answer for a directory of pages. */
 const CANDIDATE_MANIFESTS = new Set([
   'index.html',
   'package.json',
@@ -39,23 +33,14 @@ const CANDIDATE_MANIFESTS = new Set([
   'Dockerfile',
 ]);
 
-/**
- * ponytail: fixed at 2, which covers `apps/web` and `services/api`. Raise it, or
- * read the project graph, if a repository nests deeper.
- */
 const MAX_DEPTH = 2;
 
-/** Past this many, the list stops being a choice. */
 const MAX_CANDIDATES = 24;
 
 function ignored(path: string): boolean {
   return path.split('/').some((segment) => IGNORED_SEGMENTS.has(segment));
 }
 
-/**
- * Declared workspace packages first, then other manifest directories the walk
- * finds, since a workspace declares only one ecosystem. The root is excluded.
- */
 export async function discoverScopes(
   tree: SourceTree,
 ): Promise<readonly string[]> {
@@ -77,10 +62,6 @@ export async function discoverScopes(
   return [...declared, ...[...walked].sort()].slice(0, MAX_CANDIDATES);
 }
 
-/**
- * Named scopes as given; otherwise the root, then discovered scopes when the
- * root is not an App. Unsupported outcomes stay listed with their reason.
- */
 export async function scanRepository(
   tree: SourceTree,
   planner: ZeroConfigPlanner,

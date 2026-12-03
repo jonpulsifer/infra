@@ -1,7 +1,3 @@
-/**
- * A fake Secret Manager HTTP API for the real `SecretManagerStore` client. It
- * numbers versions, pages lists, and refuses the creates the real API refuses.
- */
 import type { Fetcher } from '../../../src/adapters/store/http.ts';
 
 type VersionState = 'ENABLED' | 'DESTROYED';
@@ -10,7 +6,6 @@ interface StoredVersion {
   number: number;
   createTime: string;
   state: VersionState;
-  /** Held so a test can prove what was written; never returned by the API. */
   payload: string;
 }
 
@@ -27,16 +22,13 @@ export interface RecordedRequest {
 }
 
 export interface FakeSecretManagerOptions {
-  /** Any other project answers `404`. */
   project?: string;
   token?: string;
-  /** Versions per page, small so the adapter's page loop runs. */
   pageSize?: number;
 }
 
 const BASE = 'https://secretmanager.invalid';
 
-/** The id `projects.secrets.create` accepts. */
 const SECRET_ID = /^[A-Za-z0-9_-]{1,255}$/;
 
 export class FakeSecretManager {
@@ -62,12 +54,10 @@ export class FakeSecretManager {
     return this.secrets.size;
   }
 
-  /** `null` when no such secret exists. */
   annotationsOf(id: string): Record<string, string> | null {
     return this.secrets.get(id)?.annotations ?? null;
   }
 
-  /** The decoded payload, which the contract never exposes. */
   payloadOf(id: string, version: string): string | null {
     const stored = this.secrets
       .get(id)
@@ -76,7 +66,6 @@ export class FakeSecretManager {
     return Buffer.from(stored.payload, 'base64').toString('utf8');
   }
 
-  /** A secret the adapter did not create, for the collision refusal. */
   seedSecret(id: string, annotations: Record<string, string>): void {
     this.secrets.set(id, { id, annotations, versions: [] });
   }
@@ -107,14 +96,12 @@ export class FakeSecretManager {
       return json({ error: { message: 'no such project' } }, 404);
     }
 
-    // Custom verbs ride on the last segment as `name:verb`.
     const tail = segments[segments.length - 1] ?? '';
     const colon = tail.indexOf(':');
     const verb = colon === -1 ? null : tail.slice(colon + 1);
     const resource = colon === -1 ? tail : tail.slice(0, colon);
     const path = [...segments.slice(0, -1), resource];
 
-    // /v1/projects/{p}/secrets
     if (path.length === 4) {
       if (request.method !== 'POST') {
         return json({ error: { message: 'method not allowed' } }, 405);
@@ -127,7 +114,6 @@ export class FakeSecretManager {
       return json({ error: { message: 'no such route' } }, 404);
     }
 
-    // /v1/projects/{p}/secrets/{id}[:addVersion]
     if (path.length === 5) {
       if (verb === 'addVersion') return this.addVersion(id, body);
       if (verb === null && request.method === 'GET') return this.getSecret(id);
@@ -138,7 +124,6 @@ export class FakeSecretManager {
       return json({ error: { message: 'no such route' } }, 404);
     }
 
-    // /v1/projects/{p}/secrets/{id}/versions
     if (path.length === 6) {
       if (request.method !== 'GET') {
         return json({ error: { message: 'method not allowed' } }, 405);
@@ -146,7 +131,6 @@ export class FakeSecretManager {
       return this.listVersions(id, url.searchParams.get('pageToken'));
     }
 
-    // /v1/projects/{p}/secrets/{id}/versions/{n}[:destroy]
     if (path.length === 7) {
       const number = path[6] ?? '';
       if (verb === 'destroy') return this.destroyVersion(id, number);
@@ -159,7 +143,6 @@ export class FakeSecretManager {
 
   private createSecret(id: string | null, body: unknown): Response {
     if (!id) return json({ error: { message: 'secretId is required' } }, 400);
-    // The real API validates arguments before it checks for a conflict.
     if (!SECRET_ID.test(id)) {
       return json(
         {
@@ -177,8 +160,6 @@ export class FakeSecretManager {
       replication?: { automatic?: unknown; userManaged?: unknown };
       annotations?: Record<string, string>;
     };
-    // `Replication` is a oneof with no default, so an absent or empty block
-    // names no policy.
     const replication = requested?.replication;
     if (
       replication?.automatic === undefined &&
@@ -233,7 +214,6 @@ export class FakeSecretManager {
   private listVersions(id: string, pageToken: string | null): Response {
     const secret = this.secrets.get(id);
     if (!secret) return json({ error: { message: 'no such secret' } }, 404);
-    // Newest first, as the real API lists them.
     const ordered = [...secret.versions].sort((a, b) => b.number - a.number);
     const offset = pageToken ? Number(pageToken) : 0;
     const page = ordered.slice(offset, offset + this.pageSize);
@@ -260,7 +240,6 @@ export class FakeSecretManager {
       .get(id)
       ?.versions.find((candidate) => String(candidate.number) === number);
     if (!version) return json({ error: { message: 'no such version' } }, 404);
-    // The real API refuses a second destroy, which the adapter must absorb.
     if (version.state === 'DESTROYED') {
       return json(
         {

@@ -42,3 +42,4 @@ No alerts watch the wiki. Before you push a docs change, run `mise run docs:chec
 - Pages: `docs/`
 - Deploy: `.github/workflows/wiki.yml`
 - Pages project and DNS record: `terraform/network/cloudflare/wiki.tf`
+- Decisions: [Wiki decisions](wiki/decisions.md)

@@ -1,5 +1,3 @@
-// deleteComponent makes deleteApp's promises over one Component. Deleting a
-// Component frees the names it held for any other Component.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deleteComponent } from '../../src/commands/components/delete.ts';
@@ -34,7 +32,6 @@ const manifest = await fixtureManifest();
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
 const clock: Clock = { now: () => FROZEN };
 
-/** One fake per adapter type, so a test can ask whether it was ever called. */
 function fakes(
   options: { destroyThrows?: string; dns?: FakeDnsPublisher } = {},
 ) {
@@ -79,7 +76,6 @@ function context(registry: AdapterRegistry): CommandContext {
   };
 }
 
-/** A connected Target to hang Deploys off, on its own named vessel. */
 async function seedTarget(name: string, adapter: 'kubernetes' | 'static') {
   const vessel = await insertVessel(database().db, adapter, { name });
   const [target] = await database()
@@ -97,8 +93,6 @@ async function seedApp(name: string) {
   return app!;
 }
 
-// One Component under a seeded App and, given a Target, a Build, a live Deploy
-// and the desired row that references both.
 async function seedComponent(
   appId: string,
   name: string,
@@ -231,7 +225,6 @@ describe('confirm deletes', () => {
   });
 
   test('the restrict-referenced Build and Deploy go with it', async () => {
-    // Without ordered deletes this fails as a foreign-key violation.
     const target = await seedTarget('folly', 'kubernetes');
     const app = await seedApp('shop');
     const seeded = await seedComponent(app.id, 'web', {
@@ -259,7 +252,6 @@ describe('confirm deletes', () => {
         .from(componentTargetDesired)
         .where(eq(componentTargetDesired.componentId, seeded.component.id)),
     ).toHaveLength(0);
-    // The Target is not a casualty of deleting a Component placed on it.
     expect(
       await db.select().from(targets).where(eq(targets.id, target.id)),
     ).toHaveLength(1);
@@ -399,7 +391,6 @@ describe('what it refuses', () => {
   });
 });
 
-// One name belongs to one Component, so deleting the holder frees it.
 describe('§9: a deleted Component holds no name afterwards', () => {
   test('deleting the holder of a vanity name lets another Component take it', async () => {
     const target = await seedTarget('folly', 'kubernetes');

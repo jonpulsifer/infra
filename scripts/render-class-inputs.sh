@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Writes the per-class render inputs fleetd renders from: the folly Talos
-# root's class_inputs output, read by `tofu console` with no state and no
-# 1Password. The control planes among them, which the API server's SANs
-# name, are the declared ones NetBox holds active or failed, so this reads
-# each node's status from NetBox, as the root does at plan time. A node adds
-# nothing else here: fleetd reads the node's facts from NetBox at render
-# time.
-#
-# NetBox access is scripts/lib/netbox.sh's environment.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -22,7 +13,6 @@ nb_init
 devices="$(nb_list "dcim/devices/?site=folly&role=kubernetes-node")"
 declared="$(yq -o json '.nodes | keys' "$nodes_file")"
 statuses="$(jq -c 'map({key: .name, value: .status.value}) | from_entries' <<<"$devices")"
-# As the Talos root's plan does, refuse a declared node NetBox has no device for.
 missing="$(jq -rn --argjson s "$statuses" --argjson d "$declared" '$d - ($s | keys) | join(", ")')"
 if [[ -n "$missing" ]]; then
   echo "no NetBox device for $missing in ${nodes_file#"$root"/}; apply terraform/netbox/folly first" >&2
@@ -33,8 +23,6 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 tf="$work/clusters/folly/talos"
 
-# A copy of the root whose backend is local, so init never reaches the GCS
-# state. The links keep every relative path the root and modules read.
 mkdir -p "$tf"
 cp "$root"/clusters/folly/talos/*.tf "$root/clusters/folly/talos/.terraform.lock.hcl" "$tf/"
 ln -s "$root/terraform" "$work/terraform"
@@ -42,8 +30,6 @@ ln -s "$root/clusters/folly/config" "$work/clusters/folly/config"
 ln -s "$root/clusters/folly/inventory" "$work/clusters/folly/inventory"
 ln -s "$root/clusters/folly/fleet" "$work/clusters/folly/fleet"
 ln -s "$root/clusters/base" "$work/clusters/base"
-# The override's locals take each node's status from NetBox's answer above, so
-# init and console never configure the NetBox provider.
 cat >"$tf/render_override.tf" <<EOF
 terraform {
   backend "local" {}
@@ -61,7 +47,6 @@ tofu -chdir="$tf" init -input=false -no-color >"$work/init.log" 2>&1 || {
   exit 1
 }
 
-# console prints the value as an HCL string; base64 keeps it on one line.
 value="$(echo "base64encode(jsonencode(local.class_inputs))" | tofu -chdir="$tf" console -no-color)"
 value="${value#\"}"
 value="${value%\"}"

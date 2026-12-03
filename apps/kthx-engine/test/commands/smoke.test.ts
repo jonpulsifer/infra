@@ -1,7 +1,3 @@
-/**
- * Commands against a real Postgres, asserting the rows they write. The clock is
- * frozen, so a matching timestamp proves the handler read the context's clock.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/commands/create-app.ts';
@@ -73,7 +69,6 @@ describe('createApp: an App sourced from a repository', () => {
       'https://git.example.test/acme/website.git',
     );
     expect(row?.sourceRepoSubpath).toBe('services/api');
-    // An App has one source.
     expect(row?.sourceArchiveDigest).toBeNull();
   });
 

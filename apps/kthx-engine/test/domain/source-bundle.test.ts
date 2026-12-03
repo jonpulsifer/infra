@@ -21,7 +21,6 @@ const DIGEST =
 const MESSAGE =
   'feat(spindrift): keep the headline\n\nA body the ledger never shows.';
 const AUTHORED_AT = new Date('2026-07-27T09:30:00.000Z');
-/** What the bundle keeps of {@link MESSAGE}: the first line only. */
 const HEADLINE = {
   message: 'feat(spindrift): keep the headline',
   author: 'octocat',
@@ -146,7 +145,6 @@ describe('repository bundle staging', () => {
     });
     expect(farSide.storedReceipts).toEqual([result.receipt]);
 
-    // The credential reaches only the fetcher.
     expect(JSON.stringify(result)).not.toContain(credential.token);
     expect(new TextDecoder().decode(farSide.signedPayloads[0])).not.toContain(
       credential.token,

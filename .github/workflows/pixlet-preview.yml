@@ -7,9 +7,6 @@ on:
       - 'apps/**/sample_results.json'
       - '.github/workflows/pixlet-preview.yml'
 
-# Renders changed Pixlet apps, pushes the GIFs to the `pixlet-previews`
-# branch, and keeps a single sticky PR comment up to date with the images.
-
 permissions:
   contents: write
   pull-requests: write
@@ -24,7 +21,6 @@ env:
 
 jobs:
   preview:
-    # Fork PRs get a read-only token: no branch push, no comment.
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:

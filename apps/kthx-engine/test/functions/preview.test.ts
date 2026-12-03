@@ -1,4 +1,3 @@
-// Nothing is faked: each case runs a real module in the preview worker.
 import { describe, expect, test } from 'bun:test';
 import { runPreview } from '../../src/functions/preview.ts';
 

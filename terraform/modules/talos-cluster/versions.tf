@@ -1,6 +1,4 @@
 terraform {
-  # Ephemeral resources and write-only attributes: OpenTofu 1.11+. Atlantis
-  # runs the opentofu pinned in mise.toml.
   required_version = ">= 1.11"
   required_providers {
     talos = {

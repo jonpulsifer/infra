@@ -1,8 +1,3 @@
-/**
- * The datastore reconcile loop. It writes `connection_ref` only when the far
- * side reports one: a null written over a pinned reference would drop the
- * App's `DATABASE_URL` behind a green rollout.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { AdapterRegistry, Clock } from '../../src/commands/types.ts';
@@ -44,7 +39,6 @@ async function aTarget(overrides: Partial<NewTarget> = {}) {
   return target!;
 }
 
-/** A managed PENDING row with a handle and no connection. */
 async function aProvisionedRow(
   overrides: Partial<typeof datastores.$inferInsert> = {},
 ) {
@@ -109,7 +103,6 @@ describe('the connection reference', () => {
     const second = await runDatastorePass(context);
     const live = await reread(row.id);
 
-    // Mid-provision there is no credential yet, so the row must not claim one.
     expect(waiting.phase).toBe('WAITING');
     expect(waiting.detail).toBe('waiting for the PVC to bind');
     expect(waiting.connectionRef).toBeNull();
@@ -134,7 +127,6 @@ describe('the connection reference', () => {
 
     const reports = await runDatastorePass(context);
 
-    // A LIVE, connected row has nothing left for a poll to learn.
     expect(reports).toEqual([]);
     expect(backend.observed).toEqual([]);
     expect((await reread(row.id)).connectionRef).toBe(
@@ -166,8 +158,6 @@ describe('the connection reference', () => {
   test('a later null answer never clears a reference already written', async () => {
     const row = await aProvisionedRow({ phase: 'WAITING' });
     const backend = new FakeDatastoreAdapter();
-    // CloudNativePG writes `<cluster>-app` before it reports Ready, so a
-    // WAITING row can hold a connection and stay selected for the next pass.
     backend.script(
       row.ref!,
       {
@@ -175,7 +165,6 @@ describe('the connection reference', () => {
         phase: 'WAITING',
         connection: 'secret://spindrift-apps/orders-app',
       },
-      // A status the CR has not refilled yet, or the operator mid-rotation.
       { ref: row.ref!, phase: 'WAITING', connection: null },
     );
     const context = {
@@ -210,7 +199,6 @@ describe('what the loop refuses to touch', () => {
 
     const reports = await runDatastorePass(context);
 
-    // A network error is no verdict on the database.
     expect(reports).toEqual([]);
     const after = await reread(row.id);
     expect(after.phase).toBe('WAITING');
@@ -220,7 +208,6 @@ describe('what the loop refuses to touch', () => {
 
   test('an object that is gone is FAILED, naming the Target', async () => {
     const row = await aProvisionedRow();
-    // With nothing scripted the fake answers `null`: the object is gone.
     const backend = new FakeDatastoreAdapter();
     const context = {
       db: database().db,
@@ -245,7 +232,6 @@ describe('what the loop refuses to touch', () => {
       clock,
     });
 
-    // A human authored its URL, and nothing was provisioned to poll.
     expect(reports).toEqual([]);
     expect(backend.observed).toEqual([]);
   });
@@ -278,10 +264,6 @@ describe('what the loop refuses to touch', () => {
   });
 });
 
-/**
- * The loop admits the attached App's namespace from the row, because deleting
- * an App detaches its Datastore through `ON DELETE SET NULL` with no command.
- */
 describe('the network exception', () => {
   test('an attached Datastore has its App namespace admitted, with no poll', async () => {
     const app = await anApp('storefront');
@@ -298,11 +280,9 @@ describe('the network exception', () => {
       clock,
     });
 
-    // `app-{app}` is `appNamespaceFor`'s default, where the release lands.
     expect(backend.permits).toEqual([
       { ref: row.ref!, namespaces: ['app-storefront'] },
     ]);
-    // A settled row is still not polled; only the attachment changed.
     expect(backend.observed).toEqual([]);
     expect(reports[0]?.permitted).toBe(true);
     expect((await reread(row.id)).permittedNamespace).toBe('app-storefront');
@@ -325,8 +305,6 @@ describe('the network exception', () => {
     await runDatastorePass(context);
     const second = await runDatastorePass(context);
 
-    // `permittedNamespace` records what was written, so an unchanged pass
-    // writes nothing.
     expect(backend.permits).toHaveLength(1);
     expect(second).toEqual([]);
   });
@@ -346,14 +324,11 @@ describe('the network exception', () => {
     };
     await runDatastorePass(context);
 
-    // Deleting the App detaches the row through `ON DELETE SET NULL`, with no
-    // command in the path.
     await database().db.delete(apps).where(eq(apps.id, app.id));
     await runDatastorePass(context);
 
     expect(backend.permits).toEqual([
       { ref: row.ref!, namespaces: ['app-storefront'] },
-      // The namespaces are the whole permitted set, so an empty one revokes.
       { ref: row.ref!, namespaces: [] },
     ]);
     expect((await reread(row.id)).permittedNamespace).toBeNull();
@@ -377,11 +352,7 @@ describe('the network exception', () => {
       clock,
     });
 
-    // The column records what the cluster was last told, so a failed write
-    // leaves it unset and the next pass tries again.
     expect((await reread(row.id)).permittedNamespace).toBeNull();
-    // The poll still runs, or a Target refusing every policy write would hold
-    // the Datastore in PENDING with no reason shown.
     expect(backend.observed).toEqual([row.ref!]);
     expect(reports[0]).toMatchObject({ phase: 'LIVE', permitted: false });
     expect((await reread(row.id)).phase).toBe('LIVE');
@@ -398,8 +369,6 @@ describe('the network exception', () => {
     const db = database().db;
     await runDatastorePass({ db, adapters: adaptersFor(backend), clock });
 
-    // Past the one-hour reassert window with the row unchanged. A policy
-    // deleted by hand leaves the row consistent, so only age re-sends it.
     const later: Clock = {
       now: () => new Date('2024-06-01T02:00:00.000Z'),
     };
@@ -423,8 +392,6 @@ describe('the network exception', () => {
       phase: 'LIVE',
       connectionRef: 'secret://spindrift-datastores/orders-app',
     });
-    // `permit` answers `false` when it writes nothing, as for a ref outside
-    // the datastore namespace.
     const backend = new FakeDatastoreAdapter({ permitNoops: true });
 
     const reports = await runDatastorePass({
@@ -433,7 +400,6 @@ describe('the network exception', () => {
       clock,
     });
 
-    // Recording it would claim a cluster fact nobody established.
     expect((await reread(row.id)).permittedNamespace).toBeNull();
     expect((await reread(row.id)).permittedAt).toBeNull();
     expect(reports).toEqual([]);
@@ -459,10 +425,7 @@ describe('the backup', () => {
     };
     await runDatastorePass({ ...context, clock: later });
 
-    // Once on attach, once past the reassert window: a store the installation
-    // adds later reaches a Datastore provisioned before it, within the hour.
     expect(backend.protects).toEqual([row.ref!, row.ref!]);
-    // A row older than the column has no prefix, and keeps the default.
     expect(backend.protectedServerNames).toEqual([null, null]);
     expect(backend.permits).toHaveLength(2);
   });

@@ -1,7 +1,3 @@
-/**
- * Refreshes each vessel's prerequisite checklist and discovery. A vessel is
- * asked only what `VESSEL_PREREQUISITES_BY_KIND_AND_ROLE` assigns it.
- */
 import { eq } from 'drizzle-orm';
 import type { Discovered } from '../adapters/cloud-discovery.ts';
 import type { SecretStore } from '../adapters/store/contract.ts';
@@ -34,12 +30,9 @@ export interface VesselLoopContext {
   readonly manifest: InstallationManifest;
 }
 
-// The project and location Cloud KMS lists keys by, parsed from the signer.
 const SIGNER_REFERENCE =
   /^gcpkms:\/\/projects\/([^/]+)\/locations\/([^/]+)\/keyRings\//;
 
-// Lists a key never written: both stores answer an absent item with an empty
-// list and throw when unreachable or refused, so the probe writes nothing.
 const STORE_PROBE = {
   scope: { app: 'spindrift', component: 'checklist', target: 'vessel' },
   key: 'REACHABILITY',
@@ -49,17 +42,14 @@ export interface VesselRefresh {
   readonly vesselId: string;
   readonly vessel: string;
   readonly health: 'healthy' | 'unhealthy';
-  /** Set only when this pass changed a previously assessed health. */
   readonly healthChangedFrom?: 'healthy' | 'unhealthy';
 }
 
 export interface VesselInspection {
   readonly prerequisites: readonly VesselPrerequisiteResult[];
-  /** `null` when the vessel's kind has no account-wide listing. */
   readonly discovery: VesselDiscovery | null;
 }
 
-/** Never throws: a refusing API yields an unmet row, and the pass goes on. */
 export async function inspectVessel(
   context: VesselLoopContext,
   vessel: Pick<Vessel, 'name' | 'kind' | 'location'>,
@@ -72,10 +62,6 @@ export async function inspectVessel(
   return { prerequisites, discovery };
 }
 
-/**
- * `null` for every kind but a Cloudflare account. An unreadable account yields
- * null fields with the reason, never `null`.
- */
 export async function readVesselDiscovery(
   adapters: Pick<AdapterRegistry, 'cloudflare'>,
   vessel: Pick<Vessel, 'name' | 'kind' | 'location'>,
@@ -126,7 +112,6 @@ async function checklistOf(
   }
   const location = vessel.location;
   if (location === null || location.kind !== 'gcp-project') {
-    // Only a GCP project is asked these, so this row does not yet state one.
     return unreachableVesselPrerequisites(
       `${vessel.name} states no project, so its shared services could not be looked for`,
       vessel.kind,
@@ -136,8 +121,6 @@ async function checklistOf(
 
   const shared = sharedServicesOf(context.manifest);
   const signer = SIGNER_REFERENCE.exec(context.manifest.supplyChain.signer);
-  // `GcpDiscovery` returns failures instead of throwing, so each read folds
-  // into its own row.
   const [buckets, projects, keys, store] = await Promise.all([
     discovery.buckets(location.project),
     discovery.projects(),
@@ -177,10 +160,6 @@ function notAskable(reason: string): Promise<Discovered<string>> {
   return Promise.resolve({ kind: 'unavailable', reason });
 }
 
-/**
- * A refused read (`assessed: false`) stays apart from an established absence,
- * so a mistyped bucket and an unreachable API never read the same.
- */
 function holds(
   name: VesselPrerequisite,
   listed: Discovered<string>,
@@ -211,7 +190,6 @@ async function storeReach(
     await store.versions(STORE_PROBE.scope, STORE_PROBE.key);
     return { name: 'SECRET_STORE', met: true };
   } catch (cause) {
-    // A throw is the store declining to be read, not a fact about its contents.
     return {
       name: 'SECRET_STORE',
       met: false,
@@ -221,10 +199,6 @@ async function storeReach(
   }
 }
 
-/**
- * Every vessel: an app vessel stores an empty checklist, which reads as
- * assessed and asked nothing, where `null` is never assessed.
- */
 export async function refreshAllVessels(
   context: VesselLoopContext,
 ): Promise<readonly VesselRefresh[]> {
@@ -237,7 +211,6 @@ export async function refreshAllVessels(
       vessel.prerequisites === null
         ? null
         : deriveVesselHealth(vessel.prerequisites, vessel.kind, roles);
-    // Sequential, so a fleet refresh never herds every control plane at once.
     const { prerequisites, discovery } = await inspectVessel(
       context,
       vessel,

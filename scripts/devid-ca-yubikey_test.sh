@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests the parts of devid-ca-yubikey.sh that need no YubiKey: the firmware policy, the ykman
-# parsing, the generated secrets and the bundle.
 set -euo pipefail
 
 # shellcheck source=scripts/devid-ca-yubikey.sh

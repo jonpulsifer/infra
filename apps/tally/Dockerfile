@@ -1,9 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# tally: the FastAPI server and the CLI in one virtualenv, serving the built
-# web app. The context is the repo root, because the web is the `tally-web`
-# workspace and turbo prune reads the root lockfile. Dockerfile.ocr is this
-# image plus the `ocr` extra; keep the two in step.
 FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS bun
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
@@ -29,8 +24,6 @@ COPY --from=pruner /app/out/full/ .
 RUN bun run --cwd apps/tally/web build \
   && test -f apps/tally/web/dist/index.html
 
-# The builder and the runner share one Python image, so the virtualenv's
-# interpreter links resolve in both.
 FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python
 ENV PYTHONDONTWRITEBYTECODE=1 \
   PYTHONUNBUFFERED=1

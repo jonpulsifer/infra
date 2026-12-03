@@ -35,7 +35,6 @@ func TestReadGPT(t *testing.T) {
 	if off, n := esp.Bytes(512); off != 2048*512 || n != 2048*512 {
 		t.Errorf("ESP bytes %d+%d", off, n)
 	}
-	// Written to a disk twice its size, the backup header is short of the end.
 	if !g.BackupAtEnd(8192*512) || g.BackupAtEnd(16384*512) {
 		t.Error("BackupAtEnd")
 	}
@@ -95,8 +94,6 @@ func imageRun() protocol.BootRun {
 	}
 }
 
-// A run whose install inputs are malformed is refused before anything is
-// wiped.
 func TestPreflight(t *testing.T) {
 	code := strings.Repeat("A", 43)
 	if err := preflight(imageRun(), code); err != nil {
@@ -173,7 +170,6 @@ func TestParseBootVars(t *testing.T) {
 	if e, ok := v.IPv4(); !ok || e.Num != "0002" {
 		t.Errorf("IPv4 %+v", e)
 	}
-	// 0009 has no entry and drops out.
 	if got := v.OrderWithFirst("0006"); !reflect.DeepEqual(got, []string{"0006", "0001", "0003", "0002"}) {
 		t.Errorf("order %v", got)
 	}

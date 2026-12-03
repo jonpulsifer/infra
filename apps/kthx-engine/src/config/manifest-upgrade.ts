@@ -1,8 +1,3 @@
-/**
- * Upgrades a manifest document written under an older schema, before
- * validation. Each step is a pure function of the document, so writing the
- * result back persists it.
- */
 import { unionOfClaims, type VesselKind } from '../domain/vessel.ts';
 
 type Document = Record<string, unknown>;
@@ -13,10 +8,6 @@ function asDocument(value: unknown): Document | null {
     : null;
 }
 
-/**
- * Returns a current or unrecognized document untouched, so validation reports
- * what arrived. Steps run innermost first, and the order matters.
- */
 export function upgradeManifestDocument(document: unknown): unknown {
   return renameBuildWorkflow(
     renameAppChart(
@@ -42,10 +33,6 @@ const BUILD_WORKFLOW_FILES = {
   current: '/.github/workflows/kthx-engine-build.yml@',
 };
 
-/**
- * Points a stored `github.buildWorkflow` at the reusable workflow's current
- * file, keeping the repository and the ref. Any other workflow is an operator's.
- */
 function renameBuildWorkflow(document: unknown): unknown {
   const manifest = asDocument(document);
   const github = asDocument(manifest?.github);
@@ -67,11 +54,6 @@ function renameBuildWorkflow(document: unknown): unknown {
 
 const APP_CHART_NAMES = { old: 'spindrift-app', current: 'kthx-app' };
 
-/**
- * Renames the App chart in `charts.app`, whichever registry or repository
- * path carries it. The chart publishes under its new name from 0.6.0, and the
- * old name keeps only the versions already pushed.
- */
 function renameAppChart(document: unknown): unknown {
   const manifest = asDocument(document);
   const charts = asDocument(manifest?.charts);
@@ -90,10 +72,6 @@ function renameAppChart(document: unknown): unknown {
   };
 }
 
-/**
- * Drops the authored `controlPlane` block. Its only key, the hostname, comes
- * from the deployment, and the strict schema refuses even an empty block.
- */
 function dropControlPlane(document: unknown): unknown {
   const manifest = asDocument(document);
   if (manifest === null || !('controlPlane' in manifest)) return document;
@@ -101,10 +79,6 @@ function dropControlPlane(document: unknown): unknown {
   return rest;
 }
 
-/**
- * Converts `dns.zones: {private, public}` to the list form. Equal names become
- * one entry serving both reaches; different ones become two, private first.
- */
 function listDnsZones(document: unknown): unknown {
   const manifest = asDocument(document);
   const dns = asDocument(manifest?.dns);
@@ -130,10 +104,6 @@ function listDnsZones(document: unknown): unknown {
   };
 }
 
-/**
- * Drops `github.clientId`, since the App identity lives in the `github_app`
- * row, and renames `oauthBaseUrl` to `webBaseUrl` unless one is stated.
- */
 function dropDeviceFlowIdentity(document: unknown): unknown {
   const manifest = asDocument(document);
   const github = asDocument(manifest?.github);
@@ -156,16 +126,8 @@ function dropDeviceFlowIdentity(document: unknown): unknown {
   };
 }
 
-/**
- * The one commit a seed declaration pinned `buildWorkflow` at. Matched exactly:
- * any other ref is an operator's pin.
- */
 const SEED_PINNED_WORKFLOW_REF = '@0a7d0ea0ca5c9963eea1104c5802a8af2901d4b6';
 
-/**
- * Moves the seed's pinned sha to `@main` and keeps the repository. Runs after
- * {@link scrubPlaceholderBuildWorkflow}: the placeholder ends in the same sha.
- */
 function movePinnedBuildWorkflowToMain(document: unknown): unknown {
   const manifest = asDocument(document);
   const github = asDocument(manifest?.github);
@@ -187,10 +149,6 @@ function movePinnedBuildWorkflowToMain(document: unknown): unknown {
   };
 }
 
-/**
- * Nulls the chart seed's placeholder workflow, which names a repository this
- * project does not own. Matched exactly: any other value is an operator's pin.
- */
 function scrubPlaceholderBuildWorkflow(document: unknown): unknown {
   const manifest = asDocument(document);
   const github = asDocument(manifest?.github);
@@ -205,11 +163,6 @@ function scrubPlaceholderBuildWorkflow(document: unknown): unknown {
   return { ...manifest, github: { ...github, buildWorkflow: null } };
 }
 
-/**
- * Turns the string `installation` into the pointer block, taking the first
- * Target's vessel as control plane, and moves the home vessel's scattered keys
- * into its `shared` block. Runs after {@link addDeclaredVessels}.
- */
 function nameInstallationVessels(document: unknown): unknown {
   const manifest = asDocument(document);
   if (manifest === null) return document;
@@ -259,7 +212,6 @@ function nameInstallationVessels(document: unknown): unknown {
     },
     sources: remainingSources,
     secretStore: remainingStore,
-    // In order, so the upgrade does not read as a reordering diff.
     vessels: declared.map((vessel) =>
       vessel === home
         ? {
@@ -271,10 +223,6 @@ function nameInstallationVessels(document: unknown): unknown {
   };
 }
 
-/**
- * The vessel whose project `cloud.homeVesselProject` names, else the first
- * cloud project vessel. Never an invented one.
- */
 function homeVesselIn(
   declared: readonly Document[],
   homeVesselProject: unknown,
@@ -291,15 +239,10 @@ function homeVesselIn(
   return home === null ? null : (home as Document & { name: string });
 }
 
-/** A non-blank string, or `null`. */
 function firstString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-/**
- * Drops each Target's `name`: `vessel` and `adapter` identify it. Runs after
- * {@link addDeclaredVessels}, which reads the names.
- */
 function dropTargetNames(document: unknown): unknown {
   const manifest = asDocument(document);
   if (manifest === null) return document;
@@ -312,7 +255,6 @@ function dropTargetNames(document: unknown): unknown {
 
   return {
     ...manifest,
-    // Array position is rank.
     targets: seeds.map((seed) => {
       const target = asDocument(seed);
       if (target === null) return seed;
@@ -322,11 +264,6 @@ function dropTargetNames(document: unknown): unknown {
   };
 }
 
-/**
- * Adds `vessels` to a document without one, deriving vessel names from Target
- * names as 0022_vessels.sql did. The kind comes from a stated address, else
- * from that backfill.
- */
 function addDeclaredVessels(document: unknown): unknown {
   const manifest = asDocument(document);
   if (manifest === null || 'vessels' in manifest) return document;
@@ -338,7 +275,6 @@ function addDeclaredVessels(document: unknown): unknown {
     string,
     {
       name: string;
-      /** The kind 0022_vessels.sql gave; used when no address is stated. */
       backfilled: VesselKind;
       kind?: VesselKind;
       location?: Document;
@@ -359,12 +295,9 @@ function addDeclaredVessels(document: unknown): unknown {
         adapter !== 'cloudrun' &&
         adapter !== 'static')
     ) {
-      // Unrecognized: hand it back whole so validation names the fault.
       return document;
     }
 
-    // A cluster Target's name is its vessel name unchanged, as in the 0022
-    // backfill; only cloud surfaces carried an adapter suffix.
     const vesselName =
       adapter === 'kubernetes' ? name : stripSuffix(name, `-${adapter}`);
     const vessel = vessels.get(vesselName) ?? {
@@ -376,7 +309,6 @@ function addDeclaredVessels(document: unknown): unknown {
 
     const connection = asDocument(target.connection);
     if (connection !== null) {
-      // The first surface to state an address settles location and kind.
       const {
         apiServer,
         project,
@@ -390,8 +322,6 @@ function addDeclaredVessels(document: unknown): unknown {
         vessel.location = boundary.location;
       }
       vessel.served.push(asStrings(servedHosts));
-      // Static surfaces never carried this key; `undefined` is unstated, but
-      // `[]` would be a stated empty claim.
       if (adapter !== 'static') {
         vessel.registries.push(asStrings(reachableRegistries));
       }
@@ -415,8 +345,6 @@ function addDeclaredVessels(document: unknown): unknown {
       name,
       kind: kind ?? backfilled,
       ...(location === undefined ? {} : { location }),
-      // The union of every surface's claim, as the backfill did. Omitted when
-      // none stated one, since absent and `[]` differ.
       ...(served.some((claim) => claim !== undefined)
         ? { servedHosts: unionOfClaims(served) }
         : {}),
@@ -429,7 +357,6 @@ function addDeclaredVessels(document: unknown): unknown {
   return {
     ...manifest,
     vessels: declared,
-    // Array position is rank.
     targets,
   };
 }
@@ -438,7 +365,6 @@ function stripSuffix(value: string, suffix: string): string {
   return value.endsWith(suffix) ? value.slice(0, -suffix.length) : value;
 }
 
-/** `null` when the connection states no address. */
 function boundaryOf(
   apiServer: unknown,
   project: unknown,

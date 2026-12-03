@@ -1,5 +1,3 @@
-# The SPIRE federation test, clusters/folly/apps/spire-test. Its Job uploads here as its SPIFFE ID
-# through the fml-pool provider `spire`, with no service account and no key.
 locals {
   spire_test_uploader = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.fml.name}/subject/spiffe://lolwtf.ca/ns/spire-test/sa/uploader"
 }
@@ -22,7 +20,6 @@ resource "google_storage_bucket" "spire_test" {
   }
 }
 
-# objectCreator only: the test proves a write, and the uploader can neither read nor delete.
 data "google_iam_policy" "gcs_spire_test" {
   binding {
     role = "roles/storage.admin"

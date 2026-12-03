@@ -1,5 +1,3 @@
-// A website's config is baked at build time, so it never reaches the store and
-// no builder holds a store credential. A service's config still goes there.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -79,7 +77,6 @@ async function context(adapters: AdapterRegistry): Promise<CommandContext> {
   };
 }
 
-/** An App, one Component of the given kind, and a Target to configure it on. */
 async function fixture(
   kind: ComponentKind,
   options: { reachesStore?: boolean; minBuildLevel?: number } = {},
@@ -118,7 +115,6 @@ async function fixture(
   return { app: app!, component: component!, target: target! };
 }
 
-/** A Build with a staged bundle, ready for a route to be handed it. */
 async function stagedBuild(componentId: string) {
   const digest = `sha256:${'1'.repeat(64)}`;
   const [build] = await database()
@@ -162,8 +158,6 @@ describe('a website’s configuration is baked, not delivered', () => {
   });
 
   test('a website cannot reference a stored secret, on any Target', async () => {
-    // Nothing is delivered, so a website on a Target that reaches no store is
-    // fine.
     const { component, target } = await fixture('website', {
       reachesStore: false,
     });
@@ -186,8 +180,6 @@ describe('a website’s configuration is baked, not delivered', () => {
   });
 
   test('the change produces no Deploy, and says why', async () => {
-    // Redeploying the serving artifact would deliver the old value under a new
-    // configVersion.
     const { component, target } = await fixture('website');
 
     const result = await setConfig(
@@ -207,7 +199,6 @@ describe('a website’s configuration is baked, not delivered', () => {
   });
 
   test('the pinned document stays empty, because there is nothing pinned', async () => {
-    // configVersion hashes pinned references, and a plain row has none.
     const { component, target } = await fixture('website');
     const registered = registry(
       new FakeDeployAdapter({ adapter: 'kubernetes' }),
@@ -271,8 +262,6 @@ describe('the route receives them as build arguments', () => {
   });
 
   test('without a placement there are no arguments to derive', async () => {
-    // Config is keyed on Target, so with no placement there are no rows to
-    // bake.
     const { component, target } = await fixture('website');
     const registered = registry(
       new FakeDeployAdapter({ adapter: 'kubernetes' }),
@@ -297,7 +286,6 @@ describe('the route receives them as build arguments', () => {
 
 describe('a Target’s minimum build level is a threshold', () => {
   test('a Target refuses a route below its minimum, before anything runs', async () => {
-    // Refused at dispatch, before a green Build could fail admission.
     const { component, target } = await fixture('service', {
       minBuildLevel: 3,
     });
@@ -339,8 +327,6 @@ describe('a Target’s minimum build level is a threshold', () => {
   });
 
   test('a dispatch naming no placement has no threshold to clear', async () => {
-    // A Build is keyed on shape, not Target, so with no placement no minimum
-    // applies.
     const { component } = await fixture('service', { minBuildLevel: 3 });
     route = new FakeBuildAdapter({ name: 'hosted', buildLevel: 1 });
     const ctx = await context(
@@ -425,8 +411,6 @@ describe('verified evidence is core’s green gate', () => {
 
 describe('builds run concurrently up to a per-App limit', () => {
   test('the limit is refused rather than queued', async () => {
-    // A Build only records an artifact, so there is no order worth queueing
-    // for.
     const { app, component } = await fixture('service');
     const ctx = await context(
       registry(new FakeDeployAdapter({ adapter: 'kubernetes' })),
@@ -490,8 +474,6 @@ describe('the exception stays narrow', () => {
   });
 
   test('a service gets no build arguments, whatever it is configured with', async () => {
-    // Build arguments derive from kind alone, so no input can opt a credential
-    // in.
     const { component, target } = await fixture('service');
     const registered = registry(
       new FakeDeployAdapter({ adapter: 'kubernetes' }),

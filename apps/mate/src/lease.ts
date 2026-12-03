@@ -1,8 +1,3 @@
-/**
- * The hands side of the brain: what a turn asks of the sandboxes. A turn
- * leases its thread's sandbox on the first tool call, reaches it through one
- * mate-hands link, and gives it back when the turn ends.
- */
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env';
 import type { Clock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
@@ -14,15 +9,10 @@ import type { ThreadRef } from './surface.ts';
 
 export const WORKSPACE = '/workspace';
 export const AGENT_HOME = '/home/agent';
-/** The controller deletes a sandbox this long after its last slide. */
 export const TTL_MS = 2 * 60 * 60_000;
-/** The synthetic tool card that shows the lease inside a turn. */
 export const SANDBOX_CARD_ID = 'sandbox';
-/** On every sandbox this code mints, set to the mate-hands protocol it speaks. */
 export const HANDS_LABEL = 'lolwtf.ca/hands';
-/** What `TurnLease.abandon` may spend at SIGTERM. */
 export const ABANDON_BUDGET_MS = 3_000;
-/** What `Hands.start` may spend before boot carries on; condemning continues in the background. */
 export const START_BUDGET_MS = 30_000;
 
 export type SandboxSource = 'fresh' | 'reused' | 'spare';
@@ -36,7 +26,6 @@ export type MintStep =
 
 export type OnMintStep = (step: MintStep) => void;
 
-/** What a turn's tool calls found; `none` for a turn that ran no tool. */
 export type TurnSandboxSource = SandboxSource | 'none' | 'failed';
 
 export type TeardownReason =
@@ -47,15 +36,11 @@ export type TeardownReason =
   | 'thread-deleted'
   | 'preempted'
   | 'inherited'
-  /** A job thread's turn is done. */
   | 'finished';
 
-/** Why a sandbox a thread held is gone: mate tore it down, or it died. */
 export type SandboxGoneReason = TeardownReason | 'lost';
 
-/** News of the lease, which the brain draws as the `sandbox` card. */
 export type LeaseEvent =
-  /** Every sandbox slot is held by a busy thread. */
   | { readonly kind: 'waiting'; readonly ahead: number }
   | { readonly kind: 'step'; readonly step: MintStep }
   | { readonly kind: 'connecting' }
@@ -64,93 +49,48 @@ export type LeaseEvent =
       readonly sandbox: string;
       readonly source: SandboxSource;
     }
-  /** No sandbox this turn; every later call in the turn fails with this. */
   | { readonly kind: 'failed'; readonly error: string }
-  /** The sandbox died mid-turn; the next call starts a fresh one, once. */
   | { readonly kind: 'lost'; readonly sandbox: string; readonly error: string };
 
-/** Both sync; neither throws. */
 export interface ThreadHandsHooks {
-  /** The thread's sandbox is Ready under this name. */
   onSandbox(name: string): void;
-  /** A sandbox the thread held is gone, with its uncommitted work. */
   onSandboxGone(reason: SandboxGoneReason): void;
 }
 
 export interface TurnLeaseOptions {
-  /** Sync; never throws. */
   onEvent(event: LeaseEvent): void;
-  /** Aborted when the turn ends: it bounds the wait for a slot, not a mint already started. */
   signal: AbortSignal;
 }
 
 export interface TurnLeaseSummary {
   source: TurnSandboxSource;
   sandbox: string | null;
-  /** Credentials were written this turn, and so were retired at its end. */
   stamped: boolean;
 }
 
 export interface TurnLease {
-  /**
-   * Before a resume: reconnects to the thread's sandbox, if it has one, so the
-   * new epoch kills commands a dead mate left running. Never mints; never throws.
-   */
   warm(): Promise<void>;
-  /**
-   * Retires what was stamped, over the link or else a one-shot exec, revokes
-   * the GitHub token, closes the link, slides the TTL and marks the slot idle.
-   * The first of `finish` and `abandon` does the work and a later call awaits
-   * it. Never throws.
-   */
   finish(): Promise<TurnLeaseSummary>;
-  /**
-   * SIGTERM, after the harness has closed: revokes the token, retires
-   * best-effort and closes the link within `ABANDON_BUDGET_MS`. Terminal:
-   * every later env call fails at once, with no connect, mint or stamp.
-   * Never throws.
-   */
   abandon(): Promise<void>;
 }
 
 export interface ThreadHands {
-  /** The same object for the thread's life in this process: pi keys its write queue on it. */
   readonly env: ExecutionEnv;
-  /**
-   * Throws when a lease is already open for this thread. Marks the thread's
-   * sandbox slot, if it holds one, busy until `finish` or `abandon`, so a
-   * running turn is never preempted.
-   */
   beginTurn(options: TurnLeaseOptions): TurnLease;
 }
 
 export interface Hands {
-  /**
-   * Creates the thread's hands under `profile`, or returns them with `hooks`
-   * replaced. A thread keeps its profile for life: a sandbox is minted for one
-   * profile and never handed to another, so a different one throws.
-   */
   thread(
     ref: ThreadRef,
     hooks: ThreadHandsHooks,
     profile: Profile,
   ): ThreadHands;
-  /** Deletes its sandbox and forgets its hands. Never throws. */
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
-  /** Pool upkeep, on a timer. */
   ensureSpares(): Promise<void>;
-  /**
-   * Boot, within `START_BUDGET_MS`: counts labelled thread sandboxes against
-   * the cap, and returns the threads whose inherited (unlabelled) sandbox had a
-   * turn in flight. Condemning inherited sandboxes carries on in the
-   * background. Never throws.
-   */
   start(): Promise<readonly ThreadRef[]>;
-  /** SIGTERM: abandons every lease still open. Never throws. */
   shutdown(): Promise<void>;
 }
 
-// Mint and revoke only, so nothing here can reach the App's private key.
 export interface TokenSource {
   token(): Promise<{ token: string }>;
   revoke(token: string): Promise<void>;
@@ -161,7 +101,6 @@ export interface KubeHandsDeps {
   config: SandboxConfig;
   image: SandboxImage;
   guildId: string;
-  /** MATE_MAX_SANDBOXES. */
   maxSandboxes: number;
   log: Log;
   clock?: Clock;
@@ -177,7 +116,6 @@ export interface KubeHandsDeps {
 
 export type MintResult = 'ok' | 'mint-failed' | 'connect-failed';
 
-/** Only finished steps are timed. */
 export interface MintSample {
   source: SandboxSource;
   mintMs?: number | null;
@@ -199,10 +137,8 @@ export type HandsDropReason =
   | 'deadline'
   | 'abort-grace';
 
-/** The instruments the hands record; `metrics.ts` implements them. */
 export interface HandsInstruments {
   sandboxesLive(count: number): void;
-  /** Reported for both lanes on every change; the alerts count the interactive one. */
   sandboxWaiters(count: number, lane: Lane): void;
   spares(ready: number, wanted: number): void;
   minted(result: MintResult, sample?: MintSample): void;

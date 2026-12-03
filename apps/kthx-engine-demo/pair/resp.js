@@ -1,15 +1,8 @@
-// Enough of the Valkey wire protocol (RESP) for server.js and job.js.
-
-/** Commands always go out as a RESP array of bulk strings. */
 export const encode = (args) =>
   `*${args.length}\r\n${args
     .map((arg) => `$${Buffer.byteLength(String(arg))}\r\n${arg}\r\n`)
     .join('')}`;
 
-/**
- * Parses one reply at `at`, or returns `null` while the buffer holds only part of it.
- * A nil reply is `{ value: null }`; an error reply is an `Error` value, not a throw.
- */
 export function parse(buffer, at = 0) {
   const end = buffer.indexOf('\r\n', at);
   if (end === -1) return null;
@@ -44,10 +37,6 @@ export function parse(buffer, at = 0) {
   return { value: new Error(`unreadable reply: ${kind}${head}`), at: next };
 }
 
-/**
- * Pipelines commands on one socket and resolves with their replies in order.
- * Rejects if any reply is an error, or when the socket idles for 5 s.
- */
 export function talk(connect, url, commands) {
   const { hostname: host, port } = new URL(url);
   return new Promise((resolve, reject) => {
@@ -63,7 +52,7 @@ export function talk(connect, url, commands) {
       let cursor = 0;
       for (let index = 0; index < commands.length; index += 1) {
         const reply = parse(buffer, cursor);
-        if (reply === null) return; // partial reply: wait for more data
+        if (reply === null) return;
         replies.push(reply.value);
         cursor = reply.at;
       }

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Tests talos-installer-verify.sh against stand-in installers: each holds a
-# small PE32+ with imager's UKI layout of .cmdline sections, signed with a
-# throwaway code-signing certificate. Needs crane, objdump, openssl, python3
-# and sbsigntool.
 
 set -euo pipefail
 
@@ -11,7 +7,6 @@ script="$here/talos-installer-verify.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Talos fills in the placeholders, so they stay literal.
 # shellcheck disable=SC2016
 url='https://enroll.lolwtf.ca/talos/config?uuid=${uuid}&code=${code}'
 base='talos.platform=metal console=tty0 slab_nomerge pti=on consoleblank=0 printk.devkmsg=on selinux=1 module.sig_enforce=1 proc_mem.force_override=never'
@@ -24,8 +19,6 @@ for name in signer other; do
   certificate "$work" "$name"
 done
 
-# Builds the installer tarball <name>.tar from a UKI with the given sections,
-# signed by the signer.
 installer() {
   local name=$1 dir="$work/$1"
   shift
@@ -49,7 +42,6 @@ expect_fail() {
   fi
 }
 
-# profiles <name> <default command line> [reset command line]
 profiles() {
   local name=$1 default=$2 reset=${3-"$2 $wipe"}
   installer "$name" .cmdline "$default" .profile 'ID=reset-maintenance' .cmdline "$reset"

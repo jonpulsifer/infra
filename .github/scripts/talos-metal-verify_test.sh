@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Tests talos-metal-verify.sh against stand-in metal images: a GPT disk with
-# an EFI system partition holding signed stand-ins for sd-boot and the UKI,
-# laid out as imager writes them, and a META partition. Needs zstd, sfdisk,
-# jq, mtools, objdump, openssl, python3 and sbsigntool.
 
 set -euo pipefail
 
@@ -11,7 +7,6 @@ script="$here/talos-metal-verify.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Talos fills in the placeholders, so they stay literal.
 # shellcheck disable=SC2016
 url='https://enroll.lolwtf.ca/talos/config?uuid=${uuid}&code=${code}'
 wipe=talos.experimental.wipe=system:EPHEMERAL,STATE
@@ -32,10 +27,6 @@ signed() {
 signed "$work/uki.efi" .cmdline "$good" .profile 'ID=reset-maintenance' .cmdline "$good $wipe"
 signed "$work/sd-boot.efi" .sdmagic 'sd-boot'
 
-# image <name> [ukis] [sector] [magic]: a 48 MiB disk with a 32 MiB EFI
-# system partition holding sd-boot and that many UKIs, and a 1 MiB META from
-# sector 67584, with the magic's bytes, printf escapes, written at the
-# sector, and compressed to <name>.raw.zst.
 image() {
   local name=$1 ukis=${2:-1} magic=${3:-} bytes=${4:-} disk="$work/$1.raw"
   truncate -s 48M "$disk"
@@ -74,7 +65,6 @@ image two-ukis 2
 expect_fail two-ukis
 image no-uki 0
 expect_fail no-uki
-# The first copy, the second 256 KiB in, and the syslinux ADV in the last KiB.
 talos='\x5a\x4b\x3c\x2d' syslinux='\xa5\x2f\x2d\x5a'
 image baked-first 1 67584 "$talos"
 expect_fail baked-first

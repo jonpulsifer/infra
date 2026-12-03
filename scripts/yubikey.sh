@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
-# Shared by the scripts that program a YubiKey on an anchor from the operator machine over ssh:
-# devid-ca-yubikey.sh (a DevID CA key in slot 9c) and openbao-yubikey.sh (the OpenBao unseal key in
-# slot 9d). Secrets travel on stdin, never in argv, and are shredded on exit. A script sets root to
-# the repository before it sources this file.
-
 : "${root:?the sourcing script sets root to the repository}"
 # shellcheck disable=SC2034 # the sourcing scripts read these
 readonly op_vault="homelab"
 # shellcheck disable=SC2034
 readonly org="Folly Mountain Laboratories"
-# The PIV applet's factory PIN, PUK and management key.
 readonly default_pin="123456"
 readonly default_puk="12345678"
 readonly default_mgmt_key="010203040506070801020304050607080102030405060708"
-# nix/services/yubikey-piv.nix links the module here.
 # shellcheck disable=SC2034
 readonly ykcs11="/etc/yubikey/libykcs11.so"
 
@@ -30,27 +23,22 @@ need() {
   ((${#missing[@]} == 0)) || die "missing required tool(s): ${missing[*]}"
 }
 
-# firmware_allows <algorithm> <version> succeeds when the firmware generates that key type safely.
 firmware_allows() {
   local alg="$1" fw="$2" major minor patch
   IFS=. read -r major minor patch <<<"$fw"
   [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ && "$patch" =~ ^[0-9]+$ ]] || return 1
   local version=$((major * 10000 + minor * 100 + patch))
   case "$alg" in
-    # ROCA (YSA-2017-01): RSA keys generated on 4.2.6 to 4.3.4 are factorable.
     RSA*) ((major != 4 || version >= 40305)) ;;
-    # EUCLEAK (YSA-2024-03): ECDSA on firmware before 5.7 leaks its key through a side channel.
     ECC*) ((version >= 50700)) ;;
     *) return 1 ;;
   esac
 }
 
-# info_field <label> reads "<label>: <value>" from ykman output on stdin.
 info_field() {
   sed -n "s/^$1:[[:space:]]*//p" | head -n 1
 }
 
-# slot_id <slot> is ykcs11's CKA_ID for a PIV slot.
 slot_id() {
   case "$1" in
     9a) echo 01 ;;
@@ -65,7 +53,6 @@ random_digits() {
   local n="$1" out="" byte
   while ((${#out} < n)); do
     for byte in $(od -An -tu1 -N16 /dev/urandom); do
-      # Bytes 250-255 would bias the digits 0-5.
       ((byte < 250)) && out+=$((byte % 10))
     done
   done
@@ -83,7 +70,6 @@ shred_work() {
   rm -rf "$work"
 }
 
-# make_work creates the shredded-on-exit working directory.
 make_work() {
   umask 077
   work="$(mktemp -d)"
@@ -101,18 +87,15 @@ target() {
   printf '%s.%s' "$1" "$tailnet"
 }
 
-# host_config <host> prints the host's homelab.yubikey as JSON.
 host_config() {
   nix eval --json "$root#nixosConfigurations.$1.config.homelab.yubikey" \
     --apply 'c: { inherit (c) enable serial; }'
 }
 
-# remote <target> runs the script on stdin as root on the anchor; secrets never reach local argv.
 remote() {
   ssh -o BatchMode=yes "$1" sudo bash -euo pipefail -s
 }
 
-# the_yubikey <target> prints the serial of the one YubiKey on the anchor.
 the_yubikey() {
   local serials
   serials="$(remote "$1" <<<'ykman list --serials')"
@@ -121,8 +104,6 @@ the_yubikey() {
   printf '%s' "$serials"
 }
 
-# card_info <host> <target> prints `ykman info` after checking homelab.yubikey is on and the card is
-# factory: no key in the PIV applet. Sets serial and fw.
 card_info() {
   local host="$1" tgt="$2" config info
   echo "==> reading homelab.yubikey of $host" >&2
@@ -143,9 +124,6 @@ card_info() {
   fi
 }
 
-# new_piv_secrets <host> <item> <slot> <notes> generates a PIN, PUK and management key into $work,
-# and stores them in 1Password '<item>' and the host's SOPS file under yubikey/. Both copies exist
-# before the card changes, so a failure after this loses no secret.
 new_piv_secrets() {
   local host="$1" item="$2" piv_slot="$3" notes="$4"
   local sops_file="$root/nix/secrets/$host.sops.yaml"
@@ -185,8 +163,6 @@ new_piv_secrets() {
   (($(grep -A3 '^yubikey:' "$sops_file" | grep -c 'ENC\[') == 3)) || die "$sops_file does not hold three encrypted yubikey values"
 }
 
-# piv_secrets_script prints the ykman lines that move the card off its factory secrets, for a
-# remote script that defines ykman() and reads $work/piv-*.
 piv_secrets_script() {
   cat <<EOF
 ykman piv access change-management-key --algorithm tdes -m $default_mgmt_key -n $(cat "$work/piv-mgmt-key") --force >&2

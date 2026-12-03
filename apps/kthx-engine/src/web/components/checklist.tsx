@@ -1,7 +1,3 @@
-/**
- * One line per build step or deployed resource, with no tree, so a rollout
- * reads as one thing arriving. Steps and resources share it to stay alike.
- */
 import type { ChecklistItem } from '../../commands/views.ts';
 import { cn } from '../ui/utils.ts';
 import { StepGlyph } from './status.tsx';

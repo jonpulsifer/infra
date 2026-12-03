@@ -1,22 +1,13 @@
-/**
- * A TCP relay in front of Postgres that can cut one connection at a chosen
- * client message, to fail a commit at the point a test chooses.
- * It matches the plaintext protocol, so the server must not require TLS.
- */
 import type { Socket } from 'bun';
 
 export interface Cut {
-  /** Text that appears in the client message to cut at. */
   match: string;
-  /** Cut before the server sees the message, or after it has run it. */
   when: 'before' | 'after';
 }
 
-/** The simple-query messages Bun sends to start and end a transaction. */
 export const BEGIN = 'Q\u0000\u0000\u0000\u000aBEGIN\u0000';
 export const COMMIT = 'Q\u0000\u0000\u0000\u000bCOMMIT\u0000';
 
-/** Bytes a socket has not taken yet, written again when it drains. */
 class Backlog {
   private readonly chunks: Uint8Array[] = [];
 
@@ -46,13 +37,11 @@ interface Link {
 
 export class FaultProxy {
   readonly url: string;
-  /** Every client message, as latin1 text. */
   readonly sent: string[] = [];
   private readonly server: Bun.TCPSocketListener<Link>;
   private readonly target: { hostname: string; port: number };
   private armed: { cut: Cut; fired: () => void } | undefined;
 
-  /** Listens on `port`, or on a free port when it is 0. */
   constructor(target: string, port = 0) {
     const upstream = new URL(target);
     this.target = {
@@ -83,7 +72,6 @@ export class FaultProxy {
     this.url = upstream.toString();
   }
 
-  /** Cuts the next connection that sends `cut.match`; resolves when it has. */
   arm(cut: Cut): Promise<void> {
     return new Promise((fired) => {
       this.armed = { cut, fired };

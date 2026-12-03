@@ -1,7 +1,3 @@
-/**
- * `testBucketPermissions` checks the federated identity's permissions on one
- * Cloud Storage bucket, with no stored credential.
- */
 import { z } from 'zod';
 import { testGcsBucketPermissions } from '../../storage/cloud.ts';
 import { type Command, failed, ok } from '../types.ts';

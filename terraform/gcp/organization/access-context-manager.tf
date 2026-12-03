@@ -1,6 +1,5 @@
 locals {
-  access_policy = "accessPolicies/236464686378"
-  # cloud@pulsifer.ca
+  access_policy   = "accessPolicies/236464686378"
   cloud_group_key = "026in1rg22v6mdo"
 }
 
@@ -41,7 +40,6 @@ resource "google_access_context_manager_gcp_user_access_binding" "cloud" {
   }
 
   lifecycle {
-    # Import leaves organization_id empty, and a change to it forces replacement.
     ignore_changes = [organization_id]
   }
 }

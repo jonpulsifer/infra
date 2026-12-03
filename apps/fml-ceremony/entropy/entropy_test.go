@@ -9,13 +9,11 @@ import (
 	"testing"
 )
 
-// value is a deterministic stand-in for a source's contribution.
 func value(n int) []byte {
 	sum := sha256.Sum256([]byte{byte(n), byte(n >> 8), byte(n >> 16), byte(n >> 24)})
 	return sum[:]
 }
 
-// The two constructions Mix avoids, so the tests can show their failures.
 func xorMix(sources []Source) [SeedLen]byte {
 	var out [SeedLen]byte
 	for _, s := range sources {
@@ -43,8 +41,6 @@ func mustMix(t *testing.T, sources []Source) [SeedLen]byte {
 	return [SeedLen]byte(out)
 }
 
-// One honest source is enough: under every strategy, distinct honest inputs
-// still give distinct seeds. XOR fails the same attacks below.
 func TestAdversarialPeerCannotReduceEntropy(t *testing.T) {
 	const trials = 4096
 
@@ -75,7 +71,6 @@ func TestAdversarialPeerCannotReduceEntropy(t *testing.T) {
 		})
 	}
 
-	// XOR under the copycat: every honest input cancels to the same seed.
 	xorSeeds := make(map[[SeedLen]byte]bool)
 	for i := range trials {
 		honest := Source{Label: "kernel", Bytes: value(i)}
@@ -85,7 +80,6 @@ func TestAdversarialPeerCannotReduceEntropy(t *testing.T) {
 		t.Fatalf("xor baseline: %d distinct seeds, expected the copycat to collapse all %d", len(xorSeeds), trials)
 	}
 
-	// XOR under targeting: the last contributor picks the seed.
 	honest := Source{Label: "kernel", Bytes: value(1)}
 	target := value(0xdead)
 	forged := xorMix([]Source{honest, {Label: "flipper", Bytes: strategies["targeting"](honest.Bytes)}})
@@ -105,7 +99,6 @@ func TestFramingIsInjective(t *testing.T) {
 		t.Fatal("framed mix collided on an ambiguous split")
 	}
 
-	// Adding a source must move the seed even if its bytes duplicate a peer's.
 	extended := append(slices.Clone(split1), Source{Label: "flipper", Bytes: []byte("z")})
 	if mustMix(t, split1) == mustMix(t, extended) {
 		t.Fatal("adding a source did not change the seed")
@@ -130,7 +123,6 @@ func TestMixRejectsSilentFailures(t *testing.T) {
 	}
 }
 
-// Publishing every source's witness must not reveal the extractor's input.
 func TestWitnessIsNotTheMixInput(t *testing.T) {
 	sources := []Source{
 		{Label: "kernel", Bytes: value(1)},

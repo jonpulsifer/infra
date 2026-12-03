@@ -149,6 +149,7 @@ It also maintains the `drift` tag on each device with a difference.
 - A node's address is its `address` in the nodes file, which Terraform makes its NetBox primary IPv4 and its Talos config sets statically. It lies outside `K8S_DHCP_CIDR`, or the UniFi plan fails. Every declared node gets a DNS record.
 - Declare `tpm` as the spec version the firmware reports, `2.0` or `1.2`. Only a TPM 2.0 node seals its disks and attests.
 - Declare `secure_boot` as the state the node is expected to boot in. The check flags a node that boots in any other.
+- Keep the nodes file in its documented shape. `nix/lib/inventory.nix` reads it without a YAML parser and throws on any other line, so a change of shape fails evaluation instead of dropping or merging machines.
 - Retire a node by moving its device to `decommissioning`. Remove its entry from the nodes file once it is `offline`.
 
 ## Related

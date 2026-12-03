@@ -28,26 +28,16 @@ database:
     enabled: false
     command: "echo 'no migration configured'"
 
-# WAL archive and a daily base backup to Garage through the CNPG barman-cloud plugin.
 backup:
-  # Empty endpointURL renders no backup objects.
   endpointURL: ""
   bucket: cnpg
-  # 6-field, seconds first, in UTC: 01:00-04:00 in Halifax.
   schedule: "0 40 6 * * *"
   retention: 30d
   region: garage
-  # Renders the `garage-cnpg` ExternalSecret. Off when something else writes it.
   externalSecret: true
   secretStore: onepassword-connect
-  # 1Password item holding the Garage keys, e.g. garage-offsite.
   item: ""
-  # The prefix under the namespace's path that the Cluster archives to. Empty uses the
-  # Cluster's name. A re-created Cluster takes a new one, such as `<cluster>-2`: the plugin
-  # refuses to archive into a prefix that holds WAL.
   serverName: ""
-  # A prefix of the same store to recover from in place of `initdb`: the serverName the
-  # Cluster had before it was re-created. Read at creation only; drop it once recovered.
   recoverFrom: ""
 
 networkPolicy:

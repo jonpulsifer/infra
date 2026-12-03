@@ -1,7 +1,3 @@
-/**
- * Runs the conformance suites against every adapter. All enrolments stay in
- * this file so every suite call has run before `assertEveryAdapterEnrolled`.
- */
 import { BosunBuildRoute } from '../../src/adapters/build/bosun.ts';
 import { CloudBuildRoute } from '../../src/adapters/build/cloud-build.ts';
 import { GitHubActionsBuildRoute } from '../../src/adapters/build/github-actions.ts';
@@ -75,7 +71,6 @@ deployAdapterSuite(
   'files',
 );
 
-/** Advances on every read, so two quick restarts record different times. */
 function ticking(): () => number {
   let clock = Date.UTC(2026, 0, 1);
   return () => {
@@ -106,7 +101,6 @@ deployAdapterSuite(
           kind: 'Namespace',
           metadata: {
             name: 'apps',
-            // Every App namespace the adapter creates copies these labels.
             labels: {
               'pod-security.kubernetes.io/enforce': 'restricted',
               'pod-security.kubernetes.io/audit': 'restricted',
@@ -139,7 +133,6 @@ deployAdapterSuite(
         now: ticking(),
       }),
       placements: () => cluster.all('helmreleases').length,
-      // The pod-template annotation, read from the release's inline values.
       restartMark: () => {
         const [release] = cluster.all('helmreleases');
         const spec = release?.spec as
@@ -167,7 +160,6 @@ deployAdapterSuite(
         now: ticking(),
       }),
       placements: () => api.serviceCount,
-      // The revision-template annotation makes the runtime mint a new revision.
       restartMark: () => {
         const template = api.service(workloadId(desiredState('image')))
           ?.template as { annotations?: Record<string, string> } | undefined;
@@ -182,7 +174,6 @@ deployAdapterSuite(
   'static',
   () => {
     const api = new FakeHosting({
-      // The upload step runs only when the bundle holds a file.
       bundle: {
         origin: BUNDLE_DEPOT,
         bytes: tarball([
@@ -217,8 +208,6 @@ deployAdapterSuite(
         fetch: api.fetch,
         pollIntervalMs: 1,
         sleep: async () => {},
-        // A `vercel-output` artifact deploys through the CLI, which has no HTTP
-        // API to fake, so this records the deployment the CLI would leave.
         deployPrebuilt: async (input) => {
           api.recordPrebuiltDeploy({
             project: input.project,
@@ -237,7 +226,6 @@ deployAdapterSuite(
   'cloudflare-pages',
   () => {
     const api = new FakeCloudflarePages({
-      // The upload step runs only when the bundle holds a file.
       bundle: {
         origin: BUNDLE_DEPOT,
         bytes: tarball([
@@ -309,7 +297,6 @@ buildAdapterSuite('in-cluster', () => {
           metadata: {
             name: 'build-pod',
             namespace: 'builds',
-            // The fake cluster filters pods on this label.
             labels: { [JOB_LABEL]: 'kthx-build-conformance' },
           },
         },
@@ -335,8 +322,6 @@ buildAdapterSuite('in-cluster', () => {
   });
 });
 
-// Bosun reads an outbox row, and a first read of `DONE` ends its poll, so this
-// fake needs no pacing overrides.
 buildAdapterSuite('bosun', () => {
   const conformanceDigest = `sha256:${'d'.repeat(64)}`;
   const outbox = new FakeBosunOutbox({
@@ -364,7 +349,6 @@ buildAdapterSuite('bosun', () => {
   });
 });
 
-// Each fake names references as the real store it stands for does.
 storeAdapterSuite(
   'fake native, standing for gcp-secret-manager',
   () => new FakeSecretStore({ pinning: 'NATIVE' }),
@@ -378,7 +362,6 @@ storeAdapterSuite(
   () => new FakeSecretStore({ pinning: 'CURRENT_ONLY' }),
 );
 
-// The fake API answers `403` to creating an existing key, as the platform does.
 storeAdapterSuite('vercel', () => {
   const api = new FakeVercel({ projects: [] });
   return new VercelSecretStore({

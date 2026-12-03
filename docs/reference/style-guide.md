@@ -222,10 +222,8 @@ description: <What the procedure does, in one sentence.>
 
 ## Code comments
 
-Comment only on a constraint the code cannot show: a protocol or vendor quirk, a unit, an ordering, a security boundary, or the reason for a value.
+Code carries no comments. Express a constraint in a name, a type or a test. Put a decision a maintainer could break, such as a vendor quirk or a security boundary, on the wiki page for the thing it decides.
 
-- Put the comment at the line it constrains, in two lines or fewer.
-- Keep a module header to three lines that say what the module is.
-- Follow the present-tense rule in [Voice](#voice).
-- Do not use banners or Markdown.
-- Never edit a comment that a tool reads: lint and compiler directives such as `biome-ignore`, `@ts-expect-error` and `shellcheck disable`, build tags, `# renovate:` annotations, shebangs and `BEGIN_TF_DOCS` markers.
+- `mise run comments:check` enforces the ban with a ratchet. `packages/comments/baseline.json` lists the comment lines each file may still hold, and a count can only shrink.
+- After you delete comments, run `mise run comments:update` to tighten the baseline.
+- A comment that a tool reads is a directive, and the ratchet ignores it: `biome-ignore`, `@ts-expect-error`, `shellcheck disable`, build tags, `# renovate:` annotations, the version label after a pinned digest, and shebangs. `DIRECTIVES` in `packages/comments/comments.ts` lists them.

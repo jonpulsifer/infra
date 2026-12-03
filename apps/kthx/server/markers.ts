@@ -1,8 +1,3 @@
-/**
- * The server's view of the sites bucket: markers, cached for a few seconds so
- * every API call on a site costs no bucket read, and which names already have
- * a control row and a database.
- */
 import { listGcsObjects } from '@repo/archive/gcs';
 import {
   type Bucket,
@@ -17,7 +12,6 @@ import {
   syncSite,
 } from './bucket.ts';
 
-/** How long a marker, or its absence, is believed. */
 export const MARKER_TTL_MS = 5_000;
 
 interface Held<T> {
@@ -28,9 +22,7 @@ interface Held<T> {
 export class Sites {
   readonly #markers = new Map<string, Held<Marker | null>>();
   #all: Held<Marker[]> | null = null;
-  /** Names with a control row. */
   readonly rows = new Set<string>();
-  /** Names whose database is provisioned. */
   readonly databases = new Set<string>();
 
   constructor(
@@ -38,7 +30,6 @@ export class Sites {
     private readonly ttlMs = MARKER_TTL_MS,
   ) {}
 
-  /** `fresh` skips the cache, for a decision that must not be stale. */
   marker(name: string, fresh = false): Promise<Marker | null> {
     const held = this.#markers.get(name);
     if (!fresh && held !== undefined && Date.now() - held.at < this.ttlMs) {
@@ -46,7 +37,6 @@ export class Sites {
     }
     const value = readMarker(this.bucket, name);
     this.#markers.set(name, { value, at: Date.now() });
-    // A failed read is not cached: the next request asks again.
     value.catch(() => this.#markers.delete(name));
     if (this.#markers.size > 10_000) this.#markers.clear();
     return value;
@@ -71,7 +61,6 @@ export class Sites {
     this.#all = null;
   }
 
-  /** Drops what this process knows of a deleted site. */
   dropped(name: string): void {
     this.forget(name);
     this.rows.delete(name);
@@ -99,7 +88,6 @@ export class Sites {
     }
   }
 
-  /** The site's object paths, without its marker, in name order. */
   async paths(name: string): Promise<string[]> {
     const prefix = `${name}/`;
     const objects = await listGcsObjects({

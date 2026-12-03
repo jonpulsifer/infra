@@ -1,8 +1,3 @@
-/**
- * `setRegistryCredential` stores a push credential for one registry host, for
- * registries such as Docker Hub that trust no federated identity. It is probed
- * first, then sealed under the installation keyring.
- */
 import { z } from 'zod';
 import { registryHostOf } from '../../domain/artifact-name.ts';
 import { probeRegistry, type RegistryProbe } from '../../storage/registry.ts';
@@ -10,11 +5,8 @@ import { type Command, failed, ok } from '../types.ts';
 
 export const setRegistryCredentialInput = z
   .object({
-    /** A declared namespace or a bare host; the credential is the host's. */
     registry: z.string().trim().min(1).max(255),
-    /** Stored in clear, so an operator can see which account is configured. */
     username: z.string().trim().min(1).max(255),
-    /** Never returned, never logged, never stored unsealed. */
     secret: z.string().min(1).max(4096),
   })
   .strict();
@@ -49,11 +41,7 @@ export const setRegistryCredential: Command<
     );
   }
 
-  // Keyed on the host: a builder's Docker config cannot scope a credential to a
-  // namespace.
   const host = registryHostOf(input.registry);
-  // GET /v2/ is not scoped to a repository, so a bare host takes a placeholder
-  // segment.
   const namespace = input.registry.includes('/')
     ? input.registry
     : `${host}/${PROBE_SEGMENT}`;

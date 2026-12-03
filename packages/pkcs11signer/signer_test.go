@@ -26,7 +26,6 @@ const (
 	soPIN      = "87654321"
 )
 
-// softHSM finds libsofthsm2.so. CI sets PKCS11SIGNER_REQUIRE_SOFTHSM so a missing module fails there.
 func softHSM(t *testing.T) string {
 	t.Helper()
 	candidates := []string{os.Getenv("SOFTHSM2_MODULE")}
@@ -49,7 +48,6 @@ func softHSM(t *testing.T) string {
 	return ""
 }
 
-// newToken initializes an empty SoftHSM token in a temporary directory.
 func newToken(t *testing.T, module string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -96,7 +94,6 @@ func newToken(t *testing.T, module string) {
 	must(t, p.CloseSession(sess))
 }
 
-// newCA generates an RSA-2048 key on the token and certifies it as a CA under a software root.
 func newCA(t *testing.T, module string) (ca, root *x509.Certificate) {
 	t.Helper()
 	ctx, err := crypto11.Configure(&crypto11.Config{Path: module, TokenLabel: tokenLabel, Pin: userPIN})
@@ -104,7 +101,6 @@ func newCA(t *testing.T, module string) (ca, root *x509.Certificate) {
 	defer func() { _ = ctx.Close() }()
 	key, err := ctx.GenerateRSAKeyPairWithLabel([]byte{2}, []byte("devid-ca"), 2048)
 	must(t, err)
-	// A second key pair on the token must not be picked.
 	_, err = ctx.GenerateRSAKeyPairWithLabel([]byte{3}, []byte("other"), 2048)
 	must(t, err)
 
@@ -233,7 +229,6 @@ func TestSignReopensALostSession(t *testing.T) {
 	must(t, err)
 	defer func() { _ = s.Close() }()
 
-	// A key whose signatures fail, as a card that lost its login after a reset.
 	s.mu.Lock()
 	s.key = lostLogin{s.key}
 	s.mu.Unlock()

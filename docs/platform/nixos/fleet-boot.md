@@ -67,6 +67,7 @@ Alpine's stable branch holds one version of each package, so the image's package
 
 ## Related
 
+- Decisions: [fleet-boot decisions](fleet-boot/decisions.md)
 - [Talos boot](talos-boot.md)
 - [Tinkerbell](tinkerbell.md)
 - [fleetd lifecycle](../../apps/fleetd/lifecycle.md)

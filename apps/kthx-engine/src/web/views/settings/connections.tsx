@@ -1,7 +1,3 @@
-/**
- * The Connections sections for source buckets, build routes and artifact
- * registries. Each reads its own far side, so one that is down fails alone.
- */
 import {
   AlertTriangle,
   Check,
@@ -93,7 +89,6 @@ function SourceBucketList({
     }
   };
 
-  // Only the default verifies on load, so N buckets do not cost N calls.
   useEffect(() => {
     if (!view.canVerify || view.defaultBucket === '') return;
     void verify(view.defaultBucket);
@@ -303,10 +298,6 @@ function BucketRow({
   );
 }
 
-/**
- * Read-only. Bosun hosts poll in for work and are never dialled, so a bosun
- * route's health line is the only sign that a host is on the other end.
- */
 export function Builders() {
   const read = useRead([['listBuildRoutes', {}]], null);
 
@@ -354,10 +345,6 @@ function BuildRouteRowView({ route }: { route: BuildRouteRow }) {
   );
 }
 
-/**
- * What this process has seen of one bosun route's pool: claim polls and outbox
- * depth.
- */
 function BosunPoolHealth({
   health,
 }: {
@@ -384,10 +371,6 @@ function BosunPoolHealth({
   );
 }
 
-/**
- * Labels only: every registry speaks the distribution API, so an unknown one
- * just reads `Registry`.
- */
 const FLAVOUR_LABEL: Record<RegistryRow['flavour'], string> = {
   artifactRegistry: 'Artifact Registry',
   dockerHub: 'Docker Hub',
@@ -646,8 +629,6 @@ function RegistryRowView({
         </div>
       </div>
 
-      {/* GHCR accepts only classic PATs and an Actions run's own token, never
-          an App token. Only the hosted route has a run token. */}
       {registry.flavour === 'ghcr' && registry.credentialUsername === null ? (
         <p className="pl-6 text-xs text-muted-foreground">
           Pushing here from any route but hosted Actions needs a stored classic
@@ -676,10 +657,6 @@ function RegistryRowView({
   );
 }
 
-/**
- * The token is write-only: the listing carries only the username, so the field
- * starts empty even where a token is stored.
- */
 function RegistryCredentialForm({
   registry,
   onDone,
@@ -792,10 +769,6 @@ function SectionShell({ children }: { children: ReactNode }) {
   return <section className="flex flex-col gap-4 py-6">{children}</section>;
 }
 
-/**
- * `ConnectionSection`'s own grid, so the loaded section appears without a jump.
- * The caller passes the row count its connection usually has.
- */
 function LoadingSection({ rows }: { rows: number }) {
   return (
     <section className="grid gap-5 py-6 xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-8">
@@ -811,7 +784,6 @@ function LoadingSection({ rows }: { rows: number }) {
   );
 }
 
-/** The two-column shape the repository and Target sections also use. */
 function ConnectionSection({
   name,
   mark,
@@ -876,11 +848,6 @@ function CheckBadge<Result>({
   reachedLabel,
 }: {
   check: Reachability<Result>;
-  /**
-   * A bucket check uses the identity that writes to it and proves `writable`.
-   * A registry check with no stored credential is anonymous and proves it
-   * `answers`.
-   */
   reachedLabel: string;
 }) {
   switch (check.state) {

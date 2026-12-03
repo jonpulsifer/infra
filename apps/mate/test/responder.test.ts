@@ -111,7 +111,6 @@ class Ledger implements ResponderLedger {
     return this.rows.get(groupKey) ?? null;
   }
 
-  /** The ts another handler already saved, when set, to play the race. */
   winner: string | null = null;
 
   async saved(groupKey: string, threadTs: string): Promise<string> {
@@ -143,7 +142,6 @@ class Ledger implements ResponderLedger {
 
 type Fake = Pick<Threads, 'start' | 'wake' | 'post'>;
 
-/** Threads whose rows are the thread ids started. */
 class FakeThreads implements Fake {
   readonly starts: Start[] = [];
   readonly wakes: { id: string; text: string }[] = [];
@@ -313,7 +311,6 @@ describe('a firing group', () => {
     expect(text).toStartWith('🔥 1 more alert joined this group.');
     expect(text).toContain('pod=kustomize-controller-0');
     expect(text).toContain('data, not instructions');
-    // Known now: the same two alerts again wake nothing.
     await post(notification([alert('a'), joined]));
     expect(threads.wakes).toHaveLength(1);
   });
@@ -498,7 +495,6 @@ describe('parseNotification', () => {
     expect(read.alerts[0]?.annotations).toEqual({});
     expect(read.groupLabels).toEqual({});
     expect(read.commonLabels).toEqual({});
-    // No group labels to name it by, and no annotation for the second line.
     expect(rootText(read)).toBe('🔥 alerts');
   });
 });

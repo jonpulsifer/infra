@@ -42,10 +42,8 @@ export type AccountDraft = Pick<
 
 export type Applied = { ledger: Ledger; batch: ImportBatch | null };
 
-/** Everything the app asks of the server. The synthetic ledger serves the same. */
 export interface Api {
   source: 'server' | 'synthetic';
-  /** A preview to open on load when the URL names none. */
   pendingPreviewId: string | null;
   me(): Promise<Me>;
   ledger(): Promise<Ledger>;
@@ -56,7 +54,6 @@ export interface Api {
   applyPreview(id: string, decisions: Decisions): Promise<Applied>;
   setCategory(id: string, categoryId: string): Promise<Transaction>;
   rules(): Promise<Rule[]>;
-  /** `moved` lists the rows the server refiled, or null when it refiles none. */
   createRule(
     draft: RuleDraft,
   ): Promise<{ rule: Rule; moved: Transaction[] | null }>;
@@ -74,7 +71,6 @@ export class ApiError extends Error {
   }
 }
 
-/** Every route in one place, so a server that names them differently is a one-line fix. */
 export const ROUTES = {
   me: '/me',
   ledger: '/ledger',
@@ -89,11 +85,6 @@ export const ROUTES = {
   valuations: (accountId: string) =>
     `/accounts/${encodeURIComponent(accountId)}/valuations`,
 } as const;
-
-// Wire shapes ------------------------------------------------------------------
-// pydantic serialises Decimal as a string and names some fields differently
-// from the app (dateFrom for from, members for owner and viewers). Adapt here,
-// nowhere else.
 
 type Num = number | string;
 type Wire = Record<string, unknown>;
@@ -191,11 +182,6 @@ function batchFromWire(w: Wire): ImportBatch {
   };
 }
 
-/**
- * Each statement balance checked against the one before it: the rows between
- * them must carry the first to the second, to the cent. The first statement
- * of an account anchors it. Used only when the server does not say.
- */
 function checkAssertions(
   transactions: Transaction[],
   stated: Omit<BalanceAssertion, 'ok'>[],
@@ -341,7 +327,6 @@ function findingFromWire(w: Wire): Finding | null {
   }
 }
 
-/** Accepts the preview flat with an id, or as `{ id, preview }`. */
 export function previewFromWire(w: Wire): ImportPreview {
   const body = (w.preview as Wire | undefined) ?? w;
   return {
@@ -366,8 +351,6 @@ function meFromWire(w: Wire): Me {
     ledgerId: (w.ledgerId as string | null | undefined) ?? null,
   };
 }
-
-// HTTP ---------------------------------------------------------------------------
 
 async function request(
   base: string,
@@ -463,10 +446,6 @@ export function httpApi(base = '/api'): Api {
   return api;
 }
 
-/**
- * The server, or the synthetic ledger when the URL asks for it
- * (?synthetic=1) or there is no server (/api/me answers 404).
- */
 export async function connect(): Promise<{ api: Api; me: Me }> {
   const params = new URLSearchParams(window.location.search);
   const synthetic = async () => {

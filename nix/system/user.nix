@@ -13,9 +13,6 @@ in
 {
   programs.zsh.enable = true;
 
-  # Nix installs only the mise binary; mise manages runtimes and shims under ~/.local/share/mise.
-  # It is the release pinned in ../lib/mise.nix, which has no armv6l build, so the pi-zero profile
-  # turns this off.
   environment.systemPackages = lib.optional config.homelab.fleet.miseDotfiles (
     pkgs.callPackage ../lib/mise.nix { }
   );

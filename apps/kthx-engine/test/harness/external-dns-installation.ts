@@ -1,7 +1,3 @@
-/**
- * The external-dns controller each cluster runs, read from `clusters/`. An
- * argument this model does not account for fails the read.
- */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ANNOTATION_PREFIXES } from '../../src/adapters/dns/cluster.ts';
@@ -14,17 +10,8 @@ const RELEASE = 'clusters/base/networking/external-dns/helm-release.yaml';
 const overlayPath = (cluster: string) =>
   `clusters/${cluster}/networking/external-dns/kustomization.yaml`;
 
-/**
- * `--fqdn-template` only names an object with no hostname, and every App chart
- * route has one. It stays inert only while `--combine-fqdn-annotation` is
- * absent.
- */
 const INERT_ARGUMENTS = [/^--fqdn-template=/];
 
-/**
- * It renames every annotation key the controller reads, so only a prefix in
- * `ANNOTATION_PREFIXES`, which every object is written under, is accepted.
- */
 const ANNOTATION_PREFIX_ARGUMENT = /^--annotation-prefix=(.+)$/;
 
 export interface ExternalDnsRelease {
@@ -47,7 +34,6 @@ interface PatchOperation {
   value?: unknown;
 }
 
-/** Every cluster that builds on {@link RELEASE}, as it configures it. */
 export async function installedControllers(): Promise<Controller[]> {
   const release = (await parse(RELEASE)) as ExternalDnsRelease;
   const controllers: Controller[] = [];
@@ -71,7 +57,6 @@ export async function installedControllers(): Promise<Controller[]> {
   return controllers;
 }
 
-/** Separate from the file reads so tests can hand it manifests it must refuse. */
 export function controllerFor(
   cluster: string,
   release: ExternalDnsRelease,
@@ -107,7 +92,6 @@ export function controllerFor(
   };
 }
 
-/** The arguments a cluster's JSON patches append to the shared list. */
 function appendedArguments(
   overlay: ExternalDnsOverlay,
   origin: string,

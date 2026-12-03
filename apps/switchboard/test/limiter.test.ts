@@ -26,8 +26,6 @@ describe('Limiter', () => {
     const limiter = new Limiter({ dailyCap: 1, cooldownMs: 5 * MIN });
     expect(limiter.attempt(0)).toEqual({ ok: true });
     expect(limiter.attempt(MIN)).toEqual({ ok: false, reason: 'cooldown' });
-    // Still capped at 1/day even once the cooldown passes, proving the
-    // refused call above never counted against it.
     expect(limiter.attempt(5 * MIN)).toEqual({
       ok: false,
       reason: 'daily-cap',

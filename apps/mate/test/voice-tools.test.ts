@@ -67,10 +67,8 @@ describe('the voice tools', () => {
     h.say('yes please');
     const second = await start.execute({ task: 'rotate the token' });
     expect(second).toContain('Started');
-    // The task read back is the one that runs, not the second call's wording.
     expect(h.started).toEqual(['rotate the mate token']);
     expect(h.context.started.map((t) => t.key)).toEqual(['k1']);
-    // The next start needs its own read-back.
     expect(await start.execute({ task: 'another' })).toContain(
       'Not started yet',
     );
@@ -86,7 +84,6 @@ describe('the voice tools', () => {
       }),
     ).toContain('Started');
     expect(h.started).toEqual(['see whether the backups ran']);
-    // A task that changes something still waits for the yes.
     expect(
       await start.execute({ task: 'rotate the key', readOnly: false }),
     ).toContain('Not started yet');

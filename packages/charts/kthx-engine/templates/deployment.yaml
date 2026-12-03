@@ -21,20 +21,14 @@ metadata:
     {{- if $top.Values.database.enabled }}
     app.kubernetes.io/database: {{ include "kthx-engine.databaseName" $top }}
     {{- end }}
-    # `NODE_EXTRA_CA_CERTS` is read once at start, so a changed bundle needs a restart, even one
-    # this release does not own, such as `kube-root-ca.crt` after a cluster CA rotation.
     configmap.reloader.stakater.com/reload: {{ $top.Values.serviceAccount.token.caConfigMap | quote }}
     {{- with $top.Values.envFromSecret }}
-    # The process reads this Secret only at start.
     secret.reloader.stakater.com/reload: {{ . | quote }}
     {{- end }}
 spec:
   replicas: {{ $process.replicas }}
-  # Switching a live Deployment to Recreate fails: server-side apply cannot prune the
-  # defaulted `rollingUpdate` fields, and the HelmRelease stalls.
   strategy:
     type: RollingUpdate
-    # Both processes are singletons, and `web` keeps rate limits in memory, so the old pod stops first.
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
@@ -97,7 +91,6 @@ spec:
               protocol: TCP
           {{- end }}
           env:
-            # /tmp is the only writable path, and `Bun.serve` bundles the client at boot.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -105,13 +98,10 @@ spec:
             - name: PORT
               value: {{ $top.Values.port | quote }}
             {{- if $process.serves }}
-            # The machine routes also answer on this Service's in-cluster names.
             {{- include "kthx-engine.env" (dict "name" "SERVICE_NAME" "value" (include "kthx-engine.fullname" $top)) | nindent 12 }}
             {{- include "kthx-engine.env" (dict "name" "SERVICE_NAMESPACE" "value" (include "kthx-engine.namespace" $top)) | nindent 12 }}
             {{- end }}
             {{- if contains "@" $top.Values.image }}
-            # The footer's version: `sha256:` and 12 hex characters, as `shortDigest` prints it. A
-            # tag-only image sets none, which hides the footer.
             {{- include "kthx-engine.env" (dict "name" "VERSION" "value" ($top.Values.image | splitList "@" | last | trunc 19)) | nindent 12 }}
             {{- end }}
             {{- if $process.federates }}
@@ -127,12 +117,9 @@ spec:
             {{- end }}
             {{- end }}
             {{- if $top.Values.hostname }}
-            # The passkey relying party, from the value that renders the Gateway listener and
-            # HTTPRoute. A release with no hostname enrols nobody.
             {{- include "kthx-engine.env" (dict "name" "HOSTNAME" "value" $top.Values.hostname) | nindent 12 }}
             {{- end }}
             {{- if $top.Values.gatewayAuth.enabled }}
-            # Rendered only beside the NetworkPolicy in gateway-auth.yaml.
             {{- include "kthx-engine.env" (dict "name" "TRUSTED_GATEWAY_BOUNDARY" "value" "true") | nindent 12 }}
             {{- end }}
             {{- if $top.Values.database.enabled }}
@@ -156,8 +143,6 @@ spec:
                 name: {{ . }}
           {{- end }}
           {{- if $process.serves }}
-          # No liveness probe: it would restart the process during a Postgres outage. `/readyz`
-          # runs `select 1` through the app's pool.
           readinessProbe:
             httpGet:
               path: /readyz

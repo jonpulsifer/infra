@@ -1,6 +1,4 @@
 ---
-# The Windows desktops, scraped through a hand-written EndpointSlice. Addresses
-# come from anchor-topology, as in terraform/network/unifi/folly/windows-hosts.tf.
 apiVersion: discovery.k8s.io/v1
 kind: EndpointSlice
 metadata:
@@ -14,8 +12,6 @@ ports:
   - name: http-metrics
     port: 9182
     protocol: TCP
-  # OhmGraphite, for motherboard and GPU sensors: windows_exporter's
-  # thermalzone collector sees only ACPI zones.
   - name: sensors
     port: 4445
     protocol: TCP
@@ -56,8 +52,6 @@ spec:
   jobLabel: jobLabel
   endpoints:
     - port: http-metrics
-      # The service collector alone is a few thousand series, and nothing here
-      # needs sub-minute resolution.
       interval: 60s
       scrapeTimeout: 30s
       relabelings:
@@ -65,7 +59,6 @@ spec:
           sourceLabels: [__meta_kubernetes_endpointslice_endpoint_node_name]
           targetLabel: instance
     - port: sensors
-      # OhmGraphite reads the sensors on scrape, and a SuperIO read is slow.
       interval: 60s
       scrapeTimeout: 30s
       relabelings:
@@ -90,10 +83,7 @@ metadata:
 spec:
   groups:
     - name: windows-exporters
-      # A desktop that is off is normal, so a down target alone fires nothing
-      # here, and target-down.yaml leaves this job out of TargetDown.
       rules:
-        # The other agent answers, so the desktop is on.
         - alert: WindowsAgentDown
           expr: |
             up{job="windows-exporter"} == 0
@@ -115,8 +105,6 @@ spec:
             message: "{{ $labels.instance }} has not answered a scrape in 7 days"
             description: "The desktop has another address, or no agents. Do Check a desktop in the Install Windows monitoring runbook, or remove it from the EndpointSlice."
 
-        # Lettered volumes only: the EFI and recovery partitions (HarddiskVolumeN)
-        # sit near full permanently.
         - alert: WindowsDiskFillingUp
           expr: |
             windows_logical_disk_free_bytes{volume=~"[A-Z]:"}
@@ -149,8 +137,6 @@ spec:
             message: "{{ $labels.instance }} has {{ $value | humanizePercentage }} of RAM available"
             description: "Sustained low available memory. Check the process collector or Task Manager for a leak."
 
-        # A failing collector drops its metrics without failing the scrape, so
-        # the rules built on them go quiet.
         - alert: WindowsCollectorFailing
           expr: windows_exporter_collector_success == 0
           for: 15m
@@ -161,9 +147,6 @@ spec:
             description: "Usually a missing or corrupted performance counter. `lodctr /R` from an elevated prompt rebuilds the counter registry."
 
     - name: lookout
-      # The Lookout agent (apps/lookout) keeps the three agents current and
-      # reports through windows_exporter's textfile collector, so these series
-      # exist only on a desktop that runs it and is on.
       rules:
         - alert: LookoutStale
           expr: time() - lookout_last_sync_timestamp_seconds > 2 * 86400
@@ -183,7 +166,6 @@ spec:
             message: "{{ $labels.instance }}: {{ $labels.component }} does not match the policy"
             description: "Lookout could not converge it in 6 hours, or convergence is paused from the tray. The Application log on the desktop has the installer error."
 
-        # Vector has no port, so this is the only rule that sees it stop.
         - alert: LookoutComponentUnhealthy
           expr: lookout_component_healthy == 0
           for: 30m
@@ -194,8 +176,6 @@ spec:
             description: "Sync now from the Lookout tray restarts it. If it stops again, the Application log on the desktop has the reason."
 
     - name: windows-sensors
-      # OhmGraphite names series ohm_<hardwaretype>_<unit>; the GPU types are
-      # gpunvidia, gpuamd and gpuintel.
       rules:
         - alert: WindowsCpuTempHigh
           expr: max by (instance) (ohm_cpu_celsius{sensor=~"CPU Package|CPU Core.*"}) > 90
@@ -228,8 +208,6 @@ spec:
             message: "{{ $labels.instance }} fan {{ $labels.sensor }} reads 0 RPM while the CPU is above 70C"
             description: "Zero RPM is normal in a semi-passive curve, so this only fires once the CPU is already hot."
 
-        # The bundled LibreHardwareMonitor names every drive hdd; newer ones say
-        # storage. The sensor filter skips the static threshold sensors.
         - alert: WindowsStorageTempHigh
           expr: |
             max by (instance, hardware) (

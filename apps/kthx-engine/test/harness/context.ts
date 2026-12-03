@@ -1,7 +1,3 @@
-/**
- * A `CommandContext` whose every capability throws when touched, so a test of a
- * refusal also proves nothing ran before the handler refused.
- */
 import type {
   AdapterRegistry,
   CommandContext,
@@ -26,7 +22,6 @@ const noAdapters: AdapterRegistry = {
   supplyChain: () => unreachable('supply chain'),
 };
 
-/** The manifest is real: it is data, and reading it reaches nothing. */
 export async function unreachableContext(): Promise<CommandContext> {
   return {
     principal: { id: crypto.randomUUID(), displayName: 'Operator' },

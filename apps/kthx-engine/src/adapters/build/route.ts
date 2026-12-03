@@ -1,7 +1,3 @@
-/**
- * What every build route shares: the green and red results and the bounded
- * poll loop. The clock and sleep are injectable, so test builds take no time.
- */
 import type { FailureReason } from '../deploy/contract.ts';
 import type {
   BuildLevel,
@@ -19,16 +15,13 @@ export const realSleeper: Sleeper = (milliseconds) =>
 
 export interface PollingOptions {
   readonly intervalMs?: number;
-  /** Bounds the build, so a backend that never finishes ends in `TIMEOUT`. */
   readonly timeoutMs?: number;
   readonly now?: () => Date;
   readonly sleep?: Sleeper;
 }
 
-/** Attentive without hammering a CI's API. */
 export const DEFAULT_POLL_INTERVAL_MS = 5_000;
 
-/** Long enough for a cold container build, short enough to not hang a screen. */
 export const DEFAULT_BUILD_TIMEOUT_MS = 45 * 60_000;
 
 export class Deadline {
@@ -85,10 +78,6 @@ export function buildFailed(
   };
 }
 
-/**
- * The echoed bundle digest must match the dispatched one. That catches a stale
- * bundle or a crossed report, and cannot catch a runner that lies.
- */
 export function buildSucceeded(input: {
   readonly source: BuildSource;
   readonly spec: BuildSpec;

@@ -1,7 +1,3 @@
-/**
- * The bosun build route polls the build outbox instead of dialing a far side,
- * so `FakeBosunOutbox` scripts what each poll reports.
- */
 import { describe, expect, test } from 'bun:test';
 import { BosunBuildRoute } from '../../src/adapters/build/bosun.ts';
 import type {
@@ -254,7 +250,7 @@ describe('cancelling from outside the dispatch', () => {
 
 describe('the deadline', () => {
   test('never claimed: cancels and reports TARGET_UNREACHABLE', async () => {
-    const outbox = fakeOutbox(); // defaults to PENDING forever
+    const outbox = fakeOutbox();
     const { result } = await run(
       route(outbox, { timeoutMs: 3_000 }).build(archiveSource(), spec),
     );

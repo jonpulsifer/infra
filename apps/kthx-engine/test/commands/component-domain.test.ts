@@ -40,7 +40,6 @@ function context(kthx: FakeKthx | null = null): CommandContext {
   };
 }
 
-/** A placed, `private`-reach service, unpinned, named `shop` unless told. */
 async function seed(
   values: {
     app?: string;

@@ -17,10 +17,6 @@ import (
 	"time"
 )
 
-// bigConfig is larger than a stalled reader's receive window and, on most
-// hosts, smaller than the server's send buffer, so the server's write
-// returns while the reader holds back its acknowledgements. Where the buffer
-// is smaller the write fails instead, which ends the same way.
 var bigConfig = bytes.Repeat([]byte("# padding of a large Talos config\n"), 720)
 
 func (it *installTest) putConfig(t *testing.T, cfg []byte) {
@@ -31,8 +27,6 @@ func (it *installTest) putConfig(t *testing.T, cfg []byte) {
 	}
 }
 
-// sndbufListener gives each accepted connection a send buffer that holds a
-// whole bigConfig.
 type sndbufListener struct{ net.Listener }
 
 func (l sndbufListener) Accept() (net.Conn, error) {
@@ -43,8 +37,6 @@ func (l sndbufListener) Accept() (net.Conn, error) {
 	return c, err
 }
 
-// bootServer is the installer behind a real listener with ConnContext, as
-// the boot listener runs it. Each handler that returns sends on done.
 type bootServer struct {
 	*httptest.Server
 	in   *Installer
@@ -70,7 +62,6 @@ func (it *installTest) serve(t *testing.T, writeTimeout time.Duration, useTLS bo
 	return s
 }
 
-// get reads the response without waiting for the handler to return.
 func (s *bootServer) get() (int, []byte, error) {
 	resp, err := s.Client().Get(s.URL + configPath)
 	if err != nil {
@@ -96,12 +87,8 @@ func (s *bootServer) mustGet(t *testing.T) (int, []byte) {
 	return code, body
 }
 
-// handlerWait bounds a handler's return. A write that times out under TLS
-// closes the conn, and crypto/tls gives its close_notify five seconds more
-// to a peer that reads nothing.
 const handlerWait = 20 * time.Second
 
-// wait waits for one handler to return, then for the NetBox writes it started.
 func (s *bootServer) wait(within time.Duration) error {
 	if err := s.waitHandlers(1, within); err != nil {
 		return err
@@ -123,8 +110,6 @@ func (s *bootServer) waitHandlers(count int, within time.Duration) error {
 	return nil
 }
 
-// stalledGet asks for the config over a socket with a small receive buffer,
-// reads the headers and the start of the body, and reads no more.
 func stalledGet(t *testing.T, addr string) net.Conn {
 	t.Helper()
 	c := stalledDial(t, addr)
@@ -132,7 +117,6 @@ func stalledGet(t *testing.T, addr string) net.Conn {
 	return c
 }
 
-// stalledDial connects with a small receive buffer.
 func stalledDial(t *testing.T, addr string) net.Conn {
 	t.Helper()
 	d := net.Dialer{Control: func(_, _ string, rc syscall.RawConn) error {
@@ -151,7 +135,6 @@ func stalledDial(t *testing.T, addr string) net.Conn {
 	return c
 }
 
-// startGet sends the GET and reads the headers and the start of the body.
 func startGet(t *testing.T, c io.ReadWriter) {
 	t.Helper()
 	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: enroll\r\nConnection: close\r\n\r\n", configPath)
@@ -164,8 +147,6 @@ func startGet(t *testing.T, c io.ReadWriter) {
 	}
 }
 
-// The answer burns only once the node has acknowledged every byte; over TLS
-// too, where the records below carry it.
 func TestAnAcknowledgedAnswerBurns(t *testing.T) {
 	for _, useTLS := range []bool{false, true} {
 		t.Run(fmt.Sprintf("tls=%v", useTLS), func(t *testing.T) {
@@ -189,8 +170,6 @@ func TestAnAcknowledgedAnswerBurns(t *testing.T) {
 	}
 }
 
-// A connection that closes part way through the body leaves the config
-// unburned, and the node's next fetch gets it whole.
 func TestAnAnswerCutMidBodyDoesNotBurn(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	it.putConfig(t, bigConfig)
@@ -212,10 +191,6 @@ func TestAnAnswerCutMidBodyDoesNotBurn(t *testing.T) {
 	}
 }
 
-// A node that holds its acknowledgements past the write deadline, as across
-// a network that died, leaves the config unburned, and fleetd resets the
-// connection: a network that comes back delivers no more of the answer, and
-// only an acknowledged retry gets the config.
 func TestAnAnswerUnacknowledgedAtTheDeadlineDoesNotBurn(t *testing.T) {
 	for _, useTLS := range []bool{false, true} {
 		t.Run(fmt.Sprintf("tls=%v", useTLS), func(t *testing.T) {
@@ -238,7 +213,6 @@ func TestAnAnswerUnacknowledgedAtTheDeadlineDoesNotBurn(t *testing.T) {
 			if got := it.nb.JournalWith("fleetd reset the connection"); len(got) != 1 {
 				t.Fatalf("journals %v", it.nb.Journals)
 			}
-			// The reader comes back after the deadline.
 			rest, err := io.ReadAll(c)
 			if err != nil && !errors.Is(err, syscall.ECONNRESET) {
 				t.Fatalf("the late read: %v", err)
@@ -257,7 +231,6 @@ func TestAnAnswerUnacknowledgedAtTheDeadlineDoesNotBurn(t *testing.T) {
 	}
 }
 
-// stalledTLSGet is stalledGet over TLS.
 func stalledTLSGet(t *testing.T, s *bootServer) io.ReadCloser {
 	t.Helper()
 	raw := stalledDial(t, s.Listener.Addr().String())
@@ -271,10 +244,6 @@ func stalledTLSGet(t *testing.T, s *bootServer) io.ReadCloser {
 	return c
 }
 
-// The device leaves planned while a fetch writes its config. The journal
-// says the node may have it, and the fetch's end settles it: a node that
-// takes it all is journaled as having the withdrawn config, without the
-// active release; one that breaks off leaves it dropped and burned.
 func TestAWithdrawalDuringAFetchIsJournaledTruthfully(t *testing.T) {
 	for _, reads := range []bool{true, false} {
 		t.Run(fmt.Sprintf("reads=%v", reads), func(t *testing.T) {
@@ -322,7 +291,6 @@ func TestAWithdrawalDuringAFetchIsJournaledTruthfully(t *testing.T) {
 	}
 }
 
-// Fetches at once over real connections get the config once.
 func TestConcurrentFetchesBurnOnce(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	it.putConfig(t, bigConfig)
@@ -355,8 +323,6 @@ func TestConcurrentFetchesBurnOnce(t *testing.T) {
 	}
 }
 
-// An HTTP/2 answer shares its connection, so its acknowledgement confirms
-// nothing and the config stays.
 func TestAnHTTP2AnswerDoesNotBurn(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	it.putConfig(t, []byte("machine: {}\n"))

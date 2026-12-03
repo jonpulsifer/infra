@@ -1,7 +1,3 @@
-/**
- * The control API over the sites bucket: names, owner auth by Google ID token,
- * the report, deletes and the public directory. Real Postgres, fake bucket.
- */
 import { describe, expect, test } from 'bun:test';
 import { DIRECTORY_BUCKET } from '../../server/limits.ts';
 import { nameProblem, RESERVED_NAMES } from '../../server/sites.ts';
@@ -10,7 +6,6 @@ import { ask, OWNER, withServer, ZONE } from '../harness/server.ts';
 
 const kthx = withServer();
 
-/** A new address per call, so one test's burst is not another's 429. */
 let nextAddress = 0;
 function address(): string {
   nextAddress += 1;
@@ -38,7 +33,6 @@ describe('names', () => {
       expect(nameProblem(reserved)).not.toBeNull();
     }
     expect(nameProblem('www')).toBe('RESERVED');
-    // A name is also a Postgres database and role.
     expect(nameProblem('postgres')).toBe('RESERVED');
     expect(nameProblem('template0')).toBe('RESERVED');
   });
@@ -297,7 +291,6 @@ describe('the directory', () => {
     };
   }
 
-  /** This test's names only. */
   const names = (items: readonly Item[], mine: readonly string[]) =>
     items.map((item) => item.name).filter((name) => mine.includes(name));
 

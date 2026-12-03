@@ -1,7 +1,3 @@
-/**
- * `testRegistryReachability` asks one registry whether its distribution API
- * answers. An absent registry is a result, not a refusal.
- */
 import { z } from 'zod';
 import { registryHostOf } from '../../domain/artifact-name.ts';
 import { probeRegistry, type RegistryProbe } from '../../storage/registry.ts';
@@ -31,7 +27,6 @@ export const testRegistryReachability: Command<
     );
   }
 
-  // A held credential is used, so this answers whether a push would work.
   const host = registryHostOf(input.namespace);
   const store = context.adapters.registryCredentials?.() ?? null;
   const [held] = (await store?.authFor([host])) ?? [];

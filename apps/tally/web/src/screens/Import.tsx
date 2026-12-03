@@ -167,7 +167,6 @@ function DropZone({
   );
 }
 
-/** No preview open: bring files in, or say what the last apply did. */
 function Intake({
   imp,
   upload,
@@ -842,8 +841,6 @@ function FindingRow({
     </button>
   );
 }
-
-// Inspector: the selected finding --------------------------------------------
 
 type DetailProps = {
   f: Finding;

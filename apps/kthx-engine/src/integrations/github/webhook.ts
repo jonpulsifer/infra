@@ -1,40 +1,27 @@
-/**
- * The signed repository webhook: verifies a delivery, then classifies it for
- * the repo loop. An unrecognized event is `ignored` with a reason, never thrown.
- */
-
 export const SIGNATURE_HEADER = 'X-Hub-Signature-256';
 export const EVENT_HEADER = 'X-GitHub-Event';
 
 export type WebhookDelivery =
   | {
-      /** Any ref; the loop decides whether it is the default branch. */
       readonly kind: 'push';
-      /** `owner/name`. */
       readonly repository: string;
-      /** The full ref, such as `refs/heads/main`. */
       readonly ref: string;
       readonly defaultBranch: string;
-      /** The commit the ref now points at. */
       readonly head: string;
     }
   | {
       readonly kind: 'accessLost';
       readonly installationId: string;
-      /** Empty means every repository of the installation. */
       readonly repositories: readonly string[];
-      /** Shown to the operator on the frozen repository. */
       readonly detail: string;
     }
   | {
       readonly kind: 'accessRestored';
       readonly installationId: string;
-      /** Empty means every repository of the installation. */
       readonly repositories: readonly string[];
     }
   | {
       readonly kind: 'ignored';
-      /** For a log line. */
       readonly reason: string;
     };
 
@@ -45,10 +32,6 @@ export type WebhookRejectionCode =
   | 'EVENT_MISSING'
   | 'BODY_MALFORMED';
 
-/**
- * An unauthenticated or malformed delivery, answered `4xx`. An `ignored`
- * delivery was authenticated and is answered `202`.
- */
 export class WebhookRejected extends Error {
   override readonly name = 'WebhookRejected';
 
@@ -71,10 +54,6 @@ function hexToBytes(hex: string): Uint8Array | null {
   return bytes;
 }
 
-/**
- * Constant time over equal lengths. The early length check leaks only the size
- * of a SHA-256 HMAC, which is public.
- */
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let difference = 0;
@@ -84,10 +63,6 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return difference === 0;
 }
 
-/**
- * Checks the HMAC over the raw bytes, since a parser round trip can change a
- * byte the sender signed.
- */
 export async function verifyWebhookSignature(
   body: Uint8Array,
   signature: string | null,
@@ -155,7 +130,6 @@ function namesOf(
     .filter((name): name is string => name !== undefined);
 }
 
-/** Trusts its input; {@link handleWebhookDelivery} verifies first. */
 export function parseWebhookDelivery(
   event: string,
   body: unknown,
@@ -251,7 +225,6 @@ export interface RawDelivery {
   readonly body: Uint8Array;
 }
 
-/** Verifies first, so the JSON parser never sees unauthenticated input. */
 export async function handleWebhookDelivery(
   delivery: RawDelivery,
   secret: string,

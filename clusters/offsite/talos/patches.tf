@@ -1,22 +1,10 @@
-# offsite's patches on top of the module's. Each list entry is one patch file,
-# and a singleton kind may appear once per file.
-
 locals {
   fleet    = jsondecode(file("${path.module}/../../../terraform/network/tailscale/fleet.tf.json")).locals.fleet
   dns_zone = local.fleet.dns_zone
 
-  # With the imported signing key, the published JWKS under this issuer stays
-  # valid, so GCP workload identity, the kthx engine's token to kthx and
-  # folly's trust in offsite survive.
-  issuer = "https://oidc.${local.dns_zone}/${module.topology.data.CLUSTER_NAME}"
-  # offsite admits these folly service-account tokens.
+  issuer      = "https://oidc.${local.dns_zone}/${module.topology.data.CLUSTER_NAME}"
   peer_issuer = "https://oidc.${local.dns_zone}/folly"
 
-  # People sign in at Google or Tailscale with kubelogin
-  # (scripts/kube-login.sh); the API server maps a verified account of the
-  # hosted domain to google:<email> and a tailnet login to tailscale:<login>,
-  # and clusters/base/cluster-access-rbac.yaml says what that user may do. An
-  # empty client_id leaves its provider out of the authenticators.
   kube_login = jsondecode(file("${path.module}/../../base/config/kube-login.json"))
   google     = local.kube_login.providers.google
   google_jwt = local.google.client_id == "" ? [] : [{
@@ -37,11 +25,6 @@ locals {
     }
   }]
 
-  # tsidp on spore (nix/services/tsidp.nix) signs a tailnet user in and
-  # names them by their Tailscale login. The API servers have no tailnet and
-  # fetch its discovery document and keys through Funnel. tsidp sends no
-  # email_verified; the rule reads it because an email user name must, and
-  # the identity provider a person signs in to Tailscale with sets the login.
   tailscale = local.kube_login.providers.tailscale
   tailscale_jwt = local.tailscale.client_id == "" ? [] : [{
     issuer = { url = "https://${local.tailscale.hostname}.${local.fleet.tailnet}", audiences = [local.tailscale.client_id] }
@@ -56,8 +39,6 @@ locals {
   }]
 
   cluster_patches = [
-    # gVisor and hostUsers: false pods need user namespaces, which Talos
-    # caps at 0. The other two keep the limits the workloads run under.
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "SysctlConfig"
@@ -67,13 +48,11 @@ locals {
         "vm.max_map_count"            = "1048576"
       }
     }),
-    # Unset means false in this document, unlike the generator's default.
     yamlencode({
       apiVersion                          = "v1alpha1"
       kind                                = "KubeletConfig"
       defaultRuntimeSeccompProfileEnabled = true
     }),
-    # Mounted at /var/mnt/data: the local-path volumes and Garage's hostPath.
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "UserVolumeConfig"
@@ -85,8 +64,6 @@ locals {
       }
       filesystem = { type = "xfs" }
     }),
-    # The ports of Vector's loopback socket sources. machine.logging has no
-    # 1.14 document, so it stays a v1alpha1 fragment.
     join("\n---\n", [
       yamlencode({
         machine = {
@@ -111,9 +88,6 @@ locals {
       issuer     = { issuerURL = local.issuer }
       accepted   = { audiences = ["api", "https://kubernetes.default.svc"] }
     }),
-    # A configuration file replaces Talos's anonymous flag, so the probe paths
-    # are restated. The first jwt entry admits the peer cluster's listed
-    # accounts; the rest are the identity providers people sign in at.
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeAuthenticationConfig"
@@ -139,8 +113,6 @@ locals {
         }], local.google_jwt, local.tailscale_jwt)
       }
     }),
-    # Fixed at first provisioning: a full EPHEMERAL cannot take etcd with it,
-    # and restore-etcd wipes only this volume.
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "VolumeConfig"
@@ -151,16 +123,12 @@ locals {
         maxSize      = "8GiB"
       }
     }),
-    # A talos.dev ServiceAccount in backups may take etcd snapshots. Each role
-    # or namespace added here widens what a pod there can do on the node.
     yamlencode({
       apiVersion                  = "v1alpha1"
       kind                        = "KubeTalosAPIAccessConfig"
       allowedRoles                = ["os:etcd:backup"]
       allowedKubernetesNamespaces = ["backups"]
     }),
-    # The three static pods serve metrics on the node address. A custom
-    # listen-metrics-urls keeps etcd's on plain HTTP 2381.
     join("\n---\n", [
       yamlencode({
         cluster = {
@@ -182,7 +150,6 @@ locals {
     ]),
   ]
 
-  # EPHEMERAL's cap differs per node; the data volume takes what is left.
   ephemeral_patch = { for name, n in local.nodes : name => yamlencode({
     apiVersion   = "v1alpha1"
     kind         = "VolumeConfig"

@@ -13,14 +13,11 @@ import (
 	"testing"
 )
 
-// memPart is a META partition in memory.
 type memPart []byte
 
 func (m memPart) ReadAt(b []byte, off int64) (int, error)  { return copy(b, m[off:]), nil }
 func (m memPart) WriteAt(b []byte, off int64) (int, error) { return copy(m[off:], b), nil }
 
-// The block SetMETA writes is go-adv's Talos ADV, byte for byte as its
-// layout comment gives it, in both copies.
 func TestSetMETALayout(t *testing.T) {
 	part := make(memPart, 1<<20)
 	code := strings.Repeat("Q", 43)
@@ -53,8 +50,6 @@ func TestSetMETALayout(t *testing.T) {
 	}
 }
 
-// A META that holds tags keeps them; one whose first copy is damaged is
-// read from the second.
 func TestSetMETAKeepsTags(t *testing.T) {
 	part := make(memPart, 1<<20)
 	if err := SetMETA(part, int64(len(part)), 0x0a, []byte("network")); err != nil {
@@ -76,8 +71,6 @@ func TestSetMETAKeepsTags(t *testing.T) {
 	}
 }
 
-// A Talos image gets the install code in its META partition, which its
-// first boot fills ${code} from, and boots from its ESP next.
 func TestRunWritesTheCodeToATalosImage(t *testing.T) {
 	m := newMachine(t, 32<<20)
 	m.addPart("nvme0n1", 1, 2048, 2048)
@@ -119,14 +112,11 @@ func TestRunWritesTheCodeToATalosImage(t *testing.T) {
 	}
 }
 
-// Talos keeps a byte of each tag, so a tag above 255 reads as its low byte;
-// it cannot hide from the code a key Talos would read as 0x0b.
 func TestADVTagsAreBytes(t *testing.T) {
 	block, err := marshalADV(map[uint8][]byte{0x0a: []byte("x")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Rewrite tag 0x0a as 0x10b, as a foreign writer might, and reseal.
 	binary.BigEndian.PutUint32(block[4:], 0x10b)
 	copy(block[ADVLength-36:ADVLength-4], make([]byte, 32))
 	sum := sha256.Sum256(block)

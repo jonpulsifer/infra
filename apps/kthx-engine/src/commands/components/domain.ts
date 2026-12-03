@@ -1,8 +1,3 @@
-/**
- * `setComponentDomain`: sets a Component's pinned zone and vanity label as one
- * act, checked against the names both together mint. Either both are written
- * or neither is. The next Deploy publishes the record.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { components } from '../../db/schema.ts';
@@ -23,9 +18,7 @@ import { zonePinRefusal } from './zone.ts';
 export const setComponentDomainInput = z
   .object({
     componentId: z.uuid(),
-    /** The zone to mint in, or null for the first zone serving the reach. */
     zone: z.string().trim().min(1).nullable(),
-    /** A DNS label, `@` for the zone apex, or `null` for no vanity name. */
     label: z.string().trim().nullable(),
   })
   .strict();
@@ -36,7 +29,6 @@ export interface SetComponentDomainResult {
   readonly componentId: string;
   readonly zone: string | null;
   readonly vanity: string | null;
-  /** The names this Component's placements will answer on after this. */
   readonly hostnames: readonly string[];
 }
 

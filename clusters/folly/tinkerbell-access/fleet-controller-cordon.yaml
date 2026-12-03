@@ -1,10 +1,4 @@
 ---
-# fleetd on spore reaches folly's API as this account, whose name is the one its sealed token
-# names: `fleetd/folly-cordon-token` in nix/secrets/spore.sops.yaml. It cordons a node it
-# quarantined, creates the bootstrap token each worker's install config carries, approves the
-# kubelet client certificate that token asks for, and takes a retired node out of the cluster:
-# cordon, evict its pods, delete its Node, its CSRs and its token. The admission policies below
-# narrow each write.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -26,7 +20,6 @@ rules:
   - apiGroups: [""]
     resources: ["nodes"]
     verbs: ["patch", "delete"]
-  # The drain of a retired node finds its pods and evicts them, as kubectl drain does.
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["list"]
@@ -36,9 +29,6 @@ rules:
   - apiGroups: ["certificates.k8s.io"]
     resources: ["certificatesigningrequests"]
     verbs: ["list", "delete"]
-  # A worker's first kubelet client certificate, which fleetd approves only for the node whose
-  # bootstrap token asked for it (apps/fleetd/fleet/joincsr.go). fleet-controller-csr-approval
-  # narrows the approval.
   - apiGroups: ["certificates.k8s.io"]
     resources: ["certificatesigningrequests/approval"]
     verbs: ["update"]
@@ -46,7 +36,6 @@ rules:
     resources: ["signers"]
     resourceNames: ["kubernetes.io/kube-apiserver-client-kubelet"]
     verbs: ["approve"]
-  # fleetd exports whether the controller manager's approval binding regained subjects.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterrolebindings"]
     resourceNames: ["system-bootstrap-approve-node-client-csr"]
@@ -68,9 +57,6 @@ subjects:
     name: fleet-controller-cordon
     namespace: kube-system
 ---
-# A bootstrap token is a Secret in kube-system. RBAC cannot narrow a create by type or name, and a
-# Secret of another type, such as a service-account token, would mint a credential for another
-# account, so the policy fleet-controller-join-tokens admits only fleetd's bootstrap tokens.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -101,8 +87,6 @@ subjects:
     name: fleet-controller-cordon
     namespace: kube-system
 ---
-# The token controller fills this Secret with a token that does not expire.
-# spore runs outside the cluster, so it cannot mount a bound token.
 apiVersion: v1
 kind: Secret
 type: kubernetes.io/service-account-token
@@ -115,10 +99,6 @@ metadata:
   annotations:
     kubernetes.io/service-account.name: fleet-controller-cordon
 ---
-# The account's node updates leave the node unschedulable and change nothing else in its spec,
-# and no label, annotation, owner reference or finalizer: a cordon, never an uncordon or a
-# relabel. An owner reference to an object that does not exist would have the garbage collector
-# delete the node past fleet-controller-node-delete, and a finalizer would hold a deletion.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -179,7 +159,6 @@ spec:
   validationActions: [Deny]
   matchResources: {}
 ---
-# The account deletes only a node it cordoned, and never a control plane.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -222,19 +201,6 @@ spec:
   validationActions: [Deny]
   matchResources: {}
 ---
-# The account's Secrets are bootstrap tokens for one node each, made and labelled by fleetd:
-# named bootstrap-token-<id>, for authentication only, in the one group Talos's bootstrap
-# manifests bind for a kubelet's TLS bootstrap, system:bootstrappers:nodes, and expiring within
-# 8 hours of their creation. fleetd's tokens live for its config TTL, 2 hours, plus 4, and fleetd
-# refuses to start with a TTL past 4 hours, so 8 leaves room without leaving a token that lasts.
-# The account deletes only such a token, and replaces one by deleting it and creating another,
-# so the policy sees the creation time of every token it admits.
-#
-# CEL sees a Secret's data as base64 strings and has no decoder here, so the policy compares the
-# encoded values: dHJ1ZQ== is "true", c3lzdGVtOmJvb3RzdHJhcHBlcnM6bm9kZXM= is
-# "system:bootstrappers:nodes", and six bytes of token ID and sixteen of secret encode to 8 and 24
-# characters. It decodes the expiration, the 20 bytes of an RFC 3339 UTC time in 28 characters:
-# each group of four is a 24-bit word, and each byte from "-" to "Z" maps back to its character.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -319,12 +285,6 @@ spec:
   validationActions: [Deny]
   matchResources: {}
 ---
-# The account approves only what a fleetd join needs: a pending kubelet client CSR that a
-# bootstrap token in system:bootstrappers:nodes asked for, for client authentication, with the one
-# Approved condition and no denial. CEL cannot read the request's subject, so the check that the
-# CSR names the node the token was minted for, and no other, is fleetd's (apps/fleetd/fleet/
-# joincsr.go). This policy keeps a stolen account token to bootstrap requests: no other requester,
-# signer or usage, no denial, and no change but the approval.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

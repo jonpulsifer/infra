@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// A retired node's record is kept and served by nothing: not by /devid, its
-// files or /verdict, with NetBox up or down, and not in the expiry metric.
-// A device planned again with a binding attests into a fresh record.
 func TestRetiredRecordIsNeverServed(t *testing.T) {
 	h, f := activeNode(t)
 	before, _, _ := h.v.Store.Record("testbox")
@@ -55,12 +52,10 @@ func TestRetiredRecordIsNeverServed(t *testing.T) {
 		t.Fatalf("no retired status:\n%s", m)
 	}
 
-	// Whatever NetBox says later, the retired record serves no LDevID.
 	f.setFailing(false, false)
 	f.set(simSerial, func(d *fakeDevice) { d.Status = "active" })
 	refused("when NetBox says active")
 
-	// Planned again with a binding, the node attests into a fresh record.
 	f.set(simSerial, func(d *fakeDevice) {
 		d.Status = "planned"
 		maps.Copy(d.CustomFields, h.bound(nil))

@@ -1,12 +1,6 @@
-/**
- * The subset of the DOM that `react-dom/client` and the trees under test call,
- * since the repo has no jsdom or happy-dom.
- */
-
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
 
-/** React DOM sets `--` custom properties, like Radix's, via `setProperty`. */
 class FakeStyle {
   [key: string]: unknown;
   setProperty(name: string, value: string): void {
@@ -39,8 +33,6 @@ export class FakeNode {
     this.ownerDocument = ownerDocument;
     this.text = text;
     this.namespaceURI = namespaceURI;
-    // `getRootHostContext` reads the container's uppercase `tagName` to choose
-    // between the SVG and HTML namespaces.
     this.tagName = tag.toUpperCase();
   }
 
@@ -92,15 +84,10 @@ export class FakeNode {
   addEventListener(): void {}
   removeEventListener(): void {}
 
-  /**
-   * React's `updateOptions` walks this on every `<select>` it creates. Which
-   * option is `selected` is not modelled.
-   */
   get options(): FakeNode[] {
     return this.childNodes.filter((child) => child.tagName === 'OPTION');
   }
 
-  /** `commitMount` calls this on an `autoFocus` control. Nothing takes focus. */
   focus(): void {}
 
   getBoundingClientRect() {
@@ -137,15 +124,10 @@ export class FakeNode {
 
 export class FakeDocument {
   readonly nodeType = 9;
-  // Set to `globalThis` on install: `commitBeforeMutationEffects` reads focus
-  // through `container.ownerDocument.defaultView.document`.
   defaultView: typeof globalThis | undefined;
-  // Read by React's `getActiveElement`; `null` means nothing has focus.
   readonly activeElement: null = null;
   readonly body: null = null;
 
-  // Recorded so a test can fire `visibilitychange` at `usePoll`. Only
-  // `dispatch` fires anything.
   private readonly listeners = new Map<string, Set<() => void>>();
 
   addEventListener(type: string, listener: () => void): void {
@@ -178,27 +160,18 @@ export class FakeDocument {
 
 export interface DomShim {
   readonly document: FakeDocument;
-  /** Restores every global the shim replaced, `extras` included. */
   restore(): void;
 }
 
-/**
- * Restore in the same file: a global `document` flips every `typeof window`
- * check in files that run later. `extras` adds globals, such as a `fetch`.
- */
 export function installDomShim(extras: Record<string, unknown> = {}): DomShim {
   const document = new FakeDocument();
   const values: Record<string, unknown> = {
     document,
-    // Radix checks `typeof window`, and react-dom reads focus through
-    // `defaultView.document`, so `window` is the object `document` is on.
     window: globalThis,
-    // `@radix-ui/react-presence` reads `animationName`, which stays unset here.
     getComputedStyle: (node: FakeNode) => node.style,
     requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),
     IS_REACT_ACT_ENVIRONMENT: true,
-    // react-dom's focus restoration tests `instanceof window.HTMLIFrameElement`.
     HTMLIFrameElement: class {},
     ...extras,
   };

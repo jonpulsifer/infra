@@ -1,16 +1,10 @@
 ---
-# promtool tests for backup-rules.yaml, run by `mise run k8s:check-rules`.
-# Timestamps are seconds from the start of each test, so a negative value is in
-# the past. A daily schedule is 86400 seconds apart and a weekly one 604800.
 rule_files:
   - backup.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # Healthy: a daily job that succeeded an hour ago, a weekly push three days
-  # old with this week's run in flight, and an unlabelled CronJob far past
-  # every window. The push is present, so the deadman is quiet.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="paperless",cronjob="paperless-db-backup",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -65,9 +59,6 @@ tests:
         alertname: BackupPushMissing
         exp_alerts: []
 
-  # A daily job whose run an hour ago failed, with its last success 25h50m
-  # old: the failure fires after 10 minutes, and the success goes stale at
-  # minute 10 and fires 15 minutes later.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="paperless",cronjob="paperless-db-backup",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -108,9 +99,6 @@ tests:
               message: "Backup CronJob paperless/paperless-db-backup has no recent success"
               description: "The last successful run is older than the backup window: a day and two hours for daily jobs, or eight days for folly's weekly push. Check `kubectl -n paperless get cronjob paperless-db-backup` for the last schedule and `kubectl -n paperless get jobs` for failed or active runs. The backup remains stale until a run succeeds."
 
-  # The weekly push may be eight days old: a success 7d23h50m ago goes stale
-  # at minute 10 while this week's run is still active, so only staleness
-  # fires.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="backups",cronjob="backup-push",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -141,9 +129,6 @@ tests:
               message: "Backup CronJob backups/backup-push has no recent success"
               description: "The last successful run is older than the backup window: a day and two hours for daily jobs, or eight days for folly's weekly push. Check `kubectl -n backups get cronjob backup-push` for the last schedule and `kubectl -n backups get jobs` for failed or active runs. The backup remains stale until a run succeeds."
 
-  # A new CronJob that has never succeeded. Its first run failed, so only the
-  # failure fires; a second has never fired at all and is two hours past its
-  # first schedule, so only staleness fires.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="hass",cronjob="hass-config-backup",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -188,8 +173,6 @@ tests:
               message: "Backup CronJob hass/hass-db-backup missed its scheduled run"
               description: "The next scheduled run is over an hour late. Check `kubectl -n hass get cronjob hass-db-backup` and control-plane availability around the schedule; check its startingDeadlineSeconds, whether it is suspended, and whether an earlier Job is still active. The last successful backup remains the restore point until another run succeeds."
 
-  # A missed daily schedule after a healthy run has no failed Job. The
-  # overdue schedule takes precedence even when yesterday's success ages out.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="backups",cronjob="etcd-snapshot",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -220,8 +203,6 @@ tests:
               message: "Backup CronJob backups/etcd-snapshot missed its scheduled run"
               description: "The next scheduled run is over an hour late. Check `kubectl -n backups get cronjob etcd-snapshot` and control-plane availability around the schedule; check its startingDeadlineSeconds, whether it is suspended, and whether an earlier Job is still active. The last successful backup remains the restore point until another run succeeds."
 
-  # A suspended CronJob exports no next schedule, so even a weekly one is held
-  # to a day: a success two days old fires.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="backups",cronjob="backup-push",label_lolwtf_ca_backup="true",job="kube-state-metrics"}'
@@ -253,7 +234,6 @@ tests:
               message: "Backup CronJob backups/backup-push has no recent success"
               description: "The last successful run is older than the backup window: a day and two hours for daily jobs, or eight days for folly's weekly push. Check `kubectl -n backups get cronjob backup-push` for the last schedule and `kubectl -n backups get jobs` for failed or active runs. The backup remains stale until a run succeeds."
 
-  # Host jobs: a daily one 27 hours old fires, and a fresh one is quiet.
   - interval: 1m
     input_series:
       - series: 'lab_backup_last_success_timestamp_seconds{instance="optiplex",source="etcd-backup",job="node-exporter"}'
@@ -275,9 +255,6 @@ tests:
               message: "etcd-backup on optiplex last succeeded 1d 3h 20m 0s ago"
               description: "The host job's last success is older than a day and two hours. `systemctl list-timers` on optiplex shows when its timer last fired, and `journalctl -u` on the unit shows why the run failed. An etcd snapshot that keeps failing leaves the control plane's only restore point ageing."
 
-  # Velero: a completed backup 20 hours ago is healthy. A partial failure and
-  # a warning at 20m fire after 5 minutes, and the success 40 hours old goes
-  # stale at 1h.
   - interval: 1m
     input_series:
       - series: 'velero_backup_failure_total{schedule="daily",job="velero"}'
@@ -326,7 +303,6 @@ tests:
               message: "No Velero backup of schedule daily has completed in a day and a half"
               description: "The `daily` Schedule's last completed backup is older than 36 hours, or Velero exports no such time at all: the Schedule is paused or gone, the controller is down or is not being scraped, or every run since has failed. `kubectl -n velero get schedule,backups` shows which, and `kubectl -n velero get pods` shows whether the server and node agents run."
 
-  # No Velero series at all: the staleness alert fires after its hour.
   - interval: 1m
     input_series:
       - series: 'up{job="somewhere-else"}'
@@ -345,9 +321,6 @@ tests:
               message: "No Velero backup of schedule daily has completed in a day and a half"
               description: "The `daily` Schedule's last completed backup is older than 36 hours, or Velero exports no such time at all: the Schedule is paused or gone, the controller is down or is not being scraped, or every run since has failed. `kubectl -n velero get schedule,backups` shows which, and `kubectl -n velero get pods` shows whether the server and node agents run."
 
-  # Databases: kthx backed up 20 hours ago and is quiet, tronbyt's newest
-  # backup is 40 hours old, and the restore drill's throwaway Cluster reads an
-  # empty window (0, which promtool's clock cannot age) and is ignored.
   - interval: 1m
     input_series:
       - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="kthx",cluster="kthx-db",pod="kthx-db-1"}'
@@ -371,7 +344,6 @@ tests:
               message: "Database tronbyt/tronbyt-db has no backup newer than a day and a half"
               description: "The barman-cloud plugin's newest completed backup of the database is older than 36 hours, or the catalog holds none. `kubectl cnpg status tronbyt-db -n tronbyt` lists the backups and the WAL archive, `kubectl get scheduledbackup,backup -n tronbyt` shows the runs that failed, and the ObjectStore's status says whether the plugin can reach Garage."
 
-  # No labelled push CronJob: the deadman fires after an hour.
   - interval: 1m
     input_series:
       - series: 'kube_cronjob_labels{namespace="backups",cronjob="backup-push",job="kube-state-metrics"}'

@@ -1,7 +1,3 @@
-/**
- * `setAppAutoDeploy`: turns deploy-on-push on or off for a repository App. It
- * deploys nothing now; the dispatcher acts on the next adopted commit.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { apps, repositories } from '../../db/schema.ts';
@@ -10,7 +6,6 @@ import { type Command, failed, ok } from '../types.ts';
 export const setAppAutoDeployInput = z
   .object({
     appId: z.uuid(),
-    /** A set instead of a toggle, so two racing callers end in the same state. */
     autoDeploy: z.boolean(),
   })
   .strict();
@@ -20,7 +15,6 @@ export type SetAppAutoDeployInput = z.infer<typeof setAppAutoDeployInput>;
 export interface SetAppAutoDeployResult {
   readonly appId: string;
   readonly autoDeploy: boolean;
-  /** The repository a push must reach, or `null` until one is connected. */
   readonly repository: string | null;
 }
 
@@ -43,7 +37,6 @@ export const setAppAutoDeploy: Command<
   }
 
   if (app.sourceKind !== 'repo') {
-    // The dispatcher reads repository passes, so it could never reach this App.
     return failed(
       'INVALID_INPUT',
       `'${app.name}' is deployed from an uploaded archive, so no push can ever ` +

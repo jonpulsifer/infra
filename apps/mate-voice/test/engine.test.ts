@@ -36,7 +36,6 @@ class FakeWebSocket {
   }
 }
 
-/** Decodes any packet to one 20 ms stereo frame of its first byte's value. */
 const decoder = (): Decoder & { deleted: boolean } => ({
   deleted: false,
   decode(opus: Buffer) {

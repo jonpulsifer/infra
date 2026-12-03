@@ -1,12 +1,3 @@
-/**
- * Commit throughput for the two writes a streamed reply makes: 200 document
- * deltas, one commit each, and 200 entry appends, one commit each. Runs in a
- * database of its own on the server that PI_STORE_TEST_DATABASE_URL or
- * DATABASE_URL names, or as user postgres through the Unix socket
- * PI_STORE_BENCH_SOCKET names, since Bun's URLs have no socket form.
- *
- *   bun run --cwd packages/pi-store-postgres bench
- */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import {
   type ConversationId,

@@ -104,8 +104,6 @@ class Shareworks:
         price = _closing_price(head)
         positions, total = _from_summary(lines, company, price)
         if not positions:
-            # A plan whose every grant has vested and been released holds nothing: an
-            # empty snapshot, which is not the same as a document with no holdings tables.
             granted = _from_grants(lines, company, price)
             if granted is None:
                 raise ParseError(f"{NAME}: no holdings found")

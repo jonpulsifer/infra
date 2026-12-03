@@ -1,7 +1,3 @@
-/**
- * The page an App's address shows before anything serves it. Exact routes win
- * over this wildcard, both at the Gateway and in `Bun.serve`.
- */
 import { desc, eq } from 'drizzle-orm';
 import { nameHolders } from '../commands/apps/names.ts';
 import type { InstallationManifest } from '../config/manifest.schema.ts';
@@ -10,12 +6,10 @@ import { deploys } from '../db/schema.ts';
 import type { DnsZones } from '../domain/naming.ts';
 import { PRODUCT_NAME } from './brand.ts';
 
-/** Matched after every exact path; the page is chosen by the `Host` header. */
 export const STATUS_PATH = '/*';
 
 export interface StatusRouteDeps {
   readonly db: Database;
-  /** Called per request: the zones and hostname it reads change at runtime. */
   current(): Promise<{ readonly manifest: InstallationManifest }>;
 }
 
@@ -25,10 +19,6 @@ export function statusRoutes(deps: StatusRouteDeps) {
   };
 }
 
-/**
- * `unrouted`: the newest Deploy is `LIVE`, yet the request reached this
- * wildcard, so the Component's exact route is gone.
- */
 type Standing =
   | 'unclaimed'
   | 'unreleased'
@@ -69,7 +59,6 @@ async function statusResponse(
   const { manifest } = await deps.current();
   const host = hostOf(request);
 
-  // The control plane's own name here is a console path missing from the table.
   if (host === '' || host === manifest.controlPlane.hostname.toLowerCase()) {
     return new Response('not found\n', { status: 404 });
   }
@@ -87,8 +76,6 @@ async function standingFor(
   zones: DnsZones,
   host: string,
 ): Promise<Standing> {
-  // ponytail: names are minted and compared in memory, one unindexed query.
-  // The upgrade path stores the chart's hostnames and looks this up by one.
   const match = (await nameHolders(db, zones)).find((holder) =>
     holder.names.includes(host),
   );
@@ -107,10 +94,6 @@ async function standingFor(
   return 'deploying';
 }
 
-/**
- * Served to anyone without a session, so it loads no bundle and shows only the
- * name and its state. With no script, a `meta` tag does the refresh.
- */
 function page(host: string, standing: Standing): Response {
   const { title, detail } = SAID[standing];
   const waiting = standing !== 'unclaimed';
@@ -150,7 +133,6 @@ small { color: #a892bf; }
 `;
 
   return new Response(body, {
-    // 503 for every other state: the address is not serving what was asked.
     status: standing === 'unclaimed' ? 404 : 503,
     headers: {
       'content-type': 'text/html; charset=utf-8',

@@ -1,4 +1,3 @@
-/** A `DatastoreAdapter` that records each call and replays scripted states. */
 import type {
   DatastoreAdapter,
   DatastoreEngine,
@@ -9,18 +8,15 @@ import type {
 import type { DeployTarget } from '../../../src/adapters/deploy/contract.ts';
 import type { TargetAdapter } from '../../../src/config/manifest.schema.ts';
 
-/** Each `*Throws` makes its method record the call and then throw the message. */
 export interface FakeDatastoreAdapterOptions {
   adapter?: TargetAdapter;
   engines?: readonly DatastoreEngine[];
   provisionThrows?: string;
   destroyThrows?: string;
   observeThrows?: string;
-  /** What `describe` returns; absent returns `null`, as for no object. */
   describes?: unknown;
   describeThrows?: string;
   permitThrows?: string;
-  /** `permit` returns `false`: the backend had nothing to write. */
   permitNoops?: boolean;
   protectThrows?: string;
 }
@@ -36,7 +32,6 @@ export class FakeDatastoreAdapter implements DatastoreAdapter {
   readonly protects: DatastoreRef[] = [];
   readonly protectedServerNames: (string | null)[] = [];
 
-  /** Each ref's states, oldest first; the last one repeats. */
   private readonly states = new Map<DatastoreRef, DatastoreState[]>();
 
   constructor(private readonly options: FakeDatastoreAdapterOptions = {}) {
@@ -44,10 +39,6 @@ export class FakeDatastoreAdapter implements DatastoreAdapter {
     this.engines = options.engines ?? ['postgres', 'valkey'];
   }
 
-  /**
-   * Scripts a ref's states without a `provision` call, as for a far side core
-   * never saw created.
-   */
   script(ref: DatastoreRef, ...states: readonly DatastoreState[]): void {
     this.states.set(ref, [...states]);
   }

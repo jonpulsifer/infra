@@ -1,8 +1,3 @@
-/**
- * mate-hands, the tool daemon in a mate sandbox. mate starts one per exec
- * stream, each with a newer epoch, and speaks `protocol.ts` over its stdin
- * and stdout. Logs are JSON lines on stderr.
- */
 import { constants, homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

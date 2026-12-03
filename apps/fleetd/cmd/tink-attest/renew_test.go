@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// A node whose TPM is gone, as a Dell's after a clear with the TPM switched
-// off, sends nothing: no request can quarantine it, and the run reports the
-// missing device for the log and the service's missing-check alert.
 func TestRenewOnceWithoutATPMSendsNothing(t *testing.T) {
 	var requests atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

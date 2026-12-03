@@ -1,9 +1,3 @@
-/**
- * mate's voice in a Discord call: `@repo/mate-voice-speech` runs the
- * text-to-speech session, and this wrapper plays its 24 kHz mono through the
- * call's player at 48 kHz stereo, one stream per utterance. Logs carry
- * counts, never words.
- */
 import {
   type SpeechPlayback,
   type SpeechStream,
@@ -30,7 +24,6 @@ export interface MouthOptions extends Omit<TtsSessionOptions, 'playback'> {
   playback: Playback;
 }
 
-/** The player, fed the voice at the rate Discord plays. */
 function upsampled(playback: Playback): SpeechPlayback {
   return {
     get idle() {
@@ -54,7 +47,6 @@ function upsampled(playback: Playback): SpeechPlayback {
   };
 }
 
-/** A text-to-speech session that plays in the Discord call. */
 export class Mouth extends TtsSession {
   constructor(options: MouthOptions) {
     super({ ...options, playback: upsampled(options.playback) });

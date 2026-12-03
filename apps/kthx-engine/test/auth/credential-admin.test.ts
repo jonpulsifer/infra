@@ -1,7 +1,3 @@
-/**
- * Credential administration. Every mutation needs a fresh assertion from an
- * enrolled passkey, so a linked Gateway session alone cannot act as a root.
- */
 import { describe, expect, test } from 'bun:test';
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
 import {
@@ -76,11 +72,6 @@ async function fresh(principal: Principal, root: Authenticator) {
   return root.assert(begun.challenge);
 }
 
-/**
- * Flips the DER signature's last byte, the low byte of `s`. Editing the
- * base64url text instead can change only slack bits that decode to the same
- * bytes.
- */
 function forgeSignature(signature: string): string {
   const bytes = base64urlDecode(signature);
   if (!bytes) throw new Error('signature did not decode');

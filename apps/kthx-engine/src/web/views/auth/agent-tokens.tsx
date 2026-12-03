@@ -1,7 +1,3 @@
-/**
- * Agent tokens for the MCP endpoint. Only a SHA-256 of a token is stored, so the
- * value shows once and stays until the operator dismisses it.
- */
 import { KeyRound, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentTokenListItem } from '../../../commands/agent-tokens.ts';
@@ -81,10 +77,6 @@ export function AgentTokens() {
   );
 }
 
-/**
- * States "never used" in words. The address and agent are the caller's own
- * headers, so the copy marks them as reported.
- */
 function LastUsed({ token }: { readonly token: AgentTokenListItem }) {
   if (token.lastUsedAt === null) {
     return (
@@ -171,7 +163,6 @@ export function AgentTokensView({
               Copy this now — it is not shown again.
             </p>
             <div className="flex items-center gap-2">
-              {/* In full: break-all wraps a credential without hiding a character. */}
               <code className="min-w-0 flex-1 font-mono text-xs break-all text-foreground">
                 {minted}
               </code>

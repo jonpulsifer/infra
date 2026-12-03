@@ -1,6 +1,4 @@
 ---
-# The deadman for clusters/<site>/etcd-snapshot. BackupJobStale and
-# BackupJobFailed watch the CronJob once it reports; this fires when it does not.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

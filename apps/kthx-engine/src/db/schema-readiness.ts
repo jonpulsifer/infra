@@ -11,7 +11,6 @@ export type SchemaWaitOptions = {
   sleep?: (milliseconds: number) => Promise<void>;
 };
 
-/** This image's newest journal `when`, which Drizzle records as created_at. */
 export function expectedMigrationAt(): number {
   return Math.max(0, ...journal.entries.map((entry) => entry.when));
 }
@@ -29,7 +28,6 @@ export async function schemaReady(client: SQL): Promise<boolean> {
   return Number(row?.latest ?? 0) >= expectedMigrationAt();
 }
 
-/** Holds the init container until this image's migrations are applied. */
 export async function waitForSchema(
   client: SQL,
   options: SchemaWaitOptions = {},

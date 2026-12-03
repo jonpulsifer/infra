@@ -43,45 +43,45 @@ spec:
               memory: 8Gi
           env:
             - name: AUTOPAUSE
-              value: "false" # -- pause game when no player is connected
+              value: "false"
             - name: AUTOSAVEINTERVAL
-              value: "300" # -- autosave interval in seconds
+              value: "300"
             - name: AUTOSAVENUM
-              value: "3" # -- number of rotating autosave files
+              value: "3"
             - name: AUTOSAVEONDISCONNECT
-              value: "true" # -- autosave when the last player disconnects
+              value: "true"
             - name: CRASHREPORT
-              value: "true" # -- automatic crash reporting
+              value: "true"
             - name: DEBUG
-              value: "false" # -- for debugging the server
+              value: "false"
             - name: DISABLESEASONALEVENTS
-              value: "false" # -- disable the FICSMAS event
+              value: "false"
             - name: MAXPLAYERS
-              value: "3" # -- set the player limit for your server
+              value: "3"
             - name: MAXOBJECTS
-              value: "2162688" # -- set the object limit for your server
+              value: "2162688"
             - name: MAXTICKRATE
-              value: "30" # -- set the maximum sim tick rate for your server
+              value: "30"
             - name: PGID
-              value: "1000" # -- set the group ID of the user the server will run as
+              value: "1000"
             - name: PUID
-              value: "1000" # -- set the user ID of the user the server will run as
+              value: "1000"
             - name: NETWORKQUALITY
-              value: "3" # -- set the network quality (1-3)
+              value: "3"
             - name: ROOTLESS
-              value: "true" # -- run the container as a non-root user (requires PGID and PUID to be set)
+              value: "true"
             - name: SERVERGAMEPORT
-              value: "7777" # -- set the game's port
+              value: "7777"
             - name: SERVERIP
-              value: "0.0.0.0" # -- set the game's IP (usually not needed)
+              value: "0.0.0.0"
             - name: SERVERSTREAMING
-              value: "true" # -- toggle whether the game utilizes asset streaming
+              value: "true"
             - name: SKIPUPDATE
-              value: "false" # -- avoid updating the game on container start/restart
+              value: "false"
             - name: STEAMBETA
-              value: "false" # -- set experimental game version
+              value: "false"
             - name: TIMEOUT
-              value: "30" # -- set client timeout (in seconds)
+              value: "30"
           volumeMounts:
             - name: satisfactory-data
               mountPath: /config

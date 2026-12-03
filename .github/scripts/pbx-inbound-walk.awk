@@ -1,30 +1,3 @@
-# Reads `dialplan show` output and prints every priority, reachable from a
-# context an inbound call starts in, that could hand a stranger a trunk, a
-# shell or a listen-in. pbx-check.sh runs it against the booted Asterisk.
-#
-#   awk -v roots="from-voipms from-elevenlabs" -f pbx-inbound-walk.awk dialplan.txt
-#
-# A context is reachable through `include =>`, Goto, Gosub, their If and IfTime
-# forms, a hangup handler, Dial's b/B/F/G/U options and a Local/ channel. Every
-# priority in a reachable context counts, whether or not a call can get to it.
-# A jump whose context or extension is a variable cannot be followed, and is a
-# finding by itself, because a caller ID of `h`, `s` or `i` is a valid
-# extension name.
-#
-# From a reachable priority, Dial and Page may name only PJSIP/${HANDSET} and
-# PJSIP/<fixed number>@elevenlabs, plus Local/ legs, which are followed. No
-# Dial or Queue option may grant a transfer, park or recording. Transfer()
-# may name only a literal sip:<extension>@<host> URI whose extension is at
-# most eight digits: never a variable, an endpoint or a channel, which would
-# let a caller or a trunk's contact choose where the caller goes, and never a
-# phone number, which voip.ms would place as a billed call.
-#
-# In every context, CURLOPT's conntimeout and httptimeout must be literal
-# seconds under 5. The unit is seconds, and a large value holds the call while
-# the far end is down.
-#
-# The script is POSIX awk, and its test runs it under mawk as well as gawk.
-
 BEGIN {
   nforbidden = split("chanspy extenspy disa system trysystem shell originate agi eagi deadagi", FORBIDDEN, " ")
 }
@@ -143,8 +116,6 @@ function inspect(c, loc, text,   low, i, rest, name, start, args) {
     if (match(low, "(^|[^a-z0-9_])" FORBIDDEN[i] "\\("))
       report(c, loc, "calls " FORBIDDEN[i] "()", text)
 
-  # Every call in the priority, nested ones included, so ExecIf(...?Dial(...))
-  # is read the same as a bare Dial.
   rest = text
   while (match(rest, /[A-Za-z_][A-Za-z0-9_]*\(/)) {
     name = tolower(substr(rest, RSTART, RLENGTH - 1))
@@ -163,7 +134,6 @@ function inspect(c, loc, text,   low, i, rest, name, start, args) {
   }
 }
 
-# The text between the parenthesis before `start` and its match.
 function balanced(s, start,   i, ch, depth) {
   depth = 1
   for (i = start; i <= length(s); i++) {
@@ -174,7 +144,6 @@ function balanced(s, start,   i, ch, depth) {
   return substr(s, start)
 }
 
-# Splits on `sep` outside any (), {} or [], which keeps ${...} and $[...] intact.
 function tsplit(s, parts, sep,   i, ch, depth, n, cur) {
   n = 0
   cur = ""
@@ -203,7 +172,6 @@ function tindex(s, sep,   i, ch, depth) {
   return 0
 }
 
-# [[context,]extension,]priority[(args)]
 function label(c, loc, text, lbl,   n, parts, target, ext) {
   lbl = trim(lbl)
   if (lbl == "") return
@@ -218,7 +186,6 @@ function label(c, loc, text, lbl,   n, parts, target, ext) {
   reach(c, loc, text, target)
 }
 
-# condition?iftrue[:iffalse], where each side is a label or an application.
 function branches(c, loc, text, args, kind,   q, rest, colon, side, n, i) {
   q = tindex(args, "?")
   if (!q) return
@@ -268,8 +235,6 @@ function destination(c, loc, text, t,   tech, rest, slash, at, ext, target) {
   report(c, loc, "dials " t "; an inbound path may dial only PJSIP/${HANDSET} or PJSIP/<fixed number>@elevenlabs", text)
 }
 
-# Dial and Queue options: letters, some taking a (group). The groups of b, B,
-# F, G and U name dialplan that runs on one of the call's channels.
 function options(c, loc, text, opts,   i, ch, letters, depth, j, group) {
   letters = ""
   for (i = 1; i <= length(opts); i++) {
@@ -292,7 +257,6 @@ function options(c, loc, text, opts,   i, ch, letters, depth, j, group) {
     report(c, loc, "option t, T, k, K, x or X hands a party a transfer, park or recording", text)
 }
 
-# context^exten^priority[(args)]; U names only a context and starts at s,1.
 function handler(c, loc, text, group,   is_u, n, parts, target, ext) {
   n = tsplit(group, parts, "^")
   target = c

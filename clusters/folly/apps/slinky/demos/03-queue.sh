@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Contention: a job that takes every node exclusively, then a small job
-# behind it. The small job waits with reason Resources until the big one
-# ends, then runs. A third job asks for more nodes than exist.
 set -euo pipefail
 
 nodes=$(sinfo -h -t idle -o %D | head -1)

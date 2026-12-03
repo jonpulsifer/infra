@@ -1,7 +1,3 @@
-/**
- * What a red Deploy remembers. Cluster events and cloud logs expire, so the
- * diagnosis, with its raw `debug` payload, is stored on the Deploy row.
- */
 import {
   type Blame,
   blameFor,
@@ -12,10 +8,8 @@ import {
 
 export interface Diagnosis {
   readonly reason: FailureReason;
-  /** Derived from the reason. `null` only for `TIMEOUT`. */
   readonly blame: Blame | null;
   readonly detail: string | null;
-  /** The raw platform payload, verbatim. */
   readonly debug: unknown;
 }
 
@@ -29,10 +23,6 @@ export function diagnosisOf(verdict: DeployVerdict): Diagnosis | null {
   };
 }
 
-/**
- * Never includes `exposure`: the previous release is still serving, so a failed
- * deploy leaves the App exactly as reachable as it was.
- */
 export function failureColumns(diagnosis: Diagnosis): {
   phase: 'FAILED';
   reason: FailureReason;
@@ -49,21 +39,12 @@ export function failureColumns(diagnosis: Diagnosis): {
   };
 }
 
-/**
- * Only a `LIVE` Deploy can drift. A delivery object the platform refuses to
- * apply has drifted even when the observed digest matches.
- */
 export function hasDrifted(args: {
   readonly phase: DeployPhase;
-  /** The digest the Deploy's Build named. */
   readonly desiredDigest: string;
-  /** What `observe` says is serving, or `null` when nothing is. */
   readonly observedDigest: string | null;
-  /** What the delivery object reports now; `phase` is where this attempt ended. */
   readonly observedPhase?: DeployPhase;
-  /** `null` when the Component declares no schedule. */
   readonly desiredSchedule?: string | null;
-  /** `ObservedState.schedule`, forwarded as is. */
   readonly observedSchedule?: string | null;
 }): boolean {
   if (args.phase !== 'LIVE') return false;
@@ -73,10 +54,6 @@ export function hasDrifted(args: {
   return args.observedDigest !== args.desiredDigest;
 }
 
-/**
- * What the schedule disagrees about, in a sentence, or `null` when it agrees.
- * An absent `observedSchedule` means the backend has no separate firing half.
- */
 export function scheduleDrift(args: {
   readonly desiredSchedule?: string | null;
   readonly observedSchedule?: string | null;

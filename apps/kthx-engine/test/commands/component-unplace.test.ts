@@ -1,5 +1,3 @@
-// Unplacing a (Component, Target) pair tears down its live ref, whether a
-// Target move or a kind change left it behind.
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { unplaceComponent } from '../../src/commands/components/unplace.ts';
@@ -83,7 +81,6 @@ function loopContext(
   };
 }
 
-/** An App with one Component, a Target of the given adapter type, a Build. */
 async function fixture(options: {
   kind?: 'job' | 'service';
   schedule?: string | null;
@@ -106,8 +103,6 @@ async function fixture(options: {
       auth: 'none',
     })
     .returning();
-  // A Target is unique per (vessel, adapter), so each fixture gets its own
-  // vessel.
   const adapter = options.adapter ?? 'kubernetes';
   const vessel = await insertVessel(db, adapter);
   const [target] = await db
@@ -174,7 +169,6 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
     );
     await runDeployPass(loopContext(adapter));
 
-    // A second placement, with nothing retracting the first.
     await createDeploy(
       { componentId: component.id, targetId: newTarget.id, buildId: build.id },
       context(adapters),
@@ -198,12 +192,10 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
     expect(result.value.destroyed).toBe(true);
     expect(adapter.destroyed).toEqual([oldRef]);
 
-    // The old pair's desired row is retracted, not merely stranded.
     expect(await desiredRow(component.id, oldTarget.id)).toBeUndefined();
     const [oldDeploy] = await deployRows(component.id, oldTarget.id);
     expect(oldDeploy?.orphanedAt).not.toBeNull();
 
-    // The new placement is a different pair, untouched.
     expect(await desiredRow(component.id, newTarget.id)).toBeDefined();
     const [newDeploy] = await deployRows(component.id, newTarget.id);
     expect(newDeploy?.orphanedAt).toBeNull();
@@ -233,7 +225,6 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
     expect(second.ok).toBe(false);
     if (second.ok) return;
     expect(second.failure.code).toBe('NOT_FOUND');
-    // Nothing is left to name a second destroy against.
     expect(adapter.destroyed).toHaveLength(1);
   });
 
@@ -242,7 +233,6 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
     const adapter = new FakeDeployAdapter({ adapter: 'kubernetes' });
     const adapters = registryOf(adapter);
 
-    // Placed, but the reconciler never ran — no ref exists yet.
     await createDeploy(
       { componentId: component.id, targetId: target.id, buildId: build.id },
       context(adapters),
@@ -300,7 +290,6 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
     expect(result.failure.code).toBe('NOT_REMOVABLE');
     expect(result.failure.message).toContain('refused');
 
-    // Nothing moved, so a retry still has the row and a live Deploy.
     expect(await desiredRow(component.id, target.id)).toBeDefined();
     const [deploy] = await deployRows(component.id, target.id);
     expect(deploy?.orphanedAt).toBeNull();
@@ -309,8 +298,6 @@ describe('unplacing after a Target move (75, box 3, first half)', () => {
 
 describe('unplacing the ref a kind change would strand (75, box 3, second half)', () => {
   test('a job ref is torn down the same way a service ref is', async () => {
-    // No command changes `components.kind` yet, so this drives the `jobs/<id>`
-    // ref a kind change would strand.
     const { component, target, build } = await fixture({
       kind: 'job',
       schedule: '0 3 * * *',
@@ -365,8 +352,6 @@ describe('§9: unplacing withdraws the vanity record (ticket 137b)', () => {
     );
 
     expect(result.ok).toBe(true);
-    // The handle is `<App>-<Component>`. A cluster Target publishes through the
-    // App chart, so only the call is asserted.
     expect(dns.withdrawn).toEqual([`${app.name}-main`]);
   });
 
@@ -408,7 +393,6 @@ describe('an unregistered target adapter is a refusal, not a fault', () => {
       { componentId: component.id, targetId: target.id, buildId: build.id },
       context(adapters),
     );
-    // No `cloudrun` fake is registered, so the ref goes straight onto the row.
     const [row] = await deployRows(component.id, target.id);
     await database()
       .db.update(deploys)

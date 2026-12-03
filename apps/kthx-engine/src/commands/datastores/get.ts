@@ -1,8 +1,3 @@
-/**
- * `getDatastore` answers one Datastore's stored facts and the document its
- * backend holds. An unreachable backend leaves the facts readable and reports
- * the failure as `objectError`.
- */
 import { z } from 'zod';
 import type { Datastore, Vessel } from '../../db/schema.ts';
 import { elapsedSince } from '../../domain/elapsed.ts';
@@ -46,7 +41,6 @@ export const getDatastore: Command<
   const read = await describeDatastore(row, context);
 
   return ok({
-    // Named fields only: a spread would ship connection_ref to the browser.
     datastore: {
       id: row.id,
       name: row.name,
@@ -68,10 +62,6 @@ export const getDatastore: Command<
 
 type Described = Pick<DatastoreDetailView, 'object' | 'objectError'>;
 
-/**
- * The backend's document. `object: null` with no error when there is nothing to
- * ask; only a call that threw sets `objectError`.
- */
 async function describeDatastore(
   row: Datastore & { readonly vessel: Vessel },
   context: CommandContext,
@@ -92,7 +82,6 @@ async function describeDatastore(
       row.ref,
     );
     if (object === null || object === undefined) return { object: null };
-    // Two-space: this is shown to a reader, not parsed.
     return { object: JSON.stringify(object, null, 2) };
   } catch (cause) {
     return {

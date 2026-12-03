@@ -18,7 +18,6 @@ import (
 	"github.com/google/go-attestation/attest"
 )
 
-// testCA is a throwaway issuer for EK and DevID chains.
 type testCA struct {
 	cert *x509.Certificate
 	key  crypto.Signer
@@ -56,8 +55,6 @@ func newTestCA(t *testing.T, name string, parent *testCA, pathLen int) *testCA {
 	return &testCA{cert: cert, key: key}
 }
 
-// issueEK makes an EK certificate the way a TPM maker does: empty subject,
-// keyEncipherment or keyAgreement, the TCG EK EKU.
 func (c *testCA) issueEK(t *testing.T, pub crypto.PublicKey) []byte {
 	t.Helper()
 	tmpl := &x509.Certificate{
@@ -74,8 +71,6 @@ func (c *testCA) issueEK(t *testing.T, pub crypto.PublicKey) []byte {
 	return der
 }
 
-// devIDCA is a root, an intermediate with pathLen 1 and a DevID CA below
-// it, the shape of the FML chain.
 func devIDCA(t *testing.T) *CA {
 	t.Helper()
 	root := newTestCA(t, "Test Root", nil, 2)
@@ -104,8 +99,6 @@ func readFile(t *testing.T, path string) []byte {
 	return b
 }
 
-// replayPCRs computes PCRs 0-7 in the SHA-256 bank from an event log, the
-// values its machine's TPM held.
 func replayPCRs(t *testing.T, raw []byte) map[int][]byte {
 	t.Helper()
 	el, err := attest.ParseEventLog(raw)

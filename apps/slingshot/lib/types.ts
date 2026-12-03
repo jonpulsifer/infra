@@ -10,7 +10,7 @@ export interface Webhook {
   userAgent?: string;
   responseStatus?: number;
   responseBody?: string;
-  duration?: number; // ms, outgoing requests only
+  duration?: number;
 }
 
 export interface Project {

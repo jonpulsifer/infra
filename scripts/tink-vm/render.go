@@ -1,6 +1,3 @@
-// render renders a Tinkerbell Template's data on stdin the way the controller does when a Workflow
-// starts: Go text/template with missingkey=error, against the JSON object in its one argument,
-// which holds .Hardware and the Workflow's hardwareMap keys.
 package main
 
 import (

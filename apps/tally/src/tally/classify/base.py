@@ -12,7 +12,7 @@ class Request:
     """What a classifier may see. Nothing else is ever passed to one."""
 
     descriptor: str
-    account_kind: str | None = None  # 'credit', 'chequing'...: a hint, not an identifier
+    account_kind: str | None = None
 
 
 @dataclass(frozen=True)

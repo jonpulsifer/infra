@@ -12,8 +12,6 @@ func testPending() Pending {
 	return Pending{UUID: testUUID, Code: testCode, Serial: "MXL0172Q6L", Node: "riptide", Workflow: provWF, Rendered: testNow, TTL: time.Hour}
 }
 
-// fetchOf is a fetch of the test machine's config that any path serves and
-// NetBox still wants, whose delivery is deliver.
 func fetchOf(now time.Time, deliver func(Pending, []byte) error) Fetch {
 	return Fetch{
 		UUID: testUUID, Code: testCode, Now: now,
@@ -23,8 +21,6 @@ func fetchOf(now time.Time, deliver func(Pending, []byte) error) Fetch {
 	}
 }
 
-// holdFetch starts a fetch that is writing the config and has not ended; the
-// returned func ends it with err and gives its outcome.
 func holdFetch(t *testing.T, c *Configs, now time.Time) (end func(err error) Outcome) {
 	t.Helper()
 	writing, finish, done := make(chan struct{}), make(chan error), make(chan Outcome)
@@ -47,8 +43,6 @@ func holdFetch(t *testing.T, c *Configs, now time.Time) (end func(err error) Out
 
 var errBrokeOff = errors.New("the node broke off")
 
-// The TTL bounds when a fetch may start: a config a fetch holds outlives it
-// until the fetch gives it back, and the next pass expires it.
 func TestTickKeepsAClaimedConfig(t *testing.T) {
 	c := &Configs{}
 	if err := c.Put(testPending(), []byte("cfg")); err != nil {
@@ -67,8 +61,6 @@ func TestTickKeepsAClaimedConfig(t *testing.T) {
 	}
 }
 
-// Two fetches at once get the config once: the second finds nothing while
-// the first writes, and a fetch that breaks off gives it back.
 func TestServeGivesAConfigToOneFetchAtATime(t *testing.T) {
 	c := &Configs{}
 	if err := c.Put(testPending(), []byte("cfg")); err != nil {
@@ -87,9 +79,6 @@ func TestServeGivesAConfigToOneFetchAtATime(t *testing.T) {
 	}
 }
 
-// Serve hands the delivery the config bytes, and gives back the config of a
-// path that does not serve it, of a device that left, and of a NetBox that
-// does not answer.
 func TestServeOutcomes(t *testing.T) {
 	put := func(t *testing.T) *Configs {
 		c := &Configs{}
@@ -129,8 +118,6 @@ func TestServeOutcomes(t *testing.T) {
 		var end func(error) Outcome
 		f.Check = func(Pending) Verdict {
 			return Verdict{Kind: Gone, Settle: func() {
-				// A fetch that claims between the give-back and the
-				// withdrawal must keep the config the withdrawal marks.
 				end = holdFetch(t, c, testNow)
 				if ev, ok := c.Withdraw("MXL0172Q6L", testNow); !ok || ev.Kind != WithdrawnWhileFetching {
 					t.Fatalf("the withdrawal: %+v %v", ev, ok)
@@ -179,13 +166,8 @@ func TestServeOutcomes(t *testing.T) {
 	})
 }
 
-// A withdrawal of a config a fetch holds is reported, and the fetch's end
-// settles it: a delivery reports the withdrawal, a failed one drops and
-// burns the config.
 func TestWithdrawOfAClaimedConfigWaitsForTheFetch(t *testing.T) {
 	withdrawn := testNow.Add(time.Minute)
-	// serve runs a fetch that is withdrawn while it writes, and ends with
-	// err. during runs mid-fetch, after the withdrawal.
 	serve := func(t *testing.T, c *Configs, err error, during func()) Outcome {
 		return c.Serve(fetchOf(testNow.Add(2*time.Minute), func(Pending, []byte) error {
 			ev, ok := c.Withdraw("MXL0172Q6L", withdrawn)
@@ -245,8 +227,6 @@ func TestWithdrawOfAClaimedConfigWaitsForTheFetch(t *testing.T) {
 	})
 }
 
-// Dir keeps a record under the names an earlier fleetd wrote, so a restart
-// into this one keeps its pending set.
 func TestPendingKeepsItsOnDiskFormat(t *testing.T) {
 	p := testPending()
 	p.fetched, p.withdrawn = testNow, testNow.Add(time.Minute)

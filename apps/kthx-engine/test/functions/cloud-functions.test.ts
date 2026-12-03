@@ -17,7 +17,6 @@ interface Seen {
   readonly request: Request;
 }
 
-/** A fake far side: routes keyed on `METHOD <pathname>`, plus a call log. */
 function api(routes: Readonly<Record<string, () => Response>>): {
   fetch: (request: Request) => Promise<Response>;
   calls: Seen[];
@@ -124,11 +123,8 @@ describe('CloudRunFunctions.deploy', () => {
       'runner@example-vessel.test',
     );
     expect(created.labels).toEqual({ 'kthx-engine-function': 'hello' });
-    // Always present: an absent field under this update mask would leave a
-    // removed variable on the Service.
     expect(created.serviceConfig.environmentVariables).toEqual({});
 
-    // Opened by the Service's own field, never an allUsers binding.
     const opened = far.calls[4]!;
     expect(new URL(opened.url).searchParams.get('updateMask')).toBe(
       'invokerIamDisabled',

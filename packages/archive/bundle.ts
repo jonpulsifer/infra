@@ -1,13 +1,7 @@
-/**
- * Reads a `files` artifact, a gzipped tar, into the files a static host serves.
- * Devices, links and symlinks are skipped: a host serves bytes at paths only.
- */
 import { gunzipSync } from 'node:zlib';
 
 export interface BundleFile {
-  /** Rooted at the site, with a leading slash. */
   readonly path: string;
-  /** `ArrayBuffer`-backed, as `Bun.gzipSync` requires. */
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
@@ -33,19 +27,11 @@ const SIZE = { at: 124, length: 12 };
 const TYPE_FLAG = 156;
 const PREFIX = { at: 345, length: 155 };
 
-/**
- * `\0` (old tar) and `0` (ustar) are both regular files; `L` (GNU) and `x`
- * (pax) carry long paths. Other types are skipped, so a symlink does not fail.
- */
 const REGULAR = new Set(['\0', '0']);
 const DIRECTORY = '5';
 const GNU_LONG_NAME = 'L';
 const PAX_HEADER = 'x';
 
-/**
- * Drops directories, which a host has no use for. `maxBytes` caps the inflated
- * tar; the compressed size says nothing about it.
- */
 export function readBundle(
   gzipped: Uint8Array<ArrayBuffer>,
   maxBytes = Number.POSITIVE_INFINITY,
@@ -71,13 +57,11 @@ export function readBundle(
   }
 
   const files: BundleFile[] = [];
-  /** Set by a long-name header, consumed by the entry that follows it. */
   let pendingName: string | null = null;
   let offset = 0;
 
   while (offset + BLOCK <= tar.length) {
     const header = tar.subarray(offset, offset + BLOCK);
-    // tar ends with two zero blocks, but nothing valid follows even one.
     if (header.every((byte) => byte === 0)) break;
 
     const size = octal(header, SIZE);
@@ -112,10 +96,6 @@ export function readBundle(
   return files;
 }
 
-/**
- * A bundle comes from a builder or an upload and is untrusted: a `..` segment
- * would let one App write into another's site.
- */
 function servePath(name: string): string {
   const cleaned = name.replace(/^\.\//, '').replace(/^\/+/, '');
   const segments = cleaned.split('/');
@@ -128,17 +108,12 @@ function servePath(name: string): string {
   return `/${segments.filter((segment) => segment !== '.').join('/')}`;
 }
 
-/** ustar splits a path over 100 bytes into `prefix` and `name`. */
 function joinedName(header: Uint8Array): string {
   const name = text(header, NAME);
   const prefix = text(header, PREFIX);
   return prefix === '' ? name : `${prefix}/${name}`;
 }
 
-/**
- * A pax record is `<length> <key>=<value>\n` and its length counts itself, so
- * records are walked by length: a value may contain a newline.
- */
 function paxPath(data: Uint8Array): string | null {
   const text = new TextDecoder().decode(data);
   let at = 0;
@@ -168,7 +143,6 @@ function text(
   );
 }
 
-/** tar writes every number as NUL- or space-padded octal. */
 function octal(
   header: Uint8Array,
   field: { at: number; length: number },

@@ -1,5 +1,3 @@
-// deleteApp's review writes nothing. Confirming tears down live refs, detaches
-// Datastores, and deletes in order past the `restrict` foreign keys.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deleteApp } from '../../src/commands/apps/delete.ts';
@@ -35,7 +33,6 @@ const manifest = await fixtureManifest();
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
 const clock: Clock = { now: () => FROZEN };
 
-/** One fake per adapter type, so a test can ask whether it was ever called. */
 function fakes(
   options: {
     destroyThrows?: string;
@@ -54,7 +51,6 @@ function fakes(
       return fake;
     },
     build: () => null,
-    // Reaching a store would mean reaping config this delete was never given.
     store: () => {
       throw new Error('no store adapter is configured for this test');
     },
@@ -85,7 +81,6 @@ function context(registry: AdapterRegistry): CommandContext {
   };
 }
 
-/** A connected Target to hang Deploys off, on its own named vessel. */
 async function seedTarget(name: string, adapter: 'kubernetes' | 'static') {
   const vessel = await insertVessel(database().db, adapter, { name });
   const [target] = await database()
@@ -95,8 +90,6 @@ async function seedTarget(name: string, adapter: 'kubernetes' | 'static') {
   return target!;
 }
 
-// An App with one Component and, given a Target, a Build, a live Deploy and the
-// desired row that references both.
 async function seedApp(
   name: string,
   options: {
@@ -148,7 +141,6 @@ async function seedApp(
       url: 'web.example.test',
     })
     .returning();
-  // The two `restrict` references, both pointed at rows this delete removes.
   await db.insert(componentTargetDesired).values({
     componentId: component!.id,
     targetId: options.targetId,
@@ -227,7 +219,6 @@ describe('confirm deletes', () => {
   });
 
   test('the restrict-referenced Build and Deploy go with it', async () => {
-    // Without ordered deletes this fails as a foreign-key violation.
     const target = await seedTarget('folly', 'kubernetes');
     const seeded = await seedApp('has-history', {
       targetId: target.id,
@@ -254,7 +245,6 @@ describe('confirm deletes', () => {
         .from(componentTargetDesired)
         .where(eq(componentTargetDesired.componentId, seeded.component.id)),
     ).toHaveLength(0);
-    // The Target is not a casualty of deleting an App placed on it.
     expect(
       await db.select().from(targets).where(eq(targets.id, target.id)),
     ).toHaveLength(1);
@@ -296,7 +286,6 @@ describe('a live workload is named and torn down', () => {
   });
 
   test('a refused teardown is reported, and the App still goes', async () => {
-    // An unreachable Target is named, not a veto, and `destroy` is idempotent.
     const target = await seedTarget('folly', 'kubernetes');
     const seeded = await seedApp('wont-tear-down', { targetId: target.id });
     const { registry } = fakes({ destroyThrows: 'the cluster said no' });
@@ -317,8 +306,6 @@ describe('a live workload is named and torn down', () => {
   });
 
   test('a FAILED Deploy that left a ref is still torn down', async () => {
-    // `ref` survives a failed re-attempt, so its resource may still be up and
-    // billing.
     const target = await seedTarget('folly', 'kubernetes');
     await seedApp('half-made', { targetId: target.id, phase: 'FAILED' });
     const { registry, of } = fakes();
@@ -356,15 +343,11 @@ describe('a live workload is named and torn down', () => {
 
     expect(review.ok).toBe(true);
     if (!review.ok) return;
-    // A stranded schedule bills on every tick, so the review names it before
-    // the rows go.
     expect(review.value.stranded).toHaveLength(1);
     expect(review.value.stranded[0]?.firing).toBe(true);
   });
 
   test('a workload on static hosting is named as one whose name is spent', async () => {
-    // A static hosting site id can never be reactivated, so the review warns
-    // that the address is spent before the confirmation.
     const target = await seedTarget('hosting', 'static');
     await seedApp('spends-its-name', { targetId: target.id });
     const { registry } = fakes();
@@ -409,7 +392,6 @@ describe('§9: confirming withdraws the vanity record (ticket 137b)', () => {
     );
 
     expect(result.ok).toBe(true);
-    // The handle is `<App>-<Component>`, withdrawn even for a cluster Target.
     expect(dns.withdrawn).toEqual(['is-live-web']);
   });
 
@@ -434,7 +416,6 @@ describe('§9: confirming withdraws the vanity record (ticket 137b)', () => {
 
 describe("the App's own container is swept after its placements", () => {
   test('the Target is swept once, by App name', async () => {
-    // No ref names the App's namespace, so `destroy` alone leaves it behind.
     const target = await seedTarget('folly', 'kubernetes');
     await seedApp('sweep-me', { targetId: target.id });
     const { registry, of } = fakes();
@@ -471,8 +452,6 @@ describe("the App's own container is swept after its placements", () => {
   });
 
   test('a container two Apps share is left in place', async () => {
-    // The container is named for the App, so another App of that name is in it
-    // too.
     const target = await seedTarget('folly', 'kubernetes');
     const mine = await seedApp('twinned', { targetId: target.id });
     await seedApp('twinned', { targetId: target.id });
@@ -555,7 +534,6 @@ describe('what it refuses', () => {
     expect(result.failure.code).toBe('INVALID_INPUT');
     expect(result.failure.message).toContain(first.app.id);
     expect(result.failure.message).toContain(second.app.id);
-    // Neither was touched.
     expect(await database().db.select().from(apps)).toHaveLength(2);
   });
 
@@ -624,7 +602,6 @@ describe("names under kthx's zone", () => {
   });
 
   test('a Component deleted earlier with its workload retained keeps its name held', async () => {
-    // Its route outlived its rows, so this delete never sees it to retain it.
     const target = await seedTarget('folly', 'kubernetes');
     const seeded = await seedApp('shop', { targetId: target.id });
     const [api] = await database()
@@ -671,7 +648,6 @@ describe("names under kthx's zone", () => {
   });
 
   test('a refused teardown keeps the names held, and says which', async () => {
-    // The retained workload still routes them, so a site must not take them.
     const target = await seedTarget('folly', 'kubernetes');
     await seedApp('stuck', { targetId: target.id });
     const { registry } = fakes({ destroyThrows: 'the cluster said no' });

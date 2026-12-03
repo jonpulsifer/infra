@@ -1,9 +1,3 @@
-/**
- * Client certificates from a throwaway Talos OS CA, one per role set, as
- * `talosctl gen crt` signs them. Certificates only: no key is needed to read
- * a role.
- */
-
 export const READER_CRT = `-----BEGIN CERTIFICATE-----
 MIIBOzCB7qADAgECAhEA4D4v+y60mO4vQTE/l0oIrDAFBgMrZXAwEDEOMAwGA1UE
 ChMFdGFsb3MwHhcNMjYxMDAyMjM1MDMyWhcNMjcxMDAyMjM1MDMyWjAUMRIwEAYD
@@ -26,7 +20,6 @@ sXL45tnjShadLXmUco1Y9T82/t+TIJbnSA8QOaBV5rOgws+3fhixvUi4LKdDMUqQ
 -----END CERTIFICATE-----
 `;
 
-/** `os:reader` and `os:operator` in one multi-valued Organization. */
 export const READER_OPERATOR_CRT = `-----BEGIN CERTIFICATE-----
 MIIBUDCCAQKgAwIBAgIRAMl2Cm/aoV9i+YraYKAXb/IwBQYDK2VwMBAxDjAMBgNV
 BAoTBXRhbG9zMB4XDTI2MTAwMjIzNTEyNFoXDTI3MTAwMjIzNTEyNFowKDEmMBAG
@@ -39,7 +32,6 @@ M58tBw==
 -----END CERTIFICATE-----
 `;
 
-/** A talosconfig in `talosctl`'s shape, one context per cluster. */
 export function talosconfig(crts: Record<string, string>): string {
   const [first] = Object.keys(crts);
   const contexts = Object.entries(crts)

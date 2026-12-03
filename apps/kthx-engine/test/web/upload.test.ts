@@ -57,7 +57,6 @@ describe('archive upload endpoint', () => {
     expect(body.value.location).toMatch(/^upload:\/\/[0-9a-f]{64}$/);
     expect(body.value.size).toBe(payload.byteLength);
 
-    // A re-pack would change the digest of an unchanged upload.
     const staged = await readStagedArchive(body.value.digest);
     expect(staged).not.toBeNull();
     expect(Buffer.from(staged!).equals(Buffer.from(payload))).toBe(true);
@@ -81,14 +80,11 @@ describe('archive upload endpoint', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.ok).toBe(true);
-    // The depot names the object by this extension.
     expect(body.value.filename).toBe('sample.tar.gz');
 
     const staged = await readStagedArchive(body.value.digest);
     expect(staged).not.toBeNull();
     expect(sniffArchiveFormat(staged!)).toBe('gzip');
-    // Digest and size are of the staged tar, which the build hull checks with
-    // `sha256sum` before it extracts.
     expect(body.value.size).toBe(staged!.byteLength);
     expect(new TextDecoder().decode(gunzipSync(staged!))).toContain(
       'index.html',

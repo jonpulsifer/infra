@@ -17,14 +17,11 @@ export type Screen =
 
 export type Resolution = 'accepted' | 'dismissed';
 
-/** What the owner has said about the open preview so far. */
 export type Review = {
   resolutions: Record<string, Resolution>;
   withheld: string[];
   fileAccounts: Record<string, string>;
-  /** Preview transaction id to the category the owner chose for it. */
   categories: Record<string, string>;
-  /** Preview transaction ids whose correction becomes a rule. */
   makeRules: string[];
 };
 
@@ -35,11 +32,6 @@ export type ImportState =
   | { phase: 'applying'; preview: ImportPreview; review: Review }
   | { phase: 'applied'; rows: number; batchId: string | null };
 
-/**
- * The server's ledger, plus what the owner did that the server has not yet
- * confirmed. `overrides` and `pendingRules` are optimistic; a settle replaces
- * them with the server's answer and a revert drops them.
- */
 export type State = {
   base: Ledger;
   overrides: Record<string, string>;
@@ -256,7 +248,6 @@ export function reduce(state: State, action: Action): State {
   }
 }
 
-/** The ledger the screens read: the server's, with optimistic edits laid over it. */
 export function liveLedger(state: State): Ledger {
   const ids = Object.keys(state.overrides);
   if (!ids.length && !state.pendingRules.length) return state.base;
@@ -279,7 +270,6 @@ export function liveLedger(state: State): Ledger {
   };
 }
 
-/** What a preview would commit, given the review so far. */
 export function previewCounts(preview: ImportPreview, review: Review) {
   const open = preview.findings.filter((f) => !review.resolutions[f.id]).length;
   const skipped = preview.findings.filter(
@@ -299,7 +289,6 @@ export function previewCounts(preview: ImportPreview, review: Review) {
   };
 }
 
-/** The decisions the server's apply route takes, from a review. */
 export function decisionsFor(preview: ImportPreview, review: Review) {
   const accepted = (id: string) => review.resolutions[id] === 'accepted';
   const recategorise: Record<string, string> = {};

@@ -1,7 +1,6 @@
 terraform {
   backend "gcs" {
     bucket = "homelab-ng"
-    # prefix kept as terraform/unifi/offsite to preserve existing GCS state (path != prefix by design)
     prefix = "terraform/unifi/offsite"
   }
   required_providers {
@@ -27,7 +26,6 @@ ephemeral "onepassword_item" "unifi" {
 }
 
 provider "onepassword" {
-  # Reads OP_SERVICE_ACCOUNT_TOKEN from the environment.
 }
 
 provider "unifi" {

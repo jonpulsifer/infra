@@ -1,6 +1,3 @@
-# Default posture: the module provisions the key, attestor, note and every grant.
-# Values are placeholders.
-
 module "supply_chain" {
   source = "../.."
 
@@ -17,7 +14,6 @@ module "supply_chain" {
 
   attestor_viewers = ["serviceAccount:terraform@admin-project.iam.gserviceaccount.com"]
 
-  # Empty on first bootstrap; a vessel's agent joins once that vessel enables the API.
   verifier_agents = ["serviceAccount:service-000000000000@gcp-sa-binaryauthorization.iam.gserviceaccount.com"]
 
   registry_readers = [
@@ -27,7 +23,6 @@ module "supply_chain" {
   ]
 }
 
-# What the vessel module and the installation manifest take from here.
 output "attestor" {
   value = module.supply_chain.attestor
 }

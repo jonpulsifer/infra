@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// A cloud-init image gets its NoCloud seed now, on the Linux root, fetched
-// from fleetd with the UUID and the code.
 func TestRunSeedsACloudInitImage(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.addPart("nvme0n1", 1, 2048, 2048)
@@ -53,8 +51,6 @@ func TestRunSeedsACloudInitImage(t *testing.T) {
 	}
 }
 
-// A seed fleetd refuses leaves the image written without one, and the run
-// fails.
 func TestRunFailsWithoutASeed(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.addPart("nvme0n1", 1, 2048, 2048)

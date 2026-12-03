@@ -81,6 +81,7 @@ tsidp runs on spore, as [Identity](identity.md#people-on-the-tailnet) describes.
 ## Related
 
 - [Talos Linux](kubernetes/talos.md)
+- Decisions: [Kubernetes decisions](kubernetes/decisions.md)
 - [How changes ship](how-changes-ship.md)
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
 - [Get kubectl access](../runbooks/get-cluster-admin-access.md)

@@ -2,10 +2,6 @@ import { ChevronUp } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { cx, tw } from '~/lib/theme';
 
-/**
- * The reader on the left, the inspector on the right. Below 1100px the
- * inspector folds into a bottom sheet whose bar always names its subject.
- */
 export function Split({
   reader,
   inspector,

@@ -1,7 +1,3 @@
-/**
- * Labels principal ids for screens. The auto-deploy principal has no `users`
- * row, and an id that names nobody prints as itself.
- */
 import { inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { users } from '../db/schema.ts';

@@ -1,20 +1,11 @@
-/**
- * The records external-dns's `crd` and `gateway-httproute` sources would
- * publish from rendered objects. Which sources run is read from the cluster
- * manifests by `../external-dns-installation.ts`.
- */
 import { ANNOTATION_PREFIXES } from '../../../src/adapters/dns/cluster.ts';
 
-/** The controller as a cluster declares it. */
 export interface Controller {
   readonly cluster: string;
-  /** `--source=…`, as that cluster declares them. */
   readonly sources: readonly string[];
-  /** `--annotation-prefix=…`, or `null` when left to the version's default. */
   readonly annotationPrefix: string | null;
 }
 
-/** The keys one controller reads, built as external-dns builds them. */
 function keysOf(controller: Controller) {
   const prefix = controller.annotationPrefix;
   if (prefix === null) {
@@ -47,7 +38,6 @@ export interface ClusterObject {
 export interface GatewayStatus {
   name: string;
   namespace: string;
-  /** `status.addresses[*].value` — the route source's fallback target. */
   addresses: readonly string[];
   annotations?: Record<string, string>;
 }
@@ -57,30 +47,22 @@ export interface PublishedRecord {
   recordType: string;
   targets: readonly string[];
   proxied: boolean;
-  /** `crd/<name>` or `httproute/<name>`: the source and the object it read. */
   claimedBy: string;
 }
 
 export interface Publication {
   readonly records: readonly PublishedRecord[];
-  /** Names more than one source claimed, which soft-errors a whole-zone sync. */
   readonly contended: readonly string[];
 }
 
-/**
- * The hold-out annotation under every prefix, since its key is the prefix plus
- * `controller`. Every writer here sets all of them.
- */
 export const CONTROLLER_KEYS = ANNOTATION_PREFIXES.map(
   (prefix) => `${prefix}controller`,
 );
 
-/** Upstream's `ControllerValue`, which no flag changes. */
 export const CONTROLLER_ID = 'dns-controller';
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-/** What the controller would publish for one namespace's objects. */
 export function publish(
   objects: readonly ClusterObject[],
   gateways: readonly GatewayStatus[],
@@ -105,7 +87,6 @@ export function publish(
   };
 }
 
-/** The `crd` source: `spec.endpoints`, verbatim. */
 function fromEndpoints(
   objects: readonly ClusterObject[],
   keys: Keys,
@@ -136,10 +117,6 @@ function fromEndpoints(
   return records;
 }
 
-/**
- * The `gateway-httproute` source: one endpoint per hostname, targeted at the
- * parent Gateway. Listener matching is skipped: the Gateway's wildcard covers it.
- */
 function fromRoutes(
   objects: readonly ClusterObject[],
   gateways: readonly GatewayStatus[],
@@ -153,7 +130,6 @@ function fromRoutes(
     for (const hostname of object.spec?.hostnames ?? []) {
       records.push({
         dnsName: hostname,
-        // One record type for the set, from its first target, as the source does.
         recordType: suitableType(targets[0] as string),
         targets,
         proxied: proxied(object.metadata.annotations, keys),
@@ -164,7 +140,6 @@ function fromRoutes(
   return records;
 }
 
-/** The Gateway's stated target, else the address it reports for itself. */
 function parentTargets(
   route: ClusterObject,
   gateways: readonly GatewayStatus[],
@@ -186,10 +161,6 @@ function parentTargets(
   return targets;
 }
 
-/**
- * Upstream documents this skip for the route source only; applying it to `crd`
- * too can only make the model publish less.
- */
 function heldOut(object: ClusterObject, keys: Keys): boolean {
   const claimed = object.metadata.annotations?.[keys.controller];
   return claimed !== undefined && claimed !== CONTROLLER_ID;
@@ -202,7 +173,6 @@ function proxied(
   return config?.[keys.proxied] === 'true';
 }
 
-/** An address is an address record; anything else is a name. */
 function suitableType(target: string): string {
   if (IPV4.test(target)) return 'A';
   return target.includes(':') ? 'AAAA' : 'CNAME';

@@ -18,8 +18,6 @@ func mustHex(t *testing.T, s string) []byte {
 	return b
 }
 
-// Pins Go's hkdf.Extract argument order. Swapped arguments still give
-// well-formed output that disagrees with every other implementation.
 func TestRFC5869Case1(t *testing.T) {
 	ikm := mustHex(t, strings.Repeat("0b", 22))
 	salt := mustHex(t, "000102030405060708090a0b0c")
@@ -42,7 +40,6 @@ func TestRFC5869Case1(t *testing.T) {
 	}
 }
 
-// The age specification's published example pair.
 func TestAgeSpecExample(t *testing.T) {
 	const (
 		identity  = "AGE-SECRET-KEY-1GFPYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPQ4EGAEX"
@@ -98,13 +95,9 @@ func TestBIP39WordlistIdentity(t *testing.T) {
 	}
 }
 
-// specLeaf is one leaf row of a SPEC.md test vector.
 type specLeaf struct {
-	path string
-	// Also the ed25519 seed or the bip39 entropy, per key type.
-	okm string
-	// One group is set, per key type: pub for ed25519, identity and recipient
-	// for age, mnemonic for bip39.
+	path                               string
+	okm                                string
 	pub, identity, recipient, mnemonic string
 }
 
@@ -122,8 +115,6 @@ type specVector struct {
 	branches []specBranch
 }
 
-// SPEC.md's published vectors verbatim. The PRKs localise a disagreement to one
-// derivation level.
 var specVectors = []specVector{
 	{
 		name:   "A",
@@ -269,7 +260,6 @@ func TestSpecVectors(t *testing.T) {
 							t.Errorf("%s mnemonic = %q", l.path, m.Mnemonic)
 						}
 					}
-					// A branch holder and the master holder derive the same key.
 					fromMaster, err := MintFromMaster(master, l.path)
 					if err != nil {
 						t.Fatal(err)

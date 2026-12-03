@@ -1,5 +1,3 @@
-// Mounts a live `react-dom/client` root: these bugs are state kept across
-// re-renders of one instance, which `renderToStaticMarkup` never runs.
 import {
   afterAll,
   beforeAll,
@@ -26,7 +24,6 @@ function findButton(
   match: (text: string) => boolean,
 ): FakeNode | null {
   if (root.nodeType === ELEMENT_NODE && match(root.textContent)) {
-    // The deepest match wins, so the button is returned, not an ancestor.
     const child = root.childNodes.find(
       (c) => c.nodeType === ELEMENT_NODE && match(c.textContent),
     );
@@ -39,8 +36,6 @@ function findButton(
   return null;
 }
 
-// Deferred, because the last test is about when a response lands relative to
-// a navigation.
 const pending = new Map<number, (deploy: DeployView) => void>();
 
 function answerFor(id: number): Promise<unknown> {
@@ -60,20 +55,16 @@ async function answer(id: number, deploy: DeployView): Promise<void> {
   });
 }
 
-// Installed in `beforeAll`, not at import, so two mounted-test files never
-// restore each other's globals.
 let dom: DomShim;
 
 beforeAll(() => {
   dom = installDomShim({
-    // `subscribeAttempt` opens one after the first read; nothing here pushes events.
     WebSocket: class {
       onmessage: unknown = null;
       onclose: unknown = null;
       onerror: unknown = null;
       close(): void {}
     },
-    // The Deploy id is in the body; the path names only the command.
     fetch: async (_url: string, init?: { body?: string }) => {
       const { id } = JSON.parse(init?.body ?? '{}') as { id?: number };
       if (id === undefined) throw new Error('a command asked for no id');
@@ -86,8 +77,6 @@ afterAll(() => dom.restore());
 
 describe('Transcript re-derives open on a build status change', () => {
   test('a running LIVE_TEXT build that turns failed springs the transcript open', () => {
-    // A LIVE_TEXT runner releases log lines while `status` is still `running`,
-    // so `Transcript` mounts before the build is red or green.
     const runningView: DeployView = {
       ...DEPLOY_SCENARIOS.building,
       build: { ...DEPLOY_SCENARIOS.buildFailed.build, status: 'running' },
@@ -105,14 +94,12 @@ describe('Transcript re-derives open on a build status change', () => {
     const trigger = () =>
       findButton(container, (text) => text.includes(`${runnerName} output`));
 
-    // `Transcript` is shut on green and open on red; `running` starts it shut.
     expect(trigger()?.getAttribute('data-state')).toBe('closed');
 
     act(() => {
       root.render(<DeployDetail view={failedView} />);
     });
 
-    // React does not re-run a `useState` initializer on update, so an effect opens it.
     expect(trigger()?.getAttribute('data-state')).toBe('open');
 
     act(() => {
@@ -121,11 +108,8 @@ describe('Transcript re-derives open on a build status change', () => {
   });
 });
 
-// `DeployDetail` seeds several `useState`s from its view, so a newer view must
-// replace each of them.
 describe('the mounted Deploy screen replaces what a newer view says', () => {
   test('a running build going red moves phase, diagnosis, checklist and log together', () => {
-    // The one fixture transition that moves phase, diagnosis, checklist and log at once.
     const building: DeployView = DEPLOY_SCENARIOS.building;
     const failed: DeployView = DEPLOY_SCENARIOS.buildFailed;
 
@@ -140,10 +124,8 @@ describe('the mounted Deploy screen replaces what a newer view says', () => {
     expect(screen()).toContain(building.phaseWord);
     expect(screen()).toContain(building.headline);
     expect(screen()).not.toContain('BUILD_FAILED');
-    // The deploy checklist, and the build checklist with `run build` still going.
     expect(screen()).toContain(`Resources on ${building.target}`);
     expect(screen()).toContain('14s');
-    // A `LIVE_STATUS` runner releases no log text until the run ends.
     expect(screen()).toContain('reports step status live');
     expect(screen()).not.toContain('Failed to compile');
 
@@ -159,7 +141,6 @@ describe('the mounted Deploy screen replaces what a newer view says', () => {
     expect(screen()).not.toContain(`Resources on ${failed.target}`);
     expect(screen()).toContain('2.9s');
     expect(screen()).not.toContain('14s');
-    // The log text is reachable only because `Transcript` opens on red.
     expect(screen()).not.toContain('reports step status live');
     expect(screen()).toContain('Failed to compile');
 
@@ -169,8 +150,6 @@ describe('the mounted Deploy screen replaces what a newer view says', () => {
   });
 });
 
-// Deploy to Deploy changes one prop, so only the route table's key remounts the
-// screen; these mount the table, which writes that key.
 describe('switching between two Deploys of one App', () => {
   const previous: DeployView = {
     ...DEPLOY_SCENARIOS.buildFailed,
@@ -216,7 +195,6 @@ describe('switching between two Deploys of one App', () => {
 
     screen.show('/deploys/43');
 
-    // Before 43 answers, none of 42's evidence remains.
     expect(screen.text()).not.toContain(previous.headline);
     expect(screen.text()).not.toContain('BUILD_FAILED');
     expect(screen.text()).not.toContain('Failed to compile');
@@ -232,8 +210,6 @@ describe('switching between two Deploys of one App', () => {
   });
 
   test('a read for the Deploy you left cannot write into the one on screen', async () => {
-    // A read for 42 can land after 43 renders; the remount leaves it no state
-    // to write into.
     const screen = mount();
     screen.show('/deploys/42');
 

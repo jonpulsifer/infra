@@ -1,7 +1,3 @@
-/**
- * The browser-safe half of the streams: paths and message types. Every import
- * is `import type`, which keeps the database out of the client bundle.
- */
 import type { RuntimeLogPage } from '../adapters/deploy/contract.ts';
 import type {
   AttemptLogCursor,
@@ -18,10 +14,8 @@ export const STREAM_PATHS = [
   FUNCTION_LOG_STREAM_PATH,
 ] as const;
 
-/** A `text/plain` GET, so it is not in {@link STREAM_PATHS}. */
 export const ATTEMPT_LOG_TEXT_PATH = '/internal/streams/build-attempt.txt';
 
-/** One page of a build's or a deploy's log, never both. */
 export interface AttemptStreamMessage {
   readonly kind: 'attempt';
   readonly entries: readonly AttemptLogEntry[];
@@ -29,7 +23,6 @@ export interface AttemptStreamMessage {
   readonly terminal: boolean;
 }
 
-/** Sent just before the server closes the socket with 1011. */
 export interface StreamErrorMessage {
   readonly kind: 'error';
   readonly message: string;

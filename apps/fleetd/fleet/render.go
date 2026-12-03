@@ -1,8 +1,5 @@
 package fleet
 
-// .github/scripts/talos-render-parity.sh checks the renderer against the Talos
-// root.
-
 import (
 	"bytes"
 	"context"
@@ -22,37 +19,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ClassInputs is one class's entry in the Talos root's class_inputs output:
-// everything a fresh install's config is rendered from except the node's own
-// facts and the secrets. The patches are in the order the root applies them.
 type ClassInputs struct {
-	MachineType       string `json:"machine_type"`
-	ClusterName       string `json:"cluster_name"`
-	ClusterEndpoint   string `json:"cluster_endpoint"`
-	TalosContract     string `json:"talos_contract"`
-	KubernetesVersion string `json:"kubernetes_version"`
-	InstallerImage    string `json:"installer_image"`
-	DNSZone           string `json:"dns_zone"`
-	// ConfigPatches come before the node's own document: the cluster's, and
-	// the control plane's for that machine type.
-	ConfigPatches []string `json:"config_patches"`
-	// TPMPatches follow the node document on a node with a TPM 2.0.
-	TPMPatches []string `json:"tpm_patches"`
-	// ClassPatches come last: the class's own, such as its EPHEMERAL size.
-	ClassPatches []string `json:"class_patches"`
-	// Labels are the class's node labels; TPMLabels join them on a TPM node.
-	Labels    map[string]string `json:"labels"`
-	TPMLabels map[string]string `json:"tpm_labels"`
-	// Taints are the class's node taints, key to "value:Effect", as the
-	// workload the class names declares them.
-	Taints map[string]string `json:"taints"`
-	// NodeNetwork is how the node document gives a node its static address,
-	// or nil for a cluster whose nodes take theirs by DHCP.
-	NodeNetwork *NodeNetwork `json:"node_network"`
+	MachineType       string            `json:"machine_type"`
+	ClusterName       string            `json:"cluster_name"`
+	ClusterEndpoint   string            `json:"cluster_endpoint"`
+	TalosContract     string            `json:"talos_contract"`
+	KubernetesVersion string            `json:"kubernetes_version"`
+	InstallerImage    string            `json:"installer_image"`
+	DNSZone           string            `json:"dns_zone"`
+	ConfigPatches     []string          `json:"config_patches"`
+	TPMPatches        []string          `json:"tpm_patches"`
+	ClassPatches      []string          `json:"class_patches"`
+	Labels            map[string]string `json:"labels"`
+	TPMLabels         map[string]string `json:"tpm_labels"`
+	Taints            map[string]string `json:"taints"`
+	NodeNetwork       *NodeNetwork      `json:"node_network"`
 }
 
-// NodeNetwork is the link, prefix length and gateway of a node's static
-// address; the address itself is the node's own.
 type NodeNetwork struct {
 	Link         string `json:"link"`
 	PrefixLength int    `json:"prefix_length"`
@@ -81,8 +64,6 @@ func (c ClassInputs) validate() error {
 	return nil
 }
 
-// LoadClassInputs reads the file that `mise run render-class-inputs` writes.
-// A class whose inputs do not validate is refused at load.
 func LoadClassInputs(path string) (map[string]ClassInputs, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -100,9 +81,6 @@ func LoadClassInputs(path string) (map[string]ClassInputs, error) {
 	return inputs, nil
 }
 
-// WorkerSecrets is what a worker's config carries from the cluster's secrets
-// bundle: tokens, identifiers and CA certificates, never a CA key. The file
-// has the bundle's own shape, so the full bundle is a valid superset.
 type WorkerSecrets struct {
 	Cluster struct {
 		ID     string `yaml:"id"`
@@ -124,9 +102,6 @@ type WorkerSecrets struct {
 	} `yaml:"certs"`
 }
 
-// values lists the secrets a worker config carries, in the form the rendered
-// config prints them: the tokens and identifiers verbatim, the os CA as the
-// bundle's base64, and the Kubernetes CA as the PEM that acceptedCAs quotes.
 func (w WorkerSecrets) values() (map[string]string, error) {
 	k8s, err := base64.StdEncoding.DecodeString(w.Certs.K8s.Crt)
 	if err != nil {
@@ -157,7 +132,6 @@ func parseWorkerSecrets(b []byte) (WorkerSecrets, error) {
 	return w, err
 }
 
-// LoadWorkerSecrets reads the worker subset, or the full bundle.
 func LoadWorkerSecrets(path string) (WorkerSecrets, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -170,11 +144,6 @@ func LoadWorkerSecrets(path string) (WorkerSecrets, error) {
 	return w, nil
 }
 
-// LoadBundle checks the full secrets bundle a control-plane render reads:
-// every CA key and the secretbox secret are present, and its worker values
-// are the worker secrets', so both files are of one cluster. A control plane
-// rendered from a worker subset, or from another cluster's bundle, would
-// never join.
 func LoadBundle(path string, worker WorkerSecrets) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -216,10 +185,6 @@ func LoadBundle(path string, worker WorkerSecrets) error {
 	return nil
 }
 
-// Node is what a render takes from a NetBox device: its name, serial, class,
-// install disk, TPM spec version ("2.0" for a node that seals its disks) and
-// primary IPv4 address. A worker also takes its own bootstrap token, which
-// its config carries as cluster.token in place of the cluster's.
 type Node struct {
 	Name           string
 	Serial         string
@@ -230,29 +195,16 @@ type Node struct {
 	BootstrapToken string
 }
 
-// Renderer turns a node into its machine config.
 type Renderer interface {
 	Classes() []string
-	// MachineType is a class's controlplane or worker, or "" for a class the
-	// inputs do not name.
 	MachineType(class string) string
 	Render(ctx context.Context, n Node) ([]byte, error)
 }
 
-// ErrNoBundle is a control-plane render on a server that holds only the
-// worker secrets.
 var ErrNoBundle = errors.New("a control-plane config needs the full secrets bundle, which this server does not hold")
 
-// ErrNoClass is a node whose class the class inputs do not name.
 var ErrNoClass = errors.New("the node's class is not in the class inputs")
 
-// Talosctl renders with `talosctl gen config --with-secrets`, the recipe that
-// matches the Talos provider byte for byte. A worker is rendered from a
-// throwaway bundle, and the six values a worker config carries are then
-// replaced with the real ones, so the server needs no CA key for it. Its
-// bootstrap token is the node's own, never the bundle's. A
-// control plane is rendered from the full bundle at BundlePath, as the Talos
-// root renders it; without one it is refused.
 type Talosctl struct {
 	Bin        string
 	BundlePath string
@@ -264,7 +216,6 @@ type Talosctl struct {
 	decoyValues map[string]string
 }
 
-// Init makes the throwaway bundle. The server keeps one per process.
 func (t *Talosctl) Init(ctx context.Context) error {
 	out, err := t.run(ctx, nil, "gen", "secrets", "-o", "-")
 	if err != nil {
@@ -342,7 +293,6 @@ func (t *Talosctl) Render(ctx context.Context, n Node) ([]byte, error) {
 	return substitute(out, t.decoyValues, real)
 }
 
-// gen renders with a bundle file; genWith with the bundle's bytes.
 func (t *Talosctl) gen(ctx context.Context, bundlePath, machineType, cluster, endpoint, contract, kubernetes string, patches []string) ([]byte, error) {
 	bundle, err := os.ReadFile(bundlePath)
 	if err != nil {
@@ -358,7 +308,6 @@ func (t *Talosctl) genWith(ctx context.Context, bundle []byte, machineType, clus
 	}
 	defer os.RemoveAll(dir)
 
-	// --config-patch would patch both machine types; the provider patches one.
 	flag := "--config-patch-worker"
 	if machineType == "controlplane" {
 		flag = "--config-patch-control-plane"
@@ -407,10 +356,6 @@ func (t *Talosctl) run(ctx context.Context, stdin []byte, args ...string) ([]byt
 	return stdout.Bytes(), nil
 }
 
-// substitute swaps every throwaway value in a rendered worker config for the
-// real one. Each must occur, and none may remain, or the config is refused:
-// a config with a throwaway token would never join the cluster, and one with
-// a leftover would be a quiet failure.
 func substitute(cfg []byte, decoy, real map[string]string) ([]byte, error) {
 	out := string(cfg)
 	for name, d := range decoy {
@@ -438,8 +383,6 @@ func substitute(cfg []byte, decoy, real map[string]string) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// replacePEM swaps an indented PEM block, as a YAML block scalar prints it,
-// line for line with another, keeping the indentation it finds.
 func replacePEM(out, decoy, real string) (string, error) {
 	dl := strings.Split(strings.TrimSpace(decoy), "\n")
 	rl := strings.Split(strings.TrimSpace(real), "\n")
@@ -469,8 +412,6 @@ func replacePEM(out, decoy, real string) (string, error) {
 	return "", errors.New("the render does not carry the throwaway certificate")
 }
 
-// nodeDocument is the node's own patch: the documents the Talos root's
-// talos-cluster module renders per node, from the node's facts.
 func nodeDocument(in ClassInputs, n Node) string {
 	labels := map[string]any{"bgp-enabled": "true"}
 	for k, v := range in.Labels {

@@ -36,8 +36,6 @@ func kubeletRequest(t *testing.T, cn string, edit func(*x509.CertificateRequest)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
 }
 
-// A kubelet client request is CN=system:node:<name> and O=system:nodes and
-// nothing else, for client authentication.
 func TestKubeletClientNode(t *testing.T) {
 	kubelet := []string{"digital signature", "client auth"}
 	good := kubeletRequest(t, "system:node:riptide", nil)
@@ -86,16 +84,12 @@ type joinCSR struct {
 	issued   bool
 }
 
-// fakeJoinAPI is the cluster as fleetd's account sees a join: the
-// bootstrap tokens fakeAPI keeps, and kubelet client CSRs it may list and
-// approve. A renewal, which a node asks for as itself, is in the list too.
 type fakeJoinAPI struct {
 	tokens fakeAPI
 
-	mu        sync.Mutex
-	csrs      map[string]*joinCSR
-	approvals []string
-	// subjects are ApprovalBinding's subjects; down fails its read.
+	mu          sync.Mutex
+	csrs        map[string]*joinCSR
+	approvals   []string
 	subjects    int
 	bindingDown bool
 }
@@ -193,9 +187,6 @@ func (f *fakeJoinAPI) issue(name string) {
 	f.csrs[name].issued = true
 }
 
-// newJoinTest is folly with riptide being installed, whose token fleetd
-// minted at testNow, shale and swell joined long ago, swell now
-// decommissioning, and optiplex the control plane.
 func newJoinTest(t *testing.T) (*Reconciler, *fakeNetBox, *fakeJoinAPI, *time.Time) {
 	t.Helper()
 	nb := &fakeNetBox{Devices: []map[string]any{
@@ -230,11 +221,6 @@ func journalFor(nb *fakeNetBox, part string) []string {
 	return out
 }
 
-// fleetd approves only the request a node's own token makes for that node,
-// and deletes the token once the kubelet has its certificate. Every other
-// bootstrap request waits, journaled on the devices it concerns; only one
-// from a token fleetd does not mint gets the command that approves it. A
-// renewal is the controller manager's.
 func TestApproveJoinsBindsTheCertificateToTheToken(t *testing.T) {
 	r, nb, api, clock := newJoinTest(t)
 	riptide := "system:bootstrap:" + JoinTokenID("riptide")
@@ -293,8 +279,6 @@ func TestApproveJoinsBindsTheCertificateToTheToken(t *testing.T) {
 		t.Errorf("the approval's journal: %v", nb.Journals)
 	}
 
-	// The token is spent on its first approval: another request it makes
-	// in the minute before fleetd deletes it is refused.
 	api.csrs["second"] = &joinCSR{username: riptide, request: kubeletRequest(t, "system:node:riptide", nil), created: at.Add(time.Second)}
 	if err := r.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
@@ -303,8 +287,6 @@ func TestApproveJoinsBindsTheCertificateToTheToken(t *testing.T) {
 		t.Fatalf("a second request: approvals %v, journals %v", api.approvals, nb.Journals)
 	}
 
-	// The token lives until the certificate is issued and a minute has
-	// passed since the approval, for the kubelet to read it.
 	token := "bootstrap-token-" + JoinTokenID("riptide")
 	*clock = clock.Add(2 * time.Minute)
 	if err := r.Reconcile(t.Context()); err != nil {
@@ -335,8 +317,6 @@ func TestApproveJoinsBindsTheCertificateToTheToken(t *testing.T) {
 		t.Errorf("the spend's journal: %v", nb.Journals)
 	}
 
-	// The token is gone, so a new request with it waits, and nothing more
-	// is approved.
 	api.csrs["late"] = &joinCSR{username: riptide, request: kubeletRequest(t, "system:node:riptide", nil), created: clock.Add(-time.Second)}
 	if err := r.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
@@ -346,8 +326,6 @@ func TestApproveJoinsBindsTheCertificateToTheToken(t *testing.T) {
 	}
 }
 
-// An expired token approves nothing, and nor does a token fleetd has no
-// record of, as after a restart without a config directory.
 func TestApproveJoinsRefusesAnExpiredOrUnknownToken(t *testing.T) {
 	r, nb, api, clock := newJoinTest(t)
 	riptide := "system:bootstrap:" + JoinTokenID("riptide")
@@ -372,8 +350,6 @@ func TestApproveJoinsRefusesAnExpiredOrUnknownToken(t *testing.T) {
 	}
 }
 
-// The ledger keeps each node's newest token in its file across a restart,
-// and drops a record past its expiry.
 func TestJoinLedgerSurvivesARestart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "configs", joinLedgerFile)
 	l := &JoinLedger{File: file}
@@ -407,7 +383,6 @@ func TestJoinLedgerSurvivesARestart(t *testing.T) {
 	}
 }
 
-// A mint records the token with the API server's creation time.
 func TestMintRecordsTheToken(t *testing.T) {
 	api := &fakeAPI{created: testNow.Add(time.Second)}
 	c := api.server(t)
@@ -441,9 +416,6 @@ func approvalSubjectsMetric(t *testing.T, m *Metrics) string {
 	return ""
 }
 
-// Each pass reads the controller manager's approval binding before NetBox,
-// so its metric holds while NetBox does not answer: its subjects, or -1
-// when fleetd cannot read it. Without the cluster's API there is no metric.
 func TestApprovalBindingIsWatched(t *testing.T) {
 	r, _, api, _ := newJoinTest(t)
 	if err := r.Reconcile(t.Context()); err != nil {
@@ -472,7 +444,6 @@ func TestApprovalBindingIsWatched(t *testing.T) {
 	}
 }
 
-// The keys fleetd keeps to journal a CSR once go with the CSR.
 func TestReportedKeysGoWithTheirCSR(t *testing.T) {
 	r, nb, api, clock := newJoinTest(t)
 	api.csrs = map[string]*joinCSR{"cluster-wide": {username: "system:bootstrap:b3qcf7", request: kubeletRequest(t, "system:node:shale", nil), created: testNow}}

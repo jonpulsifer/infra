@@ -18,7 +18,6 @@ export interface BuildRouteContext {
   readonly token: TokenProvider;
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly env?: Record<string, string | undefined>;
-  /** `null` where this process has no database; the bosun route is then unavailable. */
   readonly outbox?: BosunOutbox | null;
 }
 

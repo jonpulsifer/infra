@@ -19,7 +19,6 @@ export default function Home() {
         description="Get started with Slingshot • Capture, inspect, diff, and replay webhooks safely"
       />
 
-      {/* What is Slingshot Section */}
       <Card className="border border-border/50 bg-card">
         <CardHeader>
           <CardTitle className="text-2xl font-bold flex items-center gap-2">
@@ -74,7 +73,6 @@ export default function Home() {
         </CardContent>
       </Card>
 
-      {/* Interactive Examples */}
       <Suspense
         fallback={
           <div className="flex items-center justify-center py-12">

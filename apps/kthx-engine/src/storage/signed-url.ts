@@ -1,8 +1,3 @@
-/**
- * V4 signed URLs, so a hosted runner can `curl` a depot object with no
- * credential. Signing uses IAM `signBlob`, which needs the federated principal
- * to hold `roles/iam.serviceAccountTokenCreator` on the impersonated account.
- */
 import {
   FederationError,
   type FederationOptions,
@@ -14,34 +9,22 @@ export { type GcsObject, parseGcsLocation };
 
 const STORAGE_HOST = 'storage.googleapis.com';
 
-/** RSA, because `signBlob` signs with the service account's RSA key. */
 const ALGORITHM = 'GOOG4-RSA-SHA256';
 
-/** GCS takes `auto` as the region. */
 const SCOPE_SUFFIX = 'auto/storage/goog4_request';
 
-/**
- * Ample for a runner to pull a bundle, and a URL leaked in run output has
- * expired by the time anyone reads it.
- */
 export const SIGNED_URL_TTL_SECONDS = 900;
 
 export interface SignedUrlInput {
-  /** `gs://bucket/object`. */
   readonly location: string;
   readonly federation: FederationOptions;
   readonly ttlSeconds?: number;
   readonly now?: () => Date;
 }
 
-/**
- * Signs a `gs://` location and returns anything else as is. Show operators
- * `location`, never the result: a signed URL is a bearer capability.
- */
 export async function fetchableBundleUrl(
   location: string,
   federation: FederationOptions | null | undefined,
-  /** The adapter's own transport, so a test's fake far side signs too. */
   fetch?: FederationOptions['fetch'],
 ): Promise<string> {
   if (parseGcsLocation(location) === null) return location;
@@ -56,7 +39,6 @@ export async function fetchableBundleUrl(
   });
 }
 
-/** Throws {@link FederationError}, like every other federated call. */
 export async function signedObjectUrl({
   location,
   federation,
@@ -76,7 +58,6 @@ export async function signedObjectUrl({
   const datestamp = timestamp.slice(0, 8);
   const scope = `${datestamp}/${SCOPE_SUFFIX}`;
 
-  // Only `host` is signed: the runner's `curl` would have to send any other.
   const query = canonicalQuery({
     'X-Goog-Algorithm': ALGORITHM,
     'X-Goog-Credential': `${signer}/${scope}`,
@@ -93,7 +74,6 @@ export async function signedObjectUrl({
     `host:${STORAGE_HOST}`,
     '',
     'host',
-    // GCS's literal for a payload left out of the signature.
     'UNSIGNED-PAYLOAD',
   ].join('\n');
 
@@ -108,10 +88,6 @@ export async function signedObjectUrl({
   return `https://${STORAGE_HOST}${path}?${query}&X-Goog-Signature=${signature}`;
 }
 
-/**
- * The account named in `impersonationUrl`. Without one there is no service
- * account whose key GCS could verify a signature against.
- */
 function signingServiceAccount(federation: FederationOptions): string {
   const url = federation.impersonationUrl;
   if (url === null) {
@@ -130,14 +106,11 @@ function signingServiceAccount(federation: FederationOptions): string {
   return decodeURIComponent(match[1]!);
 }
 
-/** `POST …:signBlob`, returning the signature hex-encoded as V4 wants it. */
 async function signBlob(
   federation: FederationOptions,
   serviceAccount: string,
   payload: string,
 ): Promise<string> {
-  // The federated token: signing as the impersonated account would need a
-  // token-creator grant on itself.
   const getToken = workloadIdentityToken({
     ...federation,
     impersonationUrl: null,
@@ -174,7 +147,6 @@ async function signBlob(
   return hex(bytesOfBase64(body.signedBlob));
 }
 
-/** V4's canonical query: percent-encoded pairs, sorted by encoded key. */
 function canonicalQuery(params: Record<string, string>): string {
   const encoded = new Map(
     Object.entries(params).map(
@@ -187,10 +159,6 @@ function canonicalQuery(params: Record<string, string>): string {
     .join('&');
 }
 
-/**
- * `encodeURIComponent` leaves `!'()*` alone; V4 needs them escaped, or the
- * signature covers a different string than the URL carries.
- */
 function encodeComponent(value: string): string {
   return encodeURIComponent(value).replace(
     /[!'()*]/g,
@@ -198,12 +166,10 @@ function encodeComponent(value: string): string {
   );
 }
 
-/** As {@link encodeComponent}, but `/` stays a path separator. */
 function encodePath(value: string): string {
   return value.split('/').map(encodeComponent).join('/');
 }
 
-/** `YYYYMMDDTHHMMSSZ`, the only timestamp form V4 accepts. */
 function basicIso(at: Date): string {
   return `${at.toISOString().replace(/[-:]/g, '').split('.')[0]}Z`;
 }

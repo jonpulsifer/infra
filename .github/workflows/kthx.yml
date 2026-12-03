@@ -1,6 +1,3 @@
-# The build caller for this repository, where uploaded archives build. A direct
-# dispatch of the reusable workflow would run the default branch; the local
-# `uses:` runs it at this file's own commit.
 name: kthx
 run-name: kthx ${{ inputs.correlation }}
 
@@ -24,8 +21,6 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/kthx-engine-build.yml
-    # workflow_call passes only the secrets it is given, including the optional
-    # KTHX_ENGINE_BUILD_SEAL_KEY. `inherit` is safe: the callee is in this repo.
     secrets: inherit
     with:
       spec: ${{ inputs.spec }}

@@ -27,9 +27,9 @@ CACHE_TTL_SECONDS = 15
 STALE_AFTER_SECONDS = 300
 HOT_TEMP_C = 75
 
-FRAME_MS = 100  # divided by scale on 2x
-PAGE_FRAMES = 30  # ~3s per held page at 1x
-BLINK_FRAMES = 5  # toggle blinking elements every ~0.5s
+FRAME_MS = 100
+PAGE_FRAMES = 30
+BLINK_FRAMES = 5
 
 FONTS = {
     1: {"big": "6x13", "small": "tom-thumb"},
@@ -45,7 +45,6 @@ COLOR_LABEL = "#9ab8d8"
 COLOR_CLOCK = "#ffb300"
 COLOR_HEADER_BG = "#101820"
 
-# status -> (lit color, unlit color). Only the two failure states blink.
 STATUS_COLORS = {
     "down": (COLOR_BAD, "#401010"),
     "notready": (COLOR_WARN, "#403010"),
@@ -79,7 +78,6 @@ def main(config):
 
     pages = []
     if st["trouble"]:
-        # problems first: what is wrong, then where
         pages.append(page_alerts(st, ctx))
         pages.append(page_nodes(st, ctx))
         if show_phone:
@@ -99,9 +97,6 @@ def main(config):
         if config.bool("show_cpu", True) and len(st["cpu_history"]) > 1:
             pages.append(page_cpu(st, ctx))
 
-    # A live call jumps the whole rotation: the display is a landline, and
-    # somebody picking up the handset is the most time-sensitive thing it
-    # can show.
     if st["pbx"]["on_air"]:
         pages.insert(0, page_on_air(st, ctx))
 
@@ -143,7 +138,6 @@ def display_state(snap):
     counts = snap.get("alert_counts", {})
     pbx = pbx_state(snap.get("pbx") or {})
 
-    # In alert-page order: what is firing, then which machines, then which paths.
     problems = []
     for alert in snap.get("alerts", []):
         if alert.get("severity") in ["critical", "warning"]:

@@ -45,14 +45,12 @@
 
 :root {
   --radius: 0.625rem;
-  /* Light mode (fallback) */
   --background: oklch(1 0 0);
   --foreground: oklch(0.129 0.042 264.695);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.129 0.042 264.695);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.129 0.042 264.695);
-  /* Violet theme: rgb(109, 40, 217) */
   --primary: rgb(109 40 217);
   --primary-foreground: rgb(255 255 255);
   --secondary: oklch(0.968 0.007 247.896);
@@ -81,48 +79,38 @@
 }
 
 .dark {
-  /* Rich dark background with subtle violet tint */
   --background: oklch(0.11 0.015 270);
   --foreground: oklch(0.98 0.005 270);
 
-  /* Elevated cards with violet glow */
   --card: oklch(0.15 0.02 270);
   --card-foreground: oklch(0.98 0.005 270);
 
   --popover: oklch(0.15 0.02 270);
   --popover-foreground: oklch(0.98 0.005 270);
 
-  /* Vibrant violet primary */
   --primary: rgb(139 92 246);
-  /* Lighter violet for dark mode */
   --primary-foreground: rgb(255 255 255);
 
-  /* Rich secondary with violet accent */
   --secondary: oklch(0.22 0.03 270);
   --secondary-foreground: oklch(0.95 0.01 270);
 
-  /* Muted with violet undertone */
   --muted: oklch(0.18 0.02 270);
   --muted-foreground: oklch(0.65 0.03 270);
 
-  /* Accent with violet */
   --accent: oklch(0.25 0.04 270);
   --accent-foreground: oklch(0.98 0.005 270);
 
   --destructive: oklch(0.65 0.22 25);
-  /* Softer borders - reduced contrast for easier on eyes */
   --border: oklch(0.2 0.015 270 / 0.15);
   --input: oklch(0.2 0.02 270);
   --ring: rgb(139 92 246);
 
-  /* Vibrant chart colors */
   --chart-1: oklch(0.65 0.2 280);
   --chart-2: oklch(0.7 0.18 260);
   --chart-3: oklch(0.75 0.15 240);
   --chart-4: oklch(0.6 0.25 300);
   --chart-5: oklch(0.55 0.22 320);
 
-  /* Sidebar with rich dark violet */
   --sidebar: oklch(0.12 0.018 270);
   --sidebar-foreground: oklch(0.95 0.01 270);
   --sidebar-primary: rgb(139 92 246);
@@ -142,7 +130,6 @@
     @apply bg-background text-foreground;
   }
 
-  /* Smooth transitions */
   * {
     transition-property:
       color, background-color, border-color, text-decoration-color, fill, stroke;
@@ -152,7 +139,6 @@
 }
 
 @layer utilities {
-  /* Glow effects */
   .glow-primary {
     box-shadow:
       0 0 20px rgba(139, 92, 246, 0.3),
@@ -163,7 +149,6 @@
     box-shadow: 0 0 10px rgba(139, 92, 246, 0.2);
   }
 
-  /* Gradient backgrounds */
   .bg-gradient-violet {
     background: linear-gradient(
       135deg,
@@ -181,7 +166,6 @@
     );
   }
 
-  /* Animated gradient */
   @keyframes gradient-shift {
     0%,
     100% {
@@ -198,14 +182,12 @@
     animation: gradient-shift 3s ease infinite;
   }
 
-  /* Glass morphism effect */
   .glass {
     background: oklch(0.15 0.02 270 / 0.7);
     backdrop-filter: blur(10px);
     border: 1px solid oklch(0.25 0.02 270 / 0.3);
   }
 
-  /* Hover lift effect */
   .hover-lift {
     transition:
       transform 0.2s ease,

@@ -1,5 +1,3 @@
-// The deploy lock on an App: ordinary intents are refused, a rollback sets the
-// lock with its intent, and unlocking resumes the push the lock held back.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -65,7 +63,6 @@ function digest(seed: number): string {
   return `sha256:${seed.toString(16).padStart(64, '0')}`;
 }
 
-/** No build route: the workspace read asks for one and copes with `null`. */
 function registry(): AdapterRegistry {
   const adapter = new FakeDeployAdapter({ adapter: 'kubernetes' });
   const chain = new SupplyChainHarness();
@@ -150,8 +147,6 @@ async function fixture(options: { readonly adopted?: string } = {}) {
   };
 }
 
-// `createdAt` defaults to the database clock. Pass one before `FROZEN` when a
-// Build written later through the command clock must be the newest.
 async function succeededBuild(
   componentId: string,
   seed: number,
@@ -177,7 +172,6 @@ async function succeededBuild(
   return build!;
 }
 
-/** Records what it was asked to stage; fetches nothing. */
 class FakeSourceStager implements RepositorySourceStager {
   readonly staged: Array<{ repository: string; commit: string }> = [];
 
@@ -265,7 +259,6 @@ describe('a locked App refuses ordinary deploys with the reason', () => {
     expect(result.failure.message).toContain(`'${app.name}' is locked`);
     expect(result.failure.message).toContain('change freeze until Monday');
 
-    // Refused before the intent is written.
     expect(
       await database()
         .db.select()
@@ -322,8 +315,6 @@ describe('a locked App refuses ordinary deploys with the reason', () => {
     );
     await setAppLock({ appId: app.id, reason: 'freeze' }, ctx);
 
-    // The fixture's Target reaches no store, and the value needs one before the
-    // deploy is judged.
     const store = new FakeSecretStore({
       adapter: manifest.secretStore.adapter,
     });
@@ -355,7 +346,6 @@ describe('a locked App refuses ordinary deploys with the reason', () => {
       .from(configItems)
       .where(eq(configItems.componentId, component.id));
     expect(items).toEqual([{ key: 'TOKEN' }]);
-    // Only the Deploy placed before the lock.
     expect(await deploysOf(component.id)).toHaveLength(1);
   });
 });
@@ -378,7 +368,6 @@ describe('rollback goes through the lock, and sets it', () => {
     if (!rolled.ok) return;
     expect(rolled.value.supersededBuildId).toBe(newer.id);
 
-    // "requested" stays true if the Deploy then fails.
     const lock = await lockOf(app.id);
     expect(lock.lockReason).toContain(
       `rollback to Build ${older.id} requested`,
@@ -455,7 +444,6 @@ describe('rollback goes through the lock, and sets it', () => {
     const only = await succeededBuild(component.id, 14);
     await createDeploy({ ...pair, buildId: only.id }, ctx);
 
-    // The desired Build is not older than itself, so this is refused.
     const rolled = await rollbackDeploy({ ...pair, buildId: only.id }, ctx);
     expect(rolled.ok).toBe(false);
     expect((await lockOf(app.id)).lockReason).toBeNull();
@@ -468,8 +456,6 @@ describe('rollback goes through the lock, and sets it', () => {
     await createDeploy({ ...pair, buildId: older.id }, ctx);
     await createDeploy({ ...pair, buildId: newer.id }, ctx);
 
-    // A push whose checks passed while the App was unlocked, placed after the
-    // rollback commits its hold.
     const checked = await checkDeployable({ ...pair, buildId: newer.id }, ctx);
     expect(checked.ok).toBe(true);
     if (!checked.ok) return;
@@ -517,8 +503,6 @@ describe('rollback goes through the lock, and sets it', () => {
     expect(checked.ok).toBe(true);
     if (!checked.ok) return;
 
-    // The hold runs in the intent's transaction, so a failed hold takes the
-    // intent with it.
     await expect(
       placeIntent(ctx, checked.value, undefined, async () => {
         throw new Error('the App row could not be written');
@@ -564,7 +548,6 @@ describe('unlocking', () => {
 });
 
 describe('unlocking resumes the push the lock held back', () => {
-  /** A push App serving `commit`, with a Build of it dated before `FROZEN`. */
   async function servingPushApp(commit: string, seed: number) {
     const parts = await fixture({ adopted: commit });
     const build = await succeededBuild(
@@ -601,7 +584,6 @@ describe('unlocking resumes the push the lock held back', () => {
       lockedBy: null,
     });
 
-    // What the push would have done: build the commit, then deploy it.
     expect(unlocked.value.resumed).toEqual([
       {
         appId: app.id,
@@ -663,7 +645,6 @@ describe('unlocking resumes the push the lock held back', () => {
       'abc1111',
       new Date(FROZEN.getTime() - 60_000),
     );
-    // Unplaced, so it has nowhere to go.
     await ctx.db
       .insert(components)
       .values({ appId: app.id, name: 'cron', kind: 'job', schedule: '@daily' });
@@ -713,8 +694,6 @@ describe('unlocking resumes the push the lock held back', () => {
     await setAppLock({ appId: app.id, reason: 'freeze' }, ctx);
     await pushLands(repository.id, 'abd2222');
 
-    // The unlock is written before resuming, so a throw would leave the App
-    // unlocked with the second Component never dispatched.
     let faulted = false;
     const unlocked = await setAppLock(
       { appId: app.id, reason: null },
@@ -758,7 +737,6 @@ describe('unlocking resumes the push the lock held back', () => {
     await setAppLock({ appId: app.id, reason: 'freeze' }, ctx);
     await pushLands(repository.id, 'ddd4444');
 
-    // No source stager, so the resumed dispatch has nothing to stage into.
     const unlocked = await setAppLock({ appId: app.id, reason: null }, ctx);
     expect(unlocked.ok).toBe(true);
     if (!unlocked.ok) return;
@@ -788,7 +766,6 @@ describe('unlocking resumes the push the lock held back', () => {
     );
     await setAppLock({ appId: app.id, reason: 'freeze' }, ctx);
     await pushLands(repository.id, 'ab02222');
-    // Built while locked, so the build loop's deploy of it was refused.
     const held = await succeededBuild(component.id, 78, 'ab02222#1');
 
     const unlocked = await setAppLock({ appId: app.id, reason: null }, ctx);
@@ -841,8 +818,6 @@ describe('unlocking resumes the push the lock held back', () => {
   });
 
   test('after a rollback, the commit rolled away from is not redeployed', async () => {
-    // main is still at the newer Build's commit, so resuming would undo the
-    // rollback.
     const {
       app,
       repository,
@@ -952,8 +927,6 @@ describe('the workspace says what is pushed but not live', () => {
     const inStep = await getAppWorkspace({ name: app.id }, ctx);
     expect(inStep.ok).toBe(true);
     if (!inStep.ok) return;
-    // The manifest holds the GitHub host, so the read carries it for the commit
-    // link.
     expect(inStep.value.workspace.source).toEqual({
       branch: 'main',
       url: `${ctx.manifest.github.webBaseUrl}/${repository.fullName}`,
@@ -961,7 +934,6 @@ describe('the workspace says what is pushed but not live', () => {
     });
     expect(inStep.value.workspace.lock).toBeUndefined();
 
-    // Adopted, and nothing has built it yet.
     await pushLands(repository.id, 'bbb2222');
     await setAppLock({ appId: app.id, reason: 'freeze' }, ctx);
 
@@ -993,7 +965,6 @@ describe('the workspace says what is pushed but not live', () => {
     await optIn(app.id);
     await pushLands(repository.id, 'bbb2222');
 
-    // A failed Build of the push is no evidence: no Deploy follows it.
     const [failed] = await ctx.db
       .insert(builds)
       .values({

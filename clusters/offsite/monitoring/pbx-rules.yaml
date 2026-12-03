@@ -1,8 +1,4 @@
 ---
-# The offsite PBX, the troll agent's host: its pod and its one voip.ms trunk.
-# Warnings, because this site carries only strangers bound for the troll
-# agent, never an office line or 911. Five minutes, because a roll drops the
-# registration for up to a minute.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -15,8 +11,6 @@ spec:
     - name: pbx
       rules:
         - alert: PBXDown
-          # `sum by` gives both halves one label set. Asterisk exports the trunk
-          # alert's series, so only absent() sees a PBX that is gone.
           expr: sum by (namespace, job) (up{namespace="pbx", job="pbx-metrics"}) == 0 or absent(up{namespace="pbx", job="pbx-metrics"})
           for: 5m
           labels:

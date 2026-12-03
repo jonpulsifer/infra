@@ -1,13 +1,3 @@
-/**
- * `bun run evals` prints the ledger of mate's recorded steps by model, and
- * with `--model` replays the recorded tool decisions against each candidate.
- * It reads the session store at MATE_EVALS_DATABASE_URL in a read-only
- * session and nothing else of mate's: no thread is touched and the ChatGPT
- * sign-in in mate-db is never read. A candidate on OpenCode Go takes
- * OPENCODE_API_KEY; any other provider takes a pi-ai credential from the JSON
- * file MATE_EVALS_CREDENTIALS_FILE, keyed by provider id, which the replay
- * refreshes in place.
- */
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
@@ -62,7 +52,6 @@ export function instant(text: string, now: number): number {
   return parsed;
 }
 
-/** A flag that must be a whole number of at least 1. */
 export function count(flag: string, text: string): number {
   const value = Number(text);
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -73,11 +62,6 @@ export function count(flag: string, text: string): number {
   return value;
 }
 
-/**
- * pi-ai credentials in one JSON file keyed by provider id. Every write is
- * serialized, lands through a rename so a crash never truncates a rotated
- * refresh token, and leaves the file at mode 0600.
- */
 export class FileCredentialStore implements CredentialStore {
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -104,7 +88,6 @@ export class FileCredentialStore implements CredentialStore {
     await rename(temporary, this.path);
   }
 
-  /** Runs `fn` after every earlier write, so no two writes interleave. */
   private serialized<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.queue.then(fn);
     this.queue = run.catch(() => {});
@@ -196,7 +179,6 @@ async function main(): Promise<void> {
     );
   }
   const thinking = values.thinking as ThinkingLevel | undefined;
-  // One connection, read-only for its life: the evals never write mate-db.
   const sql = new SQL(url, { max: 1 });
   try {
     await sql`SET default_transaction_read_only = on`;

@@ -1,23 +1,14 @@
-/**
- * The conversation with ElevenLabs Speech Engine: the bridge streams the
- * owner's decoded voice up, and plays the engine's voice back. ElevenLabs
- * hears, decides when a turn ends, dials mate's brain for the words, and
- * speaks them. Logs carry counts, never audio or words.
- */
 import { downmixToMono, pcmRate, upsampleToStereo48k } from './audio.ts';
 import type { Log } from './log.ts';
 import type { Playback } from './playback.ts';
 
-/** Discord frames per `user_audio_chunk`: five 20 ms frames, 100 ms. */
 export const FRAMES_PER_CHUNK = 5;
 
 export interface Decoder {
-  /** One Opus packet to s16le 48 kHz stereo. */
   decode(opus: Buffer): Buffer;
   delete(): void;
 }
 
-/** What the bridge needs of a WebSocket, so a test can hand it a fake. */
 export type EngineSocket = Pick<
   WebSocket,
   | 'readyState'
@@ -30,14 +21,12 @@ export type EngineSocket = Pick<
 >;
 
 export interface EngineOptions {
-  /** `GET /v1/convai/conversation/get-signed-url` with the key; bounded. */
   signedUrl(signal: AbortSignal): Promise<string>;
   connect(url: string): EngineSocket;
   decoder(): Decoder;
   playback: Playback;
   log: Log;
   connectTimeoutMs: number;
-  /** Called once when the conversation ends for any reason. */
   onEnd(reason: string): void;
 }
 
@@ -73,7 +62,6 @@ export class EngineConversation {
     return this.socket?.readyState === OPEN;
   }
 
-  /** Fetches the signed URL and dials; a failure ends the conversation. */
   async start(): Promise<void> {
     const { log, connectTimeoutMs } = this.options;
     let url: string;
@@ -131,7 +119,6 @@ export class EngineConversation {
     };
   }
 
-  /** One of the owner's Opus frames, straight from Discord. */
   hear(opus: Buffer): void {
     this.counts.heardFrames += 1;
     if (!this.open || !this.decoder) return;
@@ -254,7 +241,6 @@ export interface SignedUrlOptions {
   readKey(): Promise<string>;
 }
 
-/** The signed URL for one conversation, from the ElevenLabs API. */
 export async function fetchSignedUrl(
   options: SignedUrlOptions,
   signal: AbortSignal,

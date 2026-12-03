@@ -1,6 +1,3 @@
-// The MCP tool list is the command registry, and the route reads nothing but
-// its own `authenticate`, so a browser cookie cannot open it. Every path here
-// refuses or answers before a handler runs; `unreachableContext` throws if one does not.
 import { describe, expect, spyOn, test } from 'bun:test';
 import { commandNames } from '../../src/commands/registry.ts';
 import type { Principal } from '../../src/commands/types.ts';
@@ -70,7 +67,6 @@ describe('the tool list is the registry', () => {
     const { result } = await call(authenticated, 'tools/list');
     for (const tool of result.tools) {
       expect(tool.inputSchema.type).toBe('object');
-      // A model chooses a tool by its description.
       expect(tool.description.length).toBeGreaterThan(0);
     }
   });
@@ -145,7 +141,6 @@ describe('an agent token cannot widen its own standing', () => {
   });
 
   describe('an endpoint the installation authenticates to is not the agent’s to name', () => {
-    // A connect or probe presents the installation's own credentials to these.
     const collector = 'https://collector.example.test';
     const calls = [
       ['connectTarget', clusterInput({ apiServer: collector })],
@@ -183,7 +178,6 @@ describe('an agent token cannot widen its own standing', () => {
 
 describe('protocol', () => {
   test('an unknown tool is a tool result, not a transport error', async () => {
-    // As a tool result, the model can read the refusal and pick a real tool.
     const { result } = await call(authenticated, 'tools/call', {
       name: 'noSuchCommand',
       arguments: {},

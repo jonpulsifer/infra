@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-/**
- * kthx: a directory becomes `https://<name>.kthx.dev`. A site is the folder
- * `<name>/` in the sites bucket, and `kthx deploy` writes it with the caller's
- * own Application Default Credentials. `KTHX_ORIGIN` points the client at
- * another apex, `KTHX_SITES_BUCKET` at another bucket.
- */
 import {
   existsSync,
   mkdirSync,
@@ -42,9 +36,7 @@ export const DEFAULT_SITES_BUCKET = 'bluenose-kthx-sites';
 export const sitesBucket = () =>
   process.env.KTHX_SITES_BUCKET?.trim() || DEFAULT_SITES_BUCKET;
 
-/** How a command asks a person something. Tests answer for them. */
 export interface Io {
-  /** A terminal is attached, so a question can be answered. */
   readonly tty: boolean;
   ask(question: string): string | null;
 }
@@ -58,7 +50,6 @@ export const terminal: Io = {
 
 let held: Credentials | null = null;
 
-/** Read once per process; `forgetCredentials` is for tests. */
 export function credentials(): Credentials {
   held ??= loadCredentials();
   return held;
@@ -76,8 +67,6 @@ function bucket(): Bucket {
   };
 }
 
-// Asked of the origin, since the zone may not be the origin's host. Never read
-// from the committed project: this URL is where `kthx dev` sends an ID token.
 let apex: Promise<{ url: string }> | null = null;
 
 export async function siteUrl(name: string): Promise<string> {
@@ -86,7 +75,6 @@ export async function siteUrl(name: string): Promise<string> {
   return `${protocol}//${name}.${host}`;
 }
 
-/** Only a missing file gets `fallback`; a corrupt one throws. */
 function readJson<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback;
   try {
@@ -96,10 +84,6 @@ function readJson<T>(path: string, fallback: T): T {
   }
 }
 
-/**
- * Reads `<dir>/kthx.json`, then `./kthx.json`, so `kthx deploy dist` in a
- * project root deploys the project's site.
- */
 function named(dir: string): string | undefined {
   for (const at of [join(dir, 'kthx.json'), 'kthx.json']) {
     const { name } = readJson<{ name?: unknown }>(at, {});
@@ -110,8 +94,6 @@ function named(dir: string): string | undefined {
         `${at} names ${JSON.stringify(name)}, which is not a name`,
       );
     }
-    // A cloned `kthx.json` becomes a hostname and an object prefix, so it must
-    // pass the server's name rule first.
     const problem = nameProblem(name);
     if (problem !== null) {
       throw new KthxError(
@@ -152,7 +134,6 @@ async function api<T>(
   return (await response.json().catch(() => ({}))) as T;
 }
 
-/** The same `adj-animal-NN` dice as the landing page. */
 const ADJ = 'plum brisk quiet amber loose tiny wired damp clever spare'.split(
   ' ',
 );
@@ -168,11 +149,6 @@ interface Standing {
   readonly why: string | null;
 }
 
-/**
- * The site's marker, written for `me` if the name is free. A name the server
- * reserves, or holds for a built app, is refused; one somebody already has
- * answers their marker, and the caller decides what that means.
- */
 async function claim(
   target: Bucket,
   name: string,
@@ -191,17 +167,11 @@ async function claim(
     const claimed = await claimMarker(target, name, me);
     if (claimed !== null) return claimed;
   }
-  // Taken, or lost the race to another claim: whose is it?
   const marker = await readMarker(target, name);
   if (marker !== null) return marker;
   throw new KthxError('TAKEN', `${name} is held for a built app`);
 }
 
-/**
- * The name for `dir`: its `kthx.json`, else `--name`, else a minted one that
- * is claimed here. `deploy` and `dev` write `kthx.json` to `.`, so a rebuilt
- * output directory keeps its name.
- */
 async function nameFor(
   dir: string,
   chosen: string | undefined,
@@ -273,10 +243,6 @@ const STARTER = `<!doctype html>
 const when = (iso: string | null): string =>
   iso === null ? 'never' : `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
-/**
- * Ownership is a courtesy: the owner's name is on the marker and anyone with
- * write access to the bucket may write over it, after saying so.
- */
 function overrule(
   marker: Marker,
   verb: 'Overwrite' | 'Delete',
@@ -312,7 +278,6 @@ export async function init(
       `${name} is owned by ${marker.owner || 'nobody'} (last deploy ${when(marker.deployed)})`,
     );
   }
-  // An existing SKILL.md may be hand-written, so it is never overwritten.
   const kept = !empty && existsSync(join(dir, 'SKILL.md'));
   if (!kept) writeFileSync(join(dir, 'SKILL.md'), await skill());
   if (empty) writeFileSync(join(dir, 'index.html'), STARTER);
@@ -337,7 +302,6 @@ export async function deploy(
   io: Io = terminal,
 ): Promise<Deployed> {
   const started = Date.now();
-  // Refused before anything is claimed or sent: a bad kthx.json, then files.
   named(dir);
   const files = collect(dir);
   const me = await credentials().email();
@@ -372,7 +336,6 @@ export async function deploy(
   };
 }
 
-/** One entry in the public directory. */
 interface Listed {
   readonly name: string;
   readonly url: string;
@@ -404,7 +367,6 @@ export async function ls(
   return marker;
 }
 
-/** What the server meters for the site; skipped when it cannot be asked. */
 async function usage(name: string): Promise<void> {
   const found = await credentials()
     .idToken()
@@ -464,11 +426,6 @@ async function listEverySite(): Promise<void> {
   }
 }
 
-/**
- * The name must be typed back. The owner's own site also goes from the
- * server, database and files included; anyone's folder then goes from the
- * bucket, marker last, and the name is free.
- */
 export async function rm(
   dir = '.',
   options: { force?: boolean } = {},
@@ -493,8 +450,6 @@ export async function rm(
       .idToken()
       .then((token) => api(`/api/sites/${name}`, { method: 'DELETE', token }))
       .catch((error: unknown) => {
-        // The bucket delete below still frees the name; the server drops the
-        // site's database and files when it sees the marker gone.
         const code = error instanceof KthxError ? error.code : String(error);
         console.log(
           faint(`  the server did not delete it (${code}); the bucket will`),
@@ -505,10 +460,6 @@ export async function rm(
   console.log(`  ${name} is gone, and the name is free`);
 }
 
-/**
- * Sends no credential: the server opens this to a login in `KTHX_ADMIN_LOGINS`
- * on the identity host. With no terminal, `prompt` returns null.
- */
 export async function nuke(
   { yes = false } = {},
   confirm = prompt,
@@ -526,7 +477,6 @@ export async function nuke(
       method: 'DELETE',
     });
   } catch (cause) {
-    // The server answers 404 when `KTHX_ADMIN_LOGINS` is empty.
     if (cause instanceof KthxError && cause.code === 'NOT_FOUND') {
       throw new KthxError(
         'NO_NUKE',
@@ -545,11 +495,8 @@ export async function openSite(dir = '.'): Promise<string> {
   console.log(`  ${link(url)}`);
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
   try {
-    // unref: the browser outlives this command.
     Bun.spawn([opener, url], { stdio: ['ignore', 'ignore', 'ignore'] }).unref();
-  } catch {
-    // No opener here; the URL is already printed.
-  }
+  } catch {}
   return url;
 }
 
@@ -607,8 +554,6 @@ if (import.meta.main) {
   }
   const [command, argument] = positionals;
   const dir = argument ?? '.';
-  // Started first so the request overlaps the command. It resolves `null` on any
-  // failure, so it never changes the output or the exit code.
   const nudge = updateNudge({
     origin: origin(),
     mine: buildId(),
@@ -619,7 +564,6 @@ if (import.meta.main) {
     if (values.version === true && command === undefined) {
       console.log(versionLine());
     } else if (command === undefined || values.help === true) {
-      // Bare `kthx` asks for help, so this exits 0.
       console.log(hello());
       console.log(USAGE);
     } else {
@@ -661,7 +605,6 @@ if (import.meta.main) {
           await nuke(values);
           break;
         case 'mcp':
-          // This build has no stdio MCP bridge, so point at the HTTP endpoint.
           console.error(
             `MCP: not in this build — point the editor at ${await siteUrl(nameOf(dir))}/api/mcp with an ID token: gcloud auth print-identity-token`,
           );

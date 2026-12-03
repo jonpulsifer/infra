@@ -9,23 +9,15 @@ import (
 	"strings"
 )
 
-// NetbootLink is the file name Smee offers a MAC while allowPXE is off.
 const NetbootLink = "netboot-not-allowed"
 
 var macName = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 
-// TFTPLinks keeps <Dir>/<mac>/netboot-not-allowed pointing at Target for
-// each MAC NetBox holds. Firmware that takes Smee's offer over the
-// network's DHCP fetches that path, and Target is the signed iPXE.
 type TFTPLinks struct {
 	Dir    string
 	Target string
 }
 
-// Sync makes the links match macs. It creates the missing ones, repoints
-// the wrong ones and removes the links of MACs not in macs. Only a
-// directory named for a MAC that holds nothing but the link is removed, so
-// the TFTP root's other files stay.
 func (t *TFTPLinks) Sync(macs []string) error {
 	want := map[string]bool{}
 	var errs []error

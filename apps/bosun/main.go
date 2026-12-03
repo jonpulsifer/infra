@@ -1,14 +1,3 @@
-// bosun keeps a warm pool of "skiffs" — ephemeral cloud-hypervisor microVMs,
-// each serving exactly one GitHub Actions job before halting. It is a peer
-// of apps/kthx-engine, not part of it.
-//
-// A JIT-registered runner is ephemeral by construction: GitHub hands an
-// already-booted skiff a matching job unprompted, so bosun never learns a
-// job was queued. There is no webhook, no queue listener, and no inbound
-// connectivity — bosun boots the configured warm count per class and
-// replaces each skiff after it halts. See pool.go for the mint/boot, poll,
-// and recycle halves of that loop; hull.go for the contract a hull declares,
-// and vmm.go for how that becomes cloud-hypervisor argv.
 package main
 
 import (
@@ -64,8 +53,6 @@ func main() {
 		logger.Error("sweep", "error", err)
 		os.Exit(1)
 	}
-	// Every boot mints a JIT config, so a GitHub outage at start leaves the pool
-	// short; the poll loop's top-up recovers it.
 	wanted := 0
 	for _, class := range cfg.Classes {
 		wanted += class.Warm
@@ -76,7 +63,6 @@ func main() {
 		logger.Info("warm pool filled", "classes", len(cfg.Classes), "booted", booted)
 	}
 
-	// Shutdown waits on this: buildLoop finishes a build in flight after ctx ends.
 	var buildDone chan struct{}
 	if cfg.KthxEngine != nil {
 		engineTokenRaw, err := os.ReadFile(cfg.KthxEngine.TokenFile)
@@ -102,8 +88,6 @@ func main() {
 
 	p.pollLoop(ctx)
 
-	// stop() restores default signal handling, so a second signal kills outright.
-	// The drain's GitHub calls need a context that outlives the run context.
 	stop()
 	logger.Info("draining", "timeout", cfg.DrainTimeout.String())
 	drainCtx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.DrainTimeout))

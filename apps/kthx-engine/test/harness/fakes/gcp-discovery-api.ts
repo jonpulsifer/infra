@@ -1,7 +1,3 @@
-/**
- * The Resource Manager, Cloud Storage and Cloud KMS APIs `GcpDiscovery` reads,
- * behind one `Fetcher` routed by host, as the client is given them.
- */
 import type { Fetcher } from '../../../src/adapters/deploy/cloud/http.ts';
 
 export interface FakeCryptoKey {
@@ -9,33 +5,23 @@ export interface FakeCryptoKey {
   readonly location: string;
   readonly ring: string;
   readonly name: string;
-  /** Defaults to `ASYMMETRIC_SIGN`; any other purpose must be filtered out. */
   readonly purpose?: string;
 }
 
-/** A refusal of everything one API is asked. */
 export interface FakeRefusal {
   readonly status: number;
-  /** `error.details[].reason`, such as `SERVICE_DISABLED`. */
   readonly reason?: string;
-  /**
-   * `error.details[].metadata.consumer`: the project the call bills, which may
-   * differ from the one in the URL.
-   */
   readonly consumer?: string;
   readonly message?: string;
 }
 
 export interface FakeGcpDiscoveryOptions {
   readonly token?: string;
-  /** Project ids Resource Manager lists as active, in order. */
   readonly projects?: readonly string[];
-  /** Listed as `DELETE_REQUESTED`. */
   readonly deletedProjects?: readonly string[];
   readonly buckets?: Readonly<Record<string, readonly string[]>>;
   readonly keyLocations?: Readonly<Record<string, readonly string[]>>;
   readonly keys?: readonly FakeCryptoKey[];
-  /** Items per page; set it small to exercise the client's page loop. */
   readonly pageSize?: number;
   readonly refuse?: {
     readonly resourceManager?: FakeRefusal;
@@ -148,7 +134,6 @@ export class FakeGcpDiscovery {
   ): Response {
     const refused = refusalOf(this.options.refuse?.keyManagement);
     if (refused !== null) return refused;
-    // /v1/projects/{p}/locations[/{l}/keyRings[/{r}/cryptoKeys]]
     const [version, projects, project, locations, location, rings, ring, keys] =
       segments;
     if (version !== 'v1' || projects !== 'projects' || project === undefined) {
@@ -206,7 +191,6 @@ export class FakeGcpDiscovery {
     return error(404, { message: 'no such route' });
   }
 
-  /** `pageToken` is the offset of the next page. */
   private page(
     key: string,
     all: readonly unknown[],

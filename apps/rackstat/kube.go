@@ -21,12 +21,10 @@ const (
 type kubeClient struct {
 	base   string
 	token  string
-	rootKS string // kustomization whose lastAppliedRevision represents "the repo"
+	rootKS string
 	client *http.Client
 }
 
-// newKubeClient builds a raw REST client from the in-cluster service account
-// mount; client-go would be a heavy dependency for two GETs.
 func newKubeClient() (*kubeClient, error) {
 	host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
 	if host == "" || port == "" {

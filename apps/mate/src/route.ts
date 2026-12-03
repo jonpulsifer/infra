@@ -1,10 +1,3 @@
-/**
- * mate's two models behind one `Models`. A request for the primary, ChatGPT,
- * tries it first; when ChatGPT fails before its first content, the same
- * request goes to the fallback inside the same step, so pi never sees the
- * failure. A breaker shared by every thread keeps requests off ChatGPT while
- * it is known down, and one request at a time tries it again, over SSE.
- */
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type AnyModel,
@@ -37,19 +30,16 @@ import {
 import { redact } from './redact.ts';
 
 export const CHATGPT_PROVIDER = 'openai-codex';
-/** Codex's first byte takes under a second; its slowest silent reasoning seen took ~45 s. */
 export const PRIMARY_TIMEOUT_MS = 120_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 export const TRANSIENT_MS = MINUTE_MS;
 export const STORE_MS = MINUTE_MS;
-/** The first wait on a usage limit that names no reset; each one after doubles it. */
 export const LIMIT_FIRST_MS = 5 * MINUTE_MS;
 export const REJECTED_FIRST_MS = 15 * MINUTE_MS;
 export const BACKOFF_MAX_MS = 2 * HOUR_MS;
 export const RESET_SLACK_MS = 30_000;
 export const RESET_MAX_MS = 7 * 24 * HOUR_MS;
-/** Sent over SSE only; the WebSocket path drops it. */
 const RESET_HEADER = 'x-codex-primary-reset-after-seconds';
 const USED_HEADER = 'x-codex-primary-used-percent';
 
@@ -66,11 +56,6 @@ export type RouteReason =
 
 export type Failure = Exclude<RouteReason, 'paused'>;
 
-/**
- * Why a request left ChatGPT, in words that read both after an em dash and
- * before a fallback's error. None matches pi's retry or overflow patterns, so
- * a fallback's error keeps its own retry verdict under the prefix.
- */
 export const REASONS: Readonly<Record<RouteReason, string>> = {
   limit: "ChatGPT's usage limit is reached",
   auth: "mate's ChatGPT sign-in stopped working",
@@ -81,7 +66,6 @@ export const REASONS: Readonly<Record<RouteReason, string>> = {
   paused: 'ChatGPT is paused',
 };
 
-/** The fallback's own error behind the router's clause, or null for none. */
 export function fallbackError(message: string): string | null {
   for (const words of Object.values(REASONS)) {
     if (!message.startsWith(`${words}; `)) continue;
@@ -93,12 +77,9 @@ export function fallbackError(message: string): string | null {
 }
 
 export interface RouteEvent {
-  /** pi's `${session}:${lane}`, absent on a request without one. */
   readonly sessionId?: string;
   readonly route: Route;
-  /** Why the fallback answers; null on the primary. */
   readonly reason: RouteReason | null;
-  /** The model that answers. */
   readonly model: Model<Api>;
 }
 
@@ -113,9 +94,7 @@ export type RouterNow =
       readonly route: 'fallback';
       readonly reason: RouteReason;
       readonly since: number;
-      /** When a request tries ChatGPT again; null waits for a sign-in. */
       readonly retryAt: number | null;
-      /** The HTTP status ChatGPT failed with, when it sent one. */
       readonly status: number | null;
     };
 
@@ -123,26 +102,16 @@ export interface RouterStatus {
   readonly primary: Model<Api>;
   readonly fallback: Fallback | null;
   readonly now: RouterNow;
-  /** Routed requests since mate started. */
   readonly requests: Readonly<Record<Route, number>>;
 }
 
 export interface ModelRouter {
   onRoute(listener: (event: RouteEvent) => void): () => void;
-  /**
-   * chatgpt.com refused the stored token. `again` is false the first time,
-   * when one forced rotation may mend it, and true when it refuses the token
-   * that came after, which no rotation mends.
-   */
   onTokenRefused(listener: (again: boolean) => void): () => void;
-  /** The owner's notice for the outage under way, once for each reason it takes. */
   claimNotice(): string | null;
-  /** A sign-in, a rotation or a logout: `stored` is false for a logout. */
   credentialChanged(stored: boolean): void;
-  /** OpenAI refused the refresh token, so ChatGPT stays off until a sign-in. */
   authBroken(): void;
   pause(untilMs: number): void;
-  /** Ends a pause, and lets the next request try ChatGPT if waiting would. */
   resume(): void;
   status(): RouterStatus;
 }
@@ -163,7 +132,6 @@ interface Outage {
   readonly since: number;
   reason: Failure;
   until: number | null;
-  /** The reset came from OpenAI, not from a backoff. */
   resetKnown: boolean;
   status: number | null;
 }
@@ -172,14 +140,11 @@ type Admission =
   | { readonly kind: 'primary'; readonly attempt: Attempt }
   | { readonly kind: 'fallback'; readonly reason: RouteReason };
 
-/** A request sent to ChatGPT, as the breaker admitted it. */
 interface Attempt {
   readonly trial: boolean;
-  /** The breaker's generation when it was admitted. */
   readonly generation: number;
 }
 
-/** What a primary request heard before its first content. */
 interface Heard {
   response: ProviderResponse | null;
   model: Model<Api> | null;
@@ -201,7 +166,6 @@ const TIMED_OUT = /timed? ?out|timeout/i;
 
 const unpricedModels = new WeakMap<Model<Api>, Model<Api>>();
 
-/** ChatGPT at list price would bill a flat-rate plan; its requests cost 0. */
 export function unpriced(model: Model<Api>): Model<Api> {
   if (model.provider !== CHATGPT_PROVIDER) return model;
   let free = unpricedModels.get(model);
@@ -223,11 +187,6 @@ function same(a: Model<Api>, b: Model<Api>): boolean {
   return a.provider === b.provider && a.id === b.id;
 }
 
-/**
- * Another model's reasoning is dropped from each assistant message that also
- * holds an answer or a call: pi would replay it as text the model said. A
- * model keeps its own, so Codex keeps its encrypted replay.
- */
 export function stripForeignThinking(
   context: Context,
   target: Model<Api>,
@@ -248,11 +207,6 @@ export function stripForeignThinking(
   return changed ? { ...context, messages } : context;
 }
 
-/**
- * A failure before content, by the HTTP status (SSE only) and then the text.
- * A limit's text wins over its status: OpenAI answers a plan without Codex
- * with the usage-limit text and a status of its own.
- */
 export function classify(
   message: AssistantMessage,
   status: number | null,
@@ -271,12 +225,10 @@ export function classify(
   return 'rejected';
 }
 
-/** How long until the limit resets, from the SSE header or the error's text. */
 export function resetAfterMs(
   message: AssistantMessage,
   response: ProviderResponse | null,
 ): number | null {
-  // Every SSE answer names the weekly window's reset, spent or not.
   const used = Number(response?.headers[USED_HEADER]);
   const header = Number(response?.headers[RESET_HEADER]);
   if (used >= 100 && Number.isFinite(header) && header > 0) {
@@ -294,10 +246,6 @@ function text(error: unknown): string {
   return error instanceof Error ? error.message : String(error ?? '');
 }
 
-/**
- * pi rejects a refresh with a ModelsError whose cause names the HTTP status.
- * 400, 401 and 403 are a dead refresh token; anything else may pass.
- */
 export function refreshFailure(error: unknown): RefreshFailure {
   if (error instanceof ModelsError && error.code === 'auth') {
     return { kind: 'store', why: 'mate-db' };
@@ -369,19 +317,12 @@ class Router implements ModelRouter {
   private readonly primary: Model<Api>;
   private outage: Outage | null = null;
   private outages = 0;
-  /** The reasons whose notice the outage under way has given. */
   private told: { readonly id: number; readonly reasons: Set<Failure> } | null =
     null;
-  /**
-   * Moves on at each sign-in change and each recovery. A request admitted
-   * before one failed on what it replaced, so its failure changes nothing.
-   */
   private generation = 0;
-  /** The request trying ChatGPT for the open outage. */
   private trying: Attempt | null = null;
   private limitStreak = 0;
   private rejectedStreak = 0;
-  /** The generation that asked for a forced rotation since ChatGPT last answered. */
   private refreshAsked: number | null = null;
   private pausedUntil: number | null = null;
   private pausedAt = 0;
@@ -435,7 +376,6 @@ class Router implements ModelRouter {
         notice = `${PRIMARY_REFUSING} ${answering} for a while. \`chatgpt status\` says why.`;
         break;
       default:
-        // A blip or mate-db: the log and the alerts cover them.
         return null;
     }
     told.add(open.reason);
@@ -572,7 +512,6 @@ class Router implements ModelRouter {
         admitted.attempt,
       );
     } finally {
-      // However it ended, a trial's place is free for the next request.
       this.release(admitted.attempt);
     }
   }
@@ -630,7 +569,6 @@ class Router implements ModelRouter {
           attempt,
         });
       }
-      // The first content, or an answer with none: ChatGPT has answered.
       committed = true;
       this.succeed(attempt);
       this.routed(options, 'primary', null, this.primary);
@@ -646,7 +584,6 @@ class Router implements ModelRouter {
     out.end(last ?? (await stream.result()));
   }
 
-  /** ChatGPT failed before any content. */
   private async early(
     out: AssistantMessageEventStream,
     call: Call,
@@ -660,7 +597,6 @@ class Router implements ModelRouter {
     const message = event.error;
     const aborted =
       message.stopReason === 'aborted' || options?.signal?.aborted === true;
-    // Stop and the turn's timeout end the request; pi compacts an overflow.
     if (aborted || isContextOverflow(message, this.primary.contextWindow)) {
       if (!aborted) this.succeed(attempt);
       else this.release(attempt);
@@ -675,7 +611,6 @@ class Router implements ModelRouter {
     this.options.log.warn('ChatGPT failed before answering', {
       reason,
       status,
-      // Auth errors can quote the sign-in; the rest say what was refused.
       ...(reason === 'auth' || reason === 'unconfigured'
         ? {}
         : { error: redact(plain(message.errorMessage ?? '')) }),
@@ -693,7 +628,6 @@ class Router implements ModelRouter {
     return this.toFallback(out, call, context, options, simple, reason);
   }
 
-  /** With no fallback, the primary's own failure, less any sign-in text. */
   private forward(
     out: AssistantMessageEventStream,
     options: SimpleStreamOptions | undefined,
@@ -732,7 +666,6 @@ class Router implements ModelRouter {
     let last: AssistantMessage | undefined;
     for await (const event of stream) {
       if (event.type === 'error' && event.error.stopReason === 'error') {
-        // The fallback's own words, under a fixed clause for ChatGPT's.
         last = {
           ...event.error,
           errorMessage: `${REASONS[reason]}; ${spec(model)}: ${event.error.errorMessage ?? 'the request failed'}`,
@@ -747,7 +680,6 @@ class Router implements ModelRouter {
     out.end(last ?? (await stream.result()));
   }
 
-  /** The sign-in, read from memory; a refresh due inside five minutes runs here. */
   private async probe(): Promise<Failure | null> {
     let auth: AuthResult | undefined;
     try {
@@ -779,14 +711,12 @@ class Router implements ModelRouter {
     return { kind: 'fallback', reason: open.reason };
   }
 
-  /** Frees the trial's place; true when `attempt` held it. */
   private release(attempt: Attempt): boolean {
     if (this.trying !== attempt) return false;
     this.trying = null;
     return true;
   }
 
-  /** An error after content: pi's retry decides, and the breaker still learns. */
   private lateFailure(
     message: AssistantMessage,
     heard: Heard,
@@ -796,7 +726,6 @@ class Router implements ModelRouter {
     const reason = classify(message, heard.response?.status ?? null);
     if (reason !== 'limit' && reason !== 'transient') return;
     this.options.metrics?.primaryFailed(reason);
-    // Its first content ended any trial it was.
     this.fail(
       reason,
       { trial: false, generation: attempt.generation },
@@ -807,7 +736,6 @@ class Router implements ModelRouter {
     );
   }
 
-  /** `attempt` is null for news from outside a request: a refused refresh or a logout. */
   private fail(
     reason: Failure,
     attempt: Attempt | null,
@@ -822,13 +750,11 @@ class Router implements ModelRouter {
     } = {},
   ): void {
     const { clock, log, fallback } = this.options;
-    // With nothing to fall back to, every request tries ChatGPT anyway.
     if (!fallback) return;
     const trial = attempt !== null && this.release(attempt);
     if (attempt && attempt.generation !== this.generation) return;
     const now = clock.now();
     const open = this.outage;
-    // Failures at once share a step of the backoff; a failed trial takes the next.
     const advance = !open || trial || open.reason !== reason;
     const until = this.until(reason, resetMs, now, advance);
     if (!open) {
@@ -859,11 +785,6 @@ class Router implements ModelRouter {
     this.report();
   }
 
-  /**
-   * One forced rotation per refused token. When chatgpt.com refuses a token
-   * issued after the rotation was asked for, the account or the client is
-   * refused, not the token, and the keeper hears that instead.
-   */
   private tokenRefused(attempt: Attempt): void {
     const asked = this.refreshAsked;
     if (asked !== null && attempt.generation <= asked) return;
@@ -906,10 +827,6 @@ class Router implements ModelRouter {
     }
   }
 
-  /**
-   * A request admitted before an outage, a sign-in change or a recovery says
-   * nothing about ChatGPT now; a trial does.
-   */
   private succeed(attempt: Attempt): void {
     const trial = this.release(attempt);
     if (attempt.generation !== this.generation) return;
@@ -983,7 +900,6 @@ function direct(inner: Models, simple: boolean): Call {
         inner.stream(model, context, options as ModelsApiStreamOptions<Api>);
 }
 
-/** A request for a model nothing routes, less another model's reasoning. */
 function passThrough(
   call: Call,
   model: Model<Api>,
@@ -997,7 +913,6 @@ function unpricedAny<T extends AnyModel>(model: T): T {
   return (isModelType(model, 'chat') ? unpriced(model) : model) as T;
 }
 
-/** `inner` with its four request methods routed and ChatGPT's price at 0. */
 function routedModels(inner: Models, route: RouteCall): Models {
   return {
     getProviders: () => inner.getProviders(),
@@ -1047,22 +962,12 @@ function routedModels(inner: Models, route: RouteCall): Models {
   };
 }
 
-/**
- * `inner` with nothing routed, for MATE_FALLBACK_MODEL=none: each request
- * goes to the model it names, less another model's reasoning, as a
- * fallback's request would.
- */
 export function unroutedModels(inner: Models): Models {
   return routedModels(inner, (model, context, options, simple) =>
     passThrough(direct(inner, simple), model, context, options),
   );
 }
 
-/**
- * Wraps `inner`: a request for `primary` goes to ChatGPT first and to
- * `fallback` when ChatGPT cannot answer. Any other model passes straight
- * through, such as a step a run captured before the cutover.
- */
 export function routeModels(
   inner: Models,
   options: RouteOptions,

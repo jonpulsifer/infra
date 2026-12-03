@@ -1,40 +1,24 @@
-/**
- * One spoken conversation when the bridge hears and speaks itself: the
- * owner's committed transcripts come in over the link, the voice lane
- * answers, and the reply streams back as `speak` frames for the bridge's
- * mouth. A new transcript aborts the reply in progress; a barge-in aborts it
- * and keeps only what the owner heard. Logs carry counts, never words.
- */
 import { type Log, plain } from './log.ts';
 import { SORRY, type Turn, type VoiceLane } from './speech-engine.ts';
 import type { VoiceTool } from './voice-tools.ts';
 
-/** Turns kept as the lane's context; older ones fall off. */
 export const TURN_CAP = 40;
 
 export interface TalkOptions {
-  /** Names the call on each model request, as a thread's session id does. */
   callId: string;
   lane: VoiceLane | null;
   history?: readonly Turn[];
   preferences?(): Promise<string | null>;
   command?(line: string): Promise<string | null>;
   log: Log;
-  /** A `speak` frame for the bridge: a delta, then an empty final. */
   speak(text: string, final: boolean): void;
-  /** A whole line for the bridge to voice outside a reply. */
   announce?(text: string): void;
-  /** Each committed line of the call, for the call's thread; `who` names a speaker other than the owner. */
   transcript?(role: 'user' | 'agent', text: string, who?: string): void;
-  /** A line about the channel for the lane, before the owner's latest words; null for nothing to say. */
   context?(): string | null;
-  /** The call's tools, offered on the owner's turns alone. */
   tools?: readonly VoiceTool[];
-  /** The lane's system prompt for this call; unset keeps the Discord call's. */
   prompt?: string;
 }
 
-/** Who said a line: the owner, or someone else by name. */
 export interface Speaker {
   id: string;
   name: string;
@@ -45,7 +29,6 @@ const OWNER: Speaker = { id: '', name: 'the owner', owner: true };
 
 interface Run {
   abort: AbortController;
-  /** What the lane has said so far, for the transcript when it is cut short. */
   said: string;
 }
 
@@ -62,7 +45,6 @@ export class Talk {
   private readonly turns: Turn[];
   private current: Run | null = null;
   private stopped = false;
-  /** The owner's last committed words, for the confirmation gate. */
   lastHeard = '';
   readonly counts: TalkCounts = {
     turns: 0,
@@ -77,7 +59,6 @@ export class Talk {
     this.turns = options.history?.slice(-TURN_CAP) ?? [];
   }
 
-  /** The owner's words; only a committed transcript starts a reply. */
   heard(text: string, final: boolean, speaker: Speaker = OWNER): void {
     if (this.stopped) return;
     this.counts.heardChars += text.length;
@@ -92,7 +73,6 @@ export class Talk {
     void this.reply(run, words, speaker);
   }
 
-  /** The owner spoke over the reply, which the bridge has hushed; `heardChars` of it were voiced. */
   bargeIn(heardChars: number): void {
     this.counts.bargeIns += 1;
     this.cut('barge_in', heardChars);
@@ -103,11 +83,6 @@ export class Talk {
     this.cut('stopped');
   }
 
-  /**
-   * Work started from the call settled: the lane sums its result up in a
-   * sentence, voiced as an announcement. Nothing plays while a reply is under
-   * way; the next reply carries the news instead.
-   */
   async announce(task: string, result: string | null): Promise<void> {
     const { lane, log } = this.options;
     if (this.stopped || !this.options.announce) return;
@@ -226,7 +201,6 @@ export class Talk {
     }
   }
 
-  /** Ends the run's speech: with `line`, says it in place of what was coming. */
   private finish(run: Run, line: string | null): void {
     if (line) {
       run.said += line;
@@ -237,7 +211,6 @@ export class Talk {
     if (this.current === run) this.current = null;
   }
 
-  /** Aborts the reply in progress and records the part of it that was voiced. */
   private cut(
     why: 'interrupted' | 'barge_in' | 'stopped',
     heardChars?: number,

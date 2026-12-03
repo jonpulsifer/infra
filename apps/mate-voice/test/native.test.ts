@@ -59,7 +59,6 @@ function harness() {
         hear: () => {
           entry.heard += 1;
         },
-        // Scribe's ears end, and say so, on a stop too.
         stop: () => {
           earsStopped += 1;
           h.onEnd('stopped');
@@ -161,7 +160,6 @@ describe('native speech', () => {
     h.ears().onEnd('redial_cap');
     expect(h.deaf).toEqual(['redial_cap']);
     h.speech.stop();
-    // Ears that already ended are not stopped again.
     expect(h.stops()).toMatchObject({ earsStopped: 0, mouthStopped: 1 });
     expect(h.deaf).toEqual(['redial_cap']);
   });
@@ -205,7 +203,6 @@ describe('native speech', () => {
       [GUEST, 'hey', false],
       [GUEST, 'hey mate what is up', true],
     ]);
-    // Their session going idle is not deafness, and the next frame reopens it.
     h.ears(GUEST).onEnd('idle');
     expect(h.deaf).toEqual([]);
     h.speech.hear(GUEST, Buffer.from([1]));

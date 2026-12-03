@@ -1,7 +1,3 @@
-/**
- * The installation manifest as a form. It reads the schema the configure
- * command validates against, so it cannot offer a field the server refuses.
- */
 import { installationManifestSchema } from '../../config/manifest.schema.ts';
 import type { Path } from './document.ts';
 import type { FieldErrors } from './render.tsx';
@@ -13,15 +9,10 @@ export function manifestFields(): readonly FormField[] {
   return FIELDS;
 }
 
-/** `null` for a path this build's schema does not have. */
 export function manifestFieldAt(at: Path): FormField | null {
   return fieldAt({ kind: 'object', fields: FIELDS }, at);
 }
 
-/**
- * A path ending on an array index is `null`: an element is not a field. Each
- * union arm is tried with the remaining path, since arms can share a key.
- */
 function fieldAt(node: FormNode, path: Path): FormField | null {
   const [step, ...rest] = path;
   if (step === undefined) return null;
@@ -41,10 +32,6 @@ function fieldAt(node: FormNode, path: Path): FormField | null {
   return rest.length === 0 ? field : fieldAt(field.node, rest);
 }
 
-/**
- * Issues keyed by the dotted path of the offending value. An issue against the
- * document itself is keyed `(root)`, as `validateManifest` spells it.
- */
 export function manifestIssues(document: unknown): FieldErrors {
   const result = installationManifestSchema.safeParse(document);
   if (result.success) return new Map();

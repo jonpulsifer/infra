@@ -1,6 +1,3 @@
-// Keeps the command registry, the stream transport and the database schema out
-// of the client bundle. `build.ts` runs as a subprocess because a `Bun.build`
-// nested in `bun test` fails to resolve this app's `../` imports.
 import { describe, expect, test } from 'bun:test';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -35,8 +32,6 @@ describe('the client bundle', () => {
     expect(entry).toBeDefined();
     const text = await Bun.file(join(DIST, entry!)).text();
 
-    // `Bun.build` leaves unknown globals intact, so a `Bun.*` call compiles and
-    // then throws `Bun is not defined` in a browser.
     expect(text).not.toMatch(/\bBun\./);
   });
 
@@ -46,10 +41,7 @@ describe('the client bundle', () => {
     expect(entry).toBeDefined();
     const text = await Bun.file(join(DIST, entry!)).text();
 
-    // Unminified Bun output puts a `// path/to/module.ts` comment ahead of each
-    // bundled module, so a missing path means a missing module.
     expect(text).not.toContain('commands/registry.ts');
-    // A command handler with server-only imports, checked by name too.
     expect(text).not.toContain('config/manifest-store.ts');
   });
 
@@ -69,13 +61,11 @@ describe('the client bundle', () => {
     expect(entry).toBeDefined();
     const text = await Bun.file(join(DIST, entry!)).text();
 
-    // `db/schema.ts` declares every table, so any edge into it pulls in all of `drizzle-orm`.
     expect(text).not.toContain('db/schema.ts');
     expect(text).not.toContain('drizzle-orm');
   });
 
   test('stays within the ceiling cutting that edge bought back', async () => {
-    // Monaco's tree is copied, not bundled, and sits in a directory.
     const files = (await readdir(DIST, { withFileTypes: true }))
       .filter((entry) => entry.isFile())
       .map((entry) => entry.name);
@@ -86,8 +76,6 @@ describe('the client bundle', () => {
 
     expect(built.stdout).toContain(`${files.length} files`);
 
-    // Counts source maps. About 1 MiB over the current build and well under the
-    // size with the command registry back in: ~3 MiB more JS, doubled by its map.
     const CEILING_BYTES = 7.5 * 1024 * 1024;
     expect(bytes).toBeLessThan(CEILING_BYTES);
   });
@@ -102,7 +90,6 @@ describe('the client bundle', () => {
   });
 
   test('loads nothing from a CDN', async () => {
-    // Top level only: the copied Monaco tree names URLs in its docs and licences.
     const files = await readdir(DIST);
     for (const file of files.filter((name) => /\.(js|html|css)$/.test(name))) {
       const text = await Bun.file(join(DIST, file)).text();

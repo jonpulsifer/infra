@@ -36,8 +36,6 @@ function screen({
   );
 }
 
-// The minted value is in no later response, so it must be on screen whole, as
-// text: a copy button may not work in an insecure context.
 describe('a token shown once is shown whole', () => {
   const SECRET = 'yGm4Qb2xTpL9vKcRfN8sWzA1dE7hJ0uYtX6oI3rB5nC';
 
@@ -117,7 +115,6 @@ describe('when a token was last used', () => {
   });
 
   test('and says the address is only what the caller reported', () => {
-    // The caller sets `X-Forwarded-For` and `User-Agent`, so neither is proof.
     expect(
       screen({
         tokens: [

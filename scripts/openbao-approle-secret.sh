@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Gives a service on a host its OpenBao AppRole secret ID: with the root token from 1Password
-# 'openbao-forge', makes a secret ID for the role on forge, and stores it in the host's SOPS file as
-# openbao/<role>-approle, an environment line the service's unit reads. openbao-config.service
-# declares the role (homelab.openbao.pki.appRoles). Nothing secret reaches argv or stdout.
-# docs/runbooks/configure-openbao-pki.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

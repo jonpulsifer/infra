@@ -1,13 +1,3 @@
-import type { PersonalInstructions } from './instructions.ts';
-/**
- * The brain: one pi-durable harness per open thread, over the thread's own
- * session in mate-db, in mate's own process, with the prompt, model, tools
- * and turn timeout of the row's profile. The model streams before any sandbox
- * exists; the hands lease one on the first tool call. A run a restart cut off
- * stays pending in mate-db and resumes, and a harness that faults is closed,
- * drained and opened again.
- */
-
 import type { Context } from '@earendil-works/chord/context';
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context';
 import type { Context as ModelContext, Models } from '@earendil-works/pi-ai';
@@ -54,6 +44,7 @@ import {
   type TurnContext,
 } from './brain-port.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import type { PersonalInstructions } from './instructions.ts';
 import type {
   Hands,
   SandboxGoneReason,
@@ -84,26 +75,19 @@ import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator } from './turn.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 
-/** The model waits seconds before its first event on every step. */
 export const PROVIDER_TIMEOUT_MS = 240_000;
 export const TIMEOUT_GRACE_MS = 30_000;
-/** A run still going this long after Stop is closed under the turn. */
 export const STOP_GRACE_MS = 15_000;
 export const DISCARD_DEADLINE_MS = 30_000;
 export const MCP_BOOT_WAIT_MS = 10_000;
-/** Bounds a whole `open`, whatever the store retries. */
 export const OPEN_TIMEOUT_MS = 15_000;
-/** A closing harness drains its commits in this long, or the thread stays `recovering`. */
 export const HARNESS_CLOSE_MS = 10_000;
 export const ABANDON_CLOSE_MS = 5_000;
-/** Faults in a row before the session is set aside. */
 export const FAULT_LIMIT = 2;
-/** Quarantines in an hour before the brain stops setting sessions aside. */
 export const QUARANTINE_LIMIT = 3;
 const QUARANTINE_WINDOW_MS = 3_600_000;
 const FORGET_WAIT_MS = 10_000;
 const SWEEP_BATCH = 100;
-/** The one extension of a thread's registry: its profile's prompt and tools. */
 const EXTENSION = 'mate';
 const CTX = BACKGROUND_CONTEXT;
 
@@ -111,7 +95,6 @@ export const RECOVERING =
   "mate is still recovering this thread's memory — try again in a minute";
 export const SET_ASIDE =
   "mate set this thread's memory aside after repeated faults and starts it afresh — send that again";
-/** pi refuses an empty prompt, and a bare mention or an attachment has no text. */
 export const NO_TEXT =
   '[mate: this message has no text. mate passes on only the text of a message, not its attachments.]';
 
@@ -145,20 +128,15 @@ export interface PiBrainDeps {
   sessions: SessionSource;
   hands: Hands;
   setup: ModelSetup;
-  /** By profile id; a row naming an absent one opens nothing. */
   profiles: ReadonlyMap<string, BrainProfile>;
   webModels?: readonly string[];
   mcp: McpBridge | null;
-  /** Backs each listing profile's `wake` tool; `null` lists no `wake`. */
   wakes?: Wakes | null;
-  /** Backs each listing profile's `recall_*` tools; `null` lists none. */
   recall?: RecallSource | null;
-  /** A registry person's display name by id, for the threads they own. */
   personName?: (person: string) => string | undefined;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
-  /** pi's retries of a model request; tests shorten the backoff. */
   retry?: Partial<ConversationRetryPolicy>;
   timeouts?: Partial<BrainTimeouts>;
 }
@@ -166,28 +144,19 @@ export interface PiBrainDeps {
 interface Turn {
   preferences: string | null;
   readonly translator: TurnTranslator;
-  /** Whose message the turn answers. */
   readonly asker: string;
-  /** Aborted when the turn ends: it bounds a wait for a sandbox slot. */
   readonly leaseStop: AbortController;
   lease: TurnLease | null;
-  /** Set once the run is admitted. */
   submission: SubmissionId | null;
-  /** pi's events route here from just before the prompt is submitted. */
   live: boolean;
   cancelRequested: boolean;
-  /** The owner stopped it; it sets no wake from here on. */
   stopped: boolean;
   timedOut: boolean;
-  /** SIGTERM closed the harness under this turn. */
   abandoned: boolean;
-  /** Resolves when a timeout or a Stop gives up waiting for the run to settle. */
   readonly cutOff: Promise<CutOff>;
   cut(why: CutOff): void;
-  /** Rejects when the session under the run is poisoned: the run will never settle. */
   readonly poisoned: Promise<never>;
   poison(error: unknown): void;
-  /** The one timer that arms `cut`, after a timeout or a Stop. */
   grace: Handle | null;
   readonly done: Promise<void>;
   resolve(): void;
@@ -205,15 +174,12 @@ interface ThreadBrain {
   root: Conversation;
   registry: Registry;
   events: ConversationWatch;
-  /** The run the store held open at attach, and the calls it had made. */
   open: OpenRun | null;
   interrupted: InterruptedRun | null;
   resumed: boolean;
   workspaceReset: SandboxGoneReason | null;
   faults: number;
-  /** The harness faulted or timed out; the next prompt opens it again. */
   broken: boolean;
-  /** The broken harness's close, which drains the commits it admitted. */
   closing: Promise<void> | null;
   closed: boolean;
   turn: Turn | null;
@@ -224,7 +190,6 @@ interface OpenRun {
   readonly calls: readonly { id: string; name: string; args: unknown }[];
 }
 
-/** A pi call that threw: the session's storage failed, or its data breaks pi's rules. */
 class HarnessFault extends Error {
   override readonly name = 'HarnessFault';
   constructor(cause: unknown) {
@@ -232,7 +197,6 @@ class HarnessFault extends Error {
   }
 }
 
-/** pi rejects every call on a closed harness with one of these messages. */
 function isClosed(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -241,10 +205,6 @@ function isClosed(error: unknown): boolean {
   );
 }
 
-/**
- * `models` with the session id on every request: pi-durable sends none, and
- * the router names a request's thread by it. Methods stay bound to `models`.
- */
 function withSession(
   models: Models,
   sessionId: string,
@@ -293,7 +253,6 @@ function withSession(
   });
 }
 
-/** The run a conversation view shows open, with the calls of its newest assistant message. */
 function live(view: ConversationView): LiveState {
   return (view.docs['pi.live'] ?? {}) as LiveState;
 }
@@ -316,7 +275,6 @@ function openRun(view: ConversationView): OpenRun | null {
   return { submission, calls: [] };
 }
 
-/** When the newest user message was placed, as far as the transcript says. */
 function lastAsked(view: ConversationView): number | null {
   for (const entry of [...view.entries].reverse()) {
     const message = entry.model?.[0];
@@ -357,7 +315,6 @@ function toolResult(
     );
 }
 
-/** Folded view changes can skip intermediate progress, but never a committed answer. */
 export function turnEvents(
   before: ConversationView,
   after: ConversationView,
@@ -432,7 +389,6 @@ export function turnEvents(
       result: 'summary' in slot ? slot.summary : undefined,
     });
   }
-  // A fast tool may start and finish between two folded watch deliveries.
   for (const entry of after.entries) {
     if (entry.id <= lastId) continue;
     const message = entry.model?.[0];
@@ -463,7 +419,6 @@ export function turnEvents(
   return result;
 }
 
-/** The system prompt's line naming who a web thread belongs to, by display name. */
 export function askedBy(name: string): string {
   return `You are talking with ${name}, who owns this thread. Call them ${name}, and name ${name} as the requester in any pull request body you write for them.`;
 }
@@ -472,7 +427,6 @@ export function resetNote(reason: SandboxGoneReason): string {
   return `[mate: this thread's sandbox was deleted (${reason}) since your last turn. The next tool call starts a fresh checkout at /workspace; uncommitted work from earlier turns is gone.]`;
 }
 
-/** A fallback that failed too is judged by its own words, not the router's clause. */
 export function providerErrorKind(routed: string): ProviderErrorKind {
   const message = fallbackError(routed) ?? routed;
   if (
@@ -493,7 +447,6 @@ export function providerErrorKind(routed: string): ProviderErrorKind {
   return 'other';
 }
 
-/** What broke: a `HarnessFault` keeps the real error as its cause. */
 function explain(error: unknown): string {
   const cause =
     error instanceof HarnessFault && error.cause !== undefined
@@ -546,7 +499,6 @@ export class PiBrain implements Brain {
       createEditTool(),
       createBashTool(),
     ];
-    // Replaces the extension in place: a request under way keeps its tools.
     deps.mcp?.onChange(() => {
       for (const tb of this.threads.values()) {
         tb.registry.install(this.extension(tb.profile, tb.row));
@@ -702,7 +654,6 @@ export class PiBrain implements Brain {
     );
   }
 
-  /** Deletes the sessions of threads closed before `before`, and their rows. */
   async sweep(before: number): Promise<void> {
     const { store, sessions, log } = this.deps;
     let rows: ThreadRow[];
@@ -735,7 +686,6 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** The thread's brain; none after SIGTERM, whose runs stay for the next process. */
   private opened(session: BrainSession): ThreadBrain {
     if (this.draining) throw new TurnAbandoned('mate is shutting down');
     const tb = this.threads.get(session.key);
@@ -743,7 +693,6 @@ export class PiBrain implements Brain {
     return tb;
   }
 
-  /** One turn: a throw is SIGTERM's or a fault, and the end is always logged. */
   private async run(
     tb: ThreadBrain,
     sink: PromptSink,
@@ -771,7 +720,6 @@ export class PiBrain implements Brain {
     return notice ? { ...result, notice } : result;
   }
 
-  /** A model request of a running turn went to ChatGPT or to the fallback. */
   private routed(event: RouteEvent): void {
     if (!event.sessionId) return;
     for (const tb of this.threads.values()) {
@@ -794,7 +742,6 @@ export class PiBrain implements Brain {
     const poisoned = new Promise<never>((_, reject) => {
       poison = reject;
     });
-    // Nothing races it until the run is driven.
     poisoned.catch(() => {});
     const turn: Turn = {
       asker,
@@ -861,11 +808,6 @@ export class PiBrain implements Brain {
     turn.resolve();
   }
 
-  /**
-   * Before a prompt: a broken harness is opened again once its old one has
-   * drained. Returns an error result when the thread cannot take the prompt
-   * yet.
-   */
   private async ready(tb: ThreadBrain): Promise<PromptResult | null> {
     if (tb.broken) {
       if (tb.closing && !tb.closed) return errorResult(RECOVERING);
@@ -879,7 +821,6 @@ export class PiBrain implements Brain {
     return null;
   }
 
-  /** Admits the prompt; a conversation still busy with a run is aborted first, once. */
   private async admit(
     tb: ThreadBrain,
     turn: Turn,
@@ -898,7 +839,6 @@ export class PiBrain implements Brain {
       } catch (error) {
         if (!(error instanceof ConversationBusy)) throw error;
       }
-      // The discarded run's last events are not this turn's to draw.
       turn.live = false;
       tb.interrupted = {
         operationId: String(tb.open?.submission ?? ''),
@@ -928,7 +868,6 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** Runs a pi call: a closed harness is the turn's close, any other failure a fault. */
   private async pi<T>(call: () => Promise<T>): Promise<T> {
     try {
       return await call();
@@ -959,7 +898,6 @@ export class PiBrain implements Brain {
         if (!submission) throw new Error(`pi lost submission ${id}`);
         return submission.wait(CTX);
       });
-      // A cut-off turn leaves the wait behind; the close rejects it.
       settling.catch(() => {});
       const settled = await Promise.race([
         settling,
@@ -967,7 +905,6 @@ export class PiBrain implements Brain {
         turn.poisoned,
       ]);
       if (settled === 'expired' || settled === 'stopped') {
-        // SIGTERM's close is already under way, and its run stays open.
         if (turn.abandoned) throw new ClosedUnderTurn();
         this.deps.log.warn('the run would not settle; closing its harness', {
           key: tb.key,
@@ -989,13 +926,11 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** Stop: the run is aborted, and closed under the turn if it will not settle. */
   private stop(tb: ThreadBrain, turn: Turn): void {
     this.abortRun(tb);
     this.giveUp(turn, 'stopped', this.timeouts.stopGrace);
   }
 
-  /** The first timeout or Stop arms the only grace; a later one keeps it. */
   private giveUp(turn: Turn, why: CutOff, ms: number): void {
     turn.grace ??= this.clock.after(ms, () => turn.cut(why));
   }
@@ -1039,7 +974,6 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** A turn that threw: SIGTERM's close is `TurnAbandoned`; anything else is a fault. */
   private async failed(
     tb: ThreadBrain,
     turn: Turn,
@@ -1064,7 +998,6 @@ export class PiBrain implements Brain {
     );
   }
 
-  /** A fault: the harness is closed, and the thread recovers once it drains. */
   private async fault(tb: ThreadBrain, error: unknown): Promise<void> {
     tb.faults += 1;
     this.metrics.storeFailed('fault');
@@ -1077,12 +1010,10 @@ export class PiBrain implements Brain {
     await this.closeBroken(tb);
   }
 
-  /** Waits a bounded time; the thread stays `recovering` until the close drains. */
   private async closeBroken(tb: ThreadBrain): Promise<void> {
     await this.within(this.closeHarness(tb), this.timeouts.harnessClose);
   }
 
-  /** Closes a broken harness once; its storage is done when this settles. */
   private closeHarness(tb: ThreadBrain): Promise<void> {
     tb.broken = true;
     if (!tb.closing) {
@@ -1107,10 +1038,6 @@ export class PiBrain implements Brain {
     );
   }
 
-  /**
-   * Aborts the open run durably. A deadline that fires cancels only the wait,
-   * not the abort, so it is followed by a wait for idle.
-   */
   private async discardOpen(tb: ThreadBrain): Promise<boolean> {
     const deadline = this.timeouts.discard;
     const abort = (ctx: Context) => this.pi(() => tb.root.abort(ctx));
@@ -1127,7 +1054,6 @@ export class PiBrain implements Brain {
     return true;
   }
 
-  /** Runs `work` under a context cancelled after `ms`. */
   private async bounded(
     work: (ctx: Context) => Promise<unknown>,
     ms: number,
@@ -1150,16 +1076,12 @@ export class PiBrain implements Brain {
     if (existing && !existing.broken) return this.sessionOf(existing);
     let current = existing?.row ?? row;
     if (existing) {
-      // No second writer while the old harness can still commit.
       await this.closeHarness(existing);
       if (existing.faults >= FAULT_LIMIT) {
         current = await this.quarantine(current, 'faults in a row');
         existing.faults = 0;
       }
     }
-    // pi has no error that says a stored session is corrupt: one it cannot
-    // open after a rollback fails the same way. So a session that will not
-    // open stays where it is, and only faults mid-turn set one aside.
     try {
       return await this.attach(current);
     } catch (error) {
@@ -1179,7 +1101,6 @@ export class PiBrain implements Brain {
   private unavailable(row: ThreadRow, error: unknown): BrainUnavailable {
     if (error instanceof BrainUnavailable) return error;
     this.metrics.storeFailed('open');
-    // Anything but an unreachable store is a bug here or in pi.
     const level = isStoreUnavailable(error) ? 'warn' : 'error';
     this.deps.log[level]('the session could not be opened', {
       key: row.key,
@@ -1193,7 +1114,6 @@ export class PiBrain implements Brain {
     );
   }
 
-  /** Points the row at a fresh session; the old one stays for inspection. */
   private async quarantine(row: ThreadRow, why: string): Promise<ThreadRow> {
     const now = this.clock.now();
     this.quarantines = this.quarantines.filter(
@@ -1212,7 +1132,6 @@ export class PiBrain implements Brain {
     try {
       await this.deps.store.patch(row.key, { sessionId, quarantined });
     } catch (error) {
-      // Nothing was set aside, so the breaker does not count it.
       const at = this.quarantines.indexOf(now);
       if (at >= 0) this.quarantines.splice(at, 1);
       throw this.unavailable(row, error);
@@ -1230,7 +1149,6 @@ export class PiBrain implements Brain {
     return fresh;
   }
 
-  /** Opens the row's session under a new harness, on its profile's model. */
   private async attach(row: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
     const base = this.deps.profiles.get(row.profile);
@@ -1265,7 +1183,6 @@ export class PiBrain implements Brain {
     const storage = await sessions.open(row.sessionId);
     let harness: Harness | null = null;
     try {
-      // A failed open closes its own harness, and the storage under it.
       const opened: Harness = await Harness.open(
         storage,
         {
@@ -1340,7 +1257,6 @@ export class PiBrain implements Brain {
           };
       this.subscribe(row.key, opened, events);
       this.threads.set(row.key, tb);
-      // A listing that changed while this opened reached no registry.
       registry.install(this.extension(profile, row));
       return this.sessionOf(tb);
     } catch (error) {
@@ -1349,7 +1265,6 @@ export class PiBrain implements Brain {
     }
   }
 
-  /** The profile's prompt for the thread's surface and asker, and the tools it lists. */
   private extension(profile: BrainProfile, row: ThreadRow): Extension {
     const { wakes, recall } = this.deps;
     const { ref } = row;
@@ -1379,17 +1294,11 @@ export class PiBrain implements Brain {
     });
   }
 
-  /** Whose turn is running in the thread; `null` between turns and once stopped. */
   private asker(key: string): string | null {
     const turn = this.threads.get(key)?.turn;
     return turn && !turn.stopped ? turn.asker : null;
   }
 
-  /**
-   * The base and bridged tools `profile` lists, each name once. The only
-   * tools the thread's registry holds, so one the profile does not list never
-   * runs.
-   */
   private listedTools(profile: Profile): BridgedTool[] {
     const byName = new Map<string, BridgedTool>();
     for (const tool of [...this.baseTools, ...(this.deps.mcp?.tools() ?? [])]) {
@@ -1400,7 +1309,6 @@ export class PiBrain implements Brain {
     return [...byName.values()];
   }
 
-  /** Routes each committed conversation view to the running turn. */
   private subscribe(
     key: string,
     harness: Harness,
@@ -1429,13 +1337,6 @@ export class PiBrain implements Brain {
     });
   }
 
-  /**
-   * pi reports what it cannot throw to a caller. Two reports leave the run
-   * never settling, so the running turn faults. A commit the store refused
-   * because mate-db is down is retried for as long as it stays down. A
-   * storage failure of unknown outcome poisons the session, which an empty
-   * commit tells.
-   */
   private reported(key: string, harness: Harness, error: unknown): void {
     this.deps.log.warn('pi reported a failure', {
       key,
@@ -1458,7 +1359,6 @@ export class PiBrain implements Brain {
         const tb = current();
         if (!tb || isClosed(poison)) return;
         tb.broken = true;
-        // The poison error only says to reopen; its cause says why.
         const why = poison instanceof Error ? poison.cause : undefined;
         tb.turn?.poison(new HarnessFault(why ?? poison));
       });
@@ -1479,7 +1379,6 @@ export class PiBrain implements Brain {
     };
   }
 
-  /** Sync for the hooks: the write runs behind, and `release` waits for it. */
   private write(key: string, patch: ThreadRowPatch): void {
     const pending = this.writes.get(key) ?? new Set<Promise<void>>();
     this.writes.set(key, pending);
@@ -1527,7 +1426,6 @@ export class PiBrain implements Brain {
     return run;
   }
 
-  /** `work`'s value, or `late` once `ms` passes on the clock. */
   private async within<T>(
     work: Promise<T>,
     ms: number,

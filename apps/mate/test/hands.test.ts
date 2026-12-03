@@ -1,8 +1,3 @@
-/**
- * The hands client against the real daemon, over pipes shaped like an exec
- * stream. The pipes never send EOF when mate closes, as a pods/exec v4 stream
- * cannot, so the daemon ends only on what the client says.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,7 +24,6 @@ import {
 } from './hands-support.ts';
 import { RecordingLog } from './support.ts';
 
-/** A stream that answers `hello` with `hello` and ignores everything else. */
 function scripted(hello: Partial<Hello>): ExecStream {
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -316,7 +310,6 @@ describe('cancellation', () => {
 
 describe('lifetime', () => {
   test('pings keep an idle daemon past its watchdog', async () => {
-    // Pings every 300ms; the idle wait spans two watchdog windows.
     const run = daemon({ args: ['--watchdog-ms', '900'] });
     const client = await connect(run);
     await Bun.sleep(1_800);
@@ -349,7 +342,6 @@ describe('lifetime', () => {
     });
     const [shell] = await pidsIn(pids, 1);
     run.proc.kill('SIGKILL');
-    // Nothing is left to kill the orphaned group.
     process.kill(-(shell as number), 'SIGKILL');
     const error = await failure(call);
     expect(error.detail).toMatchObject({ kind: 'protocol', code: 'closed' });
@@ -367,7 +359,6 @@ describe('lifetime', () => {
     const error = await failure(call);
     expect(error.detail).toMatchObject({ code: 'unresponsive' });
     expect(log.of('hands stopped answering pings')).toHaveLength(1);
-    // Resumed, its watchdog has expired: it kills the command and exits.
     run.proc.kill('SIGCONT');
     expect(await run.proc.exited).toBe(3);
   });

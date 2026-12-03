@@ -1,6 +1,3 @@
-# Backup facts shared by the Garage host and the host backup jobs. folly backs up into a Garage
-# S3 store on the anchors; offsite's Garage runs in its cluster (clusters/offsite/garage/). The
-# clusters copy each store to GCS.
 { pkgs }:
 let
   fleet = import ./fleet.nix;
@@ -9,15 +6,12 @@ in
 rec {
   s3Port = 3900;
 
-  # The name each site's clients write to: folly's is the anchors' s3 VIP.
   garageHosts = {
     folly = "s3";
   };
 
   s3Endpoint = site: "http://${garageHosts.${site}}.${fleet.dnsZone}:${toString s3Port}";
 
-  # Writes lab_backup_last_success_timestamp_seconds for one source into the node-exporter
-  # textfile directory. Run it as root, and only after the job succeeds.
   heartbeat =
     source:
     pkgs.writeShellScript "lab-backup-heartbeat-${source}" ''

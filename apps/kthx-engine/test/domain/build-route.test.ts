@@ -5,7 +5,6 @@ import {
   selectBuildRoute,
 } from '../../src/domain/build-route.ts';
 
-/** In admin rank order. */
 const ROUTES = [
   { name: 'local', level: 1 as const },
   { name: 'hosted', level: 2 as const },
@@ -64,13 +63,11 @@ describe('build route selection', () => {
   });
 
   test('a Target naming a route that is gone is not an error', () => {
-    // A route can be retired without editing every Target that names it.
     const { route } = selectBuildRoute(ROUTES, { routes: ['retired'] });
     expect(route).toBeNull();
   });
 
   test('“nowhere can build this” is an answer with reasons, not an empty list', () => {
-    // The creation flow shows this reason before any Build row exists.
     const { route, candidates } = selectBuildRoute(
       [{ name: 'local', level: 1 }],
       { minimumLevel: 2 },
@@ -81,7 +78,6 @@ describe('build route selection', () => {
   });
 
   test('an installation with no routes configured is a supported installation', () => {
-    // An uploaded archive of finished output needs no route.
     expect(selectBuildRoute([]).route).toBeNull();
     expect(selectBuildRoute([]).candidates).toEqual([]);
   });

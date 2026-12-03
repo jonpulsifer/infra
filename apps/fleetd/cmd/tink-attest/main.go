@@ -1,28 +1,3 @@
-// tink-attest attests a machine against fleetd from inside HookOS, where the
-// agent image's entrypoint runs it on every boot before tink-agent waits for
-// work (images/tink-agent-autoid): it reads the machine's SMBIOS identity and
-// event log, drives the flow with the TPM, and stores the issued
-// certificates in NV. With the host's network namespace it also reports the
-// boot NIC's IPv4 address and the switch port its LLDP frame names, signed
-// by the session's AK; the LLDP wait, at most 35 seconds, runs beside the
-// TPM work. It exits 3 on a verdict, which another try of the same boot gets
-// again, and 1 on any other failure. An install code in the
-// confirm's answer goes to -install-code for the Workflow's install action;
-// it is never logged.
-//
-// `tink-attest renew` runs on a running node instead. When the LDevID in NV
-// expires within -renew-before, it has the service certify the LDevID key
-// again on the strength of a LAK-signed quote, stores the new certificate in
-// NV and restarts the pods -restart-selector picks on the node. When none is
-// due, with -check (the default), it runs the hourly check: the same LAK-signed
-// quote and event log, which the service judges and records, and no new
-// certificate. It exits 0 when the node has no LDevID.
-//
-// `tink-attest inspect` prints the platform's model and firmware, the TPM's
-// maker, vendor string and firmware version, and for each EK profile the
-// certificate, EK Template and EK Nonce indexes and the EK discovery makes
-// from them. It contacts no service, writes no NV and makes no persistent
-// object.
 package main
 
 import (
@@ -49,8 +24,6 @@ func env(key, def string) string {
 	return def
 }
 
-// logf writes to stdout, which tink-agent ships to syslog, and to the
-// consoles, where the owner watches the machine.
 func logf(format string, args ...any) {
 	line := "attest: " + fmt.Sprintf(format, args...) + "\n"
 	os.Stdout.WriteString(line)
@@ -95,8 +68,6 @@ func main() {
 	}
 }
 
-// exitRefused is the exit status of a verdict fleetd gave, which another try
-// of the same boot gets again; anything else exits 1 and may be tried again.
 const exitRefused = 3
 
 func exitCode(err error) int {
@@ -151,10 +122,6 @@ func run(url, device, eventLog string, m protocol.Machine, storeNV bool, install
 	return nil
 }
 
-// writeInstallCode leaves code in path, mode 0600, for the install action
-// that follows. A directory it creates gets mode 0700; one that exists, such
-// as the Template's mount, keeps its own. The rename keeps a reader from
-// seeing half a code.
 func writeInstallCode(path, code string) error {
 	dir := filepath.Dir(path)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
@@ -182,8 +149,6 @@ func writeInstallCode(path, code string) error {
 	return os.Rename(f.Name(), path)
 }
 
-// removeInstallCode drops a code an earlier run left, so an install never
-// runs with a code no config waits behind.
 func removeInstallCode(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the stale install code: %w", err)

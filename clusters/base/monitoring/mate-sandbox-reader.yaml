@@ -1,10 +1,4 @@
 ---
-# Prometheus and Alertmanager through the API server, for read-only Rowbutt
-# sandboxes. A proxied request takes its verb from its HTTP method, so `get`
-# admits GET and refuses a POSTed alert or silence. Add a service here only if
-# no GET on it changes state: VictoriaLogs is left out because, with no auth
-# key set, it detaches partitions and ingests lines on GET. Each cluster's
-# monitoring/mate-sandbox-reader.yaml binds its own subject.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -20,8 +14,6 @@ rules:
       - prom-stack-kube-prometheus-prometheus:9090
       - prom-stack-kube-prometheus-alertmanager:9093
     verbs: [get]
-  # Only the query sidecar accepts POST. Grafana itself and the raw log store
-  # stay outside this grant; a Viewer alone does not constrain backend routes.
   - apiGroups: [""]
     resources: [services/proxy]
     resourceNames:

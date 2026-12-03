@@ -1,8 +1,3 @@
-/**
- * The router between ChatGPT and its fallback, over scripted providers that
- * carry mate's provider ids and pi's catalog models: a real AgentHarness
- * first, then each failure class, the breaker, the notices and the pause.
- */
 import {
   afterEach,
   beforeEach,
@@ -121,14 +116,11 @@ type Play =
       readonly fail: string;
       readonly status?: number;
       readonly headers?: Record<string, string>;
-      /** WebSocket's `response.created` before a `response.failed`. */
       readonly started?: boolean;
     }
   | { readonly failAfter: string; readonly text: string }
-  /** Holds until the request is aborted or the gate opens. */
   | { readonly hold: Promise<Play> };
 
-/** A provider that plays a script, as pi's providers stream. */
 class Scripted {
   readonly calls: Call[] = [];
   readonly provider;
@@ -289,7 +281,6 @@ type ProviderAuth = Parameters<typeof createProvider>[0]['auth'];
 
 const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
 
-/** mate-db, as far as pi can tell: it counts ChatGPT's reads, and can go down. */
 class Store extends InMemoryCredentialStore {
   reads = 0;
   down = false;
@@ -314,13 +305,9 @@ interface Rig {
   readonly log: RecordingLog;
   readonly metrics: RecordingInstruments;
   readonly events: RouteEvent[];
-  /** When the router asked for a forced rotation. */
   readonly refused: number[];
-  /** When chatgpt.com refused the token a rotation or a sign-in gave. */
   readonly stuck: number[];
-  /** pi's own Models under the router. */
   readonly inner: ReturnType<typeof createModels>;
-  /** What the next refresh answers: a new token, or a failure with a status. */
   refresh: 'ok' | number;
   signIn(expiresInMs?: number): Promise<void>;
 }
@@ -439,7 +426,6 @@ async function collect(
   return seen;
 }
 
-/** Plays that each wait for their own answer, in the order requests take them. */
 function gates(count: number): {
   plays: Play[];
   answer: ((play: Play) => void)[];
@@ -473,7 +459,6 @@ const echo = defineTool({
   execute: async (args) => ({ output: [{ type: 'text', text: args.text }] }),
 });
 
-// pi-durable sends no sessionId, so the harness is given Models that add one.
 function withSession(models: Models, sessionId: string): Models {
   return {
     ...models,
@@ -556,7 +541,6 @@ describe('the harness', () => {
         'toolResult',
         'opencode-go/qwen3.8-max:stop',
       ]);
-      // The lane keeps its level; the fallback gets its own.
       expect(made.codex.calls.map((call) => call.reasoning)).toEqual([
         'high',
         'high',
@@ -862,7 +846,6 @@ describe('a failure before any content', () => {
     await made.clock.advance(7 * 86_400_000);
     await ask(made);
     expect(made.codex.calls).toEqual([]);
-    // Only chatgpt.com's refusal asks for a rotation; this was the rotation.
     expect(made.refused).toEqual([]);
     expect(JSON.stringify(made.log.entries)).not.toContain('SECRET');
   });
@@ -956,7 +939,6 @@ describe('a failure before any content', () => {
     made.go.script({ text: '1' }, { text: '2' }, { text: '3' });
     await ask(made);
     expect(made.refused).toHaveLength(1);
-    // The rotation writes a new token.
     await made.signIn();
     await ask(made);
     expect(made.refused).toHaveLength(1);
@@ -990,7 +972,6 @@ describe('a failure before any content', () => {
     await ask(made);
     expect(made.refused).toHaveLength(1);
     expect(made.stuck).toEqual([]);
-    // The rotation writes a new token.
     await made.signIn();
     await ask(made);
     expect(made.refused).toHaveLength(1);
@@ -1147,7 +1128,6 @@ describe('a request admitted before the breaker changed', () => {
     answer[0]?.(refused);
     expect((await a).provider).toBe('opencode-go');
     expect(made.refused).toHaveLength(1);
-    // The keeper's rotation writes a new token.
     await made.signIn();
     expect(made.router.status().now).toEqual({ route: 'primary' });
     answer[1]?.(refused);
@@ -1247,7 +1227,6 @@ describe('a request admitted before the breaker changed', () => {
 });
 
 describe('the failure count', () => {
-  // MateModelPrimaryFailing reads it, so a blip in a busy minute is one.
   test('one blip counts one ChatGPT failure, however many requests the breaker then sends past it', async () => {
     const made = await signedIn();
     made.codex.script({ fail: 'WebSocket closed 1006', started: true });
@@ -1312,7 +1291,6 @@ describe('when the fallback fails too', () => {
     expect(isRetryableAssistantError(spent)).toBe(false);
   });
 
-  // pi retries, compacts or gives up by the error's words, so no clause may sway it.
   test.each(Object.entries(REASONS))(
     "the %s clause leaves pi's verdict on the fallback's error as it was",
     (_reason, clause) => {
@@ -1507,7 +1485,6 @@ describe('classify', () => {
     expect(
       resetAfterMs(failed(LIMIT_SSE), { status: 429, headers: spent }),
     ).toBe(90_000);
-    // Every SSE answer names the weekly reset, spent or not.
     for (const headers of [
       { ...spent, 'x-codex-primary-used-percent': '99' },
       { 'x-codex-primary-reset-after-seconds': '90' },
@@ -1594,7 +1571,6 @@ describe('stripForeignThinking', () => {
       ],
     };
     await made.models.completeSimple(QWEN, history, {});
-    // MATE_MODEL=opencode-go/qwen3.8-max with MATE_FALLBACK_MODEL=none.
     const rollback = unroutedModels(made.inner);
     await rollback.completeSimple(QWEN, history, {});
     const blocks = made.go.calls.map((call) =>

@@ -1,9 +1,4 @@
 ---
-# The ledger. Rows arrive sealed by the app (AES-256-GCM under a per-ledger data
-# key), so this database and its barman backups hold ciphertext, ids, batch ids
-# and HMAC tokens. CNPG writes the `tally-db-app` Secret the api pod reads.
-# No CiliumNetworkPolicy selects the instance: the operator, the scrape, the
-# probes and the WAL archive to Garage all reach it, as with mate-db.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -13,17 +8,12 @@ metadata:
     app.kubernetes.io/name: tally-db
     app.kubernetes.io/part-of: tally
   annotations:
-    # CNPG deletes the volume with the Cluster; Flux never prunes the ledger.
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
-  # Two instances on two nodes: either node can go away, for a reinstall or a
-  # failure, and CNPG promotes the other.
   instances: 2
   affinity:
     podAntiAffinityType: required
   enableSuperuserAccess: false
-  # serverName is one prefix per generation of this Cluster. A re-created
-  # Cluster recovers from this one and archives under the next.
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
@@ -38,21 +28,16 @@ spec:
       localeCollate: C
       localeCType: C
       dataChecksums: true
-  # Requests keep the instance out of BestEffort, which the kubelet evicts
-  # first. No CPU limit, as with the app.
   resources:
     requests:
       cpu: 25m
       memory: 256Mi
     limits:
       memory: 512Mi
-  # local-path binds the claim, and so the instance, to the node it first lands on.
   storage:
     storageClass: local-path
     size: 5Gi
 ---
-# CNPG's own PodMonitor carries no `release: prom-stack`, which folly's
-# Prometheus selects on. CNPGBackupStale reads this scrape.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -87,8 +72,6 @@ spec:
     data:
       compression: gzip
 ---
-# CNPG schedules in UTC: this is 01:50-02:50 in America/Halifax all year, half
-# an hour after tronbyt's.
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:

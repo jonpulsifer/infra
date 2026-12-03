@@ -1,15 +1,11 @@
 import type { MetricExtremes } from '~/lib/weatherflow/types';
 
-// Percent of the box kept clear above and below the curve for the marker dots.
 const PAD = 12;
 
 interface SparklineProps {
-  /** [epoch seconds, value], oldest first. */
   points: Array<[number, number]>;
-  /** The window's true low and high, which the curve is scaled against. */
   extremes?: MetricExtremes;
   accent: string;
-  /** SVG gradient ids are document-global; one per rendered instance. */
   gradientId: string;
   label: string;
   className?: string;
@@ -28,10 +24,6 @@ function nearestIndex(points: Array<[number, number]>, at: number): number {
   return best;
 }
 
-/**
- * The 24 h temperature curve, stretched to any width by `preserveAspectRatio="none"`.
- * Markers are HTML over the SVG, because the stretch would squash SVG circles.
- */
 export function Sparkline({
   points,
   extremes,
@@ -85,8 +77,6 @@ export function Sparkline({
 
   return (
     <div className={`relative ${className ?? ''}`}>
-      {/* Absolutely positioned: a percentage height against an indefinite
-          parent height resolves to auto, and the SVG then sizes from its width. */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"

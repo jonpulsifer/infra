@@ -1,8 +1,5 @@
 //go:build cgo
 
-// The hourly check on the software TPM: a running node's LAK-signed quote,
-// judged by the renewal policy, recorded in NetBox as a verdict and a time,
-// with nothing issued. Each case below says whether it may quarantine.
 package attest
 
 import (
@@ -29,8 +26,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// check drives the client as the tpm-reattest DaemonSet does on a day no
-// renewal is due.
 func (h *harness) check(baseURL, bios string) (*client.RenewResult, error) {
 	roots := x509.NewCertPool()
 	roots.AddCert(h.v.CA.Cert)
@@ -46,8 +41,6 @@ func (h *harness) check(baseURL, bios string) (*client.RenewResult, error) {
 	})
 }
 
-// activeNode is a node that passed intake and runs: NetBox holds it active,
-// with the pcr0_by_bios field defined and empty.
 func activeNode(t *testing.T) (*harness, *fakeNetBox) {
 	t.Helper()
 	f := newFakeNetBox(t)
@@ -82,11 +75,8 @@ func simPCR0(t *testing.T, h *harness) string {
 	return hex.EncodeToString(v)
 }
 
-// untouched fails when anything wrote to the device or the anchor's record
-// since the snapshot: a refusal records nothing.
 func untouched(t *testing.T, h *harness, f *fakeNetBox, before *fakeDevice, rec Record) {
 	t.Helper()
-	// A late write would come from a recorder goroutine; give it the chance.
 	time.Sleep(100 * time.Millisecond)
 	d := f.bySerial(simSerial)
 	if d.Patches != before.Patches || d.Status != before.Status || d.CustomFields["attest_verdict"] != before.CustomFields["attest_verdict"] || d.CustomFields["last_attested"] != before.CustomFields["last_attested"] {
@@ -110,9 +100,6 @@ func snapshot(t *testing.T, h *harness, f *fakeNetBox) (*fakeDevice, Record) {
 	return f.bySerial(simSerial), rec
 }
 
-// A passing check records the verdict and its time, and nothing else: no
-// certificate is issued, NV is untouched, and the device keeps its status
-// and serials.
 func TestDailyCheckPasses(t *testing.T) {
 	h, f := activeNode(t)
 	first := nvLDevID(t, h)
@@ -153,9 +140,6 @@ func TestDailyCheckPasses(t *testing.T) {
 			t.Fatalf("metrics lack %q:\n%s", want, m)
 		}
 	}
-	// NetBox's last_attested moved and no certificate did: the anchors bind
-	// a verdict to the LDevID they serve by its serial, so the DevID is still
-	// served, here and by an anchor whose record predates the check.
 	code, body := h.get("/verdict/" + simSerial)
 	var st protocol.Status
 	if err := json.Unmarshal(body, &st); err != nil || code != http.StatusOK || st.LDevIDSerial != serialHex(first) {
@@ -174,13 +158,9 @@ func TestDailyCheckPasses(t *testing.T) {
 	}
 }
 
-// A boot the TPM vouches for, after the LAK signed the quote and certified
-// the LDevID key on file, that misses the renewal policy quarantines the
-// node: NetBox goes failed, which puts it on the bootstrap VLAN.
 func TestDailyCheckQuarantinesAPolicyMiss(t *testing.T) {
 	t.Run("policy", func(t *testing.T) {
 		h, f := activeNode(t)
-		// The HookOS key, which a disk boot of Talos never shows.
 		h.v.Policies["talos"].RenewRequiredAuthorities = loadPolicy(t).RequiredAuthorities
 		r := refusal(t, func() error { _, err := h.check(h.ts.URL, "1.0"); return err }())
 		if r.Status != http.StatusForbidden || r.Verdict.Verdict != protocol.VerdictQuarantine || r.Verdict.Reason != reasonPolicy {
@@ -188,8 +168,6 @@ func TestDailyCheckQuarantinesAPolicyMiss(t *testing.T) {
 		}
 		quarantined(t, h, f, reasonPolicy)
 	})
-	// The event log is the node's account of the boot; one that does not
-	// replay to the PCRs the TPM quoted is a lie about it.
 	t.Run("event log", func(t *testing.T) {
 		h, f := activeNode(t)
 		h.tamperRenew = func(_ string, e *protocol.RenewEvidence) { e.EventLog = readFile(t, "testdata/optiplex-eventlog.bin") }
@@ -201,11 +179,6 @@ func TestDailyCheckQuarantinesAPolicyMiss(t *testing.T) {
 	})
 }
 
-// The owner lifts an active node's quarantine by clearing its verdict in
-// NetBox. Until then nothing changes; afterwards the next check that proves
-// the LAK, the LDevID key and the boot replaces the anchor's quarantined
-// record, and the LDevID is served again. A check that misses the policy
-// after the lift quarantines it again.
 func TestOwnerLiftsAQuarantineOnAnActiveNode(t *testing.T) {
 	h, f := activeNode(t)
 	before := nvLDevID(t, h)
@@ -217,14 +190,11 @@ func TestOwnerLiftsAQuarantineOnAnActiveNode(t *testing.T) {
 	quarantined(t, h, f, reasonPolicy)
 	h.v.Policies["talos"].RenewRequiredAuthorities = policy
 
-	// A good boot changes nothing while the verdict stands.
 	if _, err := h.check(h.ts.URL, "1.0"); err == nil {
 		t.Fatal("a check passed before the owner lifted the quarantine")
 	}
 
 	f.set(simSerial, func(d *fakeDevice) { d.CustomFields["attest_verdict"] = "" })
-	// The node gets its key blobs to prove itself with; the files SPIRE
-	// reads wait for the proof.
 	if code, _ := h.get("/devid/" + simSerial); code != http.StatusOK {
 		t.Fatalf("the lifted node's DevID answered %d before a check", code)
 	}
@@ -251,7 +221,6 @@ func TestOwnerLiftsAQuarantineOnAnActiveNode(t *testing.T) {
 		t.Fatal("a check issued a new LDevID")
 	}
 
-	// The lift restores the identity, not a free pass: a miss quarantines again.
 	h.v.Policies["talos"].RenewRequiredAuthorities = loadPolicy(t).RequiredAuthorities
 	if r := refusal(t, func() error { _, err := h.check(h.ts.URL, "1.0"); return err }()); r.Verdict.Verdict != protocol.VerdictQuarantine {
 		t.Fatalf("a miss after the lift: %+v", r)
@@ -261,8 +230,6 @@ func TestOwnerLiftsAQuarantineOnAnActiveNode(t *testing.T) {
 	}
 }
 
-// Clearing the verdict lifts nothing without a proof: forged evidence for
-// the lifted serial is refused and leaves the anchor's quarantine in place.
 func TestALiftedQuarantineStillNeedsTheProof(t *testing.T) {
 	h, f := activeNode(t)
 	policy := h.v.Policies["talos"].RenewRequiredAuthorities
@@ -286,9 +253,6 @@ func TestALiftedQuarantineStillNeedsTheProof(t *testing.T) {
 	}
 }
 
-// The control plane is never quarantined by a running quote: failing
-// folly's only control plane would move the cluster's API to the bootstrap
-// VLAN. Its failure is recorded, journaled and alerts; status and LDevID stay.
 func TestControlPlaneFailsInPlace(t *testing.T) {
 	t.Run("hourly check", func(t *testing.T) {
 		h, f := activeNode(t)
@@ -306,7 +270,6 @@ func TestControlPlaneFailsInPlace(t *testing.T) {
 			t.Fatalf("metrics lack the check verdict:\n%s", m)
 		}
 
-		// The next passing check clears it.
 		h.v.Policies["talos"].RenewRequiredAuthorities = nil
 		if _, err := h.check(h.ts.URL, "1.0"); err != nil {
 			t.Fatalf("check after the boot is fixed: %v", err)
@@ -374,8 +337,6 @@ func quarantined(t *testing.T, h *harness, f *fakeNetBox, reason string) {
 	if m, _ := h.v.Metrics(); !strings.Contains(m, `talos_attest_checks_total{machine="testbox",verdict="quarantine"} 1`) {
 		t.Fatalf("metrics lack the quarantine:\n%s", m)
 	}
-	// Lifting the quarantine is the owner's: a quarantined node's next check finds
-	// no DevID to sign with, its start is refused, and neither writes.
 	if _, err := h.check(h.ts.URL, "1.0"); err == nil {
 		t.Fatal("a check while quarantined passed")
 	}
@@ -387,9 +348,6 @@ func quarantined(t *testing.T, h *harness, f *fakeNetBox, reason string) {
 	}
 }
 
-// Before the proof nothing is recorded: evidence the LAK on file did not
-// sign over this session's nonce, or that does not certify the LDevID key
-// on file, is a refusal, so nobody quarantines a node by its public serial.
 func TestDailyCheckRefusesUnprovenEvidence(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -429,8 +387,6 @@ func TestDailyCheckRefusesUnprovenEvidence(t *testing.T) {
 	}
 }
 
-// A replayed quote carries another session's nonce: refused, and nothing
-// recorded. A session answers one evidence only.
 func TestDailyCheckRefusesAReplayedQuote(t *testing.T) {
 	h, f := activeNode(t)
 	var mu sync.Mutex
@@ -450,11 +406,9 @@ func TestDailyCheckRefusesAReplayedQuote(t *testing.T) {
 	f.settled(t, simSerial, 3)
 	before, rec := snapshot(t, h, f)
 
-	// The same evidence to its own session again: the session is spent.
 	if code, body := h.post(strings.Replace(protocol.PathRenewEvidence, "{session}", firstSession, 1), captured); code != http.StatusNotFound {
 		t.Fatalf("evidence replayed to its spent session: %d %s", code, body)
 	}
-	// The same evidence to a fresh session: the nonce is not this session's.
 	var started protocol.RenewStart
 	if code, body := h.post(protocol.PathRenew, protocol.RenewRequest{Serial: simSerial, Check: true}); code != http.StatusOK {
 		t.Fatalf("check start: %d %s", code, body)
@@ -470,9 +424,6 @@ func TestDailyCheckRefusesAReplayedQuote(t *testing.T) {
 	untouched(t, h, f, before, rec)
 }
 
-// Transport failures and timeouts prove nothing about the boot: they record
-// nothing and never quarantine. A NetBox that cannot be written after the
-// proof leaves the pass on the anchor and fails nothing.
 func TestDailyCheckTransportFailuresNeverQuarantine(t *testing.T) {
 	h, f := activeNode(t)
 	before, rec := snapshot(t, h, f)
@@ -533,8 +484,6 @@ func TestDailyCheckTransportFailuresNeverQuarantine(t *testing.T) {
 	})
 }
 
-// A quarantine recorded while a check was in flight stands: the check's
-// pass, built on the record as it stood at the start, writes nothing.
 func TestDailyCheckNeverUndoesAQuarantineMidFlight(t *testing.T) {
 	h, f := activeNode(t)
 	h.tamperRenew = func(_ string, _ *protocol.RenewEvidence) {
@@ -557,8 +506,6 @@ func TestDailyCheckNeverUndoesAQuarantineMidFlight(t *testing.T) {
 	}
 }
 
-// A client against a service that predates the check sends no evidence,
-// which that service would answer with new certificates.
 func TestDailyCheckAgainstAnOlderService(t *testing.T) {
 	h, f := activeNode(t)
 	var evidence atomic.Int32
@@ -567,7 +514,6 @@ func TestDailyCheckAgainstAnOlderService(t *testing.T) {
 			evidence.Add(1)
 		}
 		if r.URL.Path == protocol.PathRenew {
-			// An older service reads the serial alone and opens a renewal.
 			var req protocol.RenewRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			b, _ := json.Marshal(protocol.RenewRequest{Serial: req.Serial})
@@ -592,9 +538,6 @@ func TestDailyCheckAgainstAnOlderService(t *testing.T) {
 	}
 }
 
-// PCR 0 is recorded per BIOS version. A change at the same version alerts
-// and never quarantines; a new version records a new entry; the owner
-// explains a change by editing the entry, which clears the alert.
 func TestDailyCheckRecordsPCR0PerBIOSVersion(t *testing.T) {
 	h, f := activeNode(t)
 	pcr0 := simPCR0(t, h)
@@ -628,7 +571,6 @@ func TestDailyCheckRecordsPCR0PerBIOSVersion(t *testing.T) {
 	}
 	waitFor(t, "the PCR 0 journal entry", func() bool { return f.journaled("warning: fleetd: PCR 0 at BIOS 1.0 is " + pcr0) })
 
-	// A BIOS update explains a new PCR 0: a new entry, and no alert.
 	if _, err := h.check(h.ts.URL, "R21 Ver. 02.15.00"); err != nil {
 		t.Fatal(err)
 	}
@@ -640,8 +582,6 @@ func TestDailyCheckRecordsPCR0PerBIOSVersion(t *testing.T) {
 		t.Fatalf("a BIOS update raised the PCR 0 alert:\n%s", m)
 	}
 
-	// The owner explains the change at 1.0; the next check there clears it.
-	// Entries the owner wrote in another form go back as they were.
 	f.set(simSerial, func(d *fakeDevice) {
 		d.CustomFields["pcr0_by_bios"] = map[string]any{"1.0": strings.ToUpper(pcr0), "0.9": map[string]any{"note": "pre-lab"}}
 	})
@@ -660,7 +600,6 @@ func TestDailyCheckRecordsPCR0PerBIOSVersion(t *testing.T) {
 		t.Fatalf("the owner's entries after a new version: %+v", got)
 	}
 
-	// Without the field in NetBox, the check still passes and writes no PCR 0.
 	f.set(simSerial, func(d *fakeDevice) { delete(d.CustomFields, "pcr0_by_bios") })
 	if _, err := h.check(h.ts.URL, "1.0"); err != nil {
 		t.Fatal(err)
@@ -670,8 +609,6 @@ func TestDailyCheckRecordsPCR0PerBIOSVersion(t *testing.T) {
 	}
 }
 
-// A renewal is a passing quote from the running node too: it counts as the
-// day's check and records PCR 0.
 func TestRenewalCountsAsTheDaysCheck(t *testing.T) {
 	h, f := activeNode(t)
 	roots := x509.NewCertPool()
@@ -712,7 +649,6 @@ func (h *harness) startCheck(t *testing.T) protocol.RenewStart {
 	return s
 }
 
-// quoteNonce is the qualifying data a quote carries: its session's nonce.
 func quoteNonce(t *testing.T, e *protocol.RenewEvidence) []byte {
 	t.Helper()
 	att, err := tpm2.DecodeAttestationData(e.Quote.Quote)
@@ -722,8 +658,6 @@ func quoteNonce(t *testing.T, e *protocol.RenewEvidence) []byte {
 	return att.ExtraData
 }
 
-// foreignQuote is a quote over the same PCRs and nonce, signed by an
-// attestation key that is not the LAK on file.
 func foreignQuote(t *testing.T, h *harness, nonce []byte) protocol.Quote {
 	t.Helper()
 	ak, _, err := tpm2.CreatePrimary(h.sim, tpm2.HandleOwner, tpm2.PCRSelection{}, "", "", client.AKTemplate)
@@ -742,7 +676,6 @@ func foreignQuote(t *testing.T, h *harness, nonce []byte) protocol.Quote {
 	return protocol.Quote{Quote: q, Signature: raw}
 }
 
-// foreignPublic is another TPM key's public area.
 func foreignPublic(t *testing.T, h *harness) []byte {
 	t.Helper()
 	k, pub, err := tpm2.CreatePrimary(h.sim, tpm2.HandleOwner, tpm2.PCRSelection{}, "", "", client.AKTemplate)
@@ -762,7 +695,6 @@ func foreignPublic(t *testing.T, h *harness) []byte {
 	return b
 }
 
-// journaled is whether a journal entry contains s.
 func (f *fakeNetBox) journaled(s string) bool {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()

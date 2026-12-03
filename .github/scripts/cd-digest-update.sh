@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The file-level half of selective CD: the digest a manifest pins for an image,
-# whether this run is newer than the run that wrote it, and what its image
-# holds. `decide` prints its verdict on stdout and its reasons on stderr.
 
 set -euo pipefail
 
@@ -18,14 +15,10 @@ EOF
   exit 64
 }
 
-# Anchored on ghcr.io, the only registry the workflow pushes to, and ended by
-# `:` or `@` so that `kthx-engine` never matches `kthx-engine-demo`.
 image_ref() {
   printf '%s' "ghcr\.io/[^[:space:]\"']*/$1(:[^@[:space:]]+)?"
 }
 
-# Prints the digest each manifest pins for this image, one per line. A missing
-# manifest prints nothing; `rewrite` is the strict check.
 pins() {
   local image="$1" ref manifest anchored lines match
   shift
@@ -40,8 +33,6 @@ pins() {
       continue
     fi
 
-    # A chart that splits `repository:` from `tag:` names no image beside the
-    # digest, so it counts only when the file pins one digest, as in `rewrite`.
     lines=$(grep -cE '@sha256:[0-9a-f]{64}' "$manifest" || true)
     if [ "${lines:-0}" -eq 1 ]; then
       match=$(grep -oE '@sha256:[0-9a-f]{64}' "$manifest" | head -n1 || true)
@@ -50,8 +41,6 @@ pins() {
   done | sort -u
 }
 
-# `pins` for another ref's copy of the manifests. A missing ref or file prints
-# nothing.
 pins_at() {
   local ref="$1" image="$2" tmp manifest status=0
   shift 2
@@ -67,10 +56,6 @@ pins_at() {
   return "$status"
 }
 
-# `pins-at` for an unmerged delivery branch such as cd/update-digests, printed
-# only when the branch changed them since it left HEAD. The branch carries
-# every image, and a pin it leaves alone is the one main had when it was cut,
-# which waits on nothing. Without a merge base every pin at the ref counts.
 queued() {
   local ref="$1" image="$2" at base
   shift 2
@@ -84,8 +69,6 @@ queued() {
   [ -z "$at" ] || printf '%s\n' "$at"
 }
 
-# A target that is missing or pins no digest fails: a silent no-op would look
-# like a successful deploy.
 rewrite() {
   local image="$1" digest="$2" ref manifest pins_count
   shift 2
@@ -97,8 +80,6 @@ rewrite() {
       exit 1
     fi
 
-    # A pin of this image from another registry fails here, before it can
-    # become an ImagePullBackOff on the cluster.
     if grep -qE "[^[:space:]\"']*/${image}(:[^@[:space:]]+)?@sha256:[0-9a-f]{64}" "$manifest" \
       && ! grep -qE "${ref}@sha256:[0-9a-f]{64}" "$manifest"; then
       echo "::error::$manifest pins $image from a registry this job does not publish to; only ghcr.io digests are valid here"
@@ -106,14 +87,10 @@ rewrite() {
     fi
     if grep -qE "${ref}@sha256:[0-9a-f]{64}" "$manifest"; then
       echo "Updating digest for $image in $manifest..."
-      # The digest already carries the sha256: prefix, so the capture group
-      # must not be replayed into the replacement.
       sed -i -E "s|(${ref})@sha256:[0-9a-f]{64}|\1@${digest}|g" "$manifest"
       continue
     fi
 
-    # A chart that splits `repository:` from `tag:` has no image name to anchor
-    # on, so the unanchored rewrite is safe only while the file pins one digest.
     pins_count=$(grep -cE '@sha256:[0-9a-f]{64}' "$manifest" || true)
     if [ "$pins_count" -eq 0 ]; then
       echo "::error::$manifest pins no image digest, so $image can never roll from it"
@@ -128,25 +105,17 @@ rewrite() {
   done
 }
 
-# Prints the image config blob that a digest or tag names, or nothing on any
-# failure. After the token it makes three GETs, for the index, one platform
-# manifest and the config, and never fetches a layer. With a platform such as
-# linux/amd64, only that child of an index counts.
 config_blob() {
   local repository="$1" reference="$2" platform="${3:-}" accept token doc child config
 
   accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
 
-  # GHCR wants a bearer token even for a public image and issues anonymous pull
-  # tokens. The retries matter because an empty answer makes `decide` write.
   token=$(curl -fsS --retry 3 --retry-connrefused "https://ghcr.io/token?scope=repository:${repository}:pull&service=ghcr.io" | jq -r '.token // empty') || return 0
   [ -n "$token" ] || return 0
 
   doc=$(curl -fsS --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $accept" \
     "https://ghcr.io/v2/${repository}/manifests/${reference}") || return 0
 
-  # With provenance and SBOM on, the push is an index that also holds
-  # unknown/unknown attestation manifests. Only a platform image has labels.
   child=$(jq -r --arg p "$platform" '[.manifests[]?
     | select(.platform.os != "unknown" and .platform.architecture != "unknown")
     | select($p == "" or "\(.platform.os)/\(.platform.architecture)" == $p)][0].digest // empty' <<<"$doc") || return 0
@@ -155,7 +124,6 @@ config_blob() {
       "https://ghcr.io/v2/${repository}/manifests/${child}") || return 0
   fi
 
-  # An index with no child for the platform has no config here, so it ends.
   config=$(jq -r '.config.digest // empty' <<<"$doc") || return 0
   [ -n "$config" ] || return 0
 
@@ -163,8 +131,6 @@ config_blob() {
     "https://ghcr.io/v2/${repository}/blobs/${config}" || return 0
 }
 
-# Prints the commit a published digest was built from, or nothing. It reads the
-# org.opencontainers.image.revision label that docker/metadata-action stamps.
 revision() {
   local blob
   blob=$(config_blob "$1" "$2")
@@ -172,10 +138,6 @@ revision() {
   jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$blob" || return 0
 }
 
-# Prints a hash of the linux/amd64 image's layer diff_ids and runtime config, or
-# nothing. Labels are left out because every build stamps a new revision and
-# creation time there, so two builds of the same files and config hash the
-# same. An empty answer means "cannot tell", and callers count it as different.
 fingerprint() {
   local blob content sum
   blob=$(config_blob "$1" "$2" linux/amd64)
@@ -186,8 +148,6 @@ fingerprint() {
   printf '%s\n' "${sum%% *}"
 }
 
-# Prints `skip` when a pinned commit descends from <built-commit>, else `write`.
-# One verdict covers every target, so an image never runs a mix of two builds.
 decide() {
   local built="$1" pinned shallow
   shift
@@ -220,8 +180,6 @@ decide() {
     echo "This run's $built is not an ancestor of the pinned build's $pinned." >&2
   done
 
-  # Anything unproven writes: refusing an unreadable pin would stop the image
-  # rolling for good, and the new pin carries a label the next run can read.
   echo write
 }
 

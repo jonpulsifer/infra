@@ -1,6 +1,3 @@
-# rackpi5: image-only config that spore signs and serves as forge's EEPROM HTTP boot fallback.
-# The EEPROM loads the signed boot.img; stage 1 then fetches and SHA-256-verifies the squashfs it pins.
-# EEPROM settings and key enrolment are manual: docs/runbooks/change-the-forge-eeprom.md.
 {
   config,
   lib,
@@ -12,16 +9,12 @@ let
   lab = import ../lib/anchor.nix;
   storeUrl = "http://${lab.hosts.spore}/rackpi5-ram";
   roStoreMount = "sysroot-nix-.ro\\x2dstore.mount";
-  # Only the stage-1 debug sshd uses this key. boot.img carries it and spore serves boot.img
-  # without auth, so treat the key as public.
   initrdSshHostKey = pkgs.runCommand "initrd-ssh-hostkey" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
     ssh-keygen -q -t ed25519 -N "" -C rackpi5-initrd -f $out/key
   '';
 in
 {
-  # A stateless RAM image takes only the base floor plus sshd and the user keys that the initrd
-  # sshd reuses.
   imports = [
     (modulesPath + "/installer/netboot/netboot-minimal.nix")
     ../hardware/pi5/base.nix
@@ -99,8 +92,6 @@ in
       script = "install -m 600 /etc/ssh/initrd_host_key_ro /etc/ssh/initrd_host_key";
     };
     contents."/etc/ssh/initrd_host_key_ro".source = "${initrdSshHostKey}/key";
-    # Recovery remains key-authenticated over initrd SSH; do not expose an
-    # unauthenticated emergency shell on the physical console.
     emergencyAccess = false;
   };
   boot.initrd.network.ssh = {

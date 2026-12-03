@@ -1,8 +1,3 @@
-/**
- * The migration that moves the pinned zone from the App onto each of its
- * Components, and the vanity label onto its one network-serving Component,
- * against rows seeded before it.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   copyFile,
@@ -146,8 +141,6 @@ describe('the component names migration', () => {
   });
 
   test("keeps every Component's canonical name in the App's pinned zone", async () => {
-    // The pinned zone is not the default, so a Component that lost the pin
-    // would mint its canonical name in `default.example.test` instead.
     const zones = [
       { name: 'default.example.test', reaches: ['private', 'public'] },
       { name: 'pinned.example.test', reaches: ['private', 'public'] },

@@ -1,7 +1,3 @@
-/**
- * The reconciler process: a failure escaping one loop is retried without
- * stopping its siblings, and one shutdown signal releases every supervisor.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createAdapterRegistry } from '../../src/adapters/registry.ts';
@@ -40,10 +36,6 @@ import { aDesiredDocument } from '../harness/release.ts';
 const database = withIsolatedDatabase();
 const manifest = await fixtureManifest();
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
-/**
- * Pinned to an instant and advancing at wall pace, so a refused Build's
- * dispatch backoff can expire between passes.
- */
 const EPOCH = Date.now();
 const clock: Clock = {
   now: () => new Date(FROZEN.getTime() + (Date.now() - EPOCH)),
@@ -200,27 +192,20 @@ describe('reconciler loop composition', () => {
   });
 });
 
-/**
- * The reconciler re-reads the stored manifest row and reassembles its adapters
- * when the document changes.
- */
 describe('a manifest saved after boot', () => {
   test('reaches the loops without restarting the process', async () => {
     await pendingBuildNoRouteSatisfies();
     const shutdown = new AbortController();
     const assembled: InstallationManifest[] = [];
-    /** Which generation of adapters each build pass routed through. */
     const routedThrough: number[] = [];
     const ATTESTOR = 'projects/trusted-builds/attestors/spindrift';
 
     let written = false;
-    // A process boots from the stored manifest row, so seed one.
     await writeStoredManifest(database().db, toAuthoredManifest(manifest));
     await startReconciler({
       signal: shutdown.signal,
       client: database().connect(),
       clock,
-      // Far below the 30s default so the change arrives inside a test.
       manifestIntervalMs: 5,
       env: {
         ...FIXTURE_DEPLOYMENT_ENV,
@@ -229,8 +214,6 @@ describe('a manifest saved after boot', () => {
         const generation = assembled.push(storedManifest);
         return {
           ...adaptersFor(new FakeDeployAdapter()),
-          // Asked per pending Build per pass, so the generation that answers
-          // names the manifest that pass ran against. `null` keeps it PENDING.
           build: () => {
             routedThrough.push(generation);
             return null;
@@ -243,7 +226,6 @@ describe('a manifest saved after boot', () => {
         if (event.loop === 'manifest' && !written) {
           written = true;
           const authored = toAuthoredManifest(manifest);
-          // The same store write `configureInstallation` makes.
           await writeStoredManifest(database().db, {
             ...authored,
             supplyChain: { ...authored.supplyChain, attestor: ATTESTOR },
@@ -251,17 +233,14 @@ describe('a manifest saved after boot', () => {
           return;
         }
 
-        // Stop once a build pass has routed through the rebuilt adapters.
         if (routedThrough.includes(2)) shutdown.abort();
       },
     });
 
-    // Assembled twice: once at boot, once when the document changed.
     expect(assembled).toHaveLength(2);
     expect(assembled[0]?.supplyChain.attestor).toBeUndefined();
     expect(assembled[1]?.supplyChain.attestor).toBe(ATTESTOR);
     expect(routedThrough).toContain(2);
-    // Two build-loop idle intervals plus the manifest change between them.
   }, 20_000);
 
   test('an unchanged document rebuilds nothing', async () => {
@@ -290,7 +269,6 @@ describe('a manifest saved after boot', () => {
       },
     });
 
-    // Three re-reads, one assembly: an unchanged document is not reassembled.
     expect(manifestPasses).toBeGreaterThanOrEqual(3);
     expect(assembled).toHaveLength(1);
   });
@@ -356,8 +334,6 @@ async function reconcilePendingDeploy(platform: FakeDeployAdapter) {
     signal: shutdown.signal,
     client: database().connect(),
     clock,
-    // The boot manifest joins the stored row with the federation the mounted
-    // credential names.
     env: {
       ...FIXTURE_DEPLOYMENT_ENV,
     },
@@ -376,10 +352,6 @@ async function reconcilePendingDeploy(platform: FakeDeployAdapter) {
   return { stored, bootManifest };
 }
 
-/**
- * A PENDING Build placed on a Target. With `build()` answering `null` no route
- * is configured, so the build loop sees it again every idle interval.
- */
 async function pendingBuildNoRouteSatisfies() {
   const db = database().db;
   const [app] = await db
@@ -413,7 +385,6 @@ async function pendingBuildNoRouteSatisfies() {
   });
 }
 
-/** An App, Component, Target, succeeded Build and one PENDING Deploy. */
 async function pendingDeploy() {
   const db = database().db;
   const [app] = await db
@@ -468,7 +439,6 @@ async function pendingDeploy() {
   return deploy!;
 }
 
-/** No repository rows exist in this lifecycle test, so no call lands here. */
 function unusedRepositoryHost(): RepositoryHost {
   const unused = async (): Promise<never> => {
     throw new Error('an empty repository loop reached its far side');

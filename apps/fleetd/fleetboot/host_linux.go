@@ -8,7 +8,6 @@ import (
 	"unsafe"
 )
 
-// LinuxHost is the machine fleet-boot runs on.
 type LinuxHost struct{}
 
 func (LinuxHost) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -20,8 +19,6 @@ func (LinuxHost) IsBlockDevice(path string) bool {
 	return err == nil && fi.Mode()&os.ModeDevice != 0 && fi.Mode()&os.ModeCharDevice == 0
 }
 
-// IsMountpoint says whether a file system is mounted at path, from the
-// mount table.
 func (LinuxHost) IsMountpoint(path string) bool {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	return err == nil && mountpointIn(b, path)
@@ -31,7 +28,6 @@ func (LinuxHost) Mount(source, target, fstype, data string) error {
 	return syscall.Mount(source, target, fstype, syscall.MS_NOSUID|syscall.MS_NODEV, data)
 }
 
-// Remount runs util-linux's mount, which keeps the mount's other flags.
 func (h LinuxHost) Remount(target string) error {
 	_, err := h.Run(context.Background(), "mount", "-o", "remount,rw", target)
 	return err
@@ -39,7 +35,6 @@ func (h LinuxHost) Remount(target string) error {
 
 func (LinuxHost) Unmount(target string) error { return syscall.Unmount(target, 0) }
 
-// The inode flag ioctls and the immutable flag, from linux/fs.h.
 const (
 	fsIocGetFlags = 0x80086601
 	fsIocSetFlags = 0x40086602

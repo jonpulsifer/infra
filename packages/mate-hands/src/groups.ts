@@ -1,9 +1,3 @@
-/**
- * The process groups a daemon starts, and its record of them in the state
- * directory. A daemon started with a newer epoch reads the records to kill
- * what older daemons left, because a pods/exec stream cannot always tell a
- * daemon that its client is gone.
- */
 import {
   closeSync,
   constants,
@@ -20,7 +14,6 @@ import { join } from 'node:path';
 
 export interface Group {
   pgid: number;
-  /** The leader's start time from `/proc`; null when it was already gone. */
   start: string | null;
 }
 
@@ -39,15 +32,12 @@ interface Stat {
 
 const RECORD = /^\d+-\d+\.json$/;
 const KILL_WAIT_MS = 1_000;
-// The agent can write the state directory, and a FIFO there would block a
-// sync open, so records open without blocking and must be regular files.
 const READ_RECORD =
   constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
 
 function stat(pid: number): Stat | null {
   try {
     const text = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // The command name is in parentheses and may contain spaces.
     const fields = text.slice(text.lastIndexOf(')') + 2).split(' ');
     return {
       state: fields[0] ?? '',
@@ -76,18 +66,12 @@ function signal(target: number, sig: NodeJS.Signals | 0): boolean {
   }
 }
 
-/** Whether `pid` is still the recorded process, and not a zombie or a reuse. */
 function isLive(pid: number, start: string | null): boolean {
   if (!PROCFS) return signal(pid, 0);
   const now = stat(pid);
   return now !== null && now.state !== 'Z' && now.start === start;
 }
 
-/**
- * Whether a group id still names the recorded group. The id stays reserved
- * while any member lives, so it names someone else only when a process with
- * a different start time holds that pid.
- */
 function isOurs(group: Group): boolean {
   if (group.pgid <= 1 || group.pgid === OWN_GROUP) return false;
   const leader = stat(group.pgid);
@@ -133,10 +117,6 @@ export class Ledger {
   }
 }
 
-/**
- * Commands that are running, and finished commands whose background children
- * still live. Every change is saved, so a later daemon can kill them all.
- */
 export class Groups {
   private readonly running = new Map<number, Group>();
   private readonly lingering = new Map<number, Group>();
@@ -166,7 +146,6 @@ export class Groups {
     this.save();
   }
 
-  /** Kills every group and stops recording, so the record can be removed. */
   close(): void {
     this.closed = true;
     for (const group of this.all()) killGroup(group);
@@ -186,15 +165,6 @@ export type Claim =
   | { superseded: DaemonRecord }
   | { superseded: null; killed: DaemonRecord[] };
 
-/**
- * Makes `ledger`'s daemon the owner of the state directory. The live daemon
- * with the highest epoch at or above its own supersedes it, so a client can
- * start its next daemon past that epoch. Every other daemon is killed, then
- * its groups: the older ones, and the dead ones whatever their epoch, so a
- * record a daemon left when it was killed, or one the agent planted, cannot
- * supersede every daemon after it. The caller saves its own record first, so
- * of two daemons that start together the newer one always sees the older.
- */
 export async function claim(ledger: Ledger): Promise<Claim> {
   const { dir, record } = ledger;
   const others = records(dir).filter(
@@ -213,7 +183,6 @@ export async function claim(ledger: Ledger): Promise<Claim> {
       signal(old.pid, 'SIGKILL');
       await gone(old.pid, old.start);
     }
-    // Read again: the old daemon may have started a group since.
     const groups = readRecord(path)?.groups ?? old.groups;
     for (const group of groups) killGroup(group);
     rmSync(path, { force: true });
@@ -232,7 +201,6 @@ function records(dir: string): DaemonRecord[] {
     if (!RECORD.test(name)) continue;
     const path = join(dir, name);
     const record = readRecord(path);
-    // A daemon names its record for its epoch and pid, so any other is planted.
     if (record && name === recordName(record)) found.push(record);
     else rmSync(path, { force: true });
   }

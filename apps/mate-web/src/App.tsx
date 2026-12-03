@@ -36,7 +36,6 @@ export function App() {
     }
   }, []);
 
-  // A refresh that fails keeps the app up; only the first load shows errors.
   const refreshMe = useCallback(async () => {
     try {
       setLoad({ kind: 'ready', me: await api.me() });
@@ -86,8 +85,6 @@ function NotListed() {
 
 function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   const [threads, setThreads] = useState<Thread[]>([]);
-  // The open thread rides in the URL hash, so a reload keeps it; the list
-  // refresh fills in the rest of the placeholder.
   const [current, setCurrent] = useState<Thread | null>(() => {
     const id = decodeURIComponent(location.hash.slice(1));
     return id
@@ -123,12 +120,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
       setCurrent((c) => {
         const listed = c && list.find((t) => t.id === c.id);
         if (listed) return listed;
-        // A hash naming a thread the list does not hold opens a new chat.
         return c?.updatedAt === '' ? null : c;
       });
-    } catch {
-      // The list stays as it was; the next refresh tries again.
-    }
+    } catch {}
   }, []);
 
   useEffect(() => {

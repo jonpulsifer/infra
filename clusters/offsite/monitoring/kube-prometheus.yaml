@@ -1,6 +1,4 @@
 ---
-# Offsite's own Prometheus, Grafana and Alertmanager. Only Grafana has an
-# ingress, so metrics, logs and traces stay on this site.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -26,7 +24,6 @@ spec:
     remediation:
       retries: 5
   values:
-    # The monitoring-crds Kustomization owns the CRDs; Helm refuses to adopt them.
     crds:
       enabled: false
     defaultRules:
@@ -37,13 +34,8 @@ spec:
         kubeControllerManager: true
         kubeProxy: false
         kubeSchedulerAlerting: true
-    # cAdvisor rides the kubelet scrape: every container_* series and the
-    # KubeletDown rule need it.
     kubelet:
       enabled: true
-    # Static pods on the control plane's host network, which
-    # clusters/offsite/talos/patches.tf binds to the node address. etcd serves
-    # plain-HTTP metrics on 2381; the chart's ports and schemes match.
     kubeControllerManager:
       enabled: true
       endpoints: ["${API_SERVER_IP}"]
@@ -59,11 +51,8 @@ spec:
         enabled: false
       prometheusSpec:
         serviceDiscoveryRole: EndpointSlice
-        # Same retention as folly, so a query spans both sites alike.
         retention: 30d
         retentionSize: 16GB
-        # Tells the sites apart in the shared alert channel and in the
-        # multi-cluster dashboards.
         externalLabels:
           cluster: ${CLUSTER_NAME}
         storageSpec:
@@ -75,8 +64,6 @@ spec:
                 requests:
                   storage: 25Gi
         serviceMonitorSelectorNilUsesShards: false
-        # Select every PodMonitor: CNPG renders its own with no way to add
-        # `release: prom-stack`.
         podMonitorSelectorNilUsesHelmValues: false
     alertmanager:
       config:
@@ -85,11 +72,8 @@ spec:
           group_wait: 30s
           group_interval: 5m
           repeat_interval: 12h
-          # Anything the AlertmanagerConfig sub-route does not take lands here.
           receiver: "null"
           routes:
-            # Watchdog always fires; its absence is the signal, which Slack
-            # cannot show.
             - receiver: "null"
               matchers:
                 - alertname = "Watchdog"
@@ -107,16 +91,11 @@ spec:
             equal: [namespace]
           - target_matchers: [alertname = "InfoInhibitor"]
       alertmanagerSpec:
-        # Slack is in base/monitoring, and switchboard is here. Both are
-        # selected only once their Secrets exist; switchboard also needs a
-        # Ready pod or failed critical notifications page the owner.
         alertmanagerConfigSelector:
           matchExpressions:
             - key: alertmanagerConfig
               operator: In
               values: [slack, switchboard]
-        # Otherwise the operator pins that config's route to alerts labelled
-        # namespace=monitoring, and nothing else ever reaches these receivers.
         alertmanagerConfigMatcherStrategy:
           type: None
       ingress:
@@ -136,12 +115,8 @@ spec:
           access: proxy
           url: http://victoria-logs-server.monitoring.svc.cluster.local:9428
           orgId: 1
-          # Grafana ignores a provisioned data source whose version is not
-          # above the stored one, so a change here must raise the version.
           version: 3
           jsonData:
-            # Vector writes tenant 1; without this header a query reads tenant 0
-            # and every panel is empty. Strings: the plugin rejects integers.
             multitenancyHeaders:
               AccountID: "1"
               ProjectID: "0"
@@ -176,22 +151,16 @@ spec:
         enabled: true
         storageClassName: local-path
         size: 1Gi
-      # Dashboards come from git; the volume keeps what the UI adds.
       podAnnotations:
         backup.velero.io/backup-volumes: storage
     kube-state-metrics:
-      # Backup CronJobs carry this label; ../../base/monitoring/backup-rules.yaml
-      # selects them by label_lolwtf_ca_backup.
       metricLabelsAllowlist:
         - cronjobs=[lolwtf.ca/backup]
-      # Config and alerts: ../../base/monitoring/gateway-api-generation.yaml.
       customResourceState:
         enabled: true
         create: false
         name: kube-state-metrics-gateway-api
       rbac:
-        # The chart grants only the built-in collectors' RBAC; without these
-        # rules the custom config exports nothing.
         extraRules:
           - apiGroups: [gateway.networking.k8s.io]
             resources: [gateways, httproutes]

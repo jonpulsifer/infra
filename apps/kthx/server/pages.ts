@@ -1,12 +1,6 @@
-/**
- * The pages this process answers itself: the 404, 410 and 503 page any host
- * can get, the icon, and the decoded path every route reads. nginx serves a
- * site's own files.
- */
 import { FAVICON, FAVICON_DIGEST, FAVICON_PATH } from '@repo/kthx/favicon';
 import { siteUrl } from './http.ts';
 
-/** The decoded pathname, or `null` for one that cannot address a file. */
 export function decodePath(url: string): string | null {
   let pathname: string;
   try {
@@ -47,7 +41,6 @@ const SAID: Record<number, string> = {
   503: 'This site is not available right now.',
 };
 
-/** `no-store`: a name's state changes the moment somebody deploys. */
 export function notHere(
   host: string,
   zone: string,

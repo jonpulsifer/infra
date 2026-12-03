@@ -40,8 +40,6 @@ func (f *fakeKube) completeJob(name string) {
 	job.metadata()["resourceVersion"] = bumped(job)
 }
 
-// The supersede powers the machine off through the BMC before it deletes the
-// run, so the deleted run's action cannot go on.
 func TestSupersedePowersOffBeforeTheDelete(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -57,9 +55,6 @@ func TestSupersedePowersOffBeforeTheDelete(t *testing.T) {
 	}
 }
 
-// A BMC that refuses to power the machine off leaves the run: fleetd deletes
-// nothing, asks once, says why once, and starts the retirement on the pass
-// after the run ends.
 func TestRetirementWaitsWhenTheBMCRefusesPowerOff(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -95,8 +90,6 @@ func TestRetirementWaitsWhenTheBMCRefusesPowerOff(t *testing.T) {
 	}
 }
 
-// A stop Job Rufio has not run yet holds the supersede over passes, and the
-// pass that finds it complete supersedes.
 func TestSupersedeWaitsForThePowerOff(t *testing.T) {
 	const prov = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}
@@ -121,8 +114,6 @@ func TestSupersedeWaitsForThePowerOff(t *testing.T) {
 	}
 }
 
-// bootFailed is a Workflow that ended FAILED at its boot job at the time, as
-// Tinkerbell's controller leaves one whose Rufio Job failed.
 func bootFailed(name, action string, at time.Time, annotations map[string]any) Object {
 	wf := workflowObject(name, "riptide", action, at.Add(-time.Second).UTC().Format(time.RFC3339), "STATE_FAILED")
 	wf.metadata()["resourceVersion"] = "1"
@@ -135,7 +126,6 @@ func bootFailed(name, action string, at time.Time, annotations map[string]any) O
 	return wf
 }
 
-// failedNetbootJob is the Rufio Job and Task a refused power action leaves.
 func failedNetbootJob(objects map[string]Object, wf string) {
 	job := netbootJob(wf)
 	objects[jobBase+job] = Object{"metadata": map[string]any{"name": job}, "spec": map[string]any{"tasks": []any{map[string]any{"powerAction": "off"}, map[string]any{}, map[string]any{"powerAction": "on"}}}, "status": map[string]any{
@@ -146,10 +136,6 @@ func failedNetbootJob(objects map[string]Object, wf string) {
 	}}
 }
 
-// A retirement that ended at its BMC job is journaled once with the BMC's
-// answer and the run it superseded, never as an empty action, and fleetd
-// starts it again once the backoff has passed, as one new run that counts
-// the attempt.
 func TestRetirementThatFailedAtItsBMCJobIsExplainedAndRetried(t *testing.T) {
 	const retire, prov = "retire-riptide-1699999990", "provision-riptide-1699999900"
 	failedAt := testNow.Add(-time.Minute)
@@ -215,8 +201,6 @@ func TestRetirementThatFailedAtItsBMCJobIsExplainedAndRetried(t *testing.T) {
 	}
 }
 
-// A retirement whose record failed is adopted by the next pass, not retried
-// again: the failed run is gone, and the newest retirement is the request's.
 func TestARetryWhoseRecordFailedIsAdopted(t *testing.T) {
 	const retire = "retire-riptide-1699999990"
 	failedAt := testNow.Add(-time.Hour)
@@ -241,8 +225,6 @@ func TestARetryWhoseRecordFailedIsAdopted(t *testing.T) {
 	}
 }
 
-// A provision that ended at its BMC job names the Job and is not retried; a
-// boot job that never existed is named by Tinkerbell's own message.
 func TestRunThatFailedAtItsBMCJobNamesTheJob(t *testing.T) {
 	const prov, gone = "provision-riptide-1699999990", "wipe-riptide-1699999980"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "none", map[string]any{"last_workflow": prov})}, Ifaces: riptideIfaces()}

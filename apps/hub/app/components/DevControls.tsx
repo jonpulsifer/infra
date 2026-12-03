@@ -6,7 +6,6 @@ interface DevControlsProps {
   onRemove: () => void;
 }
 
-/** Adds and removes mock stations. Rendered only in dev builds. */
 export function DevControls({ count, onAdd, onRemove }: DevControlsProps) {
   const btn =
     'flex items-center justify-center w-7 h-7 rounded-full bg-gray-700 text-gray-200 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors';

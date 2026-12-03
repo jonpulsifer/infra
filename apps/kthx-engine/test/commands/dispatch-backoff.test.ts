@@ -1,6 +1,3 @@
-// A refused dispatch earns a capped exponential wait kept on the row. The
-// signed URL is minted after every refusal and the claim, so a refusal costs
-// nothing.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import {
@@ -41,7 +38,6 @@ const BUNDLE_DIGEST =
 const DEPOT_LOCATION =
   'gs://bluenose-spindrift-source/3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03.tgz';
 
-/** A cloud that answers exchanges and signatures, and counts what it spent. */
 function countingCloud(): {
   fetch: (request: Request) => Promise<Response>;
   spent: () => { total: number; signatures: number };
@@ -181,12 +177,10 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
     expect(dispatchBackoffMs(1)).toBe(1_000);
     expect(dispatchBackoffMs(2)).toBe(2_000);
     expect(dispatchBackoffMs(3)).toBe(4_000);
-    // Ten thousand refusals earn the cap, not an overflow.
     expect(dispatchBackoffMs(10_000)).toBe(DISPATCH_BACKOFF_CAP_MS);
   });
 
   test('a refusal paces the next attempt instead of the next tick', async () => {
-    // Nothing is wrong with the row, so it waits, on a clock.
     const context = withFederation(null);
     const { component } = await seedApp('paced');
     const build = await seedBuild(component.id);
@@ -196,7 +190,6 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
     expect(row.status).toBe('PENDING');
     expect(row.dispatchAttempts).toBe(1);
     expect(row.nextDispatchAt?.getTime()).toBe(NOW.getTime() + 1_000);
-    // The claim this attempt took was released — nothing ran under it.
     expect(row.dispatchId).toBeNull();
     expect(row.leasedAt).toBeNull();
 
@@ -207,8 +200,6 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
   });
 
   test('the loop does not look at a row whose wait is not up', async () => {
-    // The pass refuses an unplaced Component before dispatch. A second pass at
-    // the same instant must skip it.
     await seedBuild((await seedApp('waiting')).component.id);
     await ctx.db
       .update(components)
@@ -221,12 +212,10 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
 
     await runBuildPass(ctx);
     const [again] = await ctx.db.select().from(builds);
-    // Unchanged: the row was not selected, so nothing advanced its clock.
     expect(again?.dispatchAttempts).toBe(1);
   });
 
   test('a refused attempt spends no signature', async () => {
-    // A full concurrency slot is knowable for free, so no cloud call is made.
     const context = withFederation(signable());
     const { component } = await seedApp('busy');
     for (let sibling = 0; sibling < 3; sibling += 1) {
@@ -241,7 +230,6 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
 
     expect(result.ok).toBe(false);
     expect(cloud.spent().total).toBe(0);
-    // And the refusal advanced the backoff clock like any other.
     const row = await readBuild(build.id);
     expect(row.dispatchAttempts).toBe(1);
     expect(row.nextDispatchAt).not.toBeNull();
@@ -250,7 +238,6 @@ describe('story 101: dispatch backoff and signed-URL ordering', () => {
   test('a dispatched attempt signs once, and the claim resets the clock', async () => {
     const context = withFederation(signable());
     const { component } = await seedApp('shipped');
-    // A history of refusals.
     const build = await seedBuild(component.id, {
       dispatchAttempts: 7,
       nextDispatchAt: NOW,

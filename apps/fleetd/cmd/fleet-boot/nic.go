@@ -14,17 +14,8 @@ import (
 	"time"
 )
 
-// efiGlobal is the EFI global variable GUID, under which the boot entries
-// and BootCurrent live.
 const efiGlobal = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 
-// loadOptionMAC is the MAC in the first MAC address node of an
-// EFI_LOAD_OPTION's device path, as efivarfs gives a Boot#### variable: four
-// bytes of variable attributes, then the option's attributes (4), its path
-// list's length (2), its NUL-ended UTF-16 description, and the path's nodes,
-// each a type, a subtype and a 2-byte length. A messaging (3) MAC (11) node
-// holds a 32-byte address and the interface type, 1 for Ethernet's six
-// bytes.
 func loadOptionMAC(v []byte) (string, bool) {
 	if len(v) < 10 {
 		return "", false
@@ -58,8 +49,6 @@ func loadOptionMAC(v []byte) (string, bool) {
 	return "", false
 }
 
-// firmwareBootMAC is the MAC of the NIC the firmware booted from: the MAC
-// node of the entry BootCurrent names, read from efivarfs.
 func firmwareBootMAC(efivars string) (string, bool) {
 	cur, err := os.ReadFile(filepath.Join(efivars, "BootCurrent-"+efiGlobal))
 	if err != nil || len(cur) != 6 {
@@ -72,8 +61,6 @@ func firmwareBootMAC(efivars string) (string, bool) {
 	return loadOptionMAC(entry)
 }
 
-// defaultRouteInterfaces are the interfaces of the IPv4 default routes that
-// are up in a /proc/net/route table, in its order.
 func defaultRouteInterfaces(r io.Reader) []string {
 	var out []string
 	s := bufio.NewScanner(r)
@@ -90,9 +77,6 @@ func defaultRouteInterfaces(r io.Reader) []string {
 	return out
 }
 
-// candidateMACs orders the MACs the machine may have booted from: the
-// firmware's boot NIC first, then each NIC holding a default route, once
-// each. Every ether link DHCPs, so a second cabled NIC holds a route too.
 func candidateMACs(firmware string, routed []string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -106,7 +90,6 @@ func candidateMACs(firmware string, routed []string) []string {
 	return out
 }
 
-// bootMACs waits for a default route and answers the candidate boot MACs.
 func bootMACs(ctx context.Context, efivars string, wait time.Duration) ([]string, error) {
 	deadline := time.Now().Add(wait)
 	firmware, _ := firmwareBootMAC(efivars)

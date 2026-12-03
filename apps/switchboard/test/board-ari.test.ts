@@ -45,7 +45,6 @@ function fakeFetch(
   return { impl, requests };
 }
 
-// Polls, so a slow runner waits longer instead of failing.
 async function until(check: () => boolean, ms = 1_000) {
   const deadline = Date.now() + ms;
   while (!check()) {

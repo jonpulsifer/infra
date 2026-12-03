@@ -1,12 +1,9 @@
-// A sliding-window rate limiter held in memory, so each server instance
-// counts on its own.
-
 interface RateLimitEntry {
   timestamps: number[];
 }
 
 const rateLimitStore = new Map<string, RateLimitEntry>();
-const CLEANUP_INTERVAL = 60000; // ms
+const CLEANUP_INTERVAL = 60000;
 const MAX_REQUESTS = 5;
 const WINDOW_MS = 1000;
 

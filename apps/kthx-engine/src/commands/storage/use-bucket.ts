@@ -1,7 +1,3 @@
-/**
- * `useSourceBucket`: add a bucket that sources stage to, and optionally make it
- * the default. The bucket must prove writable before the manifest changes.
- */
 import { z } from 'zod';
 import {
   type AuthoredManifest,
@@ -17,10 +13,6 @@ import { type Command, failed, ok } from '../types.ts';
 
 export const useSourceBucketInput = z
   .object({
-    /**
-     * Validated here because Cloud Storage answers a malformed name with the
-     * same 404 as a bucket owned by someone else.
-     */
     bucketName: z
       .string()
       .trim()
@@ -40,7 +32,6 @@ export interface UseSourceBucketResult {
   readonly buckets: readonly string[];
   readonly defaultBucket: string;
   readonly location: string;
-  /** What the controller's federated identity may do on the bucket. */
   readonly permissions: readonly string[];
 }
 
@@ -89,7 +80,6 @@ export const useSourceBucket: Command<
   const buckets = stored.sources.buckets.includes(input.bucketName)
     ? stored.sources.buckets
     : [...stored.sources.buckets, input.bucketName];
-  // The default bucket is a setting on the home vessel.
   const shared = sharedServicesOf(stored);
   const sourceBucket = input.makeDefault
     ? input.bucketName
@@ -107,8 +97,6 @@ export const useSourceBucket: Command<
 
   let updated: AuthoredManifest;
   try {
-    // Last write wins, since the stored manifest has no revision. Validating the
-    // whole document keeps an already invalid one from being rewritten.
     updated = validateManifest(next, 'the updated manifest');
   } catch (cause) {
     if (cause instanceof ManifestError) {

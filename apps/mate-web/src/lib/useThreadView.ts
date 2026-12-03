@@ -11,11 +11,6 @@ import {
 } from './events.ts';
 import type { Message } from './types.ts';
 
-/**
- * One thread's messages and turn in flight: the newest page, then the event
- * stream on top. EventSource resends Last-Event-ID itself on a reconnect; a
- * `reset` means the server's ring moved on, so the page is fetched again.
- */
 export function useThreadView(
   thread: string | null,
   busy: boolean,

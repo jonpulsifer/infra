@@ -1,4 +1,3 @@
-// The readiness handler against a live Postgres and an unreachable one.
 import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
 import type { EnrolmentDeps } from '../../src/auth/enrol.ts';
@@ -10,7 +9,6 @@ import { withIsolatedDatabase } from '../harness/db.ts';
 
 const database = withIsolatedDatabase();
 
-// A stand-in, so this file never needs a client build.
 const CLIENT = { '/': new Response('the client document') };
 
 const noSession = {
@@ -88,7 +86,6 @@ describe('/readyz', () => {
   });
 
   test('answers 503 when the database cannot be reached', async () => {
-    // Nothing listens on port 1. connectionTimeout is in seconds; Bun's default is 30.
     const client = new SQL(
       'postgres://postgres:postgres@127.0.0.1:1/spindrift',
       {

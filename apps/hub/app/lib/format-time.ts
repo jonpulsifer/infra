@@ -1,5 +1,3 @@
-// `hourCycle: 'h23'`, because `hour12: false` can select h24, which writes
-// midnight as 24:00.
 const HOUR_MINUTE = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',

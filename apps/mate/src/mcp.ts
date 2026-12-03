@@ -1,11 +1,3 @@
-/**
- * A streamable-HTTP MCP server's tools, bridged into the brain as pi tools
- * under the server's prefix, such as `kthx_*`. A server that takes a token
- * gets it from mate, which holds it. `combineMcp` joins several bridges into
- * the one the brain sees. Each tool set is sticky: a listing only adds or
- * replaces tools, and a tool whose server is down answers an error instead of
- * leaving the set.
- */
 import { createHash } from 'node:crypto';
 import type { Context } from '@earendil-works/chord/context';
 import { validateToolArguments } from '@earendil-works/pi-ai';
@@ -34,14 +26,10 @@ export const MCP_CONNECT_TIMEOUT_MS = 10_000;
 export const MCP_CALL_TIMEOUT_MS = 120_000;
 export const MCP_RETRY_MS = 60_000;
 export const unreachable = (name: string) => `${name} is unreachable`;
-/** A result past this many characters is cut, as pi's own tools cut theirs. */
 export const MAX_RESULT_CHARS = 50 * 1024;
-/** pi's providers take tool names of at most 64 characters. */
 const MAX_NAME = 64;
-/** `_` and six hex characters of the MCP name's SHA-256. */
 const SUFFIX = 7;
 
-/** The bridge cuts a result itself, at characters; the harness's own cut would cut it again. */
 const UNBOUNDED_BY_HARNESS = {
   maxBytes: MAX_RESULT_CHARS * 4 + 1024,
   maxLines: Number.MAX_SAFE_INTEGER,
@@ -56,13 +44,11 @@ interface Listed {
 
 interface Connection {
   readonly client: Client;
-  /** Requests sent on this client that have not settled. */
   inflight: number;
   retired: boolean;
   checking: Promise<void> | null;
 }
 
-/** What a failed request says about the server. */
 type Failure = 'answered' | 'unclear' | 'down';
 
 export function createMcpBridge(options: McpBridgeOptions): McpBridge {
@@ -176,9 +162,6 @@ class ServerBridge implements McpBridge {
     this.schedule();
   }
 
-  // While up, each tick lists again, so a command the server ships after boot reaches
-  // the brain and a server that dies between calls shows as down. While down,
-  // each tick reconnects.
   private schedule(): void {
     if (this.closed || this.timer) return;
     this.timer = this.clock.after(MCP_RETRY_MS, () => {
@@ -222,9 +205,6 @@ class ServerBridge implements McpBridge {
     }
   }
 
-  // Closing a client rejects every request still on it, while the stateless
-  // server runs them to the end. A retired client holds no session, so it
-  // closes only once its last request settles.
   private down(connection: Connection, error: unknown): void {
     if (this.current !== connection) return;
     this.current = null;
@@ -272,10 +252,6 @@ class ServerBridge implements McpBridge {
     }
   }
 
-  // A name the prefix alone makes valid keeps it. Any other carries a hash of
-  // its MCP name, so it never depends on what else the server lists. Once
-  // given, a name never moves to another tool, because pi throws on a
-  // duplicate name and a saved run names its tools.
   private nameFor(mcpName: string): string {
     const known = this.names.get(mcpName);
     if (known) return known;
@@ -384,8 +360,6 @@ function suffixed(base: string, mcpName: string, n: number): string {
   return `${base.slice(0, MAX_NAME - SUFFIX)}_${hex.slice(0, SUFFIX - 1)}`;
 }
 
-// A name that needs no sanitizing keeps it; the rest go in code-point order,
-// so a hash collision resolves the same way whatever order the server lists in.
 function namingOrder(tools: readonly McpTool[], prefix: string): McpTool[] {
   const rank = (tool: McpTool) =>
     piName(prefix, tool.name) === `${prefix}${tool.name}` ? 0 : 1;
@@ -395,8 +369,6 @@ function namingOrder(tools: readonly McpTool[], prefix: string): McpTool[] {
   );
 }
 
-// A schema pi cannot compile would fail every call, so it never reaches the
-// model. An empty call that merely fails validation proves the schema compiles.
 function compileProblem(tool: BridgedTool): string | null {
   try {
     validateToolArguments(tool, {
@@ -412,10 +384,6 @@ function compileProblem(tool: BridgedTool): string | null {
   }
 }
 
-// Only a fetch that never reached the server, a refused token or a closed
-// client means the server is down. Another HTTP error or a timeout may be one
-// command failing (spindrift answers a command that throws with a 500), so a
-// listing decides.
 function classify(error: unknown): Failure {
   if (error instanceof McpError) {
     if (error.code === ErrorCode.ConnectionClosed) return 'down';
@@ -464,11 +432,6 @@ function bounded(server: string, text: string): string {
   return `${text.slice(0, MAX_RESULT_CHARS)}\n[${server} output cut to ${MAX_RESULT_CHARS} of ${text.length} characters]`;
 }
 
-/**
- * One bridge over many. A listing on any server reaches the listener. `ready`
- * waits for every server at once, so it never takes longer than `timeoutMs`,
- * and is true only when all have listed.
- */
 export function combineMcp(bridges: readonly McpBridge[]): McpBridge {
   return {
     tools: () => bridges.flatMap((b) => b.tools()),

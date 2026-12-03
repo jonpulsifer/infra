@@ -62,3 +62,4 @@ A host with auto-upgrade rebuilds from `main` at 03:37 local time, up to an hour
 - [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md)
 - [Test a change](../runbooks/test-a-change.md)
 - [Secrets](secrets.md)
+- Decisions: [NixOS decisions](nixos/decisions.md)

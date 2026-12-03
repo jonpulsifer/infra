@@ -25,7 +25,6 @@ interface Seen {
   body: unknown;
 }
 
-/** A GitHub of its own: answers each route and records what it saw. */
 function fakeGithub(opts: { fileContent: string; autoMergeFails?: boolean }) {
   const seen: Seen[] = [];
   globalThis.fetch = (async (url: string, init: RequestInit) => {

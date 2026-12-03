@@ -1,8 +1,3 @@
-/**
- * The attempt event log: log lines and status events for one Build or Deploy
- * attempt. Every write names an existing attempt row, so a running app's stdout
- * cannot reach it.
- */
 import { and, asc, count, eq, gt, or, type SQL } from 'drizzle-orm';
 import {
   type Blame,
@@ -13,19 +8,9 @@ import type { Database } from '../db/client.ts';
 import { notifyAttemptEvent } from '../db/notify.ts';
 import { attemptEvents, builds } from '../db/schema.ts';
 
-/**
- * Every line is a row, so past this many one final line points at the runner
- * and the rest are dropped. Status events are always written.
- */
 export const MAX_ATTEMPT_LOG_LINES = 20_000;
 
-/**
- * Exact only while one reconciler dispatches, since each process counts alone.
- * Keyed by Database because each test schema reuses build ids.
- */
 const lineCounts = new WeakMap<Database, Map<string, number>>();
-// ponytail: bounded by dropping the oldest attempt; a dropped one re-seeds
-// with one count on its next line.
 const COUNTED_ATTEMPTS = 512;
 
 async function logLinesWritten(
@@ -64,10 +49,8 @@ function rememberLines(db: Database, key: string, lines: number): void {
   }
 }
 
-/** An `attemptEvents.id`; a resumed read starts after it. */
 export type AttemptLogCursor = number;
 
-/** Carries no `blame`: it is derived from `reason`, so adapters cannot disagree on it. */
 export type AttemptLogEvent =
   | {
       readonly type: 'log';
@@ -76,10 +59,8 @@ export type AttemptLogEvent =
     }
   | {
       readonly type: 'status';
-      /** Free text: a Build step name or a `DeployPhase` value. */
       readonly phase: string;
       readonly resource?: string;
-      /** Set only on a failure. */
       readonly reason?: FailureReason;
     };
 
@@ -88,17 +69,14 @@ interface AttemptScope {
   readonly componentId: string;
 }
 
-/** The Build row must already exist. */
 export interface BuildAttemptRef extends AttemptScope {
   readonly buildId: number;
 }
 
-/** The Deploy row must already exist. */
 export interface DeployAttemptRef extends AttemptScope {
   readonly deployId: number;
 }
 
-/** One attempt's read stream: its Build, and its Deploy once one exists. */
 export interface AttemptStreamRef {
   readonly componentId: string;
   readonly buildId: number;
@@ -131,7 +109,6 @@ export interface ReadAttemptStreamOptions {
 
 export interface AttemptStreamPage {
   readonly entries: readonly AttemptLogEntry[];
-  /** Equals `after` on an empty page, so a caller can always pass it back. */
   readonly cursor: AttemptLogCursor | null;
 }
 
@@ -193,7 +170,6 @@ async function insertEvent(
         ? eq(attemptEvents.buildId, attemptId)
         : eq(attemptEvents.deployId, attemptId),
     );
-    // Past the ceiling the marker is written; only status events follow it.
     if (lines > MAX_ATTEMPT_LOG_LINES) return;
     if (lines === MAX_ATTEMPT_LOG_LINES) {
       const runUrl =
@@ -205,8 +181,6 @@ async function insertEvent(
     }
   }
   const reason = event.type === 'status' ? (event.reason ?? null) : null;
-  // One insert per event, never inside a longer transaction, so id order is
-  // commit order for readers.
   await db.insert(attemptEvents).values({
     appId: args.appId,
     componentId: args.componentId,
@@ -220,10 +194,8 @@ async function insertEvent(
     reason: reason ?? null,
     blame: reason ? blameFor(reason) : null,
   });
-  // Counted after the row is in: a failed insert is not a line written.
   if (lines !== null) rememberLines(db, key, lines + 1);
 
-  // Fire-and-forget: a lost notification only delays the next poll.
   notifyAttemptEvent(args.componentId);
 }
 
@@ -257,7 +229,6 @@ export async function readAttemptStream(
           : gt(attemptEvents.id, options.after),
       ),
     )
-    // Never createdAt: two events can share a millisecond.
     .orderBy(asc(attemptEvents.id))
     .limit(options.limit ?? DEFAULT_LIMIT);
 

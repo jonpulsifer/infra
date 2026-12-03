@@ -1,4 +1,3 @@
-// Real rows, no fake: resolving a hostname to a Component is what is under test.
 import { describe, expect, test } from 'bun:test';
 import {
   apps,
@@ -19,7 +18,6 @@ import { aDesiredDocument } from '../harness/release.ts';
 const database = withIsolatedDatabase();
 const manifest = await fixtureManifest();
 
-// The fixture's first private zone, where a default Component is named.
 const ZONE = 'apps.example.test';
 
 function deps(): StatusRouteDeps {
@@ -113,12 +111,10 @@ describe('what an address says about its App', () => {
     const flat = await get(`shiny.${ZONE}`);
     expect(canonical.status).toBe(503);
     expect(flat.status).toBe(503);
-    // The page echoes the requested name, so only the state is compared.
     expect(await flat.text()).toContain('Waiting for a first release');
   });
 
   test('the apex vanity name reaches the same Component as the canonical', async () => {
-    // `@` is the bare zone.
     await seedApp({ name: 'root', vanityLabel: '@' });
 
     const canonical = await get(`root-web.${ZONE}`);
@@ -151,13 +147,10 @@ describe('what an address says about its App', () => {
 
     const body = await (await get(`broken-web.${ZONE}`)).text();
     expect(body).toContain('The last release failed');
-    // The page is public, so the reason stays behind a session.
     expect(body).not.toContain('deadbeef');
   });
 
   test('a LIVE Deploy reaching this page is reported as unrouted', async () => {
-    // The wildcard carries only names no exact route claimed, so a live
-    // Component arriving here has lost its route.
     const component = await seedApp({ name: 'live' });
     await seedDeploy(component.id, 'LIVE');
 

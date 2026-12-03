@@ -1,6 +1,4 @@
 ---
-# The log store both clusters write to. Vector pushes here over the Loki
-# protocol, which VictoriaLogs accepts under /insert.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -26,10 +24,8 @@ spec:
     remediation:
       retries: 5
   values:
-    # Without this the chart names everything victoria-logs-victoria-logs-single-*.
     fullnameOverride: victoria-logs
     server:
-      # A bare number is months.
       retentionPeriod: 1
       persistentVolume:
         enabled: true

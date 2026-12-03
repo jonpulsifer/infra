@@ -15,11 +15,6 @@ function localMinutes(at: Date, timeZone: string): number {
   return hour * 60 + minute;
 }
 
-/**
- * `start` and `end` are HH:MM local to `timeZone`. The default window,
- * 23:00-08:00, wraps midnight (`start` sorts after `end`); a same-day window
- * does not.
- */
 export function isQuietHours(
   at: Date,
   timeZone: string,

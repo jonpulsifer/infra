@@ -10,8 +10,6 @@ const (
 	historyMax  = 240
 )
 
-// Series positions in a bucket: the pit, the set temperature, then the three
-// meat probes.
 const (
 	pitSeries = iota
 	setSeries
@@ -19,9 +17,6 @@ const (
 	seriesCount = probeSeries + 3
 )
 
-// A bucket holds the last reading that arrived in it, in decidegrees Celsius.
-// probeUnplugged marks a series with no value, so an unplugged probe and a
-// missed reading both read as null.
 type bucket [seriesCount]int
 
 func emptyBucket() bucket {
@@ -32,8 +27,6 @@ func emptyBucket() bucket {
 	return b
 }
 
-// merge returns the later bucket as it is when it holds a reading, which always
-// carries the set temperature, and the earlier bucket otherwise.
 func (b bucket) merge(later bucket) bucket {
 	if later[setSeries] != probeUnplugged {
 		return later
@@ -41,10 +34,6 @@ func (b bucket) merge(later bucket) bucket {
 	return b
 }
 
-// history is a cook's temperature record in buckets of step width, counted
-// from the cook's start. A cook that outgrows historyMax buckets doubles the
-// step and merges neighbours, so the record stays bounded however long the
-// cook runs.
 type history struct {
 	step    time.Duration
 	buckets []bucket
@@ -58,8 +47,6 @@ func (h history) index(elapsed time.Duration) int {
 	return int(max(elapsed, 0) / h.step)
 }
 
-// advance grows the record to cover elapsed, so its last bucket is the
-// present, and compacts until that bucket fits.
 func (h *history) advance(elapsed time.Duration) {
 	for h.index(elapsed) >= historyMax {
 		h.compact()
@@ -87,8 +74,6 @@ func (h *history) record(elapsed time.Duration, reading bucket) {
 	h.buckets[h.index(elapsed)] = reading
 }
 
-// at returns the record as of elapsed without changing it, which is how a quiet
-// controller shows trailing nulls.
 func (h history) at(elapsed time.Duration) history {
 	h.buckets = slices.Clone(h.buckets)
 	h.advance(elapsed)

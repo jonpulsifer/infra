@@ -45,8 +45,6 @@ enp3s0	00000000	0100090A	0003	0	0	1025	00000000	0	0	0
 	}
 }
 
-// origin is the transmit timestamp the tests' requests carry, which an
-// answer echoes.
 var origin = []byte("fleet-tx")
 
 func ntpPacket(mode, stratum byte, receive, transmit time.Time) []byte {
@@ -67,7 +65,6 @@ func ntpPacket(mode, stratum byte, receive, transmit time.Time) []byte {
 func TestSNTPOffset(t *testing.T) {
 	t1 := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	t4 := t1.Add(20 * time.Millisecond)
-	// The server is an hour ahead, and the request and answer took 10 ms each.
 	server := t1.Add(time.Hour + 10*time.Millisecond)
 	got, err := sntpOffset(ntpPacket(4, 2, server, server), origin, t1, t4)
 	if err != nil {
@@ -90,19 +87,15 @@ func TestSNTPOffset(t *testing.T) {
 	if _, err := sntpOffset(unsynced, origin, t1, t4); err == nil {
 		t.Error("an unsynchronized server set the clock")
 	}
-	// An answer to another request, or a forged one, does not echo the
-	// request's random transmit timestamp.
 	if _, err := sntpOffset(ntpPacket(4, 2, server, server), []byte("otherreq"), t1, t4); err == nil {
 		t.Error("an answer that does not echo the request set the clock")
 	}
-	// No answer turns the clock back before fleet-boot's build.
 	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := sntpOffset(ntpPacket(4, 2, past, past), origin, t1, t4); err == nil {
 		t.Error("an answer set the clock before the floor")
 	}
 }
 
-// A verdict stops the tries at once; an outage is tried again.
 func TestAttestStopsOnAVerdict(t *testing.T) {
 	calls := 0
 	_, err := attest(context.Background(), 5, 0, t.Logf, func(context.Context) (*client.Result, error) {
@@ -148,8 +141,6 @@ func (f *fakeRun) Run(context.Context) (protocol.BootRun, error) {
 	return f.run, nil
 }
 
-// A fleetd that serves no boot route answers no run, and the machine waits;
-// an outage is tried again.
 func TestAskRun(t *testing.T) {
 	f := &fakeRun{errs: []error{client.ErrNoBoot}, run: protocol.BootRun{Run: "x"}}
 	r, err := askRun(context.Background(), f, 3, 0, t.Logf)
@@ -167,8 +158,6 @@ func TestAskRun(t *testing.T) {
 	}
 }
 
-// loadOption builds a Boot#### variable as efivarfs gives it: attributes,
-// then an EFI_LOAD_OPTION whose device path is the nodes given.
 func loadOption(desc string, nodes ...[]byte) []byte {
 	var path []byte
 	for _, n := range nodes {
@@ -190,7 +179,6 @@ func macNode(mac []byte) []byte {
 	return append(append(n, addr...), 1)
 }
 
-// The firmware's boot entry names the NIC that netbooted.
 func TestLoadOptionMAC(t *testing.T) {
 	pci := []byte{1, 1, 6, 0, 6, 0x1f}
 	v := loadOption("UEFI: IPV4 Intel(R) Ethernet", pci, macNode([]byte{0x38, 0x22, 0xe2, 0x2d, 0x96, 0x44}), []byte{3, 12, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
@@ -215,8 +203,6 @@ func TestCandidateMACs(t *testing.T) {
 	}
 }
 
-// A claim fleetd refuses for its MAC tries the next NIC; another verdict
-// does not.
 func TestEachMAC(t *testing.T) {
 	var tried []string
 	res, err := eachMAC([]string{"a", "b", "c"}, t.Logf, func(mac string) (*client.Result, error) {
@@ -238,7 +224,6 @@ func TestEachMAC(t *testing.T) {
 	}
 }
 
-// The network facts are gathered once and served to every try.
 func TestOnce(t *testing.T) {
 	n := 0
 	f := once(func() int { n++; return n })
@@ -247,8 +232,6 @@ func TestOnce(t *testing.T) {
 	}
 }
 
-// The syslog receiver is dialed when a line comes, not once at start, so a
-// dial before the route exists is tried again.
 func TestLoggerDialsLate(t *testing.T) {
 	dials := 0
 	l := &logger{host: "10.0.0.2", dial: func(string) (*syslog.Writer, error) {

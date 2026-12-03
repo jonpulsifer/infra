@@ -1,6 +1,3 @@
-// The `ui/` primitives. Markup is asserted through `renderToStaticMarkup`, and
-// each decision through the pure function the component exports, because the
-// DOM shim in `test/harness/dom.ts` cannot click.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { copyValue, Ref } from '../../src/web/ui/copy.tsx';
@@ -59,7 +56,6 @@ const order = (markup: string) =>
 
 describe('DataTable sorts what it is told to and says so', () => {
   test('a header cycles unsorted → ascending → descending → unsorted', () => {
-    // The third press restores the order the server sent.
     const first = nextSort(null, 'number');
     expect(first).toEqual({ id: 'number', direction: 'asc' });
     const second = nextSort(first, 'number');
@@ -109,8 +105,6 @@ describe('DataTable sorts what it is told to and says so', () => {
         initialSort={{ id: 'commit', direction: 'asc' }}
       />,
     );
-    // Unsorted headers omit `aria-sort`: `none` on each makes a screen reader
-    // announce sortability over and over.
     expect(markup.match(/<th[ >]/g)).toHaveLength(3);
     expect(markup.match(/aria-sort=/g)).toHaveLength(1);
     expect(markup).toContain('<caption class="sr-only">Builds</caption>');
@@ -152,8 +146,6 @@ describe('DataTable sorts what it is told to and says so', () => {
     );
     expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
     expect(markup.match(/tabindex="-1"/g)).toHaveLength(2);
-    // `aria-selected` is only valid on a row inside a grid, so a table row
-    // marks selection with `aria-current`.
     expect(markup).toContain('aria-current="true"');
     expect(markup).not.toContain('aria-selected');
   });
@@ -215,7 +207,6 @@ describe('the shared row keyboard', () => {
     const { moved, activated, prevented } = press('Tab', 1);
     expect(moved).toEqual([]);
     expect(activated).toEqual([]);
-    // Swallowing Tab would trap a keyboard reader in the table.
     expect(prevented).toBe(0);
   });
 });
@@ -225,16 +216,12 @@ describe('Timestamp carries the instant, not only the phrase', () => {
 
   test('the machine-readable instant and the hover agree with each other', () => {
     const markup = renderToStaticMarkup(<Timestamp at={AT} when="8m ago" />);
-    // Case-insensitive: React may emit `dateTime` in either casing, and HTML
-    // attribute names ignore case.
     expect(markup).toMatch(new RegExp(`datetime="${AT}"`, 'i'));
     expect(markup).toContain(`title="${AT}"`);
     expect(markup).toContain('<time');
   });
 
   test("a static render shows the server's phrase, so SSR output is unchanged", () => {
-    // The server snapshot keeps a browser-computed relative time out of SSR
-    // markup.
     expect(renderToStaticMarkup(<Timestamp at={AT} when="8m ago" />)).toContain(
       '8m ago',
     );
@@ -365,8 +352,6 @@ describe('the toast store', () => {
   test('a static render of the host is the live region and nothing in it', () => {
     notify({ tone: 'destructive', title: 'The rollback was refused' });
     const markup = renderToStaticMarkup(<ToastHost />);
-    // Screen readers miss a live region inserted with its content, so it
-    // renders empty. The server snapshot is empty, so no toast reaches SSR.
     expect(markup).toContain('aria-live="polite"');
     expect(markup).not.toContain('The rollback was refused');
     dismissToast(activeToasts()[activeToasts().length - 1]?.id ?? '');

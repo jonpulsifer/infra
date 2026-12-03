@@ -1,8 +1,3 @@
-/**
- * `cancelBuild`: fails a waiting Build, or one whose lease expired, with no
- * reason set. A running Build is only asked to stop; it stays `RUNNING` until
- * its route reports.
- */
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { builds } from '../../db/schema.ts';
@@ -20,7 +15,6 @@ export type CancelBuildInput = z.infer<typeof cancelBuildInput>;
 
 export interface CancelBuildResult {
   readonly buildId: number;
-  /** `RUNNING`: the route was told to stop and has not reported yet. */
   readonly status: 'FAILED' | 'RUNNING';
 }
 
@@ -30,7 +24,6 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
 ) => {
   const build = await context.db.query.builds.findFirst({
     where: (rows, { eq: eqOp }) => eqOp(rows.id, input.id),
-    // The attempt reference needs the App id.
     with: { component: true },
   });
 
@@ -62,13 +55,9 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
       status: 'FAILED',
       dispatchWaitingOn: null,
       nextDispatchAt: null,
-      // Fences out an expired claim that revives: its terminal write matches
-      // on `dispatch_id` and now finds no row.
       dispatchId: null,
       leasedAt: null,
     })
-    // Guarded in the WHERE, so a concurrent claim after the read is never
-    // overwritten.
     .where(
       and(
         eq(builds.id, build.id),
@@ -84,8 +73,6 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
     .returning({ id: builds.id });
 
   if (cancelled.length > 0) {
-    // A `RUNNING` row's far side can outlive its replica, so it is told to
-    // stop, best effort, after the fenced write.
     if (route !== null && handle !== null) {
       await route.cancel(handle).catch(() => {});
     }
@@ -101,8 +88,6 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
     return ok({ buildId: build.id, status: 'FAILED' as const });
   }
 
-  // A live lease: the attempt settles its own row. Writing `FAILED` here would
-  // race its fenced write, so only the far side is stopped.
   if (route === null || handle === null) {
     return failed(
       'NOT_BUILDABLE',
@@ -121,8 +106,6 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
     );
   }
 
-  // Re-read: a build that finished before the cancel keeps the route's
-  // verdict, which a cancel line would contradict.
   const [current] = await context.db
     .select({ status: builds.status })
     .from(builds)
@@ -131,8 +114,6 @@ export const cancelBuild: Command<CancelBuildInput, CancelBuildResult> = async (
     return alreadyEnded(build.id, current.status);
   }
 
-  // Logged as requested: the route reports what stopped, and a far side not
-  // created yet runs to its own verdict.
   await recordBuildEvent(context.db, attempt, {
     type: 'log',
     line: `cancel requested by ${context.principal.displayName}; ${build.runner} reports the verdict`,

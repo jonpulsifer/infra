@@ -11,13 +11,6 @@ using Separator = System.Windows.Controls.Separator;
 
 namespace Lookout.Tray;
 
-/// <summary>
-/// The icon, the flyout and the poll that colours them. The glyph follows the
-/// taskbar's light or dark colour; its badge is green when every agent is
-/// current and answering, amber on drift or a failed sync, red when an agent
-/// is down, grey when there is no Lookout service to ask. A left click opens
-/// the flyout, a right click the menu.
-/// </summary>
 public sealed class TrayIcon(PipeClient client) : IDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
@@ -72,10 +65,6 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
         return item;
     }
 
-    /// <summary>
-    /// A WPF menu closes on an outside click only while a window of this app is
-    /// active, and the tray has none, so an invisible one takes focus for it.
-    /// </summary>
     private void OpenMenu()
     {
         menuOwner ??= new Window
@@ -139,7 +128,6 @@ public sealed class TrayIcon(PipeClient client) : IDisposable
         flyout?.Update(latest, reachable);
     }
 
-    /// <summary>A ring in the taskbar's foreground colour, with the state as a badge.</summary>
     private Icon IconFor(Overall? overall)
     {
         var key = (Theme.TaskbarIsDark, overall is { } o ? (int)o : -1);

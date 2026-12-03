@@ -1,11 +1,9 @@
-/** A `BosunOutbox` whose `get` replays a scripted state per poll. */
 import type {
   BosunOutbox,
   BosunOutboxState,
 } from '../../../src/adapters/build/bosun.ts';
 
 export interface FakeBosunOutboxOptions {
-  /** What `get` reports, in poll order. The last entry repeats once exhausted. */
   readonly states?: readonly BosunOutboxState[];
 }
 
@@ -17,7 +15,6 @@ export class FakeBosunOutbox implements BosunOutbox {
 
   private readonly states: readonly BosunOutboxState[];
   private reads = 0;
-  /** The one request this fake holds; `enqueue` renames it when given an id. */
   private id: string;
 
   constructor(options: FakeBosunOutboxOptions = {}) {

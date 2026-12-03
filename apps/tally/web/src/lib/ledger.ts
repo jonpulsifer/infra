@@ -6,7 +6,6 @@ export function topResolver(categories: Category[]) {
   return (id: string): Category => topOf(categories, id);
 }
 
-/** The rule pattern a correction proposes: the descriptor's first two words. */
 export function patternFor(t: Transaction) {
   return t.descriptor.split(/\s+/).slice(0, 2).join(' ');
 }
@@ -55,7 +54,6 @@ export function transferIndex(ledger: Ledger) {
   return idx;
 }
 
-/** Collapse transfer legs into one row, latest first. */
 export function toRows(
   list: Transaction[],
   idx: Map<string, Transaction[]>,
@@ -79,7 +77,6 @@ export function toRows(
   return rows;
 }
 
-/** Month-end value of each account over every ledger month; null before it opened. */
 export function accountSeries(ledger: Ledger) {
   const { months: ms, values } = accountValues(ledger);
   const series = new Map<string, (number | null)[]>();
@@ -104,7 +101,6 @@ export type LadderRung = {
   statement: number | null;
 };
 
-/** Month-end balances around a missing period, anchored on the ledger's balance at the gap. */
 export function ladder(
   ledger: Ledger,
   f: Extract<Finding, { kind: 'missing-period' }>,

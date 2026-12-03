@@ -1,24 +1,13 @@
-/**
- * The installation manifest: every value that names this installation. Those
- * have no defaults; a vendor API `endpoint` defaults in its adapter. Values the
- * installer chart renders come from the deployment instead.
- */
-
 import type { FederationConfig } from '@repo/archive/federation';
 import { z } from 'zod';
 
 const nonEmptyString = z.string().trim().min(1);
 
-/**
- * Must contain `{app}`, or every App's release goes to one namespace. The
- * expanded name is checked where it is built.
- */
 const appNamespaceSchema = nonEmptyString.refine(
   (pattern) => pattern.includes('{app}'),
   { message: 'must contain {app}, or every App shares one namespace' },
 );
 
-/** A DNS label naming a vessel, shared with the connect act. */
 export const targetNameSchema = nonEmptyString
   .max(63)
   .regex(
@@ -36,10 +25,6 @@ const headerName = nonEmptyString.regex(
   'must be an HTTP header name',
 );
 
-/**
- * The Gateway presents a normalized subject over a non-bypassable hop.
- * `adapterKey` tells apart two Gateways with the same issuer and subject.
- */
 export const gatewayAuthSchema = z
   .object({
     adapterKey: nonEmptyString,
@@ -96,17 +81,10 @@ const kubernetesDeliverySchema = z.discriminatedUnion('flavour', [
 
 const reachSchema = z.enum(['none', 'private', 'public']);
 
-/** Required on the home vessel and refused on every other. */
 export const sharedServicesSchema = z
   .object({
-    /** Where archive sources and artifacts are staged before a build. */
     sourceBucket: nonEmptyString,
-    /**
-     * Holds build artifacts and signing material for every vessel. It may be a
-     * project the installation runs nothing in.
-     */
     artifactsProject: nonEmptyString,
-    /** The vessel's project for Secret Manager, the vault for 1Password. */
     secretStoreContainer: nonEmptyString,
   })
   .strict();
@@ -116,23 +94,14 @@ const repositoryPath = nonEmptyString.refine(
   'must stay inside the repository',
 );
 
-/** Absent means unstated; `[]` means stated and empty. */
 const vesselFacts = {
   name: targetNameSchema,
   servedHosts: z.array(nonEmptyString).optional(),
   reachableRegistries: z.array(nonEmptyString).optional(),
   shared: sharedServicesSchema.optional(),
-  /**
-   * This boundary's directory in the infrastructure repository, where a
-   * generated remediation goes. Absent for a boundary connected in the UI.
-   */
   terraformRoot: repositoryPath.optional(),
 };
 
-/**
- * `location` is optional so a seed can leave the address to the connect act. A
- * Target is addressable once its connection and its vessel's location exist.
- */
 export const vesselSeedSchema = z.discriminatedUnion('kind', [
   z
     .object({
@@ -153,10 +122,6 @@ export const vesselSeedSchema = z.discriminatedUnion('kind', [
       location: z
         .object({
           project: nonEmptyString,
-          /**
-           * The network a Datastore on this vessel is reached over. Absent for
-           * a project serving only Cloud Run and Firebase Hosting.
-           */
           network: z
             .object({
               name: nonEmptyString,
@@ -175,7 +140,6 @@ export const vesselSeedSchema = z.discriminatedUnion('kind', [
       kind: z.literal('vercel-team'),
       location: z
         .object({
-          /** A slug or a `team_…` id: the API takes either as `teamId`. */
           team: nonEmptyString,
         })
         .strict()
@@ -197,32 +161,20 @@ export const vesselSeedSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
-/**
- * `connection` is optional so an operator can seed a Target and connect it in
- * the product. It holds no credentials; boundary facts live on the vessel.
- */
 export const targetSeedSchema = z.discriminatedUnion('adapter', [
   z
     .object({
       vessel: targetNameSchema,
       adapter: z.literal('kubernetes'),
-      /** Absent means unasserted, which differs from `[]`. */
       reaches: z.array(reachSchema).optional(),
       authReaches: z.array(reachSchema).optional(),
       connection: z
         .object({
-          /**
-           * Every App namespace copies its Pod Security labels, and the connect
-           * probe checks them here.
-           */
           namespace: nonEmptyString,
-          /** `{app}` is the only placeholder. */
           appNamespace: appNamespaceSchema.optional(),
-          /** A Datastore outlives its Apps, so this is never an App's. */
           datastoreNamespace: nonEmptyString.optional(),
           delivery: kubernetesDeliverySchema,
           logHistorySeconds: z.number().int().nonnegative().optional(),
-          /** Untyped: which keys the chart allows is the adapter's call. */
           chartValues: z.record(z.string(), z.unknown()).optional(),
         })
         .strict()
@@ -238,7 +190,6 @@ export const targetSeedSchema = z.discriminatedUnion('adapter', [
           region: nonEmptyString,
           endpoint: z.url().optional(),
           policyEndpoint: z.url().optional(),
-          /** The identity a revision runs as. */
           serviceAccount: nonEmptyString.optional(),
           logHistorySeconds: z.number().int().nonnegative().optional(),
         })
@@ -286,42 +237,27 @@ export const targetSeedSchema = z.discriminatedUnion('adapter', [
 
 export const installationManifestSchema = z
   .object({
-    /**
-     * The two vessel pointers are not foreign keys, so `disconnectTarget`
-     * guards the vessels they name.
-     */
     installation: z
       .object({
-        /** Shown in the UI and logs. */
         name: nonEmptyString,
         controlPlaneVessel: targetNameSchema,
-        /** The vessel holding the shared services. */
         homeVessel: targetNameSchema,
       })
       .strict(),
 
     auth: z
       .object({
-        /**
-         * Null means passkeys only. A Gateway's assertions authenticate only
-         * after an operator links one from a fresh passkey session.
-         */
         gateway: gatewayAuthSchema.nullable(),
       })
       .strict(),
 
     dns: z
       .object({
-        /**
-         * An App that pins no zone mints in the first one serving its reach.
-         * Zones must hold only generated names; nothing checks that.
-         */
         zones: z
           .array(
             z
               .object({
                 name: zone,
-                /** No `none`: nothing routes to such a Component. */
                 reaches: z.array(z.enum(['private', 'public'])).min(1),
               })
               .strict(),
@@ -332,81 +268,44 @@ export const installationManifestSchema = z
 
     sources: z
       .object({
-        /** First-party GCS buckets; staging uses `shared.sourceBucket`. */
         buckets: z.array(nonEmptyString).min(1),
       })
       .strict(),
 
     charts: z
       .object({
-        /** The chart every deployed Component renders through. */
         app: nonEmptyString,
       })
       .strict(),
 
     supplyChain: z
       .object({
-        /**
-         * Every artifact is pushed to each. A Target pulls from one it can
-         * reach, or from the first when it names none.
-         */
         registry: z
           .union([nonEmptyString, z.array(nonEmptyString).min(1)])
           .transform((value) => (typeof value === 'string' ? [value] : value)),
-        /** Where signature verification fetches its material. */
         verifier: nonEmptyString,
-        /** A KMS key URI for cosign: a reference, never key material. */
         signer: nonEmptyString,
-        /**
-         * `projects/<project>/attestors/<name>`. Where a cloud Target's Binary
-         * Authorization enforces, an unattested artifact is refused.
-         */
         attestor: nonEmptyString.optional(),
       })
       .strict(),
 
     github: z
       .object({
-        /**
-         * The web origin for the App manifest flow, install links and clone
-         * URLs. GitHub Enterprise's differs from its `apiBaseUrl`.
-         */
         webBaseUrl: z
           .url()
           .refine((value) => !value.endsWith('/'), 'must not end with a slash'),
-        /**
-         * Accounts whose installations are this installation's; a public App
-         * can be installed by strangers. Absent means no filter.
-         */
         accounts: z.array(nonEmptyString).min(1).optional(),
-        /**
-         * For an adopted App, whose identity comes from the installation Secret
-         * without a slug. A manifest-flow App stores its own.
-         */
         appSlug: nonEmptyString.optional(),
-        /**
-         * A name GitHub can reach, unlike the control-plane hostname. Absent,
-         * the created App declares no webhook.
-         */
         webhookUrl: z.url().optional(),
         apiBaseUrl: z
           .url()
           .refine((value) => !value.endsWith('/'), 'must not end with a slash'),
-        /**
-         * The reusable workflow every connected repository's caller runs with
-         * that repository's permissions, so whoever can move `<ref>` runs steps
-         * in all of them. Null means repositories cannot be connected.
-         */
         buildWorkflow: nonEmptyString
           .regex(
             /^[^/@\s]+\/[^/@\s]+\/\.github\/workflows\/[^@\s]+@\S+$/,
             'must be owner/repo/.github/workflows/<file>@<ref>',
           )
           .nullable(),
-        /**
-         * Where a generated remediation is opened as a pull request. Absent
-         * means a remediation can be copied but not opened.
-         */
         infrastructureRepository: nonEmptyString
           .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be owner/name')
           .optional(),
@@ -415,10 +314,6 @@ export const installationManifestSchema = z
 
     build: z
       .object({
-        /**
-         * Array order is admin rank. May be empty: a supplied artifact consults
-         * no route.
-         */
         routes: z
           .array(buildRouteSchema)
           .refine(
@@ -426,30 +321,16 @@ export const installationManifestSchema = z
               new Set(routes.map((r) => r.name)).size === routes.length,
             'build route names must be unique',
           ),
-        /**
-         * The BuildKit frontend for a scope with no Dockerfile. Every build
-         * pulls and trusts it, so the operator pins it.
-         */
         zeroConfigFrontend: nonEmptyString,
       })
       .strict(),
 
     secretStore: z
       .object({
-        /**
-         * The store of record Kubernetes and cloud Targets write through.
-         * Vercel's environment belongs to the Vercel Target, so it is excluded.
-         */
         adapter: storeAdapterSchema.exclude(['vercel']),
-        /**
-         * The endpoint this process writes through. Secret Manager defaults in
-         * `createSecretStore`; a self-hosted 1Password Connect server has none.
-         */
         endpoint: z.string().url().optional(),
       })
       .strict()
-      // Refused here, before the write: the next command's registry rebuild
-      // would otherwise throw.
       .refine(
         (store) =>
           store.adapter !== 'onepassword' || store.endpoint !== undefined,
@@ -460,10 +341,6 @@ export const installationManifestSchema = z
         },
       ),
 
-    /**
-     * Tenancy boundaries: where each is and what it can reach. Its surfaces are
-     * the `targets[]` entries that name it.
-     */
     vessels: z
       .array(vesselSeedSchema)
       .min(1)
@@ -473,7 +350,6 @@ export const installationManifestSchema = z
         'vessel names must be unique',
       ),
 
-    /** Array order is rank, one global placement order. */
     targets: z
       .array(targetSeedSchema)
       .min(1)
@@ -485,10 +361,6 @@ export const installationManifestSchema = z
       ),
   })
   .strict()
-  /**
-   * Every vessel reference resolves, and only the home vessel has shared
-   * services. A vessel's kind does not limit its adapters: connect probes that.
-   */
   .superRefine((manifest, context) => {
     const declared = new Set(manifest.vessels.map((vessel) => vessel.name));
     manifest.targets.forEach((target, index) => {
@@ -537,43 +409,25 @@ export type VesselSeed = z.infer<typeof vesselSeedSchema>;
 export type SharedServices = z.infer<typeof sharedServicesSchema>;
 export type GatewayAuthConfig = z.infer<typeof gatewayAuthSchema>;
 
-/** The manifest as authored, stored and edited, with no derived key. */
 export type AuthoredManifest = z.infer<typeof installationManifestSchema>;
 
-/** The authored document plus the deployment facts, as every reader gets it. */
 export type InstallationManifest = AuthoredManifest & {
   readonly cloud: {
-    /** Resolved from the credential the deployment mounts, never authored. */
     readonly federation: FederationConfig | null;
   };
   readonly boundary: {
-    /**
-     * The chart attests the NetworkPolicy restricting ingress to the trusted
-     * Gateway, which the pod cannot observe. False refuses `auth.gateway`.
-     */
     readonly trustedGateway: boolean;
   };
   readonly controlPlane: {
-    /**
-     * The passkey relying party id. The web process binds it once at boot: a
-     * ceremony is scoped to the origin it began at.
-     */
     readonly hostname: string;
-    /**
-     * The second name the machine routes answer on. Lowercased, because it is
-     * compared against `Host` and against minted names.
-     */
     readonly publicHostname: string | null;
-    /** Names another workload serves on the Apps gateway. Lowercased. */
     readonly reservedHostnames: readonly string[];
-    /** Shown in the shell footer; `null` when the deployment states none. */
     readonly version: string | null;
   };
 };
 
 type PointedAt = Pick<AuthoredManifest, 'installation' | 'vessels'>;
 
-/** Throws only for a document the schema would refuse. */
 function pointedVessel(manifest: PointedAt, name: string): VesselSeed {
   const vessel = manifest.vessels.find((declared) => declared.name === name);
   if (vessel === undefined) {
@@ -590,7 +444,6 @@ export function controlPlaneVesselOf(manifest: PointedAt): VesselSeed {
   return pointedVessel(manifest, manifest.installation.controlPlaneVessel);
 }
 
-/** Throws only for a document the schema would refuse. */
 export function sharedServicesOf(manifest: PointedAt): SharedServices {
   const home = homeVesselOf(manifest);
   if (home.shared === undefined) {
@@ -599,7 +452,6 @@ export function sharedServicesOf(manifest: PointedAt): SharedServices {
   return home.shared;
 }
 
-/** `null` when the home vessel states no project location. */
 export function homeVesselProjectOf(manifest: PointedAt): string | null {
   const location = homeVesselOf(manifest).location;
   return location !== undefined && 'project' in location
@@ -607,7 +459,6 @@ export function homeVesselProjectOf(manifest: PointedAt): string | null {
     : null;
 }
 
-/** Neither installation pointer is a foreign key; this guard stands in. */
 export function isDeclaredInstallationVessel(
   manifest: Pick<AuthoredManifest, 'installation'>,
   vessel: string,
@@ -618,7 +469,6 @@ export function isDeclaredInstallationVessel(
   );
 }
 
-/** Read from the document: a boundary connected in the UI has no root. */
 export function terraformRootOf(
   manifest: Pick<AuthoredManifest, 'vessels'>,
   vessel: string,
@@ -627,10 +477,6 @@ export function terraformRootOf(
   return declared?.terraformRoot ?? null;
 }
 
-/**
- * Strips the derived keys so an edit form can save what it read: the strict
- * schema refuses them.
- */
 export function toAuthoredManifest(
   manifest: InstallationManifest,
 ): AuthoredManifest {

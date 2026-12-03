@@ -75,7 +75,6 @@ describe('which fact wins when several are true', () => {
       counts({ inFlightApps: 1, liveApps: 5, runningBuilds: 2 }),
     );
     expect(headline).toBe('All serving. Something shipping.');
-    // In-flight Apps and running Builds count together.
     expect(lede).toContain('3 things are moving');
   });
 
@@ -86,7 +85,6 @@ describe('which fact wins when several are true', () => {
   });
 
   test('failures behind the ledger never claim something is down', () => {
-    // Failed Deploys with every App serving are what a rollback leaves behind.
     const { headline, lede } = verdict(
       counts({ failedDeploys: 4, failedBuilds: 2 }),
     );

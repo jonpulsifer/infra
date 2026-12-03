@@ -1,5 +1,3 @@
-// Mock weather for dev builds. use-weather.ts guards every use behind
-// `import.meta.env.DEV`, so production bundles drop it.
 import type { BurnRestriction } from '~/lib/burnsafe';
 import { WEATHERFLOW_CONFIG } from './config';
 import type {
@@ -28,8 +26,6 @@ const MOCK_BURN: BurnRestriction[] = [
   { county: 'Hants', level: 'no-burn', label: 'No burning' },
 ];
 
-// A slow 0..1 wave per (seed, phase). It follows the clock, so values drift
-// between polls without flicker.
 function wave(seed: number, phase: number, now: number): number {
   return (Math.sin(now / 120_000 + seed * 2.3 + phase) + 1) / 2;
 }
@@ -41,7 +37,7 @@ export function mockObservation(seed: number, now: number): StationObservation {
   const breeze = wave(seed, 1.1, now);
   const damp = wave(seed, 2.2, now);
   const sun = wave(seed, 3.3, now);
-  const windAvg = round(breeze * 6, 1); // m/s
+  const windAvg = round(breeze * 6, 1);
 
   return {
     timestamp: Math.floor(now / 1000),
@@ -62,8 +58,6 @@ export function mockObservation(seed: number, now: number): StationObservation {
   };
 }
 
-// Each range is a little wider than mockObservation can produce, so the
-// range-bar marker never pins to an end.
 function mockExtremes(
   min: number,
   max: number,
@@ -80,7 +74,6 @@ function mockExtremes(
   };
 }
 
-/** A diurnal temperature curve plus a low and a high per metric. */
 export function mockHistory(seed: number, now: number): StationHistory {
   const base = 3 + seed * 1.5;
   const peak = 17 + seed * 1.5;
@@ -92,7 +85,6 @@ export function mockHistory(seed: number, now: number): StationHistory {
   const temperature: Array<[number, number]> = [];
   for (let i = 0; i < points; i++) {
     const at = Math.round(from + (i + 0.5) * step);
-    // Coldest a little before dawn, warmest mid-afternoon.
     const hour = ((at / 3600) % 24) + 24;
     const curve = (Math.cos(((hour - 15) / 24) * 2 * Math.PI) + 1) / 2;
     temperature.push([at, round(base + curve * (peak - base), 1)]);

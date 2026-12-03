@@ -1,10 +1,5 @@
 name: python
 
-# tally (apps/tally) is the repo's first Python app. Its path is on no other
-# workflow's filter, so without this file a change to it runs nothing and goes
-# green. The web app is the `tally-web` Bun workspace; it is checked here too,
-# because typescript.yml's filter does not list apps/tally.
-
 on:
   push:
     branches: [main]
@@ -31,12 +26,10 @@ jobs:
         working-directory: apps/tally
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # uv reads the interpreter from apps/tally/.python-version.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           working-directory: apps/tally
           cache-dependency-glob: apps/tally/uv.lock
-      # --locked fails when pyproject.toml has moved on without uv.lock.
       - run: uv sync --all-groups --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .

@@ -1,9 +1,3 @@
-/**
- * `deployApp`: deploys a Component's newest artifact, or the Build named,
- * through {@link createDeploy}, or starts the Build it needs. A refused deploy
- * is returned unchanged and never falls back to a Build. This command writes no
- * `deploys` row itself.
- */
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { targetAdapterSchema } from '../../config/manifest.schema.ts';
@@ -35,60 +29,32 @@ import {
 
 export const deployAppInput = z
   .object({
-    /** The App's id, or its name where that names exactly one App. */
     name: z.string().trim().min(1),
-    /** Build again even when a succeeded artifact exists. */
     rebuild: z.boolean().optional(),
-    /**
-     * The commit a push adopted. The newest Build must be of it to deploy;
-     * otherwise a Build of this commit starts.
-     */
     commit: z.string().trim().min(1).optional(),
-    /** The Component's name or id; absent only when the App has one. */
     component: z.string().trim().min(1).optional(),
-    /** A succeeded Build of that Component to deploy instead; never builds. */
     buildId: z.number().int().positive().optional(),
-    /**
-     * The Target for a first deploy: its id, or `<vessel>/<adapter>`. One that
-     * disagrees with the placement is refused; moves go through `placeComponent`.
-     */
     target: z.string().trim().min(1).optional(),
   })
   .strict();
 
 export type DeployAppInput = z.infer<typeof deployAppInput>;
 
-/**
- * The HTTP schema omits `commit`, and `.strict()` refuses a request carrying
- * one, so a browser cannot stage and place an arbitrary ref.
- */
 export const deployAppRequestInput = deployAppInput.omit({ commit: true });
 
 export interface DeployAppResult {
-  /** The written intent, or `null` when only a Build started. */
   readonly deployId: number | null;
-  /** The Build being deployed, or the one started. */
   readonly buildId: number;
-  /**
-   * `UNCHANGED`: the named commit is already desired on this pair and nothing
-   * was written. Only a caller that names a commit gets it.
-   */
   readonly phase: 'PENDING' | 'BUILDING' | 'UNCHANGED';
 }
 
 interface RerunSource {
-  /** Without the rerun suffix. */
   readonly commit: string;
   readonly bundleDigest: string | null;
   readonly bundleLocation: string | null;
   readonly headline: CommitHeadline | null;
 }
 
-/**
- * Stages the bundle the new Build dispatches from. Staging happens here, once
- * per Build, because dispatch can run several times for one Build. A bundle is
- * reused only while it is fetchable, durable and of the wanted commit.
- */
 async function sourceForRerun(
   app: Pick<
     typeof apps.$inferSelect,
@@ -104,19 +70,14 @@ async function sourceForRerun(
     | 'commitAuthor'
     | 'commitAuthoredAt'
   > | null,
-  /** The commit the Build must be of; `null` asks the repository. */
   requested: string | null,
   context: Pick<CommandContext, 'db' | 'adapters' | 'clock'>,
 ): Promise<CommandResult<RerunSource>> {
-  // The `#<millis>` rerun suffix keeps the Build key unique and is stripped
-  // before staging.
   const baseCommit = (previous?.commit ?? 'HEAD').split('#')[0] || 'HEAD';
   const inheritedDigest =
     previous?.bundleDigest ?? app.sourceArchiveDigest ?? null;
   const inherited = previous?.bundleLocation ?? null;
 
-  // A repo App builds its repository's adopted commit, which keeps source and
-  // config on one commit. The previous Build's commit is the fallback.
   const [repository] =
     app.sourceKind === 'repo' && app.repositoryId !== null
       ? await context.db
@@ -135,11 +96,8 @@ async function sourceForRerun(
     wanted === baseCommit &&
     inherited !== null &&
     isFetchableBundleLocation(inherited) &&
-    // An ephemeral bundle may have expired, so it is staged again. The depot is
-    // content-addressed, and the overwrite resets the object's lifecycle clock.
     !isEphemeralBundleLocation(inherited)
   ) {
-    // A durable bundle is immutable, so the same commit reuses it.
     return ok({
       commit: baseCommit,
       bundleDigest: inheritedDigest,
@@ -156,8 +114,6 @@ async function sourceForRerun(
   }
 
   if (app.sourceKind !== 'repo') {
-    // An archive exists only as uploaded, so a missing or unfetchable bundle
-    // cannot be staged again.
     return failed(
       'NOT_BUILDABLE',
       inherited === null
@@ -194,7 +150,6 @@ async function sourceForRerun(
     );
   }
 
-  // `HEAD` is this command's placeholder for no previous commit.
   const commit = wanted === 'HEAD' ? repository.authoritativeCommit : wanted;
   if (commit === null) {
     return failed(
@@ -229,7 +184,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
   input,
   context,
 ) => {
-  // `apps.name` has no unique constraint, so an ambiguous name is refused.
   const isUuid = z.uuid().safeParse(input.name).success;
   const matches = await context.db.query.apps.findMany({
     where: (appsTable, { eq: eqOp, or: orOp }) =>
@@ -238,12 +192,9 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
         : eqOp(appsTable.name, input.name),
     with: {
       components: {
-        // Oldest first, as `getAppWorkspace` reads them.
         orderBy: (componentsTable, { asc }) => [asc(componentsTable.createdAt)],
         with: {
           builds: {
-            // `id` breaks ties: `createdAt` comes from the command's clock, so
-            // two Builds can share one.
             orderBy: (buildsTable, { desc }) => [
               desc(buildsTable.createdAt),
               desc(buildsTable.id),
@@ -303,13 +254,10 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     component = named;
   }
 
-  // Placement is `placedTargetId` alone; desired rows and deploy history
-  // do not count.
   const placedTargetId = component.placedTargetId ?? undefined;
 
   let targetId = placedTargetId;
   if (input.target !== undefined) {
-    // An id, or `<vessel>/<adapter>`; anything else names no Target.
     const [vessel, surface] = input.target.split('/');
     const adapter = targetAdapterSchema.safeParse(surface);
     const identifies = z.uuid().safeParse(input.target).success
@@ -328,7 +276,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     if (named === undefined) {
       return failed('NOT_FOUND', `there is no Target '${input.target}'`);
     }
-    // Naming a different Target is a move, which goes through `placeComponent`.
     if (placedTargetId !== undefined && placedTargetId !== named.id) {
       return failed(
         'INVALID_INPUT',
@@ -356,7 +303,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
         [{ path: 'buildId', message: 'conflicts with rebuild or commit' }],
       );
     }
-    // `createDeploy` refuses a Build of another Component or with no artifact.
     const named = await createDeploy(
       { componentId: component.id, targetId, buildId: input.buildId },
       context,
@@ -371,7 +317,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
 
   const latestBuild = component.builds[0];
 
-  // A rerun's commit is `<commit>#<millis>`; comparisons strip the suffix.
   const builtCommit =
     latestBuild === undefined
       ? null
@@ -381,16 +326,12 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
 
   if (
     !input.rebuild &&
-    // For a caller naming a commit, the newest Build must be of it, or a push
-    // would deploy the previous commit's artifact.
     isRequestedCommit &&
     latestBuild &&
     latestBuild.status === 'SUCCEEDED' &&
     latestBuild.artifactDigest !== null
   ) {
     if (input.commit !== undefined) {
-      // Already desired on this pair: skip a re-apply of an identical
-      // artifact, which on Vercel is another production deployment.
       const [desired] = await context.db
         .select({
           desiredBuildId: componentTargetDesired.desiredBuildId,
@@ -422,7 +363,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
       context,
     );
 
-    // `createDeploy` is the only admission policy, so its refusal goes out as is.
     if (!deployAttempt.ok) return deployAttempt;
 
     return ok({
@@ -436,8 +376,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
   const leaseCutoff = new Date(now.getTime() - DISPATCH_LEASE_TIMEOUT_MS);
   let buildToRun = latestBuild;
 
-  // `RUNNING` past its lease is a dead runner, which `runBuildPass` reclaims
-  // and the reset below requeues at once.
   const inFlight =
     buildToRun !== undefined &&
     (buildToRun.status === 'PENDING' ||
@@ -445,8 +383,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
         buildToRun.leasedAt !== null &&
         buildToRun.leasedAt >= leaseCutoff));
 
-  // A Build of this commit is in flight. Falling through would reset it and,
-  // where it is `RUNNING`, revoke a live lease.
   if (input.commit !== undefined && isRequestedCommit && inFlight) {
     return ok({
       deployId: null,
@@ -459,12 +395,8 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     !buildToRun ||
     buildToRun.status === 'FAILED' ||
     buildToRun.status === 'SUCCEEDED' ||
-    // The reset arm below would rebuild the old row's commit, so a named
-    // commit that is not built needs a new Build.
     !isRequestedCommit
   ) {
-    // Shape comes from the placed Target, as `createDeploy` admits it. The
-    // predecessor's shape would never satisfy a cross-shape refusal.
     const placedOn = targetId;
     const target = await context.db.query.targets.findFirst({
       where: (targetsTable, { eq: eqOp }) => eqOp(targetsTable.id, placedOn),
@@ -482,7 +414,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
       }),
     );
 
-    // Staged before the insert, so the row records this Build's own source.
     const rerun = await sourceForRerun(
       app,
       component.name,
@@ -492,8 +423,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     );
     if (!rerun.ok) return rerun;
 
-    // A rerun of the same commit would collide on the Build key, so the row is
-    // keyed by request time.
     const commitRef = `${rerun.value.commit}#${now.getTime()}`;
 
     const [newBuild] = await context.db
@@ -508,24 +437,18 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
         commitMessage: rerun.value.headline?.message ?? null,
         commitAuthor: rerun.value.headline?.author ?? null,
         commitAuthoredAt: rerun.value.headline?.authoredAt ?? null,
-        // A repo Build takes the App's declared subpath; a predecessor may hold
-        // a stale '.'. An archive keeps its uploaded bundle's own subpath.
         bundleSubpath:
           app.sourceKind === 'repo'
             ? (app.sourceRepoSubpath ?? '.')
             : (buildToRun?.bundleSubpath ?? '.'),
         status: 'PENDING',
         createdAt: now,
-        // The build loop reads this when the Build finishes, after this caller
-        // has returned. A push or a Deploy press ships it; a Rebuild does not.
         deployOnSuccess: input.commit !== undefined || !input.rebuild,
       })
       .returning();
 
     buildToRun = newBuild;
   } else {
-    // A `RUNNING` Build under a live lease is refused: clearing the lease would
-    // dispatch a second generator into its log. Stopping it is `cancelBuild`'s.
     const rearmed = await context.db
       .update(builds)
       .set({
@@ -534,15 +457,10 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
         logFidelity: null,
         dispatchId: null,
         leasedAt: null,
-        // A fresh press resets the dispatch backoff.
         dispatchAttempts: 0,
         nextDispatchAt: null,
-        // Set by a Deploy press and never cleared, so a Rebuild press never
-        // cancels the deploy a push or a press asked for.
         ...(input.rebuild ? {} : { deployOnSuccess: true }),
       })
-      // Guarded in the WHERE: `dispatchBuild` claims rows concurrently, and
-      // zero rows matched is the refusal.
       .where(
         and(
           eq(builds.id, buildToRun.id),
@@ -567,8 +485,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     }
   }
 
-  // Dispatch needs a desired row. Its desired ids stay untouched: only an
-  // intent written under the lock sets them.
   await context.db
     .insert(componentTargetDesired)
     .values({
@@ -578,8 +494,6 @@ export const deployApp: Command<DeployAppInput, DeployAppResult> = async (
     })
     .onConflictDoNothing();
 
-  // A first deploy sets the placement. Conditional on NULL, so an already
-  // placed Component never moves.
   await context.db
     .update(components)
     .set({ placedTargetId: targetId })

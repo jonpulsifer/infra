@@ -1,6 +1,4 @@
 ---
-# Apart from `agents-sandbox`, which is privileged for the sandbox controller.
-# The bot and its sandboxes need no privilege.
 apiVersion: v1
 kind: Namespace
 metadata:

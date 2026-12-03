@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// fleet is everything the Prometheus half of a snapshot contributes.
 type fleet struct {
 	Nodes       []Node
 	Alerts      []Alert
@@ -16,7 +15,6 @@ type fleet struct {
 	CPUHistory  []float64
 }
 
-// fleetSamples holds the raw query results, so buildNodes tests need no HTTP server.
 type fleetSamples struct {
 	Up    []promSample
 	Temp  []promSample
@@ -25,8 +23,6 @@ type fleetSamples struct {
 	Ready []promSample
 }
 
-// collectFleet requires only the node list; a failed enrichment query leaves
-// its fields empty.
 func collectFleet(ctx context.Context, src promSource) (fleet, error) {
 	up, err := src.Query(ctx, queryNodeUp)
 	if err != nil {
@@ -50,7 +46,6 @@ func collectFleet(ctx context.Context, src promSource) (fleet, error) {
 	return f, nil
 }
 
-// buildNodes orders k8s nodes first, each group alphabetical.
 func buildNodes(s fleetSamples) []Node {
 	nodes := map[string]*Node{}
 	var names []string
@@ -95,7 +90,6 @@ func enrich(nodes map[string]*Node, samples []promSample, set func(*Node, float6
 	}
 }
 
-// buildAlerts collapses firing alerts by (name, severity), most severe first.
 func buildAlerts(samples []promSample) ([]Alert, AlertCounts) {
 	byKey := map[string]*Alert{}
 	var keys []string
@@ -144,8 +138,6 @@ func severityRank(s string) int {
 	}
 }
 
-// nodeName prefers the k8s node label, else the first label of the instance
-// host ("dns.lolwtf.ca:9100" -> "dns").
 func nodeName(metric map[string]string) string {
 	if n := metric["node"]; n != "" {
 		return n

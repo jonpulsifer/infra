@@ -1,18 +1,3 @@
-// Package fleet turns NetBox's view of a site's Kubernetes nodes into
-// Tinkerbell objects. It owns the Hardware, Machine and Workflow objects of
-// one namespace: each device NetBox exports gets a Hardware and, with a BMC, a
-// Machine; a device whose desired_action is set gets a Workflow; a device in
-// decommissioning gets a wipe and ends offline. It reconciles on a timer and
-// when NetBox's webhook rings, and every pass is a pure "make it so".
-//
-// Attestation is the intake: HookOS attests on every boot, and an intake
-// pass's signed confirm calls Admit in the same process. Admit binds the
-// planned device the pass names to the model's class, its address and the
-// switch port the pass attested, starts its provision Workflow, and renders
-// its Talos config under the install code the confirm answers. The config is
-// served once from memory at GET /talos/config.
-//
-// A node the verifier quarantined is cordoned through the cluster's own API.
 package fleet
 
 import (
@@ -45,7 +30,6 @@ func required(key string) (string, error) {
 	return v, nil
 }
 
-// ReadSecret reads a secret file and trims its surrounding whitespace.
 func ReadSecret(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -54,59 +38,33 @@ func ReadSecret(path string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// Config is the fleet's environment.
 type Config struct {
-	Site      string
-	Namespace string
-	// Classes is the class table: the Template and installer image of each
-	// class a Workflow can run.
-	Classes       classes.Table
-	HookOSURL     string
-	HookOSCmdline string
-	Interval      time.Duration
-	WorkflowTTL   time.Duration
-	BMCSecrets    map[string]string
-	AMTPort       int
-	// Installs maps each class the fleet renders to its Talos installer
-	// image, from the class inputs.
-	Installs map[string]string
-	// ImageInstalls names each image class whose provision installs: the
-	// class table carries its whole image, FLEET_INSTALLS is on and SeedURL
-	// is set.
-	ImageInstalls map[string]bool
-	// SeedURL is where an image class's install, or the installed node's
-	// first boot, fetches its seed: the boot listener's /seed, from
-	// FLEET_SEED_URL. Without it no image class installs.
-	SeedURL string
-	// Bootstrap is the address of the control plane the Talos root
-	// bootstraps etcd on, from FLEET_BOOTSTRAP_ADDRESS.
-	Bootstrap string
-	// ControlPlaneClasses are the classes the class inputs render as a
-	// control plane, beside ControlPlaneClass.
+	Site                string
+	Namespace           string
+	Classes             classes.Table
+	HookOSURL           string
+	HookOSCmdline       string
+	Interval            time.Duration
+	WorkflowTTL         time.Duration
+	BMCSecrets          map[string]string
+	AMTPort             int
+	Installs            map[string]string
+	ImageInstalls       map[string]bool
+	SeedURL             string
+	Bootstrap           string
 	ControlPlaneClasses map[string]bool
-	// AutoProvision lets an admitted device with a class and an address,
-	// which never ran a Workflow, start its provision without the owner.
-	AutoProvision bool
-	// BMCJobWait is how long a pass waits for the BMC to power a machine
-	// off: the Rufio Job that stops a run, or in native mode the stop and
-	// the power-off a netboot starts with.
-	BMCJobWait time.Duration
-	// BMCMode is who drives a device's BMC: BMCRufio, through Rufio's
-	// Machine and Job objects and Tinkerbell's boot jobs, or BMCNative,
-	// fleetd itself, from FLEET_BMC.
-	BMCMode string
+	AutoProvision       bool
+	BMCJobWait          time.Duration
+	BMCMode             string
 }
 
-// The BMC modes FLEET_BMC names.
 const (
 	BMCRufio  = "rufio"
 	BMCNative = "native"
 )
 
-// NativeBMC says whether fleetd drives the BMCs itself.
 func (c Config) NativeBMC() bool { return c.BMCMode == BMCNative }
 
-// LoadConfig reads the FLEET_* environment that README.md lists.
 func LoadConfig() (Config, error) {
 	c := Config{
 		Site:          env("FLEET_SITE", "folly"),
@@ -140,7 +98,6 @@ func LoadConfig() (Config, error) {
 	if c.WorkflowTTL, err = time.ParseDuration(env("FLEET_WORKFLOW_TTL", "168h")); err != nil || c.WorkflowTTL <= 0 {
 		return c, fmt.Errorf("FLEET_WORKFLOW_TTL must be a positive duration")
 	}
-	// FLEET_BMC_SECRETS maps a NetBox bmc_type to the Secret Rufio reads: "amt=bmc-amt".
 	if v := os.Getenv("FLEET_BMC_SECRETS"); v != "" {
 		for _, pair := range strings.Split(v, ",") {
 			k, s, ok := strings.Cut(strings.TrimSpace(pair), "=")
@@ -168,9 +125,6 @@ func LoadConfig() (Config, error) {
 	return c, nil
 }
 
-// LoadBMC reads native mode's environment: FLEET_BMC_AMT_CREDENTIAL_FILE,
-// the AMT credential, and FLEET_BMC_STATE_FILE, where fleetd keeps each
-// run's BMC record. In rufio mode it returns nils and reads nothing.
 func LoadBMC(cfg Config) (func(Device) (bmc.BMC, error), *Runs, error) {
 	if !cfg.NativeBMC() {
 		return nil, nil, nil
@@ -195,14 +149,8 @@ func LoadBMC(cfg Config) (func(Device) (bmc.BMC, error), *Runs, error) {
 	return func(d Device) (bmc.BMC, error) { return dialer.Dial(d.BMCType, d.BMCAddress) }, runs, nil
 }
 
-// BMCCallTimeout bounds one call to a BMC: a third of the power-off wait, so
-// one slow read leaves the wait room for more, and at least 5 seconds.
 func BMCCallTimeout(wait time.Duration) time.Duration { return max(wait/3, 5*time.Second) }
 
-// LoadCluster reads the site cluster's API: FLEET_CLUSTER_SERVER, its CA in
-// FLEET_CLUSTER_CA_FILE and a ServiceAccount token in FLEET_CLUSTER_TOKEN_FILE,
-// all three or none. Without them no node is cordoned, and a quarantine is
-// journaled for the owner to cordon.
 func LoadCluster() (*Cluster, error) {
 	server, ca, token := os.Getenv("FLEET_CLUSTER_SERVER"), os.Getenv("FLEET_CLUSTER_CA_FILE"), os.Getenv("FLEET_CLUSTER_TOKEN_FILE")
 	if server == "" && ca == "" && token == "" {
@@ -221,18 +169,6 @@ func LoadCluster() (*Cluster, error) {
 	return c, nil
 }
 
-// LoadInstaller reads the render's environment. The Talos renderer runs only
-// with all three of FLEET_CLASS_INPUTS, FLEET_WORKER_SECRETS and
-// FLEET_TALOSCTL; without them no Talos class renders, and no install code
-// is answered for one. A Talos Workflow installs only with the renderer and
-// FLEET_INSTALLS=true; an image class's installs with FLEET_INSTALLS=true, a
-// whole image in the class table and FLEET_SEED_URL, and needs no Talos
-// renderer.
-//
-// FLEET_CONTROLPLANE_BUNDLE, the full secrets bundle, lets a control-plane
-// class render and install too. It needs the renderer and
-// FLEET_BOOTSTRAP_ADDRESS, the control plane the Talos root bootstraps,
-// which never installs from here.
 func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*Installer, error) {
 	in := &Installer{
 		Site:    cfg.Site,
@@ -250,8 +186,6 @@ func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*
 	if in.TTL, err = time.ParseDuration(env("FLEET_CONFIG_TTL", "2h")); err != nil || in.TTL <= 0 {
 		return nil, fmt.Errorf("FLEET_CONFIG_TTL must be a positive duration")
 	}
-	// FLEET_SEED_INPUTS lets a seed class render; a Talos class needs the
-	// three below.
 	if seeds := os.Getenv("FLEET_SEED_INPUTS"); seeds != "" {
 		inputs, err := LoadSeedInputs(seeds)
 		if err != nil {
@@ -259,8 +193,6 @@ func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*
 		}
 		in.Seeds = &SeedRenderer{Inputs: inputs, Classes: cfg.Classes}
 	}
-	// FLEET_INSTALLS is the switch for the install itself: off, no Workflow
-	// installs, and nothing renders, since no run asks for a config.
 	installs := env("FLEET_INSTALLS", "false") == "true"
 	if installs {
 		cfg.ImageInstalls = imageInstalls(cfg.Classes, cfg.SeedURL)
@@ -283,7 +215,6 @@ func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*
 	if err != nil {
 		return nil, err
 	}
-	// The verifier gives up on the install after 30 seconds.
 	t := &Talosctl{Bin: bin, Worker: worker, Inputs: inputs, Timeout: 20 * time.Second}
 	in.Renderer, in.Prepare = t, t.Init
 	cfg.ControlPlaneClasses = map[string]bool{}
@@ -315,10 +246,6 @@ func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*
 			cfg.Installs[class] = ci.InstallerImage
 		}
 	}
-	// The class table pins its images by digest, so its image wins over the
-	// class inputs', which carry the Talos root's mutable tag. A class the
-	// inputs render but leave out, such as a control plane without the
-	// bundle, stays out.
 	for class, c := range cfg.Classes {
 		_, rendered := inputs[class]
 		_, installs := cfg.Installs[class]
@@ -334,9 +261,6 @@ func LoadInstaller(cfg *Config, netbox *NetBox, kube *Kube, metrics *Metrics) (*
 	return in, nil
 }
 
-// imageInstalls names the image classes whose provision installs: each with
-// a whole image in the table, when the seed URL is set. Without the seed URL
-// no image class installs, and the log says so once.
 func imageInstalls(table classes.Table, seedURL string) map[string]bool {
 	installs := map[string]bool{}
 	var whole []string

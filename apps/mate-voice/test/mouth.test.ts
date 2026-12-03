@@ -42,7 +42,6 @@ class FakeWebSocket {
     this.readyState = 3;
     this.onclose?.({ code: 1006, reason: '' } as CloseEvent);
   }
-  /** Messages for one context, less the keepalive context's. */
   of(id: string) {
     return this.sent.filter((m) => m.context_id === id);
   }
@@ -70,7 +69,6 @@ function harness() {
     connect: (url, headers) => {
       const socket = new FakeWebSocket(url, headers);
       sockets.push(socket);
-      // The fake opens on the next tick, as a real socket would.
       queueMicrotask(() => socket.open());
       return socket as unknown as EngineSocket;
     },
@@ -86,7 +84,6 @@ function harness() {
   return { mouth, sockets, player, playback, log, timers };
 }
 
-/** 200 ms of 24 kHz mono by default: more than the jitter buffer holds. */
 const audio = (contextId: string, samples = 4_800) => ({
   audio: Buffer.alloc(samples * 2, 1).toString('base64'),
   contextId,
@@ -152,7 +149,6 @@ describe('the mouth', () => {
     h.sockets[0]?.receive({ isFinal: true, contextId: 'u1' });
     expect(h.player.played).toBe(1);
     expect(h.mouth.counts.audioChunks).toBe(10);
-    // Each 24 kHz mono sample is two 48 kHz stereo frames of four bytes.
     const bytes = (4_800 + 9 * 240) * 8;
     expect(await readyFrames(h.player.resources[0])).toBe(
       Math.ceil(bytes / FRAME_BYTES) + TAIL_FRAMES,
@@ -247,7 +243,6 @@ describe('the mouth', () => {
     await h.mouth.say('Hello ', false);
     h.sockets[0]?.receive(audio('u1'));
     expect(h.player.played).toBe(1);
-    // The server sent a close frame; onclose has not fired yet.
     const old = h.sockets[0];
     if (!old) throw new Error('no socket');
     old.readyState = 2;
@@ -265,7 +260,6 @@ describe('the mouth', () => {
   test('keeps the socket alive between turns and stops cleanly', async () => {
     const h = harness();
     await h.mouth.say('Hi.', true);
-    // The connect timer and the keepalive; the last one is the keepalive.
     expect(h.timers).toHaveLength(2);
     h.timers.at(-1)?.();
     expect(h.sockets[0]?.sent.at(-1)).toEqual({ context_id: 'keep', text: '' });

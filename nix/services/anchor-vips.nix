@@ -1,7 +1,3 @@
-# The anchors' shared addresses. ns1 and ns2 carry DNS and NTP on the Anchor network, and s3 carries the
-# Garage S3 API (./garage.nix). keepalived on every anchor runs unicast VRRP
-# for each. Each VIP prefers its own order of anchors, and an anchor whose service stops answering
-# drops below every healthy one, so the VIP follows a working server.
 {
   lib,
   pkgs,
@@ -49,7 +45,6 @@ let
         "capsule"
       ];
     };
-    # capsule first: its Garage data sits on NVMe, and spore, last, already serves NFS and Smee.
     s3 = {
       routerId = 55;
       network = networks.lab;
@@ -62,15 +57,10 @@ let
       ];
     };
   };
-  # 150, 100 and 50 down the order. A failed check takes 120 off, below the lowest healthy anchor.
   priority = order: 150 - 50 * lib.lists.findFirstIndex (anchor: anchor == name) 2 order;
-  # CoreDNS answers localhost from /etc/hosts through its hosts plugin, with no upstream involved.
-  # /etc/hosts lists it more than once, so match a line.
   corednsAnswers = pkgs.writeShellScript "anchor-coredns-answers" ''
     ${pkgs.dnsutils}/bin/dig +short +time=1 +tries=1 @127.0.0.1 localhost A | ${pkgs.gnugrep}/bin/grep -qx 127.0.0.1
   '';
-  # Garage's admin /health answers 200 only while enough nodes are up for a quorum, and the S3
-  # port must answer too. Any HTTP status proves the S3 API listens: unsigned requests get 403.
   garageAnswers = pkgs.writeShellScript "anchor-garage-answers" ''
     ${pkgs.curl}/bin/curl --fail --silent --output /dev/null --max-time 2 http://127.0.0.1:3903/health
     [ "$(${pkgs.curl}/bin/curl --silent --output /dev/null --max-time 2 --write-out '%{http_code}' http://127.0.0.1:${toString backups.s3Port}/)" != 000 ]
@@ -109,8 +99,6 @@ in
     }) vips;
   };
 
-  # Whether this anchor holds the S3 VIP and passes the check. The cluster scrapes node-exporter,
-  # and Garage's admin API listens on loopback only.
   systemd.services.anchor-s3-check = {
     description = "Export whether this anchor holds the S3 VIP and serves Garage";
     path = with pkgs; [
@@ -164,7 +152,6 @@ in
     };
   };
 
-  # VRRP (IP protocol 112) only from the other anchors.
   networking.firewall.extraCommands = lib.concatMapStrings (peer: ''
     iptables -A nixos-fw -i ${networks.lab.interface} -p 112 -s ${peer} -j nixos-fw-accept
   '') (peersOn networks.lab);

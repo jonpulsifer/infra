@@ -1,7 +1,3 @@
-/**
- * Production bootstrap for the reconciler process. Kept out of `main.ts` so a
- * test can start it without installing signal handlers.
- */
 import type { SQL } from 'bun';
 import { createAdapterRegistry } from '../adapters/registry.ts';
 import type { AdapterRegistry, Clock } from '../commands/types.ts';
@@ -20,10 +16,8 @@ type Env = Record<string, string | undefined>;
 export interface StartReconcilerOptions {
   readonly signal: AbortSignal;
   readonly env?: Env;
-  /** The caller owns a supplied client; this closes only one it created. */
   readonly client?: SQL;
   readonly clock?: Clock;
-  /** Injected for tests; production builds the registry from the manifest. */
   readonly createAdapters?: (manifest: InstallationManifest) => AdapterRegistry;
   readonly onStarted?: (manifest: InstallationManifest) => void;
   readonly onEvent?: (event: ReconcilerProcessEvent) => void;
@@ -51,8 +45,6 @@ export async function startReconciler(
         createAdapterRegistry({ manifest, env, db, clock }),
     });
 
-    // `loadStoredManifest` seeds and reconciles, so it runs once; refresh reads
-    // with `currentStoredManifest`, which needs no transaction.
     let current = assemble(await loadStoredManifest(db, env));
 
     await restoreDeclaredTargetConnections(
@@ -65,8 +57,6 @@ export async function startReconciler(
       {
         db,
         clock,
-        // Getters, so long-lived loops see what `refresh` last assembled.
-        // Adapters bake in manifest values such as `supplyChain.signer`.
         get manifest() {
           return current.manifest;
         },
@@ -75,8 +65,6 @@ export async function startReconciler(
         },
         refresh: async () => {
           const stored = await currentStoredManifest(db, env);
-          // Reassembled only on change: an unchanged installation costs one
-          // select per tick.
           if (stored === null || Bun.deepEquals(stored, current.manifest, true))
             return;
           current = assemble(stored);

@@ -1,5 +1,3 @@
-// A reach edit keeps the grid rule, never changes an attempt already pinned,
-// and renders on the next release.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { appValues } from '../../src/adapters/deploy/kubernetes/values.ts';
@@ -79,7 +77,6 @@ function loopContext(adapter: FakeDeployAdapter): DeployLoopContext {
   };
 }
 
-/** An App with one serving Component, a cluster Target, and a Build to place. */
 async function fixture(
   reach: 'none' | 'private' | 'public' = 'private',
   auth: 'none' | 'proxy' = 'proxy',
@@ -149,8 +146,6 @@ describe('the grid an edit may express is the grid a creation may (§9)', () => 
   test('a Component with no route has nothing to authenticate in front of', async () => {
     const { component } = await fixture();
 
-    // Through `dispatch`, because the schema refuses it and must name the
-    // field.
     const refused = await dispatch(
       'setComponentReach',
       { componentId: component.id, reach: 'none', auth: 'proxy' },
@@ -220,8 +215,6 @@ describe('the edit writes a Component and leaves a Deploy to be pressed', () => 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.pendingRelease).toEqual([label]);
-    // Exposure is not mutable in place: the act writes a row and applies
-    // nothing.
     expect(adapter.applied).toHaveLength(1);
     const written = await database()
       .db.select()
@@ -236,14 +229,11 @@ describe('a Component edited mid-attempt does not change what is being placed', 
     const { component, target, build } = await fixture('private', 'proxy');
     const adapter = new FakeDeployAdapter({ adapter: 'kubernetes' });
     const adapters = registryOf(adapter);
-    // Nothing reports a tunnel, so the operator asserts one. Without a public
-    // reach, the second release would be refused.
     await database()
       .db.update(targets)
       .set({ reaches: ['none', 'private', 'public'] })
       .where(eq(targets.id, target.id));
 
-    // Pinned at private + proxy, then edited before the loop claims it.
     const first = await createDeploy(
       { componentId: component.id, targetId: target.id, buildId: build.id },
       context(adapters),
@@ -264,7 +254,6 @@ describe('a Component edited mid-attempt does not change what is being placed', 
     );
     expect(placing.reach).toBe('private');
     expect(placing.auth).toBe('proxy');
-    // The canonical name is minted into the zone for its reach, so it pins too.
     expect(placing.hostnames).toContain(
       `shop-web.${zoneFor('private', manifest.dns.zones)}`,
     );
@@ -288,8 +277,6 @@ describe('a Component edited mid-attempt does not change what is being placed', 
       `shop-web.${zoneFor('public', manifest.dns.zones)}`,
     );
 
-    // Each Deploy records the reach it was placed with. A rollback still takes
-    // reach and auth from the Component as it is today.
     const rows = await database()
       .db.select()
       .from(deploys)
@@ -352,7 +339,6 @@ describe("a reach edit keeps the Component's names where it chose them", () => {
 
   test('an auth change on the same reach is not a move, so the pin is not read', async () => {
     const { component } = await fixture('public', 'proxy');
-    // A pin no edit accepts, as a row written before the rule holds one.
     await pinned(component.id, privateZone);
 
     const result = await setComponentReach(

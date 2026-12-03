@@ -1,5 +1,3 @@
-# `nix run . -- <cmd>` runs a command on every deploy host; `nix run .#<host> -- <cmd>` opens a pty on one.
-# Both resolve hosts through MagicDNS, so they work only from the tailnet.
 {
   mkApps =
     { pkgs, deployHosts }:

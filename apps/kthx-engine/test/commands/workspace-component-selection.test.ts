@@ -1,7 +1,3 @@
-/**
- * The App workspace on an App whose second Component is a job. A named
- * Component selects the runtime, placement, config keys and Deploy target.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -59,7 +55,6 @@ function context(deploy: FakeDeployAdapter): CommandContext {
   };
 }
 
-/** A Component, placed on a Target of its own and deployed there. */
 async function placed(
   ctx: CommandContext,
   backend: FakeDeployAdapter,
@@ -95,7 +90,6 @@ async function placed(
       artifactDigest,
       status: 'SUCCEEDED',
       runner: 'hosted runner',
-      // Provenance and a signature, so the deploy gate admits this Build.
       verifiedBuildLevel: 2,
       signature: testSignature(artifactDigest),
     })
@@ -113,7 +107,6 @@ async function placed(
     })
     .returning();
 
-  // The fake refuses a run against a ref with nothing behind it.
   backend.place(ref, {
     ref,
     phase: 'LIVE',
@@ -123,10 +116,6 @@ async function placed(
   return { targetId, deployId: deploy?.id as number };
 }
 
-/**
- * One App, a `service` first and a `job` second, each on its own Target. The
- * job's vessel differs, so the stated placement shows which Component was read.
- */
 async function serviceThenJob(ctx: CommandContext, backend: FakeDeployAdapter) {
   const name = `two-${crypto.randomUUID().slice(0, 8)}`;
   const app = await createApp(
@@ -163,8 +152,6 @@ async function serviceThenJob(ctx: CommandContext, backend: FakeDeployAdapter) {
     ctx,
   );
   if (!nightly.ok) throw new Error(nightly.failure.message);
-  // The clock is frozen, so both rows carry one `createdAt`; the job is made
-  // the younger, as it would be on a clock that moves.
   await ctx.db
     .update(components)
     .set({ createdAt: new Date(NOW.getTime() + 1_000) })
@@ -213,7 +200,6 @@ async function serviceThenJob(ctx: CommandContext, backend: FakeDeployAdapter) {
   };
 }
 
-/** A backend holding one scheduled run of the job. */
 function withARun(): FakeDeployAdapter {
   const backend = new FakeDeployAdapter();
   backend.ran('fake-deploy-nightly', {
@@ -236,7 +222,6 @@ describe('an App whose job sits behind its service', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const view = result.value.workspace;
-    // With no Component named, the screen opens on the first one.
     expect(view.componentId).toBe(app.web.componentId);
     expect(view.runtime.kind).toBe('stream');
     expect(view.configKeys).toEqual(['PORT']);
@@ -256,7 +241,6 @@ describe('an App whose job sits behind its service', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const runtime = result.value.workspace.runtime;
-    // `executions` renders the run list and the Run now control.
     expect(runtime.kind).toBe('executions');
     if (runtime.kind !== 'executions') return;
     expect(runtime.componentId).toBe(app.nightly.componentId);
@@ -291,8 +275,6 @@ describe('an App whose job sits behind its service', () => {
   });
 
   test('scopes the config keys to the Component it is showing', async () => {
-    // `Set variable` acts on the pair these keys belong to, so it must be the
-    // selected one.
     const backend = withARun();
     const ctx = context(backend);
     const app = await serviceThenJob(ctx, backend);
@@ -310,8 +292,6 @@ describe('an App whose job sits behind its service', () => {
   });
 
   test('states the placement of the Component it is showing', async () => {
-    // Components are placed, never the App, so the vessel follows the
-    // selection.
     const backend = withARun();
     const ctx = context(backend);
     const app = await serviceThenJob(ctx, backend);
@@ -328,7 +308,6 @@ describe('an App whose job sits behind its service', () => {
   });
 
   test('hands the Run now control ids that start this job', async () => {
-    // The Run now card presses with the ids the runtime carries.
     const backend = withARun();
     const ctx = context(backend);
     const app = await serviceThenJob(ctx, backend);
@@ -355,8 +334,6 @@ describe('an App whose job sits behind its service', () => {
   });
 
   test('deploys the Component it is showing, not the App’s first', async () => {
-    // `deployApp` refuses to guess among several Components, so the screen
-    // presses with the id it shows.
     const backend = withARun();
     const ctx = context(backend);
     const app = await serviceThenJob(ctx, backend);
@@ -403,7 +380,6 @@ describe('an App whose job sits behind its service', () => {
   });
 
   test('refuses a Component this App does not have', async () => {
-    // An unknown name never falls back to the first Component.
     const backend = withARun();
     const ctx = context(backend);
     const app = await serviceThenJob(ctx, backend);

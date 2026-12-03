@@ -1,14 +1,9 @@
-/**
- * Uploads new bytes for one placed Component. An upload resolves on a Component
- * and Target pair, so it sits on the Component row.
- */
 import { Upload } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ComponentView } from '../../../commands/views.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
 
-/** The body `/internal/upload` returns. */
 export interface StagedUpload {
   readonly digest: string;
   readonly location: string;
@@ -16,7 +11,6 @@ export interface StagedUpload {
   readonly size: number;
 }
 
-/** The bytes cannot say which this is, so the form asks. */
 export type ArchiveContents = 'artifact' | 'source';
 
 export interface UploadRequest {
@@ -46,8 +40,6 @@ export function ComponentUploadButton({
   const [open, setOpen] = useState(false);
   const serving = component.serving ?? [];
 
-  // Unplaced: Deploy gives a first Target, and until then `uploadArchive` has
-  // nothing to resolve against.
   if (serving.length === 0) return null;
 
   return (
@@ -134,8 +126,6 @@ function UploadForm({
   if (staged === null) {
     return (
       <div className="grid gap-2">
-        {/* A label around the input keeps the file dialog on a real control.
-            A drop has no keyboard equivalent for `role="button"` to claim. */}
         <label
           className="grid cursor-pointer place-items-center gap-1 rounded-sm border border-border border-dashed p-5 text-center focus-within:border-primary"
           onDragOver={(event) => event.preventDefault()}

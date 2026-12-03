@@ -1,7 +1,3 @@
-/**
- * Credential administration. A session alone cannot change how a User signs in:
- * every change spends a fresh User-bound passkey assertion.
- */
 import { and, eq, sql } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import { credentials, users } from '../db/schema.ts';
@@ -203,7 +199,6 @@ export async function removePasskey(
   if (!authorized.ok) return authorized;
 
   return deps.db.transaction(async (tx) => {
-    // Locks the User row so two removals cannot both see two passkeys.
     await tx.execute(
       sql`select id from ${users} where ${users.id} = ${principal.id} for update`,
     );

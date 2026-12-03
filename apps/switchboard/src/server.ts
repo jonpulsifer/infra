@@ -43,22 +43,15 @@ import {
 import { isQuietHours } from './quiet-hours.ts';
 import { sanitizeReason } from './reason.ts';
 
-/** Present only when missions are on: the agent's id and the allow-list. */
 export interface MissionDeps {
   readonly agentId: string;
-  /** Target key to E.164 number; the number never leaves this map. */
   readonly targets: ReadonlyMap<string, string>;
 }
 
-/** Present only when the persona routes are on. */
 export interface PersonaDeps {
-  /** Agent name to id, for every agent the routes may edit. */
   readonly agents: ReadonlyMap<string, string>;
-  /** Absent: an edit is live only and the snapshot is skipped. */
   readonly github?: Pick<GithubApp, 'readFile' | 'openSnapshot'>;
-  /** The repo directory of the desired agent files. */
   readonly dir: string;
-  /** The branch a snapshot targets. */
   readonly base: string;
 }
 
@@ -77,9 +70,7 @@ export interface ServerDeps {
   readonly log: Log;
   readonly mission?: MissionDeps;
   readonly persona?: PersonaDeps;
-  /** Overridable for tests; defaults to the wall clock. */
   readonly now?: () => number;
-  /** Overridable for tests; defaults to a real wait between polls. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -116,8 +107,6 @@ export function createApp(deps: ServerDeps) {
     deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const dedupe = new FingerprintDedupe();
 
-  // The ring and alert routes dial the configured number. Only the mission
-  // route passes one, and it comes from the allow-list, never a request.
   async function attemptCall(opts: CallRequest): Promise<CallOutcome> {
     try {
       const result = await placeOutboundCall({
@@ -146,7 +135,6 @@ export function createApp(deps: ServerDeps) {
     }
   }
 
-  /** Polls and scores in the background; never rejects. Null when unscored. */
   async function scoreMission(
     target: string,
     keyword: string,
@@ -161,8 +149,6 @@ export function createApp(deps: ServerDeps) {
         sleep,
       });
       if (result) missions.set(conversationId, result);
-      // The callee's own words stay in the stored result and the HTTP
-      // answers, never the pod log.
       const {
         winningLine: _words,
         transcript: _transcript,
@@ -198,9 +184,7 @@ export function createApp(deps: ServerDeps) {
     try {
       const body = (await c.req.json()) as { reason?: unknown };
       reason = sanitizeReason(body?.reason);
-    } catch {
-      // No body, or not JSON: ring with no reason.
-    }
+    } catch {}
     const outcome = await attemptCall({
       source: 'ring',
       dynamicVariables: { reason, source: 'ring' },
@@ -221,8 +205,6 @@ export function createApp(deps: ServerDeps) {
       return c.json({ error: 'invalid json' }, 400);
     }
 
-    // A resolved alert always clears its fingerprint, even when this batch
-    // carries no new critical alert, so a later re-fire can page again.
     for (const fingerprint of resolvedFingerprints(payload)) {
       dedupe.clear(fingerprint);
     }
@@ -265,8 +247,6 @@ export function createApp(deps: ServerDeps) {
     if (!outcome.ok) {
       return c.json({ ok: false, action: 'call-failed' }, 502);
     }
-    // Only a placed call is remembered: a failed attempt (an ElevenLabs
-    // outage, say) can still page on the alert's next repeat notification.
     for (const alert of eligible) dedupe.markSeen(alert.fingerprint);
     return c.json({
       ok: true,
@@ -275,8 +255,6 @@ export function createApp(deps: ServerDeps) {
     });
   });
 
-  // 503 before 401: with no token or no allow-list there is nothing to check
-  // a bearer against.
   function missionGate(authorization: string | undefined) {
     const token = config.missionToken;
     if (!deps.mission || !token) return { status: 503 as const };
@@ -307,8 +285,6 @@ export function createApp(deps: ServerDeps) {
     const name = sanitizeReason(body.name, NAME_MAX_LEN) || defaultName(target);
     const objective =
       sanitizeReason(body.objective, OBJECTIVE_MAX_LEN) || DEFAULT_OBJECTIVE;
-    // Sent only when given: an empty variable would blank the agent's own
-    // placeholder, which tells it to invent a cover story.
     const scenario = sanitizeReason(body.scenario, SCENARIO_MAX_LEN);
 
     if (
@@ -357,9 +333,6 @@ export function createApp(deps: ServerDeps) {
         });
   });
 
-  // A rehearsal plays the agent against a simulated callee in text and scores
-  // the transcript the same way. Nothing is dialled, so neither the limiter
-  // nor quiet hours apply, and a target is optional: it only names the callee.
   app.post('/mission/rehearse', async (c) => {
     const gate = missionGate(c.req.header('authorization'));
     if (gate.status === 503) return c.json({ error: 'missions off' }, 503);
@@ -432,9 +405,6 @@ export function createApp(deps: ServerDeps) {
       : c.json({ status: 'done', result: stored });
   });
 
-  // The persona routes: the character of each agent, read and written live,
-  // with every write snapshotted into git as a pull request. 503 before 401,
-  // as for missions.
   function personaGate(authorization: string | undefined) {
     const token = config.personaToken;
     if (!deps.persona || !token) return { status: 503 as const };
@@ -442,8 +412,6 @@ export function createApp(deps: ServerDeps) {
     return { status: 200 as const, persona: deps.persona };
   }
 
-  // One snapshot at a time per agent: two edits close together would
-  // otherwise race for the same base and open two pull requests.
   const snapshotQueue = new Map<string, Promise<unknown>>();
   function queued<T>(name: string, work: () => Promise<T>): Promise<T> {
     const previous = snapshotQueue.get(name) ?? Promise.resolve();
@@ -455,11 +423,6 @@ export function createApp(deps: ServerDeps) {
     return next;
   }
 
-  /**
-   * Writes the live persona into the agent's file in git on a fresh branch
-   * and opens the pull request. Never throws: the live edit stands whatever
-   * GitHub says, and the outcome is in the answer and the log.
-   */
   async function snapshot(
     persona: PersonaDeps,
     name: string,
@@ -562,8 +525,6 @@ export function createApp(deps: ServerDeps) {
       const agent = await fetchAgent(config.elevenlabsApiKey, agentId);
       if (!agent) return { status: 502 as const, patched: true };
       const live = pickPersona(agent);
-      // The leaf names, never the text: the prompt is long and is the
-      // owner's, and the log is for the shape of what happened.
       log.info('persona patched', {
         name,
         leaves: leafNames(checked.persona),
@@ -586,8 +547,6 @@ export function createApp(deps: ServerDeps) {
     });
   });
 
-  // For an edit made in the ElevenLabs dashboard: the live persona goes into
-  // git the same way, with nothing written to the agent.
   app.post('/persona/:name/snapshot', async (c) => {
     const gate = personaGate(c.req.header('authorization'));
     if (gate.status === 503) return c.json({ error: 'personas off' }, 503);
@@ -610,9 +569,6 @@ export function createApp(deps: ServerDeps) {
     });
   });
 
-  // A rehearsal of any agent against a simulated caller, in text: the
-  // transcript and the audio tags the agent wrote, so a persona edit can be
-  // judged without a call.
   app.post('/persona/:name/rehearse', async (c) => {
     const gate = personaGate(c.req.header('authorization'));
     if (gate.status === 503) return c.json({ error: 'personas off' }, 503);
@@ -688,7 +644,6 @@ const VARIABLES_MAX = 12;
 const VARIABLE_NAME = /^[a-z][a-z0-9_]{0,40}$/;
 const VARIABLE_MAX_LEN = 1_500;
 
-/** The dynamic variables a rehearsal sets: a flat map of short strings. */
 function dynamicVariables(raw: unknown): Record<string, string> | Error {
   if (raw === undefined) return {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {

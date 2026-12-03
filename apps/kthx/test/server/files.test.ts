@@ -1,8 +1,3 @@
-/**
- * A site's files: who may write one, what may be in it, and what `/files/*`
- * hands back. A path belongs to its creator, and a type that could be a
- * document on this origin is refused.
- */
 import { describe, expect, test } from 'bun:test';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -92,7 +87,6 @@ describe('putting a file', () => {
     expect(served.headers.get('content-disposition')).toBe('inline');
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
 
-    // In the depot, never in the site's folder.
     const object = join(kthx().depotDir, 'files', site.name, 'art/cover.png');
     expect((await stat(object)).isFile()).toBe(true);
     expect(kthx().gcs.names(kthx().bucket, `${site.name}/art`)).toEqual([]);
@@ -188,7 +182,6 @@ describe('the content-type allowlist', () => {
       expect([type, refused.status]).toEqual([type, 400]);
       expect((await refused.json()).code).toBe('UNSUPPORTED_TYPE');
     }
-    // Nothing sniffs, so a missing type is refused.
     const bare = await put(site, 'x.bin', 'body');
     expect(bare.status).toBe(400);
     expect((await bare.json()).code).toBe('UNSUPPORTED_TYPE');
@@ -291,7 +284,6 @@ describe('the ownership floor', () => {
       token: site.token,
     });
     expect(byOwner.status).toBe(200);
-    // The path keeps its creator, not whoever wrote last.
     const [row] = (await kthx().sql`
       select owner from files where site = ${site.name} and path = 'shared.txt'
     `) as { owner: string }[];
@@ -352,8 +344,6 @@ describe('the paths a file may have', () => {
 
   test('cannot address a file outside the store', async () => {
     const site = await claimed('escape');
-    // Raw, the URL parser resolves the segments away; percent-encoded, they
-    // arrive and are refused.
     for (const path of ['../../etc/passwd', '%2e%2e%2f%2e%2e%2fpasswd']) {
       const escaped = await put(site, path, 'root', { type: 'text/plain' });
       expect([path, escaped.status]).not.toEqual([path, 201]);
@@ -390,7 +380,6 @@ describe('the budget', () => {
   test('refuses a file past the site ceiling and past the file count', async () => {
     const site = await claimed('full');
     await kthx().sql`insert into sites (name) values (${site.name})`;
-    // The rows are the meter, so a row reaches the ceiling without an upload.
     await kthx().sql`
       insert into files (site, path, owner, size, type, sha256)
       values (${site.name}, 'ballast.bin', 'someone', ${MAX_FILES_BYTES},
@@ -409,7 +398,6 @@ describe('the budget', () => {
     const counted = await put(site, 'one-more.png', PNG, { type: 'image/png' });
     expect(counted.status).toBe(507);
 
-    // An overwrite is not a new file, so the count does not refuse it.
     const overwrite = await put(site, 'f1', PNG, {
       type: 'image/png',
       token: site.token,
@@ -443,8 +431,6 @@ describe("a site's whole store", () => {
   test('needs no site database', async () => {
     const site = await claimed('unprovisioned');
     await put(site, 'early.txt', 'bytes', { type: 'text/plain' });
-    // Files live in the control database, so a site that never asked for its
-    // own database has none.
     const [row] = (await kthx().sql`
       select provisioned_at from sites where name = ${site.name}
     `) as { provisioned_at: Date | null }[];
@@ -458,7 +444,6 @@ describe("a site's whole store", () => {
 describe('the reserved prefix', () => {
   test("is the server's on every site, never a file in the folder", async () => {
     const site = await claimed('reserved');
-    // nginx forwards `/files/*` here, so a deployed `files/` is unreachable.
     kthx().gcs.put(
       kthx().bucket,
       `${site.name}/files/sneaky.html`,
@@ -475,8 +460,6 @@ describe('the reserved prefix', () => {
 
 describe('the bounds a body meets', () => {
   test('refuses more than the cap without holding it, and gives up on a stall', async () => {
-    // A chunked body has no `content-length`, so only the reader stands
-    // between an anonymous caller and the server-wide 32 MiB.
     let cancelled = false;
     const trickle = new ReadableStream<Uint8Array>({
       pull(controller) {
@@ -530,7 +513,6 @@ describe('the bounds a body meets', () => {
         }),
       ),
     );
-    // Wait until all eight bodies are arriving and holding their slots.
     for (let waited = 0; gates.length < 8 && waited < 2000; waited += 1) {
       await Bun.sleep(1);
     }
@@ -574,7 +556,6 @@ describe('a depot write that fails', () => {
       select size, sha256 from files where site = ${site.name}
     `) as { size: string; sha256: string }[];
 
-    // A directory now sits where the object goes, so the depot write fails.
     const object = join(kthx().depotDir, 'files', site.name, 'one.txt');
     await rm(object);
     await mkdir(object);

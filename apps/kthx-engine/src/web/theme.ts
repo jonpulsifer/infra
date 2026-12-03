@@ -1,7 +1,3 @@
-/**
- * Theme selection, dark by default. `system` removes `data-theme` so the
- * stylesheet's `prefers-color-scheme` keeps following the OS.
- */
 import { useCallback, useSyncExternalStore } from 'react';
 
 export type Theme = 'system' | 'light' | 'dark';
@@ -27,7 +23,6 @@ function read(): Theme {
   return isTheme(stored) ? stored : 'dark';
 }
 
-/** A server render has no `localStorage`. */
 function readOnServer(): Theme {
   return 'dark';
 }
@@ -47,7 +42,6 @@ export function applyTheme(theme: Theme): void {
   }
 }
 
-/** Called once at boot, before first paint, so the page never flashes. */
 export function restoreTheme(): void {
   applyTheme(read());
 }

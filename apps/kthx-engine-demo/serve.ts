@@ -1,5 +1,3 @@
-// Serves dist/ in production or src/ in dev, and stamps `/` with this process's
-// runtime facts, which `/__runtime__` also returns as JSON.
 import { extname } from 'node:path';
 import { hostname, platform, arch } from 'node:os';
 import process from 'node:process';
@@ -7,8 +5,6 @@ import process from 'node:process';
 const dir = Bun.env.NODE_ENV === 'production' ? 'dist' : 'src';
 const startedAt = new Date();
 
-// Firebase App Hosting runs on Cloud Run and also sets the `K_*` vars, so it is
-// tested before Cloud Run.
 function detectPlatform(env: Record<string, string | undefined>): {
   id: string;
   name: string;
@@ -66,8 +62,6 @@ function detectPlatform(env: Record<string, string | undefined>): {
   return { id: 'unknown', name: 'Unknown host', by: '—' };
 }
 
-// Platform-set vars whose values are safe to print. Every other var is left out,
-// so a secret wired to the app never reaches the page.
 const SAFE_ENV = new Set([
   'K_SERVICE',
   'K_CONFIGURATION',
@@ -129,7 +123,6 @@ function runMode(): string {
   return bunVersion ? `bun ${bunVersion}` : `node ${process.version}`;
 }
 
-// Escapes <, > and & so an environment value cannot close the inline script.
 function inlineJson(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')

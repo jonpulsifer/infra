@@ -1,5 +1,3 @@
-// Config values are write-only, a rollback comes up with the config it had, and
-// a cross-store move is blocked until the named keys are supplied.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -54,7 +52,6 @@ function digest(seed: number): string {
 }
 
 let store: FakeSecretStore;
-/** A second store of record, for Targets in front of another vault. */
 let elsewhere: FakeSecretStore;
 
 beforeEach(() => {
@@ -65,7 +62,6 @@ beforeEach(() => {
   });
 });
 
-/** One store per adapter name; two where a test needs a store boundary. */
 function registryOf(
   deployAdapter: DeployAdapter,
   stores: Partial<Record<StoreAdapter, SecretStore>> = {
@@ -78,13 +74,10 @@ function registryOf(
     build: () => null,
     store: (adapter) => stores[adapter] ?? null,
     repository: () => null,
-    // createDeploy admission reaches the supply chain for an image Build.
     supplyChain: () => new SupplyChainHarness(),
   };
 }
 
-// The audit trail's principal column is a foreign key, so the principal is a
-// real `users` row.
 async function context(adapters: AdapterRegistry): Promise<CommandContext> {
   const [user] = await database()
     .db.insert(users)
@@ -99,7 +92,6 @@ async function context(adapters: AdapterRegistry): Promise<CommandContext> {
   };
 }
 
-/** An App, a Component, and a Target that can reach this installation's store. */
 async function fixture(
   options: { reachableSecretStores?: readonly string[] } = {},
 ) {
@@ -165,7 +157,6 @@ async function succeededBuild(componentId: string, seed: number) {
   return build!;
 }
 
-/** Every text-ish value in this test's schema, as one list of strings. */
 async function everythingStored(): Promise<string[]> {
   const { client, schema } = database();
   const tables = await client`
@@ -209,7 +200,6 @@ describe('setConfig writes a reference, never a value', () => {
 
     expect(store.puts.map((put) => put.key)).toEqual(['TOKEN']);
 
-    // And nowhere in the database.
     const stored = await everythingStored();
     expect(stored.some((value) => value.includes(secret))).toBe(false);
 
@@ -267,12 +257,9 @@ describe('setConfig writes a reference, never a value', () => {
   });
 });
 
-// A Target in front of a different real store would pass a looser check and
-// get a reference it cannot resolve, so it is refused before any write.
 describe('a store of record is per Target, and core writes to nobody else’s', () => {
   test('a Target in front of another vault is refused, and nothing is written', async () => {
     const { component } = await fixture();
-    // A real store, but not one this installation has an access path to.
     const elsewhereOnly = await connectedTarget({
       reachableSecretStores: ['onepassword'],
     });
@@ -296,7 +283,6 @@ describe('a store of record is per Target, and core writes to nobody else’s', 
   });
 
   test('a Target that reaches both writes to the installation’s store', async () => {
-    // Config must not split across two reachable stores by discovery order.
     const { component } = await fixture();
     const both = await connectedTarget({
       reachableSecretStores: ['onepassword', manifest.secretStore.adapter],
@@ -354,7 +340,6 @@ describe('setConfig also removes, naming nothing but the key', () => {
     if (!result.ok) return;
     expect(result.value.removed).toEqual(['TOKEN']);
     expect(result.value.written).toEqual([]);
-    // DSN was not restated, so the store was not written.
     expect(store.puts.length).toBe(putsBefore);
 
     const rows = await database()
@@ -430,7 +415,6 @@ describe('a config change produces a new Deploy', () => {
     expect(changed.value.notDeployed).toBeNull();
     expect(changed.value.configVersion).not.toBe(first.value.configVersion);
 
-    // A config change redeploys the running artifact.
     const [deploy] = await database()
       .db.select()
       .from(deploys)
@@ -439,7 +423,6 @@ describe('a config change produces a new Deploy', () => {
     const document = deploy?.desired.config ?? [];
     expect(document).toHaveLength(1);
     expect(document[0]?.name).toBe('TOKEN');
-    // Pinned to a version the store minted.
     expect(document[0]?.secret.version).toBeTruthy();
   });
 
@@ -492,8 +475,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
 
-    // This redeploys the live newer Build and leaves the older release's
-    // document alone.
     const changed = await setConfig(
       {
         componentId: component.id,
@@ -513,7 +494,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
     expect(rolled.ok).toBe(true);
     if (!rolled.ok) return;
 
-    // The config that release had, not the config set since.
     expect(rolled.value.configVersion).toBe(first.value.configVersion);
     expect(rolled.value.configVersion).not.toBe(changed.value.configVersion);
 
@@ -555,8 +535,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
       { componentId: component.id, targetId: target.id, buildId: newer.id },
       commands,
     );
-    // setConfig redeploys whatever is live, so reconfiguring earlier would
-    // redeploy the older release.
     await setConfig(
       {
         componentId: component.id,
@@ -566,7 +544,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
       commands,
     );
 
-    // Read off the deployed document, where the deploy path reads it too.
     const [original] = await database()
       .db.select()
       .from(deploys)
@@ -574,8 +551,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
     const pinned = original?.desired.config[0]?.secret;
     expect(pinned).toBeDefined();
 
-    // Core keeps N versions and reaps the rest, so this is ordinary, not
-    // damage.
     await store.destroy(pinned!);
 
     const rolled = await rollbackDeploy(
@@ -583,15 +558,12 @@ describe('a rollback comes up with the configuration it originally had', () => {
       commands,
     );
 
-    // Deploying it would bring the Component up without TOKEN, so it is refused
-    // by name.
     expect(rolled.ok).toBe(false);
     if (rolled.ok) return;
     expect(rolled.failure.code).toBe('NOT_DEPLOYABLE');
     expect(rolled.failure.message).toContain('TOKEN');
     expect(rolled.failure.message).toContain('no longer exist');
 
-    // A refused intent writes no Deploy.
     const rows = await database()
       .db.select()
       .from(deploys)
@@ -601,8 +573,6 @@ describe('a rollback comes up with the configuration it originally had', () => {
 });
 
 describe('a cross-store re-placement is blocked until the keys are supplied', () => {
-  // Both stores are writable, so the destination has a real store of record,
-  // just not the one holding the config.
   async function configuredElsewhere(destinationStores: readonly string[]) {
     const { component, target } = await fixture();
     const commands = await context(
@@ -686,7 +656,6 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
     expect(moved.value.written).toEqual(['DSN', 'TOKEN']);
-    // No shared store, so nothing was carried.
     expect(moved.value.carried).toEqual([]);
 
     const rows = await database()
@@ -710,7 +679,6 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
     expect([...moved.value.carried].sort()).toEqual(['DSN', 'TOKEN']);
-    // A move between Targets on one store writes nothing to it.
     expect(store.puts.length).toBe(putsBefore);
 
     const rows = await database()
@@ -851,8 +819,6 @@ describe('retention is core’s, at a depth a rollback can reach', () => {
     );
     expect(left).toHaveLength(2);
 
-    // The newest is the one the current pin names, so the deploy still
-    // resolves.
     const [row] = await database()
       .db.select()
       .from(configItems)

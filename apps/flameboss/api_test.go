@@ -31,7 +31,6 @@ func temps(cookID int, pit, set int, probes ...int) Temps {
 	return Temps{Name: "temps", CookID: cookID, Temps: append([]int{pit}, probes...), SetTemp: set, Blower: 2850}
 }
 
-// A brisket two minutes in: two readings, a lid open, a pit alarm.
 func liveCook(t *testing.T) *State {
 	t.Helper()
 	s := fixedState(t, cookStart)
@@ -128,8 +127,6 @@ func TestSnapshotOfALiveCook(t *testing.T) {
 	}
 }
 
-// The display reads these names, so a rename or an omitted null fails here
-// before it reaches the Tidbyt.
 func TestSnapshotUsesTheContractsFieldNames(t *testing.T) {
 	const (
 		documentKeys = "cloud_connected devices generated_at"
@@ -248,8 +245,6 @@ func TestSnapshotUnpluggedProbesAreNull(t *testing.T) {
 	}
 }
 
-// A controller that has sent no temperatures yet has a pit of 0 decidegrees in
-// the state, which would read as 32 F.
 func TestSnapshotEmptyTempsReadAsUnplugged(t *testing.T) {
 	s := fixedState(t, cookStart)
 	s.Temps(testDevice, Temps{Name: "temps", CookID: testCook, SetTemp: 1211})
@@ -356,7 +351,6 @@ func TestSnapshotQuietControllerIsInactiveWithTrailingNulls(t *testing.T) {
 		t.Errorf("pit history = %v, want one reading then trailing nulls", got)
 	}
 
-	// Reading the snapshot must not move the record on.
 	clockAt(s, cookStart.Add(7*time.Minute))
 	s.Temps(testDevice, temps(testCook, 1215, 1211, 500))
 	if got := deref(onlyCook(t, s).History.PitF); len(got) != 8 || got[7] != "250.7" {

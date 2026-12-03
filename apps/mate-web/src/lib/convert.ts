@@ -2,12 +2,10 @@ import type { ThreadMessageLike } from '@assistant-ui/react';
 import type { LiveTurn, ThreadView } from './events.ts';
 import type { Message, Outcome, ToolCall } from './types.ts';
 
-/** What the runtime holds: a stored message, or the turn in flight. */
 export type Item =
   | { kind: 'message'; message: Message }
   | { kind: 'live'; id: string; turn: LiveTurn };
 
-/** What the message components read from `metadata.custom`. */
 export type Custom = {
   author?: string;
   outcome?: Outcome | null;

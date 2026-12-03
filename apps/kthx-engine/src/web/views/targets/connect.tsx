@@ -1,8 +1,3 @@
-/**
- * Connecting a Target. A cluster is read with `probeCluster`, which writes
- * nothing, and each component it offers is a card to include or leave out. The
- * other boundary kinds are short forms. `connectTarget` always succeeds.
- */
 import {
   AlertTriangle,
   Globe,
@@ -50,24 +45,13 @@ type Scan =
 
 export function ConnectTargetForm(props: {
   kind: VesselKind;
-  /** The boundary being connected. Every surface on it is registered. */
   vessel: string;
-  /** True on the "add a Vessel" path, where no manifest seed named it. */
   vesselEditable?: boolean;
-  /**
-   * Set only on an edit, to this Target's own address. Another cluster's
-   * address prefilled here would read as correct and point somewhere else.
-   */
   apiServer?: string;
-  /** A cloud boundary's own project, on an edit. */
   project?: string;
-  /** An edge platform's own team, on an edit. */
   team?: string;
-  /** A Cloudflare boundary's own account, on an edit. */
   account?: string;
-  /** What an edit of a cloud boundary restates so the act does not delete it. */
   carried?: CloudBoundaryFacts;
-  /** The surfaces this one act probes that boundary for. */
   surfaces: readonly string[];
   proposal: TargetConnectionProposal;
   connecting: boolean;
@@ -160,7 +144,6 @@ function ConnectCluster({
   const [vesselName, setVesselName] = useState(vessel);
   const [apiServer, setApiServer] = useState(knownApiServer);
   const [scan, setScan] = useState<Scan>({ state: 'idle' });
-  /** Counts reads, so a re-read remounts the panel below on the new answer. */
   const [reads, setReads] = useState(0);
 
   const read = async () => {
@@ -204,7 +187,6 @@ function ConnectCluster({
           value={apiServer}
           onChange={(event) => {
             setApiServer(event.target.value);
-            // The panel's choices came from the cluster at the old address.
             setScan({ state: 'idle' });
           }}
           placeholder="https://cluster.example:6443"
@@ -296,8 +278,6 @@ function ClusterComponents({
   const [flavour, setFlavour] = useState<KubernetesDeliveryFlavour>(
     pickFlavour(probe.deliveryFlavours, proposal.deliveryFlavour),
   );
-  // None of Argo's fields can be read off the cluster. Project and server start
-  // at Argo's conventions; repoUrl and revision start empty and gate Connect.
   const [project, setProject] = useState('default');
   const [repoUrl, setRepoUrl] = useState('');
   const [revision, setRevision] = useState('');
@@ -305,10 +285,6 @@ function ClusterComponents({
   const [gatewayName, setGatewayName] = useState(
     refKey(probe.gateways, undefined),
   );
-  /**
-   * Editable: a Gateway still waiting on its load balancer reports no address,
-   * and a cluster that will not list its Gateways offers none to read.
-   */
   const [privateAddress, setPrivateAddress] = useState(
     probe.gateways[0]?.address ?? '',
   );
@@ -326,8 +302,6 @@ function ClusterComponents({
   const [tunnelOn, setTunnelOn] = useState(false);
   const [tunnel, setTunnel] = useState('');
 
-  // Parsed from text: {@link Choice} is a typed field when the probe could not
-  // list the kind.
   const chosenGateway = parseRef(gatewayName);
   const chosenSource = parseRef(source);
   const discoveredAddress =
@@ -414,8 +388,6 @@ function ClusterComponents({
             label="Operator"
             value={delivery.flavour}
             onChange={(value) => setFlavour(value as KubernetesDeliveryFlavour)}
-            // Every flavour: a cluster whose Argo CRDs are not yet established
-            // reads as serving neither. The notice above says what was read.
             options={[...KUBERNETES_DELIVERY_FLAVOURS]}
             hint={
               probe.deliveryFlavours.length === 0
@@ -508,7 +480,6 @@ function ClusterComponents({
             value={gatewayName}
             onChange={(value) => {
               setGatewayName(value);
-              // An address left from the previous Gateway would look right.
               setPrivateAddress(
                 probe.gateways.find((entry) => refOf(entry) === value)
                   ?.address ?? '',
@@ -636,7 +607,6 @@ function ClusterComponents({
   );
 }
 
-/** What the button is about to do, as the manifest would declare it. */
 function Declaration({
   plan,
 }: {
@@ -653,7 +623,6 @@ function Declaration({
           not overwrite one that is already configured.
         </>
       }
-      // Built by the same seed functions the server connects with.
       text={JSON.stringify(
         { vessels: [vesselSeedOf(plan)], targets: [targetSeedOf(plan)] },
         null,
@@ -663,10 +632,6 @@ function Declaration({
   );
 }
 
-/**
- * A flat form: a project cannot be enumerated before it is named. Each adapter
- * defaults its own endpoint, and an override is declared in the manifest.
- */
 function ConnectCloud({
   vessel,
   project: knownProject = '',
@@ -722,8 +687,6 @@ function ConnectCloud({
               ...(proposal.policyEndpoint === undefined
                 ? {}
                 : { policyEndpoint: proposal.policyEndpoint }),
-              // One act rewrites the whole connection and Vessel row, so an
-              // edit sends back what the boundary already states.
               ...carried,
             })
           }
@@ -738,10 +701,6 @@ function ConnectCloud({
   );
 }
 
-/**
- * One field: a team cannot be enumerated before it is named. No token field:
- * the installation's own token is read from its Secret per request.
- */
 function ConnectVercel({
   vessel,
   team: knownTeam = '',
@@ -795,7 +754,6 @@ function ConnectVercel({
   );
 }
 
-/** The same one-field form as {@link ConnectVercel}, for the same reasons. */
 function ConnectCloudflareAccount({
   vessel,
   account: knownAccount = '',
@@ -849,10 +807,6 @@ function ConnectCloudflareAccount({
   );
 }
 
-/**
- * A required component has no toggle; leaving an optional one out is a
- * supported Target. There is no disabled state: what the probe missed is typed.
- */
 function Component({
   icon,
   title,
@@ -908,7 +862,6 @@ function Component({
   );
 }
 
-/** A labelled pick from what the probe found, with a typed escape hatch. */
 function Choice({
   name,
   label,
@@ -978,12 +931,10 @@ function Notice({
   );
 }
 
-/** `namespace/name` — the one string a `<select>` can carry a ref in. */
 function refOf(entry: { name: string; namespace: string }): string {
   return `${entry.namespace}/${entry.name}`;
 }
 
-/** A `namespace/name` back into a ref, or null when it is not one yet. */
 function parseRef(value: string): { name: string; namespace: string } | null {
   const [namespace, name, ...rest] = value.split('/');
   if (rest.length > 0) return null;
@@ -1007,10 +958,6 @@ function refKey(
   return chosen === undefined ? '' : refOf(chosen);
 }
 
-/**
- * A working Target's operator when this cluster serves it, else one it serves,
- * else Flux, so an unreadable cluster still starts with an editable pick.
- */
 function pickFlavour(
   served: readonly KubernetesDeliveryFlavour[],
   proposed: KubernetesDeliveryFlavour | undefined,
@@ -1027,10 +974,6 @@ function pick(
   return options[0] ?? preferred ?? '';
 }
 
-/**
- * Only `externalAuth` is carried from a working Target, since the edge sits in
- * the same namespace on every cluster. `dns` and `gateway` name one cluster.
- */
 function carriedPlatform(proposal: TargetConnectionProposal): {
   externalAuth: { name: string; namespace: string; port: number } | null;
 } {

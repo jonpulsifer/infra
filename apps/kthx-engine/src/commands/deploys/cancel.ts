@@ -1,8 +1,3 @@
-/**
- * `cancelDeploy` fails a PENDING intent under the desired row's lock and moves
- * the pointer back, or asks an in-flight attempt to stop at its next event.
- * LIVE and FAILED refuse: cancelling a live release would be a rollback.
- */
 import { and, desc, eq, gte, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeployPhase } from '../../adapters/deploy/contract.ts';
@@ -20,10 +15,6 @@ export type CancelDeployInput = z.infer<typeof cancelDeployInput>;
 
 export interface CancelDeployResult {
   readonly deployId: number;
-  /**
-   * FAILED when this ended the intent; the in-flight phase when the attempt was
-   * asked to end.
-   */
   readonly phase: 'FAILED' | 'APPLYING' | 'WAITING';
 }
 
@@ -64,8 +55,6 @@ export const cancelDeploy: Command<
   const by = context.principal.displayName;
 
   const outcome = await context.db.transaction(async (tx): Promise<Outcome> => {
-    // The lock a claim takes, so no claim lands between this read and the
-    // write.
     const [desired] = await tx
       .select()
       .from(componentTargetDesired)
@@ -77,8 +66,6 @@ export const cancelDeploy: Command<
       )
       .for('update');
 
-    // Read again: settle writes its verdict fenced on the attempt, not under
-    // this lock.
     const [current] = await tx
       .select({ phase: deploys.phase })
       .from(deploys)
@@ -107,9 +94,6 @@ export const cancelDeploy: Command<
       })
       .where(eq(deploys.id, deploy.id));
 
-    // Back to the newest earlier Deploy that has not failed, which is what
-    // serves or is still applying; left here, deployApp would refuse the next
-    // redeploy as already desired.
     if (desired?.desiredDeployId === deploy.id) {
       const [previous] = await tx
         .select({ id: deploys.id, buildId: deploys.buildId })
@@ -119,7 +103,6 @@ export const cancelDeploy: Command<
             eq(deploys.componentId, deploy.componentId),
             eq(deploys.targetId, deploy.targetId),
             lt(deploys.id, deploy.id),
-            // Cancelled before a claim is FAILED too.
             ne(deploys.phase, 'FAILED'),
           ),
         )
@@ -134,8 +117,6 @@ export const cancelDeploy: Command<
         })
         .where(eq(componentTargetDesired.id, desired.id));
 
-      // An older Build than the one behind it means a rollback, which locked
-      // the App. Locks no older than the intent go, an operator's included.
       if (previous !== undefined && deploy.buildId < previous.buildId) {
         await tx
           .update(apps)

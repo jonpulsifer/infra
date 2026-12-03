@@ -8,9 +8,6 @@ import { sanitizeHeaders } from './sanitize-headers';
 import { slugSchema } from './slug';
 import type { Webhook } from './types';
 
-// Each export is a POST endpoint anyone can call, so its arguments are
-// untrusted input.
-
 function revalidateProjectLists() {
   revalidatePath('/');
   revalidatePath('/', 'layout');
@@ -77,7 +74,6 @@ export async function clearHistoryAction(slug: string) {
   return { success: true };
 }
 
-// The only path that records an outgoing webhook.
 export async function sendOutgoingWebhookAction(
   slug: string,
   request: {
@@ -102,7 +98,6 @@ export async function sendOutgoingWebhookAction(
     id: generateProjectId(),
     method: request.method,
     url,
-    // Stored headers are redacted; the sender redacts separately for the wire.
     headers: sanitizeHeaders(request.headers || {}),
     body: request.body || null,
     timestamp: Date.now(),
@@ -123,8 +118,6 @@ export async function sendOutgoingWebhookAction(
   };
 }
 
-// Meant for the project's own endpoint, but callers choose the URL, so it goes
-// through the same SSRF-safe sender.
 export async function sendTestWebhookAction(
   webhookUrl: string,
   method = 'POST',
@@ -146,7 +139,6 @@ export async function sendTestWebhookAction(
   };
 }
 
-/** Normalise Unicode in a user-supplied URL without rejecting it outright. */
 function encodeUrl(input: string): string {
   try {
     return new URL(input).toString();

@@ -85,7 +85,6 @@ describe('mate link', () => {
     );
     await until(() => messages.length === 1);
     expect(messages[0]?.type).toBe('join');
-    // Its own heartbeats keep flowing while mate answers.
     const keepAlive = setInterval(
       () => m.sockets[0]?.send(JSON.stringify({ type: 'heartbeat' })),
       20,
@@ -113,7 +112,6 @@ describe('mate link', () => {
     links.push(link);
     link.start();
     await until(() => opened.length === 1);
-    // mate never answers, so after three quiet beats the bridge hangs up.
     await until(() => closed.length === 1, 1_000);
     expect(link.connected).toBe(false);
     await until(() => opened.length === 2, 3_000);

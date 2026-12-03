@@ -30,21 +30,16 @@ COLOR_TROLL = "#ffb300"
 COLOR_WAVE = "#ffffff"
 COLOR_DIM = "#8a94a6"
 
-FRAME_MS = 120  # divided by scale on 2x
-RING_STATES = 8  # icon animation states per loop
-RING_HOLD = 3  # frames per ring state, multiplied by scale
-SPAM_BLINKS = 4  # on/off cycles per loop
-SPAM_BLINK_FRAMES = 4  # frames per blink phase, multiplied by scale
+FRAME_MS = 120
+RING_STATES = 8
+RING_HOLD = 3
+SPAM_BLINKS = 4
+SPAM_BLINK_FRAMES = 4
 
-# A handset: two round cups (earpiece top-left, mouthpiece bottom-right)
-# joined by a diagonal neck of small dashes, in the same pixel-art style as
-# apps/tempest's icons.
-PHONE_SIZE_UNITS = 20  # icon is a PHONE_SIZE_UNITS square, times scale
+PHONE_SIZE_UNITS = 20
 CUP_DIAMETER = 7
 NECK_DASHES = [(5, 5), (8, 8), (11, 11)]
 
-# Ring waves sit right of the earpiece; how many are lit cycles with the
-# animation state to pulse like a ring tone.
 WAVE_CELLS = [(9, 1), (12, 1), (15, 1)]
 
 def main(config):

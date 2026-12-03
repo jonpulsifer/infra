@@ -1,7 +1,3 @@
-/**
- * Lists Builds newest first, each with the newest Deploy that consumed it.
- * Placement state stays on the Deploy ledger.
- */
 import { z } from 'zod';
 import { elapsedSince } from '../../domain/elapsed.ts';
 import { type Command, ok } from '../types.ts';
@@ -12,7 +8,6 @@ export const BUILD_LEDGER_PAGE = 50;
 export const listBuildsInput = z
   .object({
     limit: z.number().int().positive().max(BUILD_LEDGER_PAGE).optional(),
-    /** Builds older than this id. */
     before: z.number().int().positive().optional(),
   })
   .strict();
@@ -21,7 +16,6 @@ export type ListBuildsInput = z.infer<typeof listBuildsInput>;
 
 export interface ListBuildsResult {
   readonly builds: readonly BuildListItem[];
-  /** Null once the ledger is exhausted. */
   readonly nextBefore: number | null;
 }
 
@@ -37,7 +31,6 @@ export const listBuilds: Command<ListBuildsInput, ListBuildsResult> = async (
         ? undefined
         : (builds, { lt }) => lt(builds.id, before),
     orderBy: (builds, { desc }) => [desc(builds.id)],
-    // The extra row answers whether an older page exists without a count query.
     limit: limit + 1,
     with: {
       component: { with: { app: true } },

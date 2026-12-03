@@ -1,8 +1,3 @@
-# A site's Garage S3 store, the primary target of its backups: Velero, CNPG and the etcd snapshots
-# write into it over the LAN, and a cluster CronJob copies it off-site. A node is either the
-# standalone store (replication factor 1, RPC on loopback) or a member of the anchors' cluster
-# (replication factor 3, RPC on the Anchor network, open to the other anchors only).
-# docs/runbooks/migrate-garage-to-three-nodes.md moves the store from the first to the second.
 {
   config,
   lib,
@@ -31,7 +26,6 @@ let
     "netbox"
     "openbao"
   ];
-  # Each key owns its own bucket; the push key only reads them all.
   grants =
     map (name: {
       bucket = name;
@@ -54,11 +48,8 @@ let
   self = lab.hosts.${hostName};
   peers = map (name: lab.hosts.${name}) (lib.filter (name: name != hostName) anchors);
 
-  # The data directory sits on a nofail mount, which tmpfiles and user creation can run before.
   dataDirUnit = "garage-data-dir.service";
 
-  # The standalone store assigns its own one-node layout. The cluster's three-node layout is the
-  # owner's to assign, and writing keys and buckets needs its quorum.
   layoutStep =
     if cfg.clustered then
       ''
@@ -192,9 +183,6 @@ in
         };
       };
 
-      # Applies the layout once, then imports the pre-generated keys, creates the buckets and
-      # applies the grants. Every step is a no-op on a bootstrapped node. Key secrets go through
-      # stdin, never argv.
       garage-bootstrap = lib.mkIf cfg.bootstrap {
         description = "Bootstrap the ${cfg.site} Garage layout, keys, buckets and grants";
         wantedBy = [ "multi-user.target" ];

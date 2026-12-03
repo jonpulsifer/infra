@@ -1,7 +1,3 @@
-/**
- * Enrolment against the installation's shipped token, and recovery by rotating
- * it. Real Postgres, because spending the token rests on a unique index.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   beginEnrolment,
@@ -59,7 +55,6 @@ describe('a first visit', () => {
     expect(completed?.ok).toBe(true);
     if (!completed?.ok) return;
 
-    // This session token is returned once; the row keeps only its hash.
     expect(completed.value.token).toBeString();
     expect(completed.value.principal.id).toBeString();
 
@@ -69,8 +64,6 @@ describe('a first visit', () => {
     const stored = await deps.db.select().from(credentials);
     expect(stored).toHaveLength(1);
     expect(stored[0]?.userId).toBe(user!.id);
-    // The public key is stored as the browser parsed it, so no CBOR decoder
-    // is needed.
     expect(stored[0]?.publicKey).toBeString();
     expect(stored[0]?.algorithm).toBe(-7);
   });
@@ -87,7 +80,6 @@ describe('a first visit', () => {
   });
 
   test('is impossible on an installation that shipped no token', async () => {
-    // A Secret without the key must not leave enrolment open.
     const deps = depsWith(null);
     const begun = await beginEnrolment(deps, { token: '' });
 
@@ -112,8 +104,6 @@ describe('the enrolment token is consumed on use', () => {
   });
 
   test('and is refused at completion too, not only at the start', async () => {
-    // The boundary is at the write: a challenge issued before the first
-    // enrolment must not be spendable after it.
     const deps = depsWith();
     const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
     expect(begun.ok).toBe(true);
@@ -167,7 +157,6 @@ describe('recovery is rotating the token', () => {
   });
 
   test('and every session the lost device held', async () => {
-    // A stolen browser's session is itself a credential.
     const deps = depsWith();
     const first = await enrol(deps);
     expect(first.completed?.ok).toBe(true);
@@ -181,7 +170,6 @@ describe('recovery is rotating the token', () => {
     await enrol(rotated, rotated.enrolmentToken!);
 
     const open = await deps.db.select().from(sessions);
-    // The one the recovery itself opened.
     expect(open).toHaveLength(1);
   });
 
@@ -194,7 +182,6 @@ describe('recovery is rotating the token', () => {
     };
     await enrol(rotated, rotated.enrolmentToken!);
 
-    // An installation has one operator, so recovery restores that account.
     expect(await deps.db.select().from(users)).toHaveLength(1);
   });
 });
@@ -234,8 +221,6 @@ describe('the ceremony itself', () => {
       (await completeEnrolment(deps, { token: SHIPPED_TOKEN, ...response })).ok,
     ).toBe(true);
 
-    // Replayed byte for byte, it fails on the challenge, a check that holds
-    // even if the token is rotated between attempts.
     const replay = await completeEnrolment(deps, {
       token: SHIPPED_TOKEN,
       ...response,
@@ -270,7 +255,6 @@ describe('the ceremony itself', () => {
   });
 
   test('offers only the algorithms this installation can verify', async () => {
-    // Offering Ed25519 would enrol credentials no sign-in can verify.
     const deps = depsWith();
     const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
     expect(begun.ok).toBe(true);
@@ -279,8 +263,6 @@ describe('the ceremony itself', () => {
   });
 
   test('asks for a discoverable credential, so signing in needs no username', async () => {
-    // With no username field, sign-in cannot supply the credential id a
-    // non-resident key needs.
     const deps = depsWith();
     const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
     expect(begun.ok).toBe(true);

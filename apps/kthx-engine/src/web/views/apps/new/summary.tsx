@@ -1,7 +1,3 @@
-/**
- * The creation plan as rows that are already answered, each with an Edit that
- * opens its correction in place.
- */
 import { AlertTriangle, Lock, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Blocker } from '../../../../domain/creation-draft.ts';
@@ -28,14 +24,10 @@ export function Row({
   label: string;
   value: ReactNode;
   why?: ReactNode;
-  /** Rendered beside the value — a health dot, a badge, an artifact type. */
   tone?: ReactNode;
-  /** Owned by the parent, so only one row is open at a time. */
   open?: boolean;
   onToggle?: () => void;
-  /** Unmet prerequisites, shown beside the row they are about. */
   blockers?: readonly Blocker[];
-  /** The correction, if this row has one. Absent makes the row a fact. */
   children?: ReactNode;
 }) {
   const showing = open === true && children !== undefined;
@@ -97,10 +89,6 @@ function Blocked({ blocker }: { blocker: Blocker }) {
   );
 }
 
-/**
- * A selectable tile. An option that does not apply stays on screen, disabled,
- * with its reason.
- */
 export function Choice({
   selected,
   disabled,
@@ -144,12 +132,9 @@ export const KIND_NOTE = {
   job: 'Runs to completion. A schedule is a field on it, never a separate noun.',
 } as const satisfies Record<ComponentKind, string>;
 
-/** Derived from {@link KIND_NOTE}, so a new kind cannot miss its tile. */
 export const KINDS = Object.keys(KIND_NOTE) as readonly ComponentKind[];
 
-/** A kind as a row states it, in the reader's words. */
 export const KIND_LABEL = {
-  // Not "Web service": a worker is a service with no route.
   service: 'Long-running service',
   website: 'Website',
   job: 'Job',
@@ -184,7 +169,6 @@ export const AUTH_LABEL = {
   proxy: 'sign-in required',
 } as const satisfies Record<Auth, string>;
 
-/** Adapters are registered at runtime, so readers fall back to the id. */
 export const ADAPTER_LABEL: Record<string, string> = {
   kubernetes: 'Kubernetes',
   cloudrun: 'Cloud Run',
@@ -193,7 +177,6 @@ export const ADAPTER_LABEL: Record<string, string> = {
   'cloudflare-pages': 'Cloudflare Pages',
 };
 
-/** The vessel the chosen Target decides, fixed once the App is created. */
 export function VesselNote({
   name,
   note,

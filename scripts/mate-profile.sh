@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Syncs the agent profile that apps/mate bakes from the dotfiles repo's main branch
-# into apps/mate/profile. `mise run mate:profile` copies it, and
-# `mise run mate:profile:check` fails when the copy has drifted.
 set -euo pipefail
 
 readonly REPO=jonpulsifer/dotfiles

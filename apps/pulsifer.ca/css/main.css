@@ -6,7 +6,6 @@
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono",
     Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* near-black canvas with a violet bias; electric purple/blue accent */
   --color-ink: #07060b;
   --color-surface: #100f16;
   --color-accent: #8b5cf6;
@@ -31,7 +30,6 @@
     animation: blink 1.2s steps(2, start) infinite;
   }
 
-  /* violet → blue gradient text, a nod to the hand-woven hover gradients */
   .text-gradient {
     background: linear-gradient(90deg, var(--color-accent-bright), var(--color-glow));
     background-clip: text;
@@ -45,7 +43,6 @@
     }
   }
 
-  /* prose refinements the element modifiers can't reach */
   .prose hr {
     border-style: dashed;
     border-color: var(--color-zinc-800);
@@ -74,7 +71,6 @@
     margin: 0;
   }
 
-  /* ▸ marker for the detail shortcode, gradient days are over */
   .prose details {
     border: 1px dashed var(--color-zinc-800);
     border-radius: var(--radius-sm);
@@ -103,7 +99,6 @@
     content: "▾ ";
   }
 
-  /* table of contents: sogamed-style · bullets */
   #TableOfContents ul {
     list-style: none;
     margin: 0;

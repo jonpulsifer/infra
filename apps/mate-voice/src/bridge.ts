@@ -1,9 +1,3 @@
-/**
- * The bridge's state machine over the link: at most one call, driven by
- * mate's messages, with the link's loss bounded by a timer after which the
- * call ends on its own. `main.ts` wires it to the process.
- */
-
 import { type FromMate, PROTOCOL_VERSION } from '@repo/mate-voice-protocol';
 import { relayAdapter } from './adapter.ts';
 import { Call, type Connect } from './call.ts';
@@ -23,12 +17,10 @@ export interface BridgeDeps {
   connect?: Connect;
   playback?: () => Playback;
   joinTone?: Buffer | null;
-  /** The ElevenLabs Speech Engine conversation for one call. */
   engine?: (call: {
     playback: Playback;
     onEnd(reason: string): void;
   }) => EngineConversation;
-  /** The bridge's own hearing and speaking for one call. Absent both, the call is silent. */
   speech?: (call: {
     playback: Playback;
     ownerId: string;
@@ -43,7 +35,6 @@ export class Bridge {
   private engine: EngineConversation | null = null;
   private speech: NativeSpeech | null = null;
   private orphan: ReturnType<typeof setTimeout> | null = null;
-  /** Speech characters mate has sent that nothing voices yet. */
   unvoicedChars = 0;
 
   constructor(private readonly deps: BridgeDeps) {}
@@ -125,7 +116,6 @@ export class Bridge {
     this.call?.leave();
   }
 
-  /** Starts hearing and speaking once the voice connection is ready. */
   private converse(call: Call): void {
     const { link, log } = this.deps;
     if (this.deps.speech) {

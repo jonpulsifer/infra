@@ -1,4 +1,3 @@
-/** A `KthxClient` that records each reservation call and reads no sites. */
 import type {
   KthxClient,
   KthxRead,
@@ -12,10 +11,6 @@ export const KTHX_ZONE = 'kthx.example.test';
 
 export const KTHX_ORIGIN = 'https://kthx-control.example.test';
 
-/**
- * The manifest with kthx's zone serving both reaches. `first`: an unpinned App
- * falls into it; `last`: only a pin reaches it.
- */
 export function withKthxZone(
   manifest: InstallationManifest,
   where: 'first' | 'last',
@@ -32,9 +27,7 @@ export function withKthxZone(
 }
 
 export interface FakeKthxOptions {
-  /** Labels kthx answers as held by someone else. */
   readonly taken?: readonly KthxTaken[];
-  /** When set, every reservation call fails with this reason. */
   readonly unreadable?: string;
 }
 
@@ -48,7 +41,6 @@ export class FakeKthx implements KthxClient {
   readonly zone = KTHX_ZONE;
   readonly reserved: RecordedKthxCall[] = [];
   readonly released: RecordedKthxCall[] = [];
-  /** Every call in order, as `reserve` or `release`. */
   readonly calls: string[] = [];
 
   constructor(private readonly options: FakeKthxOptions = {}) {}

@@ -377,8 +377,6 @@ describe('the pinned verify-signature process boundary', () => {
       DIGEST,
     );
     expect(recorded[0]).toContain('--bundle-path');
-    // verify-signature refuses a bundle whose embedded public key differs from
-    // the one derived from this key.
     expect(recorded[0]).toContain('--signer-key');
     expect(recorded[0]?.at(recorded[0].indexOf('--signer-key') + 1)).toBe(
       '/etc/spindrift/signer.pem',
@@ -412,7 +410,6 @@ describe('the pinned verify-signature process boundary', () => {
   });
 });
 
-/** The real verifier and signer over a fake of the pinned binaries. */
 describe('the real verifier over the pinned process', () => {
   function statement(overrides: {
     bundleDigest?: string | null;
@@ -490,8 +487,6 @@ describe('the real verifier over the pinned process', () => {
   });
 
   test('a verified envelope naming another bundle refuses', async () => {
-    // The verified document has to name the bundle core staged, or the
-    // provenance describes another build.
     const other = `sha256:${'d'.repeat(64)}`;
     const result = await verifying(new FakeVerifierProcess()).verify({
       ...input(),
@@ -525,8 +520,6 @@ describe('the real verifier over the pinned process', () => {
   });
 
   test('an artifact with no digest-pinned reference never spawns anything', async () => {
-    // A tag can move between the check and the pull, so a tag never reaches
-    // the tool.
     const processes = new FakeVerifierProcess();
     const result = await verifying(processes).verify({
       ...input(),
@@ -609,7 +602,6 @@ describe('a signature that is signed and re-verified, not asserted', () => {
     }).verify({ artifactDigest: DIGEST, signature });
 
     expect(admitted).toEqual({ ok: true, reason: null });
-    // The signer reads the bundle back from the file the process wrote.
     expect(processes.callsTo('sign')).toHaveLength(1);
   });
 
@@ -628,8 +620,6 @@ describe('a signature that is signed and re-verified, not asserted', () => {
   });
 
   test('a bundle signed by another key is refused even though it is self-consistent', async () => {
-    // Admission derives the expected public key from the trusted signer
-    // reference, never from the bundle.
     const signature = await signOnce(
       new FakeVerifierProcess({ signerKey: '/spindrift/other.key' }),
     );

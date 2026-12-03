@@ -19,8 +19,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// secondTPMEKs are the EKs of a TPM that is not the harness's: fresh RSA and
-// ECC keys with certificates from the harness TPM's maker, and their hashes.
 func secondTPMEKs(t *testing.T, h *harness) ([]protocol.EK, map[string]string) {
 	t.Helper()
 	r, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -41,7 +39,6 @@ func secondTPMEKs(t *testing.T, h *harness) ([]protocol.EK, map[string]string) {
 	return eks, hashes
 }
 
-// startWith posts a Start for serial with eks.
 func startWith(t *testing.T, h *harness, serial string, eks []protocol.EK) (int, string) {
 	t.Helper()
 	claim := simClaim
@@ -63,9 +60,6 @@ func clearBinding(f *fakeNetBox) {
 	})
 }
 
-// A NetBox writer who clears an active node's approved binding and writes
-// another TPM's hashes into ek_hash gets nothing: the pins fleetd holds are
-// the ones its own record proved, and only the node's own TPM passes.
 func TestNetBoxPinsAuthorizeNothing(t *testing.T) {
 	h, f := activeNode(t)
 	before, _, _ := h.v.Store.Record("testbox")
@@ -107,14 +101,12 @@ func TestNetBoxPinsAuthorizeNothing(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// The node's own TPM still passes on what it proved, with no binding.
 	res, err := h.run(simSerial, simMAC)
 	if err != nil || res.Verdict.Verdict != protocol.VerdictPass {
 		t.Fatalf("the original TPM: %v", err)
 	}
 }
 
-// A retired record proves nothing, so the node's own pins refuse too.
 func TestARetiredRecordProvesNothing(t *testing.T) {
 	h, f := activeNode(t)
 	clearBinding(f)
@@ -127,8 +119,6 @@ func TestARetiredRecordProvesNothing(t *testing.T) {
 	}
 }
 
-// The proof survives a renewal, which does not pin: the node's TPM still
-// passes from HookOS after one, with its binding gone.
 func TestTheProofSurvivesARenewal(t *testing.T) {
 	h, f := activeNode(t)
 	hookOS := h.v.Policies

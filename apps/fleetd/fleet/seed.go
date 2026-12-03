@@ -15,35 +15,23 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/classes"
 )
 
-// SeedInputs is what every seed shares, from the file nix/services/fleetd.nix
-// writes: the network a node's address sits in, the fleet's endpoints, the
-// SPIRE server, the owner's SSH keys, and the profile each payload kind names.
 type SeedInputs struct {
-	PrefixLength int      `json:"prefix_length"`
-	Gateway      string   `json:"gateway"`
-	Resolvers    []string `json:"resolvers"`
-	DNSZone      string   `json:"dns_zone"`
-	// EnrollURL is the boot listener's origin, where the device flow and the
-	// seed itself are; DevIDURL is the DevID listener's, where a node fetches
-	// its LDevID package and verdict.
-	EnrollURL string    `json:"enroll_url"`
-	DevIDURL  string    `json:"devid_url"`
-	Spire     SeedSpire `json:"spire"`
-	SSHKeys   []string  `json:"ssh_authorized_keys"`
-	// Profiles maps a payload kind to the profile its seed names, with
-	// ${name}, ${class} and ${workload} filled from the node: a flake
-	// attribute for nixos-image, an apkovl URL for alpine-image.
-	Profiles map[string]string `json:"profiles"`
+	PrefixLength int               `json:"prefix_length"`
+	Gateway      string            `json:"gateway"`
+	Resolvers    []string          `json:"resolvers"`
+	DNSZone      string            `json:"dns_zone"`
+	EnrollURL    string            `json:"enroll_url"`
+	DevIDURL     string            `json:"devid_url"`
+	Spire        SeedSpire         `json:"spire"`
+	SSHKeys      []string          `json:"ssh_authorized_keys"`
+	Profiles     map[string]string `json:"profiles"`
 }
 
-// SeedSpire is the SPIRE server a node's agent attests to.
 type SeedSpire struct {
 	Server      string `json:"server"`
 	TrustDomain string `json:"trust_domain"`
 }
 
-// Seed is the document a non-Talos node's first boot reads once: who it is,
-// what it switches into, its address, and where the fleet is.
 type Seed struct {
 	Version     int         `json:"version"`
 	Name        string      `json:"name"`
@@ -59,8 +47,6 @@ type Seed struct {
 	SSHKeys     []string    `json:"ssh_authorized_keys"`
 }
 
-// SeedNetwork is the node's static address, as the Talos node document gives
-// a Talos node its own.
 type SeedNetwork struct {
 	Address   string   `json:"address"`
 	Gateway   string   `json:"gateway"`
@@ -68,30 +54,22 @@ type SeedNetwork struct {
 	DNSZone   string   `json:"dns_zone"`
 }
 
-// SeedFleet is where the node reaches fleetd after its first boot.
 type SeedFleet struct {
 	EnrollURL  string `json:"enroll_url"`
 	DevIDURL   string `json:"devid_url"`
 	VerdictURL string `json:"verdict_url"`
 }
 
-// SeedVersion is the seed's shape; a reader refuses a version it does not know.
 const SeedVersion = 1
 
-// SeedKind says whether a payload kind is served as a seed at /seed: the
-// JSON seed of a NixOS or Alpine image, or the cloud-init tar of a
-// cloud-init image.
 func SeedKind(kind string) bool {
 	return kind == classes.PayloadNixOSImage || kind == classes.PayloadAlpineImage || kind == classes.PayloadCloudInit
 }
 
-// profileKind says whether a payload kind's seed names a profile from the
-// seed inputs; a cloud-init seed names none.
 func profileKind(kind string) bool {
 	return kind == classes.PayloadNixOSImage || kind == classes.PayloadAlpineImage
 }
 
-// LoadSeedInputs reads and checks the seed inputs.
 func LoadSeedInputs(path string) (SeedInputs, error) {
 	var in SeedInputs
 	raw, err := os.ReadFile(path)
@@ -158,17 +136,11 @@ func ipv4(s string) bool {
 	return err == nil && a.Is4()
 }
 
-// SeedRenderer renders a node's seed from the inputs and its class.
 type SeedRenderer struct {
 	Inputs  SeedInputs
 	Classes classes.Table
 }
 
-// Render is the node's seed: the JSON a NixOS or Alpine image's first boot
-// reads, or the cloud-init tar a cloud-init image's install unpacks
-// (CloudInitTar). It refuses a node whose class the table lacks or whose
-// payload kind has no profile, and one without an IPv4 address, a name or a
-// serial.
 func (s *SeedRenderer) Render(n Node) ([]byte, error) {
 	seed, err := s.seed(n)
 	if err != nil {
@@ -185,7 +157,6 @@ func (s *SeedRenderer) Render(n Node) ([]byte, error) {
 	return out, nil
 }
 
-// seed is the node's Seed, checked.
 func (s *SeedRenderer) seed(n Node) (Seed, error) {
 	c, ok := s.Classes[n.Class]
 	if !ok {
@@ -230,21 +201,10 @@ func (s *SeedRenderer) seed(n Node) (Seed, error) {
 	}, nil
 }
 
-// CloudInitUser is the user a cloud-init seed makes, with the owner's SSH
-// keys and passwordless sudo.
 const CloudInitUser = "jawn"
 
-// CloudInitSeedPath is where a cloud-init seed's user-data writes the JSON
-// seed on the node, as a NixOS image's first boot stores its own.
 const CloudInitSeedPath = "/var/lib/fleet/seed.json"
 
-// CloudInitTar is a cloud-init image's seed: a tar of the NoCloud data
-// source's meta-data, user-data and network-config, which the install
-// unpacks into /var/lib/cloud/seed/nocloud/ on the written root. user-data
-// names the host, makes CloudInitUser with the seed's SSH keys, and writes
-// the JSON seed at CloudInitSeedPath; network-config gives the node its
-// static address. The members have fixed headers, so one seed renders to
-// the same bytes each time.
 func CloudInitTar(seed Seed, seedJSON []byte) ([]byte, error) {
 	fqdn := seed.Name + "." + seed.Network.DNSZone
 	var user strings.Builder
@@ -327,7 +287,6 @@ func CloudInitTar(seed Seed, seedJSON []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// yamlString is s as a YAML double-quoted scalar, which a JSON string is.
 func yamlString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

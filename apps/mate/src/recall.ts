@@ -1,9 +1,3 @@
-/**
- * Recall: what mate's threads said. `recall_threads` lists the threads active
- * in a window and `recall_thread` reads one as a transcript, from the session
- * store in mate's own process, so no sandbox reaches mate-db. The nightly
- * dream reads the day with them, and an owner's thread can look back.
- */
 import type { Message } from '@earendil-works/pi-ai';
 import type {
   EntryRecord,
@@ -17,15 +11,12 @@ import { redact } from './redact.ts';
 
 export const RECALL_THREADS_TOOL = 'recall_threads';
 export const RECALL_THREAD_TOOL = 'recall_thread';
-/** mate's own tools that read its threads; a profile lists both or neither. */
 export const RECALL_TOOLS: readonly string[] = [
   RECALL_THREADS_TOOL,
   RECALL_THREAD_TOOL,
 ];
 export const RECALL_LIST_MAX = 50;
-/** Characters of transcript one page holds. */
 export const RECALL_PAGE_CHARS = 24_000;
-/** The widest window a listing reads. */
 export const RECALL_WINDOW_MAX_MS = 30 * 86_400_000;
 const MESSAGE_CHARS = 2_000;
 const ARGS_CHARS = 300;
@@ -38,18 +29,15 @@ export interface RecalledThread {
   readonly profile: string;
   readonly turns: number;
   readonly updatedAt: number;
-  /** The thread's opening ask, redacted and clipped to one line; empty when none is kept. */
   title: string;
 }
 
 export interface RecallSource {
-  /** Threads whose last change falls in [since, until), newest first. */
   threads(
     since: number,
     until: number,
     limit: number,
   ): Promise<RecalledThread[]>;
-  /** The model messages of a thread's session in order, or null for a thread mate has no row for. */
   messages(key: string): Promise<Message[] | null>;
 }
 
@@ -59,20 +47,16 @@ interface ThreadRow {
   profile: string;
   turns: number;
   updated_at: string | number;
-  /** One of the session's first entries, or null for a session with none. */
   record: string | null;
 }
 
-/** How many of a session's first entries the listing reads for the opening ask. */
 const TITLE_ENTRIES = 8;
 
 export class PostgresRecallSource implements RecallSource {
   constructor(
     private readonly sql: SQL,
     private readonly options: {
-      /** What a row with no profile ran as. */
       readonly defaultProfile: string;
-      /** Profiles whose threads a listing leaves out: the dream's own. */
       readonly exclude: readonly string[];
     },
   ) {}
@@ -83,8 +67,6 @@ export class PostgresRecallSource implements RecallSource {
     limit: number,
   ): Promise<RecalledThread[]> {
     const { defaultProfile, exclude } = this.options;
-    // The records are parsed here, not cast in SQL: a `\u0000` escape in one
-    // fails a jsonb cast, and one bad record must not fail the listing.
     const rows: ThreadRow[] = await this.sql`
       SELECT t.key, t.surface, COALESCE(t.profile, ${defaultProfile}) AS profile,
         t.turns, t.updated_at, e.record
@@ -136,7 +118,6 @@ export class PostgresRecallSource implements RecallSource {
   }
 }
 
-/** The messages an entry contributed to the model's context; none for a bookkeeping entry or a record that is not JSON. */
 export function entryMessages(record: string): Message[] {
   try {
     const entry = JSON.parse(record) as Partial<EntryRecord>;
@@ -158,11 +139,6 @@ function textOf(content: string | readonly Block[]): string {
     .join('\n');
 }
 
-/**
- * Redacted first, so a secret cut by the clip leaves no prefix, then clipped,
- * with every later line indented so a message can never forge a transcript
- * line of its own.
- */
 function clip(text: string, max: number): string {
   const one = redact(text).trim();
   const cut = one.length > max ? `${one.slice(0, max - 1)}…` : one;
@@ -179,11 +155,6 @@ function titleOf(messages: readonly Message[]): string {
   return clip(oneLine(textOf(first.content)), TITLE_CHARS);
 }
 
-/**
- * A thread's session as lines: `owner:` for the asker, `you:` for the model's
- * text, `→ tool args` for a call and `← tool: result` for its result, each
- * redacted and clipped. mate's own system messages are left out.
- */
 export function renderTranscript(messages: readonly Message[]): string {
   const lines: string[] = [];
   for (const message of messages) {
@@ -212,11 +183,9 @@ export function renderTranscript(messages: readonly Message[]): string {
         break;
     }
   }
-  // A backstop for a secret the clips have joined across lines.
   return redact(lines.join('\n'));
 }
 
-/** Page `page` of the transcript, split at line ends, and how many pages there are. */
 export function pageOf(
   text: string,
   page: number,
@@ -282,7 +251,6 @@ function line(thread: RecalledThread): string {
   return `- ${thread.key} · ${thread.surface} · ${thread.profile} · ${count(thread.turns, 'turn')} · last ${iso(thread.updatedAt)}${title}`;
 }
 
-/** mate's own tools over its threads. `now` bounds a window with no `until`. */
 export function recallTools(
   source: RecallSource,
   now: () => number,

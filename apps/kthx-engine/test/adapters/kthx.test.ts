@@ -1,7 +1,3 @@
-/**
- * The kthx client against a fake engine surface. Every failure is a sentence,
- * never a throw, so a list keeps its built Apps while kthx is down.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   KTHX_BODY_LIMIT,
@@ -51,7 +47,6 @@ const DETAIL = {
   },
 };
 
-/** Answers every request with `answer`, recording what it was sent. */
 function engine(answer: (request: Request) => Response | Promise<Response>) {
   const sent: Request[] = [];
   const client = (overrides: Partial<KthxClientOptions> = {}) =>

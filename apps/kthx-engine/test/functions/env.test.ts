@@ -7,7 +7,6 @@ import {
 } from '../../src/crypto/credential-envelope.ts';
 import { functionEnvSealer, mergeEnv } from '../../src/functions/env.ts';
 
-/** A keyring, the way an installation Secret supplies one. */
 function keyring(fill = 9): CredentialKeyring {
   const parsed = CredentialKeyring.fromEnvironment({
     [CREDENTIAL_KEYRING_VAR]: JSON.stringify({
@@ -66,7 +65,6 @@ describe('mergeEnv', () => {
   });
 
   test('the result is sorted, whatever order the edits arrived in', () => {
-    // So the same map seals to the same plaintext.
     expect(Object.keys(mergeEnv({ M: 'm' }, { Z: 'z', A: 'a' }))).toEqual([
       'A',
       'M',

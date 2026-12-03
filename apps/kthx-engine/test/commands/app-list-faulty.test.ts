@@ -1,5 +1,3 @@
-// The soak leaves a faulty release LIVE with `faulty_at` set, so the list must
-// rank it with a failed one.
 import { describe, expect, test } from 'bun:test';
 import { listApps } from '../../src/commands/apps/list.ts';
 import { createComponent } from '../../src/commands/components/create.ts';
@@ -51,7 +49,6 @@ function context(): CommandContext {
   };
 }
 
-/** One App with two LIVE services; only `worker` takes the given `faultyAt`. */
 async function seedApp(
   ctx: CommandContext,
   worker: { readonly faultyAt: Date | null },
@@ -132,7 +129,6 @@ describe('the App list and a faulty release', () => {
       failing: 1,
       componentCount: 2,
     });
-    // The row shows the faulty Component, not whichever came back first.
     expect(row?.url).toContain('-worker.');
   });
 

@@ -1,33 +1,18 @@
-/**
- * `/api/ai`: an OpenAI-compatible passthrough that adds the operator's key and
- * meters a per-site daily budget. Only allow-listed paths are forwarded, and
- * headers are rebuilt in both directions.
- */
 import { createHash } from 'node:crypto';
 import { bodyOf } from './documents.ts';
 import { isJson, logCause, ok, refuse } from './http.ts';
 import { secondsToMidnight } from './limits.ts';
 import type { Ctx } from './sites.ts';
 
-/** A prompt is text; a body near this size is not one. */
 export const MAX_AI_BODY_BYTES = 256 * 1024;
-/** The per-site UTC day, whichever runs out first. */
 export const MAX_AI_REQUESTS_DAY = 200;
 export const MAX_AI_TOKENS_DAY = 500_000;
-/** Under Cloudflare's 100 s origin timeout, for the first byte and each gap. */
 export const AI_FIRST_BYTE_MS = 90_000;
 export const AI_GAP_MS = 90_000;
-/** Bun's idle timeout for these routes; a model can think past the default. */
 export const AI_IDLE_SECONDS = 120;
-/** Concurrency, which is the cost ceiling a daily budget cannot express. */
 export const MAX_AI_IN_FLIGHT_SITE = 4;
 export const MAX_AI_IN_FLIGHT_ADDRESS = 2;
-/** How much of an answer's tail is kept to read `usage` from. */
 const MAX_SCAN_BYTES = 1024 * 1024;
-/**
- * Anything else is a 404 before the budget is touched. Image and audio
- * endpoints report no `usage`, and neither upstream base has `/embeddings`.
- */
 const UPSTREAM = {
   '/chat/completions': 'POST',
   '/models': 'GET',
@@ -35,7 +20,6 @@ const UPSTREAM = {
 
 type UpstreamPath = keyof typeof UPSTREAM;
 
-/** As the `ai_usage` primary key spells the day. */
 export function utcDay(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
@@ -55,10 +39,6 @@ export async function aiUsage(
   };
 }
 
-/**
- * One statement, so concurrent calls cannot both take the last request, kept in
- * Postgres so a restart does not reset it. No row returns once the day is spent.
- */
 async function spendRequest(
   ctx: Ctx,
   name: string,
@@ -76,7 +56,6 @@ async function spendRequest(
   return spent.length > 0;
 }
 
-/** Logged, never raised: the response has already been sent. */
 function bill(ctx: Ctx, name: string, day: string, tokens: number): void {
   if (tokens <= 0) return;
   void ctx.sql`
@@ -85,10 +64,6 @@ function bill(ctx: Ctx, name: string, day: string, tokens: number): void {
   `.catch((cause: unknown) => logCause(ctx.id, 'billing ai tokens', cause));
 }
 
-/**
- * Only for deployment faults: a body the upstream refuses keeps its charge, or
- * it could loop for free. `greatest` keeps the unlocked row from going negative.
- */
 function refundRequest(ctx: Ctx, name: string, day: string): void {
   void ctx.sql`
     update ai_usage set requests = greatest(requests - 1, 0)
@@ -98,11 +73,8 @@ function refundRequest(ctx: Ctx, name: string, day: string): void {
   );
 }
 
-// ponytail: in-process counters, sound while the server runs one replica;
-// Postgres advisory locks when there is a second.
 const inFlight = new Map<string, number>();
 
-/** `null` when any counter is full. Call the result to give the slots back. */
 export function enter(
   keys: readonly (readonly [string, number])[],
 ): (() => void) | null {
@@ -123,13 +95,10 @@ export function enter(
 }
 
 interface Prepared {
-  /** Rewritten, so not the bytes the client sent. */
   readonly body: string;
-  /** Billed when the answer states no `usage`, such as an aborted stream. */
   readonly fallbackTokens: number;
 }
 
-/** Without `include_usage` a streamed completion reports no usage. */
 function prepare(
   ctx: Ctx,
   parsed: unknown,
@@ -147,10 +116,8 @@ function prepare(
   }
   const out: Record<string, unknown> = { ...body, model };
 
-  // `n` multiplies the bill by a number the budget sees only after spending it.
   if (body.n !== undefined && Number(body.n) !== 1) return 'MALFORMED_REQUEST';
 
-  // Both spellings are clamped, so a body carrying both cannot pass the ceiling.
   let ceiling = 0;
   for (const key of ['max_tokens', 'max_completion_tokens'] as const) {
     if (body[key] === undefined) continue;
@@ -162,7 +129,6 @@ function prepare(
     out[key] = clamped;
     ceiling = Math.max(ceiling, clamped);
   }
-  // Neither was sent, so the ceiling is stated to the upstream.
   if (ceiling === 0) {
     out.max_tokens = maxTokens;
     ceiling = maxTokens;
@@ -175,14 +141,9 @@ function prepare(
         : {};
     out.stream_options = { ...options, include_usage: true };
   }
-  // The larger of the two, so sending both cannot lower the billing floor.
   return { body: JSON.stringify(out), fallbackTokens: ceiling };
 }
 
-/**
- * A stream carries `usage` in its last `data:` frame, a single response at the
- * top level. A single response over {@link MAX_SCAN_BYTES} falls back.
- */
 export function tokensIn(text: string): number | null {
   let last: number | null = null;
   for (const line of text.split('\n')) {
@@ -207,10 +168,6 @@ function totalOf(raw: string): number | null {
   return typeof total === 'number' && Number.isFinite(total) ? total : null;
 }
 
-/**
- * A leading `v1` is optional on upstream paths, because `/api/ai/v1` is the
- * OpenAI base URL. `/api/ai/usage` takes no `v1`.
- */
 export async function aiApi(
   request: Request,
   ctx: Ctx,
@@ -219,7 +176,6 @@ export async function aiApi(
   address: string | null,
 ): Promise<Response> {
   const tail = segments.slice(3);
-  // `usage` is this server's own number and spends nothing.
   if (tail.length === 1 && tail[0] === 'usage') {
     if (request.method !== 'GET') return refuse('METHOD_NOT_ALLOWED', ctx.id);
     return today(ctx, name);
@@ -232,8 +188,6 @@ export async function aiApi(
   if (request.method !== UPSTREAM[route]) {
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
-  // Answered locally: a `no-cors` GET has no `Origin`, so a relayed one would
-  // let any page spend a site's day with `<img src=…/models>`.
   if (route === '/models') return models(ctx);
 
   let sent: Prepared = { body: '', fallbackTokens: 0 };
@@ -241,7 +195,6 @@ export async function aiApi(
     if (!isJson(request)) return refuse('MALFORMED_REQUEST', ctx.id);
     const body = await bodyOf(request, MAX_AI_BODY_BYTES);
     if ('code' in body) return refuse(body.code, ctx.id);
-    // Anonymous on every site, so this route gets the public ceiling.
     const prepared = prepare(ctx, body.json, ctx.config.aiMaxTokens);
     if (typeof prepared === 'string') return refuse(prepared, ctx.id);
     sent = prepared;
@@ -281,7 +234,6 @@ export async function aiApi(
   }
 }
 
-/** This server's own list, unmetered: a model outside it is a 400 anyway. */
 function models(ctx: Ctx): Response {
   const ids =
     ctx.config.aiModels.length > 0 ? ctx.config.aiModels : [ctx.config.aiModel];
@@ -311,15 +263,10 @@ async function today(ctx: Ctx, name: string): Promise<Response> {
   );
 }
 
-/**
- * OpenCode's Go base answers `400 MissingSessionID` without this. Derived from
- * the site name, never the request, and hashed because it appears in their logs.
- */
 function sessionOf(name: string): string {
   return `kthx-${createHash('sha256').update(name).digest('hex').slice(0, 32)}`;
 }
 
-/** Every way the call ends runs through `settle`, so the day is charged once. */
 async function forward(
   request: Request,
   ctx: Ctx,
@@ -332,14 +279,11 @@ async function forward(
   const key = ctx.config.aiKey;
   if (key === null) {
     slot();
-    // Refunded, like every deployment fault.
     refundRequest(ctx, name, day);
     logCause(ctx.id, 'the ai upstream', new Error('KTHX_AI_KEY is not set'));
     return refuse('AI_UPSTREAM', ctx.id);
   }
 
-  // Built from scratch, so the client's `Authorization`, cookies,
-  // `x-forwarded-*` and query string never reach the upstream.
   const headers = new Headers({
     authorization: `Bearer ${key}`,
     'user-agent': 'kthx',
@@ -377,8 +321,6 @@ async function forward(
       signal: upstream.signal,
     });
   } catch (cause) {
-    // An unreachable upstream is a deployment fault, like a 503: no tokens,
-    // and the request refunded.
     settle(0);
     refundRequest(ctx, name, day);
     logCause(ctx.id, `the ai upstream at ${path}`, cause);
@@ -386,12 +328,9 @@ async function forward(
   }
   clearTimeout(deadline);
 
-  // 401, 403 and 5xx are deployment faults: `AI_UPSTREAM`, and the request is
-  // refunded. Any other 4xx is about the caller's body and stays charged.
   const ours =
     answer.status === 401 || answer.status === 403 || answer.status >= 500;
 
-  // Logged, or an upstream refusal would show only in a page's console.
   if (!answer.ok) {
     logCause(
       ctx.id,
@@ -413,7 +352,6 @@ async function forward(
     'x-content-type-options': 'nosniff',
     'x-request-id': ctx.id,
   });
-  // An upstream refusal is relayed with its status but bills no tokens.
   const fallback = answer.ok ? sent.fallbackTokens : 0;
   if (answer.body === null) {
     settle(fallback);
@@ -423,16 +361,12 @@ async function forward(
   const decoder = new TextDecoder();
   let scanned = '';
   deadline = setTimeout(cut, AI_GAP_MS);
-  // `cancel` is in the Streams standard and Bun, not the DOM lib's `Transformer`.
   const meter: Transformer<Uint8Array, Uint8Array> & { cancel(): void } = {
     transform(chunk, controller) {
-      // Enqueued first, so metering never delays a token.
       controller.enqueue(chunk);
       clearTimeout(deadline);
       deadline = setTimeout(cut, AI_GAP_MS);
       scanned += decoder.decode(chunk, { stream: true });
-      // `usage` is in the last frame, so the tail is kept. Halving instead of
-      // trimming each chunk keeps the copying O(1) per byte.
       if (scanned.length > MAX_SCAN_BYTES) {
         scanned = scanned.slice(-MAX_SCAN_BYTES / 2);
       }
@@ -440,8 +374,6 @@ async function forward(
     flush() {
       settle(tokensIn(scanned) ?? fallback);
     },
-    // A mid-stream error or a cancelled read skips `flush`; this bills at once
-    // instead of after the 90 s gap timer.
     cancel() {
       cut();
     },
@@ -451,8 +383,6 @@ async function forward(
     status: answer.status,
     headers: out,
   });
-  // The slot bounds calls to the upstream, not how slowly a client reads. The
-  // timers and the abort listener still bill once when the stream ends.
   slot();
   return response;
 }

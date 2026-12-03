@@ -1,7 +1,3 @@
-/**
- * The Artifacts ledger: what each Build produced, its signature and verified
- * provenance level, and how many Deploys placed it.
- */
 import { Boxes } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
 import {
@@ -238,7 +234,6 @@ export function ArtifactLedger({
   );
 }
 
-/** Read once: an Artifact is immutable, but its Placed count is as of load. */
 export function ArtifactsScreen({
   onNavigate,
 }: {

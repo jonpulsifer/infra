@@ -1,31 +1,4 @@
 #!/usr/bin/env bash
-# Renders each node of a Talos root three ways from one throwaway secrets
-# bundle and fails on any byte difference:
-#   1. the talos provider's talos_machine_configuration data source, as
-#      Atlantis does, from the module's install_inputs;
-#   2. talosctl gen config from the same inputs;
-#   3. fleetd's class render (apps/fleetd/fleet: class inputs
-#      plus the node document it writes from the node's facts), which writes
-#      the config an install fetches, through its TestRenderParity, which also
-#      proves the throwaway-bundle worker render. A worker's config there
-#      carries the bootstrap token fleetd makes for that install, so the test
-#      checks that token sits once at cluster.token and compares the rest.
-# It also fails when the committed class-inputs.json is stale against the
-# root. A node whose inputs tofu console cannot know without state is skipped.
-#
-# Every declared node is taken as active, since CI cannot read NetBox, so the
-# committed class inputs must be rendered while NetBox holds every declared
-# control plane active. Beside the declared nodes, the root is evaluated with one more machine,
-# joining-cp, a control plane at a documentation address, twice. Planned, as a
-# control plane that fleetd installs is until it fetches its config,
-# the root applies no config to it and the committed class inputs stay current.
-# Active, the root takes it as a second control plane that joins the cluster
-# (talos_machine.joining), and every node is compared from the root's inputs
-# and the class inputs it renders then, as mise run render-class-inputs writes
-# them once NetBox holds it active.
-#
-# usage: talos-render-parity.sh [root]   (default clusters/folly/talos)
-
 set -euo pipefail
 
 root=${1:-clusters/folly/talos}
@@ -34,9 +7,6 @@ work=$(mktemp -d)
 override="$root/zz_render_parity_override.tf"
 trap 'rm -rf "$work"; rm -f "$override"' EXIT
 
-# The root's backend needs credentials; a local backend with no state lets
-# tofu console evaluate the repo alone. The 1Password item is never opened.
-# The override's locals add joining-cp with the status given.
 cp_class=$(jq -r '[to_entries[] | select(.value.machine_type == "controlplane") | .key] | first // empty' "clusters/$site/fleet/class-inputs.json")
 if [[ -z "$cp_class" ]]; then
   echo "clusters/$site/fleet/class-inputs.json has no control-plane class" >&2
@@ -72,8 +42,6 @@ if [[ $(console 'contains(keys(local.nodes), "joining-cp")') != false ]]; then
   exit 1
 fi
 
-# The committed class inputs must be what the root renders now, a planned
-# control plane beside the inventory changing nothing.
 class_inputs="clusters/$site/fleet/class-inputs.json"
 console 'base64encode(jsonencode(local.class_inputs))' | decode | jq -S . >"$work/class-inputs.json"
 if ! cmp -s "$work/class-inputs.json" "$class_inputs"; then
@@ -83,7 +51,6 @@ if ! cmp -s "$work/class-inputs.json" "$class_inputs"; then
 fi
 echo "ok $class_inputs is current"
 
-# From here joining-cp is active: a second control plane that joins.
 joining active
 if [[ $(console 'local.nodes["joining-cp"].role == "controlplane" && local.machines["joining-cp"].address != module.topology.data.API_SERVER_IP') != true ]]; then
   echo "the root does not take an active joining-cp as a joining control plane" >&2
@@ -112,8 +79,6 @@ if ! jq -e 'has("joining-cp")' "$inputs" >/dev/null; then
   exit 1
 fi
 
-# The node facts the controller reads from NetBox, from the nodes file
-# as the root decodes it, beside the module's inputs for the same node.
 console 'base64encode(jsonencode({ for n, m in local.machines : n => { class = m.class, disk = m.disk, tpm = m.tpm, address = m.address } }))' \
   | decode | jq --slurpfile all "$inputs" 'with_entries(select(.key as $k | $all[0] | has($k)))' >"$work/nodes.json"
 if [[ $(jq '[.[] | select(.class == null)] | length' "$work/nodes.json") -ne 0 ]]; then
@@ -123,7 +88,6 @@ fi
 
 talosctl gen secrets -o "$work/secrets.yaml" >/dev/null
 
-# The provider render, with the root's provider lock.
 render="$work/render"
 mkdir -p "$render"
 cp "$root/.terraform.lock.hcl" "$render/"
@@ -207,8 +171,6 @@ for node in $(jq -r 'keys[]' "$inputs"); do
     args+=("$flag" "@$work/$node.patch.$i.yaml")
   done
 
-  # A node whose inputs replace the bootstrap token renders from a copy of
-  # the bundle that carries it.
   token=$(jq -r --arg node "$node" '.[$node].bootstrap_token // empty' "$inputs")
   secrets="$work/secrets.yaml"
   if [[ -n "$token" ]]; then
@@ -243,8 +205,6 @@ for node in $(jq -r 'keys[]' "$inputs"); do
   fi
 done
 
-# fleetd's render of each node, against the module's, from the
-# class inputs the root renders with joining-cp active.
 FLEET_PARITY_INPUTS="$inputs" FLEET_PARITY_NODES="$work/nodes.json" \
   FLEET_CLASS_INPUTS="$work/class-inputs-joining.json" FLEET_PARITY_BUNDLE="$work/secrets.yaml" \
   go test -C apps/fleetd -count=1 -run 'TestRenderParity|TestTalosctlRender' -v ./fleet/ || failed=1

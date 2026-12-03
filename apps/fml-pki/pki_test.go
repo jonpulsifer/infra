@@ -18,7 +18,6 @@ import (
 	"time"
 )
 
-// A nil parent means self-signed.
 func mintCA(t *testing.T, cn string, maxPathLen int, pathLenSet bool, notAfter time.Time,
 	parent *x509.Certificate, parentKey ed25519.PrivateKey) (*x509.Certificate, ed25519.PrivateKey) {
 	t.Helper()
@@ -83,7 +82,6 @@ func TestCheckChainAcceptsAWellFormedHierarchy(t *testing.T) {
 
 func TestCheckChainRejectsTooTightPathLen(t *testing.T) {
 	far := time.Now().AddDate(50, 0, 0)
-	// Too tight for two CAs below the root and one below the intermediate.
 	root, rootKey := mintCA(t, "root", 1, true, far, nil, nil)
 	inter, interKey := mintCA(t, "intermediate", 0, true, far, root, rootKey)
 	leafCA, _ := mintCA(t, "cluster", 0, false, time.Now().AddDate(2, 0, 0), inter, interKey)
@@ -121,8 +119,6 @@ func TestCheckChainRejectsAnIssuerThatExpiresFirst(t *testing.T) {
 	}
 }
 
-// kube-apiserver labels its tokens with base64url(SHA256(DER SPKI)); any other
-// kid fails to resolve.
 func TestJWKSKidMatchesApiserverDerivation(t *testing.T) {
 	dir := t.TempDir()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -171,7 +167,6 @@ func TestJWKSKidMatchesApiserverDerivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The trailing slash on the issuer must not survive into the documents.
 	if !bytes.Contains(discovery, []byte(`"issuer": "https://oidc.example/cluster"`)) {
 		t.Errorf("issuer not normalised: %s", discovery)
 	}
@@ -220,8 +215,6 @@ func pemBytes(t *testing.T, der []byte) []byte {
 	return b
 }
 
-// Pods receive this file as ca.crt, and OpenSSL cannot anchor on a lone
-// non-self-signed CA.
 func TestChainFileMustBuildAPath(t *testing.T) {
 	dir := t.TempDir()
 	far := time.Now().AddDate(50, 0, 0)
@@ -246,7 +239,6 @@ func TestChainFileMustBuildAPath(t *testing.T) {
 		t.Errorf("a lone cluster CA should be rejected, got %v", problems)
 	}
 
-	// Truncated at the intermediate: linked, but not anchored on a self-signed root.
 	truncated := filepath.Join(dir, "trunc-ca-chain.pem")
 	if err := os.WriteFile(truncated, concat(t, clusterCA.Raw, inter.Raw), 0o644); err != nil {
 		t.Fatal(err)
@@ -256,7 +248,6 @@ func TestChainFileMustBuildAPath(t *testing.T) {
 		t.Errorf("a chain stopping at the intermediate should be rejected, got %v", problems)
 	}
 
-	// Wrong cluster's CA at the head.
 	other, _ := mintCA(t, "other cluster", 0, false, time.Now().AddDate(2, 0, 0), inter, interKey)
 	problems = checkChainFile("c", full, other)
 	if !strings.Contains(strings.Join(problems, "\n"), "not the cluster CA it is published for") {
@@ -273,7 +264,6 @@ func concat(t *testing.T, ders ...[]byte) []byte {
 	return out
 }
 
-// SPIRE trusts the bundle, so a DevID CA left out of it cannot vouch for its machines.
 func TestVerifyChecksTheDevIDBundle(t *testing.T) {
 	dir := t.TempDir()
 	far := time.Now().AddDate(50, 0, 0)
@@ -316,7 +306,6 @@ func TestVerifyChecksTheDevIDBundle(t *testing.T) {
 		t.Errorf("a complete bundle should pass, got %q", got)
 	}
 
-	// A chain file sits beside its CA and stays out of the bundle.
 	write("folly-devid-ca-spore-chain.pem", spore.Raw, inter.Raw, root.Raw)
 	if got := verify(); got != "" {
 		t.Errorf("a CA's chain file should pass, got %q", got)
@@ -336,7 +325,6 @@ func TestVerifyChecksTheDevIDBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A CA signed under a former anchor stays trusted through its own chain file, and fails without one.
 	oldRoot, oldRootKey := mintCA(t, "former root", 2, true, far, nil, nil)
 	oldInter, oldInterKey := mintCA(t, "former intermediate", 1, true, far, oldRoot, oldRootKey)
 	software, _ := mintCA(t, "folly-devid-ca-software", 0, false, fiveYears, oldInter, oldInterKey)
@@ -416,7 +404,6 @@ func TestSignCASignsUnderTheRoot(t *testing.T) {
 		t.Fatalf("notAfter %s, want %s", cert.NotAfter, notAfter)
 	}
 
-	// verify reads the committed file as the issuing CA under the root.
 	var vout, verr bytes.Buffer
 	if err := runVerify(dir, &vout, &verr); err != nil {
 		t.Fatalf("verify: %v\n%s", err, verr.String())
@@ -425,7 +412,6 @@ func TestSignCASignsUnderTheRoot(t *testing.T) {
 		t.Fatalf("verify did not report the issuing CA:\n%s", vout.String())
 	}
 
-	// A CSR the key cannot sign for is refused.
 	otherRoot, _ := mintCA(t, "Other Root", 2, true, far, nil, nil)
 	writeCertFile(t, filepath.Join(dir, "fml-root.pem"), otherRoot)
 	if err := runSignCA(signCAOpts{

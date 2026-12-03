@@ -33,8 +33,6 @@ EV_VARIABLE_DRIVER_CONFIG = "EV_EFI_VARIABLE_DRIVER_CONFIG"
 EV_VARIABLE_AUTHORITY = "EV_EFI_VARIABLE_AUTHORITY"
 EV_BOOT_SERVICES_APPLICATION = "EV_EFI_BOOT_SERVICES_APPLICATION"
 
-# EFI_CERT_X509_GUID and EFI_CERT_SHA256_GUID, each in the order tpm2-tools
-# prints today and the byte-swapped order older releases printed.
 X509_GUIDS = {"a5c059a1-94e4-4aa7-87b5-ab155c2bf072", "a159c0a5-e494-a74a-87b5-ab155c2bf072"}
 SHA256_GUIDS = {"c1c41626-504c-4092-aca9-41f936934328", "2616c4c1-4c50-9240-aca9-41f936934328"}
 
@@ -219,7 +217,7 @@ def evaluate_profile(profile: dict[str, Any], log: dict[str, Any]) -> list[str]:
     return sorted(set(v))
 
 
-try:  # Registration under Keylime; the evaluator above needs none of it.
+try:
     from keylime.mba.elchecking import policies, tests  # type: ignore
 
     class FleetdProfile(policies.Policy):  # type: ignore[misc]

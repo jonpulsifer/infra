@@ -1,4 +1,3 @@
-/** The Settings screen: a section rail, and the section the path names. */
 import type { ReactNode } from 'react';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
@@ -133,10 +132,6 @@ export function SettingsScreen({
   );
 }
 
-/**
- * Every external system this installation holds an address for, in supply
- * chain order.
- */
 function ConnectionsSettings({
   onNavigate,
 }: {

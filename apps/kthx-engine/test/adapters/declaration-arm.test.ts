@@ -1,7 +1,3 @@
-/**
- * Runs the shipped zero-config arm over real trees with a recording `docker`,
- * and checks the shell reader agrees with `parseKthxFile`.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   chmod,
@@ -39,12 +35,9 @@ async function frontendScript(): Promise<string> {
 
 type ArmRun = {
   code: number;
-  /** stdout followed by stderr. */
   output: string;
   dockerArgv: string[];
-  /** Null when the step wrote no railpack config. */
   config: unknown;
-  /** What the step wrote to `$GITHUB_OUTPUT`. */
   outputs: string;
 };
 
@@ -104,7 +97,6 @@ async function runArm(
     return {
       code,
       output,
-      // A trailing newline from `printf '%s\n'`, not an empty argument.
       dockerArgv: argv === '' ? [] : argv.replace(/\n$/, '').split('\n'),
       config,
       outputs: await readFile(outputPath, 'utf8'),
@@ -160,18 +152,13 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   test('a declared command reaches railpack as a config file, in string form', async () => {
     const { run, parsed } = await declared(RAILPACK('go build -o out ./cmd'));
     expect(run.code).toBe(0);
-    // railpack joins the path under the app source, so it must be relative.
     expect(run.dockerArgv).toContain('--config-file');
     expect(run.dockerArgv.at(-1)).toBe('../out/railpack-config.json');
-    // A string, since BuildKit argv-splits the `{cmd: …}` form and `a && b`
-    // would pass `&&` to `a` as an argument.
     expect(configuredCommand(run)).toBe('go build -o out ./cmd');
     expect(configuredCommand(run)).toBe(parsed);
   });
 
   test('the demo App’s own declaration is the one that names its package', async () => {
-    // The real file. Without its command, railpack compiles a package archive
-    // and calls it a success.
     const { run, parsed } = await declared(
       await readFile(VIEW_COUNTER, 'utf8'),
       'spindrift.yaml',
@@ -220,7 +207,6 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   });
 
   test('no kthx file at all builds exactly as it did before', async () => {
-    // `--config-file` fails when its file is absent.
     const run = await runArm({});
     expect(run.code).toBe(0);
     expect(run.dockerArgv).not.toContain('--config-file');
@@ -246,8 +232,6 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   });
 
   test('a malformed declaration fails the build rather than guessing', async () => {
-    // Core never advances an App's commit past an unparseable file, so this
-    // is reachable only when something is already wrong.
     const run = await runArm({
       [`${SUBPATH}/kthx.yaml`]: 'build:\n  frontend: railpack\n   nope: [\n',
     });
@@ -256,10 +240,7 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   });
 
   test('quotes, newlines and command substitution survive as data', async () => {
-    // This step runs on the runner, so nothing in the declaration may execute
-    // here.
     const hostile = 'go build -o out ./cmd # "x" $(id) `id` $HOME';
-    // A YAML double-quoted scalar, which is what JSON.stringify produces.
     const { run, parsed } = await declared(RAILPACK(JSON.stringify(hostile)));
     expect(run.code).toBe(0);
     expect(parsed).toBe(hostile);
@@ -267,7 +248,6 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   });
 
   test('a multi-line command stays one command and forges no output line', async () => {
-    // A newline reaching `$GITHUB_OUTPUT` could forge any `key=value` output.
     const document = [
       'version: 1',
       'component:',
@@ -291,10 +271,8 @@ describe('the zero-config arm of “Choose the frontend”', () => {
   test.each(['kthx.yaml', 'spindrift.yaml'])(
     'a single quote is refused rather than silently re-split, naming %s',
     async (file) => {
-      // railpack wraps a string command as `sh -c '<cmd>'` with no escaping.
       const { run } = await declared(RAILPACK("echo it's fine"), file);
       expect(run.code).not.toBe(0);
-      // An `::error::` annotation, on stdout, which is where Actions reads them.
       expect(run.output).toContain(
         `::error::${file}: build.command cannot contain a single quote`,
       );

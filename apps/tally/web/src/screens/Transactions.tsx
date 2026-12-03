@@ -660,8 +660,6 @@ function Row({
   );
 }
 
-// Inspector: the selected row, its merchant and the rule question ----------
-
 function RowInspector({
   r,
   ledger,

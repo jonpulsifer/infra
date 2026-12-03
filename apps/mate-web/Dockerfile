@@ -1,8 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# mate-web: the household's browser app for mate, a static bundle that nginx
-# serves on 8080. The context is the repo root, because turbo prune reads the
-# root lockfile. The Ingress sends /api to mate and /talk to mate-voice.
 FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS bun
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3

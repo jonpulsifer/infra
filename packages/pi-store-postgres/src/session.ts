@@ -1,7 +1,3 @@
-/**
- * Sessions keyed by a caller's id, such as a thread key: create one on first
- * open, reopen it after that. There is no fork and no listing.
- */
 import type { Storage } from '@earendil-works/pi-durable';
 import type { SQL } from 'bun';
 import { retrying } from './retry.ts';
@@ -25,7 +21,6 @@ export async function openStorage(sql: SQL, id: string): Promise<Storage> {
   return postgresStorage(sql, id, int(row.next_seq, 'next_seq'));
 }
 
-/** Deletes a session and everything in it; a missing session is fine. */
 export async function deleteStorage(sql: SQL, id: string): Promise<void> {
   await retrying(() =>
     sql.begin(async (tx) => {

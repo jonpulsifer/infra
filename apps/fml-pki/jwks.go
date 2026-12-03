@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-// Field order is the wire order, which keeps the committed documents diffable.
 type jwk struct {
 	Use string `json:"use"`
 	Kty string `json:"kty"`
@@ -38,7 +37,6 @@ func b64url(b []byte) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// jwkFromFile reads a signer's public key, or the certificate that carries it.
 func jwkFromFile(path string) (jwk, error) {
 	key, err := readPublicKey(path)
 	if err != nil {
@@ -48,8 +46,6 @@ func jwkFromFile(path string) (jwk, error) {
 	if !ok {
 		return jwk{}, fmt.Errorf("%s: signer key is %s, JWKS needs RSA", path, keyAlgorithm(key))
 	}
-	// kid must be base64url(SHA256(DER SPKI)), as k8s.io/kubernetes pkg/serviceaccount
-	// keyIDFromPublicKey derives it, or apiserver-minted tokens will not resolve.
 	sum, err := spkiSHA256(pub)
 	if err != nil {
 		return jwk{}, err
@@ -65,7 +61,6 @@ func jwkFromFile(path string) (jwk, error) {
 	}, nil
 }
 
-// RFC 7518 asks for the shortest big-endian byte string.
 func exponentBytes(e int) []byte {
 	var b []byte
 	for v := e; v > 0; v >>= 8 {
@@ -77,7 +72,6 @@ func exponentBytes(e int) []byte {
 	return b
 }
 
-// HTML characters stay unescaped, so issuer URLs survive intact.
 func writeJSON(path string, v any) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

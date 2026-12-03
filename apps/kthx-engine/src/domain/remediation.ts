@@ -1,10 +1,3 @@
-/**
- * The Terraform change that clears an unmet prerequisite, composed at read time
- * and never applied here. It emits only what a probe observed, into the
- * vessel's declared root, and otherwise says why there is no change.
- * Stanzas use literals and no `depends_on`: the root was never read, so a local
- * or resource they named might not exist.
- */
 import type { TargetAdapter } from '../config/manifest.schema.ts';
 import type { Prerequisite } from './capabilities.ts';
 import type { VesselPrerequisite } from './vessel.ts';
@@ -13,16 +6,12 @@ export type AnyPrerequisite = Prerequisite | VesselPrerequisite;
 
 export interface AnyPrerequisiteRow {
   readonly name: AnyPrerequisite;
-  /** `false` where the probe never got far enough to reach a verdict. */
   readonly assessed?: boolean;
-  /** The consumer project a refusal named; it can differ from the probed one. */
   readonly consumer?: string;
 }
 
 export type RemediationDestination =
-  /** Repository-relative path, inside the root this vessel declares. */
   | { readonly kind: 'root'; readonly path: string }
-  /** No root is declared; `file` is what one would have to contain. */
   | { readonly kind: 'absent'; readonly vessel: string; readonly file: string };
 
 export interface GeneratedRemediation {
@@ -30,10 +19,6 @@ export interface GeneratedRemediation {
   readonly summary: string;
   readonly destination: RemediationDestination;
   readonly terraform: string;
-  /**
-   * Strings a root that already owns this fact would contain: the resource
-   * address and the managed value. The PR writer checks for them before appending.
-   */
   readonly declares: readonly string[];
 }
 
@@ -44,47 +29,28 @@ export interface NoRemediation {
 
 export type Remediation = GeneratedRemediation | NoRemediation;
 
-/**
- * Nullable where a fact can be missing; a missing fact yields
- * {@link NoRemediation}, never a stanza with a hole in it.
- */
 export interface RemediationSubject {
   readonly vessel: string;
-  /** `null` where the row states no location yet. */
   readonly project: string | null;
-  /** `null` when the vessel declares no Terraform root. */
   readonly terraformRoot: string | null;
-  /** `null` for a vessel's own row. */
   readonly adapter: TargetAdapter | null;
-  /**
-   * `null` unless federation impersonates a service account. Otherwise the
-   * subject comes from the pool provider's attribute mapping, unreadable here.
-   */
   readonly principal: string | null;
-  /** `null` when no surface on this vessel names a location. */
   readonly region: string | null;
   readonly sourceBucket: string | null;
-  /**
-   * Every declared vessel with a project, so a refusal about another project than
-   * the one probed is written to that project's root.
-   */
   readonly declared: readonly DeclaredVessel[];
 }
 
 export interface DeclaredVessel {
   readonly name: string;
-  /** Only vessels that declare a project are listed. */
   readonly project: string;
   readonly terraformRoot: string | null;
 }
 
-/** The service name per Google surface; any other surface gets no stanza. */
 const PLATFORM_SERVICE = {
   cloudrun: 'run.googleapis.com',
   static: 'firebasehosting.googleapis.com',
 } as const satisfies Partial<Record<TargetAdapter, string>>;
 
-/** The narrowest predefined role covering what each adapter drives. */
 const PLATFORM_ROLE = {
   cloudrun: 'roles/run.admin',
   static: 'roles/firebasehosting.admin',
@@ -96,7 +62,6 @@ const DESTINATION_FILE = {
   SOURCE_BUCKET: 'storage.tf',
 } as const satisfies Partial<Record<AnyPrerequisite, string>>;
 
-/** Rows cleared by something other than a Terraform change, with the reason. */
 const NOT_TERRAFORM: Partial<Record<AnyPrerequisite, string>> = {
   DELIVERY_OPERATOR:
     'a delivery operator is installed into the cluster itself, which is the GitOps tree rather than Terraform',
@@ -116,10 +81,6 @@ const NOT_TERRAFORM: Partial<Record<AnyPrerequisite, string>> = {
     'a project is what this row is missing, and kthx never creates one (§14)',
 };
 
-/**
- * Answers every row either checklist shows. An unassessed row gets no change:
- * nothing observed it failing.
- */
 export function remediationFor(
   row: AnyPrerequisiteRow,
   subject: RemediationSubject,
@@ -150,10 +111,6 @@ export function remediationFor(
   }
 }
 
-/**
- * Enables only the one service found off. A `SERVICE_DISABLED` names the
- * consumer project it bills, so the stanza and its root follow the consumer.
- */
 function enablePlatformApi(
   row: AnyPrerequisiteRow,
   subject: RemediationSubject,
@@ -176,7 +133,6 @@ function enablePlatformApi(
       : (subject.declared.find((vessel) => vessel.project === consumer) ??
         null);
   if (consumer !== null && owner === null) {
-    // An undeclared consumer has no root to file a change in.
     return {
       kind: 'none',
       reason: `the ${service} switch this refusal is about is ${consumer}’s — the project this installation’s calls bill to, not ${subject.project} — and nothing in this declaration names ${consumer} as a vessel, so there is no root to put the change in`,
@@ -195,8 +151,6 @@ function enablePlatformApi(
       owner === null
         ? destinationOf(subject, DESTINATION_FILE.PLATFORM_API)
         : rootOf(owner, DESTINATION_FILE.PLATFORM_API),
-    // The service string too: a root that enables APIs through one `for_each`
-    // owns this service under a label nothing here can predict.
     declares: [
       address('google_project_service', label),
       legacyAddress('google_project_service', name),
@@ -233,7 +187,6 @@ function grantFederatedAccess(subject: RemediationSubject): Remediation {
     kind: 'generated',
     summary: `Grant ${subject.principal} ${role} on ${subject.project}, which is the role that admits the call this probe was refused.`,
     destination: destinationOf(subject, DESTINATION_FILE.OIDC_FEDERATION),
-    // The role string too, for a root that binds roles through one `for_each`.
     declares: [
       address('google_project_iam_member', label),
       legacyAddress('google_project_iam_member', name),
@@ -320,34 +273,26 @@ function rootOf(
     : { kind: 'root', path: `${vessel.terraformRoot}/${file}` };
 }
 
-/** Only the characters HCL admits in a resource label. */
 function identifier(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
 const LABEL_PREFIX = 'kthx_engine';
 
-/** Read only: stanzas opened before the rename carry this prefix. */
 const LEGACY_LABEL_PREFIX = 'spindrift';
 
 function labelOf(name: string): string {
   return identifier(`${LABEL_PREFIX}_${name}`);
 }
 
-/** A root that merged an earlier stanza declares the fact under this address. */
 function legacyAddress(type: string, name: string): string {
   return address(type, identifier(`${LEGACY_LABEL_PREFIX}_${name}`));
 }
 
-/**
- * Spelled as `terraform fmt` writes it, without the `resource` keyword, so it
- * also matches a `moved` or `import` block for the same address.
- */
 function address(type: string, label: string): string {
   return `${quote(type)} ${quote(label)}`;
 }
 
-/** A quoted HCL string. The input is closed, so JSON escaping is valid HCL. */
 function quote(value: string): string {
   return JSON.stringify(value);
 }

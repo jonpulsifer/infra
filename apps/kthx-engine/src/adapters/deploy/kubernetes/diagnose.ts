@@ -1,8 +1,3 @@
-/**
- * Names why a release went red from one read of its pods, events and
- * ExternalSecrets, with no retry and no wait. Cluster events expire in about an
- * hour, so callers keep the diagnosis in the verdict's `debug`.
- */
 import type { Blame, FailureReason } from '../contract.ts';
 import { blameFor } from '../contract.ts';
 import type { KubernetesObject } from './api.ts';
@@ -10,13 +5,10 @@ import type { KubernetesObject } from './api.ts';
 export interface Diagnosis {
   readonly reason: FailureReason;
   readonly blame: Blame | null;
-  /** The sentence the developer reads, in the platform's own words. */
   readonly detail: string;
-  /** The raw payload, kept for the operator. */
   readonly debug: unknown;
 }
 
-/** Container-status reasons that mean the artifact never arrived. */
 const ARTIFACT_WAITING = new Set([
   'ImagePullBackOff',
   'ErrImagePull',
@@ -25,7 +17,6 @@ const ARTIFACT_WAITING = new Set([
   'RegistryUnavailable',
 ]);
 
-/** Container-status reasons that mean the artifact arrived and would not run. */
 const STARTUP_WAITING = new Set([
   'CrashLoopBackOff',
   'RunContainerError',
@@ -34,10 +25,6 @@ const STARTUP_WAITING = new Set([
   'StartError',
 ]);
 
-/**
- * Event reasons that mean admission refused the workload. The datastore adapter
- * shares the list, so a new refusal is learned in one place.
- */
 export const REJECTION_EVENTS = new Set([
   'FailedCreate',
   'Forbidden',
@@ -55,7 +42,6 @@ interface ContainerStatus {
   };
 }
 
-/** What one read on red saw, already narrowed to one Deploy's objects. */
 export interface Observed {
   readonly pods: readonly KubernetesObject[];
   readonly events: readonly KubernetesObject[];
@@ -69,18 +55,12 @@ interface PodEvent {
   involvedObject?: { kind?: string; name?: string };
 }
 
-/**
- * Always names a reason, which is sound only once the delivery object has said
- * the release failed. Without that verdict, call {@link evidence}.
- */
 export function diagnose(
   observed: Observed,
   fallbackDetail?: string,
 ): Diagnosis {
   return (
     evidence(observed, fallbackDetail) ??
-    // No pod was created, so something between the release and the scheduler
-    // refused it. Without a failed verdict, no pods could mean no pods yet.
     conclude(
       'REJECTED',
       fallbackDetail ?? 'the release produced no pods',
@@ -89,10 +69,6 @@ export function diagnose(
   );
 }
 
-/**
- * `null` when nothing observed names a cause: at a deadline, no pods usually
- * means a platform stall. Checks run from least to most ambiguous evidence.
- */
 export function evidence(
   observed: Observed,
   fallbackDetail?: string,
@@ -100,8 +76,6 @@ export function evidence(
   const { pods, events } = observed;
   const debug = { pods, events, secrets: observed.secrets };
 
-  // Upstream of every pod symptom: a container cannot start on config the
-  // platform never delivered, whatever the code would have done.
   for (const secret of observed.secrets) {
     const stall = undelivered(secret);
     if (stall !== null) return conclude('TARGET_UNREACHABLE', stall, debug);
@@ -165,7 +139,6 @@ export function evidence(
   return null;
 }
 
-/** `null` once the ExternalSecret has synced its current generation. */
 function undelivered(secret: KubernetesObject): string | null {
   const label = `ExternalSecret ${secret.metadata.namespace ?? ''}/${secret.metadata.name}`;
   const status = secret.status as
@@ -178,7 +151,6 @@ function undelivered(secret: KubernetesObject): string | null {
   if (ready?.status !== 'True') {
     return `${label} has not delivered this Component's config${ready?.message === undefined ? '' : `: ${ready.message}`}`;
   }
-  // ESO writes `<generation>-<hash>` once it has synced a generation.
   const generation = secret.metadata.generation;
   const synced = status?.syncedResourceVersion?.split('-', 1)[0];
   if (

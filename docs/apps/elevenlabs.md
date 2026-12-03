@@ -53,3 +53,4 @@ No alert is specific to it. A failed run fires `KubeJobFailed`, and the Job's lo
 - Manifests and desired state: `clusters/offsite/apps/elevenlabs/`
 - Test: `mise run elevenlabs:test` runs `reconcile.sh` against a stubbed API
 - Items in the `homelab` vault, one Secret each: `rowbutt elevenlabs api key` to read, `elevenlabs pbx api key` to write, `elevenlabs troll trunk` for the inbound credentials, and the `168847_elevenlabs` field of `voip.ms sub accounts` for the outbound sub-account's password
+- Decisions: [ElevenLabs decisions](elevenlabs/decisions.md)

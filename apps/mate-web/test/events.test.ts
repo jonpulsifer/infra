@@ -23,7 +23,6 @@ const message = (over: Partial<Message> & { id: string }): Message => ({
   ...over,
 });
 
-/** Feeds raw SSE frames through the parser and the reducer. */
 function replay(view: ThreadView, frames: [string, unknown][]): ThreadView {
   return frames.reduce((current, [type, data]) => {
     const event = parseEvent(type, JSON.stringify(data));

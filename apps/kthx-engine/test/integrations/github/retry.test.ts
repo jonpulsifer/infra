@@ -5,7 +5,6 @@ import {
   TRANSIENT_ATTEMPTS,
 } from '../../../src/integrations/github/http.ts';
 
-/** Records each delay without waiting. */
 const slept: number[] = [];
 const sleep = async (ms: number) => {
   slept.push(ms);
@@ -41,7 +40,6 @@ describe('retryTransient', () => {
   });
 
   test('a reset connection is retried, though it never became a status', async () => {
-    // `fetch` can throw mid-archive, leaving no response to classify.
     let calls = 0;
     const result = await retryTransient(async () => {
       calls += 1;

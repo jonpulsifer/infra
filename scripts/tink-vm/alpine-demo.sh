@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Spike: install Alpine on a local VM through the provision-alpine Template's actions, then boot it
-# under Secure Boot. Steps: boot folly's HookOS UKI (Secure Boot off, agent and intake pointed at
-# nothing), build ./alpine-installer in HookOS's Docker as CI would, put the node payload where the
-# attest step would, run the Template's actions as tink-agent would (the reboot action ends the
-# VM), enroll a throwaway PK and KEK and a db of the throwaway Alpine UKI certificate and the lab's
-# two, and boot the disk. Nothing leaves the VM but its pulls from Docker Hub, GHCR and Alpine's
-# mirror; attest is off, so tink-attest never runs.
-#
-# HOOKOS_UKI names a HookOS UKI; unset, the latest talos-folly release's asset is downloaded.
-# Needs what tink-vm.sh needs, plus gh (for the download), ssh-keygen and python3.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -40,8 +30,6 @@ cp -r "$here/alpine-installer/." "$ctx/"
 cp "$keys/uki-signing-key.pem" "$keys/uki-signing-cert.pem" "$ctx/keys/"
 tar -C "$ctx" --owner=0 --group=0 -cf "$srv/ctx.tar" .
 
-# What decision 1's mTLS fetch would hand the node. The console autologin is the spike's own, so
-# this script can drive the installed system.
 pl=$work/payload
 rm -rf "$pl"
 mkdir -p "$pl/etc" "$pl/root/.ssh"
@@ -75,7 +63,6 @@ qemu=$!
 vm wait 180 "(ns: getty) HookOS"
 step "HookOS shell up"
 
-# The getty's docker is an alias with -it; a script runs hook-docker's own.
 d="nerdctl -n services.linuxkit exec hook-docker"
 host=http://10.0.2.2:$port
 until vm run 10 "$d docker info >/dev/null 2>&1" >/dev/null; do sleep 2; done

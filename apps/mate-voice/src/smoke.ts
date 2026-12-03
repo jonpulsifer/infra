@@ -1,9 +1,3 @@
-/**
- * `bun run smoke` proves the native and WASM pieces the bridge cannot do
- * without load where it runs: DAVE through @snazzah/davey, and Opus through
- * opusscript, round-tripping one 20 ms frame. The image build runs it, so a
- * runner whose davey binary does not load never ships.
- */
 import { generateDependencyReport } from '@discordjs/voice';
 import { DAVE_PROTOCOL_VERSION, DAVESession, VERSION } from '@snazzah/davey';
 import OpusScript from 'opusscript';

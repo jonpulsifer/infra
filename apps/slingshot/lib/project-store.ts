@@ -1,12 +1,7 @@
 import type { Webhook } from './types';
 
-// The storage interface: projects, their webhook buffers, the stats counters
-// and the etags polling clients send.
-
-/** A project keeps this many of its newest webhooks. */
 export const MAX_WEBHOOKS = 100;
 
-/** The project every install starts with, and which cannot be deleted. */
 export const DEFAULT_PROJECT_SLUG = 'slingshot';
 
 export interface ProjectSummary {
@@ -41,22 +36,16 @@ export interface Versioned<T> {
   etag: string | null;
 }
 
-// An etag is a write timestamp. It lets a poll skip an unchanged download and
-// never guards a write.
 export type FeedUpdate<T> =
   | { changed: false }
   | { changed: true; data: T; etag: string | null };
 
 export interface ProjectStore {
-  /** Projects, default first, then alphabetical. */
   listProjects(): Promise<ProjectSummary[]>;
   projectExists(slug: string): Promise<boolean>;
-  /** Rejects if the slug is taken. */
   createProject(slug: string): Promise<ProjectSummary>;
-  /** Rejects for the default project, or if it would leave zero projects. */
   deleteProject(slug: string): Promise<void>;
 
-  /** Appends, evicts past MAX_WEBHOOKS and updates counters atomically. */
   recordWebhook(slug: string, webhook: Webhook): Promise<void>;
   readFeed(slug: string): Promise<Versioned<WebhookFeed>>;
   readFeedIfChanged(

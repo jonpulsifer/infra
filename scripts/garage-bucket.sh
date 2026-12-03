@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Adds a bucket to folly's Garage with a key of its own: makes the key, escrows it in the 1Password
-# item garage-folly, stores it in the host's SOPS file as garage/keys/<name>/{id,secret}, and on the
-# anchor imports the key, creates the bucket and grants the key and the push key. Idempotent on the
-# anchor. nix/services/garage.nix lists the same buckets and keys for a bootstrap. Nothing secret
-# reaches argv or stdout. docs/platform/backups.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

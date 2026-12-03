@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Install tally's `ocr` extra (Docling) into the local env and download its
-# models into ~/.cache/tally/docling, so `scripts/load.sh` reads scans offline.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

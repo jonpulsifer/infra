@@ -1,7 +1,3 @@
-/**
- * What the weather API answers. Each operation is one MCP tool and one
- * `GET /v1/<name>`; both surfaces read this registry and nothing else.
- */
 import { z } from 'zod';
 import { burnSafe } from './burnsafe.ts';
 import { distanceKm, localDate, localTime } from './geo.ts';
@@ -54,7 +50,6 @@ function op<S extends z.ZodRawShape>(
   };
 }
 
-/** Tempest stations this close to a place report its weather too. */
 export const TEMPEST_RADIUS_KM = 30;
 
 const place = z
@@ -70,7 +65,6 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .describe('YYYY-MM-DD');
 
-/** One part failing leaves the rest of the answer standing. */
 async function part<T>(
   label: string,
   errors: string[],
@@ -88,7 +82,6 @@ async function part<T>(
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
 
-/** Every UTC timestamp in the answer, restated in the place's zone. */
 export function localize<T>(value: T, zone: string): T {
   if (typeof value === 'string' && ISO.test(value)) {
     return (localTime(value, zone) ?? value) as T;
@@ -113,10 +106,6 @@ function about(p: Place) {
   };
 }
 
-/**
- * The station weather.gc.ca reads for the place's city page, so answers match
- * the page a person checks; the nearest reporting station when it has none.
- */
 async function stationFor(deps: Deps, p: Place) {
   const code = (await cityWeather(deps.upstream, p.city.id)).current
     ?.stationCode;
@@ -195,7 +184,6 @@ export const operations: readonly Operation[] = [
             (await tempestNear(deps, p)).map(
               async ({ station, distanceKm }) => ({
                 ...(await deps.tempest.conditions(station)),
-                // Coarse, so distances from chosen points never locate a home.
                 distanceKm: Math.round(distanceKm / 5) * 5,
               }),
             ),

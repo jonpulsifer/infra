@@ -1,11 +1,8 @@
 ---
-# Outside `monitoring`, whose dry-run fails on its own ServiceMonitor until
-# these CRDs exist.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: prometheus-operator-crds
-  # The CRDs are cluster-scoped, and `monitoring` creates its namespace later.
   namespace: flux-system
 spec:
   interval: 1h0m0s
@@ -13,8 +10,6 @@ spec:
   chart:
     spec:
       chart: prometheus-operator-crds
-      # Same operator (v0.94.1) as kube-prometheus-stack 91.x, whose operator on
-      # each cluster reads these CRDs; bump the two together.
       version: 33.0.2
       sourceRef:
         kind: HelmRepository
@@ -25,13 +20,10 @@ spec:
     remediation:
       retries: 5
   upgrade:
-    # Replaces CRDs in place, so a new field lands without deleting live resources.
     crds: CreateReplace
     remediation:
       retries: 5
   values:
     crds:
-      # An uninstall, prune or install remediation leaves the CRDs, and every
-      # ServiceMonitor and PrometheusRule with them, in place.
       annotations:
         helm.sh/resource-policy: keep

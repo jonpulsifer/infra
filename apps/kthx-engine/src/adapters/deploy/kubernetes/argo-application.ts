@@ -1,4 +1,3 @@
-/** The Argo delivery flavour: an `Application` applied through the API. */
 import type { FailureReason } from '../contract.ts';
 import type { KubernetesObject } from './api.ts';
 import { chartSourceKind, OCI_REPOSITORY } from './flux-helmrelease.ts';
@@ -12,17 +11,12 @@ export const APPLICATION = {
 
 const OCI_SCHEME = 'oci://';
 
-/** Argo's `repoURL` takes an OCI registry without its scheme. */
 export function argoRepository(reference: string): string {
   return reference.startsWith(OCI_SCHEME)
     ? reference.slice(OCI_SCHEME.length)
     : reference;
 }
 
-/**
- * With no segment to split off, the repository is empty and matches no Target,
- * so the reference reads as an unmet `CHART_SOURCE`.
- */
 export function argoChartRef(chart: string): {
   readonly repository: string;
   readonly chart: string;
@@ -36,30 +30,18 @@ export function argoChartRef(chart: string): {
 
 export interface ApplicationSpec {
   name: string;
-  /** Where the `Application` object lives: Argo's own namespace. */
   namespace: string;
-  /** The namespace the release's workloads run in. */
   destinationNamespace: string;
-  /** The destination cluster, as Argo names it. */
   server: string;
   project: string;
   repoUrl: string;
   revision: string;
-  /** The installation manifest's App chart reference. */
   chart: string;
   labels: Record<string, string>;
   values: Record<string, unknown>;
-  /**
-   * Admission labels Argo puts on the namespace it creates. Empty leaves
-   * `CreateNamespace` off, so no namespace is created without them.
-   */
   namespaceMetadata: Record<string, string>;
 }
 
-/**
- * The managed namespace gets no tracking annotation: with one, a sync could
- * delete the namespace and every workload in it.
- */
 export function argoApplication(spec: ApplicationSpec): KubernetesObject {
   return {
     apiVersion: APPLICATION.apiVersion,
@@ -78,19 +60,16 @@ export function argoApplication(spec: ApplicationSpec): KubernetesObject {
       source: {
         repoURL: argoRepository(spec.repoUrl),
         targetRevision: spec.revision,
-        // Argo refuses a source that sets both `chart` and `path`.
         ...(chartSourceKind(spec.chart) === OCI_REPOSITORY
           ? { chart: argoChartRef(spec.chart).chart }
           : { path: spec.chart }),
         helm: {
           releaseName: spec.name,
-          // Argo has no values ConfigMap, so values go inline.
           valuesObject: spec.values,
         },
       },
       syncPolicy: {
         automated: { prune: true, selfHeal: true },
-        // With no labels, `CreateNamespace` makes an unprotected namespace.
         ...(Object.keys(spec.namespaceMetadata).length === 0
           ? {}
           : {
@@ -109,7 +88,6 @@ interface ApplicationStatus {
   conditions?: { type?: string; message?: string }[];
 }
 
-/** Conditions that name a cause without reading pods. `Degraded` does not. */
 const CONDITION_REASONS: Record<string, FailureReason> = {
   ComparisonError: 'REJECTED',
   InvalidSpecError: 'REJECTED',
@@ -120,7 +98,6 @@ const CONDITION_REASONS: Record<string, FailureReason> = {
 export function applicationStatus(object: KubernetesObject): DeliveryStatus {
   const status = object.status as ApplicationStatus | undefined;
 
-  // Argo has the object but has not synced it yet.
   if (status === undefined || status.health?.status === undefined) {
     return { phase: 'APPLYING' };
   }
@@ -154,7 +131,6 @@ export function applicationStatus(object: KubernetesObject): DeliveryStatus {
         ? { phase: 'LIVE', detail: status.health.message }
         : { phase: 'WAITING', detail: status.health.message };
     case 'Degraded':
-      // Terminal and silent about the cause, so the adapter reads pods.
       return {
         phase: 'FAILED',
         detail: status.health.message,

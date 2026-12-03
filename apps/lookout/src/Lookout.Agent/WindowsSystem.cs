@@ -6,7 +6,6 @@ using Microsoft.Win32;
 
 namespace Lookout.Agent;
 
-/// <summary>The real machine.</summary>
 public sealed class WindowsSystem : ISystem, IDisposable
 {
     private static readonly TimeSpan ServiceWait = TimeSpan.FromSeconds(60);
@@ -27,7 +26,6 @@ public sealed class WindowsSystem : ISystem, IDisposable
 
     public void WriteText(string path, string content)
     {
-        // A reader such as the textfile collector never sees a half-written file.
         var temp = path + ".tmp";
         File.WriteAllText(temp, content, new System.Text.UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);

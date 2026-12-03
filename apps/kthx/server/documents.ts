@@ -1,8 +1,3 @@
-/**
- * `/api/db`: collections of JSON documents in the site's own database. Every
- * write is one statement, so racing tabs cannot interleave a read and a write.
- * Caller input reaches SQL only as bound parameters.
- */
 import { randomUUID } from 'node:crypto';
 import { type Code, empty, isJson, logCause, ok, refuse } from './http.ts';
 import { QUERY_CANCELED, SiteGone, sqlState, UNIQUE_VIOLATION } from './pg.ts';
@@ -23,21 +18,17 @@ export const MAX_DOC_KEYS = 10_000;
 
 const COLLECTION = /^[a-z0-9_-]{1,64}$/;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** At most eight segments, none needing quotes. */
 const DATA_PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){0,7}$/;
 const ISO =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
 
-/** A caller's copies of these keys are dropped before storing. */
 const SERVER_KEYS = new Set(['id', 'created_at', 'updated_at', 'etag']);
 
 const COLUMNS = 'id, data, etag, created_at, updated_at';
 
-/** Hashes Postgres's canonical text of the value, inside the statement. */
 const etagOf = (expr: string) =>
   `encode(sha256(convert_to((${expr})::text,'UTF8')),'hex')`;
 
-/** Checked inside the statement, against what it is about to store. */
 const fits = (expr: string) =>
   `octet_length((${expr})::text) <= ${MAX_DOC_BYTES}`;
 
@@ -75,21 +66,12 @@ class Params {
   }
 }
 
-// Cast through `text`: bound straight to `::jsonb`, Bun sends a JS string as a
-// JSON string, so `{"a":1}` arrives as a string instead of an object.
 const json = (ref: string) => `(${ref}::text)::jsonb`;
 
-/**
- * `id`, `created_at` and `updated_at` are columns. Any other path chains `->`
- * over one text parameter per segment, which keeps it out of the SQL text.
- */
 interface Field {
-  /** `jsonb` for a path, the column otherwise. */
   readonly value: string;
-  /** For `$like` and `$ilike`. */
   readonly text: string;
   readonly kind: 'jsonb' | 'text' | 'time';
-  /** Wraps a value into the object `data @> …` takes; `null` for a column. */
   readonly contain: ((value: unknown) => unknown) | null;
 }
 
@@ -138,7 +120,6 @@ function isScalar(value: unknown): boolean {
   );
 }
 
-/** Cast the way the field's kind compares. */
 function literal(field: Field, value: unknown, p: Params): string | null {
   if (field.kind === 'jsonb') return p.jsonb(value);
   if (field.kind === 'time') {
@@ -149,7 +130,6 @@ function literal(field: Field, value: unknown, p: Params): string | null {
   return `${p.add(String(value))}::text`;
 }
 
-/** As an array, from one jsonb parameter. */
 function literals(field: Field, values: unknown[], p: Params): string | null {
   if (values.length > MAX_IN_VALUES || !values.every(isScalar)) return null;
   const list = p.jsonb(values);
@@ -163,15 +143,12 @@ function literals(field: Field, values: unknown[], p: Params): string | null {
   return `array(select e from jsonb_array_elements_text(${list}) e)`;
 }
 
-/** `null` when the grammar does not have it. */
 function condition(field: Field, raw: unknown, p: Params): string | null {
   const operator =
     typeof raw === 'object' && raw !== null && !Array.isArray(raw)
       ? Object.keys(raw).find((key) => key.startsWith('$'))
       : undefined;
   if (operator === undefined) {
-    // Containment uses the GIN index but matches `1` inside `[1,2]`, so the
-    // exact comparison runs too.
     const value = literal(field, raw, p);
     if (value === null) return null;
     if (field.contain === null) return `${field.value} = ${value}`;
@@ -240,7 +217,6 @@ function orderOf(raw: unknown, p: Params): string | null {
   if (dir !== 'asc' && dir !== 'desc') return null;
   const field = fieldOf(path, p);
   if (field === null) return null;
-  // `id` last so a page boundary is stable when the ordered values tie.
   return `order by ${field.value} ${dir}, id asc`;
 }
 
@@ -271,7 +247,6 @@ interface Query {
   readonly offset?: unknown;
 }
 
-/** `null` when the grammar rejects the query. */
 function compile(
   collection: string,
   query: Query,
@@ -290,8 +265,6 @@ function compile(
   }
   const order = orderOf(query.orderBy, p);
   if (order === null) return null;
-  // A deep offset means unbounded pagination, so it is refused; a large limit
-  // is only clamped.
   const limit = whole(query.limit, DEFAULT_LIST);
   const offset = whole(query.offset, 0);
   if (limit === null || offset === null || offset > MAX_OFFSET) return null;
@@ -308,7 +281,6 @@ export function isPlainObject(
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Also refuses the keys a prototype-pollution gadget looks for. */
 export function validDocument(
   value: unknown,
 ): value is Record<string, unknown> {
@@ -346,7 +318,6 @@ function tooLarge(data: Record<string, unknown>): boolean {
 }
 
 interface Preconditions {
-  /** The bare etag, `*`, or `null` when no `If-Match` was sent. */
   readonly ifMatch: string | null;
   readonly ifNoneMatchAny: boolean;
 }
@@ -369,10 +340,6 @@ function withEtag(
   });
 }
 
-/**
- * Refuses a body past `limit` while reading it: a chunked body has no
- * `content-length`, and the server-wide ceiling is far above `limit`.
- */
 export async function bodyOf(
   request: Request,
   limit = MAX_BODY_BYTES,
@@ -400,10 +367,6 @@ export async function bodyOf(
   }
 }
 
-/**
- * `segments` is `['', 'api', 'db', collection?, id?]`. `owner` means the request
- * carried the owner's ID token, which `DELETE /api/db/:c` needs.
- */
 export async function dbApi(
   request: Request,
   ctx: Ctx,
@@ -450,7 +413,6 @@ async function route(
     return refuse('INVALID_COLLECTION', ctx.id);
   }
 
-  // `…/query` is a POST sub-path; every other verb on it names a document.
   if (segments.length === 5 && segments[4] === 'query' && method === 'POST') {
     return query(request, ctx, site, collection);
   }
@@ -570,7 +532,6 @@ async function one(
   return withEtag(wire(row), ctx, 200);
 }
 
-/** Checked against a size snapshot up to 10 s old. */
 async function room(
   ctx: Ctx,
   site: string,
@@ -768,7 +729,6 @@ async function remove(
     async (sql) => (await sql.unsafe(text, values)) as { id: string }[],
   );
   if (rows.length === 0) {
-    // A missing document is a 204, unless `If-Match` named a version.
     return ifMatch === null
       ? empty(ctx.id)
       : refuse('PRECONDITION_FAILED', ctx.id);
@@ -782,10 +742,6 @@ async function remove(
   return empty(ctx.id);
 }
 
-/**
- * Why a one-statement update wrote nothing: a missing document, a stale
- * `If-Match`, or a merge over the ceiling. Runs only on the failure path.
- */
 async function refused(
   ctx: Ctx,
   site: string,

@@ -14,9 +14,6 @@ function exitOnConfigError(error: unknown): never {
   throw error;
 }
 
-// The role is read first, so the board never asks for the ringer's
-// ElevenLabs key and tokens, and the ringer never asks for the board's ARI
-// credentials.
 let role: ReturnType<typeof readRole>;
 try {
   role = readRole(process.env);

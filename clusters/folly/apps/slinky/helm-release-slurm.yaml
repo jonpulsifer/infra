@@ -1,8 +1,4 @@
 ---
-# One Slurm cluster, named folly, with six small slurmd workers, two to a
-# Kubernetes node, so a job spreads wide. The login pod and the workers share
-# /shared, an NFS export from forge. No accounting: sacct needs slurmdbd and
-# a MariaDB, which the demos do without.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -23,10 +19,6 @@ spec:
     clusterName: folly
     asciiArt: false
     controller:
-      # The operator's preStop marks a terminating worker down, and its
-      # uncordon after the roll changes the reason but not the state. With
-      # ReturnToService=2 the new slurmd's registration returns the node to
-      # service by itself, so a NodeSet roll needs no hand resume.
       extraConf: |
         ReturnToService=2
       slurmctld:
@@ -53,7 +45,6 @@ spec:
     loginsets:
       folly:
         replicas: 1
-        # The owner's GitHub keys, the same list nix/system/user.nix installs.
         rootSshAuthorizedKeys: |
           ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJewr6lJtffl+uZpnWXTIE5Sd3VeytQRGXKMBv1s5R/v
           ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsqFnVhphlUzbS7ZIPTvB8FnaTKbqBWeapE4K3RSmXV
@@ -74,8 +65,6 @@ spec:
               configMap:
                 name: slinky-demos
                 defaultMode: 0755
-            # forge's NFS export (nix/services/slurm-nfs.nix), the one
-            # filesystem the login pod and the workers share.
             - name: shared
               nfs:
                 server: ${FORGE_IP}
@@ -86,20 +75,10 @@ spec:
     nodesets:
       folly:
         replicas: 6
-        # Without this the operator requires one slurmd per Kubernetes node,
-        # and three of the six would never schedule.
         oversubscribeNode: true
-        # A worker keeps its Kubernetes node, and its Slurm record goes with
-        # its pod: slurmd registers the host's topology, so a pod that moved
-        # to a host with another core count would re-register as invalid.
         pinToNode: true
         pruneSlurmNodeRecords: NodeNotFound
         slurmd:
-          # slurmd advertises the host and reserves what the limits do not
-          # cover as specialized cores and memory, in whole cores: on the
-          # hyper-threaded nodes a limit of 2 CPUs is one core, and a limit of
-          # 1 CPU leaves no usable core at all. The requests stay small, so
-          # idle workers cost the cluster little.
           resources:
             requests:
               cpu: 100m
@@ -120,8 +99,6 @@ spec:
       all:
         enabled: true
     extraObjects:
-      # A JWT for root that the operator refreshes, for slurmrestd from
-      # outside the login pod. The REST demo reads it from this Secret.
       - apiVersion: slinky.slurm.net/v1beta1
         kind: Token
         metadata:

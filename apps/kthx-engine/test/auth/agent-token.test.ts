@@ -1,7 +1,3 @@
-/**
- * Agent tokens. They share the `sessions` table with browser sessions, and
- * neither kind is accepted where the other belongs.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import {
@@ -102,7 +98,6 @@ describe('neither key turns the other lock', () => {
     const clock = movableClock();
     const { deps, sessionToken } = await enrolled(clock);
 
-    // The session is live, so the refusal below is about the surface.
     expect(await resolveSession(cookie(sessionToken), deps)).not.toBeNull();
     expect(await resolveAgentToken(bearer(sessionToken), deps)).toBeNull();
   });
@@ -134,7 +129,6 @@ describe('neither key turns the other lock', () => {
     const { deps, principal } = await enrolled(clock);
     const { token } = await openAgentToken(deps, principal);
 
-    // The kind is in the query's `where`, so the header cannot change it.
     expect(await resolveSession(cookie(token), deps)).toBeNull();
   });
 });
@@ -204,7 +198,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
     const clock = movableClock();
     const { deps, principal } = await enrolled(clock);
 
-    // Enrolment has already opened a browser session for this user.
     expect(await listAgentTokens(deps, principal.id)).toHaveLength(0);
   });
 
@@ -232,7 +225,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
 
   describe('what a row remembers about being used', () => {
     test('a token nobody has presented has no last use at all', async () => {
-      // Null means never used. An epoch date would sort as the oldest use.
       const clock = movableClock();
       const { deps, principal } = await enrolled(clock);
       await openAgentToken(deps, principal);
@@ -264,7 +256,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
     });
 
     test('the newest use replaces the last, because this is not a log', async () => {
-      // The row keeps only the latest use; history belongs to the audit trail.
       const clock = movableClock();
       const { deps, principal } = await enrolled(clock);
       const { token } = await openAgentToken(deps, principal);
@@ -280,8 +271,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
     });
 
     test('the caller cannot spend the column on an unbounded header', async () => {
-      // Whoever holds the token chooses both headers, so the server bounds
-      // them: 45 is the longest IPv6 text form.
       const clock = movableClock();
       const { deps, principal } = await enrolled(clock);
       const { token } = await openAgentToken(deps, principal);
@@ -311,8 +300,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
     });
 
     test('a token that does not resolve stamps nothing', async () => {
-      // lastUsedAt is updated by the id the lookup matched, so an expired
-      // token, whose row still exists, updates nothing.
       const clock = movableClock();
       const { deps, principal } = await enrolled(clock);
       const { token } = await openAgentToken(deps, principal);
@@ -327,8 +314,6 @@ describe('a token you cannot list is a token you cannot revoke', () => {
     });
 
     test('a browser session is never stamped, because nothing lists one', async () => {
-      // A cookie is resolved on every UI request, so recording its use would
-      // cost a write per page view for a row no screen shows.
       const clock = movableClock();
       const { deps, sessionToken } = await enrolled(clock);
       await resolveSession(cookie(sessionToken), deps);

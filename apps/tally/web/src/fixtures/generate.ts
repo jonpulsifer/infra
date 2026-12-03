@@ -1,6 +1,3 @@
-// Deterministic synthetic ledger: a Halifax household, 2021-01 to 2026-10.
-// Nothing here is real. Same seed, same ledger, every load.
-
 import type {
   Account,
   BalanceAssertion,
@@ -218,10 +215,8 @@ type MerchantSpec = {
   merchant: string;
   categoryId: string;
   account: string;
-  /** Mean spend and spread. */
   mean: number;
   sd: number;
-  /** Expected occurrences per month. */
   perMonth: number;
   from?: string;
   to?: string;
@@ -547,13 +542,8 @@ const UNKNOWN_DESCRIPTORS = [
   'ZEHRS? NO: SOBEYS LIQUOR',
 ];
 
-/** The synthetic ledger and the import preview waiting on it. */
 export type Synthetic = { ledger: Ledger; preview: ImportPreview };
 
-/**
- * The preview's rows are October's exports; they are not in the ledger until
- * the preview is applied, exactly as with a server.
- */
 export function buildLedger(seed = 1337): Synthetic {
   const rnd = mulberry32(seed);
   const gauss = () => {
@@ -590,7 +580,6 @@ export function buildLedger(seed = 1337): Synthetic {
     });
   };
 
-  // Salary: twice a month, grows a little each January.
   for (const m of months) {
     const year = m.getUTCFullYear();
     const net = 3900 + (year - 2021) * 190;
@@ -606,7 +595,6 @@ export function buildLedger(seed = 1337): Synthetic {
         categoryId: 'salary',
       });
     }
-    // Partner income, monthly from 2023.
     if (year >= 2023) {
       const d = new Date(Date.UTC(year, m.getUTCMonth(), 25));
       if (d <= END)
@@ -619,7 +607,6 @@ export function buildLedger(seed = 1337): Synthetic {
           categoryId: 'salary',
         });
     }
-    // Interest on savings.
     const di = new Date(Date.UTC(year, m.getUTCMonth() + 1, 0));
     if (di <= END)
       push({
@@ -632,7 +619,6 @@ export function buildLedger(seed = 1337): Synthetic {
       });
   }
 
-  // Merchant spend.
   for (const spec of MERCHANTS) {
     for (const m of months) {
       const ms = iso(m);
@@ -663,7 +649,6 @@ export function buildLedger(seed = 1337): Synthetic {
   for (const t of txns)
     if (t.source === 'model') t.confidence = round2(0.72 + rnd() * 0.27);
 
-  // A handful of uncategorised oddities each year.
   for (const m of months) {
     if (rnd() < 0.25) {
       const d = addDays(m, Math.floor(rnd() * 28));
@@ -685,7 +670,6 @@ export function buildLedger(seed = 1337): Synthetic {
     }
   }
 
-  // Credit-card payments: pay last month's balance from chequing, both legs.
   for (const card of ['amex', 'td-visa']) {
     for (const m of months.slice(1)) {
       const prev = new Date(
@@ -722,7 +706,6 @@ export function buildLedger(seed = 1337): Synthetic {
     }
   }
 
-  // Savings and investment contributions, both legs.
   for (const m of months) {
     const d = addDays(m, 1);
     if (d > END) continue;
@@ -788,7 +771,6 @@ export function buildLedger(seed = 1337): Synthetic {
     }
   }
 
-  // House purchase: down payment out of savings, mortgage principal.
   push({
     accountId: 'rbc-sav',
     date: '2022-06-15',
@@ -799,7 +781,6 @@ export function buildLedger(seed = 1337): Synthetic {
     tags: ['house'],
   });
 
-  // The old Scotiabank account: a thin 2021 history, closed in March 2022.
   for (const m of months.filter((m) => iso(m) < '2022-04')) {
     const d = addDays(m, 10);
     push({
@@ -836,7 +817,6 @@ export function buildLedger(seed = 1337): Synthetic {
     a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1,
   );
 
-  // Holdings: quarterly snapshots. Early ones come from scanned statements.
   const holdings: HoldingSnapshot[] = [];
   const quarters = months.filter((m) => m.getUTCMonth() % 3 === 2);
   let tfsaUnits = 180;
@@ -899,7 +879,6 @@ export function buildLedger(seed = 1337): Synthetic {
     holdings.push(tf, rr);
   }
 
-  // House valuations and mortgage balance assertions.
   const valuations: Valuation[] = [
     {
       accountId: 'house',
@@ -953,7 +932,6 @@ export function buildLedger(seed = 1337): Synthetic {
       ok: true,
     });
   }
-  // One chequing statement that does not reconcile: a missing export.
   assertions.push({
     accountId: 'rbc-chq',
     date: '2023-08-31',
@@ -986,7 +964,6 @@ export function buildLedger(seed = 1337): Synthetic {
     hits: txns.filter((t) => t.merchant === m.merchant).length,
   }));
 
-  // Import preview: October's new exports plus one scanned statement.
   const previewTxns = txns.filter((t) => t.date >= '2026-10-01');
   const dupA = previewTxns.find((t) => t.merchant === 'Sobeys');
   const dupB = previewTxns.find((t) => t.merchant === 'Amazon');

@@ -19,7 +19,6 @@ describe('zip', () => {
       archive.byteLength,
     );
     expect(view.getUint32(14, true)).toBe(0x3610a686);
-    // Method 0 is stored, so both sizes are the input's length.
     expect(view.getUint16(8, true)).toBe(0);
     expect(view.getUint32(18, true)).toBe(5);
     expect(view.getUint32(22, true)).toBe(5);

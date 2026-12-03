@@ -14,21 +14,15 @@ export const PERIOD_KEYS: PeriodKey[] = [
 export type Period = {
   key: PeriodKey;
   label: string;
-  /** ISO dates, inclusive. */
   from: string;
   to: string;
-  /** Month keys, inclusive. */
   fromM: string;
   toM: string;
-  /** Months inside the period. */
   months: string[];
-  /** Months a monthly chart shows: the period, padded to at least a year. */
   window: string[];
-  /** The month before `from`, used for deltas, when the ledger reaches it. */
   priorM: string | null;
 };
 
-/** The last full calendar year before the one the ledger ends in. */
 export function lastYear(asOf: string) {
   return String(Number(asOf.slice(0, 4)) - 1);
 }

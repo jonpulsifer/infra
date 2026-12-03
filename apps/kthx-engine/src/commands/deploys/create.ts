@@ -1,8 +1,3 @@
-/**
- * `createDeploy` writes an intent to change what is live at one
- * Component@Target. It applies nothing and dispatches no build: the deploy loop
- * picks the row up.
- */
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
@@ -57,9 +52,7 @@ export interface CreateDeployResult {
   readonly targetId: string;
   readonly buildId: number;
   readonly phase: 'PENDING';
-  /** The Build desired here before this intent, or `null` on a first deploy. */
   readonly supersededBuildId: number | null;
-  /** A hash of the config this attempt delivers, never the config itself. */
   readonly configVersion: string;
 }
 
@@ -67,21 +60,11 @@ export interface DeployPreconditions {
   readonly componentId: string;
   readonly targetId: string;
   readonly buildId: number;
-  /**
-   * Captured at intent time, so a rollback places what its Deploy recorded, not
-   * what the Component and config rows say today.
-   */
   readonly desired: DesiredDocument;
-  /** A hash of `desired.config`, stored because the UI lists it. */
   readonly configVersion: string;
-  /** Skip the App lock; carried so `placeIntent` re-checks it the same way. */
   readonly bypassLock?: boolean;
 }
 
-/**
- * The same preconditions with a new config document, for a config change that
- * deploys what was just written. Nothing else in the release changes.
- */
 export function deliveringConfig(
   value: DeployPreconditions,
   config: PinnedConfig,
@@ -93,11 +76,6 @@ export function deliveringConfig(
   };
 }
 
-/**
- * The same preconditions redelivering a rollback's config, plus its schedule,
- * command and args where it had them. Exposure, reach, auth and datastores stay
- * as they are today.
- */
 export function deliveringRelease(
   value: DeployPreconditions,
   previous: {
@@ -112,8 +90,6 @@ export function deliveringRelease(
     desired: {
       ...value.desired,
       config: was.config,
-      // Conditional: a field the old release lacked keeps today's value
-      // instead of becoming undefined.
       ...(was.schedule === undefined ? {} : { schedule: was.schedule }),
       ...(was.command === undefined ? {} : { command: was.command }),
       ...(was.args === undefined ? {} : { args: was.args }),
@@ -146,10 +122,6 @@ export const createDeploy: Command<
   return placeIntent(context, checked.value);
 };
 
-/**
- * Names the pinned config keys the store can no longer describe, or `null`.
- * A rollback past a reaped version would otherwise come up unconfigured.
- */
 async function unresolvedPins(
   context: CommandContext,
   checked: DeployPreconditions,
@@ -164,14 +136,12 @@ async function unresolvedPins(
   if (target === undefined) return null;
 
   const adapter = storeOfRecordOf(context, target);
-  // No store of record means no versions to check, not reaped ones.
   if (adapter === null) return null;
   const store = context.adapters.store(adapter);
   if (store === null) return null;
 
   const gone: string[] = [];
   for (const entry of config) {
-    // In document order. A throw propagates: an outage is not a reaped version.
     if ((await store.describe(entry.secret)) === null) gone.push(entry.name);
   }
   if (gone.length === 0) return null;
@@ -183,21 +153,12 @@ async function unresolvedPins(
   );
 }
 
-/**
- * Writes the intent in one transaction that opens with a locking read on the
- * desired row, so two deploys of one pair serialize.
- */
 export async function placeIntent(
   context: CommandContext,
   checked: DeployPreconditions,
-  /** A veto run under the lock: a sentence refuses, `null` proceeds. */
   guard?: (
     desiredBuildId: number | null,
   ) => string | null | Promise<string | null>,
-  /**
-   * A write on the intent's transaction, after the desired row points at the
-   * new Deploy. A throw rolls the intent back with it.
-   */
   onPlaced?: (
     tx: Pick<Database, 'update'>,
     placed: {
@@ -206,15 +167,12 @@ export async function placeIntent(
     },
   ) => Promise<void>,
 ): Promise<CommandResult<CreateDeployResult>> {
-  // Outside the transaction: this asks the store while holding no row lock.
   const unresolved = await unresolvedPins(context, checked);
   if (unresolved !== null) return failed('NOT_DEPLOYABLE', unresolved);
 
   const now = context.clock.now();
 
   const placed = await context.db.transaction(async (tx) => {
-    // Insert first, so a concurrent first deploy blocks on the unique index
-    // until this commits instead of failing on it.
     await tx
       .insert(componentTargetDesired)
       .values({
@@ -237,8 +195,6 @@ export async function placeIntent(
 
     const supersededBuildId = desired?.desiredBuildId ?? null;
 
-    // The App lock again, under the pair's lock, so a rollback's hold is seen.
-    // A plain read: FOR SHARE would deadlock two rollbacks on different pairs.
     const [app] = await tx
       .select({
         id: apps.id,
@@ -261,8 +217,6 @@ export async function placeIntent(
       return { vetoed, deployId: null, supersededBuildId: null };
     }
 
-    // A first deploy sets the placement. Only when unset, so a rollback or
-    // config change aimed at a retired pair never moves a placed Component.
     await tx
       .update(components)
       .set({ placedTargetId: checked.targetId })
@@ -282,7 +236,6 @@ export async function placeIntent(
         phase: 'PENDING',
         desired: checked.desired,
         configVersion: checked.configVersion,
-        // Pushes carry the auto-deploy principal, telling a push from a press.
         requestedBy: context.principal.id,
         createdAt: now,
         updatedAt: now,
@@ -318,15 +271,10 @@ export async function placeIntent(
   });
 }
 
-/**
- * Checks made before the lock: none can change to make a committed intent
- * wrong, except the App lock, which `placeIntent` asks again.
- */
 export async function checkDeployable(
   input: CreateDeployInput,
   context: CommandContext,
   options: {
-    /** For a rollback, the one intent the App lock does not hold. */
     readonly bypassLock?: boolean;
   } = {},
 ): Promise<DeployCheck> {
@@ -346,11 +294,9 @@ export async function checkDeployable(
     .from(apps)
     .where(eq(apps.id, component.appId));
   if (app === undefined) {
-    // Unreachable while the foreign key holds.
     return refuse('NOT_FOUND', `Component ${component.name} has no App`);
   }
 
-  // The operator's lock refuses first, in their own words.
   if (app.lockReason !== null && !options.bypassLock) {
     return refuse('NOT_DEPLOYABLE', lockedSentence(app.name, app.lockReason));
   }
@@ -392,7 +338,6 @@ export async function checkDeployable(
     );
   }
 
-  // Policy is read at every placement, rollback included.
   if (build.artifactType === 'image') {
     const requiredLevel = target.minBuildLevel ?? DEFAULT_MINIMUM_BUILD_LEVEL;
     if (build.verifiedBuildLevel === null || build.signature === null) {
@@ -407,8 +352,6 @@ export async function checkDeployable(
         `Build ${build.id} achieved verified Build Level ${build.verifiedBuildLevel}, and ${targetRowLabel(target)} currently requires L${requiredLevel}`,
       );
     }
-    // Re-verified before any intent is written; every image adapter relies on
-    // this gate. A signature that does not verify fails closed.
     const admitted = await context.adapters.supplyChain().verifySignature({
       artifactDigest: build.artifactDigest,
       signature: build.signature,
@@ -422,8 +365,6 @@ export async function checkDeployable(
     }
   }
 
-  // Accept-list membership, not equality with what a fresh build here would
-  // take: Vercel prefers vercel-output and still serves plain files.
   const placement = placementTargetOf(target, {
     artifactTypes:
       context.adapters.deploy(target.adapter)?.artifactTypes ?? null,
@@ -437,8 +378,6 @@ export async function checkDeployable(
     );
   }
 
-  // Reach is a network boundary, so it binds here too. Only reach and auth:
-  // other exclusions, such as UNHEALTHY, would block a rollback.
   const unserved = reachExclusions(placement.capabilities, component);
   if (unserved.length > 0) {
     const why = unserved
@@ -456,8 +395,6 @@ export async function checkDeployable(
     );
   }
 
-  // Also checked in placeComponent. A deploy straight at an unplaced Target
-  // would otherwise come up green and missing its config.
   const migration = await migrationFor(
     context.db,
     context,
@@ -483,8 +420,6 @@ export async function checkDeployable(
     .from(datastores)
     .where(eq(datastores.appId, app.id));
 
-  // A Datastore's credential reaches only its own vessel; elsewhere the pod
-  // sits in CreateContainerConfigError and the Deploy reports a timeout.
   const elsewhere = attached.filter((row) => row.vesselId !== target.vesselId);
   if (elsewhere.length > 0) {
     return refuse(
@@ -514,28 +449,23 @@ export async function checkDeployable(
         component: component.name,
         target: targetRowLabel(target),
         kind: component.kind,
-        // Absent, not null: the chart branches on emptiness.
         ...(component.expose === null ? {} : { expose: component.expose }),
         reach: component.reach,
         auth: component.auth,
         ...(component.schedule === null
           ? {}
           : { schedule: component.schedule }),
-        // Null on the row means the image's own entrypoint.
         ...(component.command === null ? {} : { command: component.command }),
         ...(component.args === null ? {} : { args: component.args }),
         config: config.document,
-        // Absent when empty, like documents stored before datastores existed.
         ...(attached.length === 0
           ? {}
           : {
               datastores: attached.map((row) => ({
-                // Nothing downstream sees the engine, only its variable.
                 name: DATASTORE_VARIABLE[row.engine],
                 connection: row.connectionRef as string,
               })),
             }),
-        // Nothing detects a platform or size yet; this is where that would go.
         requirements: { platform: DEFAULT_PLATFORM, resources: {} },
       },
     },

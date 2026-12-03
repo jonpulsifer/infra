@@ -1,74 +1,4 @@
 #!/usr/bin/env bash
-# Boots the Asterisk the PBX image ships against each site's rendered config,
-# with no route off the machine, and fails on what a PBX change must never
-# break:
-#
-#   1. the Asterisk is the one nix/images/asterisk.nix builds, at the version
-#      the Deployment's image tag pins;
-#   2. the config renders the way the pod renders it — the overlay's own
-#      render-config script over its own mounts, with a dummy for every PBX_*
-#      value the pod's env provides, and again with every optional secret
-#      dropped and every empty pbx-env literal kept empty, since a 1Password
-#      item that does not exist yet, or a value the owner has yet to fill in,
-#      must still boot;
-#   3. every PJSIP object the config declares loads, identifies included, the
-#      modules a call needs run and are not noloaded, the ones modules.conf
-#      refuses do not load, nothing logs an error against a shipped config
-#      file, the dialplan reloads clean, and a site that ships ari.conf has
-#      ARI on with at least one user, every one limited to GET, and no
-#      outbound websocket;
-#   4. every handset line still sends 911, 933, ten and eleven digits, *97 and
-#      0 through the `_[*0-9]!` pattern to its own voip.ms trunk, nothing
-#      else rings a line HANDSET does not name, every exact code beside that
-#      pattern is a star code into [toybox], and on folly a 911 sets
-#      GLOBAL(LAST911);
-#   5. nothing reachable from a context an inbound call starts in dials a
-#      trunk, runs a shell, spies, or grants a transfer (pbx-inbound-walk.awk),
-#      Transfer() names only a literal sip: URI to a short extension, and an
-#      ElevenLabs trunk refuses transfers and lands in [from-elevenlabs];
-#   6. a site with [pbx-event] logs the line Grafana and the smiirl parse;
-#   7. on folly, one trunk is screened and line 1's never is, an open line, a
-#      contact and a 911 callback ring unanswered, a stranger on a screened
-#      line hears the press-5 prompt and then the troll agent, a stranger who
-#      hangs up on the prompt is counted, a caller who pressed 5 rings the
-#      handset as [5] with the Human ring, every call that rings the handset,
-#      and only those, sets an adaptive jitterbuffer before its Dial, a
-#      screened stranger is offered to offsite with Transfer() before the
-#      agent's trunk only while PBX_TROLL_EXTENSION is set and the day's
-#      twenty have room, with a time limit and a hangup handler that counts
-#      it, a refused transfer falls through to the agent with both undone, a
-#      challenged one and one that runs out of time go to a sink, one voip.ms
-#      takes hangs up and counts without a held line, the desk demo is never
-#      transferred, a caller the agent does not take (its trunk refusing, its
-#      Secret absent, two calls already on it, or its twenty a day used) is
-#      held in a spam sink with the ten-minute cap and its hangup handler and
-#      logs one held line, the agent's leg carries the mode and caller
-#      headers its pre-dial handler adds, the agent's hangup handler logs and
-#      counts only a call the agent answered, a third stranger on a line
-#      screening two is refused unanswered, a fourth held caller hears
-#      goodbye, the INVITE to the handset carries the Alert-Info its pre-dial
-#      handler adds, every trunk takes voip.ms's DID-form INVITE by
-#      its own X-Dest-User header and never by its From user, and every prompt
-#      the dialplan plays is in the ConfigMap mounted for it.
-#   8. on offsite, the one trunk identifies by its own X-Dest-User header
-#      alone, a caller entering [from-voipms] at `s`, at a one-digit extension
-#      or at a DID's digits is dialled to the agent at the rendered number with
-#      its mode and caller headers, a caller the agent does not take or one
-#      over its two calls or its twenty a day is refused and never answered,
-#      the pbx-event helper names a PJSIP channel's endpoint as its line, and
-#      the agent's hangup handler counts only a call the agent answered.
-#
-# Usage: pbx-check.sh [site...]. The sites default to every
-# clusters/<site>/apps/pbx. PBX_CHECK_KEEP=1 keeps the work directory.
-#
-# The rendered config reaches no one. Every SIP and HTTP host is rewritten to
-# 127.0.0.1 and asserted before boot, and Asterisk runs in a network namespace
-# that has only loopback. A workstation on folly's network shares its public
-# address, and a REGISTER from there with a dummy password can get that
-# address blocked by voip.ms, which takes every line down with it, 911
-# included. Where an unprivileged namespace (`unshare -rn`) is unavailable the
-# check refuses to boot, unless PBX_CHECK_HOST_NETWORK=1 accepts the rewrite
-# and its assertion as the only guard. Asterisk binds loopback in both cases.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -79,8 +9,6 @@ ARI_USERS="$ROOT/.github/scripts/pbx-ari-users.awk"
 SYSTEM=x86_64-linux
 HANDSET_CONTEXT=from-handset
 HANDSET_PATTERN='_[*0-9]!'
-# Each handset line must send every one of these through HANDSET_PATTERN,
-# unchanged, to Dial(PJSIP/<number>@<its TRUNK>,60).
 GOLDEN_NUMBERS=(911 933 6135550123 16135550123 '*97' 0)
 REQUIRED_MODULES=(
   res_pjsip.so chan_pjsip.so res_pjsip_session.so res_pjsip_sdp_rtp.so
@@ -91,15 +19,8 @@ REQUIRED_MODULES=(
   codec_g722.so codec_ulaw.so
   app_read.so app_playback.so app_waitforsilence.so res_musiconhold.so
   func_groupcount.so func_timeout.so app_exec.so func_logic.so func_strings.so
-  # The offsite hand-off, and the handset's jitterbuffer with the timer it
-  # runs on: with no timing module, JITTERBUFFER() sets nothing and logs nothing.
   app_transfer.so res_pjsip_refer.so func_jitterbuffer.so res_timing_timerfd.so
 )
-# A second dial tone, a shell, SIP over the metrics port's WebSocket, ARI's
-# config reader and the two functions that read the same fields, each of which
-# hands the trunk passwords to anyone with ARI's password, and ARI's events
-# socket, which runs REST requests no network policy sees; modules.conf
-# refuses them on every site.
 FORBIDDEN_MODULES=(
   app_disa.so app_system.so func_shell.so res_pjsip_transport_websocket.so
   res_ari_asterisk.so res_ari_events.so func_sorcery.so func_config.so
@@ -164,8 +85,6 @@ resolve_toolchain() {
   ENVSUBST_BIN="$(nix_out gettext)/bin"
   IP="$(nix_out iproute2)/bin/ip"
 
-  # The image and this check share nixpkgs by construction; this proves it, so
-  # a future image that pins its own Asterisk cannot leave the check behind.
   local image_drv asterisk_drv
   image_drv=$(nix eval --raw ".#packages.$SYSTEM.asterisk-image.drvPath")
   asterisk_drv=$(nix eval --raw ".#legacyPackages.$SYSTEM.asterisk.drvPath")
@@ -187,8 +106,6 @@ pick_isolation() {
   fi
 }
 
-# --- render --------------------------------------------------------------
-
 dummy_for() {
   case $1 in
     *_IP | *_SERVER | *_HOST | *_DOMAIN) echo 127.0.0.1 ;;
@@ -198,7 +115,6 @@ dummy_for() {
   esac
 }
 
-# The one document of kind $1 named $2 in the site's render.
 doc() { KIND="$1" NAME="$2" yq 'select(.kind == strenv(KIND) and .metadata.name == strenv(NAME))' "$STREAM"; }
 
 render() {
@@ -211,8 +127,6 @@ render() {
     return 1
   fi
 
-  # One document per file. A yq query over the multi-document stream pads its
-  # output with a separator for every document that did not match.
   local pod="$SITE_DIR/pod.yaml" init="$SITE_DIR/render-config.yaml"
   yq 'select(.kind == "Deployment" and .metadata.name == "pbx") | .spec.template.spec' "$STREAM" >"$pod"
   yq '.initContainers[] | select(.name == "render-config")' "$pod" >"$init"
@@ -239,7 +153,6 @@ render() {
   fi
   local script=${BASH_REMATCH[1]}
 
-  # Every configMap the init container mounts, at its mount path under root/.
   local -a rewrites=()
   local mount volume cm key
   while IFS=$'\t' read -r mount volume; do
@@ -250,16 +163,10 @@ render() {
     if [[ -n $cm ]]; then
       doc ConfigMap "$cm" >"$SITE_DIR/doc.yaml"
       while IFS= read -r key; do
-        # yq ends every string with a newline of its own.
         K="$key" yq '.data[strenv(K)]' "$SITE_DIR/doc.yaml" | head -c -1 >"$SITE_DIR/root$mount/$key"
       done < <(yq '.data // {} | keys | .[]' "$SITE_DIR/doc.yaml")
       continue
     fi
-    # An emptyDir is where render-config writes its output, not an input this
-    # check populates. Anything else (a Secret, a projected volume) is an
-    # input this check cannot model; leaving it an empty directory would let
-    # render-config either fail confusingly or silently skip what it expected
-    # there, so this fails loudly instead of skipping it.
     if [[ $(V="$volume" yq '.volumes[] | select(.name == strenv(V)) | has("emptyDir")' "$pod") == true ]]; then
       continue
     fi
@@ -273,8 +180,6 @@ render() {
     return 1
   }
 
-  # The pod's env: envFrom in order, then env. A ConfigMap literal is used as
-  # is unless Flux would have substituted it; a Secret key gets a dummy.
   local -A env=()
   local cm_name secret_name secret_optional k v
   while IFS=$'\t' read -r cm_name secret_name secret_optional; do
@@ -284,8 +189,6 @@ render() {
       while IFS=$'\t' read -r k v; do
         [[ -n $k ]] || continue
         [[ $v == *"\${"* ]] && v=$(dummy_for "$k")
-        # An empty literal is one the owner fills in later, which makes it an
-        # optional value: the full render gets a dummy, the degraded one none.
         if [[ -z $v && $mode == full ]]; then
           v=$(dummy_for "$k")
           HAS_OPTIONAL=1
@@ -293,8 +196,6 @@ render() {
         env[$k]=$v
       done < <(yq '.data // {} | to_entries | .[] | [.key, .value] | @tsv' "$SITE_DIR/doc.yaml")
     elif [[ $secret_name != - ]]; then
-      # Degraded mode models the item this Secret comes from not existing yet:
-      # drop the whole source, not just its keys, the way ESO would.
       if [[ $mode == degraded && $secret_optional == true ]]; then continue; fi
       N="$secret_name" yq 'select(.kind == "ExternalSecret" and (.spec.target.name // .metadata.name) == strenv(N))' "$STREAM" >"$SITE_DIR/doc.yaml"
       if [[ -s $SITE_DIR/doc.yaml ]]; then
@@ -322,8 +223,6 @@ render() {
   done < <(printf '%s\n' "${rewrites[@]}" | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)
   sed "${sed_args[@]}" "$SITE_DIR/root$script" >"$SITE_DIR/render.sh"
   for k in "${!env[@]}"; do assignments+=("$k=${env[$k]}"); done
-  # What the dialplan sees, a ConfigMap literal in both renders: the transfer
-  # checks below follow it rather than the render mode.
   TROLL_EXTENSION=${env[PBX_TROLL_EXTENSION]:-}
 
   if ! env -i PATH="$ENVSUBST_BIN:$PATH" "${assignments[@]}" bash "$SITE_DIR/render.sh" >"$SITE_DIR/render.log" 2>&1; then
@@ -338,8 +237,6 @@ render() {
   fi
   say "    rendered $(cd "$ETC" && echo *.conf)"
 }
-
-# --- localize: nothing in the rendered config may leave this machine -------
 
 localize() {
   local f
@@ -398,11 +295,6 @@ localize() {
   assert_loopback
 }
 
-# A noload here is silent: the module just is not there, and nothing a boot
-# logs counts it. res_pjsip*/chan_pjsip* are how a handset registers, gets
-# identified and answers voip.ms's digest challenge, so any of them missing
-# breaks a real call while every check here keeps passing. FORBIDDEN_MODULES
-# are the exception: the boot check requires those absent.
 check_no_pjsip_noload() {
   local offenders
   offenders=$(awk -v forbidden="${FORBIDDEN_MODULES[*]}" '
@@ -418,8 +310,6 @@ check_no_pjsip_noload() {
   [[ -z $offenders ]] || fail "modules.conf noloads a PJSIP module a handset call needs" "${offenders//$ETC\//}"
 }
 
-# Every SIP and HTTP URI and every host-bearing key must name loopback, or
-# nothing boots.
 assert_loopback() {
   local offenders
   offenders=$(awk '
@@ -466,15 +356,11 @@ assert_loopback() {
   fi
 }
 
-# --- boot ------------------------------------------------------------------
-
 boot() {
   local log="$SITE_DIR/asterisk.log" ctl="$SITE_DIR/run/asterisk.ctl" i
-  # A Unix socket path over 108 bytes is silently truncated.
   ((${#ctl} < 100)) || die "socket path too long ($ctl); set TMPDIR to a shorter directory"
   case $ISOLATION in
     netns)
-      # Loopback up, and proof there is no route anywhere else, before exec.
       # shellcheck disable=SC2016 # expanded by the inner shell
       unshare -rn -- bash -c '
         "$1" link set lo up || exit 1
@@ -503,16 +389,10 @@ boot() {
   fi
 }
 
-# WARNING and ERROR lines from the given log text that are about this config.
-# A line qualifies when it names a shipped file, or when it comes from the
-# config, dialplan, PJSIP or media code and names no other module's .conf.
-# Modules nothing configures log the rest on every boot. $2 narrows the
-# sources.
 config_errors() {
   local text=$1 sources=${2:-'config|config_options|sorcery|res_sorcery_config|pbx|pbx_config|chan_pjsip|res_pjsip[a-z_]*|res_pjsip/[a-z_]+|res_rtp_asterisk|rtp_engine|res_srtp|res_prometheus|http|logger'}
   local shipped
   shipped=$(cd "$ETC" && printf '%s\n' *.conf | sed 's/\./\\./g' | paste -sd'|')
-  # Passed through the environment, because awk -v would eat the regex escapes.
   SHIPPED="^($shipped)$" SOURCES="^($sources)\\.c$" awk '
     !/(WARNING|ERROR)\[[0-9]+\]/ { next }
     {
@@ -535,7 +415,6 @@ check_boot_log() {
   local log="$SITE_DIR/asterisk.log" boot_text errors line mod base
   boot_text=$(sed '/^Asterisk Ready\./q' "$log")
   errors=$(config_errors "$boot_text")
-  # A module that declines while its own config file ships is broken, not idle.
   while IFS= read -r line; do
     mod=${line%% declined to load*}
     mod=${mod##* }
@@ -564,13 +443,6 @@ check_boot_log() {
   if ((${#loaded[@]})); then fail "modules.conf must refuse these, and they loaded" "${loaded[@]}"; fi
 }
 
-# ARI, on a site that ships ari.conf, is for reading. A user without
-# read_only could originate a call from the PBX, or hang one up, with nothing
-# but its password. read_only is not the whole of it: a GET of a channel
-# variable still runs a dialplan function, SET() included, so the site's
-# network policy limits the paths, and FORBIDDEN_MODULES closes the events
-# socket. An outbound websocket is that socket the other way round, and runs
-# every REST request its far end sends.
 check_ari() {
   [[ -f $ETC/ari.conf ]] || return 0
   ast 'ari show status' | grep -Eq '^Enabled:[[:space:]]+Yes' || fail "ari.conf ships but ARI is not enabled"
@@ -585,8 +457,6 @@ check_ari() {
   fi
 }
 
-# --- PJSIP: declared vs loaded --------------------------------------------
-
 flatten() {
   local file=$1 line target
   while IFS= read -r line || [[ -n $line ]]; do
@@ -600,8 +470,6 @@ flatten() {
   done <"$file"
 }
 
-# "type<TAB>name" for every non-template section, its type inherited from its
-# templates when it has none of its own.
 declared_objects() {
   flatten "$ETC/pjsip.conf" | awk '
     function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
@@ -666,10 +534,6 @@ check_pjsip_objects() {
   [[ -n $missing ]] || say "    all $(wc -l <<<"$declared") declared PJSIP objects loaded, $(wc -w <<<"$ENDPOINTS") of them endpoints"
 }
 
-# A site's ElevenLabs trunk bridges its callers to a far end this lab does not
-# run. allow_transfer = no is the endpoint's half of the rule that a caller is
-# never transferred, and the walker holds the dialplan's; from-elevenlabs is
-# the context that hangs up anything ElevenLabs sends.
 check_agent_trunk() {
   grep -qxF elevenlabs <<<"$ENDPOINTS" || return 0
   local show transfer ctx
@@ -683,8 +547,6 @@ check_agent_trunk() {
       "allow_transfer: ${transfer:-unset}" "context: ${ctx:-unset}"
   fi
 }
-
-# --- 911 through the handset pattern -------------------------------------
 
 endpoint_param() { awk -v key="$2" '$1 == key && $2 == ":" { $1 = ""; $2 = ""; sub(/^ +/, ""); print; exit }' <<<"$1"; }
 
@@ -710,11 +572,6 @@ check_reload_and_handsets() {
   done
   INBOUND_ROOTS="${roots[*]}"
 
-  # The reverse of the TRUNK check above: every endpoint that is not itself a
-  # handset line must ring one of the declared lines, or ring none. A caller's
-  # own DID set as HANDSET would let that caller originate an outbound call on
-  # whatever endpoint names it — toll fraud a golden-number Dial never sees,
-  # since it originates on the handset side, not the trunk side.
   local lines_nl
   lines_nl=$(printf '%s\n' "${lines[@]}")
   for ep in $ENDPOINTS; do
@@ -731,14 +588,11 @@ check_reload_and_handsets() {
     # shellcheck disable=SC2016 # ${EXTEN} is Asterisk's
     printf '[pbx-check-%s]\nexten => %s,1,Set(TRUNK=%s)\n same => n,Goto(%s,${EXTEN},1)\n\n' \
       "${lines[i]}" "$HANDSET_PATTERN" "${trunks[i]}" "$HANDSET_CONTEXT" >>"$ETC/pbx-check.conf"
-    # The handset dials 911 on line 1, so 911 calls back on line 1's trunk.
     if [[ ${lines[i]} == line1 ]] && printf '%s\n' "${screened[@]}" | grep -qxF "${trunks[i]}"; then
       fail "${trunks[i]} sets SCREEN=yes, but line1 dials 911 on it, so a callback from 911 would be screened"
     fi
   done
   if [[ $site == folly ]]; then
-    # The inbound probes set SCREEN themselves, so only this sees a trunk
-    # that lost its set_var.
     ((${#screened[@]})) || fail "no trunk sets SCREEN=yes, so no line asks a stranger to press 5"
     printf '%s\n' "${INBOUND_PROBE_CONTEXT[@]}" '' >>"$ETC/pbx-check.conf"
   fi
@@ -759,8 +613,6 @@ check_reload_and_handsets() {
     fail "the dialplan did not reload clean" "$reply" "$errors"
   fi
 
-  # folly is the office phone's site, so it must keep a handset context; any
-  # site that has one must have a line in it that loaded.
   if ((${#lines[@]} == 0)); then
     if [[ $site == folly ]] || ast "dialplan show $HANDSET_CONTEXT" | grep -F "[ Context '$HANDSET_CONTEXT'" >/dev/null; then
       fail "no loaded endpoint lands in [$HANDSET_CONTEXT], so nothing proves where 911 goes"
@@ -784,8 +636,6 @@ check_reload_and_handsets() {
       ast "channel originate Local/$num@pbx-check-${lines[i]}/n application Wait 1" >/dev/null
     done
   done
-  # Originate returns before its channel exists, so wait for the Dials
-  # themselves. A broken route never produces its Dial and runs out the clock.
   local expected=$((${#lines[@]} * ${#GOLDEN_NUMBERS[@]}))
   for ((i = 0; i < 100; i++)); do
     (($(grep -cF '@pbx-check-' <(grep -F '] Dial("Local/' "$log")) >= expected)) && break
@@ -816,8 +666,6 @@ check_reload_and_handsets() {
   check_handset_codes "${lines[0]}"
 }
 
-# Every exact extension in the handset context is a star code into [toybox]:
-# a code that starts with a digit would take a number away from the trunk.
 check_handset_codes() {
   local line=$1 code log="$SITE_DIR/asterisk.log" i
   local -a codes=() wrong=()
@@ -846,11 +694,8 @@ check_handset_codes() {
   fi
 }
 
-# --- the pbx-event log contract ----------------------------------------------
-
 has_context() { grep -qxF "[$1]" "$ETC"/*.conf; }
 
-# Grafana and the smiirl parse this line out of VictoriaLogs.
 EVENT_PROBE_ARGS='screened,secs=3,sink=queue'
 EVENT_PROBE_WANT='pbx-event kind=screened line=line4 caller=16135550123 secs=3 sink=queue'
 
@@ -871,27 +716,6 @@ check_events() {
   fi
 }
 
-# --- inbound ---------------------------------------------------------------
-
-# folly's inbound routes, each driven by a caller the check fakes: an open line
-# rings unanswered, a screened line rings unanswered for a contact or within an
-# hour of a 911, and answers anyone else with the press-5 prompt. `human` and
-# `sink` enter where a Read verdict would send the caller, since no probe can
-# press a digit: a 5 rings the handset as [5], anything else is held in [spam].
-# No prompt file exists here, so a Read returns at once and no probe can be
-# held in one: `crowd` stands in for a caller mid-prompt by joining the screen
-# group and staying, and `dropped` hangs up inside [from-voipms] with that
-# group set, which is the state of a stranger who hangs up on the prompt.
-# `leg` dials line4 at Asterisk's own loopback address, because Dial runs b()
-# only on a channel it created and no handset is registered here; the INVITE
-# it sends itself is the one the handset would get. `troll` enters [agent] as a
-# screened caller would. Its trunk is localized to this Asterisk's own TLS
-# listener, which has no certificate, so the Dial fails the way an unreachable
-# ElevenLabs would; `trolling` stands in for a call the agent is on, `daily`
-# for a day the agent has answered twenty, and `earl` enters as the handset's
-# *29 does. No call is answered here, so `answered` and `rang` hang up with
-# the agent's hangup handler and ANSWEREDTIME as Dial leaves it: set after a
-# bridged call, empty for a caller who hung up while the agent's leg rang.
 # shellcheck disable=SC2016 # ${EPOCH} is Asterisk's
 INBOUND_PROBE_CONTEXT=(
   '[pbx-check-inbound]'
@@ -960,8 +784,6 @@ INBOUND_PROBE_CONTEXT=(
   ' same => n,Hangup()'
 )
 
-# Places probe $1 and fails if its Executing lines hold $2, or miss any of the
-# rest. The last is the route's final step, so it is the one waited for.
 expect_route() {
   local name=$1 refuse=$2 seen="" want i
   shift 2
@@ -977,9 +799,6 @@ expect_route() {
   if [[ $seen == *"$refuse"* ]]; then fail "inbound probe '$name' ran $refuse"; fi
 }
 
-# Places probe $1 with a caller who stays on for 30 s, and returns once $2
-# probes of that name have run $3, so the callers a cap counts are on the line
-# before the next one arrives.
 hold_probe() {
   local name=$1 count=$2 step=$3 i
   ast "channel originate Local/$name@pbx-check-inbound/n application Wait 30" >/dev/null
@@ -990,8 +809,6 @@ hold_probe() {
   fail "held probe '$name' ($count) never ran $step"
 }
 
-# Hangs up every probe and waits until Asterisk agrees, so a cap counts only
-# the callers placed for it.
 quiesce() {
   local i
   ast 'channel request hangup all' >/dev/null || true
@@ -1011,7 +828,6 @@ check_inbound_routes() {
     '"NOTICE,pbx-event kind=contact line=line4 caller=16135550104"' \
     '"CALLERID(name)=[OK] Pbx Check"' \
     '"PJSIP/line4,25,b(handset-leg^s^1(Friend))"'
-  # Waited for past the verdict, so a Read that rings the desk is seen.
   expect_route stranger '"PJSIP/line4,' "$answer" '"GROUP(screen)=line4"' \
     '"DIGIT,/var/lib/pbx-sounds/captcha-greeting,1,,1,6"' \
     '"NOTICE,pbx-event kind=screened line=line4 caller=6135550103"' '"agent,s,1"' \
@@ -1022,11 +838,8 @@ check_inbound_routes() {
     '"NOTICE,pbx-event kind=captcha-pass line=line4 caller=6135550105"' \
     '"CALLERID(name)=[5] 6135550105"' \
     '"PJSIP/line4,25,mb(handset-leg^s^1(Human))"'
-  # A sink never dials anything.
   expect_route sink '"PJSIP/' '"TIMEOUT(absolute)=600"' '"GROUP()=spam"' \
     '"CHANNEL(hangup_handler_push)=spam-held,s,1"'
-  # The caps: a third stranger on a line screening two is refused before
-  # Answer, and a fourth held caller hears goodbye and joins no group.
   quiesce
   hold_probe crowd 1 '"GROUP(screen)=line4"'
   hold_probe crowd 2 '"GROUP(screen)=line4"'
@@ -1045,14 +858,6 @@ check_inbound_routes() {
   check_jitterbuffer
 }
 
-# With the pbx-elevenlabs Secret, a screened caller is dialled to the agent
-# with the mode and caller headers its pre-dial handler adds and, the trunk
-# refusing here, lands in a sink with the agent's hangup handler popped, so it
-# logs one held line, the sink's; a caller over the agent's two calls, or its
-# twenty a day, is never dialled; and the hangup handler logs and counts a
-# call the agent answered and nothing else. Without the Secret, pbx-env's
-# `off` sends every caller straight to a sink. The handset's desk demo never
-# lands in a sink.
 check_troll() {
   local log="$SITE_DIR/asterisk.log" miss offset want held counted i
   miss='"NOTICE,pbx-event kind=troll-miss line=line4 caller=6135550109 mode=troll why='
@@ -1069,7 +874,6 @@ check_troll() {
     '"SPYGROUP=troll"' '"CHANNEL(hangup_handler_push)=agent-held,s,1"' \
     "\"PJSIP/$(dummy_for PBX_AGENT_DID)@elevenlabs,60,b(agent-leg^s^1(troll^" \
     '^6135550109))S(600)"' '"CHANNEL(hangup_handler_pop)="' "$miss" '"GROUP()=spam"'
-  # As for the handset leg, the pre-dial handler's proof is the INVITE it sent.
   for want in "INVITE sip:$(dummy_for PBX_AGENT_DID)@127.0.0.1:5061;transport=tls" \
     'X-Pbx-Mode: troll' 'X-Caller-ID: 6135550109'; do
     tail -c +"$((offset + 1))" "$log" | grep -qF "$want" \
@@ -1101,19 +905,6 @@ check_troll() {
   quiesce
 }
 
-# With PBX_TROLL_EXTENSION set, the screened `troll` probe logs the offsite
-# hand-off, pushes the day's counter as its hangup handler, sets a time limit
-# and runs Transfer() to that extension before the agent's trunk. A Local
-# channel has no transfer, so it reports UNSUPPORTED, and the probe undoes
-# both and falls through to the Dial check_troll already proved. The rest of
-# [pbx-check-transfer] enters where Transfer() returns, with a status no probe
-# can produce here: `moved` (SUCCESS) hangs up, and its handler counts it with
-# no held line; `refused` (603) falls through to the agent; `challenged` (407)
-# goes to a sink and never dials. `waited` enters `T` as a spent time limit
-# does and goes to a sink uncounted, and `deskwait` shows the desk demo's own
-# ten-minute limit still just hangs up there. A caller over the day's twenty
-# is never transferred, nor is the desk demo, and with the extension empty
-# nothing is.
 # shellcheck disable=SC2016 # ${...} is Asterisk's
 TRANSFER_PROBE_CONTEXT=(
   '[pbx-check-transfer]'
@@ -1143,8 +934,6 @@ TRANSFER_PROBE_CONTEXT=(
   ' same => n,Return()'
 )
 
-# Succeeds when each fixed string after $1 is on a line of $1 below the one
-# before it, and prints the first that is not.
 in_order() {
   local seen=$1 want at=0 n
   shift
@@ -1158,8 +947,6 @@ in_order() {
   done
 }
 
-# Places [pbx-check-transfer] probe $1 and prints its Executing lines once it
-# has run $2.
 transfer_probe() {
   local name=$1 last=$2 log="$SITE_DIR/asterisk.log" offset i
   offset=$(wc -c <"$log")
@@ -1179,8 +966,6 @@ check_troll_transfer() {
   seen=$(grep -F '("Local/earl@pbx-check-inbound-' "$log" || true)
   [[ $seen != *'] Transfer("'* ]] || wrong+=("the desk demo ran Transfer()")
   seen=$(grep -F '("Local/troll@pbx-check-inbound-' "$log" || true)
-  # Where the undone transfer lands: on the agent's trunk, or, with the agent
-  # off in the degraded render, straight in a sink.
   local next='@elevenlabs,60,'
   [[ $RENDER_MODE == full ]] || next='"GROUP()=spam"'
   if [[ -z $TROLL_EXTENSION ]]; then
@@ -1199,8 +984,6 @@ check_troll_transfer() {
     [[ $seen != *'] Transfer("'* && $seen != *site=offsite* ]] \
       || wrong+=("a caller over the day's twenty was still transferred")
   fi
-  # The statuses no probe can produce are entered directly, and their
-  # fall-throughs need the agent's trunk, which only the full render has.
   if [[ -n $TROLL_EXTENSION && $RENDER_MODE == full ]]; then
     printf '%s\n' "${TRANSFER_PROBE_CONTEXT[@]}" '' >>"$ETC/pbx-check.conf"
     ast 'dialplan reload' >/dev/null
@@ -1245,9 +1028,6 @@ check_troll_transfer() {
   fi
 }
 
-# Every call that rings the handset sets an adaptive jitterbuffer on the
-# carrier channel before its Dial; the prompt, the sinks and the agent's path
-# never do.
 check_jitterbuffer() {
   local log="$SITE_DIR/asterisk.log" name seen set dial
   local -a wrong=()
@@ -1269,11 +1049,8 @@ check_jitterbuffer() {
   fi
 }
 
-# The agent's answered calls today, GLOBAL(TROLL_N).
 troll_count() { ast 'dialplan show globals' | awk -F= '$1 ~ /^[[:space:]]*TROLL_N$/ { v = $2; sub(/[[:space:]]+$/, "", v); print v; exit }'; }
 
-# The b() handler's proof is the header on the wire: the SIP log holds the
-# INVITE the leg probe sent to Asterisk itself.
 check_handset_leg() {
   local log="$SITE_DIR/asterisk.log" offset i
   offset=$(wc -c <"$log")
@@ -1290,21 +1067,6 @@ check_handset_leg() {
   quiesce
 }
 
-# voip.ms delivers a call in one of two forms: to the registered contact with
-# the registration's `line` parameter, or to the DID's digits with an
-# X-Dest-User header naming the sub-account and no `line`. Only an identify
-# matches the second, so every trunk needs one on X-Dest-User whose value is
-# its own sub-account (its from_user), and no two may share a value. Every
-# trunk identifies by `header` alone: the username identifier runs before the
-# header one, so with it listed a From user naming a trunk would take the
-# call. No identify may match by address: the ip identifier runs before the
-# username and header identifiers, so one would take every request from that
-# address. With $1 = live, the default, a DID-form INVITE carrying each value
-# must reach that identify's trunk in [from-voipms], and its From user names
-# another trunk, so a trunk still found by From user fails. Asterisk sends
-# each INVITE to itself from line4, as `leg` does. offsite has no line4 and no
-# UDP listener to send one to, so it passes `static` and the loaded objects
-# are the proof.
 IDENTIFY_PROBE_DID=6135550199
 IDENTIFY_HEADER=X-Dest-User
 
@@ -1333,7 +1095,6 @@ check_trunk_identifies() {
     name=${name%"${name##*[![:space:]]}"}
     value=${match#*:}
     value=${value#"${value%%[![:space:]]*}"}
-    # PJSIP finds a header by name without regard to case.
     if [[ ${name,,} != "${IDENTIFY_HEADER,,}" ]]; then
       wrong+=("identify $id for $ep matches header '$name', not $IDENTIFY_HEADER")
     fi
@@ -1390,8 +1151,6 @@ check_trunk_identifies() {
   fi
 }
 
-# Every prompt the dialplan plays from a ConfigMap the asterisk container
-# mounts must be a key of that ConfigMap. Playback takes no extension.
 check_sounds() {
   local pod="$SITE_DIR/pod.yaml" mount volume cm ref key refs
   local -a missing=()
@@ -1421,19 +1180,6 @@ check_inbound() {
   fi
 }
 
-# --- offsite: the troll host -------------------------------------------------
-
-# offsite's inbound route, driven like folly's. `troll` enters [from-voipms] as
-# voip.ms delivers a call, with a caller ID whose leading 1 CALLER folds, and
-# `onedigit` and `didform` enter at the digits a transferred or DID-form call
-# carries. The elevenlabs trunk is localized to this Asterisk's own TLS
-# listener, which has no certificate, so the Dial fails the way an unreachable
-# ElevenLabs would. `trolling` stands in for a call the agent is on, `daily`
-# for a day the agent has answered twenty, and `answered` and `rang` hang up
-# with the agent's hangup handler and ANSWEREDTIME as Dial leaves it. No
-# channel a probe starts is PJSIP, so their pbx-event lines carry an empty
-# line=; `endpoint` runs the helper on the PJSIP leg a Dial creates, as a real
-# call's line runs on the trunk's channel.
 # shellcheck disable=SC2016 # ${EPOCH} and ${STRFTIME(...)} are Asterisk's
 OFFSITE_PROBE_CONTEXT=(
   '[pbx-check-inbound]'
@@ -1466,13 +1212,6 @@ OFFSITE_PROBE_CONTEXT=(
   ' same => n,Return()'
 )
 
-# offsite hands every caller to the agent: dialled at the rendered number with
-# the mode and caller headers its pre-dial handler adds, refused unanswered
-# when the agent does not answer or is over its two calls or its twenty a day,
-# and counted only when the agent answered. A miss must never answer: voip.ms
-# reports an answered call to folly as a transfer that succeeded, and folly's
-# own fallback never runs. The trunk's identify is checked on the loaded
-# objects alone.
 check_agent_host() {
   [[ $1 == offsite ]] || return 0
   local log="$SITE_DIR/asterisk.log" before=$SITE_FAILURES did offset want counted probe name exten caller i
@@ -1488,7 +1227,6 @@ check_agent_host() {
     '"CHANNEL(hangup_handler_push)=agent-held,s,1"' \
     "\"PJSIP/$did@elevenlabs,60,b(agent-leg^s^1(troll^" \
     '^6135550201))S(600)"' '"CHANNEL(hangup_handler_pop)="' "$miss" '"34")'
-  # The pre-dial handler's proof is the INVITE it sent.
   for want in "INVITE sip:$did@127.0.0.1:5061;transport=tls" \
     'X-Pbx-Mode: troll' 'X-Caller-ID: 6135550201'; do
     tail -c +"$((offset + 1))" "$log" | grep -qF "$want" \
@@ -1532,8 +1270,6 @@ check_agent_host() {
   ((SITE_FAILURES > before)) || say "    offsite probes: a caller at s, one digit or a DID reaches the agent with its mode and caller headers; a miss and the agent's two calls and twenty a day refuse unanswered; pbx-event names the endpoint; only an answered call is counted"
 }
 
-# --- main ------------------------------------------------------------------
-
 check_site() {
   local site=$1
   SITE_FAILURES=0
@@ -1569,8 +1305,6 @@ check_site() {
   ((SITE_FAILURES == 0))
 }
 
-# The checks a boot must pass, whether it ran with every optional secret
-# present or with them dropped entirely.
 run_checks() {
   local site=$1
   check_boot_log

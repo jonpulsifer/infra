@@ -1,13 +1,4 @@
 #!/autoid/busybox sh
-# With no worker_id on the kernel command line, hook-bootkit starts the agent
-# with an empty ID. The NIC that holds the default route is the one that
-# netbooted, so its MAC is the ID Smee would have put on the command line.
-#
-# Every boot attests before tink-agent waits for work: attestation is the
-# intake. hook-bootkit runs this container privileged, in the host's network
-# namespace, with the host's /worker mounted, so tink-attest reaches the TPM,
-# the boot NIC and the switch's LLDP frame, and leaves the install code in
-# /worker/fleet for the Template's install action.
 B=/autoid/busybox
 dev=""
 if [ -z "$ID" ]; then
@@ -18,7 +9,6 @@ if [ -z "$ID" ]; then
     $B sleep 2
   done
   if [ -z "$dev" ]; then
-    # hook-bootkit starts the container once and never again, so this boot runs no agent.
     echo "autoid: no default route after 30 seconds" >&2
     exit 1
   fi
@@ -33,7 +23,6 @@ log() {
   for t in /dev/tty0 /dev/ttyS0; do echo "attest: $*" >"$t" 2>/dev/null || true; done
 }
 
-# cmdline prints the value of a key=value word on the kernel command line.
 cmdline() {
   for word in $($B cat /proc/cmdline); do
     case "$word" in
@@ -45,10 +34,6 @@ cmdline() {
   done
 }
 
-# attest sets the clock, which fleetd checks certificate dates against, then
-# runs tink-attest until it passes, fleetd gives a verdict (exit 3), or five
-# tries fail. A pass leaves /worker/fleet/attested, which the Template's wipe
-# of a run that attests requires.
 attest() {
   url=${ATTEST_URL:-$(cmdline fleet_attest_url)}
   ntp=${NTP_SERVER:-$(cmdline fleet_ntp_server)}

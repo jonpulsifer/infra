@@ -1,6 +1,3 @@
-# The mise the fleet installs and the dotfiles activation runs: upstream's static musl release,
-# because nixpkgs' mise has no `mise dotfiles`. To bump, set version and replace each hash with
-# the output of `nix store prefetch-file <url>`.
 {
   lib,
   stdenvNoCC,
@@ -39,7 +36,6 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  # A static binary: there is nothing to patch or strip.
   dontFixup = true;
 
   meta = {

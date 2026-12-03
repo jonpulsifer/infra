@@ -1,8 +1,5 @@
 name: Container Benchmark
 
-# One cold docker build of apps/kthx-engine/Dockerfile on dockerd's embedded
-# BuildKit.
-
 on:
   workflow_dispatch:
 

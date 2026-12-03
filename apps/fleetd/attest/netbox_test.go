@@ -42,12 +42,10 @@ func TestNetBoxLookupReadsTheDevice(t *testing.T) {
 	if st, ok, _ := nb.Verdict(context.Background(), "SU-1"); !ok || st.Status != protocol.StatusQuarantined {
 		t.Fatalf("quarantined verdict %+v %v", st, ok)
 	}
-	// A retired device has no verdict to serve, whatever its fields say.
 	f.add("retired", "RT-1", "offline", "", map[string]any{"attest_verdict": StatusAttested, "last_attested": "2026-10-29T01:02:03Z"})
 	if _, ok, _ := nb.Verdict(context.Background(), "RT-1"); ok {
 		t.Fatal("a retired device has a verdict")
 	}
-	// A 200 with no page is not an answer.
 	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]any{}) }))
 	defer empty.Close()
 	hollow := NewNetBox(empty.URL, "nbt_x", empty.Client(), nil)
@@ -73,8 +71,6 @@ func TestNetBoxRecordWritesTheVerdict(t *testing.T) {
 		cf["ldevid_serial"] != "0a" || cf["lak_serial"] != "0b" || cf["last_attested"] != "2026-10-29T02:00:00Z" || cf["ldevid_not_after"] != "2027-01-27" || cf["sku"] != "SKU1" || cf["bios_version"] != "B1" {
 		t.Fatalf("after a pass: %s %+v", d.Status, cf)
 	}
-	// A pass whose session did not prove the EKs, a renewal or an adopted
-	// record, writes no pins and no SMBIOS facts it did not see.
 	renewal := pass
 	renewal.EKProven, renewal.Renewed, renewal.SKU, renewal.BIOS = false, true, "", ""
 	renewal.EKHashes = map[string]string{"rsa": strings.Repeat("9", 64)}
@@ -94,11 +90,9 @@ func TestNetBoxRecordWritesTheVerdict(t *testing.T) {
 	if d.Status != "planned" || d.CustomFields["attest_verdict"] != "quarantined: ek-hash-mismatch" {
 		t.Fatalf("after a quarantine: %s %+v", d.Status, d.CustomFields)
 	}
-	// A refusal never rewrites the pins nor the hardware facts.
 	if d.CustomFields["ek_hash"] != strings.Repeat("1", 64) || d.CustomFields["sku"] != "SKU1" {
 		t.Fatalf("a quarantine rewrote ek_hash or sku: %+v", d.CustomFields)
 	}
-	// A first intake's wait is noted, but never over a pass or a quarantine on file.
 	if err := nb.MarkPending(context.Background(), "SW-1", "no EK hash on record"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +113,6 @@ func TestNetBoxRecordWritesTheVerdict(t *testing.T) {
 	if d := f.bySerial("SH-1"); d.CustomFields["attest_verdict"] != StatusAttested || d.Patches != 0 {
 		t.Fatalf("a claim wrote over a pass: %+v", d.CustomFields)
 	}
-	// Nor over a quarantine: that stands until the owner clears it.
 	f.add("surge", "SU-9", "failed", "", map[string]any{"attest_verdict": "quarantined: policy"})
 	if err := nb.MarkPending(context.Background(), "SU-9", "a claim"); err != nil {
 		t.Fatal(err)
@@ -133,7 +126,6 @@ func TestNetBoxRecordWritesTheVerdict(t *testing.T) {
 	if err := nb.Record(context.Background(), Record{Serial: "SW-1", Status: StatusPending}); err == nil {
 		t.Fatal("a pending record was written as a verdict")
 	}
-	// The journal follows the write on its own, with the claimed text flattened.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		f.Mu.Lock()
@@ -182,9 +174,6 @@ func TestIntakeName(t *testing.T) {
 	}
 }
 
-// A pass replaces a pin on file only with the approved binding it matched;
-// otherwise only an empty pin is written, so a second TPM claiming a stub's
-// serial on another anchor cannot re-key it.
 func TestNetBoxRecordKeepsAPinOnFile(t *testing.T) {
 	f := newFakeNetBox(t)
 	nb := f.client()

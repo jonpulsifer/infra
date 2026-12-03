@@ -61,10 +61,6 @@ interface RevisionRow {
   content: string;
 }
 
-/**
- * Reads the record and its revisions in the caller's transaction or
- * statement: a commit between the two queries could replace the base.
- */
 export async function materializeDocument(
   sql: SQL,
   sessionId: string,

@@ -1,7 +1,3 @@
-/**
- * The signed repository webhook, which the internet can reach. Nothing parses a
- * body before its HMAC matches, and an unknown event is ignored without an error.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   handleWebhookDelivery,
@@ -89,7 +85,6 @@ describe('signature verification', () => {
 
 describe('the whole endpoint', () => {
   test('does not parse an unsigned body', async () => {
-    // Not JSON, so a parser running before verification would refuse it first.
     const handled = handleWebhookDelivery(
       {
         event: 'push',
@@ -142,7 +137,6 @@ describe('the whole endpoint', () => {
 
 describe('classification', () => {
   test('a push carries its ref rather than a verdict about it', () => {
-    // The loop compares the ref against the stored default branch.
     expect(
       parseWebhookDelivery('push', { ...push, ref: 'refs/heads/topic' }),
     ).toMatchObject({ kind: 'push', ref: 'refs/heads/topic' });
@@ -170,7 +164,6 @@ describe('classification', () => {
       ).toEqual({
         kind: 'accessLost',
         installationId: '4242',
-        // Empty means every repository of the installation.
         repositories: [],
         detail,
       });

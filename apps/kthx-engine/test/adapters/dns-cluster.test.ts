@@ -1,7 +1,3 @@
-/**
- * `ClusterDnsPublisher` against a fake cluster API. Its `DNSEndpoint` matches
- * the chart template's, since external-dns's `crd` source reads both.
- */
 import { describe, expect, test } from 'bun:test';
 import { KubernetesApi } from '../../src/adapters/deploy/kubernetes/api.ts';
 import { ClusterDnsPublisher } from '../../src/adapters/dns/cluster.ts';

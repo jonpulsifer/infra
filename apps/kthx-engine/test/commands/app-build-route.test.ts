@@ -1,5 +1,3 @@
-// The fixture ranks `hosted` (L2), then `managed` (L3), then `local` (L1), so
-// the App's choice and rank order pick different routes.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { setAppBuildRoute } from '../../src/commands/apps/build-route.ts';
@@ -51,7 +49,6 @@ describe('an App choosing its build route', () => {
     await db.delete(components);
     await db.delete(apps);
     await db.delete(targets);
-    // A second seed in one test would otherwise hit vessels_name_unique.
     await db.delete(vessels).where(eq(vessels.name, 'target-a'));
     await db.delete(users);
 
@@ -122,7 +119,6 @@ describe('an App choosing its build route', () => {
     expect(await routeForTarget(targetId, ctx, appId)).toBe('hosted');
   });
 
-  // `local` is L1, below the default L2 minimum.
   test('refuses a route below the Target’s minimum, naming the level', async () => {
     const result = await setAppBuildRoute({ appId, route: 'local' }, ctx);
 
@@ -146,8 +142,6 @@ describe('an App choosing its build route', () => {
     expect(result.failure.message).toContain('imaginary');
   });
 
-  // A chosen route the process cannot construct yields no route, never one that
-  // cannot run.
   test('falls through a chosen route the process cannot construct', async () => {
     await setAppBuildRoute({ appId, route: 'managed' }, ctx);
     const without = {
@@ -158,8 +152,6 @@ describe('an App choosing its build route', () => {
     expect(await routeForTarget(targetId, without, appId)).toBeNull();
   });
 
-  // A route publishes where its own identity reaches. A Target that cannot pull
-  // from there would fail the Deploy at the pull.
   test('refuses a route that publishes nowhere the Target can pull from', async () => {
     const narrow = {
       ...ctx,
@@ -190,7 +182,6 @@ describe('an App choosing its build route', () => {
     expect(result.failure.message).toContain('target-a');
   });
 
-  // A bare host in reachableRegistries covers every namespace under it.
   test('a Target declaring a bare registry host accepts a route publishing a namespace under it', async () => {
     await ctx.db
       .update(targets)

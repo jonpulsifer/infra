@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// An approved binding counts only when Terraform's user made its newest
-// change; anything else is refused, journaled and records nothing.
 func TestBindingCountsOnlyFromTerraform(t *testing.T) {
 	h := strings.Repeat("ab", 32)
 	for _, c := range []struct {

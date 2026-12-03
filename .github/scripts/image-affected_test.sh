@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests image-affected.sh against a commit graph on disk. bunx is a stub on
-# PATH that answers `turbo ls --affected` from a fixture and logs each call.
 
 set -euo pipefail
 
@@ -37,7 +35,6 @@ STUB
 chmod +x "$work/bin/bunx"
 export PATH="$work/bin:$PATH"
 
-# Answers as turbo would when `turbo ls --affected` names these packages.
 turbo_lists() {
   jq -n '{packageManager: "bun", packages: {count: ($ARGS.positional | length),
     items: [$ARGS.positional[] | {name: ., path: ("apps/" + .)}]}}' --args "$@" \
@@ -75,7 +72,6 @@ docs_change=$(commit docs/notes.md 'docs only')
 
 watches=(apps/ws package.json bun.lock turbo.json)
 
-# Prints `affected` or `not affected`, and keeps stderr for the warning checks.
 ask() {
   local rc=0
   "$script" "$@" 2>"$work/stderr" || rc=$?
@@ -135,7 +131,6 @@ reset
 assert_equal 'an empty base counts as affected' \
   affected "$(ask '' "$lock_change" ws "${watches[@]}")"
 
-# The working tree is past the head on bun.lock, and turbo would read it.
 reset
 later_lock=$(commit bun.lock 'another lockfile bump')
 assert_equal 'a head whose root files differ from the checkout counts as affected' \
@@ -144,8 +139,6 @@ assert_equal 'the checkout check runs before turbo' '' "$(calls)"
 assert_equal 'a head that matches the checkout is asked of turbo' \
   'not affected' "$(ask "$source_change" "$later_lock" ws "${watches[@]}")"
 
-# A depth-1 clone holds both commits after fetching the base, but no history
-# joins them, and turbo would then call every package affected.
 shallow="$work/shallow"
 git clone -q --depth 1 "file://$repo" "$shallow"
 git -C "$shallow" fetch -q --depth 1 "file://$repo" "$source_change"

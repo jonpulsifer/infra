@@ -1,6 +1,5 @@
 namespace Lookout;
 
-/// <summary>What one component looks like right now, against the policy.</summary>
 public sealed record ComponentState(
     string Component,
     string DesiredVersion,
@@ -10,7 +9,6 @@ public sealed record ComponentState(
     bool Healthy,
     IReadOnlyList<string> Problems)
 {
-    /// <summary>Installed at the declared version with the declared configuration.</summary>
     public bool Current => Installed && Configured;
 }
 
@@ -35,7 +33,6 @@ public sealed record SyncResult(
     public bool Ok => Errors.Count == 0;
 }
 
-/// <summary>Observes every component, converges the ones that drifted, and observes again.</summary>
 public sealed class Reconciler(IReadOnlyList<IComponentReconciler> components)
 {
     public static Reconciler ForWindows(ISystem system) => new(

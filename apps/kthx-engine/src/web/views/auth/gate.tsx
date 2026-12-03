@@ -1,8 +1,3 @@
-/**
- * The sign-in screen: enrolment on an unclaimed installation, passkey sign-in
- * on a claimed one. It names the installation by origin, since a signed-out
- * caller may not read the manifest.
- */
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Principal } from '../../../commands/types.ts';
@@ -14,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { Field } from '../../ui/field.tsx';
 
 export interface GateProps {
-  /** Whether anybody has enrolled here yet; the server decides. */
   readonly claimed: boolean;
   readonly gatewayUnlinked?: boolean;
   readonly onSignedIn: (principal: Principal) => void;
@@ -47,7 +41,6 @@ export function Gate({
   );
 }
 
-/** The origin the passkey binds to. Renders nothing where there is no `location`. */
 function Installation() {
   const host = typeof location === 'undefined' ? '' : location.host;
   if (host === '') return null;
@@ -58,7 +51,6 @@ function Installation() {
   );
 }
 
-/** What both states do with a result, so neither writes it twice. */
 function useCeremony(onSignedIn: (principal: Principal) => void) {
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -122,7 +114,6 @@ function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
             label="Enrolment token"
             type="password"
             autoComplete="off"
-            // The only box on this screen, so it takes focus.
             autoFocus
             value={token}
             placeholder="from KTHX_ENGINE_ENROLMENT_TOKEN"
@@ -216,10 +207,6 @@ function SignIn({
   );
 }
 
-/**
- * Announces the passkey wait. Empty while idle but mounted, since a live region
- * must exist before a change to it is announced.
- */
 function Ceremony({ running }: { running: boolean }) {
   return (
     <p

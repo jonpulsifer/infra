@@ -1,7 +1,3 @@
-/**
- * CLI colour, the daily update check and `kthx upgrade`. The check runs beside
- * every command, so it may not outlast its cap or change output or exit code.
- */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
@@ -38,7 +34,6 @@ function asPipe<T>(run: () => T): T {
   }
 }
 
-/** An undefined value unsets the key for the call. */
 function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
   const was = Object.fromEntries(
     Object.keys(env).map((key) => [key, process.env[key]]),
@@ -221,16 +216,12 @@ describe('the update check', () => {
   });
 
   test('an apex that never answers costs the cap once a day, not once a command', async () => {
-    // Past the 1.5 s cap the check resolves null, since a rejection would fail
-    // the command.
     const started = Date.now();
     await expect(ask({ origin: silent.url.origin })).resolves.toBeNull();
     const took = Date.now() - started;
     expect(took).toBeGreaterThan(1000);
     expect(took).toBeLessThan(3000);
 
-    // A timeout is cached as `build: null`, so later commands that day skip
-    // the wait.
     expect(JSON.parse(readFileSync(cache(), 'utf8'))).toMatchObject({
       build: null,
     });
@@ -263,7 +254,6 @@ describe('the CLI', () => {
     expect(out).toContain('█');
     expect(out).toContain('usage: kthx');
     expect(out).toContain('upgrade');
-    // stdout is a pipe, so even the banner has no escape codes.
     expect(out).not.toContain('\x1b');
   }, 30_000);
 
@@ -279,7 +269,6 @@ describe('the CLI', () => {
 
   test('an apex that never answers does not change what rm exits with', async () => {
     const started = Date.now();
-    // No kthx.json here, so rm refuses before it needs credentials.
     const child = run(['rm'], { GOOGLE_APPLICATION_CREDENTIALS: '' });
     const [code, err] = await Promise.all([
       child.exited,
@@ -287,12 +276,10 @@ describe('the CLI', () => {
     ]);
     expect(code).toBe(1);
     expect(err).toContain('NO_NAME');
-    // Over a pipe the check is skipped; the bound allows for process startup.
     expect(Date.now() - started).toBeLessThan(10_000);
   }, 30_000);
 });
 
-/** A package directory around the packed bundle, for `bun pm pack`. */
 function tarballOf(bundle: string, version: string, build: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'kthx-tgz-'));
   writeFileSync(join(dir, 'kthx.js'), bundle);
@@ -315,7 +302,6 @@ function tarballOf(bundle: string, version: string, build: string): string {
 
 describe('kthx upgrade', () => {
   test('replaces an existing global install, and --version says so', async () => {
-    // The documented `bun add -g` install end to end, in its own BUN_INSTALL.
     await Bun.$`bun run pack`.cwd(APP).quiet();
     const bundle = readFileSync(join(APP, 'dist', 'kthx.js'), 'utf8');
     const mine = JSON.parse(

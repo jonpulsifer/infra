@@ -1,5 +1,3 @@
-// Two concurrent deploys of one Component@Target serialize under real Postgres
-// sessions, a late older build moves nothing, and rollback dispatches no build.
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -58,7 +56,6 @@ function digest(seed: number): string {
   return `sha256:${seed.toString(16).padStart(64, '0')}`;
 }
 
-/** `build()` throws unless a route is given, so a path that builds fails. */
 function registryOf(
   deployAdapter: DeployAdapter,
   buildAdapter?: FakeBuildAdapter,
@@ -94,12 +91,10 @@ function context(adapters: AdapterRegistry): CommandContext {
   };
 }
 
-/** An App, a Component, and a connected Target that accepts images. */
 async function fixture(
   options: {
     kind?: 'service' | 'website';
     adapter?: TargetAdapter;
-    /** The column defaults to `private`; a `static` Target states `public`. */
     reach?: 'none' | 'private' | 'public';
     auth?: 'none' | 'proxy';
   } = {},
@@ -138,12 +133,10 @@ async function fixture(
     app: app!,
     component: component!,
     target: target!,
-    // Precomputed, since the row alone cannot render `<vessel>/<adapter>`.
     label: targetLabel({ vessel: vessel.name, adapter }),
   };
 }
 
-/** A Build that is ready to deploy: succeeded, with an artifact of one shape. */
 async function succeededBuild(
   componentId: string,
   seed: number,
@@ -159,11 +152,9 @@ async function succeededBuild(
       artifactType: shape,
       artifactDigest: digest(seed),
       bundleDigest: digest(seed),
-      // A Build with no staged bundle cannot be dispatched.
       bundleLocation: `https://depot.lolwtf.ca/bundles/${seed}.zip`,
       status: 'SUCCEEDED',
       verifiedBuildLevel,
-      // A signature the pinned verifier admits; a placeholder would be refused.
       signature: testSignature(digest(seed), FROZEN.toISOString()),
     })
     .returning();
@@ -200,7 +191,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.phase).toBe('PENDING');
-    // Nothing was live here before, so there is nothing this superseded.
     expect(result.value.supersededBuildId).toBeNull();
 
     const [row] = await database()
@@ -208,8 +198,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
       .from(deploys)
       .where(eq(deploys.id, result.value.deployId));
     expect(row?.phase).toBe('PENDING');
-    // The loop owns every phase after PENDING, so an intent has no adapter
-    // handle.
     expect(row?.ref).toBeNull();
     expect(row?.url).toBeNull();
 
@@ -239,13 +227,10 @@ describe('createDeploy writes an intent, and only an intent', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_DEPLOYABLE');
-    // No intent row was written, so the loop has nothing to find.
     expect(await desiredRow(component.id, target.id)).toBeUndefined();
   });
 
   test('a shape the Target does not take needs a rebuild, and says so', async () => {
-    // A `files` artifact on a cluster needs a rebuild, caught before the far
-    // side.
     const { component, target } = await fixture();
     const build = await succeededBuild(component.id, 2, 'files');
 
@@ -261,8 +246,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
   });
 
   test('an accepted non-preferred shape is admitted — files lands on Vercel', async () => {
-    // The gate is membership in the adapter's accept list: Vercel prefers
-    // `vercel-output` and still serves `files`.
     const { component, target } = await fixture({
       kind: 'website',
       adapter: 'vercel',
@@ -289,8 +272,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
   });
 
   test('the inverse still needs the rebuild — vercel-output on a files host', async () => {
-    // A `vercel-output` tar is the Build Output API tree, which a bare files
-    // host cannot serve.
     const { component, target } = await fixture({
       kind: 'website',
       adapter: 'static',
@@ -318,9 +299,7 @@ describe('createDeploy writes an intent, and only an intent', () => {
   });
 
   test('a Component is refused at a reach its Target does not assert', async () => {
-    // Placement filtered this Target out, and the release asks again.
     const { component, target, label } = await fixture();
-    // `auth: 'none'` so only reach is refused.
     await database()
       .db.update(components)
       .set({ reach: 'public', auth: 'none' })
@@ -345,7 +324,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
     );
     expect(await desiredRow(component.id, target.id)).toBeUndefined();
 
-    // Rollback shares the gate, so no intent can release at that reach.
     const rolled = await rollbackDeploy(
       intent,
       context(registryOf(capableAdapter())),
@@ -356,8 +334,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
       'no way to serve a public address',
     );
 
-    // The gate reads the asserted column, so once the operator states the
-    // tunnel the call goes through.
     await database()
       .db.update(targets)
       .set({ reaches: ['none', 'private', 'public'] })
@@ -375,8 +351,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
   });
 
   test('a Target with no authenticated edge for a reach refuses a proxied Component', async () => {
-    // The Target serves `public` once the tunnel is stated, but authenticates
-    // only `private`.
     const { component, target } = await fixture();
     await database()
       .db.update(components)
@@ -421,7 +395,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
     const { component, target } = await fixture({
       kind: 'website',
       adapter: 'static',
-      // Static hosting offers only a public address with no auth.
       reach: 'public',
       auth: 'none',
     });
@@ -529,7 +502,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
       build.artifactDigest!,
     );
 
-    // Fail-closed: no desired row was created and no Deploy row was written.
     expect(await desiredRow(component.id, target.id)).toBeUndefined();
     expect(
       await database()
@@ -560,7 +532,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
     const { component, target } = await fixture({
       kind: 'website',
       adapter: 'static',
-      // Static hosting offers only a public address with no auth.
       reach: 'public',
       auth: 'none',
     });
@@ -593,7 +564,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
       ctx,
     );
     expect(placed.ok).toBe(true);
-    // A files artifact has no image signature to verify.
     expect(supplyChain.signatureChecks.admissions).toHaveLength(0);
   });
 
@@ -641,8 +611,6 @@ describe('createDeploy writes an intent, and only an intent', () => {
 });
 
 describe('deployApp selects which Component it acts on', () => {
-  // A `job` beside the fixture's `service`, placed on the fixture's Target so
-  // desiredTargets resolves `targetId`.
   async function secondComponent(appId: string, targetId: string) {
     const db = database().db;
     const [component] = await db
@@ -662,8 +630,6 @@ describe('deployApp selects which Component it acts on', () => {
     return component!;
   }
 
-  // An archive's bytes are held per Component, so the sibling needs its own
-  // upload. FAILED, so the press still starts a Build.
   async function uploadedBundle(componentId: string, seed: number) {
     const [row] = await database()
       .db.insert(builds)
@@ -693,7 +659,6 @@ describe('deployApp selects which Component it acts on', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Nothing was deployable yet, so this starts a Build.
     expect(result.value.phase).toBe('BUILDING');
     expect(result.value.deployId).toBeNull();
 
@@ -702,10 +667,8 @@ describe('deployApp selects which Component it acts on', () => {
       .from(builds)
       .where(eq(builds.id, result.value.buildId));
     expect(started?.componentId).toBe(worker.id);
-    // A rerun writes a new Build row.
     expect(started?.id).not.toBe(workerUpload.id);
 
-    // The primary's own Build is untouched.
     const primaryRows = await database()
       .db.select()
       .from(builds)
@@ -735,7 +698,6 @@ describe('deployApp selects which Component it acts on', () => {
       .where(eq(deploys.id, result.value.deployId!));
     expect(deploy?.componentId).toBe(worker.id);
 
-    // The primary Component gets no Deploy out of an intent aimed at `worker`.
     const primaryDeploys = await database()
       .db.select()
       .from(deploys)
@@ -762,8 +724,6 @@ describe('deployApp selects which Component it acts on', () => {
     expect(result.failure.message).toContain(component.name);
   });
 
-  // Only placeComponent or a first deploy writes placement, so this one names
-  // the Target.
   test('a first deploy names the Target that placement will remember', async () => {
     const { app, target } = await fixture();
     const db = database().db;
@@ -897,7 +857,6 @@ describe('deployApp selects which Component it acts on', () => {
 });
 
 describe('deployApp deploys the Build it is asked for', () => {
-  /** The fixture's Component placed on its Target. */
   async function placed() {
     const parts = await fixture();
     await database().db.insert(componentTargetDesired).values({
@@ -972,7 +931,6 @@ describe('deployApp deploys the Build it is asked for', () => {
       .set({ status: 'FAILED', artifactDigest: null })
       .where(eq(builds.id, failedBuild.id));
 
-    // `registryOf` throws if anything looks up a build route.
     const result = await deployApp(
       { name: app.id, component: component.id, buildId: failedBuild.id },
       context(registryOf(capableAdapter())),
@@ -1042,15 +1000,12 @@ describe('deployApp deploys the Build it is asked for', () => {
 });
 
 describe('a move across shapes reaches the Build the refusal asks for (§3)', () => {
-  // A website moves from an image Target to static hosting, the refusal asks
-  // for a rebuild, and the rebuild stages the new Target's `files` shape.
   test('move, rebuild into files, deploy admitted', async () => {
     const { app, component, target } = await fixture({
       kind: 'website',
       reach: 'public',
       auth: 'none',
     });
-    // Built earlier, so the move below is the newest placement.
     const before = new Date(FROZEN.getTime() - 60_000);
     await database().db.insert(componentTargetDesired).values({
       componentId: component.id,
@@ -1082,7 +1037,6 @@ describe('a move across shapes reaches the Build the refusal asks for (§3)', ()
       ),
     );
 
-    // The move commits, and commits the row `deployApp` reads as placement.
     const moved = await placeComponent(
       { componentId: component.id, targetId: staticTarget!.id, supply: [] },
       ctx,
@@ -1090,14 +1044,12 @@ describe('a move across shapes reaches the Build the refusal asks for (§3)', ()
     expect(moved.ok).toBe(true);
     expect(await desiredRow(component.id, staticTarget!.id)).toBeDefined();
 
-    // The button acts on the new placement and refuses with the remediation.
     const refused = await deployApp({ name: app.name }, ctx);
     expect(refused.ok).toBe(false);
     if (refused.ok) return;
     expect(refused.failure.code).toBe('NOT_DEPLOYABLE');
     expect(refused.failure.message).toContain('needs a rebuild');
 
-    // The rebuild stages a Build of the new Target's shape.
     const rebuilt = await deployApp({ name: app.name, rebuild: true }, ctx);
     expect(rebuilt.ok).toBe(true);
     if (!rebuilt.ok) return;
@@ -1109,7 +1061,6 @@ describe('a move across shapes reaches the Build the refusal asks for (§3)', ()
     expect(staged?.targetShape).toBe('files');
     expect(staged?.artifactType).toBe('files');
 
-    // The build loop finishing is not under test; a finished files artifact is.
     await database()
       .db.update(builds)
       .set({
@@ -1130,11 +1081,7 @@ describe('a move across shapes reaches the Build the refusal asks for (§3)', ()
   });
 });
 
-// Re-arming a RUNNING Build with a live lease would revoke its claim without
-// stopping the generator, so a live lease is refused and an expired one is not.
 describe('deployApp will not re-arm a Build a runner still holds', () => {
-  // `createdAt` and `leasedAt` are relative to `FROZEN`: the lease check reads
-  // the command clock, and the database defaults to wall time.
   async function inFlightBuild(
     componentId: string,
     seed: number,
@@ -1151,8 +1098,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
         bundleDigest: digest(seed),
         bundleLocation: `https://depot.lolwtf.ca/bundles/${seed}.zip`,
         status,
-        // dispatchBuild writes the claim with RUNNING; a PENDING row never has
-        // one.
         dispatchId: leasedAt === null ? null : `dispatch-${seed}`,
         leasedAt,
         runner: leasedAt === null ? null : 'hosted',
@@ -1163,7 +1108,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     return row!;
   }
 
-  /** The fixture's Component, placed, so the press resolves a Target. */
   async function placedFixture() {
     const seeded = await fixture();
     await database()
@@ -1181,15 +1125,12 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     return row;
   }
 
-  // The same fixture as a repo App at `commit`. The repository row names that
-  // commit too, since sourceForRerun reads `authoritative_commit`.
   async function pushedFixture(commit: string) {
     const seeded = await placedFixture();
     const [repository] = await database()
       .db.insert(repositories)
       .values({
         fullName: `example/${crypto.randomUUID()}`,
-        // TEXT: the far side's numeric id is an opaque handle here.
         installationId: '42',
         defaultBranch: 'main',
         authoritativeCommit: commit,
@@ -1206,8 +1147,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     return { ...seeded, repository: repository! };
   }
 
-  // Runs `claim` to completion just before the command's first UPDATE, the
-  // reset, so a competing claim commits between its read and its write.
   function claimingBeforeItsFirstWrite(
     db: CommandContext['db'],
     claim: () => Promise<unknown>,
@@ -1218,7 +1157,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
       armed = false;
       await claim();
     };
-    // Drizzle builders are lazy and run when awaited, so the wrap hooks `then`.
     const deferring = <T extends object>(builder: T): T =>
       new Proxy(builder, {
         get(target, property) {
@@ -1262,17 +1200,13 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_BUILDABLE');
-    // The remedy is about the Build holding the press off, so it is named.
     expect(result.failure.message).toContain(`Build ${running.id}`);
 
-    // The claim must survive the refusal, or the loop dispatches a second
-    // generator.
     const row = await buildRow(running.id);
     expect(row?.status).toBe('RUNNING');
     expect(row?.dispatchId).toBe('dispatch-80');
     expect(row?.leasedAt?.getTime()).toBe(FROZEN.getTime());
 
-    // Refused before any write: no second Build and no desired row.
     const rows = await database()
       .db.select()
       .from(builds)
@@ -1283,7 +1217,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
 
   test('a RUNNING Build whose lease has expired is reclaimed, not refused', async () => {
     const { app, component, target } = await placedFixture();
-    // A second past the cutoff, clear of the boundary.
     const expired = new Date(
       FROZEN.getTime() - DISPATCH_LEASE_TIMEOUT_MS - 1_000,
     );
@@ -1298,11 +1231,8 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     if (!result.ok) return;
     expect(result.value.phase).toBe('BUILDING');
     expect(result.value.deployId).toBeNull();
-    // The same row, re-armed, not a new Build.
     expect(result.value.buildId).toBe(stale.id);
 
-    // A runner that died leaves a RUNNING row nobody holds, and the press frees
-    // it.
     const row = await buildRow(stale.id);
     expect(row?.status).toBe('PENDING');
     expect(row?.dispatchId).toBeNull();
@@ -1322,8 +1252,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
       context(registryOf(capableAdapter())),
     );
 
-    // The fence keys on RUNNING under a live lease. A queued Build has no
-    // generator streaming into it.
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.phase).toBe('BUILDING');
@@ -1334,7 +1262,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     expect(row?.dispatchId).toBeNull();
     expect(row?.leasedAt).toBeNull();
 
-    // Re-armed, not re-staged: the press wrote no second Build row.
     const rows = await database()
       .db.select()
       .from(builds)
@@ -1344,15 +1271,12 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
   });
 
   test('a push whose runner died reclaims the Build rather than reporting it as building', async () => {
-    // `inFlightBuild` sets the commit to `digest(seed)`, so the push and the
-    // dead Build share one.
     const commit = digest(83);
     const { app, component, target } = await pushedFixture(commit);
     const dead = await inFlightBuild(
       component.id,
       83,
       'RUNNING',
-      // A lease nobody renewed, a second past the cutoff: a runner that died.
       new Date(FROZEN.getTime() - DISPATCH_LEASE_TIMEOUT_MS - 1_000),
     );
 
@@ -1363,11 +1287,8 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Requeued, not re-staged: its bundle was staged for this commit.
     expect(result.value.buildId).toBe(dead.id);
 
-    // runBuildPass selects only PENDING rows, so the reset arm is the only
-    // reclaimer of a dead RUNNING row.
     const row = await buildRow(dead.id);
     expect(row?.status).toBe('PENDING');
     expect(row?.dispatchId).toBeNull();
@@ -1380,7 +1301,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
       .from(builds)
       .where(eq(builds.componentId, component.id));
     expect(rows).toHaveLength(1);
-    // The loop needs the desired row to dispatch the reclaimed Build.
     expect(await desiredRow(component.id, target.id)).toBeDefined();
   });
 
@@ -1400,7 +1320,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     expect(result.value.deployId).toBeNull();
     expect(result.value.buildId).toBe(live.id);
 
-    // A generator is streaming into this attempt, so the row is untouched.
     const row = await buildRow(live.id);
     expect(row?.status).toBe('RUNNING');
     expect(row?.dispatchId).toBe('dispatch-84');
@@ -1408,7 +1327,6 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
     expect(row?.runner).toBe('hosted');
     expect(row?.logFidelity).toBe('LIVE_TEXT');
 
-    // Nothing was written, not even the desired row.
     const rows = await database()
       .db.select()
       .from(builds)
@@ -1419,11 +1337,8 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
 
   test('a claim that lands after the command read the row is not clobbered', async () => {
     const { app, component, target } = await placedFixture();
-    // Queued, so the command's opening read sees no lease.
     const queued = await inFlightBuild(component.id, 85, 'PENDING', null);
 
-    // dispatchBuild claims the row after the command reads it and before it
-    // writes.
     const racing = claimingBeforeItsFirstWrite(database().db, () =>
       database()
         .db.update(builds)
@@ -1442,14 +1357,11 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
       { ...context(registryOf(capableAdapter())), db: racing },
     );
 
-    // Had the claim committed after the reset, the press would have succeeded.
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_BUILDABLE');
     expect(result.failure.message).toContain(`Build ${queued.id}`);
 
-    // The condition lives in the UPDATE's WHERE, so zero rows matched is the
-    // refusal.
     const row = await buildRow(queued.id);
     expect(row?.status).toBe('RUNNING');
     expect(row?.dispatchId).toBe('dispatch-85');
@@ -1462,15 +1374,12 @@ describe('deployApp will not re-arm a Build a runner still holds', () => {
 });
 
 describe('concurrency: the locking read (§6)', () => {
-  // The row is locked from another session before createDeploy runs, so
-  // dropping FOR UPDATE fails this; a Promise.all race would pass either way.
   test('an intent waits for whoever holds the desired row', async () => {
     const { component, target } = await fixture();
     const first = await succeededBuild(component.id, 60);
     const second = await succeededBuild(component.id, 61);
     const registry = registryOf(capableAdapter());
 
-    // The desired row has to exist before it can be locked.
     await createDeploy(
       { componentId: component.id, targetId: target.id, buildId: first.id },
       context(registry),
@@ -1490,7 +1399,6 @@ describe('concurrency: the locking read (§6)', () => {
       await held;
     });
 
-    // Give the holder time to take the lock before contending.
     await Bun.sleep(100);
 
     let settled = false;
@@ -1503,7 +1411,6 @@ describe('concurrency: the locking read (§6)', () => {
     });
 
     await Bun.sleep(400);
-    // Stopped, not slow: without the locking read it would have committed.
     expect(settled).toBe(false);
 
     release();
@@ -1512,7 +1419,6 @@ describe('concurrency: the locking read (§6)', () => {
     const result = await contending;
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Having waited, it read the committed state, not the stale one.
     expect(result.value.supersededBuildId).toBe(first.id);
 
     const desired = await desiredRow(component.id, target.id);
@@ -1520,8 +1426,6 @@ describe('concurrency: the locking read (§6)', () => {
     expect(desired?.desiredDeployId).toBe(result.value.deployId);
   });
 
-  // The closing UPDATE's row lock would block a second transaction anyway. Only
-  // the locking read makes the second read what the first wrote.
   test('the second intent reads what the first wrote, not what preceded it', async () => {
     const { component, target } = await fixture();
     const existing = await succeededBuild(component.id, 69);
@@ -1529,8 +1433,6 @@ describe('concurrency: the locking read (§6)', () => {
     const second = await succeededBuild(component.id, 71);
     const registry = registryOf(capableAdapter());
 
-    // Committed first, so the intents below serialize on the lock, not on the
-    // unique index.
     await createDeploy(
       { componentId: component.id, targetId: target.id, buildId: existing.id },
       context(registry),
@@ -1539,7 +1441,6 @@ describe('concurrency: the locking read (§6)', () => {
     const preconditions = {
       componentId: component.id,
       targetId: target.id,
-      // An empty config document still has a version.
       configVersion: await configVersionOf([]),
       desired: aDesiredDocument({ reach: 'private', auth: 'proxy' }),
     };
@@ -1553,7 +1454,6 @@ describe('concurrency: the locking read (§6)', () => {
       release = resolve;
     });
 
-    // Takes the lock, reads, then stops inside the guard.
     const holding = placeIntent(
       context(registry),
       { ...preconditions, buildId: first.id },
@@ -1566,13 +1466,11 @@ describe('concurrency: the locking read (§6)', () => {
 
     await hasRead;
 
-    // Second intent, started while the first is provably mid-transaction.
     const contending = createDeploy(
       { componentId: component.id, targetId: target.id, buildId: second.id },
       context(registry),
     );
 
-    // Long enough that an unlocked read would certainly have happened by now.
     await Bun.sleep(300);
     release();
 
@@ -1580,7 +1478,6 @@ describe('concurrency: the locking read (§6)', () => {
     expect(a.ok && b.ok).toBe(true);
     if (!a.ok || !b.ok) return;
 
-    // Only reachable if the second read after the first committed.
     expect(a.value.supersededBuildId).toBe(existing.id);
     expect(b.value.supersededBuildId).toBe(first.id);
 
@@ -1590,8 +1487,6 @@ describe('concurrency: the locking read (§6)', () => {
   });
 
   test('two concurrent deploys of one Component@Target serialize', async () => {
-    // The desired row must describe one intent whole, never one command's Build
-    // beside the other's Deploy.
     const { component, target } = await fixture();
     const first = await succeededBuild(component.id, 10);
     const second = await succeededBuild(component.id, 11);
@@ -1612,7 +1507,6 @@ describe('concurrency: the locking read (§6)', () => {
     expect(b.ok).toBe(true);
     if (!a.ok || !b.ok) return;
 
-    // Both intents exist — neither was lost, and neither was refused.
     const rows = await database()
       .db.select()
       .from(deploys)
@@ -1623,11 +1517,9 @@ describe('concurrency: the locking read (§6)', () => {
     const winner = [a.value, b.value].find(
       (value) => value.deployId === desired?.desiredDeployId,
     );
-    // The desired Build is the one the winning intent named.
     expect(winner).toBeDefined();
     expect(desired?.desiredBuildId).toBe(winner!.buildId);
 
-    // Exactly one saw the other's write, having read it under the lock.
     const superseded = [a.value, b.value].map((v) => v.supersededBuildId);
     expect(superseded.filter((value) => value === null)).toHaveLength(1);
     expect(superseded.filter((value) => value !== null)).toHaveLength(1);
@@ -1640,7 +1532,6 @@ describe('§4: a late-finishing older build moves nothing', () => {
     const older = await succeededBuild(component.id, 20);
     const newer = await succeededBuild(component.id, 21);
 
-    // The newer artifact is what should be live here.
     const deployed = await createDeploy(
       { componentId: component.id, targetId: target.id, buildId: newer.id },
       context(registryOf(capableAdapter())),
@@ -1649,7 +1540,6 @@ describe('§4: a late-finishing older build moves nothing', () => {
 
     const before = await desiredRow(component.id, target.id);
 
-    // The older build finishes late, and records an artifact only.
     await database()
       .db.update(builds)
       .set({ status: 'PENDING', artifactDigest: null })
@@ -1670,7 +1560,6 @@ describe('§4: a late-finishing older build moves nothing', () => {
     expect(after?.desiredBuildId).toBe(before!.desiredBuildId!);
     expect(after?.desiredDeployId).toBe(before!.desiredDeployId!);
 
-    // And no second Deploy appeared for the App as a side effect.
     const all = await database()
       .db.select()
       .from(deploys)
@@ -1686,7 +1575,6 @@ describe('§6: rollback is an ordinary deploy', () => {
     const older = await succeededBuild(component.id, 30);
     const newer = await succeededBuild(component.id, 31);
 
-    // The build registry throws if consulted — see `registryOf`.
     const registry = registryOf(capableAdapter());
 
     await createDeploy(
@@ -1705,7 +1593,6 @@ describe('§6: rollback is an ordinary deploy', () => {
 
     expect(rolled.ok).toBe(true);
     if (!rolled.ok) return;
-    // A newer intent pointing at an older Build.
     expect(rolled.value.buildId).toBe(older.id);
     expect(rolled.value.supersededBuildId).toBe(newer.id);
     expect(rolled.value.phase).toBe('PENDING');
@@ -1714,7 +1601,6 @@ describe('§6: rollback is an ordinary deploy', () => {
     expect(desired?.desiredBuildId).toBe(older.id);
     expect(desired?.desiredDeployId).toBe(rolled.value.deployId);
 
-    // Three intents, one per act. Rollback made a Deploy like any other.
     const all = await database()
       .db.select()
       .from(deploys)
@@ -1743,7 +1629,6 @@ describe('§6: rollback is an ordinary deploy', () => {
     expect(rolled.failure.code).toBe('NOT_DEPLOYABLE');
     expect(rolled.failure.message).toContain('older');
 
-    // The refusal wrote nothing: the desired row still names the first intent.
     const desired = await desiredRow(component.id, target.id);
     expect(desired?.desiredBuildId).toBe(older.id);
   });
@@ -1796,8 +1681,6 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
   test('a finished bundle becomes a SUCCEEDED Build with no builder invoked', async () => {
     const { component, target } = await fixture({ kind: 'website' });
 
-    // The registry's `build()` throws, so an upload that looked for a route
-    // fails.
     const result = await uploadArchive(
       {
         componentId: component.id,
@@ -1820,10 +1703,8 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
       .from(builds)
       .where(eq(builds.id, result.value.buildId));
     expect(row?.status).toBe('SUCCEEDED');
-    // One digest names both the artifact and the uploaded bundle.
     expect(row?.artifactDigest).toBe(digest(60));
     expect(row?.bundleDigest).toBe(digest(60));
-    // No backend ran, so none is named.
     expect(row?.runner).toBeNull();
     expect(row?.logFidelity).toBeNull();
   });
@@ -1851,13 +1732,11 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
       .db.select()
       .from(builds)
       .where(eq(builds.id, result.value.buildId));
-    // Staged and digested, not yet an artifact.
     expect(row?.bundleDigest).toBe(digest(61));
     expect(row?.artifactDigest).toBeNull();
   });
 
   test('a source bundle reaches its builder with the location it was staged at', async () => {
-    // The route needs the staged location to fetch the source.
     const { component, target } = await fixture();
     const builder = new FakeBuildAdapter();
     const registry = registryOf(capableAdapter(), builder);
@@ -1889,9 +1768,7 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
     expect(origin.location).toBe(
       'https://depot.lolwtf.ca/bundles/shop-web/63.zip',
     );
-    // The unwrap subpath is a fact about the uploaded bytes.
     expect(origin.subpath).toBe('apps/web');
-    // The bundle digest reaches the route on every path.
     expect(builder.built[0]!.source.bundleDigest).toBe(digest(63));
   });
 
@@ -1922,8 +1799,6 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
   });
 
   test('re-uploading identical bytes lands on the same Build', async () => {
-    // For an upload the bundle digest is the commit, so identical bytes are one
-    // Build.
     const { component, target } = await fixture({ kind: 'website' });
     const input = {
       componentId: component.id,
@@ -1942,7 +1817,6 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
     if (!first.ok || !second.ok) return;
     expect(second.value.buildId).toBe(first.value.buildId);
 
-    // The second upload must not blank a succeeded Build's artifact refs.
     const [row] = await database()
       .db.select()
       .from(builds)
@@ -1972,7 +1846,6 @@ describe('§4: an uploaded artifact is recorded, never built', () => {
     expect(supplied.ok).toBe(true);
     if (!supplied.ok) return;
 
-    // Same key, so the same row, which must not be demoted under a live Deploy.
     await uploadArchive(
       { ...common, contents: 'source' as const },
       context(registry),
@@ -1996,7 +1869,6 @@ describe('§16: verify → sign → record is fail-closed', () => {
     const builder = new FakeBuildAdapter({
       script: [{ result: { status: 'SUCCEEDED', digest: digest(70) } }],
     });
-    // Provenance verification refuses — no signature is ever produced.
     const supplyChain = new SupplyChainHarness(async () => ({
       ok: false,
       code: 'PROVENANCE_INVALID' as const,
@@ -2042,7 +1914,6 @@ describe('§16: verify → sign → record is fail-closed', () => {
     const builder = new FakeBuildAdapter({
       script: [{ result: { status: 'SUCCEEDED', digest: digest(71) } }],
     });
-    // The signer throws, so no signature or successful posture may be recorded.
     const supplyChain = new SupplyChainHarness();
     supplyChain.signing.failure = new Error('KMS denied the signature');
     const registry = registryOf(capableAdapter(), builder, supplyChain);
@@ -2079,7 +1950,6 @@ describe('§16: verify → sign → record is fail-closed', () => {
 });
 
 describe('§11: an attached Datastore is pinned into the intent', () => {
-  /** A managed Datastore in a Vessel, with or without a connection yet. */
   async function attach(
     appId: string,
     vesselId: string,
@@ -2101,8 +1971,6 @@ describe('§11: an attached Datastore is pinned into the intent', () => {
   }
 
   test('a Datastore with no connection yet refuses the release', async () => {
-    // With no credential there is no reference to render, and the App would
-    // come up without the variable.
     const { app, component, target } = await fixture();
     await attach(app.id, target.vesselId, 'postgres', null);
     const build = await succeededBuild(component.id, 80);
@@ -2117,13 +1985,10 @@ describe('§11: an attached Datastore is pinned into the intent', () => {
     expect(result.failure.code).toBe('NOT_DEPLOYABLE');
     expect(result.failure.message).toContain('postgres-store');
     expect(result.failure.message).toContain('provisioning');
-    // Refused before the intent exists, so the loop has nothing to find.
     expect(await desiredRow(component.id, target.id)).toBeUndefined();
   });
 
   test('a Datastore in another Vessel refuses the release, and says which', async () => {
-    // A `secretKeyRef` cannot leave its namespace, so the pod would sit in
-    // CreateContainerConfigError.
     const { app, component, target, label } = await fixture();
     const other = await insertVessel(database().db, 'kubernetes', {
       name: `cluster-${crypto.randomUUID()}`,
@@ -2159,15 +2024,12 @@ describe('§11: an attached Datastore is pinned into the intent', () => {
   });
 
   test('a Datastore is reachable from every surface of its vessel', async () => {
-    // A vessel with two surfaces holds its Datastore once, so a release onto
-    // either surface reaches it.
     const { app, component, target } = await fixture({
       kind: 'website',
       adapter: 'static',
       reach: 'public',
       auth: 'none',
     });
-    // The vessel's second surface, where the engine runs.
     await database()
       .db.insert(targets)
       .values(
@@ -2214,8 +2076,6 @@ describe('§11: an attached Datastore is pinned into the intent', () => {
   });
 
   test('the variable each engine is read through is fixed, and pinned resolved', async () => {
-    // The engine's operator owns credential rotation, so these variables are
-    // fixed and never config entries.
     const { app, component, target } = await fixture();
     await attach(
       app.id,
@@ -2260,8 +2120,6 @@ describe('§11: an attached Datastore is pinned into the intent', () => {
   });
 
   test('an App with nothing attached pins the document it always pinned', async () => {
-    // Absent, not empty, so a `desired` written before datastores reads back
-    // the same.
     const { component, target } = await fixture();
     const build = await succeededBuild(component.id, 83);
 

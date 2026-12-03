@@ -1,7 +1,3 @@
-/**
- * Carries pinned references to a Target that shares the same store of record.
- * Only the pointer moves: the store is never called.
- */
 import {
   configAuditEvents,
   configItems,
@@ -11,10 +7,6 @@ import type { CommandContext } from '../types.ts';
 import type { CarriedItem } from './migration.ts';
 import type { ConfigSubject } from './set.ts';
 
-/**
- * Writes the carried references at the destination and audits them. A key
- * already configured at the destination keeps its own reference.
- */
 export async function carryReferences(
   context: CommandContext,
   subject: ConfigSubject,
@@ -44,7 +36,6 @@ export async function carryReferences(
     if (inserted.length === 0) continue;
     carried.push(item.key);
 
-    // Audited as a `set`: to the destination, the key is now configured here.
     await context.db.insert(configAuditEvents).values({
       componentId: subject.componentId,
       targetId: subject.targetId,

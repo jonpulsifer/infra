@@ -1,20 +1,3 @@
-/**
- * Standalone scenarios for looking at every settled screen state without a
- * database. Product routes use command-owned state. Nothing here is imported
- * by anything outside `src/web/`.
- *
- * Every name in it is invented. §20 puts every value that names an installation
- * in the manifest, and a fixture is not an exemption — a demo hostname that
- * happens to be real is the literal the extraction grep exists to catch. The
- * apex below is a reserved documentation domain for that reason.
- *
- * The six deploy scenarios are the prototype's, kept whole. They are not a
- * sampler: each one is a state §6 says the system can be in, and together they
- * are the set the deploy screen was designed against — including the three
- * where a previous release is still serving, which is the case §18 says changed
- * the feel of failure more than anything else.
- */
-
 import type {
   AppListItem,
   AppRowsView,
@@ -37,7 +20,6 @@ import type {
 } from '../../src/domain/desired-state.ts';
 import type { Draft } from '../../src/web/views/apps/new/draft.ts';
 
-/** A reserved documentation apex — never a zone anybody serves from. */
 const APEX = 'apps.example';
 
 const BUILD_STEPS_OK: readonly ChecklistItem[] = [
@@ -70,7 +52,6 @@ const RESOURCES_OK: readonly ChecklistItem[] = [
   { name: 'DNSEndpoint/web', status: 'done', detail: 'published' },
 ];
 
-/** Every resource healthy except the workload itself — the deploy-failure shape. */
 function resourcesFailingWith(detail: string): readonly ChecklistItem[] {
   return [
     { name: 'Deployment/web', status: 'failed', detail },
@@ -101,7 +82,6 @@ const BASE = {
   },
   when: '40s ago',
   at: '2026-07-29T10:00:00.000Z',
-  // Converged. The `drifted` scenario below is the one that is not.
   drift: null,
   current: true,
   configVersion: 'sha256:5c1f9e2a44b7',
@@ -116,23 +96,12 @@ const BUILT = {
   fidelity: 'LIVE_TEXT',
   steps: BUILD_STEPS_OK,
   log: LOG_OK,
-  // A real build prints far more than the tail the drawer carries, and the
-  // fixture says so — the "showing the last N of M" sentence only appears when
-  // the two numbers disagree, so a fixture where they agreed would never
-  // exercise it.
   logTotal: 812,
   runner: 'hosted runner',
-  // The route's name and the platform behind it are two different facts —
-  // "hosted runner" is what this installation calls the route, and the adapter
-  // is what tells a reader it is GitHub Actions rather than Cloud Build.
   runnerAdapter: 'github-actions',
   runUrl: 'https://example.invalid/acme/widgets/actions/runs/1234567890',
 } as const;
 
-/**
- * The scenarios, keyed by the word that names the situation rather than by an
- * index — a demo switcher that says "3" teaches nobody what state 3 is.
- */
 export const DEPLOY_SCENARIOS = {
   live: {
     ...BASE,
@@ -161,7 +130,6 @@ export const DEPLOY_SCENARIOS = {
     build: {
       status: 'running',
       duration: '31s',
-      // The case §18 makes mandatory to state: status is live, text is not.
       fidelity: 'LIVE_STATUS',
       steps: [
         ...BUILD_STEPS_OK.slice(0, 4),
@@ -219,9 +187,6 @@ export const DEPLOY_SCENARIOS = {
         { text: '#9 > 14 |   return <Hello name={viewer.sesion.name} />;' },
         { text: '#9 ERROR: exited with code 1', tone: 'error' },
       ],
-      // The whole of it: a build that failed in eight lines has no tail to cut,
-      // and this is the scenario that proves the sentence stays away when
-      // nothing was left behind.
       logTotal: 8,
       runner: 'hosted runner',
       runnerAdapter: 'github-actions',
@@ -229,10 +194,6 @@ export const DEPLOY_SCENARIOS = {
     },
   },
 
-  /**
-   * The reason `blame` earns a chip: the build is green, so every instinct
-   * says "look at my app", and the chip is what says otherwise.
-   */
   imageUnpullable: {
     ...BASE,
     phase: 'FAILED',
@@ -280,13 +241,6 @@ export const DEPLOY_SCENARIOS = {
     build: BUILT,
   },
 
-  /**
-   * §4's other arm: an archive of *finished output* is "a supplied artifact,
-   * digested over the uploaded bundle", recorded with no build adapter looked
-   * up. `uploadArchive` writes that row with a null runner precisely because
-   * "saying so is more useful than naming a runner that never ran" — so the
-   * screen has no build to show, and says which fact that is.
-   */
   extracted: {
     ...BASE,
     source: {
@@ -333,14 +287,6 @@ export const DEPLOY_SCENARIOS = {
     build: BUILT,
   },
 
-  /**
-   * Green, and frozen. The release reached Live, the chart's value contract
-   * moved underneath its stored values, and every reconcile since has failed
-   * behind a previous release that is still serving — so the phase, the URL and
-   * the checklist all read healthy. Nothing but the drift panel says otherwise,
-   * which is exactly the state that went unnoticed for a day in the real
-   * installation this fixture is drawn from.
-   */
   wedged: {
     ...BASE,
     phase: 'LIVE',
@@ -352,8 +298,6 @@ export const DEPLOY_SCENARIOS = {
     drift: {
       since: '21h ago',
       at: '2026-07-28T13:00:00.000Z',
-      // No digest to report: the platform never applied anything new, so there
-      // is no "running instead" — the previous release is the running one.
       observedDigest: null,
       detail: [
         'Helm upgrade failed for release spindrift-apps/almanac-web with chart',
@@ -366,7 +310,6 @@ export const DEPLOY_SCENARIOS = {
     build: BUILT,
   },
 
-  /** The other arm: something else is serving, and it can say what. */
   drifted: {
     ...BASE,
     phase: 'LIVE',
@@ -386,15 +329,6 @@ export const DEPLOY_SCENARIOS = {
   },
 } as const satisfies Record<string, DeployView>;
 
-/**
- * The state `/builds/:id` renders: an attempt with no release.
- *
- * §4 makes this a normal outcome of pressing Deploy — "there is nothing
- * deployable yet, so a PENDING Build is written and that is the whole act" —
- * and §6 will not let an intent be invented for it, because one naming a Build
- * that has not succeeded could not pass `checkDeployable`. So `id` is null, the
- * deploy drawer is absent, and the action is to place what the Build produces.
- */
 export const BUILD_ATTEMPT: DeployView = {
   ...BASE,
   id: null,
@@ -419,14 +353,6 @@ export const DEPLOY_SCENARIO_NAMES = Object.keys(
   DEPLOY_SCENARIOS,
 ) as DeployScenarioName[];
 
-/**
- * The three workspace cases the prototype settled against, one per kind.
- *
- * `almanac` is the case that carries §17's honest empty state: a website on a
- * static Target has no process, so `runtime` is `null` rather than an empty
- * array — the difference between "there is nothing to show" and "there is
- * nothing here to show it from".
- */
 export const WORKSPACE_SCENARIOS = {
   service: {
     app: 'beacon',
@@ -462,10 +388,6 @@ export const WORKSPACE_SCENARIOS = {
         target: 'Metal',
         phase: 'LIVE',
       },
-      // Still converging, and saying why. A managed store is created and then
-      // reconciled exactly as a Deploy is, so the fixture screens have to show
-      // one mid-flight — that is the state a row without a phase used to render
-      // as finished.
       {
         id: 'datastore-beacon-cache',
         name: 'cache',
@@ -505,10 +427,6 @@ export const WORKSPACE_SCENARIOS = {
         deployId: 40,
         buildId: null,
       },
-      // The fourth entry is the point of the fixture, not padding: a
-      // build-deploy-fail sequence is four checkpoints long, and a timeline
-      // holding three could never show one. It is what the workspace's
-      // rendering claim is asserted against.
       {
         kind: 'build',
         title: 'Build 39 failed',
@@ -523,8 +441,6 @@ export const WORKSPACE_SCENARIOS = {
       kind: 'stream',
       componentId: '00000000-0000-4000-8000-000000000041',
       targetId: '00000000-0000-4000-8000-000000000042',
-      // The Deploy marker is in the stream rather than filtering it — §17's
-      // "Deploys are markers on the timeline, never a filter".
       lines: [
         { text: '── Deploy 42 · 8m ago ──', tone: 'muted' },
         { text: 'web-6d9f  listening on :3000' },
@@ -558,11 +474,7 @@ export const WORKSPACE_SCENARIOS = {
         auth: 'none',
       },
     ],
-    // A website's configuration is baked at build time (§10) — ordinary
-    // rows, not entries in this store, so this list is empty rather than
-    // wrong.
     configKeys: [],
-    // §11: a website cannot attach a Datastore.
     datastores: [],
     activity: [
       {
@@ -623,9 +535,6 @@ export const WORKSPACE_SCENARIOS = {
         provenance: 'external',
         attachedTo: 'nightly',
         target: 'Cloud Run',
-        // An `external` row is never provisioned by Spindrift, so the loop
-        // never polls it and the phase it was inserted with is the one it
-        // keeps. LIVE is the honest reading: the thing exists.
         phase: 'LIVE',
       },
     ],
@@ -649,9 +558,6 @@ export const WORKSPACE_SCENARIOS = {
         buildId: null,
       },
     ],
-    // §17: a job is a list of executions, not a stream. The depth is achieved
-    // by configuring the platform's own limit, never by storing logs — hence a
-    // count here rather than a duration.
     runtime: {
       kind: 'executions',
       retained: 10,
@@ -678,19 +584,6 @@ export const WORKSPACE_SCENARIOS = {
     },
   },
 
-  /**
-   * The App the workspace could not show: a `job` behind a `service`.
-   *
-   * `componentId` is the job's, so this is the screen after somebody pressed
-   * the second row — the runtime, the config keys and the placement are all
-   * that Component's while the list still holds both. Until a Component could
-   * be selected there was no view of this App in which the job had a run list
-   * or a Run now control at all.
-   *
-   * The job answers nowhere, so the address is empty and `urlLive` is false
-   * while the release is LIVE — a placed CronJob is exactly that, and the
-   * App's own vanity domain is the service's address, not this Component's.
-   */
   jobBehindService: {
     app: 'quay',
     componentId: 'component-quay-nightly',
@@ -724,8 +617,6 @@ export const WORKSPACE_SCENARIOS = {
         auth: 'none',
       },
     ],
-    // The job's, not the service's — the pair a `Set variable` on this screen
-    // would write to is the pair the screen is showing.
     configKeys: ['RETENTION_DAYS'],
     datastores: [],
     activity: [
@@ -762,13 +653,6 @@ export const WORKSPACE_SCENARIO_NAMES = Object.keys(
   WORKSPACE_SCENARIOS,
 ) as WorkspaceScenarioName[];
 
-/**
- * The Targets the Place step lists — two candidates and two not.
- *
- * The excluded pair is the point of the fixture. §3's grammar is that a
- * non-candidate is listed, disabled, and annotated, and a demo where everything
- * fits never shows the half of the design that does the work.
- */
 export const TARGET_OPTIONS: readonly TargetOptionView[] = [
   {
     targetId: 'metal',
@@ -819,7 +703,6 @@ export const TARGET_OPTIONS: readonly TargetOptionView[] = [
   },
 ];
 
-/** The draft a developer who pressed "Link repo" lands on. */
 export const INITIAL_DRAFT: Draft = {
   entry: 'repo',
   source: {
@@ -853,15 +736,8 @@ export const INITIAL_DRAFT: Draft = {
   ],
 };
 
-/**
- * The repository host this fixture installation runs against.
- *
- * Deliberately not the public one: a clone URL composed from the manifest is
- * indistinguishable from a hardcoded template while the fixture agrees with it.
- */
 const VCS = 'https://vcs.example';
 
-/** Repositories Spindrift holds a row for, two of which have an App on them. */
 export const REPOSITORY_OPTIONS: readonly RepositoryOptionView[] = [
   {
     repositoryId: 100001,
@@ -900,12 +776,6 @@ export const REPOSITORY_OPTIONS: readonly RepositoryOptionView[] = [
   },
 ];
 
-/**
- * Repositories the GitHub App installation currently grants.
- *
- * Two of them are on no other list: a grant Spindrift has never connected is
- * the ordinary state of a fresh installation.
- */
 export const REPOSITORY_GRANT: readonly GrantedRepositoryView[] = [
   {
     repositoryId: 100001,
@@ -937,7 +807,6 @@ export const REPOSITORY_GRANT: readonly GrantedRepositoryView[] = [
   },
 ];
 
-/** Linked repositories for the management view. */
 export const LINKED_REPOS: readonly LinkedRepoView[] = [
   {
     repositoryId: 100001,
@@ -959,7 +828,6 @@ export const LINKED_REPOS: readonly LinkedRepoView[] = [
     lastReconciledSha: 'e4f5g6h',
     staleReason: null,
     appSubpaths: ['.'],
-    // Connected, and still one merge short of governing itself.
     configPullRequest: 42,
   },
   {
@@ -976,7 +844,6 @@ export const LINKED_REPOS: readonly LinkedRepoView[] = [
   },
 ];
 
-/** App list demo data. */
 export const APP_LIST: readonly AppListItem[] = [
   {
     id: '00000000-0000-4000-8000-0000000000a1',
@@ -1028,10 +895,6 @@ export const APP_LIST: readonly AppListItem[] = [
   },
 ];
 
-/**
- * The Apps list with kthx sites read: the built Apps, then a first page of
- * sites, one anonymous, one held and one never deployed.
- */
 export const APP_ROWS: AppRowsView = {
   rows: [
     ...APP_LIST.map((app, index) => ({
@@ -1092,7 +955,6 @@ export const APP_ROWS: AppRowsView = {
   next: 'blank',
 };
 
-/** A held site with three releases, read by a human principal. */
 export const SITE_VIEW: SiteView = {
   name: 'acme',
   url: 'https://acme.sites.example',
@@ -1154,7 +1016,6 @@ const CLOUD_CHECKLIST = [
   { name: 'VESSEL', met: true },
 ] as const;
 
-/** Target list demo data. */
 export const TARGET_LIST: readonly TargetListItem[] = [
   {
     id: 'target-primary',
@@ -1168,10 +1029,6 @@ export const TARGET_LIST: readonly TargetListItem[] = [
     status: 'connected',
     configured: true,
     inspectedAt: '2026-08-02T12:00:00.000Z',
-    // The state 52 exists for, as a screen meets it: an operator moved this
-    // cluster's gateway through the connect form and the manifest still
-    // declares the old one. The row is what deploys render from, so the notice
-    // is a warning about Settings rather than about the Target.
     connectionDivergence: [
       'connection.chartValues.platform.gateway.name',
       'connection.chartValues.platform.gateway.namespace',
@@ -1181,10 +1038,6 @@ export const TARGET_LIST: readonly TargetListItem[] = [
       apiServer: 'https://primary.example:6443',
       proposal: { carriedFrom: 'primary/kubernetes', namespace: 'apps' },
     },
-    // The boundary this control plane runs on, so the card renders read-only:
-    // no edit, no disconnect, and the sentence saying where its values come
-    // from. It is an ordinary deploy Target besides, which is why it is here
-    // rather than in a list of its own.
     vesselRoles: ['controlPlane'],
   },
   {
@@ -1200,8 +1053,6 @@ export const TARGET_LIST: readonly TargetListItem[] = [
     configured: true,
     inspectedAt: '2026-08-02T12:00:00.000Z',
     connectionDivergence: [],
-    // A cloud project has no `platform` values and no probe to read itself
-    // back through, so there is nothing here for an edit form to open onto.
     edit: null,
     vesselRoles: ['home'],
   },
@@ -1218,8 +1069,6 @@ export const TARGET_LIST: readonly TargetListItem[] = [
     configured: true,
     inspectedAt: '2026-08-02T12:00:00.000Z',
     connectionDivergence: [],
-    // A cloud project has no `platform` values and no probe to read itself
-    // back through, so there is nothing here for an edit form to open onto.
     edit: null,
     vesselRoles: ['home'],
   },
@@ -1262,17 +1111,12 @@ export const TARGET_LIST: readonly TargetListItem[] = [
   },
 ];
 
-/** Vessel demo data — the boundaries the Targets above are surfaces on. */
 export const VESSEL_LIST: readonly VesselListItem[] = [
   {
     name: 'primary',
     kind: 'cluster',
     roles: ['controlPlane'],
     health: 'healthy',
-    // The catalogue asks a cluster nothing, whatever its role: a source bucket,
-    // a store container, an artifacts project and a signing key are reads no
-    // code here knows how to make against a cluster, and four permanently green
-    // rows would say otherwise.
     prerequisites: [],
     inspectedAt: '2026-08-02T12:00:00.000Z',
     discovery: null,
@@ -1283,8 +1127,6 @@ export const VESSEL_LIST: readonly VesselListItem[] = [
     roles: ['home'],
     health: 'unhealthy',
     prerequisites: [
-      // Unmet with the change that clears it: the two halves §13's checklist
-      // owes an operator, on one row.
       {
         name: 'SOURCE_BUCKET',
         met: false,
@@ -1306,9 +1148,6 @@ export const VESSEL_LIST: readonly VesselListItem[] = [
         },
       },
       { name: 'SECRET_STORE', met: true },
-      // Unmet with no change to generate: a key's algorithm was never observed
-      // here, and this row is what makes "no generated remediation" a state the
-      // screen renders as a sentence rather than as an empty box.
       {
         name: 'SIGNER_KEY',
         met: false,

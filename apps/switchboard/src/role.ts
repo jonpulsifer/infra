@@ -1,10 +1,5 @@
 import { ConfigError } from './config.ts';
 
-/**
- * What this process is. `ring` places calls for mate and Alertmanager on
- * offsite; `board` shows the folly PBX's calls. Unset is `ring`, so the
- * offsite Deployment, which names no role, keeps working.
- */
 export type Role = 'ring' | 'board';
 
 export function readRole(env: Record<string, string | undefined>): Role {

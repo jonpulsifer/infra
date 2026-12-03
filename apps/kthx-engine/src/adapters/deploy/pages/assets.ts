@@ -1,28 +1,17 @@
-/**
- * Uploads a `files` artifact to the edge platform's asset store. These calls
- * are undocumented, taken from the vendor CLI's source, and kept in this file.
- */
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { BundleFile } from '@repo/archive/bundle';
 import { CloudHttp, type CloudResponse, type Fetcher } from '../cloud/http.ts';
 import { missing, type Outcome } from '../cloud/verdict.ts';
 
-/** Set by the vendor: a longer key is rejected and a shorter one collides. */
 const HASH_LENGTH = 32;
 
-/**
- * The platform's per-request ceilings; exceeding either refuses the whole
- * bucket. Bytes count after base64 expansion.
- */
 const BUCKET_BYTES = 40 * 1024 * 1024;
 const BUCKET_FILES = 5_000;
 
-/** The store's ceiling on hashes per request. */
 const OFFER_LIMIT = 5_000;
 
 export interface HashedFile {
-  /** Rooted at the site with a leading slash, as the manifest is keyed. */
   readonly path: string;
   readonly hash: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
@@ -31,10 +20,6 @@ export interface HashedFile {
 
 export type AssetManifest = Readonly<Record<string, string>>;
 
-/**
- * The store dedupes on BLAKE3 of the base64 text plus the bare extension. Any
- * other formula misses every stored file and re-uploads the whole site.
- */
 export function hashOf(file: BundleFile): string {
   const name = file.path.split('/').pop() ?? '';
   const dot = name.lastIndexOf('.');
@@ -46,7 +31,6 @@ export function hashOf(file: BundleFile): string {
   );
 }
 
-/** `Bun.file` resolves the type from the name without touching the disk. */
 export function contentTypeOf(path: string): string {
   return Bun.file(path).type || 'application/octet-stream';
 }
@@ -60,17 +44,12 @@ export function hashFiles(files: readonly BundleFile[]): HashedFile[] {
   }));
 }
 
-/** A `200` can carry `success: false`, so refusals are read from here. */
 export interface Envelope<Result> {
   readonly success?: boolean;
   readonly errors?: readonly { code?: number; message?: string }[];
   readonly result?: Result;
 }
 
-/**
- * `success: false` becomes a `transport` failure, which `cloudWriteFailure`
- * reads as the Target unreachable: there is no status to reason about.
- */
 export function unwrap<Result>(
   response: CloudResponse<Envelope<Result> | undefined>,
 ): Outcome<Result | undefined> {
@@ -93,20 +72,15 @@ export function unwrap<Result>(
 }
 
 export interface UploadInput {
-  /** The account-scoped client, for minting the upload token. */
   readonly client: CloudHttp;
-  /** For the token call's path. */
   readonly account: string;
-  /** The API root the token-scoped client is built against. */
   readonly endpoint: string;
   readonly fetch?: Fetcher;
   readonly project: string;
   readonly files: readonly HashedFile[];
-  /** Written to the attempt log as each bucket uploads. */
   readonly onProgress?: (line: string) => void;
 }
 
-/** The manifest names every file, not only the uploaded ones. */
 export async function uploadAssets(
   input: UploadInput,
 ): Promise<Outcome<AssetManifest>> {
@@ -122,8 +96,6 @@ export async function uploadAssets(
     return { ok: false, failure: missing('the API minted no upload token') };
   }
 
-  // The asset store accepts only the minted token; the account credential
-  // gets a 401 that does not say why.
   const store = new CloudHttp({
     baseUrl: input.endpoint,
     token: () => jwt,
@@ -155,8 +127,6 @@ export async function uploadAssets(
     input.onProgress?.(`uploaded ${bucket.length} files`);
   }
 
-  // Best effort: this keeps reused files from ageing out of the store, so a
-  // failure only slows the next deploy.
   for (const chunk of chunksOf(input.files.map((file) => file.hash))) {
     await store.json<Envelope<unknown>>({
       method: 'POST',
@@ -173,10 +143,6 @@ export async function uploadAssets(
   };
 }
 
-/**
- * A chunk answered with no list counts as all missing: skipping a file the
- * store lacks would publish a broken site.
- */
 async function missingHashes(
   store: CloudHttp,
   files: readonly HashedFile[],
@@ -196,10 +162,6 @@ async function missingHashes(
   return { ok: true, value: absent };
 }
 
-/**
- * First-fit decreasing by size and count. A file over the size ceiling still
- * gets a bucket, so the platform's refusal names it.
- */
 function bucketsOf(files: readonly HashedFile[]): HashedFile[][] {
   const buckets: { files: HashedFile[]; remaining: number }[] = [];
   for (const file of [...files].sort(

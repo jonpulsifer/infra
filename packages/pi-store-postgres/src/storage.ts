@@ -1,9 +1,3 @@
-/**
- * pi-durable's Storage for one session on Postgres. Each batch is one
- * transaction that holds the session's advisory lock and its row, so one
- * writer at a time assigns seqs, whichever process it runs in. Batches from
- * one instance run in the order they were admitted.
- */
 import type { Context } from '@earendil-works/chord/context';
 import type {
   CommitResult,
@@ -38,17 +32,9 @@ import * as reads from './reads.ts';
 import { retrying } from './retry.ts';
 import { int } from './rows.ts';
 
-/**
- * A commit this Storage made or tried may have been lost, or may have landed
- * without it learning so: the session is not at the seq the Storage expects,
- * or the retries ran out while an attempt may have committed. The session is
- * consistent either way; reopen it to learn which.
- */
 export class CommitOutcomeUnknownError extends Error {
   readonly sessionId: string;
-  /** The seq the session was at when this Storage last knew it. */
   readonly firstSeq: number;
-  /** Where the session was instead, when a commit read it. */
   readonly foundSeq: number | undefined;
 
   constructor(
@@ -69,10 +55,6 @@ export class CommitOutcomeUnknownError extends Error {
   }
 }
 
-/**
- * The first seq of an attempt that failed once it sent COMMIT, until a later
- * attempt finds next_seq still there.
- */
 interface Doubt {
   firstSeq?: number;
 }
@@ -92,12 +74,6 @@ class PostgresStorage implements Storage {
   private readonly admitted = new Set<Promise<unknown>>();
   private open = true;
   private closing: Promise<void> | undefined;
-  /**
-   * The next_seq this Storage last read or left under the session's locks.
-   * A session has one writer, so any other value means a commit was lost,
-   * such as an asynchronous one in a crash, or one landed that this Storage
-   * could not confirm.
-   */
   private nextSeq: number | undefined;
 
   constructor(sql: SQL, sessionId: string, nextSeq?: number) {
@@ -337,14 +313,6 @@ class PostgresStorage implements Storage {
     return row.present;
   }
 
-  /**
-   * Retries only a commit whose earlier attempts provably did not commit: a
-   * retry takes the session's locks, which waits out any attempt still in
-   * flight, and proceeds only while next_seq is where this Storage expects
-   * it. Running out of retries while an attempt may have committed leaves the
-   * outcome unknown; any other failure is rethrown as it is. pi-durable's
-   * Session fails on either, and the host reopens it.
-   */
   private async commitWithRetry(writes: readonly StorageWrite[]): Promise<Seq> {
     const doubt: Doubt = {};
     try {

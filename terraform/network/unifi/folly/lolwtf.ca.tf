@@ -1,10 +1,8 @@
 locals {
-  # Gateway-host (.1) form of the anchor-topology ConfigMap's CIDR.
   anchor_cidr = "${cidrhost(local.anchor.cidr, 1)}/${split("/", local.anchor.cidr)[1]}"
   lab_domain  = "lolwtf.ca"
   lab_wlan    = "lab"
   lab_clients = merge(local.clients.lab, local.clients.rpis)
-  # The anchors' VIPs (nix/services/anchor-vips.nix), never one Pi.
   dns_servers = [
     local.anchor_topology.NS1_IP,
     local.anchor_topology.NS2_IP,
@@ -120,7 +118,6 @@ resource "unifi_network" "lab" {
     }
   }
 
-  # anchor-topology.json and clients.yaml both hold these host addresses; keep them equal.
   lifecycle {
     precondition {
       condition = alltrue([

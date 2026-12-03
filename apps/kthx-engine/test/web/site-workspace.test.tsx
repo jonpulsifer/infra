@@ -1,5 +1,3 @@
-// The site workspace is read-only: what a kthx site serves, its releases and
-// its usage. Static renders only, as the operator would read them.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { SiteView } from '../../src/commands/views.ts';
@@ -9,7 +7,6 @@ import { SITE_VIEW } from '../fixtures/scenarios.ts';
 const render = (site: SiteView = SITE_VIEW) =>
   renderToStaticMarkup(<SiteDetail site={site} onReload={() => undefined} />);
 
-/** The rendered text, so a sentence split across spans is asserted whole. */
 const words = (markup: string) =>
   markup
     .replace(/<[^>]*>/g, ' ')
@@ -54,7 +51,6 @@ describe('the site workspace', () => {
     const text = words(markup);
     expect(text).toContain('7 serving held');
     expect(text.match(/serving/g)).toHaveLength(1);
-    // The digest is cut to 12 characters, with the whole one in its title.
     expect(text).toContain('7a1c7a1c7a1c');
     expect(markup).toContain(`title="sha256:${'7a1c'.repeat(16)}"`);
     expect(text).toContain('180 KiB');

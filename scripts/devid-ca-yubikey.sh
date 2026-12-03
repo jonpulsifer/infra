@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Makes the YubiKey on an anchor a hardware DevID CA, from the operator machine over ssh. init stores
-# new PIV secrets and writes the CSR of a key generated on the card; sign has OpenBao's issuing CA on
-# forge sign that CSR and writes the certificate, its chain and the bundle under certs/; install
-# writes the certificate into the card; bundle writes certs/folly-devid-ca.pem.
-# docs/runbooks/set-up-a-devid-ca-yubikey.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,8 +12,6 @@ readonly slot="9c"
 readonly openbao_host="forge"
 readonly openbao_item="openbao-forge"
 readonly openbao_mount="pki/folly"
-# Five years, or what is left of the issuing CA's term less an hour, since a CA must not outlive
-# its issuer.
 readonly devid_ttl_seconds=$((43830 * 3600))
 
 usage() {
@@ -30,8 +23,6 @@ pem_certs() {
   sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p'
 }
 
-# write_bundle <certs dir> concatenates every issuing DevID CA, in byte order of file name. A
-# folly-devid-ca-<name>-chain.pem is that CA's chain to the root, and stays out.
 write_bundle() {
   local dir="$1" LC_ALL=C
   local bundle="$dir/folly-devid-ca.pem" files=() f
@@ -105,9 +96,6 @@ Next:
 EOF
 }
 
-# sign_cert <host> has the issuing CA in OpenBao on forge sign the committed CSR, with the root token
-# from 1Password, and writes the CA certificate, its chain to the FML root, and the bundle. The CSR's
-# subject is kept, so every LDevID the key signed before still names its issuer.
 sign_cert() {
   local host="${1:-}"
   [[ -n "$host" ]] || usage
@@ -142,8 +130,6 @@ CSR
 EOF
   jq -er '.data.certificate' "$work/signed.json" | pem_certs >"$cert"
   [[ -s "$cert" ]] || die "the server returned no certificate"
-  # ca_chain may repeat the signed certificate first; the chain file holds it once, then the issuing
-  # CA and the root.
   {
     cat "$cert"
     jq -er '(.data.certificate | gsub("\\s"; "")) as $c | .data.ca_chain[] | select((gsub("\\s"; "")) != $c)' "$work/signed.json"

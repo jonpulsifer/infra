@@ -1,5 +1,3 @@
-# The nodes file's checks, against fixtures in testdata/ on documentation
-# addresses, with every provider mocked.
 mock_provider "netbox" {
   mock_resource "netbox_device_rear_port" { defaults = { id = "1" } }
   mock_resource "netbox_device_front_port" { defaults = { id = "1" } }
@@ -59,8 +57,6 @@ override_module {
   }
 }
 
-# The switch and the webhook are left out: their mocks would need every
-# attribute of a NetBox device.
 run "accepts_approved_bindings" {
   command = plan
 

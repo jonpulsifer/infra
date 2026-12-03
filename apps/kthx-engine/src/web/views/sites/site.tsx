@@ -1,7 +1,3 @@
-/**
- * One kthx site, read-only: what it serves, its releases and its usage against
- * kthx's quotas. Every write to a site stays in kthx.
- */
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { type SiteView, siteStatusWord } from '../../../commands/views.ts';
 import { DefinitionGrid } from '../../components/object-explorer.tsx';
@@ -79,7 +75,6 @@ function releaseColumns(site: SiteView): readonly Column<SiteRelease>[] {
   ];
 }
 
-/** No hooks, so a static render shows every state. */
 export function SiteDetail({
   site,
   onReload,
@@ -213,7 +208,6 @@ export function SiteDetail({
   );
 }
 
-/** Reads once: nothing on this screen changes a site. */
 export function SiteScreen({
   name,
   onNavigate,
@@ -225,8 +219,6 @@ export function SiteScreen({
 
   if (read.type === 'loading') return <DetailSkeleton />;
   if (read.type === 'error') {
-    // A name kthx could never serve fails validation, and to a reader it is
-    // also not found.
     return read.failure.code === 'NOT_FOUND' ||
       read.failure.code === 'INVALID_INPUT' ? (
       <ScreenNotFound

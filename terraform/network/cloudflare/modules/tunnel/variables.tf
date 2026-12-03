@@ -17,11 +17,9 @@ variable "config" {
   description = "The config for the tunnel. See https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/zero_trust_tunnel_cloudflared_config"
   type = object({
     ingress = list(object({
-      hostname = optional(string)
-      # Regex over the request path; the rule matches only those paths on its hostname.
-      path    = optional(string)
-      service = string
-      # false when another controller publishes the record, such as an App's DNSEndpoint.
+      hostname       = optional(string)
+      path           = optional(string)
+      service        = string
       publish_record = optional(bool, true)
     }))
   })

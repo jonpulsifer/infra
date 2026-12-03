@@ -1,10 +1,5 @@
 import { z } from 'zod';
 
-// Project slugs: their shape, the names reserved for the app, and the slug a
-// pathname names. Every reserved-name check goes through here.
-
-// Names kept for the app's own paths under / and /api/, so no project is
-// shadowed at /{slug} or /api/{slug}.
 export const RESERVED_SLUGS = [
   'api',
   'cache',
@@ -41,8 +36,6 @@ export const slugSchema = z
     message: 'That name is reserved by Slingshot',
   });
 
-// Leading and trailing hyphens survive so the user can keep typing;
-// slugSchema rejects them on submit.
 export function normalizeSlugInput(input: string): string {
   return input
     .toLowerCase()
@@ -52,7 +45,6 @@ export function normalizeSlugInput(input: string): string {
     .slice(0, 32);
 }
 
-// null for the root and for the app's own routes.
 export function projectSlugFromPathname(pathname: string): string | null {
   const segment = pathname.split('/')[1];
   if (!segment) {

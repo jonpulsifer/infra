@@ -342,7 +342,6 @@ class LedgerRepository:
                 self._write(conn, keys, column, ledger, seeded)
                 self._bump(conn, ledger.id)
         except sa.exc.IntegrityError:
-            # Another reader seeded first; take what it wrote.
             with self.engine.connect() as conn:
                 return ledger.model_copy(update={"categories": self._read(conn, keys, column)})
         return seeded

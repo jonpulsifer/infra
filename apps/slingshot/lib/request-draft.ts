@@ -1,8 +1,5 @@
 import type { Webhook } from './types';
 
-// The outgoing request a user composes, the conversions between its key/value
-// fields and raw JSON, and the one place that decides what goes on the wire.
-
 export type FieldMode = 'pairs' | 'raw';
 
 export interface FieldPair {
@@ -47,7 +44,6 @@ export const METHODS_WITH_BODY = new Set(['POST', 'PUT', 'PATCH']);
 
 const JSON_CONTENT_TYPE = 'application/json';
 
-// A resend recomputes these, since they describe the captured request.
 const RESEND_STRIPPED_HEADERS = new Set(['content-type', 'content-length']);
 
 export function emptyPair(prefix: string, index = 0): FieldPair {
@@ -88,8 +84,6 @@ export function pairsToJson(pairs: FieldPair[]): string {
   return JSON.stringify(record, null, 2);
 }
 
-// A value that parses as JSON is kept parsed, and any other stays a string.
-// null when no field has a key.
 export function bodyPairsToObject(
   pairs: FieldPair[],
 ): Record<string, unknown> | null {

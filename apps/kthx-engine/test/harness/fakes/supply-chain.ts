@@ -1,8 +1,3 @@
-/**
- * A fake `spindrift-verifier` process under the real {@link SlsaVerifier},
- * {@link CosignSigner} and {@link KthxEngineSignatureVerifier}. It signs with
- * real Ed25519 keys derived from the signer reference.
- */
 import {
   createHash,
   createPrivateKey,
@@ -34,10 +29,8 @@ import {
 
 export const TEST_SIGNER_KEY = '/spindrift/test-signer.key';
 
-/** Must match `SignatureMediaType` in `pkg/verifier/sign.go`. */
 const SIGNATURE_MEDIA_TYPE = 'application/vnd.spindrift.signature.v1+json';
 
-/** PKCS#8 header for a raw 32-byte Ed25519 seed. */
 const PKCS8_ED25519_PREFIX = Buffer.from(
   '302e020100300506032b657004220420',
   'hex',
@@ -48,10 +41,6 @@ function derFor(reference: string): Buffer {
   return Buffer.concat([PKCS8_ED25519_PREFIX, seed]);
 }
 
-/**
- * The real signer reads a key file at the reference; this derives the key from
- * the reference instead, so a different reference is a different key.
- */
 function keyFor(reference: string) {
   return createPrivateKey({
     key: derFor(reference),
@@ -72,10 +61,6 @@ function publicKeyOf(reference: string): string {
     .toString('base64');
 }
 
-/**
- * A signature the verifier admits, for a fixture that inserts a SUCCEEDED
- * Build directly. The verifier rejects a bundle with only a `mediaType`.
- */
 export function testSignature(
   artifactDigest: string,
   signedAt = '2024-06-01T00:00:01.000Z',
@@ -105,15 +90,11 @@ export interface RecordedProcess {
 }
 
 export interface FakeVerifierProcessOptions {
-  /** Not read: each subcommand takes its key reference from argv. */
   readonly signerKey?: string;
-  /** Stderr for a refused `verify-image`, as the binary prints it. */
   readonly refuseVerify?: string;
-  /** Stderr for a refused `sign`. */
   readonly refuseSign?: string;
 }
 
-/** The verifier binary's argv, refusal messages and output. */
 export class FakeVerifierProcess implements ProcessExecutor {
   readonly runs: RecordedProcess[] = [];
 
@@ -144,7 +125,6 @@ export class FakeVerifierProcess implements ProcessExecutor {
     }
   }
 
-  /** Legacy `verify-image`, with the refusal messages of `verify.go`. */
   private async verifyImage(args: readonly string[]): Promise<ProcessResult> {
     const flags = legacyFlags(args, [
       'provenance-path',
@@ -207,12 +187,9 @@ export class FakeVerifierProcess implements ProcessExecutor {
       );
     }
 
-    // The binary prints the envelope, which is the provenance file verbatim,
-    // and core binds the bundle digest against it.
     return { exitCode: 0, stdout: `${raw}\n`, stderr: '' };
   }
 
-  /** `sign` in the cosign flag shape {@link CosignSigner} builds. */
   private async sign(args: readonly string[]): Promise<ProcessResult> {
     const flags = legacyFlags(args, ['key', 'bundle']);
     if (this.options.refuseSign !== undefined) {
@@ -289,7 +266,6 @@ export class FakeVerifierProcess implements ProcessExecutor {
         `signature did not verify: bundle covers digest "${bundle.artifactDigest ?? ''}", not "${digest}"\n`,
       );
     }
-    // Only the configured signer's key is trusted, never the bundle's own.
     if (bundle.publicKey !== publicKeyOf(signerKey)) {
       return failed(
         'signature did not verify: bundle public key does not match the trusted kthx signer\n',
@@ -312,7 +288,6 @@ export class FakeVerifierProcess implements ProcessExecutor {
   }
 }
 
-/** `answer` replaces the real verifier, for tests of a backend refusal. */
 class RecordingVerifier implements ProvenanceVerifier {
   readonly verified: VerifyProvenanceInput[] = [];
 
@@ -332,7 +307,6 @@ class RecordingVerifier implements ProvenanceVerifier {
 
 class RecordingSigner implements ArtifactSigner {
   readonly signed: Artifact[] = [];
-  /** A scripted KMS refusal. */
   failure: Error | null = null;
 
   constructor(private readonly inner: ArtifactSigner) {}
@@ -345,10 +319,6 @@ class RecordingSigner implements ArtifactSigner {
   }
 }
 
-/**
- * Answers with the real verifier over the bundle the signer wrote, unless
- * `answer` is given, so no deploy test passes the signature gate for free.
- */
 export class RecordingSignatureVerifier implements SignatureVerifier {
   readonly admissions: VerifySignatureInput[] = [];
 
@@ -371,7 +341,6 @@ export class SupplyChainHarness extends CoreSupplyChain {
   readonly signed: Artifact[];
   readonly signatureChecks: RecordingSignatureVerifier;
   readonly signing: RecordingSigner;
-  /** The process all three real classes run against. */
   readonly processes: FakeVerifierProcess;
 
   constructor(
@@ -416,10 +385,6 @@ function failed(stderr: string): ProcessResult {
   return { exitCode: 1, stdout: '', stderr };
 }
 
-/**
- * The manual argv walk `main.go` does for `verify-image` and legacy `sign`:
- * named flags take the next argument, and any other flag is skipped.
- */
 function legacyFlags(
   args: readonly string[],
   named: readonly string[],

@@ -33,7 +33,6 @@ const units = (v: bigint, decimals: number) => {
   return frac ? `${whole}.${frac}` : whole.toString();
 };
 
-/** Native + USDC balances from a public RPC; throws when unreachable. */
 export async function balances(
   chain: Chain,
   address: string,

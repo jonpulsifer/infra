@@ -1,4 +1,3 @@
-/** The one-shot move of serving releases into the sites bucket. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { fakeGcs } from '@repo/archive/fake-gcs';
 import { filesOf, moveSite, plan } from '../scripts/move-sites.ts';
@@ -8,7 +7,6 @@ afterAll(() => gcs.stop());
 const auth = { token: () => 'operator', endpoint: gcs.url };
 const sites = { bucketName: 'sites', auth };
 
-/** A ustar tarball, gzipped, as the old depot stored a release. */
 function tarGz(files: Record<string, string>): Uint8Array {
   const blocks: Uint8Array[] = [];
   for (const [path, text] of Object.entries(files)) {

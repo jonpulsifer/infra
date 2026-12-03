@@ -1,8 +1,3 @@
-/**
- * `reach` decides the DNS record a Component's name answers to. The real
- * adapter writes values, the real chart renders them, and a model of each
- * cluster's declared external-dns controller turns the objects into records.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   DeployEvent,
@@ -29,7 +24,6 @@ const CONTROLLERS = await installedControllers();
 const GATEWAY: GatewayStatus = {
   name: 'spindrift-apps',
   namespace: 'spindrift-apps',
-  // Differs from PRIVATE_ADDRESS so a record shows which input it came from.
   addresses: ['10.89.0.68'],
 };
 
@@ -96,7 +90,6 @@ function desiredState(overrides: Partial<DesiredState> = {}): DesiredState {
   };
 }
 
-/** Renders the chart with the values the adapter wrote onto the HelmRelease. */
 async function renderRelease(
   overrides: Partial<DesiredState> = {},
 ): Promise<RenderedObject[]> {
@@ -143,7 +136,6 @@ describe.each(PER_CLUSTER)(
         controller,
       );
 
-      // An RFC1918 address is unreachable from the internet and needs no proxy.
       expect(publication.records).toEqual([
         {
           dnsName: CANONICAL,
@@ -163,7 +155,6 @@ describe.each(PER_CLUSTER)(
         controller,
       );
 
-      // The route source publishes only addresses, never this CNAME.
       expect(publication.records).toEqual([
         {
           dnsName: CANONICAL,
@@ -177,7 +168,6 @@ describe.each(PER_CLUSTER)(
     });
 
     test('none publishes nothing at all', async () => {
-      // A record here would be an origin the Component asked not to have.
       const publication = publish(
         await renderRelease({ reach: 'none' }),
         [GATEWAY],
@@ -187,7 +177,6 @@ describe.each(PER_CLUSTER)(
     });
 
     test('every name the route serves is published at the one reach', async () => {
-      // An unpublished vanity name would fall to any wildcard in the zone.
       const publication = publish(
         await renderRelease({
           reach: 'public',
@@ -210,22 +199,18 @@ describe.each(PER_CLUSTER)(
   },
 );
 
-/** Each mutation damages the rendered objects, standing in for a regression. */
 describe.each(PER_CLUSTER)(
   'publication on %s that stops honouring reach fails here',
   (_cluster, controller) => {
-    /** The route stops holding itself out of the route source. */
     function unheldOut(objects: readonly RenderedObject[]): RenderedObject[] {
       return objects.map((object) => {
         if (object.kind !== 'HTTPRoute') return object;
-        // All spellings: removing only one is a supported migration state.
         const annotations = { ...object.metadata.annotations };
         for (const key of CONTROLLER_KEYS) delete annotations[key];
         return { ...object, metadata: { ...object.metadata, annotations } };
       });
     }
 
-    /** The chart stops stating the record. */
     function unstated(objects: readonly RenderedObject[]): RenderedObject[] {
       return objects.filter((object) => object.kind !== 'DNSEndpoint');
     }
@@ -234,8 +219,6 @@ describe.each(PER_CLUSTER)(
       const rendered = await renderRelease({ reach: 'public' });
       const publication = publish(unheldOut(rendered), [GATEWAY], controller);
 
-      // Two sources claiming one name with two record types fail a whole-zone
-      // sync. Only a controller running the route source can contend.
       expect(publication.contended).toEqual([CANONICAL]);
       expect(publication.records).toHaveLength(2);
     });
@@ -248,7 +231,6 @@ describe.each(PER_CLUSTER)(
         controller,
       );
 
-      // No error anywhere, and a `public` Component answers an RFC1918 address.
       expect(publication.contended).toEqual([]);
       expect(publication.records).toEqual([
         {
@@ -262,7 +244,6 @@ describe.each(PER_CLUSTER)(
     });
 
     test('a record nothing states and nothing derives is no record', async () => {
-      // Without the DNSEndpoint, the held-out name resolves nowhere.
       const rendered = await renderRelease({ reach: 'public' });
       expect(
         publish(unstated(rendered), [GATEWAY], controller).records,
@@ -270,8 +251,6 @@ describe.each(PER_CLUSTER)(
     });
 
     test('a controller that stops reading stated records publishes nothing', async () => {
-      // Without `crd`, no source claims the held-out name, and `--policy=sync`
-      // deletes the existing record.
       const rendered = await renderRelease({ reach: 'public' });
       const deaf = {
         ...controller,
@@ -284,8 +263,6 @@ describe.each(PER_CLUSTER)(
 
 describe('the modelled controller is the declared one', () => {
   test('an argument the model does not account for is refused, not ignored', () => {
-    // `--annotation-prefix` renames every annotation key, including the one the
-    // route holds itself out with.
     const overlay = {
       resources: ['../../../base/networking/external-dns'],
       patches: [
@@ -308,10 +285,7 @@ describe('the modelled controller is the declared one', () => {
   });
 
   test('every controller is pinned to a prefix Spindrift actually writes', async () => {
-    // external-dns v0.22.0 changed its default prefix with no fallback, so an
-    // unpinned controller misses `cloudflare-proxied` and publishes unproxied.
     for (const controller of CONTROLLERS) {
-      // A defaulted flag is `null`, which must fail this membership.
       expect(ANNOTATION_PREFIXES).toContain(
         controller.annotationPrefix as string,
       );
@@ -321,8 +295,6 @@ describe('the modelled controller is the declared one', () => {
   test.each(ANNOTATION_PREFIXES)(
     'the same records publish with the pin moved to %s',
     async (annotationPrefix: string) => {
-      // external-dns reads one prefix, so a pin moves safely only while every
-      // object carries the key under each prefix.
       for (const controller of CONTROLLERS) {
         const rendered = await renderRelease({
           reach: 'public',

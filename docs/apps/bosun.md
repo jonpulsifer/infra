@@ -31,3 +31,7 @@ With `services.bosun.kthxEngine` set, Bosun also claims [kthx](kthx/built-apps.m
 - `nix/secrets/bosun.sops.yaml`: Bosun's key on the GitHub App that Bosun shares with kthx.
 - `terraform/network/cloudflare/kthx-engine.tf`: routes the Bosun build queue, `/internal/bosun/` on `kthx-engine.lolwtf.dev`, to the kthx engine.
 - `clusters/base/monitoring/grafana-dashboards/bosun.json`: a dashboard on both clusters, with no data.
+
+## Reference
+
+- Decisions: [Bosun decisions](bosun/decisions.md)

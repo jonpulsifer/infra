@@ -1,5 +1,3 @@
-// Mounts `App` over a stubbed `fetch`. Onboarding replaces the whole app, so
-// only a clear "unconfigured" answer reaches it; a refusal or a hang is the product.
 import {
   afterAll,
   beforeAll,
@@ -17,7 +15,6 @@ import { type DomShim, installDomShim } from '../harness/dom.ts';
 
 const OPERATOR = { id: 'usr_test', displayName: 'Operator' };
 
-// `never` is a read that never settles, which a `.catch` cannot see.
 let answer:
   | {
       readonly kind: 'ok';
@@ -30,9 +27,7 @@ let dom: DomShim;
 
 beforeAll(() => {
   dom = installDomShim({
-    // `useRoute` subscribes with `addEventListener`, which Bun's `globalThis` has.
     location: { hash: '' },
-    // The theme toggle reads a stored preference on mount.
     localStorage: {
       getItem: () => null,
       setItem: () => undefined,
@@ -63,7 +58,6 @@ beforeAll(() => {
           }),
         };
       }
-      // Overview's reads never answer; the screen shows its loading state.
       return await new Promise(() => {});
     },
   });
@@ -82,7 +76,6 @@ async function mount(): Promise<{ text: () => string; unmount: () => void }> {
     root = createRoot(container as unknown as Element);
     root.render(<App />);
   });
-  // The installation read runs in an effect keyed on the session, one turn later.
   await act(async () => {});
   return {
     text: () => container.textContent,
@@ -99,7 +92,6 @@ describe('the installation decides which application is rendered', () => {
     const screen = await mount();
 
     expect(screen.text()).toContain('Step 1 of 3');
-    // The shell's navigation marks the product.
     expect(screen.text()).not.toContain('Overview');
 
     screen.unmount();
@@ -127,7 +119,6 @@ describe('the installation decides which application is rendered', () => {
   });
 
   test('a read that never answers is the product once the deadline passes', async () => {
-    // The document stays blank until the ask times out.
     answer = { kind: 'never' };
     jest.useFakeTimers();
     try {

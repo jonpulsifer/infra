@@ -1,11 +1,9 @@
 name: kustomize
 
-# The `runner` input moves a dispatch onto a self-hosted ARC pool.
 on:
   push:
     branches: [main]
     paths:
-      # All of clusters/, so no overlay merges unrendered.
       - 'clusters/**'
       - 'packages/charts/**'
       - 'terraform/network/unifi/folly/clients.yaml'

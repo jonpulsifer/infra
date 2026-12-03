@@ -1,8 +1,3 @@
-/**
- * `GET /v1/<operation>` for apps and `POST /mcp` for agents, over one
- * registry. MCP runs stateless: each request gets its own server and
- * transport, so any replica answers any request.
- */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { Hono } from 'hono';
@@ -64,7 +59,6 @@ function status(error: unknown): 400 | 404 | 502 {
   return 502;
 }
 
-// Query strings are text; the schema says which fields are numbers.
 function fromQuery(
   op: Operation,
   query: Record<string, string>,
@@ -111,7 +105,6 @@ export function app(deps: Deps): Hono {
 
   web.all(MCP_PATH, async (c) => {
     if (c.req.method !== 'POST') {
-      // Stateless: no SSE stream to open and no session to delete.
       return c.json(
         {
           jsonrpc: '2.0',

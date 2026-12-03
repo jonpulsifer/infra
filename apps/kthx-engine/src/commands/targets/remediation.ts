@@ -1,7 +1,3 @@
-/**
- * Joins the facts a remediation is generated from. The Targets screen
- * and the pull request act share it, so both compose the same stanza.
- */
 import type {
   InstallationManifest,
   TargetAdapter,
@@ -32,10 +28,6 @@ export interface BoundaryFacts {
   readonly surfaces: readonly SurfaceFacts[];
 }
 
-/**
- * The impersonated service account a grant should name. `null` without
- * impersonation: a federated member comes from a provider mapping unseen here.
- */
 export function federatedPrincipal(
   manifest: InstallationManifest,
 ): string | null {
@@ -53,7 +45,6 @@ function observedRegion(boundary: BoundaryFacts): string | null {
   return null;
 }
 
-/** `adapter` is `null` for a row on the vessel's own checklist. */
 export function remediationSubject(
   manifest: InstallationManifest,
   boundary: BoundaryFacts,
@@ -71,14 +62,11 @@ export function remediationSubject(
     adapter,
     principal: federatedPrincipal(manifest),
     region: observedRegion(boundary),
-    // Only the home vessel holds the source bucket. Another vessel's stanza
-    // would declare it in the wrong project.
     sourceBucket: isHome ? sharedServicesOf(manifest).sourceBucket : null,
     declared: declaredProjects(manifest),
   };
 }
 
-/** Read from the manifest, where each vessel's Terraform root is declared. */
 function declaredProjects(
   manifest: InstallationManifest,
 ): readonly DeclaredVessel[] {
@@ -95,7 +83,6 @@ function declaredProjects(
   );
 }
 
-/** Passed whole: {@link remediationFor} reads `assessed` and `consumer`. */
 interface ChecklistRow {
   readonly name: AnyPrerequisite;
   readonly met: boolean;
@@ -103,10 +90,6 @@ interface ChecklistRow {
   readonly consumer?: string;
 }
 
-/**
- * Gives each unmet row the change that clears it, or why there is none. Never
- * stored, because the answer moves with the manifest and the generator.
- */
 export function withRemediations<T extends ChecklistRow>(
   items: readonly T[],
   subject: RemediationSubject,

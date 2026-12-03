@@ -12,7 +12,6 @@ function ed25519() {
   return { pkcs8, pub: Buffer.from(x, 'base64url') };
 }
 
-/** The v2 PKCS#8 form 1Password exports: version 1 and a [1] public key. */
 function v2(pkcs8: string, pub: Buffer): string {
   const der = Buffer.from(
     pkcs8
@@ -45,7 +44,6 @@ function authorizedKey(pub: Buffer): string {
   return `ssh-ed25519 ${blob.toString('base64')}`;
 }
 
-/** The fields of an unencrypted openssh-key-v1 blob, in file order. */
 function parse(key: string) {
   const body = key
     .split('\n')
@@ -84,10 +82,8 @@ describe('opensshKey', () => {
       kdf: 'none',
       count: 1,
     });
-    // The two check words match, or ssh reports a wrong passphrase.
     expect(secret.readUInt32BE(0)).toBe(secret.readUInt32BE(4));
     expect(secret.length % 8).toBe(0);
-    // The private half carries the public key after the seed.
     expect(secret.includes(pub)).toBe(true);
   });
 

@@ -1,7 +1,3 @@
-/**
- * Slack as a surface: Socket Mode inbound (`socket.ts`) and a few Web API calls
- * on Bun's `fetch`, since the `@slack/*` packages declare a Node engine.
- */
 import { type Clock, duration, type Handle } from './clock.ts';
 import { SANDBOX_CARD_ID } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -29,18 +25,11 @@ export const SLACK_API = 'https://slack.com/api/';
 export const CALL_TIMEOUT_MS = 15_000;
 export const RETRY_LIMIT = 3;
 const RETRY_FLOOR_MS = 1_000;
-// Slack's documented maximum for one `markdown_text`, also used as the cap on
-// one streamed message; past it a new message starts.
 export const STREAM_CAP = 12_000;
-// Slack expires `processing` an hour after it is set, and only another
-// setStatus renews it. Half the hour leaves room for one missed call.
 export const PROCESSING_RENEW_MS = 1_800_000;
-/** One read of a thread, bounded: the replay only ever wants the newest few. */
 const REPLIES_PAGE = 200;
 const REPLIES_PAGES = 5;
-// Slack silently drops a plan's tasks past the 50th.
 export const PLAN_ROWS = 49;
-/** The plan's running title changes at most this often. */
 export const TITLE_CADENCE_MS = 3_000;
 
 const REACTION: Record<Mark, string> = {
@@ -60,8 +49,6 @@ export class SlackError extends Error {
   }
 }
 
-// Slack's own stop ends the stream, so the frame in flight is refused with
-// one of these. The turn ended as the human asked, so neither is a fault.
 export function alreadyOver(error: unknown): boolean {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return (
@@ -69,7 +56,6 @@ export function alreadyOver(error: unknown): boolean {
   );
 }
 
-/** `&`, `<` and `>` are control characters in Slack's message text. */
 export function escapeSlack(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -77,8 +63,6 @@ export function escapeSlack(text: string): string {
     .replaceAll('>', '&gt;');
 }
 
-// Slack turns `<!channel>`, `<!here>` and `<@U…>` in model output into real
-// pings. Other markdown stays raw, so a code fence holding `<div>` survives.
 export function escapeMentions(text: string): string {
   return text
     .replaceAll('<!', '&lt;!')
@@ -93,7 +77,6 @@ export function decodeSlack(text: string): string {
     .replaceAll('&amp;', '&');
 }
 
-/** The parts of a `rich_text` element the replay reads. */
 export interface RichElement {
   type: string;
   text?: string;
@@ -103,14 +86,11 @@ export interface RichElement {
   user_id?: string;
   channel_id?: string;
   usergroup_id?: string;
-  /** An emoji's code points in hex, joined by `-`. */
   unicode?: string;
-  /** A text's `{ bold, italic, strike, code }`, or a list's `bullet` or `ordered`. */
   style?: unknown;
   elements?: RichElement[];
 }
 
-/** A plan's row as Slack stores it; the fields mate never changes pass through. */
 export interface SlackTask {
   title?: unknown;
   status?: unknown;
@@ -122,12 +102,10 @@ export interface SlackBlock {
   type: string;
   text?: unknown;
   elements?: RichElement[];
-  /** A plan's. */
   title?: unknown;
   tasks?: SlackTask[];
 }
 
-/** The fields of a Slack file object mate describes; it never downloads one. */
 export interface SlackFile {
   name?: string;
   title?: string;
@@ -155,10 +133,6 @@ export interface SlackMessage {
   blocks?: SlackBlock[];
 }
 
-/**
- * What mate said in a message: Slack folds a plan's title, and every timeline
- * card's, into `text`, so the answer is read from the blocks that hold it.
- */
 export function spokenSlack(message: SlackMessage): string {
   const blocks = message.blocks ?? [];
   if (blocks.length === 0) return decodeSlack(message.text ?? '');
@@ -195,7 +169,6 @@ function richText(element: RichElement): string {
   }
 }
 
-// A mention reads back in the escape a human's message carries.
 function inline(element: RichElement): string {
   switch (element.type) {
     case 'text':
@@ -219,8 +192,6 @@ function inline(element: RichElement): string {
   }
 }
 
-// The characters mate posted, so a notice stored with its mark as an element
-// still starts with the mark `isNotice` looks for.
 function emoji(element: RichElement): string {
   try {
     return String.fromCodePoint(
@@ -233,7 +204,6 @@ function emoji(element: RichElement): string {
   }
 }
 
-// Back to the markdown mate streamed, so `*stopped*` still reads as a notice.
 function styled(text: string, style: unknown): string {
   const on = (style ?? {}) as Record<string, unknown>;
   let out = text;
@@ -244,8 +214,6 @@ function styled(text: string, style: unknown): string {
   return out;
 }
 
-// In a `plan` stream every task is a row of one block. Slack merges
-// `task_update` chunks by `id`, and appends each one's `details` to the row's.
 export type StreamChunk =
   | { type: 'markdown_text'; text: string }
   | { type: 'plan_update'; title: string }
@@ -265,20 +233,12 @@ export interface StreamStart {
   chunks: StreamChunk[];
 }
 
-// Slack draws its stop control on `processing`, which expires after an hour.
-// `chat.stopStream` leaves a session `active`; nothing else moves it unasked.
 export type SessionStatus = 'processing' | 'active' | 'closed';
 
 export interface SlackApi {
   post(channel: string, threadTs: string, text: string): Promise<string>;
-  /** Create a new root message for an unattended report. */
   postRoot(channel: string, text: string): Promise<string>;
-  /** `chat.postEphemeral`: shown in the channel to `user` alone, and never stored. */
   whisper(channel: string, user: string, text: string): Promise<void>;
-  /**
-   * Rewrites a message mate posted. A streamed one goes back whole, as the
-   * `blocks` Slack stored for it.
-   */
   edit(
     channel: string,
     ts: string,
@@ -286,9 +246,7 @@ export interface SlackApi {
     blocks?: SlackBlock[],
   ): Promise<void>;
   remove(channel: string, ts: string): Promise<void>;
-  /** `reactions.add`; a reaction already there is not an error. */
   react(channel: string, ts: string, name: string): Promise<void>;
-  /** `reactions.remove`; a reaction already gone is not an error. */
   unreact(channel: string, ts: string, name: string): Promise<void>;
   startStream(args: StreamStart): Promise<string>;
   appendStream(
@@ -296,7 +254,6 @@ export interface SlackApi {
     ts: string,
     chunks: StreamChunk[],
   ): Promise<void>;
-  /** `chunks` land with the stop, as the stream's last frame. */
   stopStream(
     channel: string,
     ts: string,
@@ -307,11 +264,8 @@ export interface SlackApi {
     threadTs: string,
     status: SessionStatus,
   ): Promise<void>;
-  /** A thread's messages, oldest first. */
   replies(channel: string, threadTs: string): Promise<SlackMessage[]>;
-  /** A root message as Slack stores it in channel history. */
   rootMessage(channel: string, ts: string): Promise<SlackMessage | null>;
-  /** One reply as Slack stored it, or null once it is gone. */
   message(
     channel: string,
     threadTs: string,
@@ -341,8 +295,6 @@ export function slackWeb(
           'content-type': contentType,
         },
         body,
-        // Bun's fetch has no happy-eyeballs fallback, so an unreachable
-        // address hangs unless the call is bounded.
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
       if (response.status === 429 && attempt < RETRY_LIMIT) {
@@ -353,8 +305,6 @@ export function slackWeb(
         await deps.clock.sleep(waitMs);
         continue;
       }
-      // Slack reports its own errors as 200 with `ok: false`. Any other
-      // status is transport, and its body is not JSON.
       if (!response.ok) {
         await response.text().catch(() => '');
         throw new SlackError(method, `HTTP ${response.status}`);
@@ -367,7 +317,6 @@ export function slackWeb(
     }
   }
 
-  /** A write, as JSON: the only encoding that carries blocks and chunks. */
   async function call(
     method: string,
     body: Record<string, unknown>,
@@ -379,8 +328,6 @@ export function slackWeb(
     );
   }
 
-  // Read methods refuse a JSON body with misleading errors, such as
-  // `user_not_found` for a user who exists.
   async function read(
     method: string,
     args: Record<string, string | number>,
@@ -436,15 +383,10 @@ export function slackWeb(
     async startStream(args) {
       const started = await call('chat.startStream', {
         channel: args.channel,
-        // All three are required in a channel.
         thread_ts: args.threadTs,
         recipient_user_id: args.userId,
         recipient_team_id: args.teamId,
-        // A plan keeps the title mate gives it through the stop; an untitled
-        // one stopped over an open task retitles itself "Something went wrong".
         task_display_mode: 'plan',
-        // Opened with chunks: a `markdown_text` stream refuses them later with
-        // `streaming_mode_mismatch`.
         chunks: args.chunks,
       });
       return String(started.ts);
@@ -465,8 +407,6 @@ export function slackWeb(
         channel_id: channel,
         thread_ts: threadTs,
       });
-      // Each distinct warning once per process: it reports app configuration,
-      // such as a missing `agent_session_stopped` subscription, on every call.
       const warning = set.warning ? String(set.warning) : '';
       if (warning && !warned.has(warning)) {
         warned.add(warning);
@@ -503,7 +443,6 @@ export function slackWeb(
       const messages = (got.messages ?? []) as SlackMessage[];
       return messages.find((message) => message.ts === ts) ?? null;
     },
-    // The window holds the one reply, and the parent may come back beside it.
     async message(channel, threadTs, ts) {
       const got = await read('conversations.replies', {
         channel,
@@ -545,7 +484,6 @@ export function slackWeb(
   };
 }
 
-// Takes the app-level token, in the header; the call needs no scope.
 export async function openSocket(appToken: string): Promise<string> {
   const opened = await fetch(`${SLACK_API}apps.connections.open`, {
     method: 'POST',
@@ -572,7 +510,6 @@ interface Row {
 }
 
 interface Running {
-  /** Null once a roll has closed the plan the call started in. */
   row: Row | null;
 }
 
@@ -580,7 +517,6 @@ function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
-// Mentions are escaped: `<@U…>` in a title is a real mention.
 function taskChunk(row: Row, details: string): StreamChunk {
   return {
     type: 'task_update',
@@ -591,15 +527,10 @@ function taskChunk(row: Row, details: string): StreamChunk {
   };
 }
 
-// Whatever the read gave back, a field sent again must not ping anyone.
 function quiet(value: unknown): unknown {
   return typeof value === 'string' ? escapeMentions(value) : value;
 }
 
-/**
- * A stored plan retitled, with a row the stop left running closed as Slack
- * closes one.
- */
 function stoppedPlan(plan: SlackBlock, title: string): SlackBlock {
   if (!plan.tasks) return { ...plan, title };
   const tasks = plan.tasks.map((task) => ({
@@ -611,22 +542,14 @@ function stoppedPlan(plan: SlackBlock, title: string): SlackBlock {
   return { ...plan, title, tasks };
 }
 
-/**
- * A turn's tool work as plan rows: narration opens a phase; calls before
- * any narration get a generic phase. Individual commands stay out of the
- * plan. Rows belong to one stream's plan; the phase a roll
- * cuts goes on, uncounted, as a row of the next.
- */
 class Phases {
   private rows: Row[] = [];
   private current: Row | null = null;
-  /** The sentence of the phase a roll cut, which goes on in the next plan. */
   private carried: string | null = null;
   private readonly running = new Map<string, Running>();
   private readonly commands = new Set<string>();
   private steps = 0;
   private readonly touched = new Map<Row, string>();
-  /** Each row's status as Slack last took it. */
   private readonly shown = new Map<string, ToolState>();
 
   step(text: string): StreamChunk[] {
@@ -636,7 +559,6 @@ class Phases {
   }
 
   tool(call: ToolCall): StreamChunk[] {
-    // Discord's footer does not count the lease either.
     if (call.id !== SANDBOX_CARD_ID) this.commands.add(call.id);
     const known = this.running.get(call.id);
     if (call.state === 'in_progress') {
@@ -655,11 +577,6 @@ class Phases {
     return this.flush();
   }
 
-  /**
-   * Closes every row of the plan. `null` is a roll: its calls run on into the
-   * next stream. A row with a failed call is `complete`, since agents fail
-   * commands harmlessly all the time, unless the turn itself failed.
-   */
   close(outcome: Outcome | null): StreamChunk[] {
     if (outcome) {
       if (outcome !== 'done') {
@@ -675,8 +592,6 @@ class Phases {
         (open && outcome !== null && outcome !== 'done') ||
         (outcome === 'failed' && row.failed);
       const status = failed ? 'error' : open ? 'complete' : row.status;
-      // Against what Slack took, not what was sent: a close lost to a failed
-      // call would leave the row running, which the stop turns into an error.
       if (status !== this.shown.get(row.id)) {
         this.settle(row, status);
       }
@@ -685,14 +600,12 @@ class Phases {
     return this.flush();
   }
 
-  /** Slack took these chunks. */
   took(chunks: StreamChunk[]): void {
     for (const chunk of chunks) {
       if (chunk.type === 'task_update') this.shown.set(chunk.id, chunk.status);
     }
   }
 
-  /** After a roll: the next stream's plan starts empty. */
   reset(): void {
     this.carried = this.current?.title ?? this.carried;
     this.rows = [];
@@ -702,16 +615,10 @@ class Phases {
     for (const call of this.running.values()) call.row = null;
   }
 
-  // Slack's own stop refuses every later frame, so this title can be the one
-  // it keeps; a command's name there would read as still running.
   live(): string {
     return `Working · ${this.tally()}…`;
   }
 
-  /**
-   * The turn in one line, with the outcomes of Discord's footer. A roll passes
-   * `null`: the turn goes on in the next message.
-   */
   summary(outcome: Outcome | null, ms: number): string {
     if (outcome === null) return `${this.tally()} so far · ${duration(ms)}`;
     const facts = `${this.tally()} · ${duration(ms)}`;
@@ -727,7 +634,6 @@ class Phases {
       : steps;
   }
 
-  /** Where a call lands with no phase open: the one a roll cut, or its own. */
   private phase(): Row {
     if (this.current) return this.current;
     const carried = this.carried;
@@ -764,7 +670,6 @@ class Phases {
     return row;
   }
 
-  /** A row stays open while it is the current phase or a call under it runs. */
   private release(row: Row): void {
     if (row === this.current || row.running > 0) return;
     if (row.status === 'in_progress') this.settle(row, 'complete');
@@ -790,17 +695,12 @@ class Phases {
 
 export class SlackCanvas implements Canvas {
   private streamTs: string | null = null;
-  /** Answer characters streamed this turn, across every message it has taken. */
   private sent = 0;
-  /** Answer characters in the streamed message that is live now. */
   private painted = 0;
-  /** Set once Slack has ended the stream itself, which its own stop does. */
   private over = false;
-  /** The message Slack ended while it held a plan, retitled at the turn's end. */
   private cut: string | null = null;
   private renewing: Handle | null = null;
   private readonly phases = new Phases();
-  /** The live stream holds a plan, which has had a title from its first chunk. */
   private planned = false;
   private title: string | null = null;
   private titledAt = Number.NEGATIVE_INFINITY;
@@ -820,13 +720,11 @@ export class SlackCanvas implements Canvas {
     this.startedAt = clock.now();
   }
 
-  // Called until the first frame is sent, which also retries a failed first call.
   async working(): Promise<void> {
     this.renew();
     await this.api.session(this.thread.channelId, this.thread.id, 'processing');
   }
 
-  // Cancelled by the last frame, so it renews only a turn still in flight.
   private renew(): void {
     if (this.renewing) return;
     const tick = () => {
@@ -848,8 +746,6 @@ export class SlackCanvas implements Canvas {
     this.renewing = null;
   }
 
-  // A channel thread has no free-text status, and `assistant.threads.setStatus`
-  // does nothing there, so the plan's title carries it.
   async live(text: string, _status: string | null): Promise<void> {
     await this.serial(() => this.stream(text));
   }
@@ -866,8 +762,6 @@ export class SlackCanvas implements Canvas {
     await this.serial(() => this.finish(text, outcome));
   }
 
-  // The title's timer writes between the renderer's frames, and Slack keeps
-  // the order the calls land in.
   private serial(work: () => Promise<void>): Promise<void> {
     const run = this.queue.then(work);
     this.queue = run.catch(() => {});
@@ -882,14 +776,10 @@ export class SlackCanvas implements Canvas {
         outcome === 'stopped' ? `${text}${text ? '\n\n' : ''}${STOPPED}` : text,
         true,
       );
-      // A plan is not an answer. A failed turn has its own line, and after
-      // the human's stop a "no reply" is noise.
       if (this.sent === 0 && outcome !== 'failed' && !this.over) {
         await this.nothing();
       }
     } finally {
-      // Always: a message left streaming refuses later edits, and the thread
-      // would keep spinning.
       this.rest();
       await this.endStream(outcome);
       await this.settle();
@@ -897,8 +787,6 @@ export class SlackCanvas implements Canvas {
     }
   }
 
-  // The plan's closes and title ride the stop: Slack turns a task left
-  // `in_progress` to `error`, and retitles an untitled plan.
   private async endStream(outcome: Outcome): Promise<void> {
     const ts = this.streamTs;
     this.streamTs = null;
@@ -906,7 +794,6 @@ export class SlackCanvas implements Canvas {
     await this.api
       .stopStream(this.thread.channelId, ts, this.closing(outcome))
       .catch((error) => {
-        // The human's stop may have ended the stream since the last frame.
         if (alreadyOver(error)) {
           this.ended(error, ts);
           return;
@@ -919,7 +806,6 @@ export class SlackCanvas implements Canvas {
     this.planned = false;
   }
 
-  /** A roll passes `null`: the turn goes on, so its title is the tally so far. */
   private closing(outcome: Outcome | null): StreamChunk[] {
     const closes = this.phases.close(outcome);
     if (!this.planned && closes.length === 0) return [];
@@ -942,8 +828,6 @@ export class SlackCanvas implements Canvas {
     );
   }
 
-  // For a turn that streamed nothing or whose stop failed; `chat.stopStream`
-  // already leaves the session `active`.
   private async settle(): Promise<void> {
     await this.api
       .session(this.thread.channelId, this.thread.id, 'active')
@@ -955,9 +839,6 @@ export class SlackCanvas implements Canvas {
       );
   }
 
-  // Slack's own stop refuses the stop that titles and closes the plan, so it
-  // would keep its running title. The message Slack stored is sent back with
-  // the title mate's stop would have given it; once, and never a fault.
   private async mend(outcome: Outcome): Promise<void> {
     const ts = this.cut;
     this.cut = null;
@@ -992,8 +873,6 @@ export class SlackCanvas implements Canvas {
     }
   }
 
-  // A stream the human stopped ends the painting; a new message would answer
-  // past the stop.
   private async send(chunks: StreamChunk[]): Promise<void> {
     if (this.over) return;
     const tasks = chunks.some((chunk) => chunk.type === 'task_update');
@@ -1027,8 +906,6 @@ export class SlackCanvas implements Canvas {
     }
   }
 
-  // A plan's first chunk always carries a title: one stopped untitled reads
-  // "Something went wrong". Later titles wait out the cadence.
   private retitle(first: boolean): StreamChunk[] {
     if (this.ending && !first) return [];
     const title = escapeMentions(this.phases.live());
@@ -1062,7 +939,6 @@ export class SlackCanvas implements Canvas {
     this.retitling = null;
   }
 
-  // Usually Slack's own stop, so this is info: nothing is broken.
   private ended(error: unknown, ts: string | null): void {
     this.over = true;
     if (ts && this.planned) this.cut = ts;
@@ -1073,8 +949,6 @@ export class SlackCanvas implements Canvas {
   }
 
   private async stream(text: string, last = false): Promise<void> {
-    // A trailing `<` waits a frame: the next character decides whether it
-    // opens a mention, and the escape has to see both.
     const whole = last || !text.endsWith('<') ? text : text.slice(0, -1);
     let tail = escapeMentions(whole).slice(this.sent);
     while (tail && !this.over) {
@@ -1087,8 +961,6 @@ export class SlackCanvas implements Canvas {
     }
   }
 
-  // The rolled message keeps its plan, closed and titled with the tally so
-  // far; a call after the roll opens a plan of its own in the next one.
   private async roll(): Promise<void> {
     const ts = this.streamTs;
     if (!ts) return;
@@ -1105,8 +977,6 @@ export class SlackCanvas implements Canvas {
   }
 }
 
-// A posted message: a session status carries no words, and a stream chunk
-// would join the answer. `openThread` makes no call, so this shows first.
 export class SlackNotice implements Notice {
   private ts: string | null = null;
 
@@ -1137,9 +1007,7 @@ export class SlackNotice implements Notice {
 
 export interface SlackSurfaceDeps {
   api: SlackApi;
-  /** The bot's own user id. */
   me: string;
-  /** The one field every shape of mate's own post carries; `user` is not. */
   appBotId: string;
   teamId: string;
   allowedUserIds: ReadonlySet<string>;
@@ -1172,8 +1040,6 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
     me: deps.me,
     allowedUserIds: deps.allowedUserIds,
     allowedChannelIds: deps.allowedChannelIds,
-    // A Slack thread is its parent message: the mention, or the thread it
-    // was posted in.
     async openThread(message) {
       return {
         surface: 'slack',
@@ -1187,7 +1053,6 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
     notice(thread) {
       return new SlackNotice(deps.api, thread);
     },
-    // Both reaction calls are tried; either failing throws once.
     async mark(message, mark) {
       if (mark === 'seen') {
         await deps.api.react(message.channelId, message.id, REACTION.seen);
@@ -1237,16 +1102,12 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
         deps.streamCap,
       );
     },
-    // Slack threads are never archived; closing the session ends the spinner.
     async archive(thread) {
       await deps.api.session(thread.channelId, thread.id, 'closed');
     },
-    // The session outlives the process, so a restart would otherwise leave
-    // the thread spinning.
     async settle(thread) {
       await deps.api.session(thread.channelId, thread.id, 'active');
     },
-    // In the channel, not the thread, so no reply in the thread carries it.
     async whisper(thread, userId, text) {
       await deps.api.whisper(thread.channelId, userId, escapeSlack(text));
     },
@@ -1266,19 +1127,13 @@ export interface SlackEvent {
   files?: SlackFile[];
 }
 
-/**
- * Subtypes that are a human's message: `thread_broadcast` is an ordinary
- * reply also sent to the channel, and `file_share` one with files.
- */
 const READ_SUBTYPES: ReadonlySet<string> = new Set([
   'thread_broadcast',
   'file_share',
 ]);
 
 export function slackInbound(event: SlackEvent, me: string): Inbound | null {
-  // One sentence arrives as both `message` and `app_mention`; answer only one.
   if (event.type !== 'message') return null;
-  // `chat.update` emits a hidden `message_changed`.
   if ((event.subtype && !READ_SUBTYPES.has(event.subtype)) || event.hidden) {
     return null;
   }
@@ -1290,17 +1145,12 @@ export function slackInbound(event: SlackEvent, me: string): Inbound | null {
     channelId: event.channel,
     threadId: event.thread_ts ?? null,
     authorId: event.user ?? event.bot_id ?? '',
-    // mate's own posts carry `bot_id` but no `bot_message` subtype.
     authorIsBot: Boolean(event.bot_id),
     content: withAttachments(decodeSlack(raw), slackFiles(event.files)),
-    // Read before decoding, so a human typing the escape's own entities
-    // cannot produce a mention from them.
     mentionsMe: raw.includes(`<@${me}>`),
   };
 }
 
-// Slack's stop arrives as this event, never as a block action, and joins the
-// Discord button's cancel path, allowlist check included.
 export function slackSessionStopped(
   event: SlackEvent,
 ): { key: string; userId: string } | null {
@@ -1322,7 +1172,6 @@ export function slackEvent(
   on: {
     stopped(stop: { key: string; userId: string }): void;
     message(inbound: Inbound): void;
-    /** A visible message of a shape mate does not read. */
     ignored?(event: SlackEvent): void;
   },
 ): void {
@@ -1344,10 +1193,6 @@ export interface SlackEventsDeps {
   readonly log: Log;
 }
 
-/**
- * The socket's events into the threads. A message an allowlisted human sent
- * that never reaches them is counted.
- */
 export function slackEvents(deps: SlackEventsDeps): {
   onEvent(payload: EventPayload): void;
   onStale(payload: EventPayload): void;
@@ -1371,7 +1216,6 @@ export function slackEvents(deps: SlackEventsDeps): {
   return {
     onEvent: (payload) =>
       slackEvent(payload.event ?? {}, deps.me, {
-        // The socket already acked the envelope, the only ack Slack waits for.
         stopped: (stop) =>
           void deps.threads.onStop(stop.key, stop.userId, async () => {}),
         message: (inbound) => void deps.threads.onMessage(inbound),

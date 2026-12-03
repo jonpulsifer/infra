@@ -1,37 +1,19 @@
-/**
- * Cloud access tokens by workload identity federation, with no stored
- * credential: a projected token becomes a federated token, which may then
- * impersonate a service account.
- */
-
 export type Fetcher = (request: Request) => Promise<Response>;
 
 export type TokenProvider = () => string | Promise<string>;
 
-/** Covers every Google Cloud API. */
 const SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 
 const GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
 const JWT = 'urn:ietf:params:oauth:token-type:jwt';
 
-/** Drops a cached token a minute early so it does not expire mid-request. */
 const EXPIRY_SKEW_MS = 60_000;
 
 export interface FederationConfig {
-  /** The workload identity pool provider that trusts this cluster's tokens. */
   readonly audience: string;
-  /** Where a projected token is exchanged for a federated one. */
   readonly tokenUrl: string;
-  /**
-   * The projected token whose audience is the pool. No default: the obvious
-   * one, the default service account token, is refused by cloud APIs.
-   */
   readonly tokenPath: string;
-  /**
-   * A `generateAccessToken` URL, or `null` to use the federated token directly
-   * when the federated identity holds the roles itself.
-   */
   readonly impersonationUrl: string | null;
 }
 
@@ -47,19 +29,13 @@ export class FederationError extends Error {
 
 interface CachedToken {
   readonly value: string;
-  /** Epoch milliseconds. */
   readonly expiresAt: number;
 }
 
-/**
- * One provider serves every cloud Target: the pool trusts the cluster, and each
- * call picks its own project.
- */
 export function workloadIdentityToken(
   options: FederationOptions,
 ): TokenProvider {
   let cached: CachedToken | null = null;
-  /** Shared so a burst of calls makes one exchange. */
   let inflight: Promise<CachedToken> | null = null;
 
   const clock = () => options.now?.() ?? Date.now();
@@ -79,7 +55,6 @@ export function workloadIdentityToken(
   };
 }
 
-/** Projected token, then federated token, then optionally impersonation. */
 async function exchange(
   options: FederationOptions,
   clock: () => number,
@@ -126,13 +101,10 @@ async function exchange(
       : Date.parse(impersonated.expireTime);
   return {
     value: token,
-    // An unparseable expiry falls back to the federated one, which is never
-    // later: a short guess costs an exchange, a long one serves a dead token.
     expiresAt: Number.isFinite(expiry) ? expiry : expiresAt,
   };
 }
 
-/** Read on every exchange because the kubelet rewrites the file. */
 async function readProjectedToken(options: FederationOptions): Promise<string> {
   if (options.readToken !== undefined) {
     return options.readToken(options.tokenPath);

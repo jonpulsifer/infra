@@ -1,5 +1,4 @@
 ---
-# promtool tests for target-down.yaml, run by `mise run k8s:check-rules`.
 rule_files:
   - target-down.yaml
 
@@ -8,12 +7,10 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      # Half of a lab job is down.
       - series: 'up{job="lab",namespace="monitoring",service="lab",instance="a"}'
         values: 0x20
       - series: 'up{job="lab",namespace="monitoring",service="lab",instance="b"}'
         values: 1x20
-      # A desktop that is off.
       - series: 'up{job="windows-exporter",namespace="monitoring",service="windows-exporters",instance="atomic"}'
         values: 0x20
       - series: 'up{job="windows-exporter",namespace="monitoring",service="windows-exporters",instance="tallboy"}'

@@ -1,4 +1,3 @@
-/** Production entrypoint for the reconciler process. */
 import type { ReconcilerProcessEvent } from './process.ts';
 import { startReconciler } from './start.ts';
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests talos-image-inputs.sh against fixtures and folly's real talos.tf.
 
 set -euo pipefail
 

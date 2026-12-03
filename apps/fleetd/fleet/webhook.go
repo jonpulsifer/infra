@@ -9,12 +9,6 @@ import (
 	"net/http"
 )
 
-// Webhook takes NetBox's event-rule webhook. NetBox signs the body with the
-// rule's secret as HMAC-SHA512 hex in X-Hook-Signature. The rule has no
-// condition (a condition sees only the changed object), so the hook rings on
-// every device update, fleetd's own writes included. It is therefore
-// nothing but a "reconcile now": the body is read for the signature and
-// dropped, and the trigger coalesces.
 type Webhook struct {
 	Secret  []byte
 	Trigger chan<- string

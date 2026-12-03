@@ -1,7 +1,3 @@
-/**
- * Deploying a new App. Until the draft has a source the page is one question,
- * which repository or archive; after that it is four answered rows.
- */
 import { Loader2, Rocket, Search } from 'lucide-react';
 import { type Dispatch, useEffect, useRef, useState } from 'react';
 import type { ZodType } from 'zod';
@@ -76,14 +72,9 @@ const BLOCKER_ROW = {
   BUILD_ROUTE_UNAVAILABLE: 'code',
   TARGET_UNAVAILABLE: 'where',
   VESSEL_UNAVAILABLE: 'where',
-  // Config is set on the App's Config tab, so this sits with the App's name.
   CONFIG_INCOMPLETE: 'name',
 } as const satisfies Record<CreationBlockerCode, PlanRow>;
 
-/**
- * Blocks Deploy while detection offers several directories and the draft names
- * none of them. A directory the operator typed counts as an answer.
- */
 function unchosenScope(
   draft: Draft,
   detected: readonly InspectedScope[],
@@ -100,23 +91,13 @@ function unchosenScope(
   ];
 }
 
-/**
- * A repository read that failed (`unread`, which blocks Deploy) or found nothing
- * buildable (`unsupported`, which leaves the operator free to name a directory
- * and pick the kind).
- */
 export interface DetectionTrouble {
   readonly kind: 'unread' | 'unsupported';
   readonly message: string;
   readonly repo: string;
-  /** The directory the read asked about, absent for the whole tree. */
   readonly scope?: string;
 }
 
-/**
- * The last read's complaint, while the draft still names what it is about.
- * Derived, so editing the directory never clears a whole-repository complaint.
- */
 export function standingTrouble(
   draft: Draft,
   trouble: DetectionTrouble | null,
@@ -137,7 +118,6 @@ function unreadRepository(
     {
       code: 'REPOSITORY_UNAVAILABLE',
       title: `kthx could not read ${draft.source.repo}.`,
-      // The Code row already shows the read's message as its reason.
       remediation:
         'Until it can be read, nothing below came from the repository.',
     },
@@ -153,10 +133,6 @@ function issueWith(schema: ZodType<string>, value: string): string | null {
   return parsed.success ? null : (parsed.error.issues[0]?.message ?? null);
 }
 
-/**
- * Reports the configuration pull request once, on the way out. Connecting
- * succeeds even when the pull request fails to open, so only this says so.
- */
 function reportConfigPullRequest(app: {
   readonly configPullRequest: number | null;
   readonly configPullRequestError: string | null;
@@ -194,7 +170,6 @@ interface Refused {
   readonly title?: string;
 }
 
-/** The two reads the screen opens with, in order. */
 export type CreationLoad = 'draft' | 'options';
 
 const LOADING_NOTE = {
@@ -202,7 +177,6 @@ const LOADING_NOTE = {
   options: 'Reading the Targets and repositories it can use…',
 } as const satisfies Record<CreationLoad, string>;
 
-/** A skeleton of the rows, captioned with the read still outstanding. */
 export function CreationSkeleton({ phase }: { phase: CreationLoad }) {
   return (
     <div
@@ -233,10 +207,6 @@ export function CreationSkeleton({ phase }: { phase: CreationLoad }) {
   );
 }
 
-/**
- * Retrying is safe: a start replays onto the draft id it was handed, and the
- * other reads are queries.
- */
 export function CreationLoadFailure({
   message,
   onRetry,
@@ -264,9 +234,7 @@ export function NewApp({
 }: {
   initial: CreationDraftView;
   targets: readonly TargetOptionView[];
-  /** Repositories with a stored row. */
   repos: readonly RepositoryOptionView[];
-  /** Repositories GitHub currently grants this installation. */
   available: readonly GrantedRepositoryView[];
   onCreated?: (app: { readonly id: string; readonly name: string }) => void;
 }) {
@@ -277,12 +245,10 @@ export function NewApp({
   const [submitting, setSubmitting] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [trouble, setTrouble] = useState<DetectionTrouble | null>(null);
-  // Unfiltered, so the chooser also lists what detection could not build.
   const [scopes, setScopes] = useState<readonly InspectedScope[] | null>(null);
   const scopesRef = useRef<readonly InspectedScope[]>([]);
   const draftRef = useRef(initial.draft);
   const revisionRef = useRef(initial.revision);
-  /** What the last write was refused with, or `null` once one has landed. */
   const unsaved = useRef<TransportFailure | null>(null);
 
   const candidateIds = targets
@@ -296,8 +262,6 @@ export function NewApp({
     detected,
     draft.scopeByOperator === true,
   );
-  // Detection's reason is about the directory it read, which can differ from
-  // the subpath.
   const readElsewhere =
     draft.source.kind === 'repo' &&
     draft.detection.scope !== undefined &&
@@ -310,8 +274,6 @@ export function NewApp({
   ];
   const blockers = [
     ...localBlockers,
-    // Deduped on code and title, since both sides mint SOURCE_UNAVAILABLE
-    // about different facts.
     ...serverBlockers.filter(
       (server) =>
         !localBlockers.some(
@@ -337,17 +299,9 @@ export function NewApp({
       ? draft.source.repo !== ''
       : Boolean(draft.source.location);
 
-  /**
-   * The row showing its correction. Null until someone presses Edit or Done;
-   * while null, the most troubled row opens itself.
-   */
   const [expanded, setExpanded] = useState<PlanRow | 'none' | null>(null);
   const blockersIn = (row: PlanRow) =>
     blockers.filter((blocker) => BLOCKER_ROW[blocker.code] === row);
-  /**
-   * Opens the Code row even when nothing blocks, since the directory list is
-   * inside it.
-   */
   const codeUnsettled =
     draft.source.kind === 'repo' &&
     (standing !== null || !answeredScope(draft));
@@ -362,11 +316,6 @@ export function NewApp({
   const toggle = (row: PlanRow) => () =>
     setExpanded(isOpen(row) ? 'none' : row);
 
-  /**
-   * Puts the server's draft back on screen. After a stale edit every later
-   * save is refused too, so re-reading is the only recovery; it drops local
-   * edits.
-   */
   const resync = async (): Promise<void> => {
     try {
       const recovered = await command('getCreationDraft', { id: initial.id });
@@ -379,7 +328,6 @@ export function NewApp({
       draftRef.current = recovered.value.draft;
       setDraft(recovered.value.draft);
       setServerBlockers(recovered.value.blockers);
-      // After the read, so an edit made while it was in flight is dropped too.
       writes.current?.discard();
       unsaved.current = null;
       setRefusal({
@@ -440,8 +388,6 @@ export function NewApp({
     const next = draftReducer(previous, action);
     draftRef.current = next;
     setDraft(next);
-    // Targets depend on these three. Compared by value, since actions such as
-    // `entry` and `detect` change the kind too.
     if (
       next.kind !== previous.kind ||
       next.reach !== previous.reach ||
@@ -452,7 +398,6 @@ export function NewApp({
         reach: next.reach,
         auth: next.auth,
       }).then((result) => {
-        // A slower earlier read must not overwrite the current draft's options.
         if (result.ok && draftRef.current === next)
           setTargets(result.value.options);
       });
@@ -460,10 +405,6 @@ export function NewApp({
     writes.current?.edit(next);
   };
 
-  /**
-   * Reads a repository, or one named directory in it, and applies what
-   * `outcomeOf` allows. A directory's answer replaces only its own row.
-   */
   const inspect = async (fullName: string, scope?: string) => {
     setDetecting(true);
     setTrouble(null);
@@ -473,7 +414,6 @@ export function NewApp({
         inspection(fullName, scope),
       );
       if (!result.ok) {
-        // No scope even for a directory read: the repository failed to read.
         setTrouble({
           kind: 'unread',
           message: result.failure.message,
@@ -538,10 +478,6 @@ export function NewApp({
     });
   };
 
-  /**
-   * Marks a typed directory as the operator's answer and reads it. Only on
-   * settle, so a half-typed path cannot clear the unchosen-directory blocker.
-   */
   const settleSubpath = () => {
     const source = draftRef.current.source;
     if (source.kind !== 'repo' || source.repo === '' || !source.subpath) return;
@@ -549,8 +485,6 @@ export function NewApp({
     void inspect(source.repo, source.subpath);
   };
 
-  // Reads the repository the draft opens on; `outcomeOf` keeps a reopened
-  // draft's answers.
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current) return;
@@ -560,7 +494,6 @@ export function NewApp({
     void inspect(source.repo);
   }, []);
 
-  // Flushes on unmount, or leaving inside the debounce loses the last edit.
   useEffect(
     () => () => {
       void writes.current?.flush();
@@ -568,7 +501,6 @@ export function NewApp({
     [],
   );
 
-  /** The terminal act: revalidate and create under one database lock. */
   async function start() {
     setSubmitting(true);
     try {
@@ -587,8 +519,6 @@ export function NewApp({
         setRefusal({ failure: outcome.failure, title: outcome.title });
         return;
       }
-      // With nothing left to flush, completion is the first request to carry a
-      // revision another tab superseded.
       if (outcome.act === 'stale') {
         await resync();
         return;
@@ -600,7 +530,6 @@ export function NewApp({
       setRefusal(null);
       setServerBlockers(outcome.result.draft.blockers);
       if (outcome.result.app === null) return;
-      // Before navigating: the App's page does not mention the pull request.
       reportConfigPullRequest(outcome.result.app);
       onCreated?.({
         id: outcome.result.app.appId,
@@ -631,7 +560,6 @@ export function NewApp({
     />
   );
 
-  // Until there is a source, every row would describe code nobody chose.
   if (!hasSource) {
     return (
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6">
@@ -654,8 +582,6 @@ export function NewApp({
       ? 'Deploy an upload'
       : `Deploy from ${draft.source.repo}`;
 
-  // Rows drawn before the first read would rewrite themselves when it arrives.
-  // An answered draft skips this, since the read changes nothing on it.
   if (detecting && scopes === null && !answeredScope(draft)) {
     return (
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 py-6">
@@ -686,7 +612,6 @@ export function NewApp({
           : 'Nothing has read your archive, so check the type and the name below, then deploy.',
       )}
 
-      {/* Dependency order: placement derives from kind, reach and auth. */}
       <Card>
         <Row
           label="Code"
@@ -798,7 +723,6 @@ export function NewApp({
           </div>
         </Row>
 
-        {/* Reach and sign-in decide the candidate Targets, so they come first. */}
         <Row
           label="Where it runs"
           value={placement}
@@ -811,11 +735,9 @@ export function NewApp({
             target === undefined
               ? 'Nowhere is chosen to run it yet.'
               : target.candidate
-                ? // A Target mints a hostname at any reach, but nothing routes to it at `none`.
-                  draft.reach === 'none'
+                ? draft.reach === 'none'
                   ? 'Nothing routes to it, so it has no address.'
-                  : // Null when the adapter reports its own address after deploy.
-                    (target.canonical ??
+                  : (target.canonical ??
                     'kthx assigns the address on the first deploy.')
                 : target.reasons
                     .map((reason, index) => target.detail[index] ?? reason)
@@ -846,7 +768,6 @@ export function NewApp({
               </div>
             </div>
 
-            {/* Validation refuses sign-in at `reach: none`. */}
             {draft.reach !== 'none' && (
               <div className="flex flex-col gap-2">
                 <Eyebrow>
@@ -902,7 +823,6 @@ export function NewApp({
                           : 'font-mono text-xs text-muted-foreground'
                       }
                     >
-                      {/* Null when the adapter assigns its own address. */}
                       {option.canonical ?? 'assigns its own address'}
                     </span>
                   ) : (
@@ -936,10 +856,6 @@ export function NewApp({
         <Refusal failure={refusal.failure} title={refusal.title} />
       ) : null}
 
-      {/*
-        Connecting a repository also commits this file, so the title states that
-        consent.
-      */}
       {kthxFile !== null && draft.source.kind === 'repo' ? (
         <Declaration
           title={
@@ -967,7 +883,6 @@ export function NewApp({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        {/* A press mid-read could deploy a directory the read will refuse. */}
         <Button
           disabled={blockers.length > 0 || submitting || detecting}
           onClick={start}
@@ -992,7 +907,6 @@ interface UploadValue {
   readonly size: number;
 }
 
-/** XMLHttpRequest, because fetch has no cross-browser upload progress event. */
 function uploadArchive(
   file: File,
   onProgress: (percent: number) => void,
@@ -1019,10 +933,6 @@ function uploadArchive(
   });
 }
 
-/**
- * The source picker: the whole page until there is a source, then the Code
- * row's correction.
- */
 function SourceControls({
   draft,
   dispatch,
@@ -1035,7 +945,6 @@ function SourceControls({
   draft: Draft;
   dispatch: Dispatch<DraftAction>;
   repos: readonly RepositoryChoice[];
-  /** What the last read said, or `null` before anything has been read. */
   scopes: readonly InspectedScope[] | null;
   onSelectRepo: (repo: RepositoryChoice) => void;
   onChooseScope: (scope: InspectedScope) => void;
@@ -1053,7 +962,6 @@ function SourceControls({
     setUploadError(null);
     setUploadPercent(0);
     try {
-      // The staging bucket is installation configuration, so none is named.
       const res = await uploadArchive(file, setUploadPercent);
       if (res.ok) {
         dispatch({
@@ -1063,7 +971,6 @@ function SourceControls({
           location: res.value.location,
         });
       } else if (res.failure.code === 'UNAUTHENTICATED') {
-        // The app shell answers an expired session by returning to sign-in.
         reportSessionExpired();
       } else {
         setUploadError(res.failure.message || 'Archive upload failed');
@@ -1080,10 +987,6 @@ function SourceControls({
 
   return (
     <div className="flex flex-col gap-4">
-      {/*
-        By source kind: a stored draft can carry entry ids this list does not
-        offer.
-      */}
       <div className="grid gap-2 sm:grid-cols-2">
         {ENTRIES.map((entry) => (
           <Choice
@@ -1119,7 +1022,6 @@ function SourceControls({
                 onChange={(event) =>
                   dispatch({ type: 'subpath', subpath: event.target.value })
                 }
-                // Read on blur or Enter, so a half-typed path is never read.
                 onBlur={onSettleSubpath}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') onSettleSubpath();
@@ -1150,8 +1052,6 @@ function SourceControls({
             ) : null}
             <input
               type="file"
-              // What the archive format sniffer accepts: gzip or ZIP magic,
-              // never a plain tar.
               accept=".zip,.tar.gz,.tgz"
               disabled={uploading}
               onChange={handleFileChange}
@@ -1175,10 +1075,6 @@ function SourceControls({
   );
 }
 
-/**
- * Every directory the reads covered, in a fixed-height scroller. A directory
- * detection cannot build stays listed and disabled, with what it found.
- */
 function ScopeChooser({
   subpath,
   scopes,
@@ -1229,8 +1125,6 @@ function ScopeChooser({
         ) : (
           shown.map((scope) => {
             const detected = scope.outcome === 'detected';
-            // The draft's own directory is in force even when detection cannot
-            // build it.
             const current = scope.scope === subpath;
             return (
               <button
@@ -1272,10 +1166,6 @@ function ScopeChooser({
   );
 }
 
-/**
- * A server refusal. The code is a closed vocabulary, so it is shown for search;
- * `title` says what the operator was doing when it arrived.
- */
 function Refusal({
   failure,
   title,
@@ -1305,10 +1195,6 @@ function Refusal({
   );
 }
 
-/**
- * Loads the draft first, since the Targets offered depend on it, then the
- * Targets and repositories together.
- */
 export function NewAppScreen({
   draftId,
   onNavigate,
@@ -1328,17 +1214,12 @@ export function NewAppScreen({
       }
   >({ type: 'loading', phase: 'draft' });
   const [attempt, setAttempt] = useState(0);
-  // Strict Mode runs effects twice in development; one id makes both starts
-  // one draft.
   const startId = useRef(crypto.randomUUID());
-  /** The draft on screen, so this screen's own URL rewrite is not navigation. */
   const loaded = useRef<string | null>(null);
 
   useEffect(() => {
     if (draftId !== null && draftId === loaded.current) return;
     if (draftId === null && loaded.current !== null) {
-      // New App while a draft is open needs a fresh id, or the start replays
-      // that draft.
       startId.current = crypto.randomUUID();
       loaded.current = null;
     }

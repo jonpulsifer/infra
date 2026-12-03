@@ -1,9 +1,3 @@
-/**
- * The file methods, with pi's `NodeExecutionEnv` semantics and a cap on every
- * read, because a whole file crosses the exec stream as one message. Reads
- * and writes open only regular files: a FIFO opened for a blocking read or
- * write never returns, ignores cancel and holds a thread of the fs pool.
- */
 import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import {
@@ -47,7 +41,6 @@ const READ = O_RDONLY | O_NONBLOCK | O_NOCTTY;
 const WRITE = O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY;
 const TEMP = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
 
-/** A file for `writeFiles`, its path resolved and its content decoded. */
 export type ResolvedWrite = Omit<FileWrite, 'content' | 'encoding'> & {
   content: string | Buffer;
 };
@@ -96,17 +89,11 @@ function notRegular(path: string): HandsError {
   return fileError('invalid', `${path} is not a regular file`, path);
 }
 
-/**
- * Opens `path` without blocking, and closes and refuses it unless the opened
- * fd is a regular file. The fd is checked, not the path, so a symlink to a
- * FIFO is refused too.
- */
 async function openRegular(path: string, flags: number): Promise<FileHandle> {
   let handle: FileHandle;
   try {
     handle = await open(path, flags, 0o666);
   } catch (error) {
-    // What a FIFO with no reader, or a socket, answers a nonblocking open.
     if ((error as NodeJS.ErrnoException)?.code === 'ENXIO') {
       throw notRegular(path);
     }
@@ -125,18 +112,15 @@ async function openRegular(path: string, flags: number): Promise<FileHandle> {
   }
 }
 
-/** `mkdir -p`, giving each directory it makes `mode` whatever the umask. */
 async function makeParents(dir: string, mode: number): Promise<void> {
   const first = await mkdir(dir, { recursive: true, mode });
   if (first === undefined) return;
-  // mkdir's mode passes through the umask, and chmod's does not.
   for (let at = dir; at.length >= first.length; at = dirname(at)) {
     await chmod(at, mode);
     if (at === dirname(at)) return;
   }
 }
 
-/** Writes a temp file beside `path` and renames it over `path`. */
 async function replace(file: ResolvedWrite, dirMode: number): Promise<void> {
   const dir = dirname(file.path);
   await makeParents(dir, dirMode);
@@ -163,10 +147,6 @@ function tooLarge(path: string, max: number, what = path): HandsError {
   );
 }
 
-/**
- * Reads LF-terminated lines from one open file. A line longer than the read
- * limit is an error, so the pending bytes stay bounded.
- */
 class LineReader {
   private pending: Buffer = Buffer.alloc(0);
   private position = 0;
@@ -227,7 +207,6 @@ export class Files {
     private readonly limits: Limits,
   ) {}
 
-  /** Reads a whole file, refusing one over the limit, `/proc` files included. */
   async read(path: string, signal: AbortSignal): Promise<Buffer> {
     aborted(signal, path);
     const max = this.limits.maxReadBytes;
@@ -292,8 +271,6 @@ export class Files {
     const handle = await openRegular(path, append ? WRITE | O_APPEND : WRITE);
     try {
       if (!append) {
-        // A cancel is honoured only before the truncate, so it never leaves
-        // the file empty.
         aborted(signal, path);
         await handle.truncate(0);
       }
@@ -377,7 +354,6 @@ export class Files {
     return realpath(path);
   }
 
-  /** pi's answer: an unsupported file type is an error, not a yes. */
   async exists(path: string): Promise<boolean> {
     try {
       await this.fileInfo(path);

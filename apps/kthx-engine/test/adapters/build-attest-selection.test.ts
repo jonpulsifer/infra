@@ -1,7 +1,3 @@
-/**
- * Runs the hosted route's attest step as the workflow file ships it, since a
- * faked runner passes a workflow that signs the wrong digests.
- */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import {
@@ -50,8 +46,6 @@ describe('the hosted route attests what a runtime can run', () => {
       },
     );
 
-    // A Deploy pins the index, and admission is asked about the platform
-    // manifest a runtime resolves it to.
     expect(digests).toEqual([
       `${DESTINATION}@${INDEX_DIGEST}`,
       `${DESTINATION}@${RUNTIME_DIGEST}`,
@@ -60,8 +54,6 @@ describe('the hosted route attests what a runtime can run', () => {
   });
 
   test('an occurrence that already exists is done, not a failure', async () => {
-    // A rerun or an identical rebuild meets the occurrence an earlier green
-    // attest created.
     const conflictStub = `case "$*" in
   *print-access-token*) echo stub-token ;;
   *sign-and-create*) echo 'ERROR: (gcloud.beta.container.binauthz.attestations.sign-and-create) Resource in projects [trusted-builds] is the subject of a conflict: Could not create occurrence' >&2; exit 1 ;;

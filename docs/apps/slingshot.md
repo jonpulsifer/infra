@@ -46,3 +46,4 @@ No alerts watch Slingshot. `GET /api/healthz` returns 200.
 - Source: `apps/slingshot/`
 - Firestore access: `terraform/gcp/projects/homelab-ng/slingshot.tf` and `terraform/gcp/projects/homelab-ng/datastore.tf`
 - Vercel identity provider: `terraform/gcp/projects/homelab-ng/workload-identity.tf`
+- Decisions: [Slingshot decisions](slingshot/decisions.md)

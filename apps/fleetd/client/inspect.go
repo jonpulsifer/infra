@@ -10,25 +10,16 @@ import (
 	"github.com/google/go-tpm/tpm2/transport"
 )
 
-// TPMReport is what Inspect found: the TPM's identity, the EKs an intake
-// sends or the reason it would fail, and for each Low Range profile its NV
-// indexes and the EK discovery makes from them.
 type TPMReport struct {
 	Manufacturer, Vendor, Firmware, Spec string
-	// Intake and IntakeErr are what DiscoverEKs answers, and IntakeNote
-	// what an intake logs about High Range certificates.
-	Intake     []*EK
-	IntakeErr  error
-	IntakeNote string
-	Profiles   []ProfileReport
-	// HighRange holds the High Range EK certificate indexes, which this
-	// client does not use.
-	HighRange    []uint32
-	HighRangeErr error
+	Intake                               []*EK
+	IntakeErr                            error
+	IntakeNote                           string
+	Profiles                             []ProfileReport
+	HighRange                            []uint32
+	HighRangeErr                         error
 }
 
-// ProfileReport is one profile's indexes, and the EK discovery resolved or
-// the reason it did not.
 type ProfileReport struct {
 	Alg, Name             string
 	Cert, Template, Nonce NVState
@@ -36,7 +27,6 @@ type ProfileReport struct {
 	Err                   error
 }
 
-// NVState is what TPM2_NV_ReadPublic says of one index.
 type NVState struct {
 	Index   uint32
 	Defined bool
@@ -44,9 +34,6 @@ type NVState struct {
 	Err     error
 }
 
-// Inspect reads what EK discovery depends on, for qualifying a platform. It
-// writes no NV and makes no persistent object; each EK it creates is
-// transient and flushed.
 func Inspect(rw io.ReadWriter) (*TPMReport, error) {
 	r, err := tpmIdentity(rw)
 	if err != nil {
@@ -96,8 +83,6 @@ func tpmIdentity(rw io.ReadWriter) (*TPMReport, error) {
 	}, nil
 }
 
-// propString is the ASCII the TPM packs into property values, four bytes
-// each, without its NUL padding.
 func propString(vals ...uint32) string {
 	var b []byte
 	for _, v := range vals {

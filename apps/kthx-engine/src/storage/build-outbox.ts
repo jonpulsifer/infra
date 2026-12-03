@@ -1,8 +1,3 @@
-/**
- * The bosun build route's outbox. The adapter enqueues a row, a bosun host
- * long-polls in to claim it under a lease and a claimant token, and posts the
- * result back on the same row. Tested against real Postgres only.
- */
 import {
   and,
   asc,
@@ -18,13 +13,11 @@ import {
 import type { Database } from '../db/client.ts';
 import { type BuildRequest, buildRequests } from '../db/schema.ts';
 
-/** How long a claim holds without a heartbeat before it can be reclaimed. */
 export const BUILD_REQUEST_LEASE_MS = 5 * 60_000;
 
 export interface OutboxClassStats {
   readonly pending: number;
   readonly claimed: number;
-  /** `null` when nothing is waiting. */
   readonly oldestPendingAt: Date | null;
 }
 
@@ -32,7 +25,6 @@ export interface ClaimedBuildRequest {
   readonly id: string;
   readonly class: string;
   readonly request: unknown;
-  /** Fencing token that `heartbeat` and `complete` must send back. */
   readonly claimant: string;
 }
 
@@ -43,40 +35,24 @@ export interface BuildRequestResult {
 }
 
 export interface BuildOutbox {
-  /**
-   * `id` must be a UUID. The bosun route passes its dispatch id, so a cancel
-   * can find the row from the Build.
-   */
   enqueue(input: {
     readonly id?: string;
     readonly class: string;
     readonly request: unknown;
   }): Promise<{ readonly id: string }>;
-  /** `null` when nothing is claimable. The route owns the retry loop. */
   claim(classes: readonly string[]): Promise<ClaimedBuildRequest | null>;
   reclaimExpired(): Promise<void>;
-  /** `false` when the row is not claimed, or another claimant holds it. */
   heartbeat(id: string, claimant?: string): Promise<boolean>;
-  /** `conflict`: a result was recorded first or another claimant holds it. */
   complete(
     id: string,
     result: BuildRequestResult,
     claimant?: string,
   ): Promise<'done' | 'conflict' | 'missing'>;
   get(id: string): Promise<BuildRequest | null>;
-  /** Every class asked for gets an entry, zeroed when it has no rows. */
   stats(classes: readonly string[]): Promise<Record<string, OutboxClassStats>>;
-  /**
-   * Marks the row `DONE` with no result so it is never claimed. A row already
-   * `DONE` is left as it is.
-   */
   cancel(id: string): Promise<void>;
 }
 
-/**
- * `''` and `undefined` both mean no claimant: Go sends `''` after a claim that
- * carried none, and reading it as a mismatch would refuse that host outright.
- */
 function unfenced(claimant: string | undefined): claimant is undefined | '' {
   return claimant === undefined || claimant === '';
 }
@@ -85,10 +61,6 @@ function heldBy(claimant: string | undefined) {
   return unfenced(claimant) ? [] : [eq(buildRequests.claimant, claimant)];
 }
 
-/**
- * Weaker than {@link heldBy}: a result whose lease expired is still written if
- * no other host has claimed the row since, because a real result beats a rerun.
- */
 function heldByOrNobody(claimant: string | undefined) {
   return unfenced(claimant)
     ? []
@@ -138,7 +110,6 @@ export function buildOutbox(
           )
           .orderBy(asc(buildRequests.createdAt))
           .limit(1)
-          // Two hosts polling one class must never claim the same row.
           .for('update', { skipLocked: true });
         if (row === undefined) return null;
 
@@ -161,7 +132,6 @@ export function buildOutbox(
     async reclaimExpired() {
       await db
         .update(buildRequests)
-        // Clear the claimant, or the old holder's heartbeat passes the fence.
         .set({
           state: 'PENDING',
           claimant: null,
@@ -210,7 +180,6 @@ export function buildOutbox(
         .where(
           and(
             eq(buildRequests.id, id),
-            // Two racing completions: one gets `done`, the other `conflict`.
             ne(buildRequests.state, 'DONE'),
             ...heldByOrNobody(claimant),
           ),

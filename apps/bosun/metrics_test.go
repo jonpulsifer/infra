@@ -50,7 +50,6 @@ func TestRenderExposesPoolStateAndCounters(t *testing.T) {
 		}
 	}
 
-	// The textfile collector rejects the whole file if a series lacks metadata.
 	for _, name := range []string{"bosun_skiffs", "bosun_skiffs_desired", "bosun_skiff_boots_total", "bosun_skiff_exits_total", "bosun_skiff_time_to_online_seconds", "bosun_github_errors_total", "bosun_build_claims_total", "bosun_build_results_total", "bosun_kthx_engine_errors_total"} {
 		if !strings.Contains(got, "# TYPE "+name+" ") {
 			t.Errorf("missing TYPE line for %s", name)
@@ -58,7 +57,6 @@ func TestRenderExposesPoolStateAndCounters(t *testing.T) {
 	}
 }
 
-// The mtime is the heartbeat, so a file must be written before anything happens.
 func TestPublishWritesTextfileAndCountsAGuestHalt(t *testing.T) {
 	p, _, fl := testPool(t)
 	p.cfg.MetricsFile = filepath.Join(t.TempDir(), "sub", "bosun.prom")
@@ -74,7 +72,6 @@ func TestPublishWritesTextfileAndCountsAGuestHalt(t *testing.T) {
 		t.Fatalf("warm skiff missing from metrics:\n%s", body)
 	}
 
-	// A guest that powers itself off is a completed job, not a kill.
 	chCall, ok := fl.last("cloud-hypervisor")
 	if !ok {
 		t.Fatal("cloud-hypervisor was never launched")

@@ -1,8 +1,3 @@
-// fleet-seed is a node image's first-boot unit: it reads the seed's address from the EFI system
-// partition, fetches the seed from fleetd once, and stores it for the units that read it. The ESP
-// file carries the seed URL, the install code and optionally the machine's UUID, and nothing else.
-// fleetd burns the code on the first acknowledged read, so the retries cover only the network
-// coming up; a 4xx answer is final. The ESP is only ever read.
 package main
 
 import (
@@ -25,8 +20,7 @@ import (
 
 const (
 	seedVersion = 1
-	// maxSeed caps a seed's size; a real one is a few kilobytes.
-	maxSeed = 1 << 20
+	maxSeed     = 1 << 20
 )
 
 type espSeed struct {
@@ -128,8 +122,6 @@ func (s *seeder) readESP() (espSeed, error) {
 	return in, nil
 }
 
-// fetch makes one acknowledged read the budget: only a transport failure or a 408, 429, 500, 502,
-// 503 or 504 is tried again, and any other status ends the fetch.
 func (s *seeder) fetch(ctx context.Context, raw, uuid, code string) ([]byte, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -190,7 +182,6 @@ func (s *seeder) attempt(ctx context.Context, target string) ([]byte, bool, erro
 	return body, false, nil
 }
 
-// writeAtomic leaves either no file or the whole one, readable by its owner alone.
 func writeAtomic(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, "seed.*")

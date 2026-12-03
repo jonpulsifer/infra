@@ -23,8 +23,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/attest"
 )
 
-// The boot listener serves the device flow under /attest/ and the config at
-// /talos/config, and nothing else.
 func TestBootHandlerRoutes(t *testing.T) {
 	srv := &attest.Server{V: &attest.Verifier{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	config := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,8 +70,6 @@ func writeCert(t *testing.T, dir, cn string) (string, string) {
 	return cert, keyPath
 }
 
-// A renewed certificate is served once its file changes; a broken renewal
-// keeps the one in hand.
 func TestKeyPairFollowsARenewal(t *testing.T) {
 	dir := t.TempDir()
 	cert, key := writeCert(t, dir, "first")
@@ -98,9 +94,6 @@ func TestKeyPairFollowsARenewal(t *testing.T) {
 	}
 }
 
-// The boot listener waits for its certificate instead of failing fleetd:
-// with none at start it serves nothing, and once the ACME unit writes one it
-// binds and answers, without a restart.
 func TestBootListenerWaitsForItsCertificate(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -118,7 +111,6 @@ func TestBootListenerWaitsForItsCertificate(t *testing.T) {
 	go serveBoot(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), s, addr, kp, 20*time.Millisecond)
 	defer s.Close()
 
-	// The client offers HTTP/2, and the listener answers in HTTP/1.1.
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
 	time.Sleep(100 * time.Millisecond)
 	if resp, err := client.Get("https://" + addr + "/healthz"); err == nil {

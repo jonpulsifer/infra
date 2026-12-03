@@ -17,14 +17,8 @@ import (
 	"time"
 )
 
-// KubeletClientSigner is the signer of a kubelet's client certificate.
 const KubeletClientSigner = "kubernetes.io/kube-apiserver-client-kubelet"
 
-// JoinTokenLinger is how long a node's bootstrap token outlives the approval
-// of the certificate it asked for. The kubelet reads the issued certificate
-// through the token within seconds of the signature, so the token is deleted
-// on the first pass at least this long after the approval, once the
-// certificate is issued.
 const JoinTokenLinger = time.Minute
 
 const csrPath = "/apis/certificates.k8s.io/v1/certificatesigningrequests"
@@ -37,8 +31,6 @@ type csrCondition struct {
 	LastUpdateTime time.Time `json:"lastUpdateTime"`
 }
 
-// kubeletCSR is a kubelet client certificate request as the account lists
-// it, with the object as the API server sent it for the approval's update.
 type kubeletCSR struct {
 	Metadata struct {
 		Name              string    `json:"name"`
@@ -59,7 +51,6 @@ type kubeletCSR struct {
 	raw json.RawMessage
 }
 
-// condition is the CSR's condition of that type, if it has one.
 func (c kubeletCSR) condition(kind string) (csrCondition, bool) {
 	for _, cond := range c.Status.Conditions {
 		if cond.Type == kind {
@@ -69,12 +60,10 @@ func (c kubeletCSR) condition(kind string) (csrCondition, bool) {
 	return csrCondition{}, false
 }
 
-// pending says the CSR is neither approved, denied nor failed.
 func (c kubeletCSR) pending() bool {
 	return len(c.Status.Conditions) == 0
 }
 
-// KubeletCSRs lists the kubelet client certificate requests.
 func (c *Cluster) KubeletCSRs(ctx context.Context) ([]kubeletCSR, error) {
 	var list struct {
 		Items []json.RawMessage `json:"items"`
@@ -98,8 +87,6 @@ func (c *Cluster) KubeletCSRs(ctx context.Context) ([]kubeletCSR, error) {
 	return out, nil
 }
 
-// ApproveCSR adds the Approved condition to the CSR as listed. A CSR that
-// changed since is a conflict, for the next pass.
 func (c *Cluster) ApproveCSR(ctx context.Context, csr kubeletCSR, message string, now time.Time) error {
 	var obj map[string]any
 	if err := json.Unmarshal(csr.raw, &obj); err != nil {
@@ -121,12 +108,6 @@ func (c *Cluster) ApproveCSR(ctx context.Context, csr kubeletCSR, message string
 	return c.do(ctx, http.MethodPut, csrPath+"/"+url.PathEscape(csr.Metadata.Name)+"/approval", "application/json", obj, nil)
 }
 
-// kubeletClientNode checks that a PEM request is a kubelet client
-// certificate request and nothing more, as the controller manager's own
-// check does: one request whose signature holds, whose subject is exactly
-// CN=system:node:<name> and O=system:nodes, with no alternative name, for
-// client authentication with at most a digital signature and key
-// encipherment besides. It returns the node's name, or why not.
 func kubeletClientNode(request []byte, usages []string) (string, string) {
 	block, rest := pem.Decode(request)
 	if block == nil || block.Type != "CERTIFICATE REQUEST" || len(strings.TrimSpace(string(rest))) != 0 {
@@ -166,9 +147,6 @@ func kubeletClientNode(request []byte, usages []string) (string, string) {
 	return node, ""
 }
 
-// requestShape checks what a CSR asks for and who asked, before any
-// binding: a kubelet client request for one node, from a requester in
-// JoinGroup. It returns the node, and why not, or "".
 func requestShape(csr kubeletCSR) (string, string) {
 	node, why := kubeletClientNode(csr.Spec.Request, csr.Spec.Usages)
 	if why == "" && !slices.Contains(csr.Spec.Groups, JoinGroup) {
@@ -177,13 +155,6 @@ func requestShape(csr kubeletCSR) (string, string) {
 	return node, why
 }
 
-// joinBinding says whether a kubelet client CSR is bound to the bootstrap
-// token that asked for it. It returns the node the CSR names, and why it is
-// not bound, or "". A CSR is bound when it is a kubelet client request for
-// node X and nothing more, its requester is the bootstrap token whose ID is
-// X's, in the group JoinGroup, X is a worker NetBox holds planned or
-// active, and the ledger holds that token for X, unexpired, created no later
-// than the CSR, and spent on no other CSR.
 func (r *Reconciler) joinBinding(csr kubeletCSR, id string, devices map[string]Device, now time.Time) (string, string) {
 	node, why := requestShape(csr)
 	if why != "" {
@@ -217,8 +188,6 @@ func (r *Reconciler) joinBinding(csr kubeletCSR, id string, devices map[string]D
 	return node, ""
 }
 
-// tokenOwner is the NetBox node whose fleetd bootstrap token has this ID, or
-// "" for a token fleetd does not mint, such as the cluster's.
 func tokenOwner(id string, devices []Device) string {
 	for _, d := range devices {
 		if JoinTokenID(d.Name) == id {
@@ -228,18 +197,6 @@ func tokenOwner(id string, devices []Device) string {
 	return ""
 }
 
-// approveJoins approves each pending kubelet client CSR that a fleetd
-// bootstrap token asked for its own node, and deletes the token once its
-// kubelet has the certificate, so each token joins one node once. The
-// controller manager approves no request a bootstrap token makes on folly:
-// clusters/folly/tinkerbell-access/node-client-approval.yaml takes
-// system:bootstrappers:nodes out of its approval and refuses its account the
-// approval. Any other bootstrap request is left pending and journaled on the
-// devices it names. Only a request from a token fleetd does not mint, such as
-// the cluster's for shale's or a control plane's join, gets the command that
-// approves it; a fleetd token that asks for another node's name, or past its
-// one use, is refused. A renewal, which a node asks for with its own
-// certificate, is the controller manager's.
 func (r *Reconciler) approveJoins(ctx context.Context, csrs []kubeletCSR, devices []Device) error {
 	byName := make(map[string]Device, len(devices))
 	for _, d := range devices {
@@ -294,9 +251,6 @@ func (r *Reconciler) approveJoins(ctx context.Context, csrs []kubeletCSR, device
 	return errors.Join(errs...)
 }
 
-// leavePending journals a bootstrap CSR fleetd does not approve, once, on
-// each NetBox device it concerns: the node its CN names, and the node whose
-// fleetd token asked, when that is another.
 func (r *Reconciler) leavePending(ctx context.Context, csr kubeletCSR, id, node, why string, devices []Device, byName map[string]Device) []error {
 	name := csr.Metadata.Name
 	owner := tokenOwner(id, devices)
@@ -334,13 +288,8 @@ func (r *Reconciler) leavePending(ctx context.Context, csr kubeletCSR, id, node,
 	return errs
 }
 
-// csrKey is a reported key about one CSR, which forgetCSRs drops once the
-// CSR is gone.
 func csrKey(csr, what string) string { return "csr/" + csr + "/" + what }
 
-// forgetCSRs drops the reported keys of CSRs the cluster no longer lists,
-// so the map holds no more than the live CSRs' keys; the controller manager
-// deletes a CSR within a day.
 func (r *Reconciler) forgetCSRs(live map[string]bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -355,8 +304,6 @@ func (r *Reconciler) forgetCSRs(live map[string]bool) {
 	}
 }
 
-// once says whether this is the first time the process sees the key, for
-// a line that is not journaled.
 func (r *Reconciler) once(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -370,19 +317,12 @@ func (r *Reconciler) once(key string) bool {
 	return true
 }
 
-// ApprovalBinding is the binding of the controller manager's approval of a
-// kubelet's first client certificate, which Talos's bootstrap manifests make
-// and node-client-approval.yaml empties.
 const ApprovalBinding = "system-bootstrap-approve-node-client-csr"
 
 const approvalBindingPath = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/" + ApprovalBinding
 
-// ApprovalPlaceholder is the group node-client-approval.yaml binds in place
-// of Talos's, so that Flux owns the binding's subjects. No one is in it.
 const ApprovalPlaceholder = "fleetd:no-node-client-approval"
 
-// ApprovalSubjects counts the subjects of ApprovalBinding other than
-// ApprovalPlaceholder.
 func (c *Cluster) ApprovalSubjects(ctx context.Context) (int, error) {
 	var b struct {
 		Subjects []struct {
@@ -403,11 +343,6 @@ func (c *Cluster) ApprovalSubjects(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// watchJoins reads what each pass needs of the cluster before NetBox, so it
-// holds while NetBox does not answer: the kubelet client CSRs, and the
-// subjects of ApprovalBinding, which a Talos manifest sync can put back and
-// fleetd exports as fleet_node_client_approval_subjects, -1 when it cannot
-// read them.
 func (r *Reconciler) watchJoins(ctx context.Context) ([]kubeletCSR, error) {
 	n, err := r.Cluster.ApprovalSubjects(ctx)
 	if err != nil {

@@ -1,7 +1,3 @@
-# OpenBao on an anchor: the lab's online CA and secrets server, with Raft storage on the host and
-# an auto-unseal key in the host's YubiKey (./yubikey-piv.nix), so a restart unseals with no cloud
-# and no cluster. docs/platform/secrets.md has the design and docs/runbooks/initialize-openbao.md the
-# first start.
 {
   config,
   lib,
@@ -21,8 +17,6 @@ let
   pinCredential = "piv-pin";
   settingsFormat = pkgs.formats.json { };
   configFile = settingsFormat.generate "openbao.hcl.json" config.services.openbao.settings;
-  # The seal reads the PIN from BAO_HSM_PIN; the config file is in the store, so the PIN cannot go
-  # there. systemd hands the unit the PIN as a credential and this shim exports it.
   start = pkgs.writeShellScript "openbao-start" ''
     BAO_HSM_PIN="$(cat "$CREDENTIALS_DIRECTORY/${pinCredential}")"
     export BAO_HSM_PIN
@@ -99,7 +93,6 @@ in
           tls_cert_file = "${acmeDir}/fullchain.pem";
           tls_key_file = "${acmeDir}/key.pem";
           tls_min_version = "tls12";
-          # Prometheus on folly scrapes /v1/sys/metrics with no token.
           telemetry.unauthenticated_metrics_access = true;
         };
         seal.pkcs11 = {
@@ -117,8 +110,6 @@ in
       };
     };
 
-    # The nixpkgs unit runs a DynamicUser, whose supplementary groups polkit does not see when
-    # pcscd asks it about the card. A static user in the yubikey group is what fleetd does on spore.
     users.users.openbao = {
       isSystemUser = true;
       group = "openbao";
@@ -126,9 +117,6 @@ in
     };
     users.groups.openbao = { };
 
-    # The name needs a public certificate: kubelet, cert-manager and the owner's browser trust
-    # only public roots, and the lab's own chain is what this server issues. The address is
-    # private, so the challenge is DNS-01.
     security.acme = {
       acceptTerms = true;
       certs.${host} = {
@@ -136,14 +124,12 @@ in
         dnsResolver = "1.1.1.1:53";
         credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets."acme/cloudflare-token".path;
         group = "openbao";
-        # SIGHUP makes the listener read the renewed certificate.
         reloadServices = [ "openbao.service" ];
       };
     };
     sops.secrets."acme/cloudflare-token" = { };
 
     systemd.services.openbao = {
-      # The seal unseals the server on its own, so a config change may restart it.
       restartIfChanged = lib.mkForce true;
       wants = [
         "network-online.target"
@@ -163,7 +149,6 @@ in
       };
     };
 
-    # The CLI on the host talks to this server.
     environment.variables.BAO_ADDR = "https://${host}:${toString cfg.port}";
 
     networking.firewall = {

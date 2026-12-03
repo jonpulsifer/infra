@@ -22,8 +22,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// rocaModulus builds a 2048-bit number with the ROCA fingerprint: N = 65537^a
-// mod M, plus a multiple of M, where M is the product of the ROCA primes.
 func rocaModulus() *big.Int {
 	m := big.NewInt(1)
 	for _, p := range rocaPrimes {
@@ -78,9 +76,6 @@ func ekMsg(t *testing.T, path string) protocol.EK {
 	return protocol.EK{Public: pub, Cert: der}
 }
 
-// The EK certificates read from riptide's Infineon and optiplex's Nuvoton
-// TPMs chain to the pinned roots, and riptide's RSA hash is the one SPIRE's
-// allow list holds.
 func TestRealEKsChainToPinnedRoots(t *testing.T) {
 	roots := pinnedRoots(t)
 	for _, c := range []struct{ file, alg, issuer, hash string }{
@@ -99,8 +94,6 @@ func TestRealEKsChainToPinnedRoots(t *testing.T) {
 	}
 }
 
-// SPIRE's server pins the same manufacturer certificates for tpm_devid's
-// endorsement_ca_path; the two copies must not drift.
 func TestRootsMatchSPIREs(t *testing.T) {
 	spire := "../../../nix/services/spire/roots"
 	theirs, _ := filepath.Glob(filepath.Join(spire, "*.pem"))
@@ -146,7 +139,6 @@ func TestEKRefusals(t *testing.T) {
 			t.Errorf("%s: reason %q (%v), want %q", name, got, err, c.reason)
 		}
 	}
-	// A certificate past its life fails the chain.
 	if _, err := roots.Verify(riptide, time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)); reasonOf(err) != reasonEKChain {
 		t.Fatalf("expired EK certificate: %v", err)
 	}
@@ -175,8 +167,6 @@ func riptideEvents(t *testing.T) []attest.Event {
 	return events
 }
 
-// The fixture's replay equals the PCRs riptide's TPM reported with
-// tpm2_pcrread on 2026-10-28, so the log is the boot that TPM measured.
 func TestRiptideLogReplaysToLivePCRs(t *testing.T) {
 	live := map[int]string{
 		0: "416281eaeb0a66a5148b0b23ddec029196b056cb595473bef1e32d9dc9153b6d",
@@ -191,8 +181,6 @@ func TestRiptideLogReplaysToLivePCRs(t *testing.T) {
 	}
 }
 
-// inRepo skips a test that reads the rest of the repository, which the Nix
-// build's source holds none of.
 func inRepo(t *testing.T, rel string) string {
 	t.Helper()
 	path := filepath.Join("../../..", rel)
@@ -220,8 +208,6 @@ func TestPolicyNamesTheCommittedSecureBootCerts(t *testing.T) {
 	}
 }
 
-// riptide's real log is a Secure Boot disk boot of Talos: it passes every
-// rule but the HookOS authority, which only the attest boot path meets.
 func TestPolicyOnRiptidesLog(t *testing.T) {
 	p := loadPolicy(t)
 	events := riptideEvents(t)
@@ -274,8 +260,6 @@ func TestPolicyRefusesForeignKeys(t *testing.T) {
 	}
 }
 
-// optiplex boots with Secure Boot off and measures an empty SecureBoot
-// variable, which fails the policy.
 func TestPolicyRefusesSecureBootOff(t *testing.T) {
 	raw := readFile(t, "testdata/optiplex-eventlog.bin")
 	el, err := attest.ParseEventLog(raw)
@@ -300,7 +284,6 @@ func TestCAIssuesDevIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The contract SPIRE selects on: CN=<node>, serialNumber=<serial>, OU=<class>, O=<site>.
 	if cert.Subject.CommonName != "riptide" || cert.Subject.SerialNumber != "MXL0172Q6L" || cert.IsCA ||
 		strings.Join(cert.Subject.OrganizationalUnit, ",") != "worker-g5" || strings.Join(cert.Subject.Organization, ",") != "folly" {
 		t.Fatalf("subject %s", cert.Subject)

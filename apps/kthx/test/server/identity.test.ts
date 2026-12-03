@@ -1,8 +1,3 @@
-/**
- * Ownership by tailnet login: which door believes a header, which peer may send
- * one, and what it opens beside an ID token. The Tailscale proxy sets `tailscale-user-login`,
- * keeps `Host`, and appends the caller's tailnet address to `x-forwarded-for`.
- */
 import { describe, expect, test } from 'bun:test';
 import { callerOf } from '../../server/caller.ts';
 import { type Config, readConfig } from '../../server/env.ts';
@@ -11,7 +6,6 @@ import { ask, withServer, ZONE } from '../harness/server.ts';
 
 const CONTROL = 'ops.kthx-private.test';
 const IDENTITY = 'kthx.tailnet.test';
-/** The proxy pod, the only peer allowed to speak for a person. */
 const PROXY = '10.42.0.7';
 
 const kthx = withServer({
@@ -23,7 +17,6 @@ const kthx = withServer({
 const DAD = 'dad@example.test';
 const MOM = 'mom@example.test';
 
-/** Every test needs a peer: without one the handler believes every header. */
 function peer(address: string): Bun.Server<unknown> {
   return {
     requestIP: () => ({ address, port: 1, family: 'IPv4' }),
@@ -39,7 +32,6 @@ async function json(response: Response) {
   return { status: response.status, body: await response.json() };
 }
 
-/** A request through the proxy, as a person on the tailnet. */
 function ontailnet(
   path: string,
   login: string | null,
@@ -67,7 +59,6 @@ describe('the identity header', () => {
     );
     expect(believed).toEqual({ status: 200, body: { login: DAD } });
 
-    // Callers of the public apex and the control host can write any header.
     for (const host of [ZONE, CONTROL]) {
       const response = await kthx().fetch(
         ask('/api/whoami', { host, headers: as(DAD) }),
@@ -109,24 +100,19 @@ describe('a site', () => {
       (await json(await ontailnet(`/api/sites/${dads.name}`, DAD))).body,
     ).toMatchObject({ name: dads.name, owner: DAD });
 
-    // A machine with no login sends the ID token of the same account.
     const byToken = await kthx().fetch(
       ask(`/api/sites/${dads.name}`, { host: CONTROL, token: dads.token }),
       peer(PROXY),
     );
     expect(byToken.status).toBe(200);
 
-    // Another login is no credential offered for his site, so the answer stays
-    // the 401 an anonymous read gets.
     const moms = await claimAs(MOM, 'moms');
     expect((await ontailnet(`/api/sites/${moms.name}`, MOM)).status).toBe(200);
     expect((await ontailnet(`/api/sites/${dads.name}`, MOM)).status).toBe(401);
-    // Her token is a credential offered and refused.
     const wrong = await ontailnet(`/api/sites/${dads.name}`, MOM, {
       token: moms.token,
     });
     expect(wrong.status).toBe(403);
-    // Reach alone opens nothing here, unlike on the control host.
     expect((await ontailnet(`/api/sites/${dads.name}`, null)).status).toBe(401);
   });
 
@@ -158,7 +144,6 @@ describe('your websites', () => {
     expect(names).toContain(dads.name);
     expect(names).not.toContain(moms.name);
 
-    // The public list holds both and names only the reader as an owner.
     const all = await json(await ontailnet('/api/sites', DAD));
     const seen = all.body.items as { name: string; owner: string | null }[];
     expect(seen.find((item) => item.name === dads.name)?.owner).toBe(DAD);
@@ -219,7 +204,6 @@ describe('GET /api/names/:name', () => {
       yours: 'live',
     });
 
-    // Hers is not his, and an anonymous caller on the public apex owns nothing.
     const hers = await claimAs(MOM, 'hers');
     expect((await asDad(hers.name)).body).toMatchObject({
       available: false,
@@ -269,13 +253,9 @@ describe('the caller', () => {
     expect(resolve(IDENTITY, { ...as(DAD), ...forwarded }, PROXY).bucket).toBe(
       DAD,
     );
-    // A tagged node has no login and still gets a bucket of its own.
     expect(resolve(IDENTITY, forwarded, PROXY).bucket).toBe('100.104.133.114');
-    // Off the identity door `x-forwarded-for` is a header the client wrote.
     expect(resolve(ZONE, forwarded, PROXY).bucket).toBe(PROXY);
     expect(resolve(IDENTITY, forwarded, '10.99.0.3').bucket).toBe('10.99.0.3');
-    // A proxy appends, so the trusted hop is the tail and a client-written
-    // entry the head.
     expect(
       resolve(
         IDENTITY,
@@ -324,8 +304,6 @@ describe('the config', () => {
   });
 
   test('refuses an identity host with no hop to believe', () => {
-    // It would silently treat every caller as anonymous and let them claim
-    // sites tied to no account.
     expect(() => readConfig({ ...env, KTHX_IDENTITY_HOST: IDENTITY })).toThrow(
       'KTHX_TAILNET_PROXIES',
     );
@@ -339,7 +317,6 @@ describe('the config', () => {
     });
     expect(read.identityHost).toBe(IDENTITY);
     expect(read.identityHeader).toBe('tailscale-user-login');
-    // Separate lists: the pod CIDR one is not the one an identity is read from.
     const both = readConfig({
       ...env,
       KTHX_TRUSTED_PROXIES: '10.42.0.0/16',
@@ -347,7 +324,6 @@ describe('the config', () => {
     });
     expect(both.trustedProxies).toEqual(['10.42.0.0/16']);
     expect(both.tailnetProxies).toEqual(['10.42.0.7']);
-    // With no identity host, the default trusts nobody.
     expect(readConfig(env).tailnetProxies).toEqual([]);
   });
 });

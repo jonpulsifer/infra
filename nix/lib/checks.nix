@@ -1,5 +1,3 @@
-# Eval-time assertions across the fleet, for couplings that cross hosts or modules.
-# They run in `nix flake check` without a builder, and a failure names the offending hosts.
 {
   lib,
   pkgs,
@@ -19,8 +17,6 @@ let
   namesWhere = pred: attrs: lib.attrNames (lib.filterAttrs (_: pred) attrs);
 in
 {
-  # A bare drvPath would make this check build every host's closure, and an x86 runner fails on the
-  # first aarch64 build. unsafeDiscardOutputDependency keeps only the .drv, so each host still evaluates.
   fleet-hosts-evaluate = pkgs.runCommand "check-fleet-hosts-evaluate" {
     drvPaths = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
@@ -29,7 +25,6 @@ in
     );
   } "touch $out";
 
-  # spore's recovery path spans several modules; each entry asserts a coupling a refactor could silently break.
   spore-reliability =
     let
       publisher = spore.systemd.services."spore-native-boot-rackpi5";
@@ -156,11 +151,6 @@ in
     in
     require "spore-reliability" (failures == [ ]) (lib.concatStringsSep "; " failures);
 
-  # spore alone serves TFTP on the bootstrap VLAN, and alone runs Kea, which answers the gateway's
-  # relayed requests only: a UDP socket on the bootstrap address hears no broadcast from a machine
-  # on the VLAN, so dnsmasq and Kea together still lease nothing there. The VLAN holds unenrolled
-  # machines, so its chain must refuse ssh, NFS, Garage, the exporters and the Tinkerbell API,
-  # which the global allowed ports open on every other interface.
   boot-plane =
     let
       anchors = lib.filterAttrs (_: c: c.networking.vlans ? bootstrap) configs;
@@ -239,14 +229,10 @@ in
       (lib.attrNames anchors == [ "spore" ] && keaHosts == [ "spore" ] && broken == [ ])
       "hosts on the bootstrap VLAN: ${lib.concatStringsSep ", " (lib.attrNames anchors)}; hosts running Kea: ${lib.concatStringsSep ", " keaHosts}; misconfigured: ${lib.concatStringsSep ", " broken}";
 
-  # spore's SPIRE server runs the EK attestor, the tpm_devid attestor, or both, by two switches. The
-  # node aliases are fleetd's, so spore declares none. An agent matches a node entry only when it
-  # has every selector, so a node with two attestors needs two aliases, which a key tells apart.
   spire-devid =
     let
       extend = module: (nixosConfigurations.spore.extendModules { modules = [ module ]; }).config;
       testChain = pkgs.writeText "test-devid-chain.pem" "";
-      # spore runs both attestors today; the EK-only shape is derived.
       ekOnly = extend { homelab.spire.devid.enable = lib.mkForce false; };
       both = extend {
         homelab.spire.devid = {
@@ -311,7 +297,6 @@ in
           else
             "tpm_devid does not read the DevID and endorsement CA files"
         )
-        # fleetd's spire-nodes.json holds every node alias, so the applier withdraws it.
         (
           if lib.any (e: e.parentID == null) (ekOnly.homelab.spire.entries ++ both.homelab.spire.entries) then
             "spore declares a node alias, which fleetd's file holds"
@@ -336,8 +321,6 @@ in
     in
     require "spire-devid" (failures == [ ]) (lib.concatStringsSep "; " failures);
 
-  # nix/lib/inventory.nix reads the nodes file without a YAML parser, so it must take the file's
-  # shape exactly and throw on anything else rather than drop or merge a machine.
   inventory-reader =
     let
       read =
@@ -420,8 +403,6 @@ in
     in
     require "inventory-reader" (failures == [ ]) (lib.concatStringsSep "; " failures);
 
-  # Two normal users sharing a uid silently breaks file ownership on the NFS
-  # exports every cluster host mounts.
   fleet-unique-uids =
     let
       clashing = namesWhere (
@@ -438,11 +419,6 @@ in
       clashing == [ ]
     ) "hosts with two normal users sharing a uid: ${lib.concatStringsSep ", " clashing}";
 
-  # The lab's own RAM boot image must reach the fleetd, NTP server and syslog receiver HookOS does,
-  # boot its own target rather than look for a root, and keep the kernel series netboot.json pins.
-  # Its Alpine build takes the same words, less the unit, and netboot.json must pin that image by
-  # digest before the menu can default to it. The drvPath makes the image evaluate without
-  # building it.
   fleet-boot-image =
     let
       image = pkgs.callPackage ../images/fleet-boot.nix { };

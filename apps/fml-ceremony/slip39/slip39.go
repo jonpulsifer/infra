@@ -1,13 +1,3 @@
-// Package slip39 implements SLIP-0039 share encoding and recovery for the
-// ceremony's four secrets: the master seed at 3-of-5 and each branch secret at
-// 2-of-3, four separate share sets rather than groups of one secret.
-//
-// SLIP-39 over raw Shamir because raw Shamir emitting hex has no error
-// detection, no set identity and no threshold metadata — one misread character
-// on a steel plate silently yields a wrong secret. The decisive property is not
-// the checksum though: SLIP-39 has independent recovery tooling that outlives
-// this repository, and against the operator-death threat a share format only
-// our own binary can read is not a backup.
 package slip39
 
 import (
@@ -25,29 +15,22 @@ import (
 )
 
 const (
-	// The wordlist size; each word carries 10 bits.
-	radix     = 1024
-	radixBits = 10
-	// Field widths from the SLIP-0039 share format.
-	idBits       = 15
-	checksumLen  = 3 // words
-	metadataBits = 40
-	digestLen    = 4
-	// The secret sits at f(255) and the digest at f(254). Share indices are four
-	// bits, so neither collides with a share's own x.
-	secretIndex = 255
-	digestIndex = 254
-	maxShares   = 16
-	minStrength = 128 // bits
-	// Per Feistel round; four rounds give SLIP-39's 10000 << e total.
+	radix          = 1024
+	radixBits      = 10
+	idBits         = 15
+	checksumLen    = 3
+	metadataBits   = 40
+	digestLen      = 4
+	secretIndex    = 255
+	digestIndex    = 254
+	maxShares      = 16
+	minStrength    = 128
 	baseIterations = 2500
 )
 
 //go:embed wordlist.txt
 var wordlistFile string
 
-// Pins the vendored list by content. A different list decodes the same words to
-// different bytes.
 const wordlistSHA256 = "bcc4555340332d169718aed8bf31dd9d5248cb7da6e5d355140ef4f1e601eec3"
 
 type lists struct {
@@ -71,8 +54,6 @@ var wordlist = sync.OnceValues(func() (*lists, error) {
 	return &lists{words: words, index: idx}, nil
 })
 
-// SLIP-0039's Reed-Solomon code over GF(1024), from the specification's Python.
-// Three checksum words detect any error in up to three words.
 func rs1024Polymod(values []int) uint32 {
 	gen := [10]uint32{0xe0e040, 0x1c1c080, 0x3838100, 0x7070200, 0xe0e0009,
 		0x1c0c2412, 0x38086c24, 0x3090fc48, 0x21b1f890, 0x3f3f120}
@@ -89,8 +70,6 @@ func rs1024Polymod(values []int) uint32 {
 	return chk
 }
 
-// Binds the checksum to the extendable flag, so a flipped ext bit invalidates
-// the share.
 func customization(ext bool) []int {
 	s := "shamir"
 	if ext {
@@ -117,8 +96,6 @@ func rs1024Create(ext bool, data []int) []int {
 	return out
 }
 
-// bitCursor walks a share's 10-bit words as a big-endian bit string, because the
-// fields are not byte-aligned.
 type bitCursor struct {
 	words []int
 	pos   int
@@ -149,16 +126,14 @@ type share struct {
 	id    uint16
 	ext   bool
 	e     uint8
-	group uint8 // GI
-	gt    uint8 // GT, the actual threshold
-	gc    uint8 // G, the actual count
-	index uint8 // I
-	t     uint8 // T, the actual member threshold
+	group uint8
+	gt    uint8
+	gc    uint8
+	index uint8
+	t     uint8
 	value []byte
 }
 
-// The "all shares MUST have the same ..." checks from SLIP-0039's combine. Recover
-// runs them too, so a plate from a foreign set is named as such.
 func checkCommonFields(shares []share) error {
 	first := shares[0]
 	for _, s := range shares[1:] {
@@ -194,7 +169,6 @@ func decodeShare(mnemonic string) (share, error) {
 		}
 		data[i] = idx
 	}
-	// Length faults are rejected: the specification forbids proposing a correction.
 	if len(data)*radixBits < metadataBits+minStrength+checksumLen*radixBits {
 		return share{}, fmt.Errorf("slip39: mnemonic has %d words, too short to carry a share", len(data))
 	}
@@ -231,8 +205,6 @@ func decodeShare(mnemonic string) (share, error) {
 	return s, nil
 }
 
-// The flag selects the checksum's customization string, so it is read before
-// the checksum is verified.
 func peekExt(data []int) bool {
 	c := &bitCursor{words: data, pos: idBits}
 	return c.read(1) == 1
@@ -273,15 +245,11 @@ func boolBit(b bool) uint32 {
 	return 0
 }
 
-// SLIP-39's Feistel round: PBKDF2-HMAC-SHA256 with the round number prepended
-// to the passphrase as one byte, so round 0 of an empty passphrase is 0x00.
 func roundFunction(i byte, passphrase string, e uint8, salt, r []byte) ([]byte, error) {
 	return pbkdf2.Key(sha256.New, string([]byte{i})+passphrase,
 		append(append([]byte{}, salt...), r...), baseIterations<<e, len(r))
 }
 
-// The identifier salts the encryption only without ext. With ext, the EMS
-// depends only on the secret and passphrase, so the split is reproducible.
 func saltPrefix(id uint16, ext bool) []byte {
 	if ext {
 		return nil
@@ -289,7 +257,6 @@ func saltPrefix(id uint16, ext bool) []byte {
 	return binary.BigEndian.AppendUint16([]byte("shamir"), id)
 }
 
-// crypt runs the four-round Feistel network: rounds 0..3 forward, 3..0 back.
 func crypt(ms []byte, passphrase string, e uint8, id uint16, ext bool, forward bool) ([]byte, error) {
 	half := len(ms) / 2
 	l := append([]byte{}, ms[:half]...)
@@ -311,8 +278,6 @@ func crypt(ms []byte, passphrase string, e uint8, id uint16, ext bool, forward b
 	return append(r, l...), nil
 }
 
-// splitSecret is SLIP-0039's SplitSecret with the randomness supplied. Derived
-// randomness makes below-threshold security computational, at 2^256.
 func splitSecret(threshold, count int, secret, random []byte) ([][]byte, error) {
 	if threshold <= 0 || threshold > count || count > maxShares {
 		return nil, fmt.Errorf("slip39: %d-of-%d is out of range", threshold, count)
@@ -356,8 +321,6 @@ func splitSecret(threshold, count int, secret, random []byte) ([][]byte, error) 
 	return out, nil
 }
 
-// The digest at f(254) catches shares that are each valid but do not belong
-// together.
 func recoverSecret(threshold int, xs []byte, ys [][]byte) ([]byte, error) {
 	if threshold == 1 {
 		return append([]byte{}, ys[0]...), nil
@@ -374,7 +337,6 @@ func recoverSecret(threshold int, xs []byte, ys [][]byte) ([]byte, error) {
 }
 
 const (
-	// Versioned, so a change to the split framing is visible.
 	splitSalt = "fml-slip39-split-v1"
 )
 
@@ -391,8 +353,6 @@ func checkSplitParams(secret []byte, threshold, count int) error {
 	return nil
 }
 
-// Split and Identifier both read this stream, so a reported identifier always
-// matches the shares.
 func splitStream(secret []byte, threshold, count int) ([]byte, error) {
 	n := len(secret)
 	need := 2 + (n - digestLen) + max(threshold-2, 0)*n
@@ -400,13 +360,10 @@ func splitStream(secret []byte, threshold, count int) ([]byte, error) {
 		fmt.Sprintf("%d-of-%d", threshold, count), need)
 }
 
-// The top bit of the two-octet draw is discarded.
 func identifierFrom(stream []byte) uint16 {
 	return binary.BigEndian.Uint16(stream[:2]) & (1<<idBits - 1)
 }
 
-// Identifier returns the identifier this set's shares carry, without generating
-// them. The transcript publishes it so a holder can check a plate.
 func Identifier(secret []byte, threshold, count int) (uint16, error) {
 	if err := checkSplitParams(secret, threshold, count); err != nil {
 		return 0, err
@@ -418,14 +375,10 @@ func Identifier(secret []byte, threshold, count int) (uint16, error) {
 	return identifierFrom(stream), nil
 }
 
-// Split encodes secret as count mnemonics in a single group, any threshold of
-// which recover it. Output is deterministic, so a lost plate is re-cut alone.
 func Split(secret []byte, threshold, count int, passphrase string) ([]string, error) {
 	if err := checkSplitParams(secret, threshold, count); err != nil {
 		return nil, err
 	}
-	// The specification requires printable ASCII. Only generation enforces it, so
-	// recovery accepts share sets from other tools.
 	for i := 0; i < len(passphrase); i++ {
 		if passphrase[i] < 32 || passphrase[i] > 126 {
 			return nil, fmt.Errorf("slip39: passphrase must be printable ASCII")
@@ -436,7 +389,7 @@ func Split(secret []byte, threshold, count int, passphrase string) ([]string, er
 		return nil, err
 	}
 	id := identifierFrom(stream)
-	const ext = true // required for newly created shares
+	const ext = true
 
 	ems, err := crypt(secret, passphrase, 0, id, ext, true)
 	if err != nil {
@@ -461,8 +414,6 @@ func Split(secret []byte, threshold, count int, passphrase string) ([]string, er
 	return out, nil
 }
 
-// Combine recovers the secret. It handles the two-level group scheme, which only
-// the official test vectors exercise.
 func Combine(mnemonics []string, passphrase string) ([]byte, error) {
 	if len(mnemonics) == 0 {
 		return nil, fmt.Errorf("slip39: no mnemonics")
@@ -533,8 +484,6 @@ func Combine(mnemonics []string, passphrase string) ([]byte, error) {
 	return crypt(ems, passphrase, first.e, first.id, first.ext, false)
 }
 
-// Recover is Combine for more than a threshold of plates. Each surplus share must
-// lie on the recovered polynomial, which catches a mis-stamped plate RS1024 accepts.
 func Recover(mnemonics []string, passphrase string) ([]byte, error) {
 	if len(mnemonics) == 0 {
 		return nil, fmt.Errorf("slip39: no mnemonics")
@@ -550,8 +499,6 @@ func Recover(mnemonics []string, passphrase string) ([]byte, error) {
 	if err := checkCommonFields(shares); err != nil {
 		return nil, err
 	}
-	// The same plate handed over twice is one plate. Combine would reject the
-	// duplicate member index.
 	byGroup := map[uint8][]int{}
 	var order []uint8
 	seen := map[[2]uint8]bool{}
@@ -576,7 +523,6 @@ func Recover(mnemonics []string, passphrase string) ([]byte, error) {
 		members := byGroup[group]
 		t := int(shares[members[0]].t)
 		if gi >= gt {
-			// Checking a group beyond the threshold needs its own quorum.
 			return nil, fmt.Errorf("slip39: %d group(s) supplied, need exactly %d", len(order), gt)
 		}
 		if len(members) < t {
@@ -601,8 +547,6 @@ func Recover(mnemonics []string, passphrase string) ([]byte, error) {
 	return secret, nil
 }
 
-// The threshold shares fix each polynomial, so a surplus share off it is from
-// another set or mis-transcribed.
 func checkSurplus(all []share, surplus []share) error {
 	quorumOf := map[uint8]struct {
 		xs []byte

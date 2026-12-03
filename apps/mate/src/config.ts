@@ -7,8 +7,6 @@ import {
   type VoiceProfile,
 } from './voice-profiles.ts';
 
-// Installation tokens live 60 minutes, less the 5 the token cache reserves
-// for the final push.
 const APP_TURN_CAP_MS = 55 * 60_000;
 
 export class ConfigError extends Error {
@@ -26,43 +24,26 @@ export interface Config {
   readonly quietMs: number;
   readonly maxTurnsPerThread: number;
   readonly maxTurnsPerDay: number;
-  /** Running turns, across every thread and surface. */
   readonly maxConcurrent: number;
-  /** Sandboxes leased at once; a turn's first tool call waits for one. */
   readonly maxSandboxes: number;
   readonly port: number;
   readonly sandbox: SandboxConfig;
   readonly brain: BrainConfig;
   readonly voice: VoiceConfig;
-  // Outside `sandbox`: `sandboxManifest` turns a `SandboxConfig` into a pod
-  // spec, so no secret may be reachable from it.
   readonly githubApp: GithubAppConfig | null;
-  /** `null` for no host access. Outside `sandbox`, as `githubApp` is. */
   readonly sshKeyFile: string | null;
-  /**
-   * The `os:reader` talosconfig for the nodes' Talos API, or `null` for none.
-   * Outside `sandbox`, as `sshKeyFile` is. A missing file is the same as `null`.
-   */
   readonly talosconfigFile: string | null;
-  /** The second surface, or `null` when mate answers on Discord alone. */
   readonly slack: SlackConfig | null;
-  /** A daily 18:00 America/Halifax report, disabled without a channel. */
   readonly custodianChannel: string | null;
-  /** Where the alert responder opens a thread per alert group; disabled without a channel. */
   readonly responderChannel: string | null;
-  /** Where the nightly 03:00 America/Halifax dream opens its thread; disabled without a channel. */
   readonly dreamsChannel: string | null;
-  /** The file holding the bearer Alertmanager's webhook carries to `/alertmanager`, read at each request. */
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
 }
 
-/** The web surface's own port, which alone believes `Tailscale-User-Login`. */
 export interface WebConfig {
   readonly port: number;
-  /** The people registry; `null` leaves the web surface off. */
   readonly peopleFile: string | null;
-  /** Peers whose login header is believed; empty leaves the web surface off. */
   readonly trustedProxies: readonly string[];
 }
 
@@ -74,172 +55,96 @@ export interface SlackConfig {
   readonly allowedChannelIds: ReadonlySet<string>;
 }
 
-/** The voice lane ElevenLabs Speech Engine dials, and the key that admits it. */
 export interface VoiceConfig {
-  /** `provider/model` that answers a spoken turn; a second provider is fine. */
   readonly model: string;
   readonly thinking: ThinkingLevel;
-  /** The whole spoken reply, first token included. */
   readonly timeoutMs: number;
-  /** Silence before the first word that earns a spoken filler; 0 for none. */
   readonly fillerMs: number;
-  /** Hex SHA-256 of the API key that owns the engine; `null` refuses every connection. */
   readonly speechEngineKeySha256: string | null;
-  /** Browser calls on the web port; `null` answers every `/talk` with 503. */
   readonly web: WebVoiceConfig | null;
 }
 
-/** ElevenLabs Scribe and text-to-speech for browser calls, run in mate itself. */
 export interface WebVoiceConfig {
   readonly api: string;
-  /** The read key (speech_to_text, text_to_speech), read on every dial, so a rotated key needs no restart. */
   readonly keyFile: string;
-  /** The voice for a person with no `voiceId` of their own. */
   readonly voiceId: string;
   readonly profileVoiceIds: Partial<Record<VoiceProfile, string>>;
   readonly ttsModel: string;
   readonly connectTimeoutMs: number;
-  /** Redials of the Scribe session in one call before the call ends. */
   readonly scribeRedialCap: number;
-  /** Quiet, with nothing heard or said, after which a call hangs up. */
   readonly idleMs: number;
 }
 
-/** The agent loop in mate's own process: its model, its store and its kthx tools. */
 export interface BrainConfig {
-  /** `provider/model`. */
   readonly model: string;
   readonly thinking: ThinkingLevel;
-  /** `provider/model` that answers when ChatGPT cannot; `null` for `none`. */
   readonly fallbackModel: string | null;
-  /** `null` takes the fallback's supported level nearest `thinking`. */
   readonly fallbackThinking: ThinkingLevel | null;
-  /** Read on every request; never copied into the environment. */
   readonly modelKeyFile: string;
-  /** `null` leaves the store down, which is not a reason to refuse to boot. */
   readonly databaseUrl: string | null;
   readonly databaseCaFile: string;
-  /**
-   * The MCP servers whose tools the brain loads. kthx needs both halves or is
-   * absent: its token is a secret, so it stays out of `SandboxConfig`.
-   */
   readonly mcpServers: readonly McpServerConfig[];
-  /** Holds the persona, the owner's and the repo's AGENTS.md, and the skills; `null` is the repo root beside the source. */
   readonly profileRoot: string | null;
-  /** 0 keeps every session. */
   readonly sessionRetentionDays: number;
 }
 
 export interface McpServerConfig {
-  /** Also the tool prefix, as `<name>_`. */
   readonly name: 'kthx' | 'weather';
   readonly url: string;
-  /** `null` for a server that takes none. */
   readonly token: string | null;
 }
 
-/** A node label, `key=value` in the environment. */
 export interface NodeLabel {
   readonly key: string;
   readonly value: string;
 }
 
 export interface SandboxConfig {
-  /** Holds the harness image every new sandbox runs; CD rewrites its digest in the ConfigMap behind it. */
   readonly imageFile: string;
   readonly runtimeClass: string;
-  /**
-   * The label of the node sandboxes run on, whose `NoSchedule` taint of the
-   * same key and value they tolerate. `null`, the default, lets them run on
-   * any node but the control plane.
-   */
   readonly nodeLabel: NodeLabel | null;
-  /** Where sandboxes are minted, or `null` for the namespace mate runs in. */
   readonly namespace: string | null;
   readonly checkoutRepo: string;
   readonly checkoutRef: string;
   readonly turnTimeoutMs: number;
-  /** 0, the default, is off: an idle spare holds a full sandbox's memory. */
   readonly spares: number;
-  /** `null`, the default, gives the sandbox no 1Password Connect access. */
   readonly vault: VaultConfig | null;
-  /** Follows the App: without one, nothing writes the file the helper reads. */
   readonly github: boolean;
-  /**
-   * `null`, the default, gives no cluster access. A separate account from
-   * mate's, in `sandbox-rbac.yaml`.
-   */
   readonly kubeServiceAccount: string | null;
-  /**
-   * `null`, the default, gives read-only profiles no cluster access. A
-   * separate account from the admin, in `sandbox-rbac.yaml`.
-   */
   readonly kubeReaderServiceAccount: string | null;
-  /** The kubeconfig context for the cluster mate runs on. */
   readonly kubeContext: string;
-  /**
-   * Other clusters that admit the same token, by their directory under
-   * `clusters/`; the sandbox's checkout says where each is and what CA it has.
-   */
   readonly kubePeers: readonly string[];
-  /**
-   * The host the sandbox's ssh reaches folly's Anchor network hosts through, which
-   * offsite routes to and the folly firewall admits on 22. A name, never a
-   * key, so `sandboxManifest` may read it.
-   */
   readonly labJump: string;
   readonly kthx: KthxConfig;
-  /** `null`, the default, gives the sandbox no way to ring the owner. */
   readonly switchboard: SwitchboardConfig | null;
 }
 
-/**
- * The `kthx` CLI in the sandbox, off on a `null` origin: it runs against the
- * private claiming host. Names only, never a token, so `sandboxManifest` may
- * read it.
- */
 export interface KthxConfig {
   readonly origin: string | null;
-  /** How the CLI signs in to Google, or `null` for no credential. */
   readonly gcp: KthxGcpConfig | null;
 }
 
-/**
- * Keyless Google federation for a sandbox with the kthx grant: its pod runs as
- * `serviceAccount` and holds a projected token for `audience` beside the
- * `external_account` document in `credentialsConfigMap`.
- */
 export interface KthxGcpConfig {
   readonly audience: string;
   readonly serviceAccount: string;
-  /** The ConfigMap whose `gcp-credentials.json` names the token file `gcp-token`. */
   readonly credentialsConfigMap: string;
 }
 
-// Switchboard fixes the number and the caps server-side; the sandbox holds a
-// token that can only ask it to ring.
 export interface SwitchboardConfig {
   readonly url: string;
-  /** The Secret holding the ring token as `SWITCHBOARD_RING_TOKEN`. */
   readonly secret: string;
 }
 
-// The vault is the boundary: the agent's commands are auto-allowed, so it can
-// read anything the vault holds.
 export interface VaultConfig {
   readonly connectHost: string;
-  /** The Secret holding the Connect token as `OP_CONNECT_TOKEN`. */
   readonly connectSecret: string;
 }
 
 export interface GithubAppConfig {
   readonly appId: string;
-  // A file, since an env var would expose the key in `/proc/self/environ`.
   readonly keyFile: string;
-  /** Parsed from the checkout, so the App is never pointed at a repo nobody clones. */
   readonly owner: string;
   readonly repo: string;
-  /** More of the owner's repositories the turn's token also names, for reading another app's code or opening a PR there. */
   readonly extraRepos: readonly string[];
 }
 
@@ -267,7 +172,6 @@ function ids(env: Env, key: string): ReadonlySet<string> {
   return set;
 }
 
-/** Slack ids are uppercase: `U…` a user, `C…` a channel, `T…` a workspace. */
 const SLACK_ID = /^[A-Z][A-Z0-9]{1,20}$/;
 
 function slackIds(env: Env, key: string): ReadonlySet<string> {
@@ -286,9 +190,7 @@ function slackIds(env: Env, key: string): ReadonlySet<string> {
   return set;
 }
 
-/** A cluster name is also a path segment and a kubeconfig name. */
 const CLUSTER_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-/** A host name as ssh_config takes it: no user, port or option can ride in. */
 const HOST_NAME =
   /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 
@@ -300,7 +202,6 @@ function hostName(env: Env, key: string, fallback: string): string {
   return value;
 }
 
-/** A Kubernetes label key, with its optional prefix, and a non-empty value. */
 const LABEL_KEY =
   /^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/;
 const LABEL_VALUE = /^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/;
@@ -342,7 +243,6 @@ function clusterNames(env: Env, key: string): readonly string[] {
   return names;
 }
 
-// `min` is 0 only for a setting where 0 means off.
 function integer(env: Env, key: string, fallback: number, min = 1): number {
   const raw = env[key]?.trim();
   if (!raw) return fallback;
@@ -382,10 +282,8 @@ const THINKING_LEVELS: readonly ThinkingLevel[] = [
   'max',
 ];
 
-/** `provider/model`; the catalog check happens where the models are built. */
 const MODEL_SPEC = /^[a-z0-9][a-z0-9-]*\/\S+$/;
 
-// Settings whose meaning moved into mate's own process.
 const RENAMED: Readonly<Record<string, string>> = {
   MATE_SANDBOX_MODEL: 'MATE_MODEL',
   MATE_OPENCODE_SECRET:
@@ -519,8 +417,6 @@ function switchboard(env: Env): SwitchboardConfig | null {
   };
 }
 
-// A bad App id or key is not a `ConfigError`, since the one replica failing to
-// boot would take both chat surfaces down. A non-GitHub checkout URL is one.
 function githubApp(env: Env, checkoutRepo: string): GithubAppConfig | null {
   const appId = env.MATE_GITHUB_APP_ID?.trim();
   if (!appId) return null;
@@ -542,7 +438,6 @@ function githubApp(env: Env, checkoutRepo: string): GithubAppConfig | null {
   };
 }
 
-// Names, not `owner/name`: one installation token covers one owner's repos.
 function extraRepos(env: Env, checkout: string): string[] {
   const names = (env.MATE_GITHUB_EXTRA_REPOS ?? '')
     .split(',')
@@ -569,13 +464,11 @@ export function repoSlug(url: string): { owner: string; repo: string } | null {
 
 export function readSandboxConfig(env: Env): SandboxConfig {
   const turnTimeoutMs = integer(env, 'MATE_TURN_MINUTES', 45) * 60_000;
-  // No sandbox lives past TTL_MS, so a longer turn could never finish.
   if (turnTimeoutMs >= TTL_MS) {
     throw new ConfigError(
       `MATE_TURN_MINUTES must be under the sandbox TTL of ${TTL_MS / 60_000} minutes, got ${turnTimeoutMs / 60_000}`,
     );
   }
-  // A longer turn could outlive its token and fail the final push.
   if (env.MATE_GITHUB_APP_ID?.trim() && turnTimeoutMs >= APP_TURN_CAP_MS) {
     throw new ConfigError(
       `MATE_TURN_MINUTES must be under ${APP_TURN_CAP_MS / 60_000} minutes while a GitHub App is configured, got ${turnTimeoutMs / 60_000}`,
@@ -584,7 +477,6 @@ export function readSandboxConfig(env: Env): SandboxConfig {
   const kubeServiceAccount = env.MATE_SANDBOX_KUBE_SA?.trim() || null;
   const kubeReaderServiceAccount =
     env.MATE_SANDBOX_KUBE_READER_SA?.trim() || null;
-  // A deploy typo must not hand read-only profiles the admin.
   if (
     kubeReaderServiceAccount &&
     kubeReaderServiceAccount === kubeServiceAccount
@@ -618,7 +510,6 @@ export function readSandboxConfig(env: Env): SandboxConfig {
   };
 }
 
-// Opt-in; setting only one of the two tokens is a `ConfigError`.
 function slack(env: Env): SlackConfig | null {
   const bot = env.MATE_SLACK_BOT_TOKEN?.trim();
   const app = env.MATE_SLACK_APP_TOKEN?.trim();
@@ -632,7 +523,6 @@ function slack(env: Env): SlackConfig | null {
   };
 }
 
-/** An allowed Slack channel a trusted trigger posts in, or `null` when unset. */
 function slackChannel(env: Env, key: string): string | null {
   const channel = env[key]?.trim() || null;
   if (
@@ -666,7 +556,6 @@ export function readVoiceConfig(env: Env): VoiceConfig {
 
 const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
 
-// Off without the key file; the key file without a default voice is a ConfigError.
 function webVoice(env: Env): WebVoiceConfig | null {
   const keyFile = env.MATE_ELEVENLABS_KEY_FILE?.trim();
   if (!keyFile) return null;

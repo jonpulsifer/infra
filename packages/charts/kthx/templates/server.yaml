@@ -9,7 +9,6 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "kthx.labels" . | nindent 4 }}
-# The pod projects its own GCP token, and the process never calls the Kubernetes API.
 automountServiceAccountToken: false
 ---
 {{/*
@@ -79,7 +78,6 @@ spec:
             - containerPort: {{ .Values.port }}
               protocol: TCP
           env:
-            # /tmp is the only writable path.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -93,12 +91,10 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- if .Values.control.console }}
-            # The landing's Console link: the control host, whose other paths the console serves.
             - name: KTHX_CONSOLE_URL
               value: {{ printf "https://%s" (required "control.console is served on control.host" .Values.control.host) | quote }}
             {{- end }}
             {{- with .Values.engine.issuer }}
-            # The server refuses to boot with an issuer and no audience, subject or control host.
             - name: KTHX_ENGINE_ISSUER
               value: {{ . | quote }}
             - name: KTHX_ENGINE_AUDIENCE
@@ -108,24 +104,18 @@ spec:
             {{- $_ := required "control.host is required with engine.issuer: the engine surface answers there only" $.Values.control.host }}
             {{- end }}
             - name: KTHX_BUCKET
-              # Empty keeps `/api/files` objects under /tmp, which a restart loses.
               value: {{ required "bucket is required: it is the depot `/api/files` objects are durable in" .Values.bucket | quote }}
-            # A site is `<name>/` in this bucket while its marker `<name>/.kthx` exists.
             - name: KTHX_SITES_BUCKET
               value: {{ required "sitesBucket is required: it holds every site's files and marker" .Values.sitesBucket | quote }}
-            # The `aud` values a Google ID token may carry to open a site as its owner.
-            # Empty accepts no ID token, so only the tailnet login opens a site.
             - name: KTHX_ID_AUDIENCES
               value: {{ .Values.idAudiences | quote }}
             - name: KTHX_TRUSTED_PROXIES
               value: {{ .Values.trustedProxies | quote }}
             {{- with .Values.identity.host }}
-            # The identity header is believed on this host only, from a peer in KTHX_TAILNET_PROXIES.
             - name: KTHX_IDENTITY_HOST
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.identity.admins }}
-            # Who may call `DELETE /api/sites`. Only checked against a login the tailnet vouched for.
             - name: KTHX_ADMIN_LOGINS
               value: {{ . | quote }}
             {{- end }}
@@ -134,11 +124,9 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.identity.host }}
-            # The server refuses to boot with an identity host and no proxies, so fail at render.
             - name: KTHX_TAILNET_PROXIES
               value: {{ required "identity.proxies names the hop whose identity header is believed" $.Values.identity.proxies | quote }}
             {{- end }}
-            # `KTHX_AI_KEY` arrives through `envFrom`; without it `/api/ai` answers 502.
             - name: KTHX_AI_URL
               value: {{ .Values.ai.url | quote }}
             - name: KTHX_AI_MODEL
@@ -147,7 +135,6 @@ spec:
               value: {{ .Values.ai.models | quote }}
             - name: KTHX_AI_MAX_TOKENS
               value: {{ .Values.ai.maxTokens | quote }}
-            # The server refuses to boot when a build model is outside `KTHX_AI_MODELS`.
             - name: KTHX_AI_BUILD_MODEL
               value: {{ .Values.ai.buildModel | quote }}
             {{- with .Values.ai.buildFallbackModel }}
@@ -158,13 +145,11 @@ spec:
               value: {{ .Values.ai.buildMaxTokens | quote }}
             - name: GOOGLE_APPLICATION_CREDENTIALS
               value: {{ printf "%s/gcp-credentials.json" .Values.gcp.tokenMountPath | quote }}
-            # The control role, granted `CREATEDB CREATEROLE` in database.yaml.
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ include "kthx.databaseName" . }}-app
                   key: uri
-          # `required`: without these keys the process dies on ConfigError at boot.
           envFrom:
             - secretRef:
                 name: {{ required "envFromSecret is required: it carries KTHX_ME_KEY, KTHX_PG_KEY and KTHX_AI_KEY" .Values.envFromSecret }}

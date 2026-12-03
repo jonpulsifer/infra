@@ -1,19 +1,8 @@
-# A complete installation manifest for an installation that does not exist.
-#
-# This is the fixture install of spec §20: everything naming a particular
-# Spindrift installation appears here and nowhere in src/. If a new
-# installation-specific value is added to the schema, this file is where it
-# gets a value, and the extraction test is what notices when it does not.
 installation:
   name: example
-  # The two vessels this installation is itself built on. Scalars naming a
-  # declared vessel, so cardinality is free: there is one control plane and one
-  # home, and neither can be a list of two.
   controlPlaneVessel: cluster
   homeVessel: cloud
 
-# Optional identity asserted by a non-bypassable authenticated Gateway. This
-# fixture has no such edge, so no header is trusted.
 auth:
   gateway: null
 
@@ -28,12 +17,6 @@ sources:
   buckets:
     - example-source-bucket
 
-# No `cloud` block. §13's one auth mode is an external_account credential the
-# installer chart renders, and the process reads it from there — see
-# gcp-credentials.json beside this file, which is the fixture deployment's copy.
-# A second one here could disagree with the pod it runs in. The two keys that
-# used to sit beside it are properties of the home vessel below.
-
 charts:
   app: example/spindrift-app
 
@@ -45,15 +28,9 @@ supplyChain:
 github:
   webBaseUrl: https://git.example.test
   apiBaseUrl: https://api.git.example.test
-  # Pinned to a commit, never a branch: the caller this ref lands in runs with
-  # the connected repository's own permissions.
   buildWorkflow: example/platform/.github/workflows/kthx-engine-build.yml@4bf1f21a7c1e2d3b5a6f708192a3b4c5d6e7f809
-  # Where the boundaries below are declared. A generated remediation for an
-  # unmet prerequisite is opened here as a pull request; nothing else is.
   infrastructureRepository: example/infrastructure
 
-# Rank order: a build takes the first route that clears the Target's minimum
-# SLSA Build Level, so the order of this list is the admin rank §16 names.
 build:
   routes:
     - name: hosted
@@ -77,29 +54,17 @@ secretStore:
   adapter: gcp-secret-manager
   endpoint: https://secrets.example.test
 
-# The tenancy boundaries. Named, so nothing has to recover one from a Target's
-# vessel and adapter — the cloud vessel below carries two surfaces and says so
-# once. No `location` on either: this fixture seeds identity and rank and
-# leaves how to reach them to the connect act, which is the half-ready state
-# §13 intends to be visible.
 vessels:
   - name: cluster
     kind: cluster
   - name: cloud
     kind: gcp-project
-    # Where this boundary is declared, so a generated remediation has somewhere
-    # to go. A vessel with no root gets the honest answer instead of a path.
     terraformRoot: terraform/projects/cloud
-    # This installation's shared services, stated once on the boundary that
-    # holds them. `installation.homeVessel` names this vessel, so this block is
-    # required here and refused on every other.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts
       secretStoreContainer: example-secrets
 
-# Rank order: placement considers these top to bottom. A Target has no name of
-# its own — `vessel` and `adapter` are what identify it.
 targets:
   - vessel: cluster
     adapter: kubernetes

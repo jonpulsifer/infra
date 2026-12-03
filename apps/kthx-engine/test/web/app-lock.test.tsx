@@ -73,7 +73,6 @@ describe('pushed but not live', () => {
   });
 
   test('a push App with nothing on its way is told which button ships it', () => {
-    // The copy follows whether a Build was dispatched, not the autoDeploy switch.
     const markup = behind(false, { autoDeploy: true });
     expect(markup).toContain('press Rebuild to ship it');
     expect(markup).not.toContain('a deploy is coming');

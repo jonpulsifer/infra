@@ -10,7 +10,6 @@ import (
 
 var portName = regexp.MustCompile(`^(?i:port) ?([1-9][0-9]{0,3})$`)
 
-// portNumber is the switch port an LLDP port ID names as "Port <n>".
 func portNumber(portID string) (int, bool) {
 	m := portName.FindStringSubmatch(strings.TrimSpace(portID))
 	if m == nil {
@@ -20,10 +19,6 @@ func portNumber(portID string) (int, bool) {
 	return n, true
 }
 
-// checkPort journals once an installing or active node whose intake pass,
-// younger than AttestedPortTTL, attested a switch port other than its
-// expected_port: the port check admits a machine, and a move after it is the
-// owner's to judge. It never cables the node; Terraform owns the cable.
 func (r *Reconciler) checkPort(ctx context.Context, d Device) error {
 	now := r.Now()
 	if d.ExpectedPort == 0 || (!d.Installing() && d.Status != "active") || !fresh(d.Attested.At, now, AttestedPortTTL) {

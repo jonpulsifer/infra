@@ -1,4 +1,3 @@
-// Builds dist/ from src/, stamping the commit, branch and build time into index.html.
 import { readFile, mkdir, rm, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 

@@ -1,7 +1,3 @@
-/**
- * Declaring the buckets sources are staged to. The bucket is checked before the
- * manifest is written, so a refused check leaves the manifest as it was.
- */
 import { describe, expect, test } from 'bun:test';
 import { listSourceBuckets } from '../../src/commands/storage/list-buckets.ts';
 import { useSourceBucket } from '../../src/commands/storage/use-bucket.ts';
@@ -21,10 +17,6 @@ const database = withIsolatedDatabase();
 
 const NOW = new Date('2026-08-02T12:00:00.000Z');
 
-/**
- * A fake GCP token exchange and bucket read. STS answers OAuth's `access_token`
- * and `iamcredentials` its own `accessToken`, as the real APIs do.
- */
 function cloud(bucketStatus: number): typeof fetch {
   return (async (input: Request | string) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -74,7 +66,6 @@ async function context(bucketStatus = 200): Promise<CommandContext> {
     },
   } as CommandContext['manifest'];
 
-  // Stored as authored, since the schema refuses the resolved federation.
   await writeStoredManifest(database().db, await authoredFixture());
 
   return {
@@ -86,7 +77,6 @@ async function context(bucketStatus = 200): Promise<CommandContext> {
   };
 }
 
-/** `sources.buckets` and the home vessel's `shared.sourceBucket` together. */
 async function storedBuckets() {
   const stored = await readStoredManifest(database().db);
   if (stored === null) return null;

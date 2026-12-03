@@ -30,7 +30,6 @@ spec:
         operator: Equal
         effect: NoSchedule
         value: "true"
-      # offsite's sandbox node admits only the pods that tolerate its taint.
       - key: lolwtf.ca/sandbox
         operator: Exists
         effect: NoSchedule
@@ -41,22 +40,16 @@ spec:
     image:
       repository: docker.io/timberio/vector
       tag: 0.62.0-debian
-    # Talos sends its service and kernel logs to loopback, and a host process
-    # cannot reach a pod address, so the agent shares the host network and
-    # binds 127.0.0.1 only.
     podHostNetwork: true
     dnsPolicy: ClusterFirstWithHostNet
     customConfig:
       data_dir: /vector-data-dir
       api:
         enabled: true
-        # On the host network: never on the LAN.
         address: 127.0.0.1:8686
       sources:
         kubernetes_logs:
           type: kubernetes_logs
-        # The Talos machine config's machine.logging.destinations and
-        # KmsgLogConfig in clusters/<site>/talos/patches.tf name these two ports.
         talos_service:
           type: socket
           mode: tcp
@@ -72,16 +65,10 @@ spec:
         internal_metrics:
           type: internal_metrics
       transforms:
-        # VictoriaLogs reads the line from `_msg`. One transform per source, so
-        # each sink labels only its own stream.
         kubernetes_message:
           type: remap
           inputs:
             - kubernetes_logs
-          # Redacts secrets the pbx and elevenlabs namespaces log in clear: SRTP
-          # keys, SIP digest responses, bearer tokens, the ElevenLabs API key
-          # header, JSON password fields and Discord webhook URLs.
-          # Keep `$` out of the program: Flux substitution runs over this file.
           source: |
             ._msg = del(.message)
             if (.kubernetes.pod_namespace == "pbx" || .kubernetes.pod_namespace == "elevenlabs") && is_string(._msg) {
@@ -94,8 +81,6 @@ spec:
               msg = replace(msg, r'https://discord\.com/api/webhooks/\S+', "https://discord.com/api/webhooks/<redacted>")
               ._msg = msg
             }
-        # Talos lines carry msg, talos-level, talos-service and talos-time. The
-        # node name comes from the DaemonSet, not the line or the peer address.
         talos_service_message:
           type: remap
           inputs:
@@ -122,15 +107,11 @@ spec:
             del(."talos-time")
             del(.port)
       sinks:
-        # The chart names a container port after the sink, kebab-cased and cut to
-        # 15 characters, and the PodMonitor scrapes `prom-exporter`. On the host
-        # network it listens on the node's address, as node-exporter does.
         prom_exporter:
           type: prometheus_exporter
           inputs:
             - internal_metrics
           address: 0.0.0.0:9598
-        # The loki sink appends /loki/api/v1/push itself; a full path gets a 400.
         victoria_logs_kubernetes:
           type: loki
           inputs:
@@ -174,10 +155,6 @@ spec:
             job: "talos-kernel"
             cluster: "${CLUSTER_NAME}"
             host: "{{`{{ host }}`}}"
-      # Vector's own unit tests for the transforms above. Render the chart's
-      # config, then run them:
-      # `helm template vector vector --repo https://helm.vector.dev --version 0.58.0 -f <(yq '.spec.values' clusters/base/monitoring/vector.yaml) | yq 'select(.kind == "ConfigMap") | .data["vector.yaml"]' > vector.yaml`
-      # `CLUSTER_NAME=test VECTOR_SELF_NODE_NAME=node vector test vector.yaml`
       tests:
         - name: redacts an SRTP inline key in pbx SDP
           input:

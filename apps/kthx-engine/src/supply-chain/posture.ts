@@ -1,7 +1,3 @@
-/**
- * The evidence behind one LIVE Deploy, split into enforced and not known.
- * Derived, never stored or scored.
- */
 import type { BuildLevel } from '../adapters/build/contract.ts';
 import type { DeployPhase } from '../adapters/deploy/contract.ts';
 
@@ -59,7 +55,6 @@ export function policyDrift(input: {
 }
 
 export function postureFor(input: PostureInput): Posture | null {
-  // Only a LIVE Deploy has an admission to explain; others get a diagnosis.
   if (input.phase !== 'LIVE') return null;
 
   const enforced: PostureItem[] = [];

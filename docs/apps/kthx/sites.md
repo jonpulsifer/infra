@@ -67,3 +67,7 @@ scripts/kthx-verify.sh
 ```
 
 `apps/kthx/scripts/move-sites.ts` copies each site's serving release from `releases/` in `bluenose-kthx` into the bucket, and writes only with `--apply`.
+
+## Reference
+
+- Decisions: [Quick sites decisions](sites/decisions.md)

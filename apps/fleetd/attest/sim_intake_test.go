@@ -1,7 +1,5 @@
 //go:build cgo
 
-// Intake on the software TPM: the approved binding git declares for a
-// planned device is the authorization, and anything else waits or is refused.
 package attest
 
 import (
@@ -43,26 +41,20 @@ func (h *harness) intakeAudited(serial string) bool {
 	return false
 }
 
-// issued is whether the service signed an LDevID for anyone.
 func (h *harness) issued() bool {
 	return strings.Contains(h.audit.String(), `"event":"attest.issue"`)
 }
 
-// bound adds the harness TPM's EKs to fields as the approved binding the
-// nodes file declares and Terraform projects into NetBox.
 func (h *harness) bound(fields map[string]any) map[string]any {
 	out := map[string]any{"approved_ek_hash": h.hashes["rsa"], "approved_ek_hash_ecc": h.hashes["ecc"]}
 	maps.Copy(out, fields)
 	return out
 }
 
-// bind gives the harness's seeded device the harness TPM's binding.
 func (h *harness) bind() {
 	h.nb.set(simSerial, func(d *fakeDevice) { maps.Copy(d.CustomFields, h.bound(nil)) })
 }
 
-// certifiedStart posts a Start for serial from another genuine TPM: fresh
-// RSA and ECC EKs with certificates from the harness TPM's maker.
 func certifiedStart(t *testing.T, h *harness, serial string) (int, string) {
 	t.Helper()
 	r, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -91,9 +83,6 @@ func certifiedStart(t *testing.T, h *harness, serial string) (int, string) {
 	return resp.StatusCode, buf.String()
 }
 
-// The box that attests as a bound stub's serial passes and binds to it; the
-// stub stays planned until its node fetches its config. A serial with no
-// stub stays pending.
 func TestDeclaredStubBinds(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -122,8 +111,6 @@ func TestDeclaredStubBinds(t *testing.T) {
 	}
 }
 
-// A planned stub without an approved binding passes when its maker certified
-// every EK, and binds its MAC and pins its EKs.
 func TestUnboundStubWithCertifiedEKsPasses(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -137,8 +124,6 @@ func TestUnboundStubWithCertifiedEKsPasses(t *testing.T) {
 	}
 }
 
-// A planned stub without an approved binding waits when an EK has no
-// certificate. It binds, issues or pins nothing.
 func TestUnboundStubWaits(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -163,8 +148,6 @@ func TestUnboundStubWaits(t *testing.T) {
 	}
 }
 
-// An EK without a certificate passes when the binding approves exactly it;
-// activation and the boot evidence are still required.
 func TestBindingAdmitsAnUncertifiedEK(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f, noEKCerts: true})
@@ -179,7 +162,6 @@ func TestBindingAdmitsAnUncertifiedEK(t *testing.T) {
 	}
 }
 
-// A stub with a MAC on file binds only the box with that MAC.
 func TestDeclaredStubWithAMAC(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -202,9 +184,6 @@ func TestDeclaredStubWithAMAC(t *testing.T) {
 	}
 }
 
-// The device is looked up again right before anything is issued: a stub
-// another box bound, whose approval was replaced or removed, or that left
-// planned meanwhile refuses this one, and nothing is written or issued.
 func TestDeclaredStubIsRecheckedBeforeIssue(t *testing.T) {
 	for _, c := range []struct {
 		name, reason string
@@ -247,10 +226,6 @@ func TestDeclaredStubIsRecheckedBeforeIssue(t *testing.T) {
 	}
 }
 
-// Another genuine TPM, certified by a trusted maker, that claims a bound
-// planned serial gets no identity and no config. The refusal is journaled
-// on the device, at most every ten minutes, and touches neither the binding
-// nor the device, which stays free for its own TPM.
 func TestAnotherCertifiedTPMGetsNothing(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -287,8 +262,6 @@ func TestAnotherCertifiedTPMGetsNothing(t *testing.T) {
 	}
 }
 
-// The approved TPM gets nothing until it activates its credentials and its
-// quote and boot meet the policy.
 func TestApprovedTPMStillProvesItsBoot(t *testing.T) {
 	for _, c := range []struct {
 		name, reason string
@@ -317,8 +290,6 @@ func TestApprovedTPMStillProvesItsBoot(t *testing.T) {
 	}
 }
 
-// Claims from other TPMs racing the approved one never change the binding:
-// each is refused, and the approved TPM passes with its own EKs on file.
 func TestConcurrentClaimsCannotChangeTheBinding(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -354,8 +325,6 @@ func TestConcurrentClaimsCannotChangeTheBinding(t *testing.T) {
 	}
 }
 
-// A replaced TPM passes once the owner changes the binding, and its pass
-// replaces the old TPM's pins on file.
 func TestABindingChangeReplacesTheTPM(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -372,9 +341,6 @@ func TestABindingChangeReplacesTheTPM(t *testing.T) {
 	}
 }
 
-// Once a node runs, neither a reboot into HookOS nor a renewal nor the
-// hourly check needs its binding: an unbound active node keeps working on
-// the pins its passes proved.
 func TestRebootAndRenewalNeedNoNewApproval(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -403,9 +369,6 @@ func TestRebootAndRenewalNeedNoNewApproval(t *testing.T) {
 	}
 }
 
-// A binding the owner adds to a running node while it attests from HookOS
-// on its pins invalidates that session: the pass issues nothing until the
-// node attests again against the binding.
 func TestABindingAddedDuringTheSessionRefuses(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -431,10 +394,6 @@ func TestABindingAddedDuringTheSessionRefuses(t *testing.T) {
 	}
 }
 
-// A pass against a binding pins the binding alone. A replaced TPM under an
-// RSA-only binding clears the old TPM's ECC pin, which SPIRE would otherwise
-// still take, and the new TPM's extra ECC EK, certified and activated, is
-// never pinned.
 func TestABoundPassPinsTheBindingAlone(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -467,9 +426,6 @@ func TestABoundPassPinsTheBindingAlone(t *testing.T) {
 	}
 }
 
-// A planned device gets its identity only from an intake pass: a renewal
-// is refused and journaled, and quarantines nothing. The hourly check, which
-// issues nothing, still runs, and an active node renews with no binding.
 func TestRenewalRefusedWhilePlanned(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -499,11 +455,6 @@ func TestRenewalRefusedWhilePlanned(t *testing.T) {
 	}
 }
 
-// A binding that changes while Evidence runs either refuses the pass, or
-// the pass issues and pins against the binding that held at its re-check,
-// never a mix of the two. A change that lands between the re-check's device
-// read and its changelog read refuses as unauthored: the newest change no
-// longer sets the value the device read showed.
 func TestEvidenceRacingABindingChange(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -536,8 +487,6 @@ func TestEvidenceRacingABindingChange(t *testing.T) {
 	}
 }
 
-// A binding whose newest change another NetBox user made is refused at the
-// start and again right before issue, and nothing is recorded.
 func TestABindingNotFromTerraformRefuses(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -549,8 +498,6 @@ func TestABindingNotFromTerraformRefuses(t *testing.T) {
 	}
 	waitFor(t, "the journal entry", func() bool { return f.journaled("binding last changed by owner, not Terraform") })
 
-	// Terraform writes it again, and another user rewrites it mid-session
-	// to the same value: the re-check before issue refuses.
 	f.author = fakeTerraform
 	f.set("SIM-STUB", func(d *fakeDevice) { delete(d.CustomFields, "approved_ek_hash") })
 	f.set("SIM-STUB", func(d *fakeDevice) { maps.Copy(d.CustomFields, h.bound(nil)) })

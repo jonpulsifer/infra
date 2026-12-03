@@ -1,12 +1,3 @@
-/**
- * What a voice can do: start work in a text thread, ask how it is going, and
- * read mate's other threads. Tools go to the owner's turns alone, and work
- * that changes something starts only after the task was read back and the
- * owner's next words were a yes. The tools run in mate's own
- * process and answer in a sentence; the work itself runs in the thread, with
- * its sandbox, cards and Stop button, as a typed message would.
- */
-
 import type { ToolRegistration } from '@earendil-works/pi-durable';
 import { type Static, type TSchema, Type } from 'typebox';
 import type { RecallSource } from './recall.ts';
@@ -16,31 +7,24 @@ import type { ThreadState } from './threads.ts';
 export const START_TASK_TOOL = 'start_task';
 export const TASK_STATUS_TOOL = 'task_status';
 export const CHANNEL_MEMBERS_TOOL = 'channel_members';
-/** The owner's words that confirm a read-back. */
 const YES =
   /^(yes|yeah|yep|yup|do it|go ahead|go for it|sure|confirm|confirmed|please do|ok|okay)\b/i;
 
-/** A tool the voice lane may call. `execute` answers in text for the model. */
 export interface VoiceTool<TParameters extends TSchema = TSchema> {
   readonly name: string;
   readonly description: string;
   readonly parameters: TParameters;
-  /** True for a tool that changes something, which a read-back guards. */
   readonly sideEffect: boolean;
   execute(args: Static<TParameters>): Promise<string>;
 }
 
-/** A task started from this call. */
 export interface StartedTask {
-  /** The thread key: the call's thread, which every task of the call runs in. */
   readonly key: string;
   readonly task: string;
   result: string | null | undefined;
 }
 
-/** What the tools need of the call and of mate. */
 export interface VoiceWork {
-  /** Posts the task in the call's thread and runs it there; resolves to the thread key. */
   startTask(
     task: string,
     onResult: (result: string | null) => void,
@@ -48,12 +32,10 @@ export interface VoiceWork {
   threadState(key: string): ThreadState | undefined;
   recall: RecallSource | null;
   now(): number;
-  /** Who is in the call's channel, one line each, with who is talking. */
   people(): Promise<string>;
 }
 
 export interface VoiceToolContext {
-  /** The owner's last committed words. */
   lastHeard(): string;
   started: StartedTask[];
   settled?(task: string, result: string): void;
@@ -88,7 +70,6 @@ function clip(text: string, max = 80): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-/** The lane's tools for one call. */
 export function voiceTools(
   work: VoiceWork,
   context: VoiceToolContext,
@@ -170,7 +151,6 @@ export function voiceTools(
   return tools;
 }
 
-/** A read-only brain tool as a voice tool: its text is the answer. */
 function fromRegistration(tool: ToolRegistration): VoiceTool {
   return {
     name: tool.name,

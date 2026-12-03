@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// Metrics is a Prometheus text exposition without the client library.
 type Metrics struct {
 	Reconciles       atomic.Int64
 	ReconcileErrors  atomic.Int64
@@ -39,21 +38,15 @@ type Metrics struct {
 	pendingOldest    time.Time
 	unreleased       int
 	unreleasedOldest time.Time
-	// approvalSubjects counts the subjects of ApprovalBinding, -1 when
-	// fleetd cannot read it, or is nil without the cluster's API.
 	approvalSubjects *int
 }
 
-// SetApprovalSubjects records the subjects of ApprovalBinding.
 func (m *Metrics) SetApprovalSubjects(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.approvalSubjects = &n
 }
 
-// SetPending records the configs not served yet with the render
-// time of the oldest, and the served ones NetBox has no release for with the
-// fetch time of the oldest.
 func (m *Metrics) SetPending(n int, oldest time.Time, unreleased int, oldestUnreleased time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -61,17 +54,14 @@ func (m *Metrics) SetPending(n int, oldest time.Time, unreleased int, oldestUnre
 	m.unreleased, m.unreleasedOldest = unreleased, oldestUnreleased
 }
 
-// NewMetrics makes an empty set.
 func NewMetrics() *Metrics { return &Metrics{devices: map[string]int{}} }
 
-// SetDevices records the device count per status.
 func (m *Metrics) SetDevices(counts map[string]int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.devices = counts
 }
 
-// Reconciled records a pass; ok says whether it ended with no error.
 func (m *Metrics) Reconciled(at time.Time, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -81,7 +71,6 @@ func (m *Metrics) Reconciled(at time.Time, ok bool) {
 	}
 }
 
-// LastOK is the time of the last clean pass.
 func (m *Metrics) LastOK() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -138,9 +127,6 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "fleet_last_reconcile_success_timestamp_seconds %d\n", m.lastOK.Unix())
 }
 
-// Audit writes one JSON line per decision on stdout. The field names are the
-// fleet contract's: event, site, node, serial, class, status, workflow,
-// reason, ts.
 func Audit(event, site string, d Device, workflow, reason string) {
 	line := map[string]any{
 		"event":    event,

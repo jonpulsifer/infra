@@ -1,7 +1,3 @@
-/**
- * One kthx site, read through the engine. The command reaches no database:
- * kthx holds every fact it returns.
- */
 import { describe, expect, test } from 'bun:test';
 import type { KthxClient, KthxSiteDetail } from '../../src/adapters/kthx.ts';
 import { dispatch } from '../../src/commands/registry.ts';

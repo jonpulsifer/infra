@@ -1,8 +1,3 @@
-/**
- * `uploadArchive`: records a Build for an uploaded bundle, whose digest the
- * caller supplies. Finished output is born `SUCCEEDED` with that digest as its
- * artifact; source stays `PENDING` for `dispatchBuild`.
- */
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { builds, components } from '../../db/schema.ts';
@@ -22,14 +17,10 @@ const bundleDigest = digestSchema;
 export const uploadArchiveInput = z
   .object({
     componentId: z.uuid(),
-    /** Required: a Build's key includes the artifact shape the Target decides. */
     targetId: z.uuid(),
     bundleDigest,
-    /** Where the staged bundle is fetched from. */
     location: z.string().trim().min(1),
-    /** `artifact` is finished output; `source` is built. */
     contents: z.enum(['artifact', 'source']),
-    /** The scope, after a lone top-level directory has been unwrapped. */
     subpath: z.string().trim().min(1).default('.'),
   })
   .strict();
@@ -39,7 +30,6 @@ export type UploadArchiveInput = z.infer<typeof uploadArchiveInput>;
 export interface UploadArchiveResult {
   readonly buildId: number;
   readonly artifactType: ArtifactType;
-  /** The Build's status, reported as `PENDING` until it succeeds. */
   readonly status: 'SUCCEEDED' | 'PENDING';
   readonly bundleDigest: string;
 }
@@ -90,8 +80,6 @@ export const uploadArchive: Command<
 
   const now = context.clock.now();
 
-  // The Build key is (component, commit, shape), and an upload's commit is its
-  // bundle digest, so identical bytes for the same shape reuse the row.
   const [row] = await context.db
     .insert(builds)
     .values({
@@ -102,7 +90,6 @@ export const uploadArchive: Command<
       artifactDigest: supplied ? input.bundleDigest : null,
       artifactRefs: supplied ? [input.location] : null,
       bundleDigest: input.bundleDigest,
-      // Both arms: `dispatchBuild` fetches a source upload from here.
       bundleLocation: input.location,
       bundleSubpath: input.subpath,
       status: supplied ? 'SUCCEEDED' : 'PENDING',
@@ -110,12 +97,9 @@ export const uploadArchive: Command<
       logFidelity: null,
       createdAt: now,
     })
-    // Never overwrite: a conflict is identical input, and an update would blank
-    // the artifact refs of a Build that already succeeded.
     .onConflictDoNothing()
     .returning();
 
-  // `DO NOTHING` returns no row on conflict, so read the existing one back.
   const build =
     row ?? (await existingBuild(context, component.id, source, shape));
   if (build === undefined) {

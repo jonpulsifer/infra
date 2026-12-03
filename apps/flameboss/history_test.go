@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// pitReading is a reading with only the pit and the set temperature known.
 func pitReading(pit int) bucket {
 	b := emptyBucket()
 	b[pitSeries] = pit
@@ -84,8 +83,6 @@ func TestHistoryCompactionKeepsTheLaterReadingOfEachPair(t *testing.T) {
 	}
 }
 
-// An unplugged probe in the later half of a pair is that reading's value, so it
-// must not be filled from the earlier half.
 func TestHistoryMergeDoesNotFillFromTheEarlierReading(t *testing.T) {
 	early := emptyBucket()
 	early[pitSeries], early[setSeries], early[probeSeries] = 1000, 1211, 500
@@ -110,8 +107,6 @@ func TestHistoryMergeKeepsTheEarlierReadingOverAnEmptyBucket(t *testing.T) {
 	}
 }
 
-// The last reading of a coarse bucket reads the same whether compaction ran
-// before or after it arrived.
 func TestHistoryLastReadingIsIndependentOfCompactionOrder(t *testing.T) {
 	probeOne := func(pit int) bucket {
 		b := pitReading(pit)

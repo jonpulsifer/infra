@@ -18,12 +18,6 @@ output "nodes" {
   value       = { for name, n in var.nodes : name => n.address }
 }
 
-# Everything but the secrets bundle that a node's fresh install is rendered
-# from, for talosctl gen config: one --config-patch-<control-plane|worker> per
-# patch, in order. .github/scripts/talos-render-parity.sh renders each node
-# from it with the provider, with talosctl, and through the enrollment
-# server's class render, and fails on a byte of difference. tofu console
-# evaluates it with a local backend and no state.
 output "install_inputs" {
   description = "Per node: machine_type, cluster_name, cluster_endpoint, talos_contract, kubernetes_version, the ordered config_patches of a fresh install, and the bootstrap_token that replaces the bundle's, or null."
   value = { for name, n in var.nodes : name => {
@@ -37,12 +31,6 @@ output "install_inputs" {
   } }
 }
 
-# What a fresh install's config is rendered from, short of the node's own
-# documents and the secrets: fleet-controller renders a node of a class
-# from these, in this order, with the node document between the cluster
-# patches and the class's own. The node document it renders (hostname,
-# install target, certSANs, labels, static address) mirrors node_docs in patches.tf, and the
-# parity check above holds the two together.
 output "render_inputs" {
   description = "cluster_name, cluster_endpoint, talos_contract, kubernetes_version, dns_zone, the cluster and control-plane patch lists in order, the TPM node patches of a fresh install, the TPM node label, and the link, prefix length and gateway of a static address (null without static_addresses)."
   value = {

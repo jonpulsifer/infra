@@ -14,13 +14,11 @@ fzf = "latest"
 gcloud = "latest"
 "github:tronbyt/pixlet" = "v0.55.1"
 go = "latest"
-# The Starlink dish speaks gRPC; net-health.sh reads its event log with it.
 grpcurl = "latest"
 helm = "latest"
 jq = "latest"
 k9s = "latest"
 kubectl = "latest"
-# kubectl oidc-login, the exec plugin scripts/kube-login.sh puts in a kubeconfig.
 kubelogin = "latest"
 kustomize = "latest"
 powershell = "latest"
@@ -30,12 +28,9 @@ rust = "1.100.1"
 shellcheck = "latest"
 shfmt = "latest"
 sops = "latest"
-# The client for the Talos roots; move it with their talos_version.
 talosctl = "1.14.7"
 yq = "latest"
-# tally (apps/tally) is the first Python app: uv owns its env, lockfile and Python.
 uv = "latest"
-# Atlantis applies with OpenTofu; run tofu locally to match.
 opentofu = "1.13.10"
 terraform = "latest"
 terraform-docs = "latest"
@@ -43,7 +38,6 @@ trivy = "latest"
 velero = "latest"
 vim = "latest"
 d2 = "0.10.0"
-# The Lookout agent, apps/lookout. The SDK needs invariant globalization here: no ICU on NixOS.
 dotnet = "10"
 
 [tasks."claude:auto"]
@@ -96,8 +90,6 @@ run = "scripts/ocr-models.sh"
 
 [tasks.kthx]
 description = "Run the kthx CLI from this checkout"
-# The root package does not depend on the CLI's workspace, so turbo leaves it
-# out of every other image's pruned workspace.
 dir = "{{cwd}}"
 run = "bun {{config_root}}/apps/kthx/cli/main.ts"
 
@@ -131,7 +123,6 @@ run = [
 
 [tasks."rust:test"]
 description = "Differential tests for the FML derivation spec (apps/fml-derive-rs)"
-# rustc needs a C linker; mise's rust has none, the nix dev shell does.
 run = "nix develop -c cargo test --locked --manifest-path apps/fml-derive-rs/Cargo.toml"
 
 [tasks."validation-impact:test"]
@@ -278,8 +269,6 @@ run = "bun apps/wiki/brief/build.ts"
 
 [tasks."docs:diagrams"]
 description = "Render every *.d2 to the *.svg committed beside it"
-# Per-file render settings belong in the file's `d2-config` var. The SVGs are
-# committed because the wiki and apps/kthx-engine builds use them and have no d2.
 run = "bash -lc 'find . -name node_modules -prune -o -name .git -prune -o -name \"*.d2\" -print | while read -r f; do d2 --omit-version --no-xml-tag \"$f\" \"${f%.d2}.svg\"; done'"
 
 [tasks."pki:verify"]
@@ -292,7 +281,6 @@ run = "go -C apps/fml-ceremony test ./cutover/ -v"
 
 [tasks."pki:crosscheck"]
 description = "Differential-check the Go derivation against the independent Rust one, byte for byte"
-# nix develop supplies the linker. The Go test skips unless FML_DERIVE_RS is set.
 run = """
 nix develop -c cargo build --release --locked --manifest-path apps/fml-derive-rs/Cargo.toml
 FML_DERIVE_RS="$PWD/apps/fml-derive-rs/target/release/fml-derive" \
@@ -347,6 +335,22 @@ run = "go -C apps/fml-pki run . sign-ca"
 description = "Docs contract: renderer validation, referenced paths exist, no archaeology, references into the wiki resolve"
 run = "bash .github/scripts/docs-contract.sh"
 
+[tasks."comments:check"]
+description = "Comment ratchet: fail if a file gains a comment line, or sheds one without tightening packages/comments/baseline.json"
+run = "bun packages/comments/cli.ts check"
+
+[tasks."comments:update"]
+description = "Tighten the comment ratchet's baseline to the current counts; it never loosens"
+run = "bun packages/comments/cli.ts update"
+
+[tasks."comments:list"]
+description = "List the comments the ratchet counts, as JSON (args: paths)"
+run = "bun packages/comments/cli.ts list"
+
+[tasks."comments:strip"]
+description = "Delete every comment the ratchet counts under the given paths, keeping tool directives (args: paths)"
+run = "bun packages/comments/cli.ts strip"
+
 [tasks."tf:plan"]
 description = "Run Terraform plan for one module (set TF_DIR)"
 run = [
@@ -356,8 +360,6 @@ run = [
 [tasks._scripts]
 description = "List shell scripts in this repo"
 hide = true
-# A script outside these paths or without an sh/bash shebang is never checked,
-# and nothing reports it.
 run = """
 grep -rlE '^#!(/usr/bin/env (ba)?sh|/bin/(ba)?sh)' scripts/* .github/scripts/* images/*/gh images/fleet-boot-alpine/* clusters/offsite/apps/elevenlabs/*.sh nix/services/spire/*.sh 2>/dev/null
 """
@@ -382,8 +384,6 @@ mise run _scripts | xargs shellcheck
 
 [tasks."lint:ps"]
 description = "Lint PowerShell with PSScriptAnalyzer"
-# pwsh aborts with "Couldn't find a valid ICU package" on NixOS. Linting needs
-# no locale data.
 env = { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1" }
 run = "pwsh -NoProfile -File apps/lookout/windows/Invoke-Lint.ps1"
 

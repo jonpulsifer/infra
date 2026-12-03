@@ -1,10 +1,3 @@
-/**
- * The daemon: requests in on stdin, answers out on stdout, for as long as
- * its client is there. It stops on stdin EOF, on `shutdown`, when no message
- * arrives within the watchdog window, or when a newer daemon supersedes it,
- * and it kills every process group it started as it goes. A pods/exec v4
- * stream has no half-close, so a client that crashes may never send EOF.
- */
 import { runExec } from './exec.ts';
 import { Files, type ResolvedWrite, toFileError } from './files.ts';
 import {
@@ -63,12 +56,10 @@ export interface Stdio {
 const EXIT = { clean: 0, superseded: 2, watchdog: 3 } as const;
 
 const MIB = 1024 * 1024;
-// Updates wait while this much output is unwritten; answers never do.
 const BACKLOG_BYTES = 4 * MIB;
 const DRAIN_MS = 2_000;
 const DIR_MODE = 0o700;
 
-/** Limits for a read cap; a request fits a whole capped file in base64. */
 export function limitsFor(maxReadBytes: number): Limits {
   return {
     maxReadBytes,
@@ -301,7 +292,6 @@ export class Daemon {
     return resolvePath(text(params, key), cwd, home);
   }
 
-  /** Every file is checked before the first is written. */
   private writes(params: Params): ResolvedWrite[] {
     const files = params.files;
     if (!Array.isArray(files) || !files.every(isObject)) {

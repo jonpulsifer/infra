@@ -1,9 +1,3 @@
-/**
- * Paths that are not regular files. A FIFO opened for a blocking read or
- * write never returns, ignores cancel and holds a thread of the fs pool, so
- * the daemon refuses what the opened fd shows is not a regular file, and
- * `exists` and `fileInfo` answer as pi's `NodeExecutionEnv` does.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   closeSync,
@@ -31,7 +25,6 @@ function fifo(name: string): string {
   return path;
 }
 
-/** The bytes waiting in a nonblocking FIFO's read end. */
 function pending(fd: number): number {
   try {
     return readSync(fd, Buffer.alloc(64));
@@ -55,8 +48,6 @@ beforeAll(() => {
   hands = new Hands({ cwd });
 });
 
-// Opening each FIFO for both ends releases any open a regression left
-// blocked, so the daemon can exit.
 afterAll(async () => {
   for (const path of fifos.splice(0)) {
     try {
@@ -216,8 +207,6 @@ describe('exists and fileInfo, as pi answers them', () => {
 });
 
 describe('the fs pool', () => {
-  // More FIFO calls than the host has CPUs, enough to fill Bun's fs pool if
-  // the opens blocked, and within the daemon's in-flight budget.
   const count = Math.min(availableParallelism() + 4, 48);
 
   test(`${count} FIFO calls do not block unrelated file calls`, async () => {

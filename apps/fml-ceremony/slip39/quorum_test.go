@@ -10,8 +10,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fml-ceremony/slip39"
 )
 
-// The master is 3-of-5 held by people; each minted branch is 2-of-3 held at
-// sites. Names are roles; the real roster is private and never goes in this repo.
 type shareSet struct {
 	name      string
 	threshold int
@@ -53,8 +51,6 @@ func buildPlan(t *testing.T) []*shareSet {
 	return plan
 }
 
-// Every subset of a set's holders recovers exactly when it meets the threshold,
-// and no single holder's loss makes a set unrecoverable.
 func TestQuorumSafety(t *testing.T) {
 	plan := buildPlan(t)
 
@@ -66,8 +62,6 @@ func TestQuorumSafety(t *testing.T) {
 		t.Fatalf("the plan has %d plates, expected 11", total)
 	}
 
-	// An outcome depends only on its own set's mask, so the 2^11 cross-product
-	// adds nothing. TestNoCrossSetCoalition covers mixed sets.
 	type outcome struct {
 		ok     bool
 		secret string
@@ -82,7 +76,6 @@ func TestQuorumSafety(t *testing.T) {
 					held = append(held, s.mnemonics[j])
 				}
 			}
-			// Recover, because Combine refuses plates beyond the threshold.
 			got, err := slip39.Recover(held, "")
 			recovered[i][mask] = outcome{ok: err == nil, secret: hex.EncodeToString(got)}
 
@@ -108,8 +101,6 @@ func TestQuorumSafety(t *testing.T) {
 		}
 	}
 
-	// Below a branch's threshold, 3-of-5 people can still rebuild the master and
-	// re-derive the branch.
 	for _, s := range plan[1:] {
 		for mask := 0; mask < 1<<len(s.holders); mask++ {
 			if bits.OnesCount(uint(mask)) >= s.threshold {
@@ -126,7 +117,6 @@ func TestQuorumSafety(t *testing.T) {
 	}
 }
 
-// A threshold of one set must not help with any other.
 func TestNoCrossSetCoalition(t *testing.T) {
 	plan := buildPlan(t)
 
@@ -149,7 +139,6 @@ func TestNoCrossSetCoalition(t *testing.T) {
 		}
 	}
 
-	// A branch-secret holder derives their own leaves and nobody else's.
 	for _, s := range plan[1:] {
 		for _, d := range derive.V1Tree {
 			m, err := derive.MintLeaf(s.secret, s.name, d.Path)
@@ -172,7 +161,6 @@ func TestNoCrossSetCoalition(t *testing.T) {
 	}
 }
 
-// A 256-bit secret gives 33-word shares, more than most seed plates hold.
 func TestPlateCapacity(t *testing.T) {
 	plan := buildPlan(t)
 	plates := 0

@@ -1,7 +1,3 @@
-/**
- * The Secret Manager store, one per project. Secret Manager versions secrets
- * itself, so a reference is the version resource.
- */
 import { createHash } from 'node:crypto';
 import type { StoreAdapter } from '../../config/manifest.schema.ts';
 import type {
@@ -13,23 +9,18 @@ import type {
 } from './contract.ts';
 import { type StoreEndpoint, StoreHttp, StoreRequestError } from './http.ts';
 
-/** One API host serves every project, so the manifest may omit the endpoint. */
 export const DEFAULT_ENDPOINT = 'https://secretmanager.googleapis.com';
 
 export interface SecretManagerStoreConfig extends StoreEndpoint {
-  /** The home vessel's project, which holds every App's secrets. */
   readonly project: string;
 }
 
-/** The subset of a `Secret` this adapter reads. */
 interface SecretResource {
   name: string;
   annotations?: Record<string, string>;
 }
 
-/** The subset of a `SecretVersion` this adapter reads. */
 interface SecretVersionResource {
-  /** `projects/{p}/secrets/{id}/versions/{n}`. */
   name: string;
   createTime: string;
   state: 'STATE_UNSPECIFIED' | 'ENABLED' | 'DISABLED' | 'DESTROYED';
@@ -40,15 +31,10 @@ interface ListVersionsResponse {
   nextPageToken?: string;
 }
 
-/** The `:access` response, the one read that carries a payload. */
 interface AccessVersionResponse {
   payload?: { data?: string };
 }
 
-/**
- * The exact scope of each secret, so {@link SecretManagerStore.put} can refuse
- * two scopes that sanitize to one {@link secretId}.
- */
 const ANNOTATION = {
   app: 'kthx-engine-app',
   component: 'kthx-engine-component',
@@ -73,16 +59,10 @@ function annotationOf(
   );
 }
 
-/** The ceiling `projects.secrets.create` puts on a secret id. */
 const MAX_ID_LENGTH = 255;
 
-/** Hex characters of scope digest a truncated id ends with. */
 const DIGEST_LENGTH = 16;
 
-/**
- * A legible secret id in `[A-Za-z0-9_-]{1,255}`. Four names and an unbounded key
- * can pass 255, so a long id ends in a digest of the unsanitized scope.
- */
 function secretId(scope: ConfigScope, key: string): string {
   const sanitize = (part: string) => part.replace(/[^A-Za-z0-9_-]/g, '_');
   const parts = [scope.app, scope.component, scope.target, key];
@@ -146,7 +126,6 @@ export class SecretManagerStore implements SecretStore {
     const version = await this.http.json<SecretVersionResource>({
       method: 'POST',
       path: `${this.secretPath(id)}:addVersion`,
-      // Secret Manager takes the payload base64-encoded.
       body: {
         payload: { data: Buffer.from(value, 'utf8').toString('base64') },
       },
@@ -166,7 +145,6 @@ export class SecretManagerStore implements SecretStore {
       method: 'GET',
       path: this.versionPath(reference.key, reference.version),
     });
-    // A destroyed version still answers, with no payload left to deliver.
     if (version === null || version.state === 'DESTROYED') return null;
 
     const secret = await this.http.json<SecretResource>({
@@ -179,7 +157,6 @@ export class SecretManagerStore implements SecretStore {
     return { reference, key, createdAt: new Date(version.createTime) };
   }
 
-  /** Build dispatch only; see {@link SecretStore.open}. */
   async open(reference: SecretReference): Promise<string | null> {
     const version = await this.http.json<AccessVersionResponse>({
       method: 'GET',
@@ -195,7 +172,6 @@ export class SecretManagerStore implements SecretStore {
     const found: SecretVersion[] = [];
     let pageToken: string | undefined;
 
-    // Every page, because core reaps from this list.
     do {
       const page: ListVersionsResponse | null = await this.http.json({
         method: 'GET',
@@ -220,13 +196,8 @@ export class SecretManagerStore implements SecretStore {
     );
   }
 
-  /**
-   * Destroy first and re-read on refusal: a read-first check races another reaper
-   * pass. `FAILED_PRECONDITION` is success only if the version is destroyed or gone.
-   */
   async destroy(reference: SecretReference): Promise<void> {
     try {
-      // The transport answers a 404 with `null`, which is success here.
       await this.http.send({
         method: 'POST',
         path: `${this.versionPath(reference.key, reference.version)}:destroy`,
@@ -255,7 +226,6 @@ export class SecretManagerStore implements SecretStore {
   }
 }
 
-/** Refuses a secret whose annotations name another scope, naming both. */
 function assertScopeMatches(
   secret: SecretResource,
   scope: ConfigScope,

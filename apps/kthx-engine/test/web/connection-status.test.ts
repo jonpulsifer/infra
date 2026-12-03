@@ -7,7 +7,6 @@ import {
 } from '../../src/web/connection-status.ts';
 
 describe('the shared reconnecting flag', () => {
-  // The stream client marks a stream again on every drop until it settles.
   test('marking the same id twice does not require two settles to clear', () => {
     const id = Symbol('a');
     markReconnecting(id);

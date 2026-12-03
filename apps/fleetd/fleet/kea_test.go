@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// fakeKeaSocket answers every command with the given result and counts them.
 func fakeKeaSocket(t *testing.T, result int) (string, *atomic.Int32) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "kea")

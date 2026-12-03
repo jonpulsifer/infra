@@ -39,7 +39,6 @@ func TestWriteInstallCode(t *testing.T) {
 	}
 }
 
-// A directory that exists, such as a mount, keeps its mode.
 func TestWriteInstallCodeKeepsAnExistingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o750); err != nil {

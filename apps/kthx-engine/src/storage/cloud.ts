@@ -1,7 +1,3 @@
-/**
- * GCS bucket checks over Workload Identity Federation. Object calls live in
- * `@repo/archive/gcs`.
- */
 import {
   FederationError,
   type FederationOptions,
@@ -20,7 +16,6 @@ export interface TestBucketPermissionsResult {
   readonly permissions: readonly string[];
 }
 
-/** Proves only a bucket read; the permissions it returns are assumed. */
 export async function testGcsBucketPermissions({
   bucketName,
   federation,

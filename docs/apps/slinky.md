@@ -51,4 +51,5 @@ To change the cluster, edit the values in `clusters/folly/apps/slinky/helm-relea
 
 - Manifests: `clusters/folly/apps/slinky/`
 - Demos: `clusters/folly/apps/slinky/demos/`
+- Decisions: [Slinky decisions](slinky/decisions.md)
 - Upstream: [github.com/SlinkyProject/slurm-operator](https://github.com/SlinkyProject/slurm-operator)

@@ -5,14 +5,9 @@ metadata:
   name: tronbyt
   namespace: tronbyt
 spec:
-  # Two instances on two nodes: either node can go away, for a reinstall or a
-  # failure, and CNPG promotes the other.
   instances: 2
   affinity:
     podAntiAffinityType: required
-  # serverName is one prefix per generation of this Cluster. Recovery reads
-  # the previous one, tronbyt; recover-a-re-created-database removes it once
-  # tronbyt-2 holds a base backup.
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
@@ -33,9 +28,6 @@ spec:
         parameters:
           barmanObjectName: garage
           serverName: tronbyt
-  # Requests keep the database out of BestEffort, which the kubelet evicts
-  # first. No CPU limit, as with the app.
-  # Sized to observed peaks of 11m CPU and 91Mi.
   resources:
     requests:
       cpu: 50m
@@ -46,8 +38,6 @@ spec:
     storageClass: local-path
     size: 256Mi
 ---
-# CNPG's own PodMonitor carries no `release: prom-stack`, which folly's
-# Prometheus selects on. CNPGBackupStale reads this scrape.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -82,7 +72,6 @@ spec:
     data:
       compression: gzip
 ---
-# CNPG schedules in UTC: this is 01:00-04:00 in America/Halifax all year.
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:

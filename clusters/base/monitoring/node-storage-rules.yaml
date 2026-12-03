@@ -1,7 +1,4 @@
 ---
-# local-path's helper pod creates a claim's directory with DirectoryOrCreate,
-# so a node whose `data` user volume is not mounted puts new claims on
-# EPHEMERAL without an error. /var is EPHEMERAL's mount point on Talos.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

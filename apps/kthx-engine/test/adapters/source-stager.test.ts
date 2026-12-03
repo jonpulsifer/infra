@@ -1,8 +1,3 @@
-/**
- * The default source stager as `createAdapterRegistry` wires it. It consults
- * the bundle index before fetching, so one push that fans out to several Apps
- * fetches the commit once.
- */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { FederationOptions } from '@repo/archive/federation';
@@ -15,22 +10,14 @@ import { FakeGitHub, testAppKey } from '../harness/fakes/github-api.ts';
 
 const database = withIsolatedDatabase();
 
-/** The fixture installation's home-vessel `sourceBucket`. */
 const BUCKET = 'example-source-bucket';
 
 interface Depot {
-  /** Stored object sizes in bytes, by name. */
   readonly objects: Map<string, number>;
-  /** Object-metadata reads, made when the index already has the commit. */
   readonly reads: string[];
-  /** Uploads, spent only on a miss. */
   readonly writes: string[];
 }
 
-/**
- * The depot's `fetch` goes through the manifest's federation, the only path
- * `sourceDepotFor` reaches the bucket by.
- */
 async function stagerAgainst(fake: FakeGitHub): Promise<{
   stage: (commit: string) => Promise<{
     digest: string;
@@ -71,8 +58,6 @@ async function stagerAgainst(fake: FakeGitHub): Promise<{
     join(import.meta.dir, '../fixtures/installation.example.yaml'),
   ).text();
   const base = await resolveManifest(parseManifest(yaml, 'test'), {});
-  // A typed variable, since an object literal carrying `readToken` and `fetch`
-  // would fail the manifest's excess-property check.
   const federation: FederationOptions = {
     audience: '//iam.googleapis.com/projects/1/locations/global/p/x',
     tokenUrl: 'https://sts.example.test/token',
@@ -125,9 +110,7 @@ describe('the default source stager', () => {
     const object = `ephemeral/${bundle.digest.replace('sha256:', '')}.tgz`;
 
     expect(fake.tarballs).toEqual([commit]);
-    // The bucket's lifecycle rule expires objects under `ephemeral/`.
     expect(bundle.location).toBe(`gs://${BUCKET}/${object}`);
-    // Then the source receipt, durable and named by its own digest.
     expect(depot.writes).toEqual([object, expect.stringMatching(/\.json$/)]);
   });
 
@@ -175,7 +158,6 @@ describe('the default source stager', () => {
   });
 
   test('a bundle the depot no longer holds is staged again', async () => {
-    // The lifecycle rule deletes `ephemeral/` objects but leaves the index row.
     const fake = new FakeGitHub();
     const commit = fake.commitFiles('main', { 'README.md': 'hello' });
     const { stage, depot } = await stagerAgainst(fake);

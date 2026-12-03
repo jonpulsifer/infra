@@ -1,7 +1,3 @@
-/**
- * The one number a screen exists to say. `tone` colours only the value, and
- * `footnote` holds the breakdown or says the count is partial.
- */
 import type { ReactNode } from 'react';
 import { Eyebrow } from './card.tsx';
 import { cn } from './utils.ts';

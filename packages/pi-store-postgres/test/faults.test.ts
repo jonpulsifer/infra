@@ -30,7 +30,6 @@ afterEach(async () => {
   proxy.stop();
 });
 
-/** A session over the proxied pool, its root conversation and entry 2 stored. */
 async function proxiedStorage(label: string): Promise<{
   id: string;
   storage: Storage;

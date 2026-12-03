@@ -95,8 +95,6 @@ describe('the object-first shell', () => {
       expect(markup).toContain(label);
     }
     expect(markup).toContain('real connector controls');
-    // Buckets and registries are Connections and bundles are Sources, so no
-    // policy tab remains.
     expect(markup).not.toContain('Artifact policy');
   });
 });
@@ -156,7 +154,6 @@ describe('the global operation ledgers', () => {
     expect(markup).toContain('Placement ledger');
     expect(markup).toContain('Folly');
     expect(markup).toContain('applying');
-    // Evidence loads when a row opens, which `deploy-ledger-mounted` presses.
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).not.toContain('Loading Deploy evidence');
   });
@@ -235,7 +232,6 @@ describe('the global operation ledgers', () => {
     }
   });
 
-  // A count of one fetched page is not a fleet total.
   test('the landing screen scopes a page count instead of presenting it as a total', () => {
     const markup = renderToStaticMarkup(
       <Overview
@@ -292,7 +288,6 @@ describe('the global operation ledgers', () => {
   });
 });
 
-// Every element in a tree, depth first, as returned and not rendered.
 function* elements(node: ReactNode): Generator<ReactElement> {
   if (Array.isArray(node)) {
     for (const child of node) yield* elements(child as ReactNode);
@@ -311,8 +306,6 @@ function rowSearchOf<T>(tree: ReactNode): (row: T) => string {
   throw new Error('the ledger rendered no explorer');
 }
 
-// The explorer filters on `rowSearch` alone, never the rendered cells, so a
-// headline shown beside the sha must be in it.
 describe('a ledger filter matches the headline it shows', () => {
   const HEADLINE = 'feat(web): stop the header wrapping';
   const commit = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';

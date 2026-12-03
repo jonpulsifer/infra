@@ -1,7 +1,3 @@
-/**
- * Refreshes each connected Target's prerequisite checklist and discovery.
- * `capabilities.ts` derives `verifiedDeploy` and `offlineDeploy` at read time.
- */
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { AdapterRegistry, Clock } from '../commands/types.ts';
 import type { InstallationManifest } from '../config/manifest.schema.ts';
@@ -39,32 +35,25 @@ export interface TargetLoopContext {
 
 export interface TargetInspectionResult {
   readonly prerequisites: readonly PrerequisiteResult[];
-  /** `null` when the Target is unreachable or has no adapter. */
   readonly discovery: TargetDiscovery | null;
-  /** Only connect acts on this; the loop never adds or removes a Target. */
   readonly surface: SurfaceProbe;
 }
 
-/** Never throws, so one bad Target cannot fail connect or a pass. */
 export async function inspectTarget(
   context: TargetLoopContext,
   target: DeployTargetRef,
 ): Promise<TargetInspectionResult> {
   const deployAdapter = context.adapters.deploy(target.adapter);
   if (deployAdapter === null) {
-    // Not a fault: an installation may hold a Target whose adapter it lacks.
     const detail = `this installation has no ${target.adapter} adapter`;
     return {
       prerequisites: unreachablePrerequisites(detail, target.adapter),
       discovery: null,
-      // Undetermined, not absent: nobody asked the boundary anything.
       surface: { kind: 'undetermined', detail },
     };
   }
   const unstated = unstatedAddress(target);
   if (unstated !== null) {
-    // The vessel's location lacks this surface's address, so the checklist
-    // names the missing address instead of asking about `undefined`.
     return {
       prerequisites: unreachablePrerequisites(unstated, target.adapter),
       discovery: null,
@@ -88,10 +77,6 @@ export async function inspectTarget(
   }
 }
 
-/**
- * Reconnects disconnected Targets the manifest declares, before the loops
- * start. Storing the manifest cannot: without adapters nothing re-adopts.
- */
 export async function restoreDeclaredTargetConnections(
   context: TargetLoopContext,
   manifest: InstallationManifest,
@@ -144,7 +129,6 @@ export async function restoreDeclaredTargetConnections(
   return readopted;
 }
 
-/** Re-adopts orphaned Deploys `observe` still finds; the rest stay orphaned. */
 export async function readoptTargetDeploys(
   context: TargetLoopContext,
   targetId: string,
@@ -186,17 +170,11 @@ export async function readoptTargetDeploys(
 
 export interface TargetRefresh {
   readonly targetId: string;
-  /** `<vessel>/<adapter>` */
   readonly target: string;
   readonly health: TargetHealth;
-  /** Set only when this pass changed the Target's health. */
   readonly healthChangedFrom?: TargetHealth;
 }
 
-/**
- * Never writes `status` or acts on `surface`: both are operator acts, and a
- * disconnect must not undo itself when the cluster returns.
- */
 export async function refreshTarget(
   context: TargetLoopContext,
   target: Pick<Target, 'id' | 'adapter' | 'health' | 'connection'>,
@@ -249,9 +227,7 @@ export async function refreshAllTargets(
 
   const refreshed: TargetRefresh[] = [];
   for (const { target, vessel } of connected) {
-    // Defensive: a manifest seed starts disconnected, so only a bad row fails.
     if (!hasTargetConnection(target) || !hasVesselLocation(vessel)) continue;
-    // Sequential, so a fleet refresh never herds every control plane at once.
     refreshed.push(await refreshTarget(context, target, vessel));
   }
   return refreshed;
@@ -263,7 +239,6 @@ export interface TargetLoopOptions {
   readonly onPass?: (refreshed: readonly TargetRefresh[]) => void;
 }
 
-// Polls: a watch across a WAN tunnel can stop delivering without an error.
 export async function runTargetLoop(
   context: TargetLoopContext,
   options: TargetLoopOptions,

@@ -1,7 +1,3 @@
-/**
- * The authenticated browser streams: attempt events, runtime output and a
- * Function's log tail. Separate routes keep build output apart from stdout.
- */
 import { and, eq } from 'drizzle-orm';
 import type {
   DeployAdapter,
@@ -57,7 +53,6 @@ export {
 
 export interface StreamDeps {
   authenticate(request: Request): Promise<RequestAuthentication>;
-  /** Called per connection: configuration changes at runtime. */
   context(principal: Principal): CommandContext | Promise<CommandContext>;
 }
 
@@ -129,10 +124,6 @@ async function authenticate(
   };
 }
 
-/**
- * Checks the session, then that the Build exists and a named Deploy is one of
- * its. Shared by the upgrade and the text document.
- */
 async function resolveAttempt(
   request: Request,
   deps: StreamDeps,
@@ -218,7 +209,6 @@ async function upgradeAttempt(
     : refusal(400, 'MALFORMED_REQUEST', 'WebSocket upgrade failed');
 }
 
-/** The rows the attempt socket pumps, read to the end as one document. */
 export function attemptLogTextRoutes(
   deps: StreamDeps,
 ): Record<string, (request: Request) => Promise<Response>> {
@@ -286,8 +276,6 @@ async function upgradeRuntime(
   const targetId = url.searchParams.get('targetId');
   const after = url.searchParams.get('after');
   const execution = url.searchParams.get('execution');
-  // Concatenated unescaped into a logging filter and a label selector, so it
-  // must be one DNS label. An empty `?execution=` is refused here too.
   if (execution !== null && !isLabel(execution)) {
     return refusal(400, 'MALFORMED_REQUEST', 'that is not a run name');
   }
@@ -319,7 +307,6 @@ async function upgradeRuntime(
     return refusal(404, 'NOT_FOUND', 'the Component or Target does not exist');
   }
   const { target: surface, vessel } = target;
-  // A job's output belongs to its runs, so the caller must name one.
   if (component.kind === 'job' && execution === null) {
     return refusal(
       409,
@@ -327,7 +314,6 @@ async function upgradeRuntime(
       'a job has executions rather than a runtime tail: name one to read it',
     );
   }
-  // Only a job has runs; a service would silently ignore the name.
   if (component.kind !== 'job' && execution !== null) {
     return refusal(
       409,
@@ -445,7 +431,6 @@ export async function readStreamPage(
     });
   }
   if (data.kind === 'function') {
-    // A function-log socket runs its own `tail` loop from `open`.
     throw new Error(`readStreamPage does not serve ${data.kind} sockets`);
   }
 
@@ -478,12 +463,10 @@ export async function readStreamPage(
 
 export const streamWebSocket: Bun.WebSocketHandler<StreamSocketData> = {
   open(socket) {
-    // Relays the deployer's own `tail` generator in place of the pump.
     if (socket.data.kind === 'function') {
       void tailFunctionLogs(socket.data, socket);
       return;
     }
-    // Wakes the pump at once when this process writes an event.
     if (socket.data.kind === 'attempt') {
       socket.data.unsubscribe = onAttemptEvent(
         socket.data.componentId,
@@ -492,9 +475,7 @@ export const streamWebSocket: Bun.WebSocketHandler<StreamSocketData> = {
     }
     void pump(socket);
   },
-  message() {
-    // Server-to-client only: the cursor comes from the authenticated URL.
-  },
+  message() {},
   close(socket) {
     socket.data.closed = true;
     if (socket.data.kind === 'attempt') {
@@ -506,7 +487,6 @@ export const streamWebSocket: Bun.WebSocketHandler<StreamSocketData> = {
   },
 };
 
-/** One message per log line, until the caller aborts or the generator ends. */
 async function tailFunctionLogs(
   data: FunctionSocketData,
   socket: Bun.ServerWebSocket<StreamSocketData>,
@@ -539,7 +519,6 @@ async function tailFunctionLogs(
 async function pump(
   socket: Bun.ServerWebSocket<StreamSocketData>,
 ): Promise<void> {
-  // `open` routes function-log sockets elsewhere; this narrows the type.
   if (socket.data.kind === 'function') return;
   if (socket.data.closed) return;
   try {
@@ -562,7 +541,6 @@ async function pump(
       socket.close(1011, 'stream read failed');
       return;
     } else if (page.kind === 'function-log') {
-      // Unreachable; thrown so this kind never reaches the `stream` branch.
       throw new Error('a runtime/attempt pump received a function-log page');
     } else {
       socket.data.cursor = page.cursor;

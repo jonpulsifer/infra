@@ -26,18 +26,14 @@ spec:
     autoDirectNodeRoutes: true
     devices: eno+ enp+ tailscale0
     kubeProxyReplacement: true
-    # KubePrism, Talos's API server proxy on every node.
     k8sServiceHost: localhost
     k8sServicePort: 7445
-    # Talos mounts cgroup2 itself and does not let a pod load kernel modules.
     cgroup:
       autoMount:
         enabled: false
       hostRoot: /sys/fs/cgroup
     securityContext:
       capabilities:
-        # The chart's defaults without SYS_MODULE. Compare them with the
-        # chart's values.yaml at each Cilium bump.
         ciliumAgent:
           - CHOWN
           - KILL
@@ -83,7 +79,6 @@ spec:
       enabled: true
     k8sNetworkPolicy:
       enabled: true
-    # Nested: a dotted key is one literal the chart never reads.
     operator:
       prometheus:
         enabled: true
@@ -96,16 +91,12 @@ spec:
       enabled: true
     prometheus:
       enabled: true
-      # The chart also keys the cilium-agent metrics Service off this.
       serviceMonitor:
         enabled: true
-        # The chart defaults to 10s; nothing else is scraped faster than 30s.
         interval: 30s
         labels:
           release: prom-stack
         metricRelabelings:
-          # Same trim as folly: these families are ~45% of each agent's series
-          # and appear on no dashboard.
           - action: drop
             sourceLabels: [__name__]
             regex: cilium_(hive_|k8s_client_|k8s_workqueue_|agent_api_process_time_).*
@@ -126,7 +117,6 @@ spec:
             labels:
               release: prom-stack
       metrics:
-        # Drops, DNS, TCP and L7 per node, which the shipped hubble dashboards read.
         serviceMonitor:
           enabled: true
           interval: 30s

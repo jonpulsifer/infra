@@ -1,8 +1,4 @@
 #!/bin/sh
-# Writes this image's Alpine to DISK: a GPT with an EFI system partition that holds the signed UKI
-# and an ext4 root labelled alpine-root (the label the UKI's command line names), then unpacks
-# PAYLOAD, the node's own files, over the root and adds a firmware boot entry named Alpine. It runs
-# with /dev and efivarfs from HookOS and no network.
 set -eu
 log() {
   echo "install-alpine: $*"
@@ -50,7 +46,6 @@ release=$(cat "$mnt/etc/alpine-release")
 mount "${part}1" "$mnt/boot/efi"
 mkdir -p "$mnt/boot/efi/EFI/Linux" "$mnt/boot/efi/EFI/BOOT"
 cp /alpine.efi "$mnt/boot/efi/EFI/Linux/alpine.efi"
-# The removable-media path boots the disk when the firmware has lost every boot entry.
 cp /alpine.efi "$mnt/boot/efi/EFI/BOOT/BOOTX64.EFI"
 sync
 umount "$mnt/boot/efi" "$mnt"

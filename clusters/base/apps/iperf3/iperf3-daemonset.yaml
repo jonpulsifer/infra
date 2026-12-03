@@ -16,8 +16,6 @@ spec:
         app.kubernetes.io/name: iperf3
         app.kubernetes.io/part-of: netbench
     spec:
-      # Each node serves at <node-ip>:5201, so tests cross the real wire, the
-      # VLAN router and the site tunnel, not the Cilium overlay.
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       automountServiceAccountToken: false
@@ -37,7 +35,6 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["iperf3", "--server", "--port", "5201"]
           env:
-            # iperf3 creates a short-lived stream buffer with mkstemp(3).
             - name: TMPDIR
               value: /tmp
           ports:

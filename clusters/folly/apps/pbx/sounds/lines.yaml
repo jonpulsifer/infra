@@ -1,9 +1,5 @@
-# The folly PBX's own prompts. `mise run pbx:voices` renders each line to
-# <id>.ulaw beside this file, and the pbx-sounds ConfigMap serves them.
 voices:
-  # Rowbutt's voice, for the PBX itself.
   house: &house cjVigY5qzO86Huf0OWal
-  # Bill, a stock ElevenLabs voice labelled old, male and American.
   lenny: &lenny pqHfZKP75CvOlQylNhV4
 
 lines:
@@ -17,7 +13,6 @@ lines:
     voice_id: *house
     text: Thanks for calling. Goodbye!
 
-  # The Endless Queue, with hold music between lines.
   - id: queue-caller-eleven
     voice_id: *house
     text: You are caller number eleven. Your call is important to us, but not that important.
@@ -49,7 +44,6 @@ lines:
     voice_id: *house
     text: You're doing great. Most callers give up by now.
 
-  # Robo-Lenny: a polite old man who is very glad you called.
   - id: lenny-hello
     voice_id: *lenny
     text: Hello? Oh, hi, sorry, I was out in the garden. Who's this?

@@ -1,4 +1,3 @@
-/* infra wiki client: theme, mobile nav, search, code copy, scrollspy, graph. No deps. */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];

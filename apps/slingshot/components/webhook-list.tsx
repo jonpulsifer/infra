@@ -8,7 +8,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import type { Webhook } from '@/lib/types';
 import { CopyButton } from './copy-button';
 
-// Reads the origin after mount, so the server and client renders match.
 function WebhookLinkCopyButton({
   projectSlug,
   webhookId,

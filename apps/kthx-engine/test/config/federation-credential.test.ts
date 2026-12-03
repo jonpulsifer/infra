@@ -1,7 +1,3 @@
-/**
- * Federation comes from the deployment's mounted `external_account` credential,
- * and the manifest has no key that could restate it.
- */
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import {
@@ -50,8 +46,6 @@ describe('the credential the deployment mounts', () => {
   });
 
   test('a named credential that is not mounted is an error, not an absence', async () => {
-    // A broken mount fails loudly, never reading as an installation with no
-    // cloud.
     await expect(
       loadDeploymentFederation({
         [GCP_CREDENTIALS_VAR]: '/var/run/secrets/spindrift/absent.json',
@@ -60,7 +54,6 @@ describe('the credential the deployment mounts', () => {
   });
 
   test('refuses a service account key file wearing the same shape', () => {
-    // A key file matches every other field, so `type` is what refuses it.
     expect(() =>
       parseFederationCredential(
         JSON.stringify({
@@ -92,7 +85,6 @@ describe('the credential the deployment mounts', () => {
 
 describe('the manifest cannot restate it', () => {
   test('there is no key to write it into', () => {
-    // `cloud` comes only from the deployment.
     expect(installationManifestSchema.shape).not.toHaveProperty('cloud');
     expect(Object.keys(installationManifestSchema.shape.charts.shape)).toEqual([
       'app',
@@ -100,7 +92,6 @@ describe('the manifest cannot restate it', () => {
   });
 
   test('a document that carries one anyway is refused', async () => {
-    // The schema is strict, so a restated key fails to parse.
     const document = Bun.YAML.parse(await Bun.file(FIXTURE).text()) as Record<
       string,
       unknown
@@ -135,8 +126,6 @@ describe('the manifest cannot restate it', () => {
     expect(resolved.cloud.federation?.tokenPath).toBe(
       '/var/run/secrets/cloud/token',
     );
-    // The join leaves the authored document alone, so no write path stores a
-    // derived value.
     expect(authored).not.toHaveProperty('cloud');
   });
 });

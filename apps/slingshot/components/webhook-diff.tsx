@@ -100,7 +100,6 @@ function getChangedLineSets(oldValue: string, newValue: string) {
       continue;
     }
 
-    // buffer1 holds lines only in the old text, buffer2 lines only in the new.
     if (part.buffer1) {
       for (let i = 0; i < part.buffer1.length; i++) {
         changedOld.add(oldLineIndex + i);

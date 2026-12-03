@@ -1,9 +1,4 @@
 ---
-# Recovers kthx's database from the offsite Garage barman store into a
-# throwaway CNPG Cluster and fails unless kthx's `sites` table has rows. The
-# Cluster is deleted on every exit. No `lolwtf.ca/backup` label:
-# BackupJobStale would hold a monthly job to an eight-day window.
-# KubeJobFailed alerts on a failed drill.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -21,7 +16,6 @@ spec:
   startingDeadlineSeconds: 3600
   jobTemplate:
     spec:
-      # A week to read a failed run.
       ttlSecondsAfterFinished: 604800
       backoffLimit: 0
       activeDeadlineSeconds: 5400
@@ -31,8 +25,6 @@ spec:
             app.kubernetes.io/name: restore-drill
             app.kubernetes.io/part-of: backups
         spec:
-          # OnFailure deletes the retried pod when `backoffLimit` is spent, so no
-          # log survives. Never keeps each failed attempt.
           restartPolicy: Never
           serviceAccountName: restore-drill
           securityContext:

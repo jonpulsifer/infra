@@ -24,7 +24,6 @@ let cachedAuthClient: ExternalAccountClient | null = null;
 let cachedDefaultFirestore: Firestore | null = null;
 let cachedExternalFirestore: Firestore | null = null;
 
-// gRPC PERMISSION_DENIED (7) and UNAUTHENTICATED (16), then HTTP statuses.
 const UNAVAILABLE_CODES = new Set<number | string>([7, 16, 401, 403, 404]);
 
 const UNAVAILABLE_MESSAGES = [
@@ -32,15 +31,12 @@ const UNAVAILABLE_MESSAGES = [
   'Caller does not have permission',
   'unauthorized',
   'UNAUTHENTICATED',
-  // Credentials could not be obtained at all.
   'Could not load the default credentials',
   'Getting metadata from plugin failed',
   'invalid_grant',
   'invalid_rapt',
 ];
 
-// True for a missing, expired or unauthorized credential. Callers degrade to
-// empty results so a build without credentials still completes.
 export const isFirestoreUnavailableError = (error: unknown) => {
   const err = error as { code?: number | string; message?: string } | null;
   if (!err) return false;
@@ -63,8 +59,6 @@ function getAuthClient(): ExternalAccountClient {
   return cachedAuthClient;
 }
 
-// On Vercel, Firestore authenticates with the Vercel OIDC token through
-// workload identity federation; elsewhere it uses default credentials.
 export async function getFirestore(): Promise<Firestore> {
   if (IS_VERCEL) {
     if (!cachedExternalFirestore) {

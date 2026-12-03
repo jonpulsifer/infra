@@ -13,30 +13,22 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/netbox"
 )
 
-// SpireNode is one node the SPIRE server registers: the CN of its LDevID and
-// the EK hashes its agent may attest with.
 type SpireNode struct {
 	Name     string   `json:"name"`
 	EKHashes []string `json:"ek_hashes"`
 }
 
-// RevokedNode is a retired node whose agents the SPIRE server bans: by the
-// CN of any LDevID, by the SHA-1 fingerprint of the LDevID fleetd holds, and
-// by its EK hashes.
 type RevokedNode struct {
 	Name     string   `json:"name"`
 	EKHashes []string `json:"ek_hashes"`
 	LDevIDs  []string `json:"ldevids"`
 }
 
-// SpireNodes is the file the applier on the SPIRE server reads.
 type SpireNodes struct {
 	Nodes   []SpireNode   `json:"nodes"`
 	Revoked []RevokedNode `json:"revoked"`
 }
 
-// Identity is one machine's record in fleetd's store: its LDevID's SHA-1
-// fingerprint and notAfter, empty when it holds none, and its EK hashes.
 type Identity struct {
 	Machine     string
 	Fingerprint string
@@ -50,16 +42,6 @@ var (
 	spireFingerprint = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// SpireNodesOf lists the devices whose identity SPIRE registers: active, with
-// a passing verdict. A device that is not, because it is decommissioning,
-// failed, quarantined or gone from NetBox, is absent, and the applier on the
-// SPIRE server withdraws it.
-//
-// It also lists as revoked each machine fleetd holds a record of whose device
-// is decommissioning, or absent from the devices, which are the live ones, so
-// offline or deleted. Its LDevID is listed until its notAfter. An EK hash a
-// registered node carries is never revoked, so a TPM that moves to a new name
-// keeps its identity.
 func SpireNodesOf(devices []Device, ids []Identity, now time.Time) SpireNodes {
 	out := SpireNodes{Nodes: []SpireNode{}, Revoked: []RevokedNode{}}
 	registered := map[string]bool{}
@@ -101,8 +83,6 @@ func SpireNodesOf(devices []Device, ids []Identity, now time.Time) SpireNodes {
 	return out
 }
 
-// writeSpireNodes writes the pass's file, with no revoked node when fleetd
-// keeps no identities.
 func (r *Reconciler) writeSpireNodes(devices []Device) error {
 	var ids []Identity
 	if r.Identities != nil {
@@ -114,8 +94,6 @@ func (r *Reconciler) writeSpireNodes(devices []Device) error {
 	return writeSpireNodes(r.SpireNodesFile, SpireNodesOf(devices, ids, r.Now()))
 }
 
-// writeSpireNodes replaces the file with the nodes, atomically and only when
-// the content changes.
 func writeSpireNodes(path string, nodes SpireNodes) error {
 	b, err := json.MarshalIndent(nodes, "", "  ")
 	if err != nil {

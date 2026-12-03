@@ -1,9 +1,5 @@
 namespace Lookout;
 
-/// <summary>
-/// The tray talks to the agent over the named pipe <c>lookout</c>: one JSON
-/// request line, one JSON response line, then the agent closes.
-/// </summary>
 public static class Pipe
 {
     public const string Name = "lookout";

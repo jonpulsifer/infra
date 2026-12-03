@@ -1,5 +1,4 @@
 ---
-# `flux_resource_info` is the only per-object reconcile state Prometheus sees.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -15,11 +14,9 @@ spec:
     - port: http
       interval: 60s
       metricRelabelings:
-        # Unqueried label bytes on every series.
         - action: labeldrop
           regex: uid|url
 ---
-# Reconcile latency, queue depth and errors, which the operator's snapshot lacks.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -35,7 +32,6 @@ spec:
     - port: http-prom
       interval: 60s
       metricRelabelings:
-        # folly's TSDB runs near its retention ceiling, and these answer nothing.
         - action: drop
           sourceLabels: [__name__]
           regex: go_.*|promhttp_.*|process_.*

@@ -5,6 +5,4 @@ type: application
 version: 0.6.0
 appVersion: "1"
 annotations:
-  # Read when a Target is pinned. Helm ignores unknown values silently, so a contract
-  # mismatch fails the Target's prerequisites.
   kthx.dev/values-contract: "5"

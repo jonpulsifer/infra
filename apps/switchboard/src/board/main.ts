@@ -21,11 +21,6 @@ function readPlan(path: string) {
   return plan;
 }
 
-/**
- * The board: reads the lines from pjsip.conf, polls the PBX's ARI lists, and
- * serves the page. The port opens at once, so the page can say the PBX is
- * unreachable rather than the pod never becoming ready.
- */
 export async function startBoard(
   env: Record<string, string | undefined>,
   log: Log,
@@ -35,8 +30,6 @@ export async function startBoard(
   const model = new BoardModel({
     plan,
     recentLimit: config.recentLimit,
-    // One line per finished call for the pod log. The caller's number and
-    // name, and the number a handset dialled, stay on the page.
     onEnded: (call) =>
       log.info('call ended', {
         direction: call.direction,
@@ -52,8 +45,6 @@ export async function startBoard(
   Bun.serve({
     port: config.port,
     hostname: '0.0.0.0',
-    // An open event stream is idle between pings; Bun's default of 10 s
-    // would close it before the 15 s heartbeat.
     idleTimeout: 60,
     fetch: app.fetch,
   });

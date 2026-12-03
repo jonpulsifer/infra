@@ -131,7 +131,6 @@ describe('the detection ladder', () => {
   });
 
   test('kthx.yaml wins over a spindrift.yaml beside it', async () => {
-    // The legacy file here says `service`; only `kthx.yaml` is read.
     const result = await detectScope({
       tree: fixture('both-files'),
       source: { kind: 'repo', subpath: '.' },
@@ -147,7 +146,6 @@ describe('the detection ladder', () => {
   });
 
   test('a subpath Dockerfile copying from beside itself names its own directory as the context', async () => {
-    // The build routes use this same rule, so the sentence names the context.
     const result = await detectScope({
       tree: fixture('vendored-standalone'),
       source: { kind: 'repo', subpath: 'apps/ddns' },
@@ -351,8 +349,6 @@ describe('the detection ladder', () => {
   });
 });
 
-// vercel build does no detection of its own: a wrong or missing slug builds
-// the project as "Other", a green build that serves the app's own sources.
 describe('the Vercel framework a package.json implies', () => {
   const of = (dependencies: Record<string, string>) =>
     vercelFrameworkOf(JSON.stringify({ dependencies }));
@@ -364,13 +360,11 @@ describe('the Vercel framework a package.json implies', () => {
   });
 
   test('takes the current major’s slug where the platform kept the old one', () => {
-    // The sveltekit and docusaurus slugs name the previous major.
     expect(of({ '@sveltejs/kit': '2.0.0' })).toBe('sveltekit-1');
     expect(of({ '@docusaurus/core': '3.0.0' })).toBe('docusaurus-2');
   });
 
   test('keeps the preset table’s order, so the specific framework wins', () => {
-    // A SvelteKit app also depends on Vite; vite would drop its server routes.
     expect(of({ '@sveltejs/kit': '2.0.0', vite: '5.0.0' })).toBe('sveltekit-1');
   });
 

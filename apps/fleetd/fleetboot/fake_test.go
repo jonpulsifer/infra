@@ -18,7 +18,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// testPart is one partition a test GPT declares, in 512-byte sectors.
 type testPart struct {
 	typ, guid   string
 	first, last uint64
@@ -39,8 +38,6 @@ func guidBytes(t *testing.T, s string) []byte {
 	return out
 }
 
-// makeGPT builds a disk image of sectors 512-byte sectors with a protective
-// MBR, the primary GPT and the partitions' table entries.
 func makeGPT(t *testing.T, sectors int64, parts []testPart) []byte {
 	t.Helper()
 	img := make([]byte, sectors*512)
@@ -78,8 +75,6 @@ const (
 	rootGUID = "11111111-2222-4333-8444-555555555555"
 )
 
-// machine is a fake machine: a sysfs and /dev under a temporary directory,
-// a disk that is a regular file, and a record of every tool run.
 type machine struct {
 	t    *testing.T
 	root string
@@ -89,14 +84,13 @@ type machine struct {
 	ram  string
 	disk string
 
-	mu       sync.Mutex
-	calls    []string
-	block    map[string]bool
-	efiVars  *fakeEFI
-	run      map[string]func(args []string) ([]byte, error)
-	mounts   []string
-	rebooted string
-	// remountErr is efivarfs refusing to turn writable.
+	mu         sync.Mutex
+	calls      []string
+	block      map[string]bool
+	efiVars    *fakeEFI
+	run        map[string]func(args []string) ([]byte, error)
+	mounts     []string
+	rebooted   string
 	remountErr error
 }
 
@@ -119,7 +113,6 @@ func newMachine(t *testing.T, diskBytes int64) *machine {
 	return m
 }
 
-// addDisk adds a whole disk that reports serial, with its device file.
 func (m *machine) addDisk(name, serial string, size int64) string {
 	m.t.Helper()
 	dir := filepath.Join(m.sys, "block", name)
@@ -139,7 +132,6 @@ func (m *machine) addDisk(name, serial string, size int64) string {
 	return dev
 }
 
-// addPart lists partition n of a disk in sysfs, with its device file.
 func (m *machine) addPart(disk string, n int, start, size int64) string {
 	m.t.Helper()
 	name := fmt.Sprintf("%sp%d", disk, n)
@@ -235,8 +227,6 @@ func (m *machine) executor(r Reporter) *Executor {
 	}
 }
 
-// punch makes a range of the disk read as zeros, as a discard that works
-// does.
 func punch(t *testing.T, path string, off, length int64) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -258,7 +248,6 @@ func punch(t *testing.T, path string, off, length int64) {
 	}
 }
 
-// fakeEFI is the firmware's boot variables as efibootmgr shows them.
 type fakeEFI struct {
 	entries []BootEntry
 	order   []string
@@ -325,7 +314,6 @@ func (f *fakeEFI) run(args []string) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// reports records what fleetd would take; failAt makes one report fail.
 type reports struct {
 	mu     sync.Mutex
 	got    []protocol.BootReport
@@ -354,7 +342,6 @@ func (r *reports) phases() []string {
 
 var errUnsupported = errors.New("exit status 1")
 
-// exitErr is a command that exited with a status.
 type exitErr int
 
 func (e exitErr) Error() string { return fmt.Sprintf("exit status %d", int(e)) }

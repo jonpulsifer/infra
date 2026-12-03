@@ -1,5 +1,3 @@
-// The browser command routes are generated from the registry. Every path here
-// refuses before a handler runs; `unreachableContext` throws if one does not.
 import { describe, expect, test } from 'bun:test';
 import { commandNames, isCommandName } from '../../src/commands/registry.ts';
 import type { Principal } from '../../src/commands/types.ts';
@@ -62,7 +60,6 @@ describe('the route table is the registry', () => {
   });
 
   test('the prefix carries no version', () => {
-    // The surface is internal and unversioned; a `/v1` invites outside callers.
     expect(COMMAND_PATH_PREFIX).not.toMatch(/v\d/);
   });
 
@@ -80,8 +77,6 @@ describe('each command answers on its own route', () => {
   for (const name of commandNames) {
     test(`${name} reaches the command layer`, async () => {
       const handler = routes[pathFor(name)]!;
-      // An array fails every command's schema, so INVALID_INPUT proves the route
-      // reached `dispatch`; a name the registry lacks answers UNKNOWN_COMMAND.
       const response = await handler(post(pathFor(name), []));
 
       expect(response.status).toBe(422);
@@ -109,7 +104,6 @@ describe('the surface is session-authenticated', () => {
   }
 
   test('and rejects before it builds a context', async () => {
-    // `anonymous.context` throws, so a 401 proves the session check runs first.
     const name = commandNames[0]!;
     const response = await routes[pathFor(name)]!(post(pathFor(name)));
     expect(response.status).toBe(401);

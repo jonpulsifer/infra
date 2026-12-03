@@ -1,8 +1,3 @@
-/**
- * Nova Scotia's daily burn restrictions. The BurnSafe page has no API: its
- * county table is the data, one `<tr id="<County>-County">` row per county
- * with a `status-<level>` cell and the rule in a <p>.
- */
 import type { Upstream } from './upstream.ts';
 
 export const BURNSAFE_URL = 'https://novascotia.ca/burnsafe/';
@@ -19,7 +14,6 @@ export interface BurnSafe {
   source: string;
 }
 
-// The levels the page's legend defines.
 const RULES: Record<string, string> = {
   burn: 'Burning allowed 2 pm to 8 am',
   restricted: 'Burning allowed 7 pm to 8 am',
@@ -50,7 +44,6 @@ export function parseBurnSafe(html: string): BurnSafe {
   };
 }
 
-/** The page changes at 8 am and 2 pm, so ten minutes stale is fine. */
 export async function burnSafe(
   upstream: Upstream,
   county?: string,

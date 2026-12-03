@@ -1,6 +1,3 @@
-# NetBox, folly's asset and lifecycle record, with local PostgreSQL and Redis. Tailscale serve is
-# its only way in: nginx serves the static files and proxies gunicorn on loopback, and a nightly
-# job copies a database dump and the media directory to the site's Garage bucket `netbox`.
 {
   config,
   lib,
@@ -16,16 +13,12 @@ let
   tailscale = "${config.services.tailscale.package}/bin/tailscale";
 
   host = "${config.networking.hostName}.${fleet.tailnet}";
-  # The other anchors are no tailnet peers of this host, so they reach NetBox on the Anchor
-  # network instead (fleetd on spore, nix/services/fleetd.nix).
   anchorAddr = lab.hosts.${config.networking.hostName};
   anchorPeers = lib.attrValues (
     lib.filterAttrs (name: _: name != config.networking.hostName) {
       inherit (lab.hosts) capsule spore forge;
     }
   );
-  # Atlantis on offsite reaches the API from its node, VIP and pod ranges, which arrive over the
-  # Site Magic tunnel unmasqueraded, as they reach capsule's ssh.
   offsite = (lib.importJSON ../../clusters/offsite/config/cluster-topology.json).data;
   offsiteSources = [
     offsite.K8S_NODE_CIDR
@@ -75,7 +68,6 @@ in
 {
   services.netbox = {
     enable = true;
-    # Upgrades run migrations on the next start; move the pin on purpose.
     package = pkgs.netbox_4_5;
     secretKeyFile = secret "netbox/secret-key";
     apiTokenPeppersFile = secret "netbox/api-token-pepper";
@@ -97,13 +89,10 @@ in
         anchorAddr
       ];
       CSRF_TRUSTED_ORIGINS = [ "https://${host}" ];
-      # fleetd honours an approved EK binding only while the changelog record of Terraform's
-      # write survives, so the changelog is kept for good.
       CHANGELOG_RETENTION = 0;
     };
   };
 
-  # A major version change needs a dump and restore, so the default never moves under the data.
   services.postgresql.package = pkgs.postgresql_17;
 
   sops.secrets = {
@@ -136,7 +125,6 @@ in
         }
       ];
       locations."/static/".alias = "${cfg.dataDir}/static/";
-      # Tailscale serve terminates TLS, so the origin the browser sees is https.
       locations."/" = {
         proxyPass = "http://${cfg.listenAddress}:${toString cfg.port}";
         extraConfig = ''
@@ -157,7 +145,6 @@ in
         "tailscaled.service"
         "nginx.service"
       ];
-      # tailscale serve fails until tailscaled is logged in; keep retrying.
       startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "oneshot";

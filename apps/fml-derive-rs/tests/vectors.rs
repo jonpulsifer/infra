@@ -1,5 +1,3 @@
-//! Every published vector in SPEC.md, transcribed from the spec text.
-
 use fml_derive::*;
 
 fn hx(s: &str) -> Vec<u8> {
@@ -13,9 +11,7 @@ fn s32(v: Vec<u8>) -> [u8; 32] {
 struct Leaf {
     path: &'static str,
     okm: &'static str,
-    /// Ed25519 public key, age recipient or mnemonic, per the leaf's declared type.
     mapped: &'static str,
-    /// Only the age leaf publishes an identity string.
     identity: &'static str,
 }
 
@@ -193,7 +189,6 @@ fn spec_11_vectors() {
                     v.name,
                     leaf.path
                 );
-                // The full chain from the master must agree with the two steps.
                 assert_eq!(
                     derive_leaf_from_master(&master, leaf.path, 32).unwrap(),
                     okm,
@@ -253,7 +248,6 @@ fn spec_11_vectors() {
     }
 }
 
-/// Vector C's master is `SHA-256("Folly Mountain Laboratories")`.
 #[test]
 fn spec_11_vector_c_master_provenance() {
     use sha2::{Digest, Sha256};
@@ -263,7 +257,6 @@ fn spec_11_vector_c_master_provenance() {
     );
 }
 
-/// Vector D: a version bump rotates, and L=32 output is a prefix of L=64.
 #[test]
 fn spec_11_vector_d() {
     let master = hx("0000000000000000000000000000000000000000000000000000000000000000");
@@ -312,7 +305,6 @@ fn spec_11_vector_d() {
     );
 }
 
-/// RFC 5869 test case 1. Pins HKDF and the salt/IKM argument order.
 #[test]
 fn spec_10_rfc5869_case_1() {
     use hkdf::Hkdf;
@@ -335,8 +327,6 @@ fn spec_10_rfc5869_case_1() {
     );
 }
 
-/// The age specification's example pair, encode direction only: this crate has
-/// no Bech32 decoder.
 #[test]
 fn spec_10_age_example_pair() {
     let identity = [0x42u8; 32];
@@ -350,7 +340,6 @@ fn spec_10_age_example_pair() {
     );
 }
 
-/// BIP-39's own vectors at both ends of the entropy range.
 #[test]
 fn spec_10_bip39_reference_vectors() {
     let want12 = format!("{} about", ["abandon"; 11].join(" "));
@@ -360,7 +349,6 @@ fn spec_10_bip39_reference_vectors() {
     assert_eq!(bip39_mnemonic(&[0xffu8; 32]).unwrap(), want24);
 }
 
-/// The wordlist is pinned by content.
 #[test]
 fn spec_10_wordlist_identity() {
     let w = wordlist().unwrap();
@@ -372,7 +360,6 @@ fn spec_10_wordlist_identity() {
 #[test]
 fn spec_9_rejects_bad_paths() {
     let bad = [
-        // charset
         "fml/Infra/v1",
         "fml/in_fra/v1",
         "fml/in.fra/v1",
@@ -380,14 +367,11 @@ fn spec_9_rejects_bad_paths() {
         "fml/inf\u{00e9}ra/v1",
         "fml/1nfra/v1",
         "fml/-infra/v1",
-        // separators
         "/fml/infra/v1",
         "fml/infra/v1/",
         "fml//infra/v1",
         "",
-        // root component
         "not-fml/infra/v1",
-        // versions
         "fml/infra/v0",
         "fml/infra/v01",
         "fml/infra/V1",
@@ -399,7 +383,6 @@ fn spec_9_rejects_bad_paths() {
         assert!(components(p).is_err(), "expected {p:?} to be rejected");
     }
 
-    // Bounds.
     let long = format!("fml/{}/v1", "a".repeat(125));
     assert!(
         components(&long).is_err(),
@@ -411,7 +394,6 @@ fn spec_9_rejects_bad_paths() {
         "over 16 components must be rejected"
     );
 
-    // Shape.
     assert!(validate_branch_path("fml/infra/v1/pki/root/v1").is_err());
     assert!(validate_branch_path("fml/v1").is_err());
     assert!(validate_leaf_path("fml/infra/v1").is_err());
@@ -421,18 +403,14 @@ fn spec_9_rejects_bad_paths() {
     );
 }
 
-/// A leaf must descend from the branch its secret came from.
 #[test]
 fn spec_3_4_leaf_must_descend_from_branch() {
     let secret = [0u8; 32];
     assert!(derive_leaf(&secret, "fml/wallet/v1", "fml/infra/v1/pki/root/v1", 32).is_err());
-    // A sibling prefix that shares a string prefix but not a component boundary.
     assert!(derive_leaf(&secret, "fml/infra/v1", "fml/infra/v11/pki/root/v1", 32).is_err());
     assert!(derive_leaf(&secret, "fml/infra/v1", "fml/infra/v1/pki/root/v1", 32).is_ok());
 }
 
-/// Length is the library's only master check. Constant masters are the
-/// ceremony's to reject, because vector A uses the all-zero master.
 #[test]
 fn spec_9_master_seed_length() {
     assert!(derive_branch(&[0u8; 31], "fml/infra/v1").is_err());

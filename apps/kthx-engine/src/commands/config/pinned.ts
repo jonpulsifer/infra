@@ -1,7 +1,3 @@
-/**
- * Reads a Component@Target's config as a pinned document and its version. It
- * selects keys and pins only, never values; deploys record this version.
- */
 import { and, eq } from 'drizzle-orm';
 import type { ConfigScope } from '../../adapters/store/contract.ts';
 import type { Database } from '../../db/client.ts';
@@ -22,7 +18,6 @@ import {
 
 export interface PinnedConfig {
   readonly document: ConfigDocument;
-  /** Defined for an empty document too. */
   readonly version: string;
 }
 
@@ -51,7 +46,6 @@ export async function readPinnedConfig(
   return { document, version: await configVersionOf(document) };
 }
 
-/** Null when the Component or Target does not exist. */
 export async function configScopeFor(
   db: Database,
   componentId: string,

@@ -11,14 +11,10 @@ import (
 	"time"
 )
 
-// serial is a random 128-bit certificate serial number.
 func serial() (*big.Int, error) {
 	return rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 }
 
-// issuingPrefix names the issuing CA that OpenBao holds, folly-issuing-ca.pem,
-// signed by the root directly: the intermediate's pathLen 1 leaves no room for
-// the CAs beneath it.
 const issuingPrefix = "folly-issuing-ca"
 
 type signCAOpts struct {
@@ -53,8 +49,6 @@ func readCSR(path string) (*x509.CertificateRequest, error) {
 	return nil, fmt.Errorf("%s: no certificate request", path)
 }
 
-// runSignCA signs a CA's certificate request with the root key: the one
-// ceremony-side step of the OpenBao PKI, where the key never leaves the server.
 func runSignCA(o signCAOpts, out io.Writer) error {
 	root, err := readCert(filepath.Join(o.certsDir, "fml-root.pem"))
 	if err != nil {
@@ -80,7 +74,6 @@ func runSignCA(o signCAOpts, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// The request proves possession of the key it carries.
 	if err := csr.CheckSignature(); err != nil {
 		return fmt.Errorf("%s: %w", o.csrPath, err)
 	}

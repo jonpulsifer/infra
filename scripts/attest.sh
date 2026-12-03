@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Lists the intakes that wait on fleetd, and prints the nodes-file lines that would approve a
-# waiting claim, through `tailscale serve` on spore's tailnet name, port 8445. A claim is
-# unauthenticated: whoever knows a serial can make one, so approve authorizes nothing. It prints
-# the claim's EK hashes as the lines of the node's entry in the nodes file, for the owner to
-# compare with evidence of the chassis before a pull request adds them. ATTEST_ADMIN_URL names
-# another server.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

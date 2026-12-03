@@ -1,10 +1,3 @@
-# Counts the requests tsidp refuses, from its journal, for node-exporter. At -log=info tsidp logs
-# no request it answers: only a refusal, as `HTTP error status=<n> method=<m> path=<p> code=<c>
-# desc=<d>` at WARN (401, 403) or ERROR (500). A 400, such as the invalid_grant a stale refresh token
-# gets after a restart, logs only at debug. A refusal of /authorize, the admin UI, /clients or
-# /register carries desc="not allowed over funnel" or "not available over funnel", the one mark of
-# a Funnel request; any other refusal's route is unknown. -log=debug would add the authorize
-# redirect, whose URL holds the code, so info stays. Nothing here runs until services.tsidp does.
 {
   config,
   lib,
@@ -31,8 +24,6 @@ let
     "other"
   ];
 
-  # Adds this run's refusals to the stored counts and prints every via, path and error, so each
-  # series exists at 0 before its first refusal and a first increase is seen.
   count = pkgs.writeText "tsidp-tripwires.awk" ''
     function field(name,    v) {
       if (!match($0, " " name "=(\"[^\"]*\"|[^ ]*)")) return ""

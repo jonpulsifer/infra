@@ -1,7 +1,3 @@
-/**
- * The App workspace: the running App in the hero, then Overview (what is
- * running), Releases, and Config (what the next release will be).
- */
 import { ChevronRight, ExternalLink, Lock } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type {
@@ -69,7 +65,6 @@ import {
 } from './new/summary.tsx';
 import { Releases } from './releases.tsx';
 
-/** `pendingRelease` names the Targets still serving the previous reach. */
 export type SetReach = (change: {
   readonly componentId: string;
   readonly reach: Reach;
@@ -79,10 +74,6 @@ export type SetReach = (change: {
   | { readonly ok: false; readonly message: string }
 >;
 
-/**
- * `schedule` is sent only for a job, since the command's union is strict.
- * `command` absent means the image's own entrypoint.
- */
 export type CreateComponent = (create: {
   readonly name: string;
   readonly kind: ComponentKind;
@@ -92,10 +83,6 @@ export type CreateComponent = (create: {
   { readonly ok: true } | { readonly ok: false; readonly message: string }
 >;
 
-/**
- * `supply` carries values for keys that will not follow, so they commit with
- * the move. `demanded` is the keys a refusal asks for.
- */
 export type MoveComponent = (move: {
   readonly componentId: string;
   readonly targetId: string;
@@ -109,10 +96,6 @@ export type MoveComponent = (move: {
     }
 >;
 
-/**
- * Retires one (Component, Target) pair, since a move leaves two serving.
- * `destroyed` is false when there was no workload to tear down.
- */
 export type UnplaceComponent = (pair: {
   readonly componentId: string;
   readonly targetId: string;
@@ -121,14 +104,12 @@ export type UnplaceComponent = (pair: {
   | { readonly ok: false; readonly message: string }
 >;
 
-/** Sends the wanted state, so two racing presses agree on the result. */
 export type SetAutoDeploy = (
   autoDeploy: boolean,
 ) => Promise<
   { readonly ok: true } | { readonly ok: false; readonly message: string }
 >;
 
-/** Locks deploys with a reason; `null` unlocks. */
 export type SetLock = (
   reason: string | null,
 ) => Promise<
@@ -137,25 +118,18 @@ export type SetLock = (
 
 export type SetDomain = (choice: {
   readonly componentId: string;
-  /** The label, `@` for the zone itself, or null to have no name of its own. */
   readonly label: string | null;
-  /** The zone to pin to, or null to take the first that serves its reach. */
   readonly zone: string | null;
 }) => Promise<
   { readonly ok: true } | { readonly ok: false; readonly message: string }
 >;
 
-/** `null` clears the choice back to rank order. */
 export type SetBuildRoute = (
   route: string | null,
 ) => Promise<
   { readonly ok: true } | { readonly ok: false; readonly message: string }
 >;
 
-/**
- * `env` is this run's parameters; `runComponent` refuses a name that config
- * already sets.
- */
 export type RunJob = (
   env?: Readonly<Record<string, string>>,
 ) => Promise<
@@ -166,7 +140,6 @@ export type RestartService = () => Promise<
   { readonly ok: true } | { readonly ok: false; readonly message: string }
 >;
 
-/** Writes and removes keys in one call; setting an existing key overwrites it. */
 export type SetConfig = (change: {
   readonly entries: readonly { key: string; value: string }[];
   readonly removals: readonly string[];
@@ -214,23 +187,19 @@ export function Workspace({
   onUploadArchive,
 }: {
   view: WorkspaceView;
-  /** Pass both or neither: the upload command spends the staged digest. */
   onStageArchive?: StageArchive;
   onUploadArchive?: SubmitUpload;
   onDeploy?: () => void;
-  /** Always starts a Build, whatever is already built. */
   onRebuild?: () => void;
   deploying?: boolean;
   onNavigate?: (path: string) => void;
   deletion?: AppDeletionControls;
   onSetReach?: SetReach;
   onSetConfig?: SetConfig;
-  /** Selects another Component of this App, by name. */
   onSelectComponent?: (component: string) => void;
   onCreateComponent?: CreateComponent;
   onMoveComponent?: MoveComponent;
   onUnplaceComponent?: UnplaceComponent;
-  /** The Targets a move picks from. Move is not offered while this is empty. */
   targets?: readonly TargetListItem[];
   onRunJob?: RunJob;
   onRestartService?: RestartService;
@@ -239,17 +208,10 @@ export function Workspace({
   onSetBuildRoute?: SetBuildRoute;
   onSetDomain?: SetDomain;
   onAttachDatastore?: AttachDatastore;
-  /** `null` stops following. */
   onFollowExecution?: (execution: string | null) => void;
-  /** The lines of whichever run is being followed. */
   executionLines?: readonly LogLine[];
-  /**
-   * ponytail: the tab lives in state, since `app.tsx` reads everything after
-   * `/apps/` as the App name. A tab is not linkable and survives no reload.
-   */
   tab?: WorkspaceTab;
 }) {
-  // A view with no `componentId` is showing the App's first Component.
   const selected =
     view.components.find((component) => component.id === view.componentId) ??
     view.components[0];
@@ -263,7 +225,6 @@ export function Workspace({
         title={view.app}
         actions={
           <>
-            {/* By id: two Apps can share a name. */}
             {deletion && view.appId ? (
               <DeleteAppButton
                 appId={view.appId}
@@ -272,7 +233,6 @@ export function Workspace({
                 label
               />
             ) : null}
-            {/* A job has no address, and an empty href reloads this screen. */}
             {view.url === '' ? null : (
               <Button variant="outline" asChild>
                 <a
@@ -293,8 +253,6 @@ export function Workspace({
                 Rebuild
               </Button>
             ) : null}
-            {/* "Deploy" for every kind: for a job it places the CronJob without
-                running it. Run now is on the runtime card. */}
             <Button onClick={onDeploy} disabled={deploying}>
               {deploying ? 'Deploying...' : 'Deploy'}
             </Button>
@@ -310,17 +268,13 @@ export function Workspace({
         {...(onSetLock === undefined ? {} : { onSetLock })}
       />
 
-      {/* Above the tabs, so a failure or drift shows on every tab. */}
       {view.diagnosis ? (
         <DiagnosisPanel
           diagnosis={view.diagnosis}
-          // This screen does not read whether an older release is still up;
-          // the release screen says so.
           previousReleaseServing={false}
           url={view.url}
         />
       ) : null}
-      {/* A faulty release's drift is what the soak judged, so the drift panel yields. */}
       {view.drift && !view.faulty ? (
         <DriftPanel
           drift={view.drift}
@@ -364,7 +318,6 @@ export function Workspace({
             </Topology>
           )}
           <div className="grid gap-4 md:grid-cols-2">
-            {/* Un-sliced: `getAppWorkspace` already bounds the entries. */}
             <Activity entries={view.activity} onNavigate={onNavigate} />
             <Runtime
               view={view}
@@ -392,9 +345,7 @@ export function Workspace({
 
       {current === 'config' ? (
         <>
-          {/* By id: two Apps can share a name. */}
           {view.appId === undefined ? null : <SourceSection app={view.appId} />}
-          {/* No options for an archive App or one with no Target placed yet. */}
           {view.buildRouteOptions.length > 0 && onSetBuildRoute ? (
             <BuildRoutePicker
               buildRoute={view.buildRoute}
@@ -445,13 +396,8 @@ const TABS = [
   { id: 'config', label: 'Config' },
 ] as const satisfies readonly { id: WorkspaceTab; label: string }[];
 
-/**
- * Names the Component, since everything beside it is that Component's. A LIVE
- * one with no address reads "deployed": a job or unrouted service never serves.
- */
 function heroHeadline(view: WorkspaceView, component?: ComponentView): string {
   const subject = component?.name ?? 'Your App';
-  // The soak's verdict outranks a live address.
   if (view.faulty) return `${subject} is faulty`;
   if (view.url === '') {
     return view.phase === 'LIVE'
@@ -471,13 +417,11 @@ function Hero({
   onSetLock,
 }: {
   view: WorkspaceView;
-  /** Absent for an App with no Components yet. */
   component?: ComponentView;
   onNavigate?: (path: string) => void;
   onSetAutoDeploy?: SetAutoDeploy;
   onSetLock?: SetLock;
 }) {
-  // `release` names the Deploy where there is one, else the Build.
   const releasePath =
     view.latestDeployId !== undefined
       ? `/deploys/${view.latestDeployId}`
@@ -485,7 +429,6 @@ function Hero({
         ? `/builds/${view.latestBuildId}`
         : null;
 
-  // An App with no repository connected has no `source.url`, so no commit links.
   const repo = view.source?.url;
   const commitUrl = (sha: string) =>
     repo === undefined ? {} : { href: `${repo}/commit/${sha}` };
@@ -507,7 +450,6 @@ function Hero({
         <p className="text-xl font-semibold tracking-tight">
           {heroHeadline(view, component)}
         </p>
-        {/* An empty href reloads this screen. */}
         {view.url === '' ? null : (
           <a
             href={normaliseUrl(view.url)}
@@ -547,8 +489,6 @@ function Hero({
             ) : null}
           </div>
         ) : null}
-        {/* The adopted commit is ahead of the serving one. Deploy alone would
-            place the artifact already built, so Rebuild is what ships it. */}
         {view.source?.pending ? (
           <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span className="font-mono">{view.source.branch}</span> is at{' '}
@@ -592,19 +532,16 @@ function Hero({
         />
       </div>
 
-      {/* The negative margins run the top rule to the card's edges. */}
       {policy ? (
         <div className="-mx-5 -mb-5 mt-1 flex basis-full flex-wrap items-center gap-3 border-t border-border-soft px-5 py-3">
           <Eyebrow>Deploy policy</Eyebrow>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {/* `autoDeploy` is null for an archive App, which receives no push. */}
             {view.autoDeploy !== null && onSetAutoDeploy ? (
               <AutoDeployToggle
                 autoDeploy={view.autoDeploy}
                 onSetAutoDeploy={onSetAutoDeploy}
               />
             ) : null}
-            {/* Only while unlocked: the banner above lifts a lock. */}
             {view.lock === undefined && onSetLock ? (
               <LockControl onSetLock={onSetLock} />
             ) : null}
@@ -615,7 +552,6 @@ function Hero({
   );
 }
 
-/** Read-only without `onSetLock`: the lock explains why Deploy refuses. */
 function LockBanner({
   lock,
   onSetLock,
@@ -665,10 +601,6 @@ function LockBanner({
   );
 }
 
-/**
- * Locks deploys by hand. The reason is required: the banner shows it to
- * whoever meets the refusal next.
- */
 function LockControl({ onSetLock }: { onSetLock: SetLock }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -738,7 +670,6 @@ function LockControl({ onSetLock }: { onSetLock: SetLock }) {
   );
 }
 
-/** Names each unmet prerequisite. The Targets screen composes the fix. */
 function Prerequisites({
   met,
   unmet,
@@ -802,7 +733,6 @@ function Prerequisites({
   );
 }
 
-/** Optimistic: the label flips at once and reverts if the command refuses. */
 function AutoDeployToggle({
   autoDeploy,
   onSetAutoDeploy,
@@ -836,7 +766,6 @@ function AutoDeployToggle({
         type="button"
         onClick={flip}
         disabled={saving}
-        // A standing state, which screen readers announce as a switch.
         role="switch"
         aria-checked={on}
         className={cn(
@@ -847,8 +776,6 @@ function AutoDeployToggle({
             : 'border-border text-muted-foreground hover:border-primary hover:text-foreground',
         )}
       >
-        {/* The track and thumb animate only transform and background-color,
-            so a press never reflows the row. */}
         <span
           aria-hidden="true"
           className={cn(
@@ -874,10 +801,6 @@ function AutoDeployToggle({
   );
 }
 
-/**
- * The "Rank order" tile sends `null`. Optimistic, like
- * {@link AutoDeployToggle}: the tile reverts if the command refuses.
- */
 function BuildRoutePicker({
   buildRoute,
   options,
@@ -981,7 +904,6 @@ function SectionHeader({
         <Eyebrow>{eyebrow}</Eyebrow>
         <h2 className="text-base font-semibold tracking-tight">{title}</h2>
       </div>
-      {/* Both or neither: a verb with no handler is a dead button. */}
       {action && onAction ? (
         <Button
           variant="outline"
@@ -1008,10 +930,6 @@ function Row({
   title: string;
   detail: string;
   trailing?: ReactNode;
-  /**
-   * Makes the badge and text one button. `trailing` stays outside it, since a
-   * button cannot nest another.
-   */
   onSelect?: () => void;
   selected?: boolean;
 }) {
@@ -1044,7 +962,6 @@ function Row({
       ) : (
         body
       )}
-      {/* The chevron promises a destination, so only a pressable row draws one. */}
       {trailing ??
         (onSelect ? (
           <ChevronRight
@@ -1085,10 +1002,6 @@ function Fact({
   );
 }
 
-/**
- * The caller keys this on the Component's id, so a new selection remounts it
- * and the strip rises again.
- */
 function SelectedComponent({ component }: { component: ComponentView }) {
   return (
     <div className="flex flex-wrap items-start gap-x-8 gap-y-3 motion-safe:animate-rise">
@@ -1135,7 +1048,6 @@ function Components({
   onAttachDatastore,
 }: {
   components: readonly ComponentView[];
-  /** Whether uploading is this App's only way to a new release. */
   archiveSourced?: boolean;
   onStageArchive?: StageArchive;
   onUploadArchive?: SubmitUpload;
@@ -1146,17 +1058,13 @@ function Components({
   onMoveComponent?: MoveComponent;
   onUnplaceComponent?: UnplaceComponent;
   targets?: readonly TargetListItem[];
-  /** Every Datastore this App reads through, plus the unattached ones. */
   datastores?: readonly DatastoreView[];
-  /** Opens a Datastore's own screen. */
   onNavigate?: (path: string) => void;
   onAttachDatastore?: AttachDatastore;
 }) {
-  // Separate slots, so opening Move does not cancel Reach.
   const [editing, setEditing] = useState<string | null>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  // Both or neither: a move without Unplace strands the pair it left.
   const movable =
     onMoveComponent && onUnplaceComponent && targets.length > 0
       ? { onMoveComponent, onUnplaceComponent }
@@ -1190,8 +1098,6 @@ function Components({
           </EmptyState>
         ) : null}
         {components.map((component) => {
-          // Offered only where a pair serves: the first Deploy writes a first
-          // placement.
           const moves =
             movable && (component.serving?.length ?? 0) > 0 ? movable : null;
           return (
@@ -1274,10 +1180,6 @@ function Components({
   );
 }
 
-/**
- * The picker offers only unattached stores. Other refusals come back from
- * `attachDatastore`.
- */
 function DatastoreLine({
   datastores,
   onNavigate,
@@ -1370,10 +1272,6 @@ function DatastoreLine({
   );
 }
 
-/**
- * Writes the Component row only: the first Deploy builds and places it.
- * `kind` sets the opening tile, since the test DOM shim cannot press one.
- */
 export function NewComponentForm({
   onCreateComponent,
   onDone,
@@ -1402,7 +1300,6 @@ export function NewComponentForm({
       const result = await onCreateComponent({
         name: created,
         kind,
-        // Only a job takes `schedule`, and an empty string is not a cron expression.
         ...(kind === 'job' && schedule.trim() !== ''
           ? { schedule: schedule.trim() }
           : {}),
@@ -1492,10 +1389,6 @@ export function NewComponentForm({
   );
 }
 
-/**
- * Saves the Component only: the chart renders reach at deploy time. Exported
- * because it sits behind a disclosure the test DOM shim cannot open.
- */
 export function ReachEditor({
   component,
   onSetReach,
@@ -1521,7 +1414,6 @@ export function ReachEditor({
       const result = await onSetReach({
         componentId: component.id,
         reach,
-        // `reach: none` has no route to authenticate in front of.
         auth: reach === 'none' ? 'none' : auth,
       });
       setOutcome(
@@ -1596,10 +1488,6 @@ export function ReachEditor({
   );
 }
 
-/**
- * A refused move retries as the same call with `supply` filled in. Exported
- * because the test DOM shim cannot open its disclosure.
- */
 export function PlacementEditor({
   component,
   targets,
@@ -1693,7 +1581,6 @@ export function PlacementEditor({
     <div className="flex flex-col gap-3 border-b border-border-soft py-3 last:border-b-0">
       <div className="flex flex-col gap-1.5">
         <Eyebrow>Still serving</Eyebrow>
-        {/* One control per pair: `unplaceComponent` retires by (Component, Target). */}
         {serving.map((pair) => (
           <div key={pair.targetId} className="flex items-center gap-2 text-xs">
             <span className="font-mono">{pair.label}</span>
@@ -1790,10 +1677,6 @@ export function PlacementEditor({
   );
 }
 
-/**
- * Asks for the values a move cannot carry, under core's own refusal sentence.
- * Exported so tests can render the refusal without a press.
- */
 export function SupplyDemand({
   message,
   demanded,
@@ -1838,17 +1721,12 @@ export function SupplyDemand({
   );
 }
 
-/**
- * Reads once per visit: `getAppSource` calls the repository host, and the
- * workspace read repeats every two seconds while a release is in flight.
- */
 function SourceSection({ app }: { app: string }) {
   const read = useRead([['getAppSource', { app }]], null, [app]);
   const source = read.type === 'success' ? read.value[0].source : null;
   if (source === null) return null;
 
   const { manifest } = source;
-  // Pinned to the commit `getAppSource` read, so the link survives a push.
   const manifestUrl =
     source.url === null || source.commit === null
       ? null
@@ -1889,7 +1767,6 @@ function SourceSection({ app }: { app: string }) {
         />
         <Row
           badge={
-            /* An unread file is "unknown": "detected" would be a guess. */
             <Badge tone={manifest.state === 'present' ? 'accent' : 'idle'}>
               {manifest.state === 'present'
                 ? 'declared'
@@ -1931,7 +1808,6 @@ function SourceSection({ app }: { app: string }) {
   );
 }
 
-/** One domain card per Component: each carries its own names. */
 function DomainSection({
   domain,
   onSetDomain,
@@ -1953,10 +1829,6 @@ function DomainSection({
   );
 }
 
-/**
- * One Component's names. `@` is the zone apex and never shows on screen; the
- * record publishes on the next deploy.
- */
 function ComponentDomainCard({
   zones,
   domain,
@@ -1972,7 +1844,6 @@ function ComponentDomainCard({
   const [label, setLabel] = useState(
     domain.label === null || domain.label === '@' ? '' : domain.label,
   );
-  // `''` takes the first zone serving the reach.
   const [zone, setZone] = useState(domain.zone ?? '');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -2044,7 +1915,6 @@ function ComponentDomainCard({
               note="Only the address the Target mints."
               onClick={() => setChoice('none')}
             />
-            {/* An apex record is published once and never re-pointed; see `isApexName`. */}
             <Choice
               selected={choice === 'apex'}
               title="The domain itself"
@@ -2123,7 +1993,6 @@ function ComponentDomainCard({
               {saving ? 'Saving…' : 'Save domain'}
             </Button>
             <p className="text-xs text-muted-foreground">
-              {/* The deploy loop writes the DNS record, not this button. */}
               {preview === null
                 ? `${domain.component} answers on the address its Target mints.`
                 : choice === 'apex'
@@ -2150,7 +2019,6 @@ function ConfigSection({
   onSetConfig,
 }: {
   configKeys: readonly string[];
-  /** Absent for an App with no Components yet. */
   component?: string;
   onSetConfig?: SetConfig;
 }) {
@@ -2218,7 +2086,6 @@ function ConfigSection({
   );
 }
 
-/** Starts blank even for an existing key: a value is never read back. */
 function ConfigVarForm({
   onSetConfig,
   onDone,
@@ -2303,10 +2170,6 @@ function ConfigVarForm({
   );
 }
 
-/**
- * Removes one key. A refusal goes to `onError`, since the row has no room to
- * show one. Exported so tests can call it directly.
- */
 export function DeleteConfigVarButton({
   configKey,
   onSetConfig,
@@ -2340,7 +2203,6 @@ const MARKER_TONE = {
   info: 'border-border bg-card',
 } as const satisfies Record<ActivityEntry['status'], string>;
 
-/** The checkpoint timeline, newest first. */
 function Activity({
   entries,
   onNavigate,
@@ -2387,8 +2249,6 @@ function Activity({
               aria-hidden="true"
               className="absolute left-[5px] top-3 bottom-3 w-px bg-border-soft"
             />
-            {/* Keyed by position: two checkpoints can read alike, and rows
-                hold no state. */}
             {entries.map((entry, index) => (
               <ActivityRow key={index} entry={entry} onNavigate={onNavigate} />
             ))}
@@ -2415,7 +2275,6 @@ function ActivityRow({
 
   const body = (
     <>
-      {/* The bg-card fill on an info marker hides the rule behind it. */}
       <span
         aria-hidden="true"
         className={cn(
@@ -2461,10 +2320,6 @@ function ActivityRow({
   );
 }
 
-/**
- * A service's output is a stream with Deploys as markers, a job's is a list of
- * runs, and a Component with no process gets an empty state.
- */
 function Runtime({
   view,
   component,
@@ -2479,10 +2334,6 @@ function Runtime({
   onNavigate?: (path: string) => void;
   onRun?: RunJob;
   onRestart?: RestartService;
-  /**
-   * `null` stops following. Lines arrive as `executionLines`, since the screen
-   * above owns the socket.
-   */
   onFollowExecution?: (execution: string | null) => void;
   executionLines?: readonly LogLine[];
 }) {
@@ -2491,7 +2342,6 @@ function Runtime({
   const [following, setFollowing] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
-  // A row with no name is unfilled, so `start` skips it.
   const [parameters, setParameters] = useState<
     readonly { id: string; key: string; value: string }[]
   >([]);
@@ -2560,7 +2410,6 @@ function Runtime({
           </EmptyState>
         ) : runtime.kind === 'executions' ? (
           <>
-            {/* Run now sits with the runs: running changes nothing that is placed. */}
             {onRun ? (
               <div className="flex flex-col gap-2 pb-2">
                 <div className="flex flex-wrap items-center gap-3">
@@ -2589,8 +2438,6 @@ function Runtime({
                     <p className="text-xs text-destructive">{runError}</p>
                   ) : null}
                 </div>
-                {/* A parameter is not a secret, so the value is plain text.
-                    `runComponent` refuses a name that config already sets. */}
                 {parameters.map((parameter) => (
                   <div
                     key={parameter.id}
@@ -2633,7 +2480,6 @@ function Runtime({
                 ))}
               </div>
             ) : null}
-            {/* A failed read says why, so it does not claim the job never ran. */}
             {runtime.because ? (
               <EmptyState title="These runs could not be read.">
                 {runtime.because}
@@ -2645,7 +2491,6 @@ function Runtime({
             ) : null}
             {runtime.executions.map((execution) => (
               <div key={execution.name}>
-                {/* Pressing the open run again closes the pane and its socket. */}
                 <button
                   type="button"
                   className="w-full text-left"
@@ -2668,8 +2513,6 @@ function Runtime({
                 ) : null}
               </div>
             ))}
-            {/* `retained` is the page size asked for, not a retention promise:
-                Cloud Run keeps its own history. */}
             {runtime.because ? null : (
               <p className="pt-2 text-xs text-muted-foreground">
                 Showing the last {runtime.retained} runs. The history lives on
@@ -2679,8 +2522,6 @@ function Runtime({
           </>
         ) : (
           <>
-            {/* Restart sits with the output: it replaces the process and changes
-                nothing that is placed. */}
             {onRestart ? (
               <div className="flex items-center gap-3 pb-2">
                 <Button
@@ -2708,13 +2549,8 @@ function Runtime({
   );
 }
 
-/**
- * `runtime.lines` grows for as long as the screen is open, so the pane renders
- * only this many of the newest.
- */
 const TAIL_LINES = 2_000;
 
-/** `follow` scrolls to the newest line and caps the pane's height. */
 function FollowedLog({ lines }: { lines: readonly LogLine[] }) {
   const dropped = Math.max(0, lines.length - TAIL_LINES);
   return (
@@ -2748,14 +2584,6 @@ const EXECUTION_TONE = {
   running: 'warning',
 } as const;
 
-/**
- * Keeps what the socket knows across a refresh: the read returns `stream` with
- * no lines for any placed Component. Lines survive for the same Component and
- * Target, and a `none` also needs the same Deploy and phase.
- *
- * ponytail: a runtime that recovers on the same LIVE release keeps saying
- * `none` until the selection changes or the page reloads.
- */
 export function refreshedWorkspace(
   current: WorkspaceView,
   fresh: WorkspaceView,
@@ -2787,25 +2615,16 @@ export function refreshedWorkspace(
   };
 }
 
-/**
- * An unplaced Component deploys to a sibling's Target, since `deployApp`
- * refuses to guess one. A placed Component names none: that would be a move.
- */
 export function targetForFirstDeploy(view: WorkspaceView): string | undefined {
   if (view.targetId !== undefined) return undefined;
   return view.components.find((component) => component.target !== undefined)
     ?.target;
 }
 
-/** ponytail: splits on whitespace only, so a quoted argument is split too. */
 export function argvOf(entrypoint: string): string[] {
   return entrypoint.trim().split(/\s+/);
 }
 
-/**
- * Restates the schema defaults for `reach`, `auth` and `expose`, since
- * `InputOf` is the schema's output type.
- */
 export function componentCreation(
   appId: string,
   create: {
@@ -2831,25 +2650,16 @@ export function componentCreation(
       return {
         ...common,
         kind: 'job',
-        // Omitted for an unscheduled job, which deploys as a suspended CronJob.
         ...(create.schedule === undefined ? {} : { schedule: create.schedule }),
       };
   }
 }
 
-/**
- * Reads the demanded keys from `issues` at `supply.<KEY>`, never from the
- * message. Every other refusal gives `[]`.
- */
 export function demandedKeys(failure: TransportFailure): readonly string[] {
   return (failure.issues ?? [])
     .filter((issue) => issue.path.startsWith('supply.'))
     .map((issue) => issue.path.slice('supply.'.length));
 }
-/**
- * An empty `appName` is answered before `AppWorkspace`, so its hooks run
- * unconditionally.
- */
 export function WorkspaceScreen({
   appName,
   onNavigate,
@@ -2877,20 +2687,16 @@ function AppWorkspace({
   onNavigate: (path: string) => void;
 }) {
   const [deploying, setDeploying] = useState(false);
-  // `null` lets the server pick the App's first Component.
   const [component, setComponent] = useState<string | null>(null);
   const [following, setFollowing] = useState<string | null>(null);
   const [runLines, setRunLines] = useState<readonly LogLine[]>([]);
 
   const deletion = useAppDeletion(() => onNavigate('/apps'));
 
-  // A failed read leaves this empty, which hides Move.
   const targetList = useRead([['listTargets', {}]], null);
   const targets =
     targetList.type === 'success' ? targetList.value[0].targets : [];
 
-  // The selection is sent on every read and is in `deps`, so a response for a
-  // Component the screen has left is dropped.
   const read = useRead(
     [
       [
@@ -2971,8 +2777,6 @@ function AppWorkspace({
         execution: following,
       },
       (page) => {
-        // `none` and `error` replace the pane, so unreadable logs never look
-        // like a run that printed nothing.
         if (page.kind === 'none') {
           setRunLines([{ text: page.because }]);
           return;
@@ -3013,17 +2817,13 @@ function AppWorkspace({
 
   const workspace = read.value[0].workspace;
 
-  // Never pass this as a click handler: the event would arrive as a truthy
-  // `rebuild`.
   const handleDeploy = async (rebuild: boolean) => {
     const firstPlacement = targetForFirstDeploy(workspace);
     setDeploying(true);
     try {
-      // By id where known: two Apps can share a name.
       const result = await command('deployApp', {
         name: workspace.appId ?? appName,
         rebuild,
-        // Deploys the selected Component, the one the header describes.
         ...(workspace.componentId === undefined
           ? {}
           : { component: workspace.componentId }),
@@ -3067,7 +2867,6 @@ function AppWorkspace({
     }
   };
 
-  // No re-read: the toggle already shows the value it wrote.
   const handleSetAutoDeploy: SetAutoDeploy = async (autoDeploy) => {
     const appId = workspace.appId;
     if (appId === undefined) {
@@ -3089,7 +2888,6 @@ function AppWorkspace({
     }
   };
 
-  // Re-read: the banner, the pending line and Deploy all derive from the lock.
   const handleSetLock: SetLock = async (reason) => {
     const appId = workspace.appId;
     if (appId === undefined) {
@@ -3109,8 +2907,6 @@ function AppWorkspace({
     }
   };
 
-  // One command, so a refused label leaves the zone as it was. Re-read: the
-  // card's names derive from both.
   const handleSetComponentDomain: SetDomain = async (choice) => {
     try {
       const result = await command('setComponentDomain', choice);
@@ -3126,7 +2922,6 @@ function AppWorkspace({
     }
   };
 
-  // No re-read: the picker already shows the value it wrote.
   const handleSetAppBuildRoute: SetBuildRoute = async (route) => {
     const appId = workspace.appId;
     if (appId === undefined) {
@@ -3146,8 +2941,6 @@ function AppWorkspace({
     }
   };
 
-  // Two calls: staging is the only step that sees the bytes, so it digests
-  // them, and `uploadArchive` spends the digest.
   const handleStageArchive: StageArchive = async (file) => {
     const response = await fetch(UPLOAD_PATH, {
       method: 'POST',
@@ -3163,7 +2956,6 @@ function AppWorkspace({
 
   const handleUploadArchive: SubmitUpload = async (request) => {
     try {
-      // A browser upload is the bundle itself, so its subpath is always `.`.
       const result = await command('uploadArchive', {
         ...request,
         subpath: '.',
@@ -3211,7 +3003,6 @@ function AppWorkspace({
     }
   };
 
-  // A run name belongs to the old Component, so the open tail closes.
   const handleSelectComponent = (name: string) => {
     setFollowing(null);
     setComponent(name);
@@ -3269,7 +3060,6 @@ function AppWorkspace({
     }
   };
 
-  // No confirmation: Unplace on a named pair is the request.
   const handleUnplaceComponent: UnplaceComponent = async (pair) => {
     try {
       const result = await command('unplaceComponent', pair);

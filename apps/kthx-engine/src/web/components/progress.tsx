@@ -1,8 +1,3 @@
-/**
- * How far an attempt has got, as one strip nothing can press. A deploy reports
- * phases and no percentage, so the fill counts settled stages and the sweep says
- * the running stage has no known duration.
- */
 import type { StepStatus } from '../../commands/views.ts';
 import { cn } from '../ui/utils.ts';
 import { StepGlyph, statusWord } from './status.tsx';
@@ -10,14 +5,9 @@ import { StepGlyph, statusWord } from './status.tsx';
 export interface Stage {
   readonly name: string;
   readonly status: StepStatus;
-  /** The platform's own word for what this leg is doing, when it has one. */
   readonly detail?: string;
 }
 
-/**
- * A settled stage counts whole and a running one half, so the bar moves only on
- * real transitions. Nothing after a failure fills.
- */
 function fractionOf(stages: readonly Stage[]): number {
   if (stages.length === 0) return 0;
   let filled = 0;
@@ -58,7 +48,6 @@ export function StageProgress({
   return (
     <div
       className={cn('flex flex-col gap-2', className)}
-      // The summary; each segment below also states itself in words.
       role="group"
       aria-label={`Progress: ${stages
         .map((stage) => `${stage.name} ${statusWord(stage.status)}`)
@@ -68,7 +57,6 @@ export function StageProgress({
         <div
           className={cn(
             'relative h-full overflow-hidden rounded-full',
-            // `width`, since `scaleX` would squash the rounded leading cap.
             'transition-[width] duration-700 ease-out',
             FILL[tone],
             tone === 'running' &&

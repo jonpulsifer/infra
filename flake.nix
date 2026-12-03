@@ -53,7 +53,6 @@
     };
   };
 
-  # Hosts are declared in nix/hosts/default.nix; every per-host output below derives from it.
   outputs =
     inputs@{ self, nixpkgs, ... }:
     let

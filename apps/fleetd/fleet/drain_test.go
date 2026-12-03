@@ -25,16 +25,12 @@ type fakePod struct {
 
 type fakeCSR struct{ username, cn string }
 
-// fakeCluster API is the cluster as fleetd's account sees it on a
-// retirement: nodes it may cordon and delete, as the admission policy
-// admits, pods it may list and evict, CSRs it may list and delete, and the
-// bootstrap tokens fakeAPI keeps.
 type fakeClusterAPI struct {
 	tokens fakeAPI
 
 	mu       sync.Mutex
 	down     bool
-	nodes    map[string]bool // name: control plane
+	nodes    map[string]bool
 	cordoned map[string]bool
 	pods     []fakePod
 	blocked  map[string]bool
@@ -151,9 +147,6 @@ func csrPEM(cn string) []byte {
 
 const retireWF = "retire-riptide-1700000001"
 
-// newRetiredTest is riptide decommissioning, whose retirement succeeded, in
-// a cluster that holds its Node, its pods, its kubelet's CSRs and its
-// bootstrap token.
 func newRetiredTest(t *testing.T, class string) (*Reconciler, *fakeNetBox, *fakeKube, *fakeClusterAPI) {
 	t.Helper()
 	cf := map[string]any{"last_workflow": retireWF}
@@ -200,9 +193,6 @@ func journaled(nb *fakeNetBox, text string) int {
 	return n
 }
 
-// A succeeded retirement cordons the node, evicts what a drain evicts,
-// deletes the Node, the kubelet's CSRs and the bootstrap token, and only then
-// takes the device offline.
 func TestRetirementTakesTheNodeOutOfTheCluster(t *testing.T) {
 	r, nb, kube, api := newRetiredTest(t, "")
 	if err := r.Reconcile(context.Background()); err != nil {
@@ -231,9 +221,6 @@ func TestRetirementTakesTheNodeOutOfTheCluster(t *testing.T) {
 	}
 }
 
-// With the cluster's API down, the wiped device stays decommissioning and
-// keeps its objects; the failure is journaled once and every pass tries
-// again, until the API answers and the node goes.
 func TestRetirementRetriesTheNodeRemoval(t *testing.T) {
 	r, nb, kube, api := newRetiredTest(t, "")
 	api.mu.Lock()
@@ -267,8 +254,6 @@ func TestRetirementRetriesTheNodeRemoval(t *testing.T) {
 	}
 }
 
-// An eviction a PodDisruptionBudget refuses holds the Node's deletion, across
-// passes and a restart, until DrainTimeout from the first refusal.
 func TestRetirementWaitsForAPodDisruptionBudget(t *testing.T) {
 	r, nb, kube, api := newRetiredTest(t, "")
 	api.blocked["apps/web"] = true
@@ -301,8 +286,6 @@ func TestRetirementWaitsForAPodDisruptionBudget(t *testing.T) {
 	}
 }
 
-// A Node already gone still loses its CSRs and token; a control plane's Node
-// is left alone; without credentials the journal tells the owner.
 func TestRetirementWithoutANodeOrCredentials(t *testing.T) {
 	r, nb, _, api := newRetiredTest(t, "")
 	delete(api.nodes, "riptide")

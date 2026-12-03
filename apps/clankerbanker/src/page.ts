@@ -24,7 +24,6 @@ export const addrUrl = (chain: string, address: string) =>
 const chain = (network: string) => (network === BASE ? 'base' : 'solana');
 
 const num = (n: number) => n.toLocaleString('en-US');
-/** HH:MM:SS of an ISO instant. */
 const clock = (at: string) => at.slice(11, 19) || at;
 
 const MP =
@@ -35,14 +34,12 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const cmd = (s: string, what = 'command') =>
   `<div class="cmd"><code>${esc(s)}</code><button type="button" data-copy="${esc(s)}" aria-label="Copy ${esc(what)}: ${esc(s)}">Copy</button></div>`;
 
-/** QR codes of the bare address, which wallets without EIP-681 or Solana Pay
- * can still pay. Only treasury addresses reach it, so it holds at most two. */
 const plates = new Map<string, string>();
 export const qr = (address: string) => {
   let svg = plates.get(address);
   if (!svg) {
     svg = renderSVG(address, {
-      border: 4, // the quiet zone the spec asks for; uqr defaults to 1
+      border: 4,
       ecc: 'M',
       pixelSize: 1,
       whiteColor: 'transparent',
@@ -70,7 +67,6 @@ const EMPTY_BOARD = '<tr class="empty"><td colspan="3">nobody yet</td></tr>';
 const PRICE_HEAD =
   '<thead><tr><th class="m" scope="col">Route</th><th class="m n" scope="col">Charge</th><th scope="col">For</th></tr></thead>';
 
-/** Numbered from the settlement count, so every serial changes on a payment. */
 const serial = (i: number, count: number) =>
   `CB ${String(count + i).padStart(8, '0')} ${ROMAN[i]}`;
 
@@ -96,8 +92,6 @@ const regRow = (e: Entry) =>
 const boardRow = (l: Leader) =>
   `<tr data-payer="${esc(l.payer)}"><td class="m" title="${esc(l.payer)}">${esc(short(l.payer))}</td><td class="m n">${usd(l.total)}</td><td class="m n">${num(l.count)}</td></tr>`;
 
-/** Must match the boxes the client script builds, since it repaints only the
- * boxes whose glyph changed. */
 const combCells = (money: string) =>
   [...money]
     .map((ch) => {

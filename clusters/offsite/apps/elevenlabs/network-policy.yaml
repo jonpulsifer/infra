@@ -1,5 +1,4 @@
 ---
-# The reconciler talks to the ElevenLabs API and nothing else.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -10,14 +9,10 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: elevenlabs-reconcile
-  # It serves nothing, so all ingress is denied.
   enableDefaultDeny:
     ingress: true
     egress: true
   egress:
-    # toFQDNs only matches names Cilium's DNS proxy saw resolved through this
-    # rule. The proxy refuses every other name, and musl stops a lookup at the
-    # first refused search domain, so the CronJob sets ndots to 1.
     - toEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: kube-system

@@ -1,6 +1,4 @@
 ---
-# The intervals, history and upgrade policy are set here because the apps
-# overlays' HelmRelease patches do not reach clusters/base/platform.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -26,9 +24,6 @@ spec:
     cleanupOnFail: true
     remediation:
       retries: 5
-  # The chart runs the node agent as the server's cluster-admin account and has
-  # no value for another one, so the DaemonSet is pointed at
-  # velero-node-agent, declared in node-agent-rbac.yaml.
   postRenderers:
     - kustomize:
         patches:
@@ -75,14 +70,11 @@ spec:
     snapshotsEnabled: false
     deployNodeAgent: true
     nodeAgent:
-      # The kubelet root directory comes from cluster-settings, not the
-      # chart's /var/lib/kubelet.
       podVolumePath: ${KUBELET_ROOT}/pods
       pluginVolumePath: ${KUBELET_ROOT}/plugins
       resources:
         requests: {cpu: 50m, memory: 256Mi}
         limits: {memory: 2Gi}
-      # offsite's sandbox node admits only the pods that tolerate its taint.
       tolerations:
         - key: lolwtf.ca/sandbox
           operator: Exists
@@ -96,8 +88,6 @@ spec:
         enabled: true
         additionalLabels:
           release: prom-stack
-    # Named `daily` so the Schedule, its metrics label and the runbooks agree;
-    # the chart's `schedules` would prefix the release name.
     extraObjects:
       - apiVersion: velero.io/v1
         kind: Schedule

@@ -1,7 +1,3 @@
-/**
- * The composition: what `Mate` builds from its edges, what it runs without,
- * and the order it stops in, seen at the edges it was given.
- */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,12 +52,9 @@ const CHATGPT_PRIMARY: Partial<BrainConfig> = {
   model: 'openai-codex/gpt-6-sol',
   thinking: 'medium',
 };
-// 20:00 in Halifax, after the custodian's 18:00.
 const EVENING = Date.UTC(2026, 5, 15, 23);
-// 09:00 in Halifax, when the custodian only waits.
 const MORNING = Date.UTC(2026, 5, 15, 12);
 
-/** A clock that reads `from` at its start, and runs at real speed. */
 class ShiftedClock extends RealClock {
   private readonly offset: number;
   constructor(from: number) {
@@ -81,16 +74,13 @@ interface Booted {
   readonly db: TestDatabase;
   readonly log: RecordingLog;
   readonly metrics: RecordingInstruments;
-  /** What each edge was asked to do, in order. */
   readonly events: string[];
 }
 
 interface BootOptions {
   config?: ConfigOverrides;
-  /** The pool, or `null` for a database with none. */
   sql?: SQL | null;
   slack?: 'open' | 'failing';
-  /** Faux by default; `production` registers OpenCode Go and ChatGPT. */
   models?: FauxResponseStep[] | 'production';
   clock?: RealClock;
   kube?: KubeConfig;
@@ -209,13 +199,11 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   return { mate, discord, api, slack, db, log, metrics, events };
 }
 
-/** The fields of the one 'mate starting' line. */
 function starting(log: RecordingLog): Record<string, unknown> {
   const [entry] = log.of('mate starting');
   return entry?.fields ?? {};
 }
 
-/** Mentions mate and returns the thread it opens. */
 async function mention(one: Booted, content: string) {
   const before = one.api.threads.length;
   const message = one.discord.mention(content);
@@ -223,7 +211,6 @@ async function mention(one: Booted, content: string) {
   return { message, threadId: one.api.threads[before]?.id as string };
 }
 
-/** Mentions mate and returns what the thread shows once the turn is marked. */
 async function asks(one: Booted, content: string): Promise<string[]> {
   const { message, threadId } = await mention(one, content);
   await eventually(
@@ -244,10 +231,8 @@ function jwt(n: number): string {
   return `${btoa('{"alg":"none"}')}.${payload}.SECRET-access-${n}`;
 }
 
-/** auth.openai.com as pi calls it; every other host goes out as usual. */
 class FakeOpenAI {
   readonly paths: string[] = [];
-  /** While set, a refresh waits on it. */
   refreshGate: Promise<void> | null = null;
   private issued = 0;
 
@@ -264,7 +249,6 @@ class FakeOpenAI {
             interval: '1',
           });
         case '/api/accounts/deviceauth/token':
-          // The code is never entered: the poll waits until it is cut off.
           return new Promise<Response>((_, reject) => {
             const signal = init?.signal;
             signal?.addEventListener('abort', () => reject(signal.reason));
@@ -302,7 +286,6 @@ describe('stopping', () => {
       clock,
       config: {
         custodianChannel: SLACK_CHANNEL,
-        // Apart from the custodian's interval.
         sandbox: { turnTimeoutMs: 120_000 },
       },
       models: [
@@ -329,16 +312,12 @@ describe('stopping', () => {
     const stopping = one.mate.stop();
     await settle();
     expect(one.events).toEqual(['slack.start', 'slack.stop', 'discord.stop']);
-    // Nothing starts a turn while the drain waits.
     expect(clock.armed()).not.toContain(CUSTODIAN_INTERVAL_MS);
     expect(clock.armed()).not.toContain(SPARE_SWEEP_MS);
 
-    // The gateway has left, so a Stop pressed during the drain is not
-    // delivered; the drain's own deadline abandons the turn.
     one.discord.stop(key);
     await stopping;
     expect(one.api.reactionsOn(CHANNEL, message)).not.toContain('⏹️');
-    // Abandoned, not cancelled: the turn stays open for the next process.
     expect(one.metrics.turns).toEqual([]);
     await one.db.sql?.unsafe('TRUNCATE mate_threads, pi_sessions CASCADE');
     expect(one.events).toEqual([
@@ -369,7 +348,6 @@ describe('stopping', () => {
           },
         },
       });
-      // The custodian, the wakes and the MCP bridge each tick every minute.
       await eventually(
         () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 3,
         'the custodian, the wakes and the MCP bridge',
@@ -437,7 +415,6 @@ describe('stopping', () => {
       db: { sql: database().sql, up: () => true },
       log: new RecordingLog(),
     });
-    // Inside the keeper's two-day margin, so the boot check rotates it.
     await seeded.modify(CHATGPT_PROVIDER, async () => ({
       type: 'oauth',
       access: jwt(0),
@@ -670,7 +647,6 @@ describe('the ChatGPT sign-in', () => {
       'the status',
     );
     expect(one.api.contentsIn(threadId)[0]).toStartWith(CHATGPT.status);
-    // A command takes no turn, so nothing marks its message.
     expect(one.api.reactionsOn(CHANNEL, message)).toEqual([]);
   });
 

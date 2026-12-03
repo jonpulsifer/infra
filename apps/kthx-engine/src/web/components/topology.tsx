@@ -1,8 +1,3 @@
-/**
- * An App's shape: ingress, Components and Datastores, from the workspace read.
- * Every Component wires to every Datastore, because a Datastore attaches to the
- * App. Pressing a Component box selects it; nothing here edits the App.
- */
 import { Database, Globe } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { ComponentView, DatastoreView } from '../../commands/views.ts';
@@ -25,9 +20,7 @@ export interface TopologyNode {
 export interface TopologyEdge {
   readonly from: string;
   readonly to: string;
-  /** A reach, or the variable a connection arrives as. */
   readonly label: string;
-  /** A store whose lifetime this platform does not own. */
   readonly dashed: boolean;
 }
 
@@ -44,15 +37,12 @@ const STORE_H = 66;
 const INGRESS_W = 124;
 const INGRESS_H = 56;
 const VGAP = 20;
-// Each gap fits the longest edge label it carries: the node cards paint over
-// the wire layer and would clip a longer one.
 const INGRESS_GAP = 104;
 const STORE_GAP = 148;
 
 const stackHeight = (count: number, each: number): number =>
   count <= 0 ? 0 : count * each + (count - 1) * VGAP;
 
-/** Centres a lane's stack against the tallest lane. */
 const laneTop = (
   index: number,
   count: number,
@@ -63,10 +53,6 @@ const laneTop = (
 const exposed = (component: { readonly reach: Reach }): boolean =>
   component.reach !== 'none';
 
-/**
- * The lanes shift left when nothing is exposed and the canvas narrows when
- * nothing is attached, so an App with neither is one column.
- */
 export function topology(
   components: readonly ComponentView[],
   datastores: readonly DatastoreView[],
@@ -119,7 +105,6 @@ export function topology(
     edges.push({
       from: INGRESS,
       to: `component:${component.id}`,
-      // Reach alone cannot tell a proxied App from an open one.
       label:
         component.auth === 'proxy'
           ? `${component.reach} · proxy`
@@ -141,7 +126,6 @@ export function topology(
   return { nodes, edges, width, height };
 }
 
-/** `lit` and `dim` are never both true, and both are false at rest. */
 function wire(
   from: TopologyNode,
   to: TopologyNode,
@@ -183,7 +167,6 @@ function wire(
         x={(x1 + x2) / 2}
         y={(y1 + y2) / 2 - 7}
         textAnchor="middle"
-        // A halo stroke keeps the label legible over the ruled background.
         className={cn(
           'stroke-card font-mono text-[10px] transition-[fill] duration-150 ease-out [paint-order:stroke] [stroke-width:5px]',
           lit ? 'fill-accent-foreground' : 'fill-muted-foreground',
@@ -194,10 +177,6 @@ function wire(
     </g>
   );
 }
-/**
- * A `<button>` only when a press does something, else a `div`. Hover goes
- * through `onPoint`, because the wires that react sit in a sibling layer.
- */
 function Node({
   node,
   onPress,
@@ -207,7 +186,6 @@ function Node({
 }: {
   readonly node: TopologyNode;
   readonly onPress?: () => void;
-  /** Passed on every Component box, never on one that navigates away. */
   readonly selected?: boolean;
   readonly onPoint: (id: string | null) => void;
   readonly children: ReactNode;
@@ -221,7 +199,6 @@ function Node({
 
   const skin = cn(
     'absolute flex flex-col justify-center gap-1 rounded-sm px-3 text-left',
-    // `transform` is the press, acknowledged in 100ms like `Button`.
     'transition-[border-color,background-color,transform] duration-100 ease-out',
     node.kind === INGRESS
       ? 'border border-dashed border-border'
@@ -250,7 +227,6 @@ function Node({
       onFocus={() => onPoint(node.id)}
       onBlur={() => onPoint(null)}
       {...point}
-      // Every Component box states it, so the pressed one means something.
       {...(selected === undefined ? {} : { 'aria-pressed': selected })}
       className={cn(
         skin,
@@ -273,18 +249,13 @@ export function Topology({
 }: {
   readonly components: readonly ComponentView[];
   readonly datastores: readonly DatastoreView[];
-  /** An id; `onSelect` answers with a name, which the command takes. */
   readonly selectedId?: string;
-  /** Absent on a fixed view, so no Component box can be pressed. */
   readonly onSelect?: (component: string) => void;
   readonly onNavigate?: (path: string) => void;
-  /** The chosen box's caption, inside this card. */
   readonly children?: ReactNode;
 }) {
-  // The pointed-at box outranks the selection.
   const [pointed, setPointed] = useState<string | null>(null);
 
-  // The workspace owns the empty state.
   if (components.length === 0) return null;
 
   const { nodes, edges, width, height } = topology(components, datastores);
@@ -300,15 +271,12 @@ export function Topology({
     pointed ?? (selectedId === undefined ? null : `component:${selectedId}`);
   const touches = (edge: TopologyEdge) =>
     edge.from === focus || edge.to === focus;
-  // Only when some wires touch the focus and some do not; otherwise it would
-  // dim every wire or light every wire.
   const emphasise =
     focus !== null && edges.some(touches) && !edges.every(touches);
 
   return (
     <Card>
       <div className="overflow-x-auto p-6">
-        {/* Boxes and wires animate together, so no box leaves its wire. */}
         <div
           className="relative motion-safe:animate-rise"
           style={{ width, height }}
@@ -368,8 +336,6 @@ export function Topology({
                     <span className="font-mono text-micro uppercase tracking-eyebrow text-muted-foreground">
                       {component.kind}
                     </span>
-                    {/* Right-aligned, so a column of boxes reads its phases
-                        down one edge. */}
                     <span className="ml-auto">
                       <PhaseDot phase={component.phase} />
                     </span>

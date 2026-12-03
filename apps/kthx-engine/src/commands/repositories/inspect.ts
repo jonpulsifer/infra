@@ -1,8 +1,3 @@
-/**
- * `inspectRepository` reads a repository and proposes what is deployable in it,
- * writing nothing. Every read is pinned to the default branch head, and a scope
- * nothing recognizes comes back `unsupported` with the reason.
- */
 import { z } from 'zod';
 import type { ComponentKind } from '../../domain/desired-state.ts';
 import { declaredPlanner } from '../../domain/detection/declared.ts';
@@ -17,7 +12,6 @@ const fullName = z
   .trim()
   .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be owner/name');
 
-/** A repo-relative directory, `.` for the root. */
 const scopePath = z
   .string()
   .trim()
@@ -30,9 +24,6 @@ const scopePath = z
 export const inspectRepositoryInput = z
   .object({
     fullName,
-    /**
-     * Omitted means the root, or what is below it when the root is not an App.
-     */
     scopes: z.array(scopePath).max(24).optional(),
   })
   .strict();
@@ -46,16 +37,11 @@ export type InspectedScope =
       readonly kind: ComponentKind;
       readonly reason: string;
       readonly frontend: 'railpack' | 'dockerfile';
-      /** Set only for the `dockerfile` frontend. */
       readonly dockerfile: string | null;
-      /** Null when the ladder proposed none. */
       readonly buildCommand: string | null;
-      /** Where a static rendering would lift files from, when there is one. */
       readonly outputDirectory: string | null;
       readonly watchPaths: readonly string[];
-      /** The kthx file that settled this, by name; null when detection did. */
       readonly declaration: string | null;
-      /** Each kind detection ruled out, with the sentence that ruled it out. */
       readonly unavailable: Readonly<Partial<Record<ComponentKind, string>>>;
     }
   | {
@@ -67,12 +53,8 @@ export type InspectedScope =
 export interface InspectRepositoryResult {
   readonly fullName: string;
   readonly defaultBranch: string;
-  /** The exact revision every answer below is about. */
   readonly commit: string;
   readonly scopes: readonly InspectedScope[];
-  /**
-   * False without a reusable build workflow, which the configuration PR needs.
-   */
   readonly canConnect: boolean;
 }
 

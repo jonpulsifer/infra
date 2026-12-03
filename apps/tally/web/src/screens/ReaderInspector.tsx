@@ -138,8 +138,6 @@ function Cell({
   );
 }
 
-// Nothing selected: the period's ticker strip -------------------------------
-
 function Ticker({
   ledger,
   full,
@@ -294,8 +292,6 @@ function Ticker({
     </>
   );
 }
-
-// I. A net-worth month: the composition ladder ------------------------------
 
 function MonthView({
   full,
@@ -479,8 +475,6 @@ function MonthView({
   );
 }
 
-// II/III. A category, group or leaf ------------------------------------------
-
 function CategoryView({
   ledger,
   pal,
@@ -609,8 +603,6 @@ function Bars({
   );
 }
 
-// II. An income source ---------------------------------------------------------
-
 function SourceView({
   ledger,
   pal,
@@ -656,8 +648,6 @@ function SourceView({
     </>
   );
 }
-
-// IV. A merchant: its rows, its trend, the rule that files it ------------------
 
 function MerchantView({
   ledger,
@@ -808,8 +798,6 @@ function MerchantView({
   );
 }
 
-// V. A cash-flow month ---------------------------------------------------------
-
 function FlowMonthView({
   ledger,
   pal,
@@ -914,8 +902,6 @@ function FlowMonthView({
     </>
   );
 }
-
-// II. What stayed, month by month ---------------------------------------------
 
 function KeptView({ ledger, period, cash, pinned, togglePin }: Props) {
   const rows = cash.filter((r) => period.months.includes(r.month));

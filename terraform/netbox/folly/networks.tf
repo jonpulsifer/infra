@@ -20,7 +20,6 @@ locals {
       vlan   = try(network.vlan, null)
     }
   })
-  # The seed already holds folly's topology prefixes; this root adds missing ranges.
   missing_prefixes = merge({ for k, v in local.lab_networks : k => v if startswith(k, "oldschool-") || contains(["folly-management", "folly-iot"], k) }, {
     for key in ["CILIUM_POD_CIDR", "SERVICE_CIDR", "LB_RANGE"] : "oldschool-${key}" => {
       site = "oldschool", name = key, prefix = module.oldschool_topology.data[key], vlan = null

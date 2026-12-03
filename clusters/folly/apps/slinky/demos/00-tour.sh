@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The cluster at a glance: the partition, each node and what the scheduler
-# has done so far. Run it first, and again after each other demo.
 set -euo pipefail
 
 echo "== partitions"

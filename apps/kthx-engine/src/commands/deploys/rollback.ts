@@ -1,8 +1,3 @@
-/**
- * `rollbackDeploy` is an ordinary deploy of an older Build, with the checks and
- * lock `createDeploy` uses. It refuses a Build that is not older, and locks the
- * App in the same transaction so the next push does not undo it.
- */
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { deploys } from '../../db/schema.ts';
@@ -21,7 +16,6 @@ export const rollbackDeployInput = z
   .object({
     componentId: z.uuid(),
     targetId: z.uuid(),
-    /** The older Build to make live again. */
     buildId: z.number().int().positive(),
   })
   .strict();
@@ -37,16 +31,12 @@ export const rollbackDeploy: Command<
   const checked = await checkDeployable(input, context, { bypassLock: true });
   if (!checked.ok) return { ok: false, failure: checked.failure };
 
-  // Restore how this Build last ran here, config included. A Build never
-  // deployed here uses the current Component.
   const previous = await lastDeployOf(context, input);
   const value =
     previous === null
       ? checked.value
       : deliveringRelease(checked.value, previous);
 
-  // Asked under the lock, against the desired row as it is now. The hold rides
-  // the same transaction, so a refused rollback locks nothing.
   return placeIntent(
     context,
     value,
@@ -70,12 +60,6 @@ export const rollbackDeploy: Command<
   );
 };
 
-/**
- * What the newest Deploy of this Build on this Target delivered, if any, a LIVE
- * one first. A failed or faulty attempt's document is what went wrong, so it is
- * never restored. The version is recomputed from the document, not read from
- * `config_version`.
- */
 async function lastDeployOf(
   context: CommandContext,
   input: RollbackDeployInput,

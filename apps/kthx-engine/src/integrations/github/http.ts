@@ -1,28 +1,16 @@
-/** The transport every GitHub call goes through, and its refusal codes. */
-
 export type Fetcher = (request: Request) => Promise<Response>;
 
-/** Called per request, so no client holds a token between calls. */
 export type AuthorizationProvider = () => string | Promise<string>;
 
 export interface GitHubEndpoint {
-  /** No trailing slash. */
   readonly baseUrl: string;
   readonly authorization: AuthorizationProvider;
-  /**
-   * GitHub can revoke a cached token early. Answering retry re-sends once with
-   * a fresh authorization; a second `401` is `ACCESS_LOST`. An `Error` is thrown.
-   */
   readonly onUnauthorized?: (
     authorization: string,
   ) => 'retry' | Error | Promise<'retry' | Error>;
   readonly fetch?: Fetcher;
 }
 
-/**
- * `ACCESS_LOST` freezes the repository. It includes `404`, because a repository
- * the App lost answers `404` just as one that never existed does.
- */
 export type GitHubAccessCode = 'ACCESS_LOST' | 'RATE_LIMITED' | 'UNAVAILABLE';
 
 export class GitHubAccessError extends Error {
@@ -41,13 +29,8 @@ export class GitHubAccessError extends Error {
 
 export const TRANSIENT_ATTEMPTS = 3;
 
-/** Longer each time, since a spent quota takes longer to clear than a blip. */
 export const TRANSIENT_BACKOFF_MS: readonly number[] = [1_000, 4_000];
 
-/**
- * Retries anything but `ACCESS_LOST`, including a connection reset partway
- * through a download, which throws before there is a status to classify.
- */
 export async function retryTransient<Result>(
   attempt: () => Promise<Result>,
   sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms),
@@ -67,10 +50,8 @@ export async function retryTransient<Result>(
   }
 }
 
-/** Pinned so a GitHub default cannot change a response this client parses. */
 const API_VERSION = '2022-11-28';
 
-/** A `403` with this header at `0` is a spent quota. */
 const RATE_LIMIT_REMAINING = 'X-RateLimit-Remaining';
 
 function classify(response: Response): GitHubAccessCode {
@@ -86,25 +67,15 @@ function classify(response: Response): GitHubAccessCode {
 
 interface RequestOptions {
   method: string;
-  /** Starts with a slash. */
   path: string;
   body?: unknown;
   accept?: string;
-  /**
-   * Statuses answered with `null` instead of thrown. Only for calls where the
-   * status is an answer, so lost access never reads as an empty repository.
-   */
   tolerate?: readonly number[];
 }
 
-/**
- * Authorizes, negotiates content and classifies a refusal. Retrying a
- * transient failure is up to the caller, through {@link retryTransient}.
- */
 export class GitHubHttp {
   constructor(private readonly endpoint: GitHubEndpoint) {}
 
-  /** `null` on a tolerated status. */
   async json<Result>(options: RequestOptions): Promise<Result | null> {
     const response = await this.send(options);
     if (response === null) return null;
@@ -119,10 +90,8 @@ export class GitHubHttp {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  /** `null` on a tolerated status. */
   async send(options: RequestOptions): Promise<Response | null> {
     const url = `${this.endpoint.baseUrl}${options.path}`;
-    // At most two attempts: only the first `401` consults `onUnauthorized`.
     for (let attempt = 0; ; attempt += 1) {
       const authorization = await this.endpoint.authorization();
       const headers: Record<string, string> = {

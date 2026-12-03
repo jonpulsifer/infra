@@ -18,21 +18,12 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// BootServer serves fleet-boot's two routes under the device flow, over the
-// session of the machine's intake pass: the run, which carries the inputs
-// Config.Workflow puts in a Workflow's hardwareMap, and each step's report,
-// which the attempt records. A request counts only when the session's AK
-// signed it and its sequence number is above the last one taken, so the
-// channel is the attestation's and never the MAC's.
 type BootServer struct {
 	Attempts *Attempts
 	Config   Config
-	// Device reads the device NetBox holds by name, for its install disk
-	// and class.
-	Device func(ctx context.Context, name string) (Device, error)
+	Device   func(ctx context.Context, name string) (Device, error)
 }
 
-// Handler serves the routes, rooted where the device flow is.
 func (b *BootServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+protocol.PathBootRun, b.run)
@@ -42,8 +33,6 @@ func (b *BootServer) Handler() http.Handler {
 
 var errSignature = errors.New("the request is not signed by the session's AK")
 
-// verifyBoot checks the request's signature, ECDSA over SHA-256 by the AK
-// the session bound, of what the route and number say.
 func verifyBoot(a *Attempt, route string, req protocol.BootRequest) error {
 	key, err := x509.ParsePKIXPublicKey(a.AK)
 	pub, ok := key.(*ecdsa.PublicKey)
@@ -70,12 +59,8 @@ func refuseBoot(w http.ResponseWriter, code int, reason string) {
 	writeBoot(w, code, protocol.Verdict{Reason: "boot", Detail: []string{reason}})
 }
 
-// maxDetail caps a report's reason, as fleet-boot does, before it reaches
-// the log, the record and NetBox's journal.
 const maxDetail = 2000
 
-// shape checks what a request holds before anything is taken: the run
-// request no report, the report request one with a known step and phase.
 func shape(route string, req *protocol.BootRequest) error {
 	rep := req.Report
 	if route == protocol.PathBootRun {
@@ -100,9 +85,6 @@ func shape(route string, req *protocol.BootRequest) error {
 	return nil
 }
 
-// accept decodes the request, checks its shape, and takes it over the
-// session: only a signed request for the session's own run moves the
-// record's sequence number.
 func (b *BootServer) accept(w http.ResponseWriter, r *http.Request, route string) (Attempt, protocol.BootRequest, bool) {
 	var req protocol.BootRequest
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
@@ -181,9 +163,6 @@ func (b *BootServer) report(w http.ResponseWriter, r *http.Request) {
 	writeBoot(w, http.StatusOK, map[string]string{"status": "recorded"})
 }
 
-// statusOf is the answer to a store error: a report no run takes is the
-// client's fault, a run that ended or moved on a conflict, and a run that
-// is gone not found.
 func statusOf(err error) int {
 	switch {
 	case errors.Is(err, errBadReport):
@@ -197,10 +176,6 @@ func statusOf(err error) int {
 	return http.StatusInternalServerError
 }
 
-// BootRun is the run an attempt asks of fleet-boot: its hardwareMap's
-// inputs, by the Template's names, and the device's install disk. A Talos
-// class that pins its metal image installs that, and fleet-boot writes the
-// code into its META.
 func BootRun(a Attempt, d Device, c Config) protocol.BootRun {
 	hm, _ := a.Spec["hardwareMap"].(map[string]any)
 	str := func(k string) string { s, _ := hm[k].(string); return s }
@@ -235,8 +210,6 @@ func BootRun(a Attempt, d Device, c Config) protocol.BootRun {
 	return run
 }
 
-// BindBoot is the verifier's hand-over of a passed intake session: the
-// node's unfinished attempt takes it, and fleet-boot's requests go over it.
 func (b *BootServer) BindBoot(_ context.Context, bs BootSession) {
 	name, err := b.Attempts.Bind(bs)
 	switch {
@@ -249,7 +222,6 @@ func (b *BootServer) BindBoot(_ context.Context, bs BootSession) {
 	}
 }
 
-// Device reads one device of the site from NetBox by name.
 func (r *Reconciler) Device(ctx context.Context, name string) (Device, error) {
 	devices, err := r.NetBox.Devices(ctx, r.Config.Site)
 	if err != nil {

@@ -36,8 +36,6 @@ describe('the line plan from pjsip.conf', () => {
     expect(parseLinePlan('')).toEqual([]);
   });
 
-  // The board reads the template the folly PBX renders; this keeps the two in
-  // step. turbo.json lists the file as an input to this package's tests.
   const folly = join(
     import.meta.dir,
     '../../../clusters/folly/apps/pbx/config/pjsip.conf',

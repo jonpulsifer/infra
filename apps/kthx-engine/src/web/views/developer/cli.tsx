@@ -1,19 +1,13 @@
-/**
- * The kthx CLI: how to install it from this installation's kthx, and every
- * verb it dispatches. It adds nothing the CLI lacks.
- */
 import type { DeveloperSurfaces } from '../../../commands/developer/surfaces.ts';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { NoKthx, Prose, Section, Snippet, SurfacesScreen } from './shared.tsx';
 
 interface Verb {
-  /** The dispatcher's arm: `case '<verb>':` in the CLI's entry point. */
   readonly verb: string;
   readonly usage: string;
   readonly does: string;
 }
 
-/** In the CLI's own order. A test holds this to its dispatcher. */
 export const CLI_VERBS: readonly Verb[] = [
   {
     verb: 'init',
@@ -77,7 +71,6 @@ function quickstart(origin: string): string {
   ].join('\n');
 }
 
-/** No hooks, so a static render shows every state. */
 export function CliPage({
   surfaces,
 }: {

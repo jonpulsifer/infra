@@ -1,12 +1,3 @@
-/**
- * The gateway adapter the voice library drives. The bridge has no gateway
- * session, so each payload the library wants sent goes to mate, which holds
- * the shard, and mate relays the two dispatches back.
- *
- * In @discordjs/voice 0.19.2 a `VOICE_SERVER_UPDATE` delivered before the
- * `VOICE_STATE_UPDATE` leaves the connection in `signalling` for good, so a
- * server update is held until a state update has been delivered.
- */
 import type {
   DiscordGatewayAdapterCreator,
   DiscordGatewayAdapterLibraryMethods,
@@ -19,9 +10,7 @@ export interface RelayAdapter {
   readonly creator: DiscordGatewayAdapterCreator;
   onVoiceStateUpdate(data: Dispatch): void;
   onVoiceServerUpdate(data: Dispatch): void;
-  /** Whether the library still holds this adapter. */
   readonly attached: boolean;
-  /** Called by the bridge when mate is gone; the library drops the connection. */
   destroy(): void;
 }
 

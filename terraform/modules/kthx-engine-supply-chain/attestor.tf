@@ -1,13 +1,9 @@
-# Needs roles/cloudkms.viewer on the key at plan time. On the first apply a new key's version
-# can still be PENDING_GENERATION and the apply fails; the second apply converges.
 data "google_kms_crypto_key_latest_version" "signer" {
   count = (local.create_key || local.create_attestor) ? 1 : 0
 
   crypto_key = local.signer_key_id
 }
 
-# Verification also runs in the attestor's project, so its own Binary Authorization agent
-# reads occurrences too; verifier_agents lists only vessel agents.
 data "google_project" "this" {
   count = local.create_attestor ? 1 : 0
 
@@ -40,8 +36,6 @@ resource "google_binary_authorization_attestor" "provenance" {
     public_keys {
       comment = "kthx engine signer key"
 
-      # Admission matches the key version URI that sign-and-create stamps; unset, the API
-      # invents an id and attested artifacts are denied. From .name, so id and PEM share a version.
       id = "//cloudkms.googleapis.com/v1/${data.google_kms_crypto_key_latest_version.signer[0].name}"
 
       pkix_public_key {
@@ -70,7 +64,6 @@ resource "google_binary_authorization_attestor_iam_member" "verifier" {
   member   = each.key
 }
 
-# Recording an attestation also needs occurrences.editor on the project, in iam.tf.
 resource "google_container_analysis_note_iam_member" "attacher" {
   for_each = toset(local.create_attestor ? var.attester_principals : [])
 

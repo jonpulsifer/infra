@@ -22,10 +22,10 @@ DEFAULT_TOKEN = ""
 WEATHERFLOW_API_URL = "https://swd.weatherflow.com/swd/rest/better_forecast?station_id=%s&token=%s"
 CACHE_TTL_SECONDS = 300
 
-FRAME_MS = 50  # divided by scale on 2x so marquees keep the same speed
+FRAME_MS = 50
 ICON_STATES = 8
-ICON_HOLD = 3  # frames to hold each state, multiplied by scale
-STATIC_PAGE_FRAMES = 70  # ~3.5s per static page at 1x, multiplied by scale
+ICON_HOLD = 3
+STATIC_PAGE_FRAMES = 70
 
 UNIT_PARAMS = {
     "metric": "&units_temp=c&units_wind=kph&units_pressure=mb&units_precip=mm&units_distance=km",
@@ -63,7 +63,6 @@ def main(config):
     units = config.str("units", "auto")
     scale = 2 if canvas.is2x() else 1
 
-    # dev/self-hosted override; not exposed in the schema
     api_url = config.str("api_url", "")
     if api_url == "":
         if token == "":
@@ -301,7 +300,7 @@ def sky_condition(name):
         A dict of {"kind": one of the condition constants, "night": bool}.
     """
     night = name.endswith("night")
-    kind = CLOUDY  # cloudy and anything unknown
+    kind = CLOUDY
     if name.startswith("clear"):
         kind = CLEAR
     elif "thunder" in name:

@@ -1,6 +1,3 @@
-# Makes a host a bosun host: a warm pool of skiffs, microVMs that each run one
-# GitHub Actions job. bosun runs as an ordinary system user, and every skiff
-# inherits the egress filter below.
 {
   config,
   lib,
@@ -16,8 +13,6 @@ let
     ;
   cfg = config.services.bosun;
 
-  # `all = true` sweeps every cache record, so keepBytes is a real ceiling on a
-  # cache that shares its disk with the workspace images.
   buildkitConfig = (pkgs.formats.toml { }).generate "buildkitd.toml" {
     worker.oci = {
       enabled = true;
@@ -31,7 +26,6 @@ let
         }
       ];
     };
-    # OCI worker only; this host runs no containerd.
     worker.containerd.enabled = false;
   };
 
@@ -83,8 +77,6 @@ let
   };
 in
 {
-  # nixpkgs ships an unrelated `services.bosun` (Stack Exchange's monitoring
-  # daemon); disabling it claims the name.
   disabledModules = [ "services/monitoring/bosun.nix" ];
 
   imports = [
@@ -215,8 +207,6 @@ in
     };
 
     drainTimeout = mkOption {
-      # positive: the daemon reads 0 as unset and drains 15 min while TimeoutStopSec
-      # drops to 60, a SIGKILL mid-drain. `systemctl kill bosun` is the fast stop.
       type = types.ints.positive;
       default = 900;
       description = ''
@@ -378,8 +368,6 @@ in
       );
     };
 
-    # A GitHub Actions cache service on local disk, announced as `bosun.cache=`.
-    # It binds a dummy /32 the egress filter allows, and checks each runner's JWT.
     cache = {
       enable = mkEnableOption "a host-local GitHub Actions cache service for the skiffs";
 
@@ -423,9 +411,6 @@ in
       };
     };
 
-    # A BuildKit daemon on local disk, announced as `bosun.buildkit=`, so a job's
-    # `docker buildx build` keeps its layer cache. Same dummy /32 containment.
-    # ponytail: its cache is shared across jobs; fork PRs need a per-class builder.
     buildkit = {
       enable = mkEnableOption "a host-local BuildKit the skiffs build through";
 
@@ -474,19 +459,15 @@ in
 
     boot.kernelModules = [ "kvm-intel" ];
 
-    # Snapshot restore with memory_restore_mode=ondemand needs this; default 0.
     boot.kernel.sysctl."vm.unprivileged_userfaultfd" = 1;
 
     users.users.bosun = {
       isSystemUser = true;
       group = "bosun";
-      # /dev/kvm is a group membership, not root.
       extraGroups = [ "kvm" ];
     };
     users.groups.bosun = { };
 
-    # Ages out logDir, which bosun never cleans. The workspace uses tmpfiles, since
-    # StateDirectoryMode is per-unit and the metrics directory needs 0755.
     systemd.tmpfiles.rules = [
       "e ${cfg.logDir} - - - ${cfg.logRetention}"
       "d ${cfg.workspaceDir} 0700 bosun bosun -"
@@ -494,8 +475,6 @@ in
     ++ lib.optional cfg.cache.enable "d ${cfg.cache.storageDir} 0700 root root -"
     ++ lib.optional cfg.buildkit.enable "d ${cfg.buildkit.storageDir} 0700 root root -";
 
-    # A dummy netdev, so the egress exception names one /32 that serves only the
-    # cache.
     systemd.network.netdevs."20-bosun-cache" = mkIf cfg.cache.enable {
       netdevConfig = {
         Name = "bosun-cache0";
@@ -508,7 +487,6 @@ in
       linkConfig.ActivationPolicy = "always-up";
     };
 
-    # The builder's dummy netdev, for the same reason.
     systemd.network.netdevs."20-bosun-buildkit" = mkIf cfg.buildkit.enable {
       netdevConfig = {
         Name = "bosun-buildkit0";
@@ -521,12 +499,9 @@ in
       linkConfig.ActivationPolicy = "always-up";
     };
 
-    # Root with the OCI worker, since rootless needs a slower snapshotter. Only
-    # the skiffs reach its /32, and they already run the job code that drives it.
     systemd.services.bosun-buildkit = mkIf cfg.buildkit.enable {
       description = "BuildKit the skiffs build through, with a cache that outlives them";
       wantedBy = [ "multi-user.target" ];
-      # Binding before the dummy netdev is configured fails the unit.
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       path = [ pkgs.runc ];
@@ -547,7 +522,6 @@ in
       backend = "podman";
       containers.bosun-cache = {
         image = cfg.cache.image;
-        # Published on the dummy address only, so nothing off-host can reach it.
         ports = [ "${cfg.cache.address}:${toString cfg.cache.port}:3000" ];
         volumes = [ "${cfg.cache.storageDir}:/data" ];
         environment = {
@@ -577,32 +551,21 @@ in
         User = "bosun";
         Group = "bosun";
         SupplementaryGroups = [ "kvm" ];
-        # always: bosun exits 0 on SIGTERM, which on-failure reads as done.
         Restart = "always";
         RestartSec = "5s";
 
-        # mixed: SIGTERM reaches only the daemon, so drain lets VMMs finish; the
-        # timeout SIGKILLs the cgroup, which also bounds VMMs a crash orphans.
         KillMode = "mixed";
         TimeoutStopSec = cfg.drainTimeout + 60;
 
         RuntimeDirectory = "bosun";
         RuntimeDirectoryMode = "0700";
-        # sweep-on-start reads the per-skiff state to deregister runners killed
-        # with the cgroup; removing it on stop would leak them.
         RuntimeDirectoryPreserve = "yes";
         LogsDirectory = "bosun";
-        # Holds metricsFile, 0755 for node-exporter.
-        # nix/services/spore-native-boot.nix writes here too.
-        # ponytail: StateDirectory chowns it to bosun; a second unit wants tmpfiles.
         StateDirectory = "prometheus-node-exporter-text-files";
         StateDirectoryMode = "0755";
 
-        # ProtectSystem=strict would leave the workspace directory read-only.
         ReadWritePaths = [ cfg.workspaceDir ];
 
-        # Skiffs inherit this unit's IP filter: job code reaches the internet and
-        # nothing on the LAN. The /32 allows beat the broader 10.0.0.0/8 deny.
         IPAddressAllow = [
           "any"
         ]
@@ -612,9 +575,7 @@ in
           "10.0.0.0/8"
           "172.16.0.0/12"
           "192.168.0.0/16"
-          # Link-local, which is where a cloud metadata service lives.
           "169.254.0.0/16"
-          # The tailnet: a host running tailscale also answers on a CGNAT address.
           "100.64.0.0/10"
         ];
 
@@ -622,7 +583,6 @@ in
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateTmp = true;
-        # DeviceAllow is a whitelist once set: naming /dev/kvm denies the rest.
         DevicePolicy = "closed";
         DeviceAllow = [ "/dev/kvm rw" ];
       };

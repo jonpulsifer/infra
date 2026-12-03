@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseBurnSafe, parseCountyMap } from '~/lib/burnsafe';
 
-// Trimmed from the live page: the markup around each row is what the parser
-// depends on, so it is kept as the page serves it.
 const PAGE = `
 <h1>Fire restrictions</h1>
 <p>

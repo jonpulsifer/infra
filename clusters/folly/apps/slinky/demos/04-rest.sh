@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# slurmrestd over HTTP with a JWT. scontrol mints the token here; outside
-# the login pod the operator keeps the same kind of token in the Secret
-# slurm-token-root.
 set -euo pipefail
 
 api=${SLURM_RESTAPI:-http://slurm-restapi:6820}

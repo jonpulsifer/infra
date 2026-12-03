@@ -1,24 +1,15 @@
 #!/usr/bin/env bash
-# Puts the PKI that git declares into the OpenBao server on this host, and does nothing when it is
-# already there. nix/services/openbao-config.nix runs it as openbao-config.service with a token
-# credential, after the server unseals, and daily. Environment: BAO_ADDR, ROOT_MOUNT, ROOT_CN,
-# ROOT_TTL, MOUNT, ISSUING_CN, ISSUING_TTL, ORG, POLICY_DIR (<name>.hcl per policy), CONFIG_POLICY,
-# APPROLES (space-separated names; each is an AppRole bound to the policy of its name), K8S_HOST,
-# K8S_CA, K8S_AUDIENCE (folly's API server, its CA and its ServiceAccount token audience, for
-# cert-manager's login).
 set -euo pipefail
 
 BAO_TOKEN="$(cat "$CREDENTIALS_DIRECTORY/token")"
 export BAO_TOKEN
 key_name="${MOUNT##*/}"
 
-# bao status exits 0 unsealed, 2 sealed, 1 unreachable.
 for _ in $(seq 90); do
   bao status >/dev/null 2>&1 && break
   sleep 2
 done
 bao status >/dev/null
-# With no token named, renew renews the caller's own.
 bao token renew >/dev/null
 
 echo "==> policies"
@@ -31,7 +22,6 @@ pem_body() {
   sed -n '/^-----BEGIN CERTIFICATE-----$/,/^-----END CERTIFICATE-----$/p' | tr -d '[:space:]'
 }
 
-# pki_mount <path> <max lease TTL>: a PKI mount with its AIA URLs.
 pki_mount() {
   echo "==> mount $1"
   if bao secrets list -format=json | jq -e --arg m "$1/" 'has($m)' >/dev/null; then
@@ -44,8 +34,6 @@ pki_mount() {
     crl_distribution_points="$BAO_ADDR/v1/$1/crl" >/dev/null
 }
 
-# The root is born in the server and never leaves it. The Raft store and the escrowed unseal key
-# are its backup; it signs the issuing CA and nothing else.
 pki_mount "$ROOT_MOUNT" "$ROOT_TTL"
 echo "==> root CA"
 if ! bao read "$ROOT_MOUNT/issuer/default" >/dev/null 2>&1; then
@@ -70,14 +58,12 @@ fi
 echo "==> issuing CA certificate"
 chain="$(bao read -format=json "$MOUNT/cert/ca_chain" 2>/dev/null | jq -r '.data.ca_chain // .data.certificate // ""' | tr -d '[:space:]' || true)"
 if [[ "$chain" != *"$root_body"* ]]; then
-  # A fresh request for the same key, signed by the root in the server.
   cert="$(bao write -field=csr "$MOUNT/intermediate/generate/existing" \
     key_ref="$key_name" common_name="$ISSUING_CN" organization="$ORG" \
     | bao write -field=certificate "$ROOT_MOUNT/root/sign-intermediate" csr=- \
       common_name="$ISSUING_CN" organization="$ORG" ttl="$ISSUING_TTL" \
       max_path_length=1 use_csr_values=false)"
   want="$(printf '%s\n' "$cert" | pem_body)"
-  # The root is imported with it so that ca_chain reaches the root.
   imported="$(printf '%s\n%s\n' "$cert" "$root_cert" \
     | bao write -format=json "$MOUNT/intermediate/set-signed" certificate=- \
     | jq -r '.data.imported_issuers[]?')"
@@ -96,22 +82,16 @@ if [[ "$chain" != *"$root_body"* ]]; then
   bao write "$MOUNT/issuer/$issuer" issuer_name="$key_name" >/dev/null
   echo "    signed; $issuer is the default issuer"
 fi
-# A leaf that would outlive the CA is truncated to the CA's notAfter, not refused.
 bao write "$MOUNT/issuer/default" leaf_not_after_behavior=truncate \
   usage="read-only,issuing-certificates,crl-signing" >/dev/null
 
 echo "==> roles"
-# The Kubernetes ServiceAccount token signers are keys, not certificates: the JWKS carries the
-# public key, so no role issues for them.
 bao delete "$MOUNT/roles/sa-signer" >/dev/null
-# Internal service names, short-lived, for cert-manager.
 bao write "$MOUNT/roles/services" \
   allowed_domains="lolwtf.ca" allow_subdomains=true allow_bare_domains=false allow_glob_domains=false \
   enforce_hostnames=true allow_ip_sans=true allow_any_name=false require_cn=false \
   server_flag=true client_flag=true key_type=any ttl=72h max_ttl=168h organization="$ORG" >/dev/null
 
-# A service on another host logs in with an AppRole whose role ID is its name and whose secret ID
-# scripts/openbao-approle-secret.sh stores in that host's SOPS file.
 echo "==> approles"
 if ! bao auth list -format=json | jq -e 'has("approle/")' >/dev/null; then
   bao auth enable approle
@@ -122,8 +102,6 @@ for role in $APPROLES; do
   bao write "auth/approle/role/$role/role-id" role_id="$role" >/dev/null
 done
 
-# cert-manager on folly logs in with a ServiceAccount token, which the server checks with folly's
-# TokenReview API using that same token, so the token's audience is the API server's own.
 echo "==> kubernetes auth"
 if ! bao auth list -format=json | jq -e 'has("kubernetes/")' >/dev/null; then
   bao auth enable kubernetes

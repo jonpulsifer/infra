@@ -1,7 +1,3 @@
-/**
- * The GitHub repository webhook route. The signature is its only
- * authentication: a delivery carries no session.
- */
 import type { AdapterRegistry, Clock } from '../commands/types.ts';
 import type { InstallationManifest } from '../config/manifest.schema.ts';
 import type { Database } from '../db/client.ts';
@@ -21,15 +17,7 @@ export const WEBHOOK_PATH = '/internal/github/webhook';
 export interface WebhookRouteDeps {
   readonly db: Database;
   readonly clock: Clock;
-  /**
-   * The sealed App webhook secret, read per delivery because setup writes it
-   * while the process runs; `null` refuses them all.
-   */
   secret(): Promise<string | null>;
-  /**
-   * Read per request, because `configureInstallation` rewrites it while the
-   * process runs.
-   */
   current(): Promise<{
     readonly adapters: AdapterRegistry;
     readonly manifest: InstallationManifest;
@@ -91,7 +79,6 @@ async function handleWebhook(
 
   const { adapters, manifest } = await deps.current();
   const host = adapters.repository();
-  // With no repository integration, nothing a delivery names is managed here.
   const passes =
     host === null
       ? []
@@ -106,7 +93,6 @@ async function handleWebhook(
     );
   }
 
-  // Every authenticated delivery answers 202, acted on or ignored.
   return Response.json(
     { ok: true, value: { classified: delivery.kind } },
     { status: 202 },

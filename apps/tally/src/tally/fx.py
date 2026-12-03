@@ -13,7 +13,6 @@ from decimal import Decimal
 
 from tally.model import Currency
 
-# Bank of Canada annual average, Canadian dollars per US dollar.
 USD_CAD: dict[int, Decimal] = {
     2015: Decimal("1.2787"),
     2016: Decimal("1.3248"),

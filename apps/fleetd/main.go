@@ -1,10 +1,3 @@
-// fleetd decides whether a machine may become a folly node, gives it the
-// means to become one, and keeps watching it. It verifies TPM evidence from
-// HookOS and from running nodes and issues each node's LDevID (./attest),
-// turns NetBox's devices into Tinkerbell objects, and renders and serves the
-// Talos config a first boot fetches (./fleet). An intake pass's install code
-// is minted and its config rendered in this one process. README.md holds the
-// contract.
 package main
 
 import (
@@ -108,16 +101,11 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	server := func(h http.Handler) *http.Server {
-		// WriteTimeout bounds a whole answer; a render waits on talosctl for
-		// up to 20 seconds.
 		return &http.Server{
 			Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 			WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
 		}
 	}
-	// The DevID listener, which every node's renewal and hourly check reach,
-	// and the others bind first and on their own: the boot listener's
-	// certificate or address never takes them down.
 	listeners := []struct {
 		addr    string
 		mode    fs.FileMode
@@ -163,9 +151,6 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
-// newFleet builds the reconciler and its installer from the FLEET_*
-// environment. With attempts, the boot executor's records keep the runs in
-// place of Tinkerbell's Workflows.
 func newFleet(attempts *fleet.Attempts) (*fleet.Reconciler, error) {
 	cfg, err := fleet.LoadConfig()
 	if err != nil {
@@ -229,10 +214,6 @@ func newFleet(attempts *fleet.Attempts) (*fleet.Reconciler, error) {
 	return &fleet.Reconciler{Config: cfg, NetBox: netbox, Kube: kube, Cluster: cluster, Installer: installer, Metrics: metrics, Links: links, Kea: kea, SpireNodesFile: os.Getenv("FLEET_SPIRE_NODES_FILE"), BMC: dialBMC, Runs: runs, Now: time.Now}, nil
 }
 
-// serveBoot serves the boot listener, with TLS when kp is set. Until its
-// certificate reads and its address binds, such as before the ACME unit
-// writes the certificate or networkd configures the bootstrap address, it
-// tries again every retry, and a listener that fails later binds again.
 func serveBoot(ctx context.Context, log *slog.Logger, s *http.Server, addr string, kp *keyPair, retry time.Duration) {
 	if kp != nil {
 		s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: kp.get}
@@ -266,21 +247,12 @@ func serveBoot(ctx context.Context, log *slog.Logger, s *http.Server, addr strin
 	}
 }
 
-// confirmAcks lets the config's answer read its connection's send queue, so
-// the config burns only once the node acknowledged every byte. The listener
-// speaks HTTP/1.1 alone: HTTP/2 shares a connection among streams and writes
-// each stream's data after the handler's flush, so the queue would not
-// describe one answer. Talos's fetch and the device flow need nothing more.
 func confirmAcks(s *http.Server) {
 	s.ConnContext = fleet.ConnContext
 	s.Protocols = new(http.Protocols)
 	s.Protocols.SetHTTP1(true)
 }
 
-// bootHandler serves what a netbooting machine and a first boot reach: the
-// device flow under /attest/, with fleet-boot's routes under the boot
-// executor, and the one-time config at /talos/config or /seed, by the
-// class's payload kind.
 func bootHandler(srv *attest.Server, installer http.Handler, boot *fleet.BootServer) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/attest/", http.StripPrefix("/attest", srv.Public()))
@@ -295,8 +267,6 @@ func bootHandler(srv *attest.Server, installer http.Handler, boot *fleet.BootSer
 	return mux
 }
 
-// keyPair serves the certificate files the host's ACME client renews,
-// reading them again when the certificate's modification time changes.
 type keyPair struct {
 	cert, key string
 

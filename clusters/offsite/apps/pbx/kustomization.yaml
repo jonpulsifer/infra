@@ -9,33 +9,16 @@ resources:
 namespace: pbx
 
 configMapGenerator:
-  # The non-secret half of the trunk. No ${...} of its own, so unlike pbx-site
-  # this one is left in Flux's substitution path.
   - name: pbx-env
     literals:
-      # The sub-account voip.ms delivers the troll line's calls to.
       - PBX_VOIPMS_USER=168847_elevenlabs
-      # A numbered server: voip.ms requires one for encrypted calls, and
-      # ca.voip.ms is an alias. folly's lines register to the same one. A DID
-      # routed to this sub-account has to name this server as its POP too.
       - PBX_VOIPMS_SERVER=montreal10.voip.ms
 
-  # render.sh renders every *.conf here into /etc/asterisk, where
-  # extensions.conf includes the rest by name.
   - name: pbx-site
     files:
       - config/pjsip.conf
       - config/extensions.conf
       - config/events.conf
-    # Asterisk's dialplan and this render script are written in ${...}, which
-    # is also Flux's postBuild substitution syntax. Flux does not merely blank
-    # what it cannot resolve here — `${PBX_*}` and `${$name}` are not valid
-    # variable references, and envsubst fails the whole Kustomization with
-    # "missing closing brace", taking every other app on the cluster with it.
-    #
-    # Escaping each one as `$${...}` would work and would be unreadable, and
-    # every future dialplan line would have to remember. Opting the ConfigMap
-    # out is the version that cannot be got wrong later.
     options:
       annotations:
         kustomize.toolkit.fluxcd.io/substitute: disabled

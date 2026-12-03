@@ -1,6 +1,3 @@
-// No Dockerfile, so this directory builds through railpack with itself as the
-// context. Node built-ins only: no workspace package or root lockfile is in reach.
-
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
@@ -8,7 +5,6 @@ import { hostname } from 'node:os';
 const port = Number(process.env.PORT) || 3000;
 const startedAt = new Date();
 
-/** null when the build phase never ran. */
 function buildStamp() {
   try {
     return JSON.parse(
@@ -19,7 +15,6 @@ function buildStamp() {
   }
 }
 
-// Same checks, in the same order, as detectPlatform in ../serve.ts.
 function detectPlatform() {
   const e = process.env;
   if (e.VERCEL || e.VERCEL_ENV)
@@ -61,7 +56,6 @@ function detectPlatform() {
   return { id: 'unknown', name: 'Unknown host', by: '—' };
 }
 
-// Only these values are printed; /env lists every other variable by name alone.
 const SAFE_ENV = new Set([
   'K_SERVICE',
   'K_CONFIGURATION',

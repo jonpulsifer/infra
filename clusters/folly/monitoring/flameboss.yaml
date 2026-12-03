@@ -1,5 +1,3 @@
-# The Flame Boss exporter. The controller publishes only to Flame Boss's cloud
-# MQTT, so apps/flameboss subscribes there and exports the readings.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -7,8 +5,6 @@ metadata:
   namespace: monitoring
 type: Opaque
 stringData:
-  # The T-<user_id> username from myflameboss.com/users/dev; the exporter reads
-  # the account id out of it.
   username: ${SECRET_FLAMEBOSS_USERNAME}
   password: ${SECRET_FLAMEBOSS_PASSWORD}
 ---
@@ -21,11 +17,9 @@ metadata:
     app.kubernetes.io/name: flameboss
     app.kubernetes.io/part-of: monitoring
   annotations:
-    # The exporter reads its credentials only at startup.
     reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
-  # A second pod would export the same cook twice under two instance labels.
   strategy:
     type: Recreate
   selector:
@@ -38,8 +32,6 @@ spec:
         app.kubernetes.io/part-of: monitoring
     spec:
       automountServiceAccountToken: false
-      # A service link sets FLAMEBOSS_PORT to a tcp:// URL, which the exporter
-      # reads as its MQTT port and exits on.
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
@@ -120,8 +112,6 @@ metadata:
     release: prom-stack
 spec:
   jobLabel: jobLabel
-  # At a steady pit the controller publishes about once a minute, so 30s samples
-  # every reading.
   endpoints:
     - port: http-metrics
       interval: 30s

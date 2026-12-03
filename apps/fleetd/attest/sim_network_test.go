@@ -1,8 +1,5 @@
 //go:build cgo
 
-// The network facts on the software TPM: an intake pass records the address
-// and switch port its AK signed, and nothing a host on the way rewrote.
-
 package attest
 
 import (
@@ -14,7 +11,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// The harness's requests come from 127.0.0.1, its TCP peer.
 var simNetwork = protocol.Network{
 	Address: "127.0.0.1",
 	LLDP:    &protocol.LLDP{ChassisID: "02:00:00:00:24:01", PortID: "Port 12", PortDescription: "surge", SystemName: "USW-24-PoE"},
@@ -60,9 +56,6 @@ func TestPassRecordsTheSignedNetwork(t *testing.T) {
 	}
 }
 
-// A machine's AK signs an address that is not the one its evidence came
-// from, as when it names another box's lease: the address is dropped, the
-// port stays, and the device's journal says why.
 func TestAttestedAddressMustBeTheSource(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -88,9 +81,6 @@ func TestAttestedAddressMustBeTheSource(t *testing.T) {
 	})
 }
 
-// A host between the machine and the service rewrites the address and the
-// port, or strips the signature: the pass stands, and NetBox keeps no
-// network fact the TPM did not sign.
 func TestForgedNetworkIsNotRecorded(t *testing.T) {
 	for name, tamper := range map[string]func(*protocol.EvidenceRequest){
 		"address": func(r *protocol.EvidenceRequest) { r.Network.Address = "192.0.2.66" },

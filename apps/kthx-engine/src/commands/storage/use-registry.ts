@@ -1,8 +1,3 @@
-/**
- * `useArtifactRegistry`: add a registry namespace to push to, and optionally put
- * it first. The probe proves only that the registry answers; push credentials
- * stay with the build route.
- */
 import { z } from 'zod';
 import type { AuthoredManifest } from '../../config/manifest.schema.ts';
 import { ManifestError, validateManifest } from '../../config/manifest.ts';
@@ -15,9 +10,7 @@ import { type Command, failed, ok } from '../types.ts';
 
 export const useArtifactRegistryInput = z
   .object({
-    /** Host plus at least one path segment. The probe checks the shape. */
     namespace: z.string().trim().min(1).max(255),
-    /** First is where a Target with no `reachableRegistries` pulls from. */
     makeFirst: z.boolean().default(false),
   })
   .strict();
@@ -57,8 +50,6 @@ export const useArtifactRegistry: Command<
     );
   }
 
-  // A duplicate entry would push the same digest twice. The order is the admin's
-  // rank, so only `makeFirst` moves an entry.
   const declared = stored.supplyChain.registry;
   const registry = input.makeFirst
     ? [input.namespace, ...declared.filter((one) => one !== input.namespace)]
@@ -72,8 +63,6 @@ export const useArtifactRegistry: Command<
   };
 
   try {
-    // Last write wins, since the stored manifest has no revision. Validating the
-    // whole document keeps an already invalid one from being rewritten.
     await writeStoredManifest(
       context.db,
       validateManifest(next, 'the updated manifest'),

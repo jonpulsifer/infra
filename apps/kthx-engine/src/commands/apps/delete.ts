@@ -1,8 +1,3 @@
-/**
- * `deleteApp`: removes an App with its Components, Builds, Deploys and config;
- * its Datastores survive, detached. Without `confirm` it only reports effects.
- * A teardown or reap the far side refuses is reported and does not fail it.
- */
 import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
@@ -34,30 +29,19 @@ import { placementsFor } from './names.ts';
 
 export const deleteAppInput = z
   .object({
-    /** The App's id, or its name where that names exactly one App. */
     name: z.string().trim().min(1),
-    /**
-     * False reviews and deletes nothing. A confirming call recomputes the
-     * teardown, so a deploy that went live after the review still goes.
-     */
     confirm: z.boolean().default(false),
   })
   .strict();
 
 export type DeleteAppInput = z.infer<typeof deleteAppInput>;
 
-/** One live workload that confirming this delete tears down. */
 export interface StrandedWorkload {
   readonly deployId: string;
   readonly component: string;
   readonly target: string;
   readonly url: string | null;
-  /** A scheduled job, which keeps firing and billing until torn down. */
   readonly firing: boolean;
-  /**
-   * Static hosting site ids are global and can never be reused once deleted,
-   * so the teardown spends the name for good.
-   */
   readonly nameSpent: boolean;
 }
 
@@ -67,10 +51,8 @@ export interface DeleteAppEffects {
   readonly components: readonly string[];
   readonly builds: number;
   readonly deploys: number;
-  /** Live workloads, torn down on confirm. */
   readonly stranded: readonly StrandedWorkload[];
   readonly detachedDatastores: readonly string[];
-  /** As `component/KEY`; confirming reaps their store items. */
   readonly configKeys: readonly string[];
 }
 
@@ -78,17 +60,8 @@ export type DeleteAppResult =
   | ({ readonly deleted: false } & DeleteAppEffects)
   | ({
       readonly deleted: true;
-      /** Store items the store refused to destroy, to remove by hand. */
       readonly retainedSecrets: readonly string[];
-      /**
-       * `<what> on <target> — <why>` for each refused teardown or `sweepApp`,
-       * left on the Target to remove by hand.
-       */
       readonly retainedWorkloads: readonly string[];
-      /**
-       * Names under kthx's site zone still held for this App, because a
-       * retained workload serves them or kthx did not release them.
-       */
       readonly retainedNames?: readonly string[];
     } & DeleteAppEffects);
 
@@ -96,7 +69,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
   input,
   context,
 ) => {
-  // `apps.name` has no unique constraint, so an ambiguous name is refused.
   const isUuid = z.uuid().safeParse(input.name).success;
   const matches = await context.db
     .select()
@@ -153,7 +125,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
           .from(deploys)
           .where(inArray(deploys.componentId, componentIds));
 
-  // Full Target and vessel rows, because the teardown is addressed from them.
   const live =
     componentIds.length === 0
       ? []
@@ -187,8 +158,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
     STRANDABLE_PHASES.some((phase) => phase === deploy.phase),
   );
 
-  // Per placement, the newest Deploy with a `ref` wins, whatever its phase:
-  // `ref` survives a failed re-attempt, so a FAILED Deploy's resource goes too.
   const addresses = new Map<string, (typeof live)[number]>();
   for (const deploy of live) {
     if (deploy.ref === null) continue;
@@ -201,7 +170,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
     .from(datastores)
     .where(eq(datastores.appId, app.id));
 
-  // Only these kinds pin versions in a store; the others live in the row.
   const pinned =
     componentIds.length === 0
       ? []
@@ -247,10 +215,8 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
     return ok({ deleted: false, ...effects });
   }
 
-  // Resolved before the rows go: `configSubject` reads the Component and Target.
   const scopes = await reapableScopes(context, pinned, nameOf);
 
-  // Read before the rows go: the placement query joins the desired rows.
   const kthx = context.adapters.kthx?.() ?? null;
   const placements =
     kthx === null ? [] : await placementsFor(context.db, app.id);
@@ -274,8 +240,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
           ),
         ].sort();
 
-  // Torn down before the rows go, so a crash leaves a retryable delete.
-  // `destroy` is idempotent, so the retry costs nothing.
   const retainedWorkloads: string[] = [];
   for (const deploy of addresses.values()) {
     const refusal = await teardown(context, deploy);
@@ -292,22 +256,15 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
       await context.adapters
         .dns?.()
         ?.withdraw(dnsHandleFor(app.name, deploy.component));
-    } catch {
-      // Best-effort: the workload is gone, and a stray record must not fail
-      // the delete.
-    }
+    } catch {}
   }
 
-  // Then each Target's App-scoped container, such as a Kubernetes namespace,
-  // which no ref names. It goes after the placements because they live in it.
   const sameName = await context.db
     .select({ id: apps.id })
     .from(apps)
     .where(and(eq(apps.name, app.name), ne(apps.id, app.id)));
   for (const target of sweepable(live)) {
     const refusal =
-      // Two Apps of the same name share the container, so sweeping it would
-      // take the other App's workloads.
       sameName.length > 0
         ? `${sameName.length} other App answers to '${app.name}', so its container is shared and was left in place`
         : await sweep(context, target, app.name);
@@ -321,8 +278,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
     }
   }
 
-  // `deploys.build_id` and the desired row's ids are `restrict`, which Postgres
-  // enforces even inside a cascade, so the referencing rows go first.
   await context.db.transaction(async (tx) => {
     if (componentIds.length > 0) {
       await tx
@@ -344,7 +299,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
         continue;
       }
       try {
-        // Retention zero reaps every version; nothing is left to roll back to.
         await reapKey(scope.subject, key, 0);
       } catch {
         retainedSecrets.push(`${scope.component}/${key}`);
@@ -352,8 +306,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
     }
   }
 
-  // Only the names this delete tore down go: a retained workload still routes
-  // its names, and a Component deleted earlier may have left one behind.
   const released =
     kthx !== null &&
     kthxNames.length > 0 &&
@@ -373,10 +325,6 @@ export const deleteApp: Command<DeleteAppInput, DeleteAppResult> = async (
   });
 };
 
-/**
- * Tears one workload down and returns why it could not, or `null`. It never
- * throws, so a refusing Target cannot stop a confirmed delete.
- */
 export async function teardown(
   context: CommandContext,
   deploy: {
@@ -402,7 +350,6 @@ export async function teardown(
   }
 }
 
-/** One row per Target the App's Deploys are on, which `sweepApp` addresses. */
 function sweepable(
   live: readonly {
     targetId: string;
@@ -417,10 +364,6 @@ function sweepable(
   return byTarget.values();
 }
 
-/**
- * Sweeps one Target's App-scoped container, with the contract of {@link teardown}.
- * An adapter with no `sweepApp` made no container and answers `null`.
- */
 async function sweep(
   context: CommandContext,
   target: {
@@ -445,18 +388,12 @@ async function sweep(
   }
 }
 
-/** One (Component, Target) scope's keys, with the store to reap them from. */
 export interface ReapableScope {
-  /** `null` when this scope reaches no store, so its keys are reported retained. */
   readonly subject: ConfigSubject | null;
   readonly component: string;
   readonly keys: readonly string[];
 }
 
-/**
- * Groups pinned keys by scope and resolves each scope's store before the delete
- * removes the rows that name it. A scope with no store keeps `subject: null`.
- */
 export async function reapableScopes(
   context: CommandContext,
   pinned: readonly { componentId: string; targetId: string; key: string }[],

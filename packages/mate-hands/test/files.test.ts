@@ -1,7 +1,3 @@
-/**
- * The file methods, each through a real daemon over pipes: round trips, the
- * error codes pi's `FileError` uses, and the read limit.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   chmodSync,

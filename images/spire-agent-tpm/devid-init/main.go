@@ -1,8 +1,3 @@
-// spire-devid-init runs before the SPIRE agent on a TPM node. It fetches the
-// node's LDevID from the attest service by SMBIOS serial, writes the files that
-// SPIRE's tpm_devid attestor loads, and renders the agent's config with that
-// attestor. With no attest URL, or no usable LDevID, it renders the config with
-// the EK-hash attestor instead, so an agent always starts.
 package main
 
 import (
@@ -62,8 +57,6 @@ func main() {
 	log.Info("agent config rendered", "attestor", attestor, "path", o.out)
 }
 
-// run picks the attestor, writes the LDevID files when it picks tpm_devid, and
-// renders the config. Only a failure to render is an error.
 func run(ctx context.Context, log *slog.Logger, o options) (string, error) {
 	attestor := attestorEK
 	if o.attestURL == "" {
@@ -75,8 +68,6 @@ func run(ctx context.Context, log *slog.Logger, o options) (string, error) {
 	}
 	dataDir := o.dataDir
 	if attestor == attestorDevID {
-		// Its own directory, so an SVID the EK attestor issued never stands in
-		// for the LDevID's, and a rollback finds the EK agent's state intact.
 		dataDir = filepath.Join(o.dataDir, attestorDevID)
 	}
 	return attestor, render(o.configDir, attestor, dataDir, o.out)

@@ -14,23 +14,11 @@ import (
 	"time"
 )
 
-// KeaReservations writes Kea's host reservations for the devices NetBox
-// holds, and has Kea reload its configuration when the file changes. Kea
-// splices File into its subnet with an include directive, so a reservation
-// gives a device's MAC its NetBox address, and the boot file while the
-// device has an unfinished Workflow, the condition that allows netboot.
 type KeaReservations struct {
-	// File is the JSON array Kea includes.
-	File string
-	// Socket is Kea's unix control socket, or empty to reload nothing.
-	Socket string
-	// BootFile is the boot-file-name a reservation carries while its
-	// device may netboot: the signed iPXE under the TFTP root.
-	BootFile string
-	// Dial opens the control socket; nil dials the unix socket.
-	Dial func(network, addr string) (net.Conn, error)
-	// unreloaded is whether the file on disk is newer than what Kea has
-	// loaded: a write whose reload failed, which the next pass retries.
+	File       string
+	Socket     string
+	BootFile   string
+	Dial       func(network, addr string) (net.Conn, error)
 	unreloaded bool
 }
 
@@ -41,9 +29,6 @@ type keaReservation struct {
 	BootFileName string `json:"boot-file-name,omitempty"`
 }
 
-// Reservations is the array Sync writes for devices: one entry per device
-// with a MAC and an address, by name, with the boot file for those netboot
-// names. A device with a malformed MAC or address is an error and left out.
 func (k *KeaReservations) Reservations(devices []Device, netboot map[string]bool) ([]keaReservation, error) {
 	var out []keaReservation
 	var errs []error
@@ -74,9 +59,6 @@ func (k *KeaReservations) Reservations(devices []Device, netboot map[string]bool
 	return out, errors.Join(errs...)
 }
 
-// Netbooting is the devices whose reservation in the file on disk carries
-// the boot file, by hostname: what the last write decided. A file that
-// does not read is none.
 func (k *KeaReservations) Netbooting() map[string]bool {
 	out := map[string]bool{}
 	b, err := os.ReadFile(k.File)
@@ -95,10 +77,6 @@ func (k *KeaReservations) Netbooting() map[string]bool {
 	return out
 }
 
-// Sync writes the reservations and reloads Kea when they changed. The file
-// is written beside itself and renamed, so Kea reads a whole file or the
-// old one. An unchanged file sends no reload, unless the last write's reload
-// failed, which is retried until it passes.
 func (k *KeaReservations) Sync(devices []Device, netboot map[string]bool) error {
 	reservations, rerr := k.Reservations(devices, netboot)
 	body, err := json.MarshalIndent(reservations, "", "  ")
@@ -127,9 +105,6 @@ func (k *KeaReservations) Sync(devices []Device, netboot map[string]bool) error 
 	return rerr
 }
 
-// reload sends config-reload over the control socket and requires Kea's
-// result 0, so a reservations file Kea rejects is an error the pass reports
-// rather than a silent old configuration.
 func (k *KeaReservations) reload() error {
 	dial := k.Dial
 	if dial == nil {

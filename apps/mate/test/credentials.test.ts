@@ -1,7 +1,3 @@
-/**
- * A turn's credentials in its sandbox, through KubeHands on a fake apiserver
- * whose pods run the real daemon under a permissive umask.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
@@ -85,7 +81,6 @@ function mode(path: string): number {
   return statSync(path).mode & 0o777;
 }
 
-/** The hands execs' `writeFiles` calls, oldest first. */
 function writes(r: Rig): string[] {
   return r.fake.handsExecs.flatMap((e) =>
     e.stdin.filter((line) => line.includes('"writeFiles"')),
@@ -129,7 +124,6 @@ describe('the stamp', () => {
     expect(asked?.expirationSeconds).toBeGreaterThanOrEqual(600);
     expect(r.metrics.tokenMints).toEqual(['ok']);
     expect(r.metrics.tokenStamps).toEqual(['ok']);
-    // Over the hands link, never in an exec's argv.
     for (const exec of r.fake.execs) {
       expect(exec.command.join(' ')).not.toContain('ghs-token-1');
     }
@@ -163,7 +157,6 @@ describe('the stamp', () => {
       expect(config).toMatch(
         /Host [^\n]*spore\.lolwtf\.ca[^\n]*\n {2}ProxyJump capsule\.lolwtf\.ca/,
       );
-      // The jump host is reached directly, not through itself.
       expect(config).not.toMatch(/Host [^\n]*capsule\.lolwtf\.ca/);
       expect(config).not.toContain('riptide');
       expect(config.indexOf('Host *')).toBeGreaterThan(
@@ -477,8 +470,6 @@ describe('the retire', () => {
   });
 });
 
-// A read-only profile's turn gets the reader's cluster token and nothing else,
-// whatever mate holds.
 describe('a read-only turn', () => {
   function everything(reader: string | null): Rig & { app: FakeApp | null } {
     const r = credentialled({

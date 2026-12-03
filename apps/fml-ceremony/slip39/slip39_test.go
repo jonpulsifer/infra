@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A field on the wrong generator round-trips through its own splitter and still
-// fails every official vector, so multiplication is pinned to FIPS-197 first.
 func TestFIPS197(t *testing.T) {
 	if got := gmul(0x57, 0x83); got != 0xc1 {
 		t.Errorf("0x57 * 0x83 = %#x, want 0xc1", got)
@@ -36,7 +34,6 @@ func TestWordlistIdentity(t *testing.T) {
 	if len(wl.words) != radix {
 		t.Fatalf("%d words", len(wl.words))
 	}
-	// Unique four-letter prefixes let a plate record only the first four letters.
 	seen := map[string]string{}
 	for _, w := range wl.words {
 		if len(w) < 4 || len(w) > 8 {
@@ -77,7 +74,6 @@ func loadVectors(t *testing.T) []vector {
 	return out
 }
 
-// The SLIP-0039 reference vectors. A vector with an empty secret must fail to combine.
 func TestOfficialVectors(t *testing.T) {
 	vs := loadVectors(t)
 	if len(vs) != 45 {
@@ -107,8 +103,6 @@ func TestOfficialVectors(t *testing.T) {
 	}
 }
 
-// Every valid official vector uses the passphrase "TREZOR", and the ceremony
-// uses none.
 func TestEmptyPassphraseRoundTrip(t *testing.T) {
 	secret, err := hex.DecodeString("2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218")
 	if err != nil {
@@ -137,7 +131,6 @@ func TestEmptyPassphraseRoundTrip(t *testing.T) {
 	}
 }
 
-// Determinism lets one lost plate be re-cut alone.
 func TestSplitIsDeterministic(t *testing.T) {
 	secret := make([]byte, 32)
 	for i := range secret {
@@ -156,7 +149,6 @@ func TestSplitIsDeterministic(t *testing.T) {
 			t.Fatalf("share %d differs between runs", i)
 		}
 	}
-	// A different threshold or count is a different set.
 	c, err := Split(secret, 2, 3, "")
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +201,6 @@ func TestCombineRejection(t *testing.T) {
 			t.Errorf("%s: recovered %x", tc.name, got)
 		}
 	}
-	// SLIP-39 cannot verify a passphrase: a wrong one returns a different secret.
 	other, err := Combine(shares[:3], "TREZOR")
 	if err != nil {
 		t.Fatalf("a wrong passphrase errored instead of returning other bytes: %v", err)
@@ -238,7 +229,6 @@ func TestRecoverSurplus(t *testing.T) {
 	if _, err := Recover(shares[:2], ""); err == nil {
 		t.Error("two plates of a 3-of-5 recovered")
 	}
-	// A foreign surplus plate passes RS1024; its identifier gives it away.
 	other := make([]byte, 32)
 	other[0] = 9
 	foreign, err := Split(other, 3, 5, "")
@@ -249,8 +239,6 @@ func TestRecoverSurplus(t *testing.T) {
 		t.Error("a foreign surplus plate was accepted")
 	}
 
-	// Right set, valid checksum, wrong value: only the polynomial check sees a
-	// mis-stamped plate.
 	bad, err := decodeShare(shares[3])
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +256,6 @@ func TestRecoverSurplus(t *testing.T) {
 	}
 }
 
-// Every share must carry the identifier that Identifier reports.
 func TestIdentifierMatchesShares(t *testing.T) {
 	secrets := [][]byte{
 		make([]byte, 32),
@@ -299,8 +286,6 @@ func TestIdentifierMatchesShares(t *testing.T) {
 	}
 }
 
-// Identifier refuses what Split refuses, or a caller can publish an identifier
-// for a set that cannot exist.
 func TestIdentifierRejectsBadParams(t *testing.T) {
 	secret := make([]byte, 32)
 	for _, tc := range []struct{ threshold, count int }{{0, 3}, {4, 3}, {2, 17}, {1, 3}} {
@@ -313,7 +298,6 @@ func TestIdentifierRejectsBadParams(t *testing.T) {
 	}
 }
 
-// Two copies of one plate fill one quorum slot.
 func TestRecoverToleratesDuplicatePlates(t *testing.T) {
 	secret := bytes.Repeat([]byte{0x3c}, 32)
 	ms, err := Split(secret, 2, 3, "")
@@ -327,7 +311,6 @@ func TestRecoverToleratesDuplicatePlates(t *testing.T) {
 	if !bytes.Equal(got, secret) {
 		t.Error("recovered the wrong secret")
 	}
-	// A duplicate must not manufacture a quorum that does not exist.
 	if _, err := Recover([]string{ms[0], ms[0]}, ""); err == nil {
 		t.Error("one plate handed over twice reached a 2-of-3 threshold")
 	}

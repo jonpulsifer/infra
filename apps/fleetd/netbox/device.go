@@ -8,56 +8,41 @@ import (
 	"time"
 )
 
-// Role is the NetBox device role of a node.
 const Role = "kubernetes-node"
 
-// Attested is where fleetd recorded the machine plugged in at its last
-// intake pass, from facts the session's AK signed: the switch's LLDP chassis
-// ID and port ID, and when.
 type Attested struct {
 	Switch string
 	Port   string
 	At     time.Time
 }
 
-// Device is what fleetd reads from one NetBox device.
 type Device struct {
-	ID      int
-	Name    string
-	Serial  string
-	Status  string
-	Site    string
-	Address string
-	MAC     string
-	Disk    string
-	// DiskSerial is the serial the install disk reports, which the Template
-	// checks before it wipes or installs Disk.
-	DiskSerial string
-	Class      string
-	TPM        string
-	// EKHash and EKHashECC pin the TPM's endorsement keys; the approved pair
-	// is the binding git declares.
+	ID                                int
+	Name                              string
+	Serial                            string
+	Status                            string
+	Site                              string
+	Address                           string
+	MAC                               string
+	Disk                              string
+	DiskSerial                        string
+	Class                             string
+	TPM                               string
 	EKHash, EKHashECC                 string
 	ApprovedEKHash, ApprovedEKHashECC string
-	// AMT and SecureBootExpected are nil while the custom field is empty.
-	AMT                *bool
-	SecureBootExpected *bool
-	BMCType            string
-	BMCAddress         string
-	OOBAddress         string
-	DesiredAction      string
-	LastWorkflow       string
-	// SMBIOSUUID is the machine's attested SMBIOS UUID, lower-cased.
-	SMBIOSUUID string
-	// Model is the device type's model.
-	Model       string
-	Verdict     string
-	Description string
-	// ExpectedPort is the switch port a stub expects its machine on, 0 for
-	// any.
-	ExpectedPort int
-	// Attested is the network facts of the last intake pass.
-	Attested Attested
+	AMT                               *bool
+	SecureBootExpected                *bool
+	BMCType                           string
+	BMCAddress                        string
+	OOBAddress                        string
+	DesiredAction                     string
+	LastWorkflow                      string
+	SMBIOSUUID                        string
+	Model                             string
+	Verdict                           string
+	Description                       string
+	ExpectedPort                      int
+	Attested                          Attested
 
 	LastUpdated  time.Time
 	LastAttested string
@@ -67,40 +52,23 @@ type Device struct {
 	SKU          string
 	BIOSVersion  string
 
-	// Fields holds every custom field as NetBox sent it. Field is nil for
-	// one NetBox does not define.
 	Fields map[string]json.RawMessage
 }
 
-// Field is a custom field's raw value, nil when NetBox defines none.
 func (d Device) Field(name string) json.RawMessage { return d.Fields[name] }
 
-// Installing says whether a planned device has passed attestation: its
-// first install, or a reinstall after a provision or wipe moved it back to
-// planned. It stays planned until its node fetches its config.
 func (d Device) Installing() bool { return d.Status == "planned" && PassedVerdict(d.Verdict) }
 
-// PassedVerdict says whether an attest_verdict is a pass, as the verifier
-// reads it: attested, or a control plane's failed check that left it in
-// place.
 func PassedVerdict(verdict string) bool {
 	return verdict == "attested" || strings.HasPrefix(verdict, "failed-no-quarantine")
 }
 
-// HasBMC says whether the device gets a Machine now: a BMC type and an
-// address for it, which for AMT is the device's own declared address, from
-// the moment it has one, a planned device's included.
 func (d Device) HasBMC() bool {
 	return d.BMCType != "" && d.BMCType != "none" && d.BMCAddress != ""
 }
 
-// ManualBoot says whether Rufio stays out of a run: a device without a
-// Machine.
 func (d Device) ManualBoot() bool { return !d.HasBMC() }
 
-// SelectValue reads a NetBox value that is a plain string in one API shape and
-// a {value, label} object in another: status fields, and select custom fields
-// in a webhook payload.
 func SelectValue(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -162,7 +130,6 @@ func stripPrefix(cidr string) string {
 	return addr
 }
 
-// ParseDevice decodes one dcim.device.
 func ParseDevice(raw json.RawMessage) (Device, error) {
 	var r rawDevice
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -217,8 +184,6 @@ func ParseDevice(raw json.RawMessage) (Device, error) {
 	if r.OOBIP != nil {
 		d.OOBAddress = stripPrefix(r.OOBIP.Address)
 	}
-	// oob_ip, or the node's own declared address for AMT, which shares the
-	// node's NIC and address.
 	switch {
 	case d.BMCType == "" || d.BMCType == "none":
 	case r.OOBIP != nil && r.OOBIP.Address != "":
@@ -229,8 +194,6 @@ func ParseDevice(raw json.RawMessage) (Device, error) {
 	return d, nil
 }
 
-// Plain strips what NetBox's journal would render as Markdown, and control
-// characters, from text a machine or a switch supplied.
 func Plain(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f || strings.ContainsRune("*_`#[]()<>|~\\", r) {
@@ -240,14 +203,8 @@ func Plain(s string) string {
 	}, s))
 }
 
-// strictStrings are the custom fields the attestation service trusts: each
-// must be a JSON string or null.
 var strictStrings = []string{"ek_hash", "ek_hash_ecc", "approved_ek_hash", "approved_ek_hash_ecc", "attest_verdict", "last_attested", "attest_consumed_at", "ldevid_serial", "lak_serial", "sku", "bios_version"}
 
-// ParseDeviceStrict is ParseDevice for a reader that fails closed. A security
-// field that is present and neither null nor a string, a status that is
-// neither null nor an object, and a last_updated that does not parse are
-// errors, so a malformed record never reads as an empty one.
 func ParseDeviceStrict(raw json.RawMessage) (Device, error) {
 	d, err := ParseDevice(raw)
 	if err != nil {

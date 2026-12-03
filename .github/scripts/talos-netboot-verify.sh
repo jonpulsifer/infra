@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Checks folly's signed netboot images against the committed certificates:
-# iPXE carries one signature by the Talos UKI key, HookOS and each fleet-boot
-# one by the HookOS key, and none verifies against the other's certificate,
-# because PCR 7 records which db certificate verified each boot. HookOS's
-# command line must pin the agent image that netboot.json names, fleet-boot's
-# must boot its own target, the Alpine fleet-boot's must carry the shared
-# words and no systemd unit, and none may name a worker. The Alpine UKI is
-# absent while netboot.json pins no image for it.
-#
-# usage: talos-netboot-verify.sh <secureboot dir> <netboot.json> <dir with the images>
-# Needs openssl, sbsigntool, objcopy and jq.
-
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
@@ -55,7 +43,6 @@ done
 
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-# cmdline_of prints the command line a UKI signs.
 cmdline_of() {
   objcopy -O binary --only-section=.cmdline "$1" "$tmp"
   tr -d '\0' <"$tmp"
@@ -73,13 +60,9 @@ if [[ " $cmdline " == *" worker_id="* ]]; then
 fi
 echo "$hookos: command line: $cmdline"
 
-# word_of <command line> <key> prints the first key=value word, the one the
-# programs reading it take.
 word_of() {
   tr ' ' '\n' <<<"$1" | grep -m1 "^$2=" || true
 }
-# shared_words <image> <command line> fails when the command line lacks a key
-# HookOS's has, or names a worker.
 shared_words() {
   local key want
   for key in fleet_attest_url fleet_ntp_server syslog_host; do

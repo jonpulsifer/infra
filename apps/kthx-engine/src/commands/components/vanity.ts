@@ -1,7 +1,3 @@
-/**
- * `setComponentVanity`: sets a Component's vanity name, one DNS label or `@`
- * for its zone's apex, or clears it. The next Deploy publishes the record.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { InstallationManifest } from '../../config/manifest.ts';
@@ -29,7 +25,6 @@ import { type Command, failed, ok } from '../types.ts';
 export const setComponentVanityInput = z
   .object({
     componentId: z.uuid(),
-    /** A DNS label, `@` for the zone apex, or `null` for no vanity name. */
     label: z.string().trim().nullable(),
   })
   .strict();
@@ -39,14 +34,9 @@ export type SetComponentVanityInput = z.infer<typeof setComponentVanityInput>;
 export interface SetComponentVanityResult {
   readonly componentId: string;
   readonly vanity: string | null;
-  /** The names this Component's placements will answer on after this. */
   readonly hostnames: readonly string[];
 }
 
-/**
- * Why `label` cannot name `subject`, or `null`. Clearing is always allowed; a
- * name another Component holds is the caller's check, since it needs the zone.
- */
 export function labelRule(
   subject: ComponentNaming,
   label: string | null,
@@ -59,8 +49,6 @@ export function labelRule(
   if (!servesNetwork(subject)) {
     return `cannot name ${holderLabel(subject)}: only a website or an exposed service answers on a name of its own`;
   }
-  // A Component's exact-hostname route outranks the control plane's at the
-  // gateway, so a label that mints one of its names would take that traffic.
   const taken = ownHostnameClaimedBy(
     label,
     manifest.dns.zones,
@@ -115,9 +103,6 @@ const setVanity: Command<
     (placement) => placement.componentId === subject.id,
   );
 
-  // Reserved before the write; a failed write leaves the names held by this
-  // App, which only keeps them from a site. A clear mints no name, and the
-  // deploy gate still holds the canonical ones.
   const kthx = context.adapters.kthx?.() ?? null;
   if (kthx !== null && input.label !== null) {
     const refused = await reserveForEdit<SetComponentVanityResult>(

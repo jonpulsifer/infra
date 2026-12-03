@@ -211,8 +211,6 @@ func TestLongPoll(t *testing.T) {
 	handed := time.Now()
 	flapSettle = 300 * time.Millisecond
 	do(t, ts, "PUT", "/api/number", `{"number":4}`, nil)
-	// The app times the wait from its own handover, just before handed is read,
-	// so allow 10 ms of slack.
 	if _, out := do(t, ts, "GET", "/aabbccddeeff/number", "", nil); out["number"] != float64(4) || time.Since(handed) < flapSettle-10*time.Millisecond {
 		t.Fatalf("second value handed over as %v %v after the first, before the flaps settled", out, time.Since(handed))
 	}
@@ -278,7 +276,6 @@ func TestDueDays(t *testing.T) {
 		days          int
 		upTo          string
 	}{
-		// 2026-09-06T11:00Z is 08:00 ADT.
 		{"2026-09-06T10:59:59Z", "08:00", "", 0, "2026-09-05"},
 		{"2026-09-06T11:00:00Z", "08:00", "", 1, "2026-09-06"},
 		{"2026-09-06T11:00:00Z", "08:00", "2026-09-06", 0, "2026-09-06"},
@@ -287,10 +284,8 @@ func TestDueDays(t *testing.T) {
 		{"2026-09-06T10:59:59Z", "08:00", "2026-09-03", 2, "2026-09-05"},
 		{"2026-09-06T11:00:00Z", "08:00", "2026-09-07", 0, "2026-09-06"},
 		{"2026-09-06T11:00:00Z", "08:00", "2020-01-01", 366, "2026-09-06"},
-		// 2026-09-07T02:59Z is still 23:59 ADT on the 6th.
 		{"2026-09-07T02:59:59Z", "23:59", "", 1, "2026-09-06"},
 		{"2026-09-07T03:00:00Z", "00:00", "2026-09-06", 1, "2026-09-07"},
-		// Clocks spring forward on 2026-03-08; two boundaries since the 7th.
 		{"2026-03-09T11:00:00Z", "08:00", "2026-03-07", 2, "2026-03-09"},
 	} {
 		days, upTo := dueDays(utc(tc.now), atlantic, daily{Step: 1, At: tc.at, Last: tc.last})
@@ -302,7 +297,7 @@ func TestDueDays(t *testing.T) {
 
 func TestDaily(t *testing.T) {
 	s, ts := newTest(t)
-	now := utc("2026-09-06T10:00:00Z") // 07:00 ADT
+	now := utc("2026-09-06T10:00:00Z")
 	s.now = func() time.Time { return now }
 
 	resp, out := do(t, ts, "PUT", "/api/daily", `{"step":1,"at":"08:00"}`, nil)
@@ -329,14 +324,14 @@ func TestDaily(t *testing.T) {
 	step("2026-09-06T11:00:00Z", "aa303")
 	step("2026-09-06T11:00:30Z", "aa303")
 
-	now = utc("2026-09-06T15:00:00Z") // 12:00 ADT
+	now = utc("2026-09-06T15:00:00Z")
 	if _, out = do(t, ts, "PUT", "/api/daily", `{"step":1,"at":"20:00"}`, nil); out["next"] != "2026-09-07T20:00:00-03:00" {
 		t.Fatalf("next after moving at later = %v", out["next"])
 	}
 	step("2026-09-06T23:00:00Z", "aa303")
 	now = utc("2026-09-06T23:30:00Z")
 	do(t, ts, "PUT", "/api/daily", `{"step":1,"at":"08:00"}`, nil)
-	step("2026-09-09T11:00:00Z", "aa306") // three missed days
+	step("2026-09-09T11:00:00Z", "aa306")
 	_, state := do(t, ts, "GET", "/api/state", "", nil)
 	if d := state["daily"].(map[string]any); d["next"] != "2026-09-10T08:00:00-03:00" || state["number"] != float64(306) {
 		t.Fatalf("state = %v", state)
@@ -344,7 +339,7 @@ func TestDaily(t *testing.T) {
 
 	do(t, ts, "PUT", "/api/daily", `{"step":5,"at":"08:00"}`, nil)
 	do(t, ts, "PUT", "/api/number", `{"number":99998}`, nil)
-	step("2026-09-09T12:00:00Z", "99998") // reconfigured after today's boundary, so nothing is owed
+	step("2026-09-09T12:00:00Z", "99998")
 	step("2026-09-10T11:00:00Z", "99999")
 
 	do(t, ts, "PUT", "/api/number", `{"cells":"bbbbb"}`, nil)
@@ -409,7 +404,6 @@ func TestDeviceHostFacade(t *testing.T) {
 	if _, out := do(t, ts, "GET", "/number", "", dev); out["number"] != float64(1) {
 		t.Fatalf("GET /number = %v", out)
 	}
-	// The check compares the reply literally with the cloud's 12 bytes.
 	req, _ := http.NewRequest("GET", ts.URL+"/number", nil)
 	req.Host = "api.smiirl.com"
 	resp, err := http.DefaultClient.Do(req)
@@ -447,12 +441,12 @@ func TestClockCells(t *testing.T) {
 	for _, tc := range []struct {
 		now, want, want12 string
 	}{
-		{"2026-09-06T12:05:00Z", "09b05", "a9b05"}, // 09:05 ADT
-		{"2026-09-06T03:00:00Z", "00b00", "12b00"}, // midnight is 12 on a 12-hour clock
+		{"2026-09-06T12:05:00Z", "09b05", "a9b05"},
+		{"2026-09-06T03:00:00Z", "00b00", "12b00"},
 		{"2026-09-07T02:59:59Z", "23b59", "11b59"},
 		{"2026-09-06T17:30:00Z", "14b30", "a2b30"},
-		{"2026-09-06T15:00:00Z", "12b00", "12b00"}, // and so is noon
-		{"2026-01-15T14:05:00Z", "10b05", "10b05"}, // AST
+		{"2026-09-06T15:00:00Z", "12b00", "12b00"},
+		{"2026-01-15T14:05:00Z", "10b05", "10b05"},
 	} {
 		if got := clockCells(utc(tc.now), atlantic, false); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.now, got, tc.want)
@@ -471,16 +465,14 @@ func TestDaysCells(t *testing.T) {
 	}{
 		{"2026-09-06T12:00:00Z", "2026-12-25", 110, "until"},
 		{"2026-09-06T12:00:00Z", "2026-09-07", 1, "until"},
-		{"2026-09-07T02:59:59Z", "2026-09-07", 1, "until"}, // still the 6th in Halifax
+		{"2026-09-07T02:59:59Z", "2026-09-07", 1, "until"},
 		{"2026-09-07T03:00:00Z", "2026-09-07", 0, "today"},
 		{"2026-09-06T12:00:00Z", "2026-09-05", 1, "since"},
 		{"2026-09-06T12:00:00Z", "2026-01-01", 248, "since"},
-		// Clocks spring forward on 2026-03-08 and fall back on 2026-11-01. Each
-		// span is a count of calendar days, never 23 or 25 hours rounded off.
 		{"2026-03-07T15:00:00Z", "2026-03-08", 1, "until"},
 		{"2026-03-07T15:00:00Z", "2026-03-09", 2, "until"},
 		{"2026-03-09T15:00:00Z", "2026-03-07", 2, "since"},
-		{"2026-03-08T03:30:00Z", "2026-03-08", 1, "until"}, // 23:30 AST on the 7th
+		{"2026-03-08T03:30:00Z", "2026-03-08", 1, "until"},
 		{"2026-10-31T15:00:00Z", "2026-11-02", 2, "until"},
 		{"2026-11-02T15:00:00Z", "2026-10-31", 2, "since"},
 		{"2026-09-06T12:00:00Z", "2999-01-01", 99999, "until"},
@@ -527,7 +519,6 @@ func TestModeValidation(t *testing.T) {
 			t.Errorf("%s: no error field", tc.body)
 		}
 	}
-	// A rejected request leaves the mode alone.
 	if _, state := do(t, ts, "GET", "/api/state", "", nil); state["mode"] != "number" {
 		t.Fatalf("state = %v", state)
 	}
@@ -535,7 +526,7 @@ func TestModeValidation(t *testing.T) {
 
 func TestModes(t *testing.T) {
 	s, ts := newTest(t)
-	now := utc("2026-09-06T12:05:00Z") // 09:05 ADT
+	now := utc("2026-09-06T12:05:00Z")
 	s.now = func() time.Time { return now }
 	do(t, ts, "PUT", "/api/number", `{"number":302}`, nil)
 
@@ -614,7 +605,7 @@ func TestClockWakesPoll(t *testing.T) {
 	t.Cleanup(func() { pollTimeout = 12 * time.Second })
 	s, ts := newTest(t)
 	var mu sync.Mutex
-	now := utc("2026-09-06T12:04:59.5Z") // 09:04:59.5 ADT
+	now := utc("2026-09-06T12:04:59.5Z")
 	s.now = func() time.Time {
 		mu.Lock()
 		defer mu.Unlock()
@@ -646,7 +637,7 @@ func TestClockWakesPoll(t *testing.T) {
 
 func TestDailyStepsInClockMode(t *testing.T) {
 	s, ts := newTest(t)
-	now := utc("2026-09-06T10:00:00Z") // 07:00 ADT
+	now := utc("2026-09-06T10:00:00Z")
 	s.now = func() time.Time { return now }
 	do(t, ts, "PUT", "/api/daily", `{"step":1,"at":"08:00"}`, nil)
 	do(t, ts, "PUT", "/api/number", `{"number":302}`, nil)
@@ -687,7 +678,7 @@ func TestModeMigration(t *testing.T) {
 }
 
 func TestSpanCells(t *testing.T) {
-	now := utc("2026-09-06T12:05:00Z") // 09:05 ADT
+	now := utc("2026-09-06T12:05:00Z")
 	for _, tc := range []struct {
 		at   string
 		want string
@@ -696,8 +687,8 @@ func TestSpanCells(t *testing.T) {
 		{"2026-09-06T15:35", "06b30", 390},
 		{"2026-09-06T09:06", "00b01", 1},
 		{"2026-09-06T09:05", "00b00", 0},
-		{"2026-09-06T08:00", "00b00", 0},    // past, and it rests there
-		{"2030-01-01T00:00", "99b59", 5999}, // clamped to the drums
+		{"2026-09-06T08:00", "00b00", 0},
+		{"2030-01-01T00:00", "99b59", 5999},
 	} {
 		got, left, err := spanCells(now, atlantic, tc.at, false, 1)
 		if err != nil || got != tc.want || left != tc.left {
@@ -713,7 +704,7 @@ func TestSpanCells(t *testing.T) {
 	}{
 		{"2026-09-06T08:35", "00b30"},
 		{"2026-09-06T09:05", "00b00"},
-		{"2026-09-06T15:35", "00b00"}, // still ahead, so nothing has passed
+		{"2026-09-06T15:35", "00b00"},
 		{"2020-01-01T00:00", "99b59"},
 	} {
 		if got, _, err := spanCells(now, atlantic, tc.at, true, 1); err != nil || got != tc.want {
@@ -724,7 +715,7 @@ func TestSpanCells(t *testing.T) {
 
 func TestDateAndCountdownModes(t *testing.T) {
 	s, ts := newTest(t)
-	now := utc("2026-09-06T12:05:00Z") // 09:05 ADT on 6 September
+	now := utc("2026-09-06T12:05:00Z")
 	s.now = func() time.Time { return now }
 
 	if resp, out := do(t, ts, "PUT", "/api/mode", `{"mode":"date"}`, nil); resp.StatusCode != 200 || out["display"] != "09b06" {
@@ -767,7 +758,6 @@ func TestCycleTakesTurns(t *testing.T) {
 	if resp.StatusCode != 200 || out["mode"] != "cycle" {
 		t.Fatalf("cycle: status %d body %v", resp.StatusCode, out)
 	}
-	// The repeated clock is dropped.
 	if got := out["cycle"].(map[string]any)["modes"]; !reflect.DeepEqual(got, []any{"clock", "date"}) {
 		t.Fatalf("cycle modes = %v", got)
 	}
@@ -818,7 +808,6 @@ func stubGitHub(t *testing.T, total int, status int) func() []string {
 	}
 }
 
-// A mode change starts the fetch in a goroutine, so tests poll for its result.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
@@ -930,8 +919,6 @@ func TestRobocallsFailureKeepsTheNumber(t *testing.T) {
 
 func TestRobocallsIsAlwaysShowable(t *testing.T) {
 	_, ts := newTest(t)
-	// No stub server: the mode must accept with no settings, even before any
-	// count has ever loaded, like "date".
 	if resp, out := do(t, ts, "PUT", "/api/mode", `{"mode":"cycle","modes":["date","robocalls"],"every":5}`, nil); resp.StatusCode != 200 {
 		t.Fatalf("cycle with robocalls: status %d body %v", resp.StatusCode, out)
 	}
@@ -955,7 +942,6 @@ func TestPWAAssets(t *testing.T) {
 			t.Errorf("%s: status %d type %q %d bytes", tc.path, resp.StatusCode, resp.Header.Get("Content-Type"), len(b))
 		}
 	}
-	// 180 px is the apple-touch-icon size the page declares.
 	resp, _ := http.Get(ts.URL + "/icon.png")
 	img, err := png.Decode(resp.Body)
 	resp.Body.Close()
@@ -966,7 +952,7 @@ func TestPWAAssets(t *testing.T) {
 
 func TestTickCoarsensTheTimedModes(t *testing.T) {
 	s, ts := newTest(t)
-	now := utc("2026-09-06T12:08:00Z") // 09:08 ADT
+	now := utc("2026-09-06T12:08:00Z")
 	s.now = func() time.Time { return now }
 
 	if resp, out := do(t, ts, "PUT", "/api/mode", `{"mode":"clock"}`, nil); resp.StatusCode != 200 || out["display"] != "09b08" {
@@ -985,7 +971,6 @@ func TestTickCoarsensTheTimedModes(t *testing.T) {
 		}
 		return len(seen)
 	}
-	// The half hour from 09:08 clips a 5-minute bucket at each end, so 7 values.
 	if n := values(); n != 7 {
 		t.Fatalf("half an hour at tick 5 showed %d values, want 7", n)
 	}
@@ -996,7 +981,7 @@ func TestTickCoarsensTheTimedModes(t *testing.T) {
 	do(t, ts, "PUT", "/api/mode", `{"mode":"clock","tick":5}`, nil)
 	resp, out = do(t, ts, "PUT", "/api/mode", `{"mode":"countdown","at":"2026-09-06T15:36"}`, nil)
 	if resp.StatusCode != 200 || out["display"] != "06b25" {
-		t.Fatalf("countdown at tick 5: status %d body %v", resp.StatusCode, out) // 6h28 floors to 6h25
+		t.Fatalf("countdown at tick 5: status %d body %v", resp.StatusCode, out)
 	}
 	for _, body := range []string{`{"mode":"clock","tick":0}`, `{"mode":"clock","tick":61}`} {
 		if resp, _ := do(t, ts, "PUT", "/api/mode", body, nil); resp.StatusCode != 400 {
@@ -1020,8 +1005,6 @@ func TestStateReportsWhatTheCounterWasHanded(t *testing.T) {
 	}
 }
 
-// A string passed as setMode's options spreads into {"0":"2","1":"0",...} with
-// no "date", and nothing in the page catches it.
 func TestPageCallsSetModeWithAnObject(t *testing.T) {
 	page := string(indexHTML)
 	calls := regexp.MustCompile(`setMode\(([^;]*?)\)[;,\s]`).FindAllStringSubmatch(page, -1)
@@ -1031,7 +1014,7 @@ func TestPageCallsSetModeWithAnObject(t *testing.T) {
 	for _, c := range calls {
 		args := strings.SplitN(c[1], ",", 2)
 		if len(args) < 2 {
-			continue // no options at all is fine; setMode fills them in
+			continue
 		}
 		if opt := strings.TrimSpace(args[1]); !strings.HasPrefix(opt, "{") && opt != "opts" {
 			t.Errorf("setMode(%s): options must be an object literal, got %q", c[1], opt)

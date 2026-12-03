@@ -1,4 +1,3 @@
-/** The evals: the ledger, the derived context, the decisions, the replay against a faux model, and the read from Postgres. */
 import { describe, expect, test } from 'bun:test';
 import {
   chmodSync,
@@ -119,7 +118,6 @@ function result(
   };
 }
 
-/** One entry per message, ids from 1, as pi writes a plain thread. */
 function entries(
   messages: readonly Message[],
   own: Record<number, Partial<RecordedEntry>> = {},
@@ -133,7 +131,6 @@ function entries(
   }));
 }
 
-/** A thread of two steps: a bash call whose result failed, then an answer. */
 function thread(key = 'slack:C1:p-1', profile = 'operator'): RecordedThread {
   return {
     key,
@@ -230,19 +227,19 @@ describe('the derived context', () => {
   test('starts at the newest head marker, which leads, drops omitted and aborted entries, replaces, and orders results after their step', () => {
     const list = entries(
       [
-        system(), // 1
-        user('first', T0), // 2
+        system(),
+        user('first', T0),
         step([call('bash', { command: 'ls' }, 'a')], T0 + 1, {
           stopReason: 'toolUse',
-        }), // 3
-        result('a', 'files', false, T0 + 2), // 4
-        step([{ type: 'text', text: 'done' }], T0 + 3), // 5
-        user('summary of 1-5', T0 + 4), // 6: the compaction's marker
-        { ...system(T0 + 5), content: 'baseline' } as Message, // 7: the baseline the marker brings
-        user('second', T0 + 6), // 8
+        }),
+        result('a', 'files', false, T0 + 2),
+        step([{ type: 'text', text: 'done' }], T0 + 3),
+        user('summary of 1-5', T0 + 4),
+        { ...system(T0 + 5), content: 'baseline' } as Message,
+        user('second', T0 + 6),
         step([{ type: 'text', text: 'oops' }], T0 + 7, {
           stopReason: 'aborted',
-        }), // 9
+        }),
         step(
           [
             call('bash', { command: 'pwd' }, 'b'),
@@ -250,9 +247,9 @@ describe('the derived context', () => {
           ],
           T0 + 8,
           { stopReason: 'toolUse' },
-        ), // 10
-        result('c', 'uid', false, T0 + 9), // 11: out of call order, and b is missing
-        step([{ type: 'text', text: 'end' }], T0 + 10), // 12
+        ),
+        result('c', 'uid', false, T0 + 9),
+        step([{ type: 'text', text: 'end' }], T0 + 10),
       ],
       {
         6: { head: 5, edits: [{ target: 5, action: 'omit' }] },
@@ -267,7 +264,6 @@ describe('the derived context', () => {
         },
       },
     );
-    // Before the marker: the plain transcript.
     expect(contextAt(list, 3).map((m) => m.role)).toEqual([
       'system',
       'user',
@@ -275,8 +271,6 @@ describe('the derived context', () => {
       'toolResult',
     ]);
     expect(contextAt(list, -1)).toEqual([]);
-    // At the tail: the marker leads, entry 5 is omitted, 8 replaced, 9 left out,
-    // and the step's two results follow it in call order with b synthesized.
     const context = contextAt(list, 10);
     expect(
       context.map((m) =>
@@ -299,7 +293,6 @@ describe('the derived context', () => {
     expect(JSON.stringify(results[0])).toContain(
       'history ends before this call completed',
     );
-    // The step at entry 12 sees the same, and the ledger still sees everything.
     expect(
       allMessages({ key: 'k', profile: 'p', updatedAt: 0, entries: list }),
     ).toHaveLength(12);
@@ -564,7 +557,6 @@ describe('the CLI pieces', () => {
         expires: 1,
       }));
       expect(statSync(path).mode & 0o777).toBe(0o600);
-      // A file left readable by others is tightened at the next write.
       chmodSync(path, 0o644);
       const kept = await store.modify('openai-codex', async (current) =>
         current?.type === 'oauth' ? { ...current, access: 'b' } : undefined,
@@ -580,7 +572,6 @@ describe('the CLI pieces', () => {
       ).toMatchObject({
         access: 'b',
       });
-      // Writes serialize: two refreshes in flight land both, in order.
       await Promise.all([
         store.modify('openai-codex', async (c) =>
           c?.type === 'oauth' ? { ...c, access: 'c' } : undefined,
@@ -643,7 +634,6 @@ describe('the Postgres read', () => {
   test('reads the window newest first, the root conversation only, with the profile filter and a row from before profiles', async () => {
     const one = allMessages(thread());
     await seed('k-new', 'custodian', T0 + 5_000, one);
-    // A side conversation of the same session is not the thread's transcript.
     await seed('k-new', 'custodian', T0 + 5_000, [user('aside', T0)], 2);
     await seed('k-old', null, T0 + 1_000, one.slice(0, 2));
     await seed('k-out', 'operator', T0 + 50_000, []);

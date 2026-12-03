@@ -1,6 +1,3 @@
-# The template the refresh job creates, empty. The job then restores
-# production into it, because CloudNativePG's own import replays Neon's
-# `pg_attver` column options, which stock Postgres rejects.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -23,6 +20,5 @@ spec:
     initdb:
       database: wishlist
       owner: wishlist
-      # Fixed, so the app's DATABASE_URL survives every refresh.
       secret:
         name: wishlist-app

@@ -49,7 +49,6 @@ const readKey = async () =>
   speech ? (await Bun.file(speech.keyFile).text()).trim() : '';
 const decoder = () =>
   new OpusScript(SAMPLE_RATE, CHANNELS, OpusScript.Application.AUDIO);
-// Bun's WebSocket takes request headers; the standard constructor does not.
 const connectWith = (url: string, headers: Record<string, string>) =>
   new WebSocket(url, { headers } as never);
 bridge = new Bridge({

@@ -7,7 +7,6 @@ metadata:
     app.kubernetes.io/name: netbench
     app.kubernetes.io/part-of: netbench
   annotations:
-    # netbench reads the targets ConfigMap only at startup.
     reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
@@ -40,7 +39,6 @@ spec:
           env:
             - name: NETBENCH_TARGETS_FILE
               value: /etc/netbench/targets.json
-            # iperf3 creates a short-lived stream buffer with mkstemp(3).
             - name: TMPDIR
               value: /tmp
           volumeMounts:

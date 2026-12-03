@@ -1,8 +1,3 @@
-/**
- * Platform marks by name, each valued by its bundle URL. An SVG no module
- * imports never reaches `dist/`. All are square except `gvisor`, a 2:1
- * wordmark, so size each against its `viewBox`.
- */
 import argoCd from './argo-cd.svg';
 import certManager from './cert-manager.svg';
 import cilium from './cilium.svg';

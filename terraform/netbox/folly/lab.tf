@@ -83,7 +83,6 @@ resource "netbox_platform" "lab" {
   depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
-# The owner's lifecycle and custom fields survive subsequent inventory updates.
 resource "netbox_device" "lab" {
   for_each       = local.lab_devices
   name           = each.key

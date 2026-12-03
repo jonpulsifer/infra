@@ -1,7 +1,3 @@
-/**
- * `listFunctions` lists every Function by name. No pagination: Functions are
- * written by hand, tens per installation.
- */
 import { z } from 'zod';
 import { type Command, ok } from '../types.ts';
 import type { FunctionListItem } from '../views.ts';

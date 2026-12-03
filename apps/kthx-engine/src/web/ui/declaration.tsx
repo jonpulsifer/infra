@@ -1,7 +1,3 @@
-/**
- * The document a button is about to submit, shown beside it. Callers pass the
- * output of the function that does the work, so the preview cannot drift.
- */
 import { type ReactNode, useState } from 'react';
 import {
   Collapsible,
@@ -18,12 +14,9 @@ export function Declaration({
   text,
 }: {
   title?: string;
-  /** What is inside, in two or three words. */
   label: string;
   note?: ReactNode;
-  /** What in here is not exact, and why. Absent means every field is. */
   caveat?: string;
-  /** Already serialized by whatever produces it. */
   text: string;
 }) {
   const [open, setOpen] = useState(false);

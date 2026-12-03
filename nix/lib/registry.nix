@@ -1,4 +1,3 @@
-# Turns the fleet registry (../hosts/default.nix) into systems, packages and deploy targets.
 {
   lib,
   mkHost,
@@ -12,9 +11,7 @@ let
   defaultSystem = "x86_64-linux";
 in
 rec {
-  # Modules that need another host's derivation live here, where every configuration is in scope.
   crossHostModules = {
-    # spore signs and serves rackpi5's RAM-boot image for forge's EEPROM fallback.
     spore = [
       {
         services.spore.nativeBootTargets.rackpi5 = {
@@ -39,11 +36,8 @@ rec {
     }
   ) (lib.filterAttrs (_: entry: !isPackage entry) registry);
 
-  # Hosts you can ssh to: what `nix run .` fans out over.
   deployHosts = lib.attrNames (lib.filterAttrs (_: isHost) registry);
 
-  # Most aarch64 Pis publish under x86_64-linux: their images pin aarch64 internally and the image-builder
-  # workflow asks for x86_64 names. The cross-compiled Pi Zeros must build on aarch64, so they publish there.
   packagesFor =
     system:
     lib.mapAttrs

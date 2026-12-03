@@ -1,8 +1,3 @@
-/**
- * What moving a Component to another Target does to its config. A shared store
- * of record carries the references; any other store demands the keys again,
- * because core never reads a value back.
- */
 import { and, eq, ne } from 'drizzle-orm';
 import type {
   InstallationManifest,
@@ -29,17 +24,13 @@ export interface CarriedItem {
 }
 
 export interface Migration {
-  /** Null when nothing is configured on another Target. */
   readonly fromTargetId: string | null;
-  /** Items whose references the destination can use as they are. */
   readonly follows: readonly CarriedItem[];
-  /** Sorted. Place demands these before the move commits. */
   readonly demanded: readonly string[];
 }
 
 const NOTHING: Migration = { fromTargetId: null, follows: [], demanded: [] };
 
-/** The source is the other Target this Component was most recently configured on. */
 export async function migrationFor(
   db: Database,
   context: MigrationContext,

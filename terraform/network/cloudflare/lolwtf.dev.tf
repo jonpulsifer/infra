@@ -1,4 +1,3 @@
-# Generated App names only; hand-managed names live in lolwtf.ca.
 data "cloudflare_zones" "lolwtf_dev" {
   name = "lolwtf.dev"
 }
@@ -14,7 +13,6 @@ resource "cloudflare_zone" "lolwtf_dev" {
   }
   name = "lolwtf.dev"
 
-  # Adopted zone: a destroy would take records this root never managed.
   lifecycle {
     prevent_destroy = true
   }

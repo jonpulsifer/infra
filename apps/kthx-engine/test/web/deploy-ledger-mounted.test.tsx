@@ -1,5 +1,3 @@
-// The Deploys ledger opens a row in place. Mounted, since which row is open is
-// state kept across renders.
 import {
   afterAll,
   beforeAll,
@@ -79,7 +77,6 @@ function find(
   return null;
 }
 
-/** The shim dispatches no events, so this reads the props React attached. */
 function handlers(node: FakeNode): {
   onClick?: (event: unknown) => void;
 } {

@@ -1,7 +1,3 @@
-/**
- * Assertions on the kthx chart's rendered objects. CI's cluster render only
- * proves the chart renders.
- */
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,7 +15,6 @@ interface Rendered {
   spec?: any;
 }
 
-/** The installation's values minus identity and control, which tests add themselves. */
 const VALUES = {
   image: 'ghcr.io/jonpulsifer/kthx@sha256:feed',
   bucket: 'bluenose-kthx',
@@ -88,7 +83,6 @@ describe('the Service selector', () => {
       .jobTemplate.spec.template.metadata.labels;
 
     expect(Object.keys(selector).length).toBeGreaterThan(0);
-    // A dump pod matching every selector key would join the Service as an endpoint serving nothing.
     const matched = Object.entries(selector).every(
       ([key, value]) => dumpPod[key] === value,
     );
@@ -114,7 +108,6 @@ describe('the GCP credential', () => {
     expect(document.type).toBe('external_account');
     expect(document.audience).toBe(VALUES.gcp.audience);
 
-    // The pod must project the token at the path the document names.
     const pod = one(objects, 'Deployment').spec.template.spec;
     const projected = pod.volumes.find((v: any) => v.name === 'gcp-federation');
     const mount = pod.containers[0].volumeMounts.find(
@@ -160,7 +153,6 @@ describe('who opens the zone', () => {
       .containers[0].envFrom;
     expect(envFrom).toHaveLength(1);
     expect(envFrom[0].secretRef.name).toBe('kthx-env');
-    // The process cannot boot without these keys.
     expect(envFrom[0].secretRef.optional).toBeUndefined();
   });
 });
@@ -192,7 +184,6 @@ describe('the site hosts', () => {
     const zone = (await render({ ...VALUES, zone: 'example.test' })).find(
       (o) => o.kind === 'HTTPRoute',
     ) as Rendered;
-    // A wildcard here would split `*.zone` with the sites route.
     expect(zone.spec.hostnames).toEqual(['example.test']);
   });
 
@@ -203,7 +194,6 @@ describe('the site hosts', () => {
         entry.namespaceSelector?.matchLabels['kubernetes.io/metadata.name'] ===
         'kthx-sites',
     );
-    // Namespace and pod in one entry: two entries are an OR.
     expect(sites.podSelector.matchLabels['app.kubernetes.io/name']).toBe(
       'kthx-sites',
     );
@@ -222,9 +212,7 @@ describe('the private host', () => {
     ) as Rendered;
     expect(control.spec.hostnames).toEqual([CONTROL.host]);
     expect(control.spec.parentRefs[0].sectionName).toBe(CONTROL.listener);
-    // No controller annotation: external-dns publishes this name at the gateway's address.
     expect((control.metadata as any).annotations).toBeUndefined();
-    // The public route keeps its annotations, or external-dns claims the zone.
     const zone = routes.find((r) => r.metadata.name === 'kthx') as Rendered;
     expect(Object.keys((zone.metadata as any).annotations)).not.toHaveLength(0);
 
@@ -289,8 +277,6 @@ describe('the console on the private host', () => {
     const zone = (await routes()).find(
       (r) => r.metadata.name === 'kthx',
     ) as Rendered;
-    // A ReferenceGrant trusts every route in this namespace, so only the chart keeps
-    // the console off the internet-facing hosts.
     expect(JSON.stringify(zone.spec)).not.toContain(CONSOLE.name);
     expect(JSON.stringify(zone.spec)).not.toContain(CONSOLE.namespace);
     expect(zone.spec.rules).toEqual([
@@ -329,7 +315,6 @@ describe('the nightly dump', () => {
 
   test('hands the child pg_dump processes a password', async () => {
     const env = (await dumpPodSpec()).initContainers[0].env;
-    // `pg_dumpall` does not pass the URI's password to its child `pg_dump` processes.
     const password = env.find((e: any) => e.name === 'PGPASSWORD');
     expect(password.valueFrom.secretKeyRef).toEqual({
       name: 'kthx-db-app',
@@ -340,8 +325,6 @@ describe('the nightly dump', () => {
   test('dumps every database, naming no subset', async () => {
     const command = (await dumpPodSpec()).initContainers[0].command.at(-1);
     expect(command).toContain('pg_dumpall');
-    // `-l` only picks where globals are read from; with exclusions the Job succeeds
-    // and dumps no site.
     expect(command).not.toMatch(/(^|\s)(-l|--database)/);
     expect(command).not.toContain('--exclude-database');
   });
@@ -364,11 +347,9 @@ describe('the AI passthrough values', () => {
       .map((entry) => entry.trim())
       .filter((entry) => entry !== '');
 
-    // The server refuses to boot when the default or a build model is outside the list.
     expect(models.length).toBeGreaterThan(0);
     expect(models).toContain(value('KTHX_AI_MODEL'));
     expect(models).toContain(value('KTHX_AI_BUILD_MODEL'));
-    // The fallback is optional. `value` cannot tell an unset entry from an empty one.
     const fallback = env.find(
       (entry) => entry.name === 'KTHX_AI_BUILD_FALLBACK_MODEL',
     )?.value;
@@ -382,7 +363,6 @@ describe('the AI passthrough values', () => {
     expect(
       env.find((entry) => entry.name === 'KTHX_AI_BUILD_FALLBACK_MODEL'),
     ).toBeUndefined();
-    // Proves the env list rendered, so the absence above comes from the value.
     expect(
       env.find((entry) => entry.name === 'KTHX_AI_BUILD_MODEL')?.value,
     ).toBeString();
@@ -395,7 +375,6 @@ describe('the AI passthrough values', () => {
     const value = (name: string): number =>
       Number(env.find((entry) => entry.name === name)?.value ?? '');
 
-    // Raising the builder's ceiling must not raise what anonymous visitors may spend.
     expect(value('KTHX_AI_BUILD_MAX_TOKENS')).toBeGreaterThan(
       value('KTHX_AI_MAX_TOKENS'),
     );
@@ -407,7 +386,6 @@ describe('the AI passthrough values', () => {
       .spec.template.spec.containers[0].env;
     const url = env.find((entry) => entry.name === 'KTHX_AI_URL')?.value ?? '';
 
-    // The vendor's two bases have different catalogues; a model from one is a 4xx on the other.
     expect(url).toBe('https://opencode.ai/zen/go/v1');
   });
 });
@@ -423,7 +401,6 @@ describe('the tailnet identity host', () => {
     expect(names).not.toContain('KTHX_IDENTITY_HOST');
     expect(names).not.toContain('KTHX_TAILNET_PROXIES');
 
-    // A clause for a proxy that does not exist would admit a pod label anyone may set.
     const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
     expect(from).toHaveLength(2);
     expect(
@@ -444,12 +421,10 @@ describe('the tailnet identity host', () => {
     });
     const ingress = one(objects, 'Ingress');
 
-    // The operator appends the tailnet domain, so an fqdn here would double it.
     expect(ingress.spec.tls[0].hosts).toEqual(['kthx']);
     expect(ingress.spec.ingressClassName).toBe('tailscale');
     const annotations = ingress.metadata.annotations ?? {};
     expect(annotations['tailscale.com/tags']).toBe('tag:kthx-ingress');
-    // Funnel would publish this to the internet with no identity headers.
     expect(Object.keys(annotations)).not.toContain('tailscale.com/funnel');
 
     const backend = ingress.spec.defaultBackend.service;
@@ -463,7 +438,6 @@ describe('the tailnet identity host', () => {
   });
 
   test('refuses to render a host with no hop to believe', async () => {
-    // The server refuses to boot in this state, so the chart refuses to render it.
     await expect(
       render({
         ...VALUES,
@@ -492,8 +466,6 @@ describe('the tailnet identity host', () => {
         'tailscale',
     );
 
-    // Namespace and pod in one entry: two entries are an OR, and the namespace alone
-    // admits every proxy the operator runs.
     expect(
       proxy.namespaceSelector.matchLabels['kubernetes.io/metadata.name'],
     ).toBe('tailscale');
@@ -536,7 +508,6 @@ describe('the engine surface', () => {
   });
 
   test('refuses to render an issuer the server would refuse to boot with', async () => {
-    // The surface answers on the control host only.
     await expect(render({ ...VALUES, engine: ENGINE })).rejects.toThrow(
       'control.host',
     );

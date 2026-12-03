@@ -1,12 +1,3 @@
-//! Cross-check CLI for the FML derivation spec. It prints one derived value per
-//! invocation, so a harness can diff it against another implementation.
-//!
-//! ```text
-//! fml-derive <master-hex> <path> [--len N] [--as FORM]
-//! ```
-//!
-//! `--as prk` prints the HKDF-Extract PRK of the level that produced the value.
-
 use fml_derive::*;
 
 const USAGE: &str = "usage: fml-derive <master-hex> <path> [--len N] [--as hex|prk|ed25519-pub|age-identity|age-recipient|bip39]";
@@ -58,8 +49,6 @@ fn run() -> Result<String> {
     let path = positional[1];
     let n = components(path)?.len();
 
-    // A branch secret is 32 octets and a sharding input, never a key, so neither
-    // --len nor a key mapping applies.
     if n == 3 {
         if len.is_some() {
             return Err("--len does not apply to a branch path: §5.1 fixes it at 32".to_string());

@@ -59,3 +59,4 @@ A Kubernetes CA rotation deletes that certificate. Fleet workers then need anoth
 - [Kubernetes](../kubernetes.md)
 - [Install Talos on a node](../../runbooks/install-talos-on-a-node.md)
 - [OpenTofu and Atlantis](../opentofu.md)
+- Decisions: [Talos Linux decisions](talos/decisions.md)

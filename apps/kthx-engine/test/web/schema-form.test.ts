@@ -1,5 +1,3 @@
-// The settings form derives its keys from the manifest schema, so a key the
-// schema gains or drops needs no edit to the form.
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { installationManifestSchema } from '../../src/config/manifest.schema.ts';
@@ -85,7 +83,6 @@ describe('what a field knows about itself', () => {
     const auth = field(fields, 'auth').node;
     expect(auth.kind).toBe('object');
     if (auth.kind !== 'object') return;
-    // `auth.gateway` is null when passkeys are the only sign-in path.
     expect(field(auth.fields, 'gateway').nullable).toBe(true);
     expect(field(fields, 'installation').nullable).toBe(false);
     expect(field(fields, 'installation').optional).toBe(false);
@@ -132,8 +129,6 @@ describe('what a field knows about itself', () => {
   });
 
   test('a url is a url in either spelling the schema uses', () => {
-    // `z.url()` puts the format on the definition and `z.string().url()` in a
-    // check. The manifest schema uses both.
     expect(describeSchema(z.url())).toEqual({ kind: 'string', format: 'url' });
     expect(describeSchema(z.string().url())).toEqual({
       kind: 'string',
@@ -142,7 +137,6 @@ describe('what a field knows about itself', () => {
   });
 
   test('a shape this module cannot read says so rather than disappearing', () => {
-    // A field that silently vanished would be a key nobody could configure.
     const node = describeSchema(z.map(z.string(), z.string()));
     expect(node.kind).toBe('unsupported');
   });
@@ -153,7 +147,6 @@ describe('what a field knows about itself', () => {
   });
 
   test('a one-or-many key is the list it always was', () => {
-    // `supplyChain.registry` accepts a string or a list and transforms both to a list.
     const supplyChain = field(fields, 'supplyChain').node;
     if (supplyChain.kind !== 'object')
       throw new Error('supplyChain is not an object');
@@ -165,7 +158,6 @@ describe('what a field knows about itself', () => {
   });
 
   test('an untagged union of unrelated shapes is left alone', () => {
-    // Only a union of a type and a list of it collapses to a list.
     const node = describeSchema(z.union([z.string(), z.array(z.number())]));
     expect(node.kind).toBe('union');
   });
@@ -188,8 +180,6 @@ describe('editing the document', () => {
   });
 
   test('a key this build does not render survives the edit', () => {
-    // The schema decides what is editable, never what is kept, so an older UI
-    // cannot drop a newer server's keys.
     const before = { known: 'one', unknown: 'kept' };
     const after = withValueAt(before, ['known'], 'two');
     expect(valueAt(after, ['unknown'])).toBe('kept');
