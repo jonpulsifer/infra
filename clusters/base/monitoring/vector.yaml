@@ -39,7 +39,7 @@ spec:
         release: prom-stack
     image:
       repository: docker.io/timberio/vector
-      tag: 0.62.0-debian
+      tag: 0.63.0-debian
     podHostNetwork: true
     dnsPolicy: ClusterFirstWithHostNet
     customConfig:
