@@ -19,6 +19,7 @@ These are the constraints behind the UniFi network configuration, the lab time s
 
 - Switch ports leave the MAC auth profile before 802.1X turns off switch-wide, because that setting depends on the switch. `terraform/network/unifi/folly/bootstrap.tf`
 - The controller stores a port with every tagged VLAN blocked as native/block_all, a node port as forward native, and a mirror port as forward native with mirror mode stopping forwarding. `terraform/network/unifi/folly/bootstrap.tf`
+- Switch ports name a Terraform port profile, so a machine moves with one port number and the console shows each port's role. The mirror port does not, because a profile holds no mirror source. `terraform/network/unifi/folly/bootstrap.tf`
 - Mirror port blocks declare only a few attributes, because the provider leaves the rest unknown after apply. `terraform/network/unifi/folly/bootstrap.tf`
 
 ## Client reservations
