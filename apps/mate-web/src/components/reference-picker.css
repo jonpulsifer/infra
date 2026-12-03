@@ -1,0 +1,48 @@
+.reference-picker {
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 1.6rem;
+  background: var(--panel, #242528);
+  color: var(--text, #eee);
+  border: 1px solid var(--line, #6666);
+  border-radius: 1rem;
+  box-shadow: 0 1rem 6rem #0005;
+}
+.reference-picker::backdrop {
+  background: #12141888;
+  backdrop-filter: blur(4px);
+}
+.reference-picker h2 {
+  margin: 0 0 1.2rem;
+  font-size: 1.4rem;
+}
+.reference-picker label {
+  display: block;
+  font-size: 0.9rem;
+}
+.reference-picker input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.7rem;
+  margin: 0.6rem 0;
+  border-radius: 0.45rem;
+  border: 1px solid var(--line, #888);
+  background: var(--bg, #151617);
+  color: inherit;
+}
+.reference-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.reference-actions button {
+  color: inherit;
+  border: 1px solid var(--line, #888);
+  border-radius: 2rem;
+  background: transparent;
+  padding: 0.45rem 0.8rem;
+}
+.reference-actions button:last-child {
+  background: var(--accent, #bed8c6);
+  color: var(--accent-text);
+}

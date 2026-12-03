@@ -2,9 +2,13 @@ import {
   AttachmentPrimitive,
   ComposerPrimitive,
   ThreadPrimitive,
+  useAui,
   useAuiEvent,
   useAuiState,
 } from '@assistant-ui/react';
+import { useRef, useState } from 'react';
+import { classifyReference } from '../lib/references.ts';
+import './reference-picker.css';
 import { MAX_ATTACHMENTS } from '../lib/attachments.ts';
 
 function DraftAttachment() {
@@ -15,6 +19,95 @@ function DraftAttachment() {
         ×
       </AttachmentPrimitive.Remove>
     </AttachmentPrimitive.Root>
+  );
+}
+
+function ReferencePicker() {
+  const aui = useAui();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+
+  function insert() {
+    const reference = classifyReference(url.trim());
+    if (!reference) {
+      setError('Use an HTTPS link from kthx, ChatGPT, or Gemini.');
+      return;
+    }
+    const composer = aui.composer();
+    const draft = composer.getState().text.trimEnd();
+    composer.setText(draft ? `${draft}\n\n${reference.href}` : reference.href);
+    dialog.current?.close();
+    dialog.current?.closest('.composer')?.querySelector('textarea')?.focus();
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Add a reference"
+        title="Add a reference"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="m10 13 4-4m-5 1 3-3 2-2a4 4 0 0 1 6 6l-3 3m-2 0-3 3-2 2a4 4 0 0 1-6-6l3-3" />
+        </svg>
+      </button>
+      <dialog
+        ref={dialog}
+        className="reference-picker"
+        aria-labelledby="reference-title"
+        onClose={() => {
+          setUrl('');
+          setError('');
+        }}
+      >
+        <h2 id="reference-title">Add a reference</h2>
+        <label htmlFor="reference-url">
+          Link to a kthx site, ChatGPT, or Gemini
+        </label>
+        <input
+          id="reference-url"
+          type="url"
+          placeholder="https://"
+          value={url}
+          aria-describedby={error ? 'reference-error' : undefined}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setError('');
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              insert();
+            }
+          }}
+        />
+        {error && (
+          <p id="reference-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="reference-actions">
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Cancel
+          </button>
+          <button type="button" onClick={insert}>
+            Add to message
+          </button>
+        </div>
+      </dialog>
+    </>
   );
 }
 
@@ -46,6 +139,7 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
             <PaperclipIcon />
           </ComposerPrimitive.AddAttachment>
         )}
+        <ReferencePicker />
         <ComposerPrimitive.Input
           className="composer-input"
           placeholder="Message mate"
