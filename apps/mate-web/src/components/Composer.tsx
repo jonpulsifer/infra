@@ -129,6 +129,11 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
         />
       </div>
       <div className="composer-row">
+        <ComposerPrimitive.Input
+          className="composer-input"
+          placeholder="Message mate"
+          rows={1}
+        />
         {attached < MAX_ATTACHMENTS && (
           <ComposerPrimitive.AddAttachment
             className="icon-button"
@@ -140,11 +145,6 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
           </ComposerPrimitive.AddAttachment>
         )}
         <ReferencePicker />
-        <ComposerPrimitive.Input
-          className="composer-input"
-          placeholder="Message mate"
-          rows={1}
-        />
         <ThreadPrimitive.If running={false}>
           <ComposerPrimitive.Send className="send" aria-label="Send">
             <SendIcon />
