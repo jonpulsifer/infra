@@ -17,6 +17,7 @@ import { Composer } from './Composer.tsx';
 import { AssistantMessage, SystemMessage, UserMessage } from './Messages.tsx';
 
 type Props = {
+  personName: string;
   thread: Thread | null;
   profile: string | undefined;
   model: string | undefined;
@@ -37,6 +38,7 @@ const reason = (error: unknown): string =>
     : 'The message was not sent.';
 
 export function Chat({
+  personName,
   thread,
   profile,
   model,
@@ -124,10 +126,11 @@ export function Chat({
           )}
           <ThreadPrimitive.Empty>
             <div className="empty">
-              <p className="empty-title">What can mate do for you?</p>
-              <p className="empty-hint">
-                Ask a question, or tap the phone to talk.
-              </p>
+              <span className="mate-mark hero-mark" aria-hidden="true" />
+              <h2 className="empty-title">
+                Hello{personName && `, ${personName.split(' ')[0]}`}.
+              </h2>
+              <p className="empty-hint">What would you like to work on?</p>
             </div>
           </ThreadPrimitive.Empty>
           <ThreadPrimitive.Messages
