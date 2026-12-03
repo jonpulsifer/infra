@@ -876,7 +876,7 @@ export function discordListener(
           );
           void answer(
             voice
-              ? voice.transcriptReplies(
+              ? voice.transcripts(
                   enabled?.type === ApplicationCommandOptionType.Boolean
                     ? enabled.value
                     : undefined,

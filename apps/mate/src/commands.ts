@@ -40,12 +40,12 @@ export const GUILD_COMMANDS: RESTPutAPIApplicationGuildCommandsJSONBody = [
     type: ApplicationCommandType.ChatInput,
     name: 'voice-transcript',
     description:
-      'Show or change whether spoken replies are copied to the call thread',
+      'Show or change whether voice transcripts are copied to the call thread',
     options: [
       {
         type: ApplicationCommandOptionType.Boolean,
         name: 'enabled',
-        description: 'Copy spoken replies to the call thread',
+        description: 'Copy both sides of the call to the call thread',
       },
     ],
   },

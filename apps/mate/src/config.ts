@@ -20,7 +20,7 @@ export interface Config {
   readonly guildId: string;
   readonly voiceGuildIds?: ReadonlySet<string>;
   readonly discordOwnerId?: string;
-  readonly voiceTranscriptReplies?: boolean;
+  readonly voiceTranscripts?: boolean;
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string>;
   readonly quietMs: number;
@@ -730,7 +730,7 @@ export function readConfig(env: Env): Config {
     ...(env.MATE_DISCORD_OWNER_ID?.trim()
       ? { discordOwnerId: env.MATE_DISCORD_OWNER_ID.trim() }
       : {}),
-    voiceTranscriptReplies: env.MATE_VOICE_TRANSCRIPT_REPLIES === 'true',
+    voiceTranscripts: env.MATE_VOICE_TRANSCRIPT_REPLIES === 'true',
     allowedUserIds: ids(env, 'MATE_ALLOWED_USER_IDS'),
     allowedChannelIds: ids(env, 'MATE_ALLOWED_CHANNEL_IDS'),
     quietMs: integer(env, 'MATE_QUIET_MINUTES', 30) * 60_000,

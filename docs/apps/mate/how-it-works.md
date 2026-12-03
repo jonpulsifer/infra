@@ -118,7 +118,7 @@ Use `/join` to join your current voice channel, `/join channel:` to choose a voi
 
 To add a voice-only server, install the Discord app there with application commands and grant it View Channel, Connect, and Speak in the desired rooms. Add the server ID to the comma-separated `MATE_VOICE_GUILD_IDS` and restart mate to register its commands. Extra servers have no text tasks, call threads, or transcript posts.
 
-Spoken replies are not copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This does not disable transcription of what people say, or change what the speech provider retains.
+Neither what people say nor mate’s spoken replies are copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This only controls transcript posts. It does not stop live transcription, change what the speech provider retains, or prevent voice tasks from posting to the thread.
 
 A slash command is answered where only its user sees it; a mention is answered in its channel, and that channel gets the call's status lines. mate holds one call. It leaves when the owner leaves the channel, when the channel has nobody else in it, when asked, and when the bridge stalls.
 

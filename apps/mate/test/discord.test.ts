@@ -763,10 +763,10 @@ describe('the voice commands', () => {
     expect(bridge.sent()).toEqual(['hello', 'join']);
   });
 
-  test('only the owner can turn on spoken-reply transcripts, which default off', async () => {
+  test('only the owner can change voice transcripts, which default off', async () => {
     const { gateway, discord, voice, ready } = await listening();
     await ready();
-    const setting = (userId: string) => ({
+    const setting = (userId: string, enabled: boolean) => ({
       ...slash('voice-transcript', userId),
       data: {
         name: 'voice-transcript',
@@ -774,21 +774,30 @@ describe('the voice commands', () => {
           {
             type: ApplicationCommandOptionType.Boolean,
             name: 'enabled',
-            value: true,
+            value: enabled,
           },
         ],
       },
     });
     gateway.dispatch(
       GatewayDispatchEvents.InteractionCreate,
-      setting('stranger'),
+      setting('stranger', true),
     );
-    expect(voice.transcriptReplies()).toBe('Spoken replies are not copied.');
-    gateway.dispatch(GatewayDispatchEvents.InteractionCreate, setting(OWNER));
+    expect(voice.transcripts()).toBe('Voice transcripts are not copied.');
+    gateway.dispatch(
+      GatewayDispatchEvents.InteractionCreate,
+      setting(OWNER, true),
+    );
+    await settle();
+    gateway.dispatch(
+      GatewayDispatchEvents.InteractionCreate,
+      setting(OWNER, false),
+    );
     await settle();
     expect(discord.whispers.map((w) => w.line)).toEqual([
       'voice is for the owner',
-      'Spoken replies are copied to the home call thread.',
+      'Voice transcripts are copied to the home call thread.',
+      'Voice transcripts are not copied.',
     ]);
   });
 

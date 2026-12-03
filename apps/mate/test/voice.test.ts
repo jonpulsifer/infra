@@ -47,7 +47,7 @@ function harness(
   const posts: { channelId: string; line: string }[] = [];
   const voice = new Voice({
     guildId: GUILD,
-    transcriptReplies: true,
+    transcripts: true,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set(overrides.allowedChannels ?? [TEXT, VOICE]),
     gateway: {
@@ -495,6 +495,7 @@ describe('a mention', () => {
       ['t1', 'you: hello'],
       ['t1', 'mate: hi'],
     ]);
+    voice.transcripts(false);
     await from(socket, {
       type: 'transcript',
       speakerId: OWNER,
@@ -503,11 +504,12 @@ describe('a mention', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(threadsOpened).toHaveLength(1);
-    expect(
-      posts.some(
-        ([id, text]) => id === 't1' && text === 'voice: look up the backups',
-      ),
-    ).toBe(true);
+    expect(posts.slice(3)).toEqual([['t1', 'voice: look up the backups']]);
+    expect(socket.frames).toContainEqual({
+      type: 'speak',
+      text: 'on it',
+      final: false,
+    });
     expect(inbound).toEqual([
       { threadId: 't1', content: 'look up the backups', mentionsMe: false },
     ]);
@@ -540,7 +542,6 @@ describe('a mention', () => {
       },
       recall: null,
     });
-    voice.transcriptReplies(false);
     voice.setLane({
       async *reply() {
         yield 'hi';
@@ -559,7 +560,10 @@ describe('a mention', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(adopted).toEqual([TEXT]);
     expect(voice.current?.threadId).toBe(TEXT);
-    expect(posts.slice(1)).toEqual([[TEXT, 'you: hello']]);
+    expect(posts.slice(1)).toEqual([
+      [TEXT, 'you: hello'],
+      [TEXT, 'mate: hi'],
+    ]);
     expect(socket.frames.some((frame) => frame.type === 'speak')).toBe(true);
     expect(log.of('voice: the call keeps to its channel')).toHaveLength(1);
   });

@@ -83,7 +83,7 @@ export type LeaveResult =
 export interface VoiceOptions {
   guildId: string;
   voiceGuildIds?: ReadonlySet<string>;
-  transcriptReplies?: boolean;
+  transcripts?: boolean;
   allowedUserIds: ReadonlySet<string>;
   /** The text channels a call's words and work may go to; voice channels are not gated. */
   allowedChannelIds: ReadonlySet<string>;
@@ -171,11 +171,15 @@ export class Voice {
   >();
   private transcriptOverride: boolean | undefined;
 
-  transcriptReplies(enabled?: boolean): string {
+  transcripts(enabled?: boolean): string {
     if (enabled !== undefined) this.transcriptOverride = enabled;
-    return (this.transcriptOverride ?? this.options.transcriptReplies)
-      ? 'Spoken replies are copied to the home call thread.'
-      : 'Spoken replies are not copied.';
+    return this.copiesTranscripts()
+      ? 'Voice transcripts are copied to the home call thread.'
+      : 'Voice transcripts are not copied.';
+  }
+
+  private copiesTranscripts(): boolean {
+    return this.transcriptOverride ?? this.options.transcripts ?? false;
   }
 
   private channels(guildId: string): Map<string, string | null> {
@@ -699,8 +703,8 @@ export class Voice {
 
   /**
    * The call's thread in the text channel the join came from, opened once
-   * at the first spoken line and registered with the threads, so work from
-   * the call runs in it and the words of the call are kept there.
+   * when there is a transcript or task to post, and registered with the
+   * threads so work from the call runs in it.
    */
   private callThread(call: Call): Promise<string | null> {
     if (call.threadId) return Promise.resolve(call.threadId);
@@ -755,15 +759,10 @@ export class Voice {
     speaker?: string,
   ): void {
     const { rootMessage } = this.options;
-    if (
-      !rootMessage ||
-      (role === 'agent' &&
-        !(this.transcriptOverride ?? this.options.transcriptReplies))
-    )
-      return;
+    if (!rootMessage || !this.copiesTranscripts()) return;
     void this.callThread(call)
       .then((threadId) => {
-        if (!threadId) return;
+        if (!threadId || !this.copiesTranscripts()) return;
         const who = speaker ?? (role === 'user' ? 'you' : 'mate');
         return rootMessage(threadId, `${who}: ${text.slice(0, 1_800)}`);
       })
