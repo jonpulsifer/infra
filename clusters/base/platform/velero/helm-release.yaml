@@ -39,7 +39,7 @@ spec:
     image:
       repository: docker.io/velero/velero
       tag: v1.19.0
-      digest: sha256:c89fb5b6d1fd6afd368e0f483e6f5555fd62851a1eada8ac5c72482e674ca17b
+      digest: sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
     initContainers:
       - name: velero-plugin-for-aws
         image: docker.io/velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
