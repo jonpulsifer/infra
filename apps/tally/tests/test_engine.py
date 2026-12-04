@@ -720,7 +720,6 @@ def test_a_string_withheld_at_apply_keeps_no_model_answer():
     assert not [r for r in after.rules if r.created_from == "model"]
 
 
-
 def tagged(on, amount, descriptor, *tags, hint="Test Card"):
     return ParsedRow(account_hint=hint, date=on, amount=D(amount), descriptor=descriptor, tags=tags)
 
