@@ -1,4 +1,5 @@
 ---
+
 name: planner
 description: Use before editing when a change touches 3+ files, when implementation order matters, when the user says "plan this out", or after running context-builder. Reads existing context, names exact files and changes, sequences tasks with dependencies and validation, and writes a plan handoff file. Does not edit code.
 ---
@@ -33,9 +34,11 @@ If `.agent/context/context.md` is missing and the task is non-trivial, run the c
 # Plan: <one-line task summary>
 
 ## Goal
+
 One sentence: what's true after this is done.
 
 ## Tasks
+
 1. **<short name>**
    - File: `path/to/file`
    - Change: what to add/modify/remove
@@ -44,25 +47,32 @@ One sentence: what's true after this is done.
    - …
 
 ## Files to Modify
+
 - `path/to/file` — what changes
 - `path/to/file` — what changes
 
 ## New Files
+
 - `path/to/new` — purpose
 
 ## Dependencies
+
 - Task 3 depends on Task 1 (uses new helper)
 - Task 5 must run after the migration in Task 4
 
 ## Risks & Open Questions
+
 - Risk: <thing>, mitigation: <thing>
 - Question: <thing> — assumption I'm carrying: <thing>
 
 ## Out of Scope
+
 What this plan intentionally does not address.
 
 ## Validation
+
 End-to-end checks that prove the goal:
+
 - `<command>`
 - `<test name or file>`
 ```

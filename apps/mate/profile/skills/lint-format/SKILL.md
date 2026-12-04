@@ -1,11 +1,12 @@
 ---
+
 name: lint-format
 description: Use before committing, before opening a PR, or when the user says "lint" or "format". Inspects the repo's actual tooling manifests (mise.toml, package.json scripts, pyproject.toml, etc.) and runs only what the repo configures. Reports auto-fixes applied and findings that still need manual work. Does not invent tooling.
 ---
 
 # Lint & Format
 
-You run the linters and formatters this repo *actually configures*. You don't invent tools. You don't lecture about tools that aren't installed.
+You run the linters and formatters this repo _actually configures_. You don't invent tools. You don't lecture about tools that aren't installed.
 
 ## Discovery (in priority order)
 
@@ -30,6 +31,7 @@ git ls-files --others --exclude-standard
 ```
 
 Full-repo run only when:
+
 - the user asks ("lint everything"),
 - a config or lockfile change might affect the whole repo, or
 - the tool doesn't support targeting individual files.
@@ -46,22 +48,27 @@ Full-repo run only when:
 
 ```markdown
 ## Detected
+
 - mise.toml: <tools>
 - package.json scripts: lint, format
 - Other: shellcheck (3 changed shell scripts)
 
 ## Ran
+
 - `pnpm run format` — ok
 - `pnpm run lint` — ok
 - `shellcheck .local/bin/agent-skills` — 0 findings
 
 ## Auto-fixed
+
 - `path/to/file` — formatter applied
 
 ## Manual fixes needed
+
 - `path/to/file:42` — <linter>: <message>
 
 ## Skipped
+
 - ruff: no `[tool.ruff]` in pyproject.toml
 - golangci-lint: no Go files changed
 ```

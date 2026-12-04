@@ -496,7 +496,7 @@ describe('the /talk handlers', () => {
     };
     handlers.websocket.open?.(ws as never);
     expect(sent[0]).toBe(JSON.stringify({ type: 'ready', thread: 't-anna' }));
-    handlers.websocket.message(ws as never, '{"type":"hangup"}');
+    handlers.websocket.message?.(ws as never, '{"type":"hangup"}');
     expect(closed as string | null).toBe('hangup');
     handlers.websocket.close?.(ws as never, 1000, 'hangup');
     expect(handlers.calls?.size).toBe(0);
