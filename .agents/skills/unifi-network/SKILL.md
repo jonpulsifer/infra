@@ -4,7 +4,7 @@ description: >-
   Inspect the live UniFi network without changing it: networks and VLANs,
   WLANs, adopted devices, clients, health and gateway BGP. Use when finding a client or device
   by name, IP or MAC, auditing or debugging the network, or comparing live
-  state with terraform/network/unifi/.
+  state with terraform/network/unifi/. Also use for a site's public egress IP.
 metadata:
   runbook: docs/runbooks/inspect-the-unifi-network.md
   wiki: https://wiki.lolwtf.ca/runbooks/inspect-the-unifi-network/
@@ -39,6 +39,10 @@ what an agent needs beyond them.
 - `integ` reads the Integration API, which needs `UNIFI_API_KEY`. The other
   API subcommands read the legacy Network API, which covers the same data and
   more.
+- For folly's public IPv4, run an IPv4-only request to a public IP echo
+  service from [spore](../../../docs/hosts/spore.md). The result is the address
+  seen by the internet; a request from the sandbox measures its own route.
+  To identify the provider, look up the origin ASN for the result in RIPEstat.
 - `health` reports `error` or `warning` for a subsystem that has a
   disconnected or pending device. Check `devices` before you call it an
   outage.

@@ -9,6 +9,7 @@ What Rowbutt has learned, one fact a line in the present tense, with the date it
 - 2026-11-13: The owner prefers one notification per failed Job run, not repeated notifications for a retained failed Job.
 - 2026-11-20: The owner expects post-merge CI failures to be investigated and fixed, even when a workflow rerun is unavailable.
 - 2026-11-28: The owner expects recurring alert investigations to address why alerts repeat, not just clear a current firing instance.
+- 2026-12-04: Jonathan wants confirmation when a production fix goes live, even after merging it personally; `docs/apps/kthx/built-apps.md` distinguishes a Build from a Deploy.
 
 ## About the lab
 

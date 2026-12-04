@@ -52,6 +52,18 @@ Mate uses its short-lived Kubernetes token to reach a query-only Grafana endpoin
 
    Result: Grafana returns data frames under `results.A.frames`. Check `results.A.error` as well as the HTTP status.
 
+### Check alerts and CPU temperatures
+
+Use the metrics payload with `instant: true` and `range: false`. Set `expr` to one of these expressions.
+
+| Expression | Result |
+| --- | --- |
+| `ALERTS{alertstate="firing"}` | Firing alert series in Prometheus, without Alertmanager silence or notification state. |
+| `node_thermal_zone_temp{type="x86_pkg_temp"}` | Current CPU package temperature in degrees Celsius for each offsite node. |
+| `max_over_time(node_thermal_zone_temp{type="x86_pkg_temp"}[24h])` | Peak CPU package temperature in the last 24 hours for each offsite node. |
+
+The temperature series use `instance` for the node name. CPU package temperature does not measure room temperature.
+
 ## Search retained logs
 
 Use the same command with this payload in `query.json`. Replace the expression with a LogsQL filter for the investigation.
