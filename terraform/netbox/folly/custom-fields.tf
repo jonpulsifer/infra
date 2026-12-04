@@ -6,7 +6,7 @@ resource "netbox_custom_field_choice_set" "fleet" {
   }
 
   name          = each.key
-  extra_choices = [for c in each.value : [c, c]]
+  extra_choices = [for c in each.value : { value = c, label = c }]
 }
 
 locals {
@@ -50,7 +50,7 @@ resource "netbox_custom_field" "device" {
 
   name               = each.key
   type               = each.value.type
-  content_types      = ["dcim.device"]
+  object_types       = ["dcim.device"]
   label              = each.value.label
   group_name         = each.value.group
   weight             = each.value.weight
@@ -58,7 +58,7 @@ resource "netbox_custom_field" "device" {
   required           = false
   validation_regex   = lookup(each.value, "regex", null)
   validation_minimum = lookup(each.value, "minimum", null)
-  default            = lookup(each.value, "default", null)
+  default            = try(jsonencode(each.value.default), null)
   choice_set_id      = can(each.value.choice_set) ? netbox_custom_field_choice_set.fleet[each.value.choice_set].id : null
 }
 
