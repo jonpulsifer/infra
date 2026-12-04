@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: render-config
-          image: ghcr.io/jonpulsifer/asterisk:22.11.0-da9e575f
+          image: ghcr.io/jonpulsifer/asterisk:22.12.0-f020889d
           command: ["/bin/bash", "/templates/base/render.sh"]
           envFrom:
             - secretRef:
@@ -56,7 +56,7 @@ spec:
             limits: {memory: 64Mi}
       containers:
         - name: asterisk
-          image: ghcr.io/jonpulsifer/asterisk:22.11.0-da9e575f
+          image: ghcr.io/jonpulsifer/asterisk:22.12.0-f020889d
           ports:
             - {name: sip-udp, containerPort: 5060, protocol: UDP}
             - {name: sip-tcp, containerPort: 5060, protocol: TCP}
