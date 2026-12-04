@@ -30,3 +30,12 @@ patches:
       - op: replace
         path: /spec/maxHistory
         value: 2
+  - target:
+      group: helm.toolkit.fluxcd.io
+      version: v2
+      kind: HelmRelease
+      name: vector
+    patch: |-
+      - op: replace
+        path: /spec/values/image/tag
+        value: 0.63.0-debian
