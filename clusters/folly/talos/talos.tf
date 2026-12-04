@@ -66,7 +66,7 @@ locals {
       ephemeral = "128GiB"
     }
   }
-  install_generation = "secureboot-2"
+  install_generation = "secureboot-3"
 
   class_patches = { for class, c in local.classes : class => concat(
     [local.ephemeral_patch[class]],
