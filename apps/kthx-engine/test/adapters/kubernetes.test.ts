@@ -1244,7 +1244,7 @@ describe('config the platform never delivered', () => {
 });
 
 describe('a release Flux remediated', () => {
-  const ROLLED_BACK: StatusScript = (reads) =>
+  const rolledBackStatus: StatusScript = (reads) =>
     reads < 30
       ? {
           observedGeneration: 0,
@@ -1273,7 +1273,7 @@ describe('a release Flux remediated', () => {
   test('is diagnosed from what its pods showed before the rollback took them', async () => {
     const cluster = new FakeKubernetes({
       servedKinds: SERVED,
-      status: ROLLED_BACK,
+      status: rolledBackStatus,
       lists: { events: [] },
     });
     cluster.place(
