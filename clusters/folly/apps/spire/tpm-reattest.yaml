@@ -111,7 +111,7 @@ spec:
         lolwtf.ca/tpm: "true"
       containers:
         - name: renew
-          image: ghcr.io/jonpulsifer/tink-attest@sha256:d5e246920c07c9b318a597bfe972869a408f185b0dfe327d7a46c9fbd83ec258
+          image: ghcr.io/jonpulsifer/tink-attest@sha256:b76dac83f38a1cb7c74b4d660014ee9a34c5f7f9a02c3d4932f30515ef7a1fa7
           imagePullPolicy: IfNotPresent
           command: ["/usr/local/bin/tink-attest"]
           args:
