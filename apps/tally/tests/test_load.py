@@ -548,7 +548,6 @@ def test_unpack_refuses_what_is_not_a_zip(tmp_path, settings):
     assert got.path is None and got.reason == "not a zip tally can open"
 
 
-
 def test_the_load_command_reports_and_exits_3_when_a_file_needs_an_account(
     finance, settings, http, monkeypatch
 ):
