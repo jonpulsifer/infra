@@ -22,7 +22,7 @@
     ];
   };
   modRoot = "apps/fleetd";
-  vendorHash = "sha256-GX+zuWmCJqLLIGnmtwCaA9uFeo+ru300qqWLt4Z2d30=";
+  vendorHash = "sha256-V52LyfDx+vor4XZOnpFaCfiJ7wisn/6Y/x+EsrNcgWI=";
   subPackages = [
     "."
     "cmd/tink-attest"
