@@ -173,3 +173,67 @@ test('one root and one queued assignment per day, including after restart', asyn
   expect(slack.calls.filter((call) => call.call === 'post')).toHaveLength(1);
   expect(prompts).toHaveLength(1);
 });
+
+test('runs on the web surface without Slack and supports on-demand triggers', async () => {
+  const ledger = new Ledger();
+  const starts: Start[] = [];
+  const threads: Starts = {
+    async start(start: Start) {
+      starts.push(start);
+      return true;
+    },
+  };
+  const fixed = {
+    now: () => at('2026-07-03T21:00:00Z'),
+    after: () => ({}),
+    cancel: () => {},
+    sleep: async () => {},
+  };
+  const job = new Custodian({
+    ledger,
+    surface: 'web',
+    threads,
+    channel: 'web',
+    owner: 'jo',
+    log: silentLog,
+    clock: fixed,
+  });
+  await job.tick();
+  expect(starts).toHaveLength(1);
+  expect(starts[0]?.ref.surface).toBe('web');
+  expect(starts[0]?.ref.channelId).toBe('web');
+  expect(starts[0]?.asker).toBe('jo');
+  const triggered = await job.triggerNow();
+  expect(triggered.started).toBe(true);
+  expect(triggered.threadId).not.toBe(starts[0]?.ref.id);
+  expect(starts).toHaveLength(2);
+  job.stop();
+});
+
+test('skips a day on web when Slack already recorded a run for that day', async () => {
+  const ledger = new Ledger();
+  ledger.roots.set('2026-07-03', '1700000000.123456');
+  const starts: Start[] = [];
+  const job = new Custodian({
+    ledger,
+    surface: 'web',
+    threads: {
+      async start(start: Start) {
+        starts.push(start);
+        return true;
+      },
+    },
+    channel: 'web',
+    owner: 'jo',
+    log: silentLog,
+    clock: {
+      now: () => at('2026-07-03T21:00:00Z'),
+      after: () => ({}),
+      cancel: () => {},
+      sleep: async () => {},
+    },
+  });
+  await job.tick();
+  job.stop();
+  expect(starts).toHaveLength(0);
+});

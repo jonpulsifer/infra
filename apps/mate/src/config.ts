@@ -534,6 +534,16 @@ function slackChannel(env: Env, key: string): string | null {
   return channel;
 }
 
+function jobDestination(env: Env, key: string): string | null {
+  const channel = env[key]?.trim() || null;
+  if (!channel) return null;
+  if (channel === 'web') return 'web';
+  if (!SLACK_ID.test(channel) || !slack(env)?.allowedChannelIds.has(channel)) {
+    throw new ConfigError(`${key} must be web or an allowed Slack channel`);
+  }
+  return channel;
+}
+
 export function readVoiceConfig(env: Env): VoiceConfig {
   const hash = env.MATE_SPEECH_ENGINE_KEY_SHA256?.trim().toLowerCase() || null;
   if (hash !== null && !/^[0-9a-f]{64}$/.test(hash)) {
@@ -606,9 +616,9 @@ export function readWebConfig(env: Env): WebConfig {
 
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
-  const custodianChannel = slackChannel(env, 'MATE_CUSTODIAN_CHANNEL');
+  const custodianChannel = jobDestination(env, 'MATE_CUSTODIAN_CHANNEL');
   const responderChannel = slackChannel(env, 'MATE_RESPONDER_CHANNEL');
-  const dreamsChannel = slackChannel(env, 'MATE_DREAMS_CHANNEL');
+  const dreamsChannel = jobDestination(env, 'MATE_DREAMS_CHANNEL');
   const sandbox = readSandboxConfig(env);
   return {
     token: required(env, 'DISCORD_TOKEN'),
