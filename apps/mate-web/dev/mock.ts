@@ -1,10 +1,32 @@
 import type { ServerWebSocket } from 'bun';
-import type { Message, Thread, ToolCall } from '../src/lib/types.ts';
+import type {
+  AdminOverview,
+  CodexSnapshot,
+  Message,
+  Thread,
+  ToolCall,
+} from '../src/lib/types.ts';
 
 const PORT = Number(process.env.MOCK_PORT ?? 8787);
 const me = {
-  person: { id: 'dev', name: 'Dev', profile: 'operator', voice: true },
-  profiles: ['operator', 'investigator', 'household'],
+  person: {
+    id: 'dev',
+    name: 'Dev',
+    profile: 'operator',
+    voice: true,
+    admin: true,
+  },
+  profiles: ['operator', 'investigator', 'default'],
+  models: [
+    'openai-codex/gpt-6-sol',
+    'opencode-go/qwen3.8-max',
+    'opencode-go/gpt-6-luna',
+  ],
+  profileModels: {
+    operator: 'openai-codex/gpt-6-sol',
+    investigator: 'opencode-go/qwen3.8-max',
+    default: 'opencode-go/qwen3.8-max',
+  },
   turnsToday: 3,
   dailyTurns: 200,
   fallback: process.env.MOCK_FALLBACK === '1',
@@ -131,6 +153,90 @@ function events(room: Room, lastId: number): Response {
 }
 
 let instructions = '';
+let mockLoginTimer: ReturnType<typeof setTimeout> | null = null;
+const mockCodex: CodexSnapshot = {
+  enabled: true,
+  usesPrimary: true,
+  model: 'openai-codex/gpt-6-sol',
+  signIn: {
+    state: 'good',
+    expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    expired: false,
+  },
+  route: {
+    primary: 'openai-codex/gpt-6-sol',
+    thinking: 'medium',
+    fallback: { model: 'opencode-go/qwen3.8-max', thinking: 'medium' },
+    now: me.fallback
+      ? {
+          route: 'fallback',
+          reason: 'paused',
+          message: 'ChatGPT is paused',
+          since: new Date().toISOString(),
+          retryAt: new Date(Date.now() + 3_600_000).toISOString(),
+          status: null,
+        }
+      : { route: 'primary' },
+    requests: { primary: 14, fallback: 2 },
+  },
+  pendingLogin: null,
+  proof: { ok: true, ms: 420, at: new Date().toISOString() },
+  lastError: null,
+};
+const mockSettings = {
+  voiceTranscripts: false,
+  custodianEnabled: true,
+  dreamsEnabled: true,
+};
+
+function mockOverview(): AdminOverview {
+  return {
+    providers: {
+      codex: mockCodex,
+      opencodeGo: {
+        configured: true,
+        readable: true,
+        models: ['opencode-go/qwen3.8-max', 'opencode-go/gpt-6-luna'],
+      },
+    },
+    settings: { ...mockSettings },
+    channels: {
+      web: { enabled: true, peopleCount: 2, voiceEnabled: true },
+      discord: {
+        configured: true,
+        allowedChannels: 2,
+        voiceBridgeConnected: true,
+        inCall: false,
+      },
+      slack: { configured: true, connected: true, allowedChannels: 3 },
+    },
+    automation: {
+      custodian: {
+        configured: true,
+        enabled: mockSettings.custodianEnabled,
+        surface: 'web',
+        schedule: 'Daily at 18:00 America/Halifax',
+        canTrigger: true,
+      },
+      dreams: {
+        configured: true,
+        enabled: mockSettings.dreamsEnabled,
+        surface: 'web',
+        schedule: 'Nightly at 03:00 America/Halifax',
+        canTrigger: true,
+      },
+    },
+    system: {
+      storeUp: true,
+      githubConfigured: true,
+      mcpServers: ['kthx', 'weather'],
+      maxConcurrent: 6,
+      maxSandboxes: 4,
+      turnMinutes: 45,
+      voiceModel: 'opencode-go/gpt-6-luna',
+    },
+  };
+}
 
 async function api(req: Request, url: URL): Promise<Response> {
   if (process.env.MOCK_FORBIDDEN === '1') {
@@ -142,6 +248,92 @@ async function api(req: Request, url: URL): Promise<Response> {
     return json({ text: instructions });
   }
   if (url.pathname === '/api/me') return json(me);
+  if (url.pathname === '/api/admin/overview' && req.method === 'GET') {
+    return json(mockOverview());
+  }
+  if (url.pathname === '/api/admin/providers/openai-codex/login') {
+    if (req.method === 'POST') {
+      mockCodex.pendingLogin = {
+        state: 'waiting',
+        verificationUri: 'https://auth.openai.com/codex/device',
+        userCode: 'MOCK-7429',
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      };
+      if (mockLoginTimer) clearTimeout(mockLoginTimer);
+      mockLoginTimer = setTimeout(() => {
+        mockCodex.pendingLogin = null;
+        mockCodex.signIn = {
+          state: 'good',
+          expiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+          expired: false,
+        };
+        mockCodex.proof = { ok: true, ms: 380, at: new Date().toISOString() };
+      }, 4_000);
+      return json({ codex: mockCodex });
+    }
+    if (req.method === 'DELETE') {
+      if (mockLoginTimer) clearTimeout(mockLoginTimer);
+      mockCodex.pendingLogin = null;
+      return json({ codex: mockCodex });
+    }
+  }
+  if (
+    url.pathname === '/api/admin/providers/openai-codex/logout' &&
+    req.method === 'POST'
+  ) {
+    mockCodex.pendingLogin = null;
+    mockCodex.signIn = { state: 'none' };
+    mockCodex.proof = null;
+    return json({ codex: mockCodex });
+  }
+  if (
+    url.pathname === '/api/admin/providers/openai-codex/test' &&
+    req.method === 'POST'
+  ) {
+    mockCodex.proof = { ok: true, ms: 310, at: new Date().toISOString() };
+    return json({ codex: mockCodex });
+  }
+  if (url.pathname === '/api/admin/routing/pause' && req.method === 'POST') {
+    const body = (await req.json()) as { minutes?: number };
+    const minutes = body.minutes ?? 60;
+    me.fallback = true;
+    if (mockCodex.route) {
+      mockCodex.route.now = {
+        route: 'fallback',
+        reason: 'paused',
+        message: 'ChatGPT is paused',
+        since: new Date().toISOString(),
+        retryAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+        status: null,
+      };
+    }
+    return json({ codex: mockCodex });
+  }
+  if (url.pathname === '/api/admin/routing/resume' && req.method === 'POST') {
+    me.fallback = false;
+    if (mockCodex.route) mockCodex.route.now = { route: 'primary' };
+    return json({ codex: mockCodex });
+  }
+  if (url.pathname === '/api/admin/settings' && req.method === 'PATCH') {
+    const patch = (await req.json()) as Partial<typeof mockSettings>;
+    Object.assign(mockSettings, patch);
+    return json(mockOverview());
+  }
+  if (
+    (url.pathname === '/api/admin/automation/custodian/run' ||
+      url.pathname === '/api/admin/automation/dreams/run') &&
+    req.method === 'POST'
+  ) {
+    const job = url.pathname.includes('custodian') ? 'custodian' : 'dreamer';
+    const room = newRoom(
+      job === 'custodian'
+        ? `Daily homelab check · ${now().slice(0, 10)}`
+        : `Nightly dream · ${now().slice(0, 10)}`,
+      job,
+    );
+    setTimeout(() => void turn(room, `Mock ${job} report`), 300);
+    return json({ started: true, threadId: room.thread.id }, 202);
+  }
   if (url.pathname === '/api/threads' && req.method === 'GET') {
     const threads = [...rooms.values()]
       .map((r) => r.thread)

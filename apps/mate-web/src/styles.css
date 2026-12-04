@@ -200,11 +200,15 @@ button {
   background: var(--bg);
 }
 .list-heading {
-  margin: 0 18px 6px;
+  margin: 10px 10px 4px;
   color: var(--muted);
   font-size: 0.69rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+.list-heading:first-child {
+  margin-top: 2px;
 }
 .thread-list {
   flex: 1;
@@ -379,6 +383,10 @@ button {
   border-color: transparent;
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+.badge-button:hover {
+  filter: brightness(0.96);
 }
 
 .chat-controls {
@@ -879,95 +887,39 @@ button {
   font-weight: 600;
 }
 
-.instructions-link {
+.settings-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   background: transparent;
   border: 0;
   border-top: 1px solid var(--line);
   padding: 12px 16px;
   text-align: left;
+  font-size: 0.9rem;
+  font-weight: 500;
 }
 
-.instructions-link:hover {
+.settings-link:hover {
   background: var(--sunken);
 }
 
-.instructions {
-  width: min(34rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: clamp(1rem, 4vw, 1.75rem);
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 16px 64px #0003;
+.settings-link[aria-current="page"] {
+  background: var(--user);
+  box-shadow: inset 3px 0 var(--accent);
 }
 
-.instructions::backdrop {
-  background: #0007;
-}
-
-.instructions-header,
-.instructions-meta,
-.instructions-actions {
-  display: flex;
+.settings-link-label {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  gap: 8px;
 }
 
-.instructions h2 {
-  margin: 0;
-  font-size: 1.35rem;
-}
-
-.instructions p,
-.instructions-meta {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.instructions label {
-  display: block;
-  font-weight: 600;
-  margin: 1rem 0 0.35rem;
-}
-
-.instructions textarea {
-  display: block;
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.75rem;
-  background: var(--bg);
-  resize: vertical;
-}
-
-.instructions-meta {
-  margin-top: 0.4rem;
-}
-
-.instructions-actions {
-  justify-content: flex-end;
-  margin: 1rem 0;
-}
-
-.instructions-actions button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.instructions details {
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.9rem;
-}
-
-.instructions summary {
-  cursor: pointer;
-}
-
-.instructions p.instructions-error {
-  color: var(--bad);
+.settings-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
 }
 
 :focus-visible {

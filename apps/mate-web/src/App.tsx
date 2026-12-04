@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CallPanel } from './components/CallPanel.tsx';
 import { Chat } from './components/Chat.tsx';
-import { Instructions } from './components/Instructions.tsx';
+import { Settings, type SettingsTab } from './components/Settings.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me, Thread } from './lib/types.ts';
@@ -18,8 +18,24 @@ type CallView = { state: CallState; transcript: Transcript };
 
 const FLASH_MS = 6000;
 
+function readInitialAppearance(): string {
+  try {
+    const saved = localStorage.getItem('mate.appearance');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {}
+  return 'system';
+}
+
 export function App() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const [appearance, setAppearance] = useState(readInitialAppearance);
+
+  useEffect(() => {
+    document.documentElement.dataset.appearance = appearance;
+    try {
+      localStorage.setItem('mate.appearance', appearance);
+    } catch {}
+  }, [appearance]);
 
   const fetchMe = useCallback(async () => {
     try {
@@ -65,7 +81,14 @@ export function App() {
         </div>
       );
     case 'ready':
-      return <Home me={load.me} refreshMe={refreshMe} />;
+      return (
+        <Home
+          me={load.me}
+          appearance={appearance}
+          onAppearance={setAppearance}
+          refreshMe={refreshMe}
+        />
+      );
   }
 }
 
@@ -74,7 +97,8 @@ function NotListed() {
     <div className="splash">
       <h1>Hi there</h1>
       <p>
-        You are not on mate's household list, so mate cannot chat with you here.
+        You are not on mate&apos;s household list, so mate cannot chat with you
+        here.
       </p>
       <p className="muted">
         Ask whoever runs mate to add your tailnet login, then reload.
@@ -83,21 +107,42 @@ function NotListed() {
   );
 }
 
-function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
+function initialSettingsTab(): SettingsTab | null {
+  const raw = decodeURIComponent(location.hash.slice(1));
+  if (raw === 'settings') return 'general';
+  if (raw === 'settings/connections') return 'connections';
+  if (raw === 'settings/controls') return 'controls';
+  if (raw === 'settings/channels') return 'channels';
+  return null;
+}
+
+function Home({
+  me,
+  appearance,
+  onAppearance,
+  refreshMe,
+}: {
+  me: Me;
+  appearance: string;
+  onAppearance: (next: string) => void;
+  refreshMe: () => Promise<void>;
+}) {
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(
+    initialSettingsTab,
+  );
   const [current, setCurrent] = useState<Thread | null>(() => {
     const id = decodeURIComponent(location.hash.slice(1));
-    return id
-      ? {
-          id,
-          title: '',
-          profile: '',
-          state: 'idle',
-          updatedAt: '',
-          ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
-          ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
-        }
-      : null;
+    if (!id || id === 'settings' || id.startsWith('settings/')) return null;
+    return {
+      id,
+      title: '',
+      profile: '',
+      state: 'idle',
+      updatedAt: '',
+      ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
+      ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
+    };
   });
   const [profile, setProfile] = useState(me.person.profile);
   const [model, setModel] = useState('');
@@ -107,7 +152,6 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   )
     ? voiceProfile
     : '';
-  const [showInstructions, setShowInstructions] = useState(false);
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -142,11 +186,40 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   }, [flash]);
 
   const select = useCallback((thread: Thread | null) => {
+    setSettingsTab(null);
     setCurrent(thread);
     setSidebar(false);
     const hash = thread ? `#${encodeURIComponent(thread.id)}` : '';
     history.replaceState(null, '', `${location.pathname}${hash}`);
   }, []);
+
+  const openSettings = useCallback((tab: SettingsTab = 'general') => {
+    setSettingsTab(tab);
+    setSidebar(false);
+    const hash = tab === 'general' ? '#settings' : `#settings/${tab}`;
+    history.replaceState(null, '', `${location.pathname}${hash}`);
+  }, []);
+
+  const openThreadById = useCallback(
+    async (threadId: string) => {
+      await refreshThreads();
+      setSettingsTab(null);
+      setCurrent({
+        id: threadId,
+        title: '',
+        profile: '',
+        state: 'running',
+        updatedAt: new Date().toISOString(),
+      });
+      history.replaceState(
+        null,
+        '',
+        `${location.pathname}#${encodeURIComponent(threadId)}`,
+      );
+      void refreshThreads();
+    },
+    [refreshThreads],
+  );
 
   const onCreated = useCallback(
     (thread: Thread) => {
@@ -201,7 +274,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
 
   const newChat = current === null;
   const profiles = me.profiles.length ? me.profiles : [me.person.profile];
-  const title = `${current?.source ? `${current.source} · ` : ''}${current?.title || 'New chat'}`;
+  const title = settingsTab
+    ? 'Settings'
+    : `${current?.source ? `${current.source} · ` : ''}${current?.title || 'New chat'}`;
   const threadProfile = newChat ? me.person.profile : current.profile;
   const profileLabel = threadProfile === 'default' ? 'Default' : threadProfile;
   const defaultModel = me.profileModels?.[newChat ? profile : threadProfile];
@@ -213,18 +288,15 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
         me={me}
         threads={threads}
         current={currentId}
+        settingsOpen={settingsTab !== null}
         open={sidebar}
         onSelect={select}
         onNew={() => select(null)}
         onClose={() => setSidebar(false)}
-        onInstructions={() => {
-          setSidebar(false);
-          setShowInstructions(true);
-        }}
+        onSettings={() =>
+          openSettings(me.person.admin ? 'connections' : 'general')
+        }
       />
-      {showInstructions && (
-        <Instructions onClose={() => setShowInstructions(false)} />
-      )}
       <main className="main">
         <header className="topbar">
           <button
@@ -238,15 +310,26 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           <h1 className="title" title={title}>
             {title}
           </h1>
-          {me.fallback && (
-            <span
-              className="badge warn"
-              title="Requests for the main ChatGPT model use its fallback. Other model choices are unaffected."
-            >
-              ChatGPT fallback active
-            </span>
-          )}
-          {me.person.voice &&
+          {me.fallback &&
+            (me.person.admin ? (
+              <button
+                type="button"
+                className="badge warn badge-button"
+                title="Open Codex connection and routing settings"
+                onClick={() => openSettings('connections')}
+              >
+                ChatGPT fallback active
+              </button>
+            ) : (
+              <span
+                className="badge warn"
+                title="Requests for the main ChatGPT model use its fallback. Other model choices are unaffected."
+              >
+                ChatGPT fallback active
+              </span>
+            ))}
+          {!settingsTab &&
+            me.person.voice &&
             !call &&
             !current?.source &&
             !!me.voiceProfiles?.length && (
@@ -264,7 +347,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
                 ))}
               </select>
             )}
-          {me.person.voice && !call && !current?.source && (
+          {!settingsTab && me.person.voice && !call && !current?.source && (
             <button
               type="button"
               className="icon-button call-button"
@@ -289,71 +372,86 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             </button>
           </div>
         )}
-        <div className="chat-controls">
-          <div className="chat-control">
-            <span className="chat-control-label">Profile</span>
-            {newChat && profiles.length > 1 ? (
-              <select
-                className="profile-picker"
-                aria-label="Profile"
-                value={profile}
-                onChange={(event) => setProfile(event.target.value)}
-              >
-                {profiles.map((p) => (
-                  <option key={p} value={p}>
-                    {p === 'default' ? 'Default' : p}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="badge" title={profileLabel}>
-                {profileLabel}
-              </span>
-            )}
-          </div>
-          <div className="chat-control">
-            <span className="chat-control-label">Chat model</span>
-            {newChat && (me.models?.length ?? 0) > 0 ? (
-              <select
-                className="profile-picker"
-                aria-label="Chat model"
-                title="Applies when you send the first message"
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-              >
-                <option value="">{modelLabel}</option>
-                {me.models?.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span
-                className="badge"
-                title={
-                  newChat
-                    ? modelLabel
-                    : `${modelLabel} · Set when this chat starts`
-                }
-              >
-                {modelLabel}
-              </span>
-            )}
-          </div>
-        </div>
-        <Chat
-          key={currentId ?? 'new'}
-          personName={me.person.name}
-          thread={current}
-          profile={
-            newChat && profile !== me.person.profile ? profile : undefined
-          }
-          model={newChat && model ? model : undefined}
-          onCreated={onCreated}
-          onTurnEnd={onTurnEnd}
-          onError={setFlash}
-        />
+        {settingsTab ? (
+          <Settings
+            key={settingsTab}
+            me={me}
+            initialTab={settingsTab}
+            appearance={appearance}
+            onAppearance={onAppearance}
+            onRefreshMe={refreshMe}
+            onOpenThread={(id) => void openThreadById(id)}
+            onClose={() => select(current)}
+          />
+        ) : (
+          <>
+            <div className="chat-controls">
+              <div className="chat-control">
+                <span className="chat-control-label">Profile</span>
+                {newChat && profiles.length > 1 ? (
+                  <select
+                    className="profile-picker"
+                    aria-label="Profile"
+                    value={profile}
+                    onChange={(event) => setProfile(event.target.value)}
+                  >
+                    {profiles.map((p) => (
+                      <option key={p} value={p}>
+                        {p === 'default' ? 'Default' : p}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="badge" title={profileLabel}>
+                    {profileLabel}
+                  </span>
+                )}
+              </div>
+              <div className="chat-control">
+                <span className="chat-control-label">Chat model</span>
+                {newChat && (me.models?.length ?? 0) > 0 ? (
+                  <select
+                    className="profile-picker"
+                    aria-label="Chat model"
+                    title="Applies when you send the first message"
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                  >
+                    <option value="">{modelLabel}</option>
+                    {me.models?.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span
+                    className="badge"
+                    title={
+                      newChat
+                        ? modelLabel
+                        : `${modelLabel} · Set when this chat starts`
+                    }
+                  >
+                    {modelLabel}
+                  </span>
+                )}
+              </div>
+            </div>
+            <Chat
+              key={currentId ?? 'new'}
+              personName={me.person.name}
+              thread={current}
+              profile={
+                newChat && profile !== me.person.profile ? profile : undefined
+              }
+              model={newChat && model ? model : undefined}
+              onCreated={onCreated}
+              onTurnEnd={onTurnEnd}
+              onError={setFlash}
+            />
+          </>
+        )}
         {call && (
           <CallPanel
             state={call.state}
