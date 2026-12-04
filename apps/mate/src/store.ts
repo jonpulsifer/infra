@@ -257,6 +257,14 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     14,
     'CREATE TABLE mate_instructions (person TEXT PRIMARY KEY, text TEXT NOT NULL)',
   ],
+  [
+    15,
+    `CREATE TABLE mate_settings (
+      key TEXT COLLATE "C" PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at BIGINT NOT NULL
+    )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

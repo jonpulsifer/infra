@@ -61,6 +61,7 @@ export class Custodian {
       threads: Pick<Threads, 'start'>;
       channel: string;
       owner: string;
+      enabled?: () => boolean;
       log: Log;
       clock?: Clock;
     },
@@ -84,7 +85,7 @@ export class Custodian {
     try {
       const now = clock.now();
       const day = dueDay(now);
-      if (day) {
+      if (day && this.deps.enabled?.() !== false) {
         const { ledger, slack, channel, threads, owner } = this.deps;
         let ts = await ledger.root(day, now);
         if (!ts) {

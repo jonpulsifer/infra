@@ -40,6 +40,11 @@ import {
 } from './responder.ts';
 import { fileImage } from './sandbox-image.ts';
 import { type HandsLayout, KubeHands, SPARE_SWEEP_MS } from './sandboxes.ts';
+import {
+  MemorySettingsStore,
+  PostgresSettingsStore,
+  RuntimeSettings,
+} from './settings.ts';
 import type { SlackApi } from './slack.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import { opensshKey } from './ssh-key.ts';
@@ -54,6 +59,7 @@ import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
+import { createAdminControl } from './web-admin.ts';
 import type { WebListener, WebSide } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
@@ -101,6 +107,13 @@ export interface MateEdges {
   readonly voice?: {
     setLane(lane: VoiceLane | null): void;
     setWork(work: VoiceWorkDeps | null): void;
+    setTranscripts?(enabled: boolean): void;
+    setTranscriptListener?(listener: ((enabled: boolean) => void) | null): void;
+    status?(): {
+      readonly bridgeConnected: boolean;
+      readonly inCall: boolean;
+      readonly transcripts: boolean;
+    };
   };
   readonly tuning?: MateTuning;
 }
@@ -319,7 +332,27 @@ export class Mate {
       metrics,
       ...tuning?.brain,
     });
-    const chatgpt = credentials ? this.openChatgpt(setup, credentials) : null;
+    const settings = new RuntimeSettings(
+      db.sql
+        ? new PostgresSettingsStore(db.sql, clock)
+        : new MemorySettingsStore(),
+      {
+        voiceTranscripts: config.voiceTranscripts ?? false,
+        custodianEnabled: true,
+        dreamsEnabled: true,
+        chatgptPausedUntil: null,
+      },
+      log,
+    );
+    const chatgpt = credentials
+      ? this.openChatgpt(setup, credentials, async (untilMs) => {
+          await settings.set('chatgptPausedUntil', untilMs).catch((error) =>
+            log.warn('chatgpt pause setting could not be saved', {
+              error: plain(error),
+            }),
+          );
+        })
+      : null;
     const slack = surfaces.slack
       ? await surfaces.slack().catch((error) => {
           log.error('slack could not be opened; answering on Discord alone', {
@@ -344,14 +377,50 @@ export class Mate {
       ...tuning?.threads,
     });
     wakes.bind(threads);
+    const availableWebModels = webModels(setup, brainConfig.fallbackModel);
+    const opencodeModels = availableWebModels.filter((model) =>
+      model.startsWith('opencode-go/'),
+    );
+    const admin = surfaces.web
+      ? createAdminControl({
+          config,
+          people: surfaces.web.people,
+          settings,
+          chatgpt: chatgpt?.account ?? null,
+          opencodeModels,
+          storeUp: () => db.up(),
+          keyReadable: async () =>
+            Boolean(
+              (
+                await Bun.file(brainConfig.modelKeyFile)
+                  .text()
+                  .catch(() => '')
+              ).trim(),
+            ),
+          slackConnected: () => slack !== null,
+          githubConfigured: githubApp !== null,
+          voiceStatus: () =>
+            this.edges.voice?.status?.() ?? {
+              bridgeConnected: false,
+              inCall: false,
+              transcripts: settings.get().voiceTranscripts,
+            },
+          setVoiceTranscripts: (enabled) => {
+            this.edges.voice?.setTranscripts?.(enabled);
+          },
+          custodianSurface: () => (custodian ? 'slack' : null),
+          dreamsSurface: () => (dreams ? 'slack' : null),
+        })
+      : undefined;
     const web =
       surfaces.web?.open({
         threads,
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
+        ...(admin ? { admin } : {}),
         messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
         fallback: () => setup.router?.status().now.route === 'fallback',
-        models: webModels(setup, brainConfig.fallbackModel),
+        models: availableWebModels,
         modelFor: (id) => {
           const profile = profiles.get(id);
           return profile ? `${profile.model.provider}/${profile.model.id}` : '';
@@ -362,7 +431,24 @@ export class Mate {
       recall,
       ...(instructions ? { instructions } : {}),
     });
-    void db.ready.then(() => wakes.start());
+    this.edges.voice?.setTranscriptListener?.((enabled) => {
+      void settings.set('voiceTranscripts', enabled).catch((error) =>
+        log.warn('voice transcripts setting could not be saved', {
+          error: plain(error),
+        }),
+      );
+    });
+    const settingsReady = db.ready.then(async () => {
+      const loaded = await settings.load();
+      this.edges.voice?.setTranscripts?.(loaded.voiceTranscripts);
+      if (
+        loaded.chatgptPausedUntil !== null &&
+        loaded.chatgptPausedUntil > clock.now()
+      ) {
+        setup.router?.pause(loaded.chatgptPausedUntil);
+      }
+    });
+    void settingsReady.then(() => wakes.start());
     chatgpt?.keeper.start(db.ready);
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
     const custodian =
@@ -373,11 +459,12 @@ export class Mate {
             threads,
             channel: config.custodianChannel,
             owner: slackOwner,
+            enabled: () => settings.get().custodianEnabled,
             log,
             clock,
           })
         : null;
-    if (custodian) void db.ready.then(() => custodian.start());
+    if (custodian) void settingsReady.then(() => custodian.start());
     else if (config.custodianChannel)
       log.warn('custodian disabled: Slack or database unavailable');
     const { responderChannel, alertmanagerTokenFile } = config;
@@ -415,11 +502,12 @@ export class Mate {
             threads,
             channel: config.dreamsChannel,
             owner: slackOwner,
+            enabled: () => settings.get().dreamsEnabled,
             log,
             clock,
           })
         : null;
-    if (dreams) void db.ready.then(() => dreams.start());
+    if (dreams) void settingsReady.then(() => dreams.start());
     else if (config.dreamsChannel)
       log.warn('dreams disabled: Slack or database unavailable');
     if (slack) await slack.listener.start(threads);
@@ -628,6 +716,7 @@ export class Mate {
   private openChatgpt(
     setup: ModelSetup,
     credentials: PostgresCredentialStore,
+    onPauseChange?: (untilMs: number | null) => Promise<void> | void,
   ): Chatgpt {
     const { clock, log, metrics } = this.edges;
     const keeper = new ChatgptKeeper({
@@ -647,6 +736,7 @@ export class Mate {
       router: setup.router,
       clock,
       log,
+      ...(onPauseChange ? { onPauseChange } : {}),
     });
     return { account, keeper, credentials };
   }

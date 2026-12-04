@@ -118,6 +118,7 @@ export class Dreams {
       threads: Pick<Threads, 'start'>;
       channel: string;
       owner: string;
+      enabled?: () => boolean;
       log: Log;
       clock?: Clock;
     },
@@ -141,7 +142,7 @@ export class Dreams {
     try {
       const now = clock.now();
       const day = dueDay(now);
-      if (day) {
+      if (day && this.deps.enabled?.() !== false) {
         const { ledger, slack, channel, threads, owner } = this.deps;
         const dream = await ledger.claim(day, now);
         let ts = dream.threadTs;

@@ -136,9 +136,37 @@ export class Voice {
     Map<string, string | null>
   >();
   private transcriptOverride: boolean | undefined;
+  private onTranscriptChange: ((enabled: boolean) => void) | null = null;
+
+  setTranscriptListener(listener: ((enabled: boolean) => void) | null): void {
+    this.onTranscriptChange = listener;
+  }
+
+  setTranscripts(enabled: boolean): void {
+    this.transcriptOverride = enabled;
+  }
+
+  transcriptsEnabled(): boolean {
+    return this.copiesTranscripts();
+  }
+
+  status(): {
+    readonly bridgeConnected: boolean;
+    readonly inCall: boolean;
+    readonly transcripts: boolean;
+  } {
+    return {
+      bridgeConnected: this.bridgeReady,
+      inCall: this.call !== null,
+      transcripts: this.copiesTranscripts(),
+    };
+  }
 
   transcripts(enabled?: boolean): string {
-    if (enabled !== undefined) this.transcriptOverride = enabled;
+    if (enabled !== undefined) {
+      this.transcriptOverride = enabled;
+      this.onTranscriptChange?.(enabled);
+    }
     return this.copiesTranscripts()
       ? 'Voice transcripts are copied to the home call thread.'
       : 'Voice transcripts are not copied.';

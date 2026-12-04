@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
@@ -13,6 +14,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { EditableSettingsSchema } from './settings.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
@@ -24,6 +26,7 @@ import {
   type VoiceProfile,
 } from './voice-profiles.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
+import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
@@ -53,6 +56,7 @@ export interface WebCore {
   readonly rows: ThreadStore;
   readonly messages: WebStore;
   readonly instructions?: PersonalInstructions;
+  readonly admin?: AdminControl;
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly modelFor?: (profile: string) => string;
@@ -104,6 +108,15 @@ const Post = z.strictObject({
 const Create = Post.extend({
   profile: z.string().optional(),
   model: z.string().optional(),
+});
+
+const PauseBody = z.strictObject({
+  minutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(PAUSE_MAX_MINUTES)
+    .default(PAUSE_DEFAULT_MINUTES),
 });
 
 type PostBody = z.infer<typeof Post>;
@@ -249,6 +262,9 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname.startsWith('/api/admin/')) {
+        return await this.adminRoute(who, method, pathname, request);
+      }
       if (pathname === '/api/instructions') {
         const store = this.deps.instructions?.store;
         if (!store) return failed(503, STORE_DOWN);
@@ -306,13 +322,71 @@ export class WebApi {
       }
       return failed(404, 'no such route');
     } catch (error) {
-      if (error instanceof Refusal) return failed(error.status, error.message);
+      if (error instanceof Refusal || error instanceof AdminError) {
+        return failed(error.status, error.message);
+      }
       this.deps.log.warn('a web request failed', {
         person: who.id,
         error: plain(error),
       });
       return failed(503, STORE_DOWN);
     }
+  }
+
+  private async adminRoute(
+    person: PersonEntry,
+    method: string,
+    pathname: string,
+    request: Request,
+  ): Promise<Response> {
+    const admin = this.deps.admin;
+    if (!admin?.isAdmin(person)) {
+      return failed(403, 'this action requires a mate admin');
+    }
+    if (method !== 'GET' && this.stopped) {
+      return failed(503, 'mate is restarting');
+    }
+    if (pathname === '/api/admin/overview' && method === 'GET') {
+      return json(await admin.overview());
+    }
+    if (pathname === '/api/admin/providers/openai-codex/login') {
+      if (method === 'POST') {
+        return json({ codex: await admin.startCodexLogin() });
+      }
+      if (method === 'DELETE') {
+        return json({ codex: await admin.cancelCodexLogin() });
+      }
+    }
+    if (
+      pathname === '/api/admin/providers/openai-codex/logout' &&
+      method === 'POST'
+    ) {
+      return json({ codex: await admin.logoutCodex() });
+    }
+    if (
+      pathname === '/api/admin/providers/openai-codex/test' &&
+      method === 'POST'
+    ) {
+      return json({ codex: await admin.testCodex() });
+    }
+    if (pathname === '/api/admin/routing/pause' && method === 'POST') {
+      const body = await this.body(request, PauseBody);
+      return json({ codex: await admin.pauseRouting(body.minutes) });
+    }
+    if (pathname === '/api/admin/routing/resume' && method === 'POST') {
+      return json({ codex: await admin.resumeRouting() });
+    }
+    if (pathname === '/api/admin/settings' && method === 'PATCH') {
+      const patch = await this.body(request, EditableSettingsSchema);
+      return json(await admin.updateSettings(patch));
+    }
+    const triggerMatch =
+      /^\/api\/admin\/automation\/(custodian|dreams)\/run$/.exec(pathname);
+    if (triggerMatch && method === 'POST' && admin.triggerAutomation) {
+      const job = triggerMatch[1] as 'custodian' | 'dreams';
+      return json(await admin.triggerAutomation(job), 202);
+    }
+    return failed(404, 'no such route');
   }
 
   private identify(
@@ -346,6 +420,7 @@ export class WebApi {
         name: person.name,
         profile: person.profile,
         voice: person.voiceId !== null || defaultVoice,
+        admin: this.deps.admin?.isAdmin(person) ?? false,
       },
       ...(defaultVoice
         ? {
