@@ -24,9 +24,6 @@ grep -q 'BEGIN CERTIFICATE' "$bundle" || {
 rendered="$(
   cat <<'EOF'
 ---
-# Every issuing DevID CA, the trust anchors tpm-reattest checks a renewed LDevID and LAK against.
-# Written by scripts/render-spire-devid-ca.sh from terraform/pki/certs/folly-devid-ca.pem; the
-# kustomize workflow fails when the two differ.
 apiVersion: v1
 kind: ConfigMap
 metadata:
