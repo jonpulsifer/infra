@@ -382,8 +382,8 @@ const server = Bun.serve<SocketData>({
       else voiceSocket.open?.(ws as never);
     },
     message(ws, data) {
-      if (ws.data.kind === 'engine') engineSocket.message?.(ws as never, data);
-      else voiceSocket.message?.(ws as never, data);
+      if (ws.data.kind === 'engine') engineSocket.message(ws as never, data);
+      else voiceSocket.message(ws as never, data);
     },
     close(ws, code, reason) {
       if (ws.data.kind === 'engine')

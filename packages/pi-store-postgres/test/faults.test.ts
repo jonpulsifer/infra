@@ -35,9 +35,9 @@ async function proxiedStorage(label: string): Promise<{
   storage: Storage;
 }> {
   const id = sessionId(label);
-  const seed = await openStorage(database().sql, id);
-  await commitOne(seed, [createRoot, note(2)]);
-  return { id, storage: await openStorage(proxied, id) };
+  const storage = await openStorage(proxied, id);
+  await commitOne(storage, [createRoot, note(2)]);
+  return { id, storage };
 }
 
 const failure = (promise: Promise<unknown>) =>
