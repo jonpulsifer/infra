@@ -13,7 +13,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "typescript-compiler-api": "npm:typescript@^5.9.3"
+    "typescript-compiler-api": "npm:typescript@^7.0.0"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
