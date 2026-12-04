@@ -16,8 +16,8 @@
     "typecheck": "turbo typecheck"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "turbo": "2.11.9"
+    "@biomejs/biome": "2.6.9",
+    "turbo": "2.11.13"
   },
   "engines": {
     "bun": ">=1.4.0",

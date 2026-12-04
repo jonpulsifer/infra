@@ -19,6 +19,11 @@ These are the constraints behind the NixOS flake, each with the file it governs.
 - The dotfiles deploy at NixOS activation never fails the switch, so a dotfiles fault cannot strand a host. A failed deploy leaves its errors in the switch output and the journal. `nix/system/mise-dotfiles.nix`
 - The SPIRE and ddnsd packages take only their Go compiler from the unstable channel, because their `go.mod` files require a newer Go than the stable channel ships. SPIRE's TPM plugin is pinned by commit and carries a patch for the current plugin SDK. `nix/lib/spire.nix`
 
+## Anchors
+
+- Anchors bind addresses they do not hold yet (`net.ipv4.ip_nonlocal_bind`). nginx and Garage bind the anchor's Anchor network address, and a host that boots before its DHCP lease arrives would otherwise fail them: nginx at its start limit, Garage with a panic. `nix/profiles/anchor.nix`
+- keepalived adds each VIP as a /32. A VIP that took the network's prefix before the DHCP lease arrived became the primary address, every connection to another anchor left from it, and the peers' firewalls, which admit only anchor addresses, dropped Garage's RPC. `nix/services/anchor-vips.nix`
+
 ## Raspberry Pi hardware
 
 - Pi 4 hosts root on microSD and have auto-upgrade off. Their generations are built elsewhere and pushed explicitly, so a new closure is not written to flash every day. `nix/hardware/pi4/default.nix`

@@ -1,6 +1,5 @@
 import type { ToolCall } from './types.ts';
 
-// Titles are the server's redacted display strings, including in older threads.
 const activities: readonly [RegExp, string][] = [
   [/^(read\b|\$ (cat|head|tail|less|sed -n)\b)/, 'File reading'],
   [/^(edit|write)\b/, 'File changes'],

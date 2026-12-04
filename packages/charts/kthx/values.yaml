@@ -43,8 +43,8 @@ database:
   storageClass: ""
   name: kthx
   resources:
-    requests: {cpu: 100m, memory: 512Mi}
-    limits: {memory: 2Gi}
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 2Gi }
   parameters:
     max_connections: "300"
     shared_buffers: 256MB

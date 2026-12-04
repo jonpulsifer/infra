@@ -14,18 +14,18 @@ curl -si localhost:3000/fortune   # 402 and a base64 PAYMENT-REQUIRED header
 
 Without a `PAY_TO_*` address, the paid routes and `/mcp` answer 503.
 
-| Variable | Meaning |
-| --- | --- |
-| `PORT` | Listen port. The default is 3000. |
-| `PAY_TO_EVM` | A 0x address. It turns on the Base (`eip155:8453`) USDC payment. |
-| `PAY_TO_SOLANA` | A base58 address. It turns on the Solana mainnet USDC payment. |
-| `DATABASE_URL` | Postgres for the ledger, the key-value store and the bearer passes. Without it, they are in memory. |
-| `FACILITATOR_URL` | The default is `https://facilitator.payai.network`. |
-| `PUBLIC_ORIGIN` | The origin in the 402 quote. The default is `https://clankerbanker.ca`. |
-| `LLM_BASE_URL`, `LLM_MODEL` | An OpenAI-compatible chat endpoint for `/ask` and `/roast`. Without them, those routes answer 503. |
-| `LLM_API_KEY` | Sent as `Authorization: Bearer`. Leave it unset for an endpoint with no key. |
-| `BASE_RPC_URL` | The default is `https://mainnet.base.org`. |
-| `SOLANA_RPC_URL` | The default is `https://api.mainnet-beta.solana.com`. |
+| Variable                    | Meaning                                                                                             |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `PORT`                      | Listen port. The default is 3000.                                                                   |
+| `PAY_TO_EVM`                | A 0x address. It turns on the Base (`eip155:8453`) USDC payment.                                    |
+| `PAY_TO_SOLANA`             | A base58 address. It turns on the Solana mainnet USDC payment.                                      |
+| `DATABASE_URL`              | Postgres for the ledger, the key-value store and the bearer passes. Without it, they are in memory. |
+| `FACILITATOR_URL`           | The default is `https://facilitator.payai.network`.                                                 |
+| `PUBLIC_ORIGIN`             | The origin in the 402 quote. The default is `https://clankerbanker.ca`.                             |
+| `LLM_BASE_URL`, `LLM_MODEL` | An OpenAI-compatible chat endpoint for `/ask` and `/roast`. Without them, those routes answer 503.  |
+| `LLM_API_KEY`               | Sent as `Authorization: Bearer`. Leave it unset for an endpoint with no key.                        |
+| `BASE_RPC_URL`              | The default is `https://mainnet.base.org`.                                                          |
+| `SOLANA_RPC_URL`            | The default is `https://api.mainnet-beta.solana.com`.                                               |
 
 ## Code
 

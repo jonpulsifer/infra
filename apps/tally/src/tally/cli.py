@@ -124,7 +124,6 @@ def _table(title: str, columns: Sequence[str], rows: Iterable[Sequence[object]])
     return table
 
 
-
 @dataclass
 class _Group:
     files: int = 0
@@ -266,7 +265,6 @@ def inventory(
                 ((r, e, n) for (r, e), n in sorted(inv.errors.items())),
             )
         )
-
 
 
 def withheld_results(parsed: Sequence[ParsedFile], held: frozenset[str]) -> list[Result]:
@@ -514,7 +512,6 @@ def preview(
     _print_preview(result, failed, led, withheld=held, live=live)
 
 
-
 def _transport() -> httpx.BaseTransport | None:
     """The HTTP transport for `push`. Tests replace it with a mock."""
     return None
@@ -568,7 +565,6 @@ def push(
             store.mark_file(sha, "pushed", pid)
     console.print(Text(f"{len(send)} files pushed. Preview {pid}"))
     console.print(Text(str(url)))
-
 
 
 def _server(settings: config.Settings, token: str) -> httpx.Client:
@@ -796,7 +792,6 @@ def load(
         raise typer.Exit(3)
 
 
-
 def _window(ledger: Ledger, period: Period) -> tuple[date, date] | None:
     end = ledger.as_of
     if end is None:
@@ -935,7 +930,6 @@ def report(
         console.print(_table(title, cols, ([r.get(c) for c in cols] for r in rows)))
 
 
-
 @rules_app.command("list")
 def rules_list(ctx: typer.Context) -> None:
     """The rules and cached answers in the local store."""
@@ -1027,7 +1021,6 @@ def rules_export(
     else:
         out.write_text(text + "\n")
         console.print(Text(f"{len(body['rules'])} rules written to {out}"))
-
 
 
 @app.command()
