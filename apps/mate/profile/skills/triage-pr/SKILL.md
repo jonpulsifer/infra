@@ -1,5 +1,4 @@
 ---
-
 name: triage-pr
 description: Monitor a pull request in a loop, autonomously fixing CI failures and addressing review comments until the PR is green and ready to merge. Use when given a PR URL or number to babysit. Escalates to the user when something smells wrong.
 ---
@@ -57,21 +56,20 @@ gh pr view <PR> --json reviewDecision,reviews,comments,statusCheckRollup
 
 For every failing check and every unresolved review comment, decide:
 
-| Situation                                                                       | Action                                                                                |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| CI failure caused by this PR's changes                                          | Fix it autonomously                                                                   |
-| CI failure unrelated to this PR (flaky test, infra outage, unrelated job)       | Note it, skip it, surface to user if it blocks merge                                  |
-| CI failure is ambiguous — could be this PR or pre-existing                      | Run `/skill:reviewer` on `git diff <base>...HEAD` for a fresh-eyes pass before fixing |
-| Review comment is a clear, small, unambiguous ask                               | Address it                                                                            |
-| Review comment is ambiguous, contradictory, or large in scope                   | **Ask the user**                                                                      |
-| Reviewer is asking for something that feels architecturally wrong or surprising | **Ask the user**                                                                      |
-| A fix would require reverting or discarding significant previous work           | **Ask the user**                                                                      |
-| Security concern raised in a comment                                            | **Ask the user**                                                                      |
+| Situation | Action |
+|-----------|--------|
+| CI failure caused by this PR's changes | Fix it autonomously |
+| CI failure unrelated to this PR (flaky test, infra outage, unrelated job) | Note it, skip it, surface to user if it blocks merge |
+| CI failure is ambiguous — could be this PR or pre-existing | Run `/skill:reviewer` on `git diff <base>...HEAD` for a fresh-eyes pass before fixing |
+| Review comment is a clear, small, unambiguous ask | Address it |
+| Review comment is ambiguous, contradictory, or large in scope | **Ask the user** |
+| Reviewer is asking for something that feels architecturally wrong or surprising | **Ask the user** |
+| A fix would require reverting or discarding significant previous work | **Ask the user** |
+| Security concern raised in a comment | **Ask the user** |
 
 ### 3. Fix CI Failures
 
 - Fetch the failed job log to understand the actual error:
-
   ```bash
   gh run view <run-id> --log-failed
   # or for Atlantis / bot comments:
@@ -80,7 +78,6 @@ For every failing check and every unresolved review comment, decide:
 - Make the minimal targeted fix — match the patterns already in the codebase.
 - Validate locally before committing (run relevant linters/validators for the changed files).
 - Commit with a conventional message, signed:
-
   ```bash
   git add <files>
   git commit -s -m "fix: <what and why>"
@@ -90,10 +87,8 @@ For every failing check and every unresolved review comment, decide:
 ### 4. Address Review Comments
 
 Read the comment carefully. If it is safe to act on:
-
 - Make the change.
 - Reply to the comment to acknowledge it:
-
   ```bash
   gh pr comment <PR> --body "Addressed in <commit-sha>: <one line summary>"
   ```
@@ -102,7 +97,6 @@ Read the comment carefully. If it is safe to act on:
 ### 5. Wait for CI
 
 After pushing, wait for checks to settle before re-evaluating:
-
 ```bash
 gh pr checks <PR> --watch          # blocks until all checks finish
 # or poll manually:
@@ -127,7 +121,6 @@ Stop the loop and report to the user when **all** of the following are true:
 - No unresolved review comments that were not addressed this session.
 
 Report a brief summary:
-
 ```
 ✅ PR #<N> is ready to merge.
 
@@ -141,7 +134,6 @@ Fixes applied this session:
 ```
 
 If the user has auto-merge set up or asks to merge:
-
 ```bash
 gh pr merge <PR> --squash --auto   # or --merge / --rebase per repo convention
 ```
@@ -160,7 +152,6 @@ Pause the loop and ask the user whenever:
 - The PR has been **superseded, closed, or converted to draft** during the loop.
 
 Escalation message format:
-
 ```
 ⚠️  Pausing triage — need your input on PR #<N>:
 
@@ -181,7 +172,6 @@ What would you like me to do?
 - Never commit directly to the base branch.
 - Prefer many small focused commits over one large fix commit.
 - If merge conflicts arise: rebase onto base, resolve conservatively (prefer the incoming base for non-PR files), then push.
-
   ```bash
   git fetch origin
   git rebase origin/<baseRefName>

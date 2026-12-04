@@ -79,6 +79,13 @@
   },
   "overrides": [
     {
+      "includes": [
+        "**/apps/mate/profile/skills/**/*.md",
+        "**/apps/mate/profile/{owner-agents,persona}.md"
+      ],
+      "markdown": { "formatter": { "enabled": false } }
+    },
+    {
       "includes": ["**/*.html"],
       "javascript": {
         "formatter": {
