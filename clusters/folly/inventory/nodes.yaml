@@ -28,7 +28,7 @@ nodes:
     model: dell-optiplex-3050
     serial: 66BT7M2
     class: controlplane
-    switch_port: 10
+    switch_port: 20
     address: 10.3.0.10
     bmc: none
     disk_serial: "MJ7BN47031060B969"
@@ -36,7 +36,7 @@ nodes:
     model: hp-elitedesk-800-g2-dm-35w
     serial: MXL6372537
     class: worker-g2
-    switch_port: 6
+    switch_port: 4
     address: 10.3.0.11
     bmc: amt
     disk_serial: "04082222U0024"
@@ -44,7 +44,7 @@ nodes:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0172Q6L
     class: worker-g5
-    switch_port: 8
+    switch_port: 18
     address: 10.3.0.12
     bmc: amt
     disk_serial: "30DF7020FGKL"
@@ -54,14 +54,15 @@ nodes:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0154VD6
     class: worker-g5
-    switch_port: 4
+    switch_port: 22
     address: 10.3.0.13
     bmc: amt
+    disk_serial: "924PGG6SQ69K"
   surge:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0443HPB
     class: debian
-    switch_port: 12
+    switch_port: 19
     address: 10.3.0.14
     bmc: amt
     disk_serial: "30LPD1AZPTLL"

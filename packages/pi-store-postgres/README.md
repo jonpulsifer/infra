@@ -13,12 +13,12 @@ const storage = await openStorage(sql, threadKey);
 const harness = await Harness.open(storage, { models, registry }, context);
 ```
 
-| Export | What it does |
-| --- | --- |
-| `migrate(sql)` | Applies the schema. It is idempotent and safe to race. |
-| `openStorage(sql, id)` | Creates the session on first use, then reopens it. Returns pi-durable's `Storage`. |
-| `deleteStorage(sql, id)` | Deletes a session and its rows. A missing session is not an error. |
-| `storageExists(sql, id)` | Whether the session row exists. |
+| Export                      | What it does                                                                                                                                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate(sql)`              | Applies the schema. It is idempotent and safe to race.                                                                                                                                                                                  |
+| `openStorage(sql, id)`      | Creates the session on first use, then reopens it. Returns pi-durable's `Storage`.                                                                                                                                                      |
+| `deleteStorage(sql, id)`    | Deletes a session and its rows. A missing session is not an error.                                                                                                                                                                      |
+| `storageExists(sql, id)`    | Whether the session row exists.                                                                                                                                                                                                         |
 | `CommitOutcomeUnknownError` | A commit this `Storage` made or tried may have been lost, or may have landed unconfirmed. `firstSeq` is the seq the `Storage` expected, `foundSeq` the one a commit found instead, and `cause` the last error when the retries ran out. |
 
 The caller owns the pool: nothing here closes `sql`. `Storage.close()` rejects every later operation with an error that says `closed`, and resolves once the operations it had admitted finish. There is no fork and no listing of sessions.
@@ -27,16 +27,16 @@ The caller owns the pool: nothing here closes `sql`. `Storage.close()` rejects e
 
 `src/schema.ts` holds the migrations, recorded in `pi_store_migrations`. Migration 2 drops the tables of migration 1 and creates the pi-durable schema; no rows are converted. The tables port pi-durable's SQLite backend with a `pi_` prefix, so they can share a database with the host's own tables. Every table carries a `session_id` that references `pi_sessions` with `ON DELETE CASCADE`.
 
-| Table | Holds |
-| --- | --- |
-| `pi_sessions` | One row per session: the next record id, `next_id`, and the next commit seq, `next_seq` |
-| `pi_record_ids` | The session's id namespace: which kind of record owns each id |
-| `pi_conversations` | Conversation records, with their owner columns |
-| `pi_entries` | Entry records, with `conversation_id`, `head` and the `commit_seq` that stored them |
-| `pi_tasks` | The latest record of each task, with its `status`, `kind`, `abort_requested` and `background` columns |
-| `pi_submissions` | The latest record of each submission, with `request_id` and `status` |
-| `pi_documents` | Document incarnations, with the columns that address them |
-| `pi_document_revisions` | Each document's base and delta revisions, by commit seq |
+| Table                   | Holds                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pi_sessions`           | One row per session: the next record id, `next_id`, and the next commit seq, `next_seq`               |
+| `pi_record_ids`         | The session's id namespace: which kind of record owns each id                                         |
+| `pi_conversations`      | Conversation records, with their owner columns                                                        |
+| `pi_entries`            | Entry records, with `conversation_id`, `head` and the `commit_seq` that stored them                   |
+| `pi_tasks`              | The latest record of each task, with its `status`, `kind`, `abort_requested` and `background` columns |
+| `pi_submissions`        | The latest record of each submission, with `request_id` and `status`                                  |
+| `pi_documents`          | Document incarnations, with the columns that address them                                             |
+| `pi_document_revisions` | Each document's base and delta revisions, by commit seq                                               |
 
 Records are JSON stored as `text`: `jsonb` refuses `\u0000` and reorders keys. Indexed strings, which are task kinds, request ids, document kinds and document keys, are stored as their JSON text, so a lone surrogate or NUL survives. Key columns use the `"C"` collation. Ids, seqs and timestamps are `bigint`; Bun returns those as strings, and the store reads each through `Number()` and refuses one that is not a safe integer.
 
@@ -50,12 +50,12 @@ Each `commit()` is one transaction. It takes `pg_advisory_xact_lock(hashtext(ses
 
 Any error from `commit()` fails pi-durable's `Session`, which closes itself; reopen it. Commits are atomic, so the session is consistent either way, and the class says what is known about the commit:
 
-| Failure | Thrown |
-| --- | --- |
-| A rule of the contract, a constraint, a failed document copy, or an unknown session, rolled back | A plain `Error`, as pi-durable's SQLite and memory backends throw it |
-| A connection failure whose every attempt provably did not commit | The last connection error |
-| A commit after `close()` | A plain `Error` that says `closed` |
-| Retries ran out while an attempt may have committed, or `next_seq` is not where the `Storage` left it | `CommitOutcomeUnknownError` |
+| Failure                                                                                               | Thrown                                                               |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A rule of the contract, a constraint, a failed document copy, or an unknown session, rolled back      | A plain `Error`, as pi-durable's SQLite and memory backends throw it |
+| A connection failure whose every attempt provably did not commit                                      | The last connection error                                            |
+| A commit after `close()`                                                                              | A plain `Error` that says `closed`                                   |
+| Retries ran out while an attempt may have committed, or `next_seq` is not where the `Storage` left it | `CommitOutcomeUnknownError`                                          |
 
 A `Storage` expects to be its session's only writer. It remembers the `next_seq` it read when `openStorage` opened it, or last left under those locks, and a commit that finds any other value there throws `CommitOutcomeUnknownError` instead of writing: a commit was lost, one landed that the `Storage` could not confirm, or another writer moved the session. The `Storage` then takes the value it found as its own.
 

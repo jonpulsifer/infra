@@ -22,7 +22,7 @@ spec:
         kubernetes.io/hostname: oldschool
       containers:
         - name: gcsfuse
-          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:01aee5b013be3ce2f035db6de94543a48a0167678fd5990ebede78c6dd757cdc
+          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:aa84353de295b02ace901499e082d4b0123150ac2e1b37db929038f7fa7eb633
           env:
             - name: BUCKET
               value: bluenose-kthx-sites

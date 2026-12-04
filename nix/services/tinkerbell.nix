@@ -13,7 +13,7 @@ let
 
   # renovate: datasource=github-releases depName=tinkerbell/tinkerbell
   version = "v0.26.0";
-  sha256 = "e76cac8bd46a5a4123c5ac87dae18e68b72f60b4eaa6e73247f1364c92382b16";
+  sha256 = "9866bfa06d44b8b525e43188c5f0eed23d6e28939cd5534138d32a0e836698f4";
 
   ipxeFile = "talos/${site}/ipxe-amd64-secureboot.efi";
   osieUrl = "http://${bootstrapIp}/talos/${site}";
