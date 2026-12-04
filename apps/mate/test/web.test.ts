@@ -369,7 +369,13 @@ describe('GET /api/me', () => {
     r.fallback = true;
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
-      person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
+      person: {
+        id: 'jo',
+        name: 'Jo',
+        profile: 'operator',
+        voice: true,
+        admin: false,
+      },
       profiles: ['operator', 'investigator', 'default'],
       models: [],
       turnsToday: 1,

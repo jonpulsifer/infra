@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigError } from '../src/config.ts';
-import { parsePeople, profilesFor, readPeople } from '../src/people.ts';
+import {
+  isAdmin,
+  parsePeople,
+  primaryAdmin,
+  profilesFor,
+  readPeople,
+} from '../src/people.ts';
 
 const jo = {
   id: 'jo',
@@ -115,6 +121,39 @@ describe('the people registry', () => {
       'investigator',
       'default',
     ]);
+  });
+
+  test('resolves admin access from explicit flags, owner ids, or operator fallback', () => {
+    const secondOp = {
+      id: 'alex',
+      name: 'Alex',
+      logins: ['alex@example.com'],
+      profile: 'operator',
+      voiceId: null,
+      dailyTurns: 100,
+    };
+    const explicit = parsePeople({
+      people: [{ ...jo, admin: true }, secondOp, kid],
+    });
+    expect(isAdmin(explicit.get('jo') ?? jo, explicit)).toBe(true);
+    expect(isAdmin(explicit.get('alex') ?? secondOp, explicit)).toBe(false);
+    expect(isAdmin(explicit.get('kid') ?? kid, explicit)).toBe(false);
+    expect(primaryAdmin(explicit)?.id).toBe('jo');
+
+    const withOwnerIds = parsePeople({
+      people: [{ ...jo, discordId: '308072071949320204' }, secondOp, kid],
+    });
+    const owners = { discord: new Set(['308072071949320204']) };
+    expect(isAdmin(withOwnerIds.get('jo') ?? jo, withOwnerIds, owners)).toBe(
+      true,
+    );
+    expect(
+      isAdmin(withOwnerIds.get('alex') ?? secondOp, withOwnerIds, owners),
+    ).toBe(false);
+
+    const noExplicit = parsePeople({ people: [jo, kid] });
+    expect(isAdmin(noExplicit.get('jo') ?? jo, noExplicit)).toBe(true);
+    expect(isAdmin(noExplicit.get('kid') ?? kid, noExplicit)).toBe(false);
   });
 });
 

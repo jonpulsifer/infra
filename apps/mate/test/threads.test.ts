@@ -2576,9 +2576,9 @@ describe('a model outage', () => {
   test.each([
     NOTICE,
     `${LIMIT_FALLBACK} opencode-go/qwen3.8-max and tries ChatGPT again every few minutes.`,
-    `${SIGNED_OUT} opencode-go/qwen3.8-max. Say \`chatgpt login\` here to sign it in.`,
-    `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Say \`chatgpt login\` here to sign in again.`,
-    `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. \`chatgpt status\` says why.`,
+    `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Mate on the web.`,
+    `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
+    `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Mate on the web.`,
   ])('a replay leaves out %p', async (notice) => {
     const { threads, brain, threadId } = await preCutover();
     discord.post(threadId, notice, ME, 'mate');

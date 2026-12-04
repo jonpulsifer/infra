@@ -1,0 +1,170 @@
+import type { SQL } from 'bun';
+import { z } from 'zod';
+import { type Clock, systemClock } from './clock.ts';
+import { type Log, plain } from './log.ts';
+
+export interface MateSettings {
+  readonly voiceTranscripts: boolean;
+  readonly custodianEnabled: boolean;
+  readonly dreamsEnabled: boolean;
+  readonly chatgptPausedUntil: number | null;
+}
+
+export type SettingKey = keyof MateSettings;
+
+const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
+  voiceTranscripts: z.boolean(),
+  custodianEnabled: z.boolean(),
+  dreamsEnabled: z.boolean(),
+  chatgptPausedUntil: z.number().int().positive().nullable(),
+};
+
+export const EditableSettingsSchema = z.strictObject({
+  voiceTranscripts: z.boolean().optional(),
+  custodianEnabled: z.boolean().optional(),
+  dreamsEnabled: z.boolean().optional(),
+});
+
+export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
+
+export interface SettingsStore {
+  readAll(): Promise<Partial<MateSettings>>;
+  write<K extends SettingKey>(key: K, value: MateSettings[K]): Promise<void>;
+}
+
+function isSettingKey(key: string): key is SettingKey {
+  return Object.hasOwn(SCHEMAS, key);
+}
+
+function parseValue<K extends SettingKey>(
+  key: K,
+  raw: string,
+): { ok: true; value: MateSettings[K] } | { ok: false } {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(raw);
+  } catch {
+    return { ok: false };
+  }
+  const parsed = SCHEMAS[key].safeParse(decoded);
+  if (!parsed.success) return { ok: false };
+  return { ok: true, value: parsed.data };
+}
+
+export class PostgresSettingsStore implements SettingsStore {
+  constructor(
+    private readonly sql: SQL,
+    private readonly clock: Clock = systemClock,
+  ) {}
+
+  async readAll(): Promise<Partial<MateSettings>> {
+    const rows: { key: string; value: string }[] = await this
+      .sql`SELECT key, value FROM mate_settings`;
+    const result: Partial<Record<SettingKey, unknown>> = {};
+    for (const row of rows) {
+      if (!isSettingKey(row.key)) continue;
+      const parsed = parseValue(row.key, row.value);
+      if (parsed.ok) result[row.key] = parsed.value;
+    }
+    return result as Partial<MateSettings>;
+  }
+
+  async write<K extends SettingKey>(
+    key: K,
+    value: MateSettings[K],
+  ): Promise<void> {
+    await this.sql`
+      INSERT INTO mate_settings (key, value, updated_at)
+      VALUES (${key}, ${JSON.stringify(value)}, ${this.clock.now()})
+      ON CONFLICT (key) DO UPDATE
+        SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+    `;
+  }
+}
+
+export class MemorySettingsStore implements SettingsStore {
+  private readonly values = new Map<SettingKey, unknown>();
+
+  async readAll(): Promise<Partial<MateSettings>> {
+    return Object.fromEntries(this.values) as Partial<MateSettings>;
+  }
+
+  async write<K extends SettingKey>(
+    key: K,
+    value: MateSettings[K],
+  ): Promise<void> {
+    this.values.set(key, value);
+  }
+}
+
+export class RuntimeSettings {
+  private current: MateSettings;
+  private readonly listeners = new Set<(settings: MateSettings) => void>();
+
+  constructor(
+    private readonly store: SettingsStore,
+    defaults: MateSettings,
+    private readonly log: Log,
+  ) {
+    this.current = { ...defaults };
+  }
+
+  get(): MateSettings {
+    return this.current;
+  }
+
+  onChange(listener: (settings: MateSettings) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async load(): Promise<MateSettings> {
+    try {
+      const saved = await this.store.readAll();
+      this.current = { ...this.current, ...saved };
+      this.emit();
+    } catch (error) {
+      this.log.warn('mate settings could not be loaded', {
+        error: plain(error),
+      });
+    }
+    return this.current;
+  }
+
+  async set<K extends SettingKey>(
+    key: K,
+    value: MateSettings[K],
+  ): Promise<MateSettings> {
+    await this.store.write(key, value);
+    this.current = { ...this.current, [key]: value };
+    this.emit();
+    return this.current;
+  }
+
+  async update(patch: Partial<MateSettings>): Promise<MateSettings> {
+    const entries = Object.entries(patch).filter(
+      ([, value]) => value !== undefined,
+    ) as [SettingKey, MateSettings[SettingKey]][];
+    for (const [key, value] of entries) {
+      await this.store.write(key, value);
+    }
+    if (entries.length > 0) {
+      this.current = {
+        ...this.current,
+        ...(Object.fromEntries(entries) as Partial<MateSettings>),
+      };
+      this.emit();
+    }
+    return this.current;
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(this.current);
+      } catch (error) {
+        this.log.warn('a settings listener threw', { error: plain(error) });
+      }
+    }
+  }
+}

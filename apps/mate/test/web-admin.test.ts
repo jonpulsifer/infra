@@ -1,0 +1,676 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
+import { readConfig } from '../src/config.ts';
+import { PostgresCredentialStore } from '../src/credential-store.ts';
+import { Custodian } from '../src/custodian.ts';
+import { Dreams } from '../src/dreams.ts';
+import { chatgptModel, createModelSetup } from '../src/model.ts';
+import { type People, parsePeople } from '../src/people.ts';
+import {
+  MemorySettingsStore,
+  PostgresSettingsStore,
+  RuntimeSettings,
+} from '../src/settings.ts';
+import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
+import { Threads } from '../src/threads.ts';
+import { WebSurface } from '../src/web.ts';
+import { createAdminControl } from '../src/web-admin.ts';
+import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import { MemoryWebStore } from '../src/web-store.ts';
+import { withDatabase } from './db.ts';
+import { StubBrain } from './stub-brain.ts';
+import {
+  FakeClock,
+  NOON_UTC,
+  RecordingInstruments,
+  RecordingLog,
+  settle,
+} from './support.ts';
+
+const database = withDatabase();
+const ADMIN = 'jo@example.com';
+const OTHER_OP = 'alex@example.com';
+const KID = 'kid@example.com';
+const LOCAL = ['127.0.0.1/32', '::1'];
+const DEPLOYED = 'openai-codex/gpt-6-sol';
+const FALLBACK = 'opencode-go/qwen3.8-max';
+const USER_CODE = 'WEB7-K9LM';
+
+function jwt(n: number): string {
+  const payload = btoa(
+    JSON.stringify({
+      'https://api.openai.com/auth': { chatgpt_account_id: 'acct-web-test' },
+    }),
+  );
+  return `${btoa('{"alg":"none"}')}.${payload}.SECRET-web-${n}`;
+}
+
+function pong(): Response {
+  const events = [
+    {
+      type: 'response.output_item.added',
+      item: { type: 'message', id: 'm1', role: 'assistant', content: [] },
+    },
+    { type: 'response.output_text.delta', delta: 'pong' },
+    {
+      type: 'response.output_item.done',
+      item: {
+        type: 'message',
+        id: 'm1',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'pong' }],
+      },
+    },
+    {
+      type: 'response.completed',
+      response: {
+        status: 'completed',
+        usage: {
+          input_tokens: 4,
+          output_tokens: 1,
+          total_tokens: 5,
+          input_tokens_details: { cached_tokens: 0 },
+        },
+      },
+    },
+  ];
+  const body = events
+    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+    .join('');
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+}
+
+class FakeOpenAI {
+  usercodeStatus = 200;
+  codexStatus = 200;
+  pollGate: Promise<'complete' | 'pending'> | null = null;
+  private issued = 0;
+
+  readonly fetch = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const at = `${url.hostname}${url.pathname}`;
+    switch (at) {
+      case 'auth.openai.com/api/accounts/deviceauth/usercode':
+        if (this.usercodeStatus !== 200) {
+          return new Response('refused', { status: this.usercodeStatus });
+        }
+        return Response.json({
+          device_auth_id: 'dev-web-1',
+          user_code: USER_CODE,
+          interval: '1',
+        });
+      case 'auth.openai.com/api/accounts/deviceauth/token': {
+        const gate = this.pollGate;
+        const answer = gate
+          ? await new Promise<'complete' | 'pending'>((resolve, reject) => {
+              init?.signal?.addEventListener('abort', () =>
+                reject(init.signal?.reason),
+              );
+              void gate.then(resolve);
+            })
+          : 'complete';
+        if (answer === 'pending') {
+          return Response.json({ error: 'pending' }, { status: 403 });
+        }
+        return Response.json({
+          authorization_code: 'SECRET-auth-code',
+          code_verifier: 'SECRET-verifier',
+        });
+      }
+      case 'auth.openai.com/oauth/token':
+        this.issued += 1;
+        return Response.json({
+          access_token: jwt(this.issued),
+          refresh_token: `rt_SECRET_${this.issued}`,
+          expires_in: 864_000,
+        });
+      case 'chatgpt.com/backend-api/codex/responses':
+        if (this.codexStatus !== 200) {
+          return new Response('forbidden', { status: this.codexStatus });
+        }
+        return pong();
+      default:
+        throw new Error(`unexpected fetch to ${at}`);
+    }
+  };
+}
+
+function peopleRegistry(): People {
+  return parsePeople({
+    people: [
+      {
+        id: 'jo',
+        name: 'Jo',
+        logins: [ADMIN],
+        profile: 'operator',
+        voiceId: 'voice-jo',
+        admin: true,
+        dailyTurns: 200,
+      },
+      {
+        id: 'alex',
+        name: 'Alex',
+        logins: [OTHER_OP],
+        profile: 'operator',
+        voiceId: null,
+        dailyTurns: 100,
+      },
+      {
+        id: 'kid',
+        name: 'Kid',
+        logins: [KID],
+        profile: 'investigator',
+        voiceId: null,
+        dailyTurns: 20,
+      },
+    ],
+  });
+}
+
+const realFetch = globalThis.fetch;
+
+describe('web admin API', () => {
+  let clock: FakeClock;
+  let openai: FakeOpenAI;
+  let server: Bun.Server<unknown> | null = null;
+  let keeper: ChatgptKeeper | null = null;
+  let account: ChatgptAccount | null = null;
+  let credentials: PostgresCredentialStore | null = null;
+
+  beforeEach(async () => {
+    clock = new FakeClock(NOON_UTC);
+    openai = new FakeOpenAI();
+    await migrateThreads(database().sql);
+    await database().sql`DELETE FROM mate_settings`;
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = realFetch;
+    await account?.stop();
+    keeper?.stop();
+    await credentials?.close();
+    server?.stop(true);
+    server = null;
+    keeper = null;
+    account = null;
+    credentials = null;
+  });
+
+  async function mount(options: { storeUp?: boolean } = {}) {
+    const storeUp = options.storeUp ?? true;
+    const log = new RecordingLog();
+    const metrics = new RecordingInstruments();
+    const people = peopleRegistry();
+    const config = readConfig({
+      DISCORD_TOKEN: 'token',
+      MATE_GUILD_ID: '1509024936717455381',
+      MATE_ALLOWED_USER_IDS: '308072071949320204',
+      MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
+      MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+    });
+    const db = { sql: database().sql, up: () => storeUp };
+    credentials = new PostgresCredentialStore({ db, log, clock, metrics });
+    const setup = createModelSetup({
+      spec: DEPLOYED,
+      thinking: 'medium',
+      fallbackSpec: FALLBACK,
+      fallbackThinking: 'medium',
+      keyFile: '/nonexistent/opencode-key',
+      credentials,
+      log,
+      clock,
+      metrics,
+    });
+    keeper = new ChatgptKeeper({
+      models: setup.direct,
+      credentials,
+      clock,
+      log,
+      metrics,
+      router: setup.router,
+    });
+    const settingsStore = new PostgresSettingsStore(database().sql, clock);
+    const settings = new RuntimeSettings(
+      settingsStore,
+      {
+        voiceTranscripts: false,
+        custodianEnabled: true,
+        dreamsEnabled: true,
+        chatgptPausedUntil: null,
+      },
+      log,
+    );
+    await settings.load();
+    account = new ChatgptAccount({
+      models: setup.direct,
+      keeper,
+      credentials,
+      model: chatgptModel(setup),
+      lane: { model: setup.model, thinking: setup.thinking },
+      router: setup.router,
+      clock,
+      log,
+      deviceCodeWaitMs: 5_000,
+      onPauseChange: async (untilMs) => {
+        await settings.set('chatgptPausedUntil', untilMs);
+      },
+    });
+    await keeper.check();
+    let voiceTranscripts = false;
+    const admin = createAdminControl({
+      config,
+      people,
+      settings,
+      chatgpt: account,
+      opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
+      storeUp: () => storeUp,
+      keyReadable: async () => true,
+      slackConnected: () => false,
+      githubConfigured: true,
+      voiceStatus: () => ({
+        bridgeConnected: true,
+        inCall: false,
+        transcripts: voiceTranscripts,
+      }),
+      setVoiceTranscripts: (enabled) => {
+        voiceTranscripts = enabled;
+      },
+      custodianSurface: () => 'slack',
+      dreamsSurface: () => 'slack',
+    });
+    const rows = new MemoryThreadStore(clock);
+    const messages = new MemoryWebStore(clock);
+    const brain = new StubBrain({
+      clock,
+      script: (prompt) => [{ text: `heard: ${prompt}` }],
+    });
+    const threads = new Threads({
+      surfaces: [],
+      brain,
+      store: rows,
+      clock,
+      log,
+      config: {
+        quietMs: 30 * 60_000,
+        maxTurnsPerThread: 30,
+        maxTurnsPerDay: 120,
+        maxConcurrent: 3,
+      },
+      metrics,
+    });
+    const surface = new WebSurface({
+      people,
+      store: messages,
+      clock,
+      log,
+      busy: (id) => busy(threads, id),
+    });
+    await threads.add(surface);
+    const api = new WebApi({
+      threads,
+      rows,
+      messages,
+      admin,
+      surface,
+      people,
+      trustedProxies: LOCAL,
+      fallback: () => setup.router?.status().now.route === 'fallback',
+      clock,
+      log,
+      metrics,
+    });
+    server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (req, srv) => api.fetch(req, srv),
+    });
+    const origin = `http://127.0.0.1:${server.port}`;
+    const call = (
+      path: string,
+      init: {
+        method?: string;
+        body?: unknown;
+        login?: string;
+        origin?: string | null;
+      } = {},
+    ) => {
+      const headers = new Headers();
+      headers.set(LOGIN_HEADER, init.login ?? ADMIN);
+      const method = init.method ?? 'GET';
+      if (method !== 'GET' && init.origin !== null) {
+        headers.set('origin', init.origin ?? origin);
+      }
+      if (init.body !== undefined) {
+        headers.set('content-type', 'application/json');
+      }
+      return realFetch(`${origin}${path}`, {
+        method,
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+    };
+    return {
+      call,
+      settings,
+      settingsStore,
+      getVoiceTranscripts: () => voiceTranscripts,
+      log,
+    };
+  }
+
+  test('gates admin routes to admins and exposes person.admin on /api/me', async () => {
+    const { call } = await mount();
+    const adminMe = (await (await call('/api/me')).json()) as {
+      person: { admin: boolean };
+    };
+    expect(adminMe.person.admin).toBe(true);
+
+    const otherOpMe = (await (
+      await call('/api/me', { login: OTHER_OP })
+    ).json()) as { person: { admin: boolean } };
+    expect(otherOpMe.person.admin).toBe(false);
+
+    const kidMe = (await (await call('/api/me', { login: KID })).json()) as {
+      person: { admin: boolean };
+    };
+    expect(kidMe.person.admin).toBe(false);
+
+    expect(
+      (await call('/api/admin/overview', { login: OTHER_OP })).status,
+    ).toBe(403);
+    expect((await call('/api/admin/overview', { login: KID })).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await call('/api/admin/settings', {
+          method: 'PATCH',
+          body: { voiceTranscripts: true },
+          origin: 'https://evil.example',
+        })
+      ).status,
+    ).toBe(403);
+
+    const overviewRes = await call('/api/admin/overview');
+    expect(overviewRes.status).toBe(200);
+    const overview = (await overviewRes.json()) as {
+      providers: {
+        codex: { enabled: boolean; signIn: { state: string } };
+        opencodeGo: { readable: boolean };
+      };
+      channels: { web: { enabled: boolean }; slack: { connected: boolean } };
+      system: { storeUp: boolean; githubConfigured: boolean };
+    };
+    expect(overview.providers.codex.enabled).toBe(true);
+    expect(overview.providers.codex.signIn.state).toBe('none');
+    expect(overview.providers.opencodeGo.readable).toBe(true);
+    expect(overview.channels.web.enabled).toBe(true);
+    expect(overview.channels.slack.connected).toBe(false);
+    expect(overview.system.storeUp).toBe(true);
+    expect(overview.system.githubConfigured).toBe(true);
+  });
+
+  test('runs OpenAI Codex device-code login, test, pause/resume and logout from the web API', async () => {
+    const { call, settingsStore } = await mount();
+    globalThis.fetch = openai.fetch as unknown as typeof fetch;
+
+    const gate = Promise.withResolvers<'complete' | 'pending'>();
+    openai.pollGate = gate.promise;
+
+    const startRes = await call('/api/admin/providers/openai-codex/login', {
+      method: 'POST',
+    });
+    expect(startRes.status).toBe(200);
+    const started = (await startRes.json()) as {
+      codex: {
+        pendingLogin: {
+          state: string;
+          verificationUri: string;
+          userCode: string;
+        } | null;
+      };
+    };
+    expect(started.codex.pendingLogin?.state).toBe('waiting');
+    expect(started.codex.pendingLogin?.userCode).toBe(USER_CODE);
+    expect(started.codex.pendingLogin?.verificationUri).toContain('openai.com');
+
+    const secondRes = await call('/api/admin/providers/openai-codex/login', {
+      method: 'POST',
+    });
+    const second = (await secondRes.json()) as typeof started;
+    expect(second.codex.pendingLogin?.userCode).toBe(USER_CODE);
+
+    gate.resolve('complete');
+    for (let i = 0; i < 40; i += 1) {
+      await settle();
+      const check = (await (await call('/api/admin/overview')).json()) as {
+        providers: {
+          codex: {
+            signIn: { state: string };
+            pendingLogin: unknown;
+            proof: { ok: boolean } | null;
+          };
+        };
+      };
+      if (
+        check.providers.codex.signIn.state === 'good' &&
+        check.providers.codex.pendingLogin === null &&
+        check.providers.codex.proof !== null
+      ) {
+        expect(check.providers.codex.proof.ok).toBe(true);
+        break;
+      }
+      await Bun.sleep(10);
+    }
+
+    const overviewAfterLogin = (await (
+      await call('/api/admin/overview')
+    ).json()) as {
+      providers: {
+        codex: {
+          signIn: { state: string };
+          pendingLogin: unknown;
+          proof: { ok: boolean } | null;
+        };
+      };
+    };
+    expect(overviewAfterLogin.providers.codex.signIn.state).toBe('good');
+    expect(overviewAfterLogin.providers.codex.pendingLogin).toBeNull();
+    expect(overviewAfterLogin.providers.codex.proof?.ok).toBe(true);
+
+    const testRes = await call('/api/admin/providers/openai-codex/test', {
+      method: 'POST',
+    });
+    expect(testRes.status).toBe(200);
+    const tested = (await testRes.json()) as {
+      codex: { proof: { ok: boolean } | null };
+    };
+    expect(tested.codex.proof?.ok).toBe(true);
+
+    const pauseRes = await call('/api/admin/routing/pause', {
+      method: 'POST',
+      body: { minutes: 30 },
+    });
+    expect(pauseRes.status).toBe(200);
+    const paused = (await pauseRes.json()) as {
+      codex: { route: { now: { route: string; reason?: string } } };
+    };
+    expect(paused.codex.route.now.route).toBe('fallback');
+    expect(paused.codex.route.now.reason).toBe('paused');
+    await settle();
+    const persistedPause = await settingsStore.readAll();
+    expect(persistedPause.chatgptPausedUntil).toBe(NOON_UTC + 30 * 60_000);
+
+    const resumeRes = await call('/api/admin/routing/resume', {
+      method: 'POST',
+    });
+    expect(resumeRes.status).toBe(200);
+    const resumed = (await resumeRes.json()) as {
+      codex: { route: { now: { route: string } } };
+    };
+    expect(resumed.codex.route.now.route).toBe('primary');
+
+    const logoutRes = await call('/api/admin/providers/openai-codex/logout', {
+      method: 'POST',
+    });
+    expect(logoutRes.status).toBe(200);
+    const loggedOut = (await logoutRes.json()) as {
+      codex: { signIn: { state: string } };
+    };
+    expect(loggedOut.codex.signIn.state).toBe('none');
+  });
+
+  test('cancels a pending Codex login and reports safe errors on refusal', async () => {
+    const { call } = await mount();
+    globalThis.fetch = openai.fetch as unknown as typeof fetch;
+
+    const gate = Promise.withResolvers<'complete' | 'pending'>();
+    openai.pollGate = gate.promise;
+    await call('/api/admin/providers/openai-codex/login', { method: 'POST' });
+
+    const cancelRes = await call('/api/admin/providers/openai-codex/login', {
+      method: 'DELETE',
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelled = (await cancelRes.json()) as {
+      codex: { pendingLogin: unknown; lastError: unknown };
+    };
+    expect(cancelled.codex.pendingLogin).toBeNull();
+    expect(cancelled.codex.lastError).toBeNull();
+
+    openai.pollGate = null;
+    openai.usercodeStatus = 404;
+    const failedRes = await call('/api/admin/providers/openai-codex/login', {
+      method: 'POST',
+    });
+    expect(failedRes.status).toBe(200);
+    const failed = (await failedRes.json()) as {
+      codex: { pendingLogin: unknown; lastError: { message: string } | null };
+    };
+    expect(failed.codex.pendingLogin).toBeNull();
+    expect(failed.codex.lastError?.message).toContain('HTTP 404');
+  });
+
+  test('persists runtime settings to Postgres and updates live handlers', async () => {
+    const { call, settingsStore, getVoiceTranscripts } = await mount();
+    const res = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: {
+        voiceTranscripts: true,
+        custodianEnabled: false,
+        dreamsEnabled: false,
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      settings: {
+        voiceTranscripts: boolean;
+        custodianEnabled: boolean;
+        dreamsEnabled: boolean;
+      };
+      automation: {
+        custodian: { enabled: boolean };
+        dreams: { enabled: boolean };
+      };
+    };
+    expect(body.settings).toEqual({
+      voiceTranscripts: true,
+      custodianEnabled: false,
+      dreamsEnabled: false,
+    });
+    expect(body.automation.custodian.enabled).toBe(false);
+    expect(body.automation.dreams.enabled).toBe(false);
+    expect(getVoiceTranscripts()).toBe(true);
+    expect(await settingsStore.readAll()).toEqual({
+      voiceTranscripts: true,
+      custodianEnabled: false,
+      dreamsEnabled: false,
+    });
+  });
+
+  test('refuses settings updates while the database is unavailable', async () => {
+    const { call } = await mount({ storeUp: false });
+    const res = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { voiceTranscripts: true },
+    });
+    expect(res.status).toBe(503);
+  });
+});
+
+describe('automation enabled gates', () => {
+  test('custodian and dreams do not start when disabled by runtime settings', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-04T22:30:00Z'));
+    const log = new RecordingLog();
+    let custodianStarts = 0;
+    let dreamStarts = 0;
+    const settings = new RuntimeSettings(
+      new MemorySettingsStore(),
+      {
+        voiceTranscripts: false,
+        custodianEnabled: false,
+        dreamsEnabled: false,
+        chatgptPausedUntil: null,
+      },
+      log,
+    );
+    const custodian = new Custodian({
+      ledger: {
+        root: async () => null,
+        saved: async () => {},
+      },
+      slack: {
+        postRoot: async () => '1.1',
+      } as never,
+      threads: {
+        start: async () => {
+          custodianStarts += 1;
+          return true;
+        },
+      },
+      channel: 'C1',
+      owner: 'U1',
+      enabled: () => settings.get().custodianEnabled,
+      log,
+      clock,
+    });
+    await custodian.tick();
+    custodian.stop();
+    expect(custodianStarts).toBe(0);
+
+    const dreams = new Dreams({
+      ledger: {
+        claim: async (day, now) => ({
+          day,
+          threadTs: null,
+          since: now - 1000,
+          until: now,
+        }),
+        saved: async () => {},
+      },
+      slack: {
+        postRoot: async () => '1.1',
+      } as never,
+      threads: {
+        start: async () => {
+          dreamStarts += 1;
+          return true;
+        },
+      },
+      channel: 'C1',
+      owner: 'U1',
+      enabled: () => settings.get().dreamsEnabled,
+      log,
+      clock,
+    });
+    await dreams.tick();
+    dreams.stop();
+    expect(dreamStarts).toBe(0);
+  });
+});

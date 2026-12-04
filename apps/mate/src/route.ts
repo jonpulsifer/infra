@@ -367,13 +367,13 @@ class Router implements ModelRouter {
             : `${LIMIT_FALLBACK} ${answering} and tries ChatGPT again every few minutes.`;
         break;
       case 'unconfigured':
-        notice = `${SIGNED_OUT} ${answering}. Say \`chatgpt login\` here to sign it in.`;
+        notice = `${SIGNED_OUT} ${answering}. Sign in from Settings in Mate on the web.`;
         break;
       case 'auth':
-        notice = `${SIGN_IN_BROKE} ${answering}. Say \`chatgpt login\` here to sign in again.`;
+        notice = `${SIGN_IN_BROKE} ${answering}. Sign in again from Settings in Mate on the web.`;
         break;
       case 'rejected':
-        notice = `${PRIMARY_REFUSING} ${answering} for a while. \`chatgpt status\` says why.`;
+        notice = `${PRIMARY_REFUSING} ${answering} for a while. Check Settings in Mate on the web.`;
         break;
       default:
         return null;
