@@ -3,7 +3,7 @@ title: fleet-boot
 description: The lab's own signed RAM boot image, which attests a folly machine against fleetd and runs the boot fleetd answers, with no container runtime.
 ---
 
-fleet-boot is folly's own RAM boot image, a kernel and a NixOS systemd initrd packed as one UKI. It attests a machine against [fleetd](../../apps/fleetd.md) as HookOS does, asks fleetd over the session that passed what this boot does, and runs it. The same program ships a second way, as the [Alpine image](#alpine-image). HookOS stays the default boot; the NixOS image boots from the iPXE menu's `fleetboot` item and the Alpine one from `alpine`.
+fleet-boot is folly's own RAM boot image, a kernel and a NixOS systemd initrd packed as one UKI. It attests a machine against [fleetd](../../apps/fleetd.md) as HookOS does, asks fleetd over the session that passed what this boot does, and runs it. The same program ships a second way, as the [Alpine image](#alpine-image). The NixOS image is the iPXE menu's default, its `fleetboot` item; the Alpine one boots from `alpine` and HookOS from `hookos`. The Alpine image does not find the NVMe disk of an EliteDesk 800 G5 Mini, so a run's wipe fails there with `/dev/nvme0n1 is not a block device`.
 
 ## Parts
 

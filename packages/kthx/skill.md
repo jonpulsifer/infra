@@ -20,40 +20,47 @@ name. There is no rollback.
 configuration. On the apex the same bytes are at `/sdk.js`.
 
 ```js
-await kthx.ready              // resolves after GET /api/me; only kthx.me and kthx.site wait on it
-kthx.site                     // {name, url}
-kthx.me                       // {id} — a signed anonymous id, stable per browser per site
+await kthx.ready; // resolves after GET /api/me; only kthx.me and kthx.site wait on it
+kthx.site; // {name, url}
+kthx.me; // {id} — a signed anonymous id, stable per browser per site
 
-const notes = kthx.db.collection("notes")
-await notes.create({ title: "hi" })                  // → {id, created_at, updated_at, etag, title}
-await notes.create([{ a: 1 }, { a: 2 }])             // ≤ 100 at once, all or nothing → {items}
-await notes.get(id)                                  // → doc | null
-await notes.update(id, { title: "new" })             // SHALLOW MERGE of top-level keys
-await notes.update(id, doc, { overwrite: true })     // replace — the only way to drop a key
-await notes.update(id, patch, { ifMatch: doc.etag }) // 412 on a concurrent write
-await notes.put(id, doc, { ifNoneMatch: "*" })       // upsert; create-only with ifNoneMatch
-await notes.delete(id)
-await notes.list({ where: { done: false }, orderBy: "created_at desc", limit: 50 })
-await notes.where({ done: false }).orderBy("title").limit(20).find()
-await notes.count({ done: false })
-const stop = notes.subscribe({ onCreate, onUpdate, onDelete })   // websocket; includes this tab's writes
-await kthx.db.collections()                          // → [{name, count}]
+const notes = kthx.db.collection('notes');
+await notes.create({ title: 'hi' }); // → {id, created_at, updated_at, etag, title}
+await notes.create([{ a: 1 }, { a: 2 }]); // ≤ 100 at once, all or nothing → {items}
+await notes.get(id); // → doc | null
+await notes.update(id, { title: 'new' }); // SHALLOW MERGE of top-level keys
+await notes.update(id, doc, { overwrite: true }); // replace — the only way to drop a key
+await notes.update(id, patch, { ifMatch: doc.etag }); // 412 on a concurrent write
+await notes.put(id, doc, { ifNoneMatch: '*' }); // upsert; create-only with ifNoneMatch
+await notes.delete(id);
+await notes.list({
+  where: { done: false },
+  orderBy: 'created_at desc',
+  limit: 50,
+});
+await notes.where({ done: false }).orderBy('title').limit(20).find();
+await notes.count({ done: false });
+const stop = notes.subscribe({ onCreate, onUpdate, onDelete }); // websocket; includes this tab's writes
+await kthx.db.collections(); // → [{name, count}]
 
-const room = kthx.live.join("lobby")
-room.send({ hello: true })
-room.on("message", ({ from, data }) => {})
-room.on("peers", (ids) => {})                        // fires on join and after every reconnect
-room.on("join", (id) => {}); room.on("leave", (id) => {})
-room.peers(); room.leave()
+const room = kthx.live.join('lobby');
+room.send({ hello: true });
+room.on('message', ({ from, data }) => {});
+room.on('peers', (ids) => {}); // fires on join and after every reconnect
+room.on('join', (id) => {});
+room.on('leave', (id) => {});
+room.peers();
+room.leave();
 
-await kthx.ai.chat("summarise this")                 // → string
-for await (const delta of await kthx.ai.chat(msgs, { stream: true })) {}
-kthx.ai.baseURL                                      // absolute; hand it to the OpenAI SDK
+await kthx.ai.chat('summarise this'); // → string
+for await (const delta of await kthx.ai.chat(msgs, { stream: true })) {
+}
+kthx.ai.baseURL; // absolute; hand it to the OpenAI SDK
 
-await kthx.files.upload("cover.png", file)           // → {path, url, size, type}
-kthx.files.url("cover.png")
-await kthx.files.list()
-await kthx.files.delete("cover.png")
+await kthx.files.upload('cover.png', file); // → {path, url, size, type}
+kthx.files.url('cover.png');
+await kthx.files.list();
+await kthx.files.delete('cover.png');
 ```
 
 Every rejection is an `Error` with `.code`, `.status`, `.message` and, on a 429,
@@ -64,10 +71,10 @@ With the OpenAI SDK:
 
 ```js
 const openai = new OpenAI({
-  baseURL: kthx.ai.baseURL,      // absolute — a relative baseURL throws at request time
-  apiKey: "kthx",                // any non-empty string; the server ignores it
+  baseURL: kthx.ai.baseURL, // absolute — a relative baseURL throws at request time
+  apiKey: 'kthx', // any non-empty string; the server ignores it
   dangerouslyAllowBrowser: true,
-})
+});
 ```
 
 ## Documents
@@ -98,27 +105,27 @@ default `"created_at desc"`. `limit` defaults to 100 and clamps at 500;
 The SDK is a convenience; the routes are the product. `<site>` is
 `https://<name>.kthx.dev`.
 
-| Method | Path | Answers |
-| --- | --- | --- |
-| GET | `/api` | `{name, url, docs}` |
-| GET | `/api/me` | `{id, site}` — sets the visitor cookie |
-| GET | `/api/db` | `{collections: [{name, count}]}` |
-| GET | `/api/db/:collection` | `{items}`; query `where`, `orderBy`, `limit`, `offset` |
-| POST | `/api/db/:collection/query` | `{items}` or `{items, count}` with `count: true` |
-| POST | `/api/db/:collection` | the document, or an array of ≤ 100 |
-| GET | `/api/db/:collection/:id` | the document |
-| PATCH | `/api/db/:collection/:id` | shallow merge; `?overwrite=1`; `If-Match` |
-| PUT | `/api/db/:collection/:id` | upsert; `If-Match` / `If-None-Match: *` |
-| DELETE | `/api/db/:collection/:id` | 204 |
-| DELETE | `/api/db/:collection` | 204 — owner only; drops every document |
-| GET | `/api/ws` | websocket |
-| POST | `/api/ai/v1/chat/completions` | OpenAI-compatible; also `/models`. `/v1` is optional; nothing else under `/api/ai` exists |
-| GET | `/api/ai/usage` | `{day, requests, tokens, quotas}` — today, against the daily budget |
-| PUT | `/api/files/<path>` | `{path, url, size, type}` |
-| GET | `/api/files` | `{items}` |
-| DELETE | `/api/files/<path>` | 204 |
-| GET | `/files/<path>` | the bytes |
-| POST | `/api/mcp` | JSON-RPC 2.0, one message per request |
+| Method | Path                          | Answers                                                                                   |
+| ------ | ----------------------------- | ----------------------------------------------------------------------------------------- |
+| GET    | `/api`                        | `{name, url, docs}`                                                                       |
+| GET    | `/api/me`                     | `{id, site}` — sets the visitor cookie                                                    |
+| GET    | `/api/db`                     | `{collections: [{name, count}]}`                                                          |
+| GET    | `/api/db/:collection`         | `{items}`; query `where`, `orderBy`, `limit`, `offset`                                    |
+| POST   | `/api/db/:collection/query`   | `{items}` or `{items, count}` with `count: true`                                          |
+| POST   | `/api/db/:collection`         | the document, or an array of ≤ 100                                                        |
+| GET    | `/api/db/:collection/:id`     | the document                                                                              |
+| PATCH  | `/api/db/:collection/:id`     | shallow merge; `?overwrite=1`; `If-Match`                                                 |
+| PUT    | `/api/db/:collection/:id`     | upsert; `If-Match` / `If-None-Match: *`                                                   |
+| DELETE | `/api/db/:collection/:id`     | 204                                                                                       |
+| DELETE | `/api/db/:collection`         | 204 — owner only; drops every document                                                    |
+| GET    | `/api/ws`                     | websocket                                                                                 |
+| POST   | `/api/ai/v1/chat/completions` | OpenAI-compatible; also `/models`. `/v1` is optional; nothing else under `/api/ai` exists |
+| GET    | `/api/ai/usage`               | `{day, requests, tokens, quotas}` — today, against the daily budget                       |
+| PUT    | `/api/files/<path>`           | `{path, url, size, type}`                                                                 |
+| GET    | `/api/files`                  | `{items}`                                                                                 |
+| DELETE | `/api/files/<path>`           | 204                                                                                       |
+| GET    | `/files/<path>`               | the bytes                                                                                 |
+| POST   | `/api/mcp`                    | JSON-RPC 2.0, one message per request                                                     |
 
 The apex has one route no token opens: `GET https://kthx.dev/api/sites` is the
 public directory — `{items: [{name, url, owner, deployed}], next}`, newest
@@ -127,13 +134,13 @@ deploy first, `limit` up to 500 and `after=<name>` for the page after that.
 to everyone else. Ask for more than sixty pages a minute from one address and
 the answer is 429 `RATE_LIMITED`.
 
-| Method | Path | Answers |
-| --- | --- | --- |
-| GET | `/api/names/:name` | `{available, why, yours}` — whether a name is free to claim |
-| GET | `/api/whoami` | `{login}` for a tailnet login or a verified ID token, else 401 |
-| GET | `/api/sites?owner=me` | the directory, narrowed to the caller's own sites |
-| GET | `/api/sites/:name` | owner only: `{owner, deployed, usage, quotas}` |
-| DELETE | `/api/sites/:name` | owner only: deletes the folder, the database and the files; the name is free |
+| Method | Path                  | Answers                                                                      |
+| ------ | --------------------- | ---------------------------------------------------------------------------- |
+| GET    | `/api/names/:name`    | `{available, why, yours}` — whether a name is free to claim                  |
+| GET    | `/api/whoami`         | `{login}` for a tailnet login or a verified ID token, else 401               |
+| GET    | `/api/sites?owner=me` | the directory, narrowed to the caller's own sites                            |
+| GET    | `/api/sites/:name`    | owner only: `{owner, deployed, usage, quotas}`                               |
+| DELETE | `/api/sites/:name`    | owner only: deletes the folder, the database and the files; the name is free |
 
 The owner is the email on the site's marker. A request opens a site as its
 owner with `Authorization: Bearer <Google ID token>` whose email is that one —
@@ -179,16 +186,16 @@ with a dot. Served with the stored type, `nosniff`, a strong etag and
 
 ## Limits
 
-| What | Limit |
-| --- | --- |
-| deploy | 32 MiB, 2000 files |
-| document | 1 MiB, nesting 32, 10 000 keys; request body 2 MiB; bulk create 100 |
-| site database | 256 MiB, 256 collections |
-| query | 500 items, 16 `where` clauses, `$in` of 100, `offset` 10 000 |
-| files | 25 MiB each, 256 MiB and 1000 files per site |
-| AI | 200 requests or 500 000 tokens per site per UTC day |
-| writes | 60/min per visitor, 240/min per address, 600/min per site |
-| websocket | 16 KiB frames, 32 rooms and 32 subscriptions per socket, 8 sockets per visitor |
+| What          | Limit                                                                          |
+| ------------- | ------------------------------------------------------------------------------ |
+| deploy        | 32 MiB, 2000 files                                                             |
+| document      | 1 MiB, nesting 32, 10 000 keys; request body 2 MiB; bulk create 100            |
+| site database | 256 MiB, 256 collections                                                       |
+| query         | 500 items, 16 `where` clauses, `$in` of 100, `offset` 10 000                   |
+| files         | 25 MiB each, 256 MiB and 1000 files per site                                   |
+| AI            | 200 requests or 500 000 tokens per site per UTC day                            |
+| writes        | 60/min per visitor, 240/min per address, 600/min per site                      |
+| websocket     | 16 KiB frames, 32 rooms and 32 subscriptions per socket, 8 sockets per visitor |
 
 Reads are unmetered.
 
@@ -209,16 +216,16 @@ bun add -g https://kthx.dev/cli/kthx.tgz
 gcloud auth application-default login
 ```
 
-| Command | Does |
-| --- | --- |
-| `kthx init [dir]` | claims a name, writes `kthx.json` and this file |
-| `kthx deploy [dir]` | syncs the directory to the site: uploads what changed, deletes what is gone |
-| `kthx dev [dir]` | serves the directory on `:4321` against the site's live `/api` |
-| `kthx ls` | the site's owner, last deploy and usage; with no `kthx.json`, every site you own |
-| `kthx ls --all` | the public directory: every site on the apex |
-| `kthx rm` | deletes the site and frees the name |
-| `kthx open` | opens `https://<name>.kthx.dev` |
-| `kthx upgrade` | replaces this copy with the one the apex serves |
+| Command             | Does                                                                             |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `kthx init [dir]`   | claims a name, writes `kthx.json` and this file                                  |
+| `kthx deploy [dir]` | syncs the directory to the site: uploads what changed, deletes what is gone      |
+| `kthx dev [dir]`    | serves the directory on `:4321` against the site's live `/api`                   |
+| `kthx ls`           | the site's owner, last deploy and usage; with no `kthx.json`, every site you own |
+| `kthx ls --all`     | the public directory: every site on the apex                                     |
+| `kthx rm`           | deletes the site and frees the name                                              |
+| `kthx open`         | opens `https://<name>.kthx.dev`                                                  |
+| `kthx upgrade`      | replaces this copy with the one the apex serves                                  |
 
 The CLI reads Google Application Default Credentials: a gcloud user's, or a
 workload's `external_account` file in `GOOGLE_APPLICATION_CREDENTIALS`. A claim

@@ -18,11 +18,11 @@ contain it.
 
 In production, the server reads these variables:
 
-| Variable | Meaning |
-| --- | --- |
-| `TEMPESTWX_TOKENS` | WeatherFlow API tokens. The server polls each station these tokens reach. |
-| `TEMPESTWX_IGNORE_STATIONS` | Optional. Comma-separated station ids to skip. |
-| `BURNSAFE_COUNTIES` | Optional. `<station id>=<county>` pairs, comma-separated. Each mapped station shows that county's fire restriction. |
+| Variable                    | Meaning                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `TEMPESTWX_TOKENS`          | WeatherFlow API tokens. The server polls each station these tokens reach.                                           |
+| `TEMPESTWX_IGNORE_STATIONS` | Optional. Comma-separated station ids to skip.                                                                      |
+| `BURNSAFE_COUNTIES`         | Optional. `<station id>=<county>` pairs, comma-separated. Each mapped station shows that county's fire restriction. |
 
 ## Code
 
