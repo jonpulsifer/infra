@@ -29,6 +29,7 @@ import {
   profileModel,
   webModels,
 } from './model.ts';
+import { primaryAdmin } from './people.ts';
 import { brainProfiles, loadSystemPrompts } from './profile.ts';
 import { DEFAULT_PROFILE, PROFILES } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
@@ -59,7 +60,7 @@ import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
-import { createAdminControl } from './web-admin.ts';
+import { AdminError, createAdminControl } from './web-admin.ts';
 import type { WebListener, WebSide } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
@@ -381,6 +382,16 @@ export class Mate {
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
     );
+    const owners = {
+      discord: config.allowedUserIds,
+      ...(config.slack ? { slack: config.slack.allowedUserIds } : {}),
+    };
+    const webAdmin = surfaces.web
+      ? primaryAdmin(surfaces.web.people, owners)
+      : null;
+    const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
+    let custodian: Custodian | null = null;
+    let dreams: Dreams | null = null;
     const admin = surfaces.web
       ? createAdminControl({
           config,
@@ -408,17 +419,27 @@ export class Mate {
           setVoiceTranscripts: (enabled) => {
             this.edges.voice?.setTranscripts?.(enabled);
           },
-          custodianSurface: () => (custodian ? 'slack' : null),
-          dreamsSurface: () => (dreams ? 'slack' : null),
+          custodianSurface: () => custodian?.surface ?? null,
+          dreamsSurface: () => dreams?.surface ?? null,
+          triggerAutomation: async (job) => {
+            const target = job === 'custodian' ? custodian : dreams;
+            if (!target) {
+              throw new AdminError(400, `${job} is not configured`);
+            }
+            return target.triggerNow();
+          },
         })
       : undefined;
-    const web =
+    const webMessages = db.sql
+      ? new PostgresWebStore(db.sql)
+      : new MemoryWebStore();
+    const web: WebListener | null =
       surfaces.web?.open({
         threads,
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
-        messages: db.sql ? new PostgresWebStore(db.sql) : new MemoryWebStore(),
+        messages: webMessages,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelFor: (id) => {
@@ -450,23 +471,45 @@ export class Mate {
     });
     void settingsReady.then(() => wakes.start());
     chatgpt?.keeper.start(db.ready);
-    const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
-    const custodian =
-      config.custodianChannel && slack && db.sql
-        ? new Custodian({
-            ledger: new PostgresCustodianLedger(db.sql),
-            slack: slack.api,
-            threads,
-            channel: config.custodianChannel,
-            owner: slackOwner,
-            enabled: () => settings.get().custodianEnabled,
-            log,
-            clock,
-          })
-        : null;
-    if (custodian) void settingsReady.then(() => custodian.start());
-    else if (config.custodianChannel)
-      log.warn('custodian disabled: Slack or database unavailable');
+    custodian =
+      config.custodianChannel === 'web'
+        ? web && webAdmin && db.sql
+          ? new Custodian({
+              ledger: new PostgresCustodianLedger(db.sql),
+              surface: 'web',
+              threads,
+              channel: 'web',
+              owner: webAdmin.id,
+              enabled: () => settings.get().custodianEnabled,
+              onStarted: async (id, heading) => {
+                await webMessages
+                  .add(id, { role: 'user', author: webAdmin.id, text: heading })
+                  .catch(() => {});
+              },
+              log,
+              clock,
+            })
+          : null
+        : config.custodianChannel && slack && db.sql
+          ? new Custodian({
+              ledger: new PostgresCustodianLedger(db.sql),
+              surface: 'slack',
+              slack: slack.api,
+              threads,
+              channel: config.custodianChannel,
+              owner: slackOwner,
+              enabled: () => settings.get().custodianEnabled,
+              log,
+              clock,
+            })
+          : null;
+    if (!custodian && config.custodianChannel) {
+      log.warn(
+        config.custodianChannel === 'web'
+          ? 'custodian disabled: web admin or database unavailable'
+          : 'custodian disabled: Slack or database unavailable',
+      );
+    }
     const { responderChannel, alertmanagerTokenFile } = config;
     const responder =
       responderChannel && slack && db.sql
@@ -494,22 +537,45 @@ export class Mate {
         ),
       );
     }
-    const dreams =
-      config.dreamsChannel && slack && db.sql
-        ? new Dreams({
-            ledger: new PostgresDreamsLedger(db.sql),
-            slack: slack.api,
-            threads,
-            channel: config.dreamsChannel,
-            owner: slackOwner,
-            enabled: () => settings.get().dreamsEnabled,
-            log,
-            clock,
-          })
-        : null;
-    if (dreams) void settingsReady.then(() => dreams.start());
-    else if (config.dreamsChannel)
-      log.warn('dreams disabled: Slack or database unavailable');
+    dreams =
+      config.dreamsChannel === 'web'
+        ? web && webAdmin && db.sql
+          ? new Dreams({
+              ledger: new PostgresDreamsLedger(db.sql),
+              surface: 'web',
+              threads,
+              channel: 'web',
+              owner: webAdmin.id,
+              enabled: () => settings.get().dreamsEnabled,
+              onStarted: async (id, heading) => {
+                await webMessages
+                  .add(id, { role: 'user', author: webAdmin.id, text: heading })
+                  .catch(() => {});
+              },
+              log,
+              clock,
+            })
+          : null
+        : config.dreamsChannel && slack && db.sql
+          ? new Dreams({
+              ledger: new PostgresDreamsLedger(db.sql),
+              surface: 'slack',
+              slack: slack.api,
+              threads,
+              channel: config.dreamsChannel,
+              owner: slackOwner,
+              enabled: () => settings.get().dreamsEnabled,
+              log,
+              clock,
+            })
+          : null;
+    if (!dreams && config.dreamsChannel) {
+      log.warn(
+        config.dreamsChannel === 'web'
+          ? 'dreams disabled: web admin or database unavailable'
+          : 'dreams disabled: Slack or database unavailable',
+      );
+    }
     if (slack) await slack.listener.start(threads);
     const webUp = web
       ? await web.start(threads).then(
@@ -522,6 +588,12 @@ export class Mate {
           },
         )
       : null;
+    if (custodian && (custodian.surface !== 'web' || webUp)) {
+      void settingsReady.then(() => custodian.start());
+    }
+    if (dreams && (dreams.surface !== 'web' || webUp)) {
+      void settingsReady.then(() => dreams.start());
+    }
     return {
       threads,
       hands,

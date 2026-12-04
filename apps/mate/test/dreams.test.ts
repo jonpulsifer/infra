@@ -188,3 +188,32 @@ test('before 03:00 nothing is claimed, and a stopped job never ticks on', async 
   expect(ledger.rows.size).toBe(0);
   expect(slack.calls).toEqual([]);
 });
+
+test('dreams run on the web surface without Slack and support manual triggers', async () => {
+  const ledger = new Ledger();
+  const starts: Start[] = [];
+  const job = new Dreams({
+    ledger,
+    surface: 'web',
+    threads: {
+      async start(start: Start) {
+        starts.push(start);
+        return true;
+      },
+    },
+    channel: 'web',
+    owner: 'jo',
+    log: silentLog,
+    clock: fixed,
+  });
+  await job.tick();
+  expect(starts).toHaveLength(1);
+  expect(starts[0]?.ref.surface).toBe('web');
+  expect(starts[0]?.ref.channelId).toBe('web');
+  expect(starts[0]?.asker).toBe('jo');
+  const triggered = await job.triggerNow();
+  expect(triggered.started).toBe(true);
+  expect(triggered.threadId).not.toBe(starts[0]?.ref.id);
+  expect(starts).toHaveLength(2);
+  job.stop();
+});

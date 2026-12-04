@@ -12,7 +12,7 @@ mate is the process behind [Rowbutt](../mate.md). It runs the agent loop for eac
 | mate | Connects to Discord and Slack, runs the agent loop on pi (`@earendil-works/pi-durable`), calls the model, bridges the kthx MCP tools, creates Sandboxes and mints tokens | Deployment `mate` in namespace `mate` |
 | Sandbox | One per thread that has run a tool, plus one ready spare. Init container `checkout` clones the repository. mate execs `mate-hands`, the daemon that runs the agent's file and shell calls, in container `harness`. | A pod with runtime class `kata-clh`, a Cloud Hypervisor microVM ([Kubernetes](../../platform/kubernetes.md)), in namespace `mate` on [hotrod](../../hosts/hotrod.md), the offsite sandbox node |
 | mate-voice | Holds Rowbutt's Discord voice connection: it dials mate's `/voice` WebSocket, asks mate to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
-| [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_profile_turns`, `mate_credentials`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
+| [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
 
 The model is `MATE_MODEL`, on the owner's ChatGPT subscription through pi-ai's `openai-codex` provider, at the reasoning level in `MATE_THINKING`. When ChatGPT cannot answer, `MATE_FALLBACK_MODEL` answers through pi-ai's `opencode-go` provider, at `MATE_FALLBACK_THINKING`. [Model routing](#model-routing) says when. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the memory in `apps/mate/profile/memory.md`, then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
@@ -40,7 +40,7 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 ## Daily custodian
 
-`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, posts a Slack root in the configured channel, saves its timestamp and calls `Threads.start` with the `custodian` profile and the owner as the asker.
+`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc custodian run from **Settings → Controls** in the web app.
 
 `start` writes the thread's row, posts the assignment as `📋 assignment` so a replayed session still has it, and queues the turn. The row is the attempt: once it exists, `start` does nothing, so a refused or failed first turn is said once in the thread, and a reply runs it again.
 
@@ -64,9 +64,9 @@ A resolved notification marks the row and posts one line, and a group mate never
 
 ## Dreams
 
-`apps/mate/src/dreams.ts` checks the local date and hour in `America/Halifax` every minute, as the custodian does. When it is 03:00 or later, `mate_dreams` claims the calendar day with the window it reads: from the previous row's `until` to now, or the last 24 hours when there is no previous row, and at most 7 days back.
+`apps/mate/src/dreams.ts` checks the local date and hour in `America/Halifax` every minute when `dreamsEnabled` is on, as the custodian does. When it is 03:00 or later, `mate_dreams` claims the calendar day with the window it reads: from the previous row's `until` to now, or the last 24 hours the first time and at most 7 days back.
 
-It posts a Slack root in `MATE_DREAMS_CHANNEL`, saves its timestamp and calls `Threads.start` with the `dreamer` profile and the owner as the asker. A retry on the same day reads the same window, and a clock that stepped back still gets a window of at least a millisecond.
+It allocates a web thread UUID (or posts a Slack root when `MATE_DREAMS_CHANNEL` names a Slack channel), saves the thread identifier and calls `Threads.start` with the `dreamer` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc dream from **Settings → Controls** in the web app. A retry on the same day reads the same window, and a clock that stepped back still gets a window of at least a millisecond.
 
 The row is the attempt, as the custodian's is: a dream whose turn fails is said once in its thread, a reply there runs the assignment again over the same window, and the next night's window starts where this one's ended, so a failed night is not read again on its own.
 
@@ -120,7 +120,7 @@ To add a voice-only server, use Discord’s Add to Server with the `bot` and `ap
 
 The slash command picker shows command registration, not bot membership. If `/join` says to join a voice channel while you are in one, check the server’s member list for the bot. Extra servers have no text tasks, call threads, or transcript posts.
 
-Neither what people say nor mate’s spoken replies are copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This only controls transcript posts. It does not stop live transcription, change what the speech provider retains, or prevent voice tasks from posting to the thread.
+Neither what people say nor mate’s spoken replies are copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` for the boot default, toggle **Copy Discord voice transcripts** in **Settings → Controls** in the web app, or use `/voice-transcript enabled:` on Discord. Changes from either interface persist in `mate_settings` across restarts. Without an option, `/voice-transcript` reports the current setting. This only controls transcript posts. It does not stop live transcription, change what the speech provider retains, or prevent voice tasks from posting to the thread.
 
 A slash command is answered where only its user sees it; a mention is answered in its channel, and that channel gets the call's status lines. mate holds one call. It leaves when the owner leaves the channel, when the channel has nobody else in it, when asked, and when the bridge stalls.
 
@@ -191,7 +191,7 @@ A breaker that all threads share keeps requests off ChatGPT while it is down:
 | `transient`: a 5xx, a timeout, or `chatgpt.com` out of reach | 1 minute |
 | `store`: mate-db cannot be read | 1 minute |
 | `rejected`: any other refusal | 15 minutes, doubling to 2 hours |
-| `paused`: `chatgpt pause` | Until the pause ends, `chatgpt resume`, or a restart of mate |
+| `paused`: **Pause** in web Settings or `chatgpt pause` | Until the pause ends, **Resume**, or `chatgpt resume` (persisted in `mate_settings` across restarts) |
 
 After the wait, one request tries ChatGPT over SSE, and the other requests stay on the fallback. The breaker is in memory, so a restarted mate tries ChatGPT first. While the fallback answers, the turn's status line starts with ↪️ and names the reason. The first turn of a `limit`, `auth`, `unconfigured` or `rejected` outage ends with one notice.
 
@@ -255,7 +255,7 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 `mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_dreams` holds each night's dream, with its thread and the window it read. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
 
-`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
+`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `custodianEnabled`, `dreamsEnabled`, `chatgptPausedUntil`). mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
 
 If the store is down, mate stays connected and tells each thread that it cannot reach its memory.
 
@@ -292,6 +292,8 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/profile/memory.md`: what Rowbutt remembers, read into every system prompt
 - `apps/mate/src/evals.ts` and `apps/mate/src/evals-cli.ts`: `bun run evals`, the ledger of recorded steps by model and the decision replay over `mate_threads` and `pi_entries`
 - `apps/mate/src/store.ts`: the connection to `mate-db` and the `mate_threads` table
+- `apps/mate/src/settings.ts`: runtime settings persistence (`mate_settings`)
+- `apps/mate/src/web-admin.ts`: admin overview, Codex auth, routing and settings handlers for `/api/admin/*`
 - `apps/mate/src/credential-store.ts`: the `mate_credentials` table
 - `apps/mate/src/wakes.ts`: the `wake` tool, the `mate_wakes` table and the minute tick that fires wakes
 - `apps/mate/src/chatgpt.ts`: the ChatGPT sign-in, the `chatgpt` commands and the keeper that refreshes the token
