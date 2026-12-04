@@ -39,7 +39,7 @@ locals {
   op_vault_homelab = "ib23znjeikv74p37f6mbfk7uya"
 
   # renovate: datasource=github-releases depName=siderolabs/talos
-  talos_version = "v1.14.5"
+  talos_version = "v1.14.7"
 
   secureboot_installer = "ghcr.io/jonpulsifer/talos-installer-folly:${local.talos_version}"
 
