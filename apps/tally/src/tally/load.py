@@ -244,7 +244,6 @@ def batches(sources: Iterable[Source]) -> list[list[Source]]:
     return out
 
 
-
 @dataclass(frozen=True)
 class Unclear:
     """A file whose account could not be decided, with the accounts it might belong to."""
@@ -362,7 +361,6 @@ def choose_accounts(
             else:
                 unclear.append(Unclear(s.shown, "needs an account", tuple(fits)))
     return Chosen(chosen, decided, unclear)
-
 
 
 class Target(Protocol):
@@ -488,7 +486,6 @@ def preview_from_wire(body: Mapping[str, Any]) -> ImportPreview:
 
     out = schemas.ImportPreviewOut.model_validate(body)
     return ImportPreview.model_validate(out.model_dump())
-
 
 
 @dataclass
