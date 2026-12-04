@@ -27,4 +27,4 @@ spec:
         name: barman-cloud.cloudnative-pg.io
         parameters:
           barmanObjectName: tronbyt
-          serverName: tronbyt-2
+          serverName: tronbyt-3
