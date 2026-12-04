@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tally
-          image: ghcr.io/jonpulsifer/tally:latest@sha256:e3a655058c88d6e32637063dc0d4da1e3d1e0d0d5cb16b387240502cd18315b8
+          image: ghcr.io/jonpulsifer/tally:latest@sha256:aa94c7760ec675f12a074d7dc7f385ab30c9a9093033aa1a8a7212f8fcb8e718
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
