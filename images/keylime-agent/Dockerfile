@@ -1,6 +1,6 @@
 FROM gcr.io/distroless/cc-debian12:latest@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa AS runtime
 
-FROM docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS build
+FROM docker.io/library/rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
 RUN apt-get update \
   && apt-get install -y --no-install-recommends clang llvm-dev libclang-dev libtss2-dev libssl-dev pkg-config git \
   && rm -rf /var/lib/apt/lists/*
