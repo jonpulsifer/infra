@@ -53,7 +53,6 @@ def _db(tmp_path: Path) -> Store:
     return Store.open(tmp_path / "state" / "tally.db")
 
 
-
 @pytest.mark.parametrize(
     "rel",
     [
@@ -112,7 +111,6 @@ def test_token_prefers_env_then_command(monkeypatch):
     assert s.token() == "from-command"
     monkeypatch.setenv("TALLY_TOKEN", "from-env")
     assert s.token() == "from-env"
-
 
 
 class FakeParser:
@@ -179,7 +177,6 @@ def test_inventory_table_has_no_row_values(tmp_path, monkeypatch):
     assert "Sources" in result.output and "Not parsed" in result.output
     assert not any(d in result.output for d in DESCRIPTORS)
     assert "12.34" not in result.output
-
 
 
 def _parsed(name: str, profile: str | None = None) -> ParsedFile:
@@ -364,7 +361,6 @@ def test_preview_through_the_real_engine(tmp_path, monkeypatch):
     assert "Summary" in result.output
 
 
-
 def _server(seen: list[httpx.Request], status: int = 200):
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
@@ -413,7 +409,6 @@ def test_push_refuses_excluded_files(monkeypatch, tmp_path):
         p.write_text("invented")
         assert runner.invoke(cli.app, ["push", str(p)]).exit_code == 2
     assert seen == []
-
 
 
 def _fake_report() -> types.ModuleType:
@@ -482,7 +477,6 @@ def test_window_for_each_period():
     assert (end.year * 12 + end.month) - (start.year * 12 + start.month) == 2
 
 
-
 REGISTER_HEADER = (
     '"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category",'
     '"Memo","Outflow","Inflow","Cleared"'
@@ -517,7 +511,6 @@ def test_rules_export_to_a_file(tmp_path):
     result = runner.invoke(cli.app, ["rules", "export", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert json.loads(out.read_text()) == {"rules": [], "answers": []}
-
 
 
 def test_serve_passes_synthetic_and_port_to_uvicorn(monkeypatch):
