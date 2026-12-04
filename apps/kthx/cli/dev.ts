@@ -20,7 +20,7 @@ export interface Site {
 
 interface SocketData {
   readonly upstream: WebSocket;
-  readonly pending: (string | Uint8Array)[];
+  readonly pending: (string | Uint8Array<ArrayBuffer>)[];
   readonly inbound: string[];
   tab: Bun.ServerWebSocket<SocketData> | null;
   closed: boolean;
