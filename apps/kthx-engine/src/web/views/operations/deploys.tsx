@@ -1,7 +1,3 @@
-/**
- * The Deploys ledger, with which release is serving and a rollback act. A row's
- * `rollbackable` makes the same comparison `rollbackDeploy` does.
- */
 import { useEffect, useState } from 'react';
 import type { DeployLedgerItem, DeployPhase } from '../../../commands/views.ts';
 import deployFlow from '../../client/diagrams/deploy.svg';
@@ -26,7 +22,6 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { LedgerSkeleton, mergeLedger, ScreenFailure } from '../screen.tsx';
 
-/** `faulty` is the soak's verdict on a `LIVE` row, and overrides the phase. */
 export function deployTone(phase: DeployPhase, faulty = false): ExplorerTone {
   if (faulty || phase === 'FAILED') return 'destructive';
   if (phase === 'LIVE') return 'success';
@@ -375,10 +370,6 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
   );
 }
 
-/**
- * Each tick merges the newest page over the older pages the reader loaded, and
- * keeps the reader's `nextBefore`.
- */
 export function DeploysScreen({
   onNavigate,
 }: {

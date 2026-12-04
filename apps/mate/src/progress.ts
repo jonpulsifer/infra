@@ -1,13 +1,7 @@
-/**
- * The one line a thread shows while it waits for an answer, rewritten as the
- * wait moves on. Nothing here can fail a turn, and `end` is the only way out.
- */
 import type { Clock, Handle } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { Notice } from './surface.ts';
 
-// The moving count shows mate is still working. One edit per waiting thread
-// stays well inside either surface's rate limit.
 export const PROGRESS_CADENCE_MS = 5_000;
 
 export class Progress {
@@ -32,17 +26,12 @@ export class Progress {
     this.tick();
   }
 
-  /** The elapsed count carries on from the first line. */
   say(line: string): void {
     if (this.over || line === this.line) return;
     this.line = line;
     this.paint();
   }
 
-  /**
-   * A sentence replaces the line and `null` removes it. false means the surface
-   * refused, so the caller still has to say it.
-   */
   async end(text: string | null): Promise<boolean> {
     if (this.over) return false;
     this.over = true;
@@ -67,8 +56,6 @@ export class Progress {
     });
   }
 
-  // Queued behind the last frame: two draws racing the first would post the
-  // line twice.
   private paint(): void {
     const text = this.elapsed();
     this.chain = this.chain
@@ -76,7 +63,6 @@ export class Progress {
       .catch((error) => this.failed(error));
   }
 
-  // No count on the first draw: a line opening with "0s" reads as a stopwatch.
   private elapsed(): string {
     const seconds = Math.floor((this.clock.now() - this.startedAt) / 1000);
     return seconds > 0 ? `${this.line} · ${seconds}s` : this.line;

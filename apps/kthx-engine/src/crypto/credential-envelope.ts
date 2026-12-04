@@ -1,8 +1,3 @@
-/**
- * AES-GCM envelopes for durable connector credentials, keyed from a versioned
- * keyring in one installation Secret. One key seals; older keys only open.
- */
-
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
 import { z } from 'zod';
 import { engineEnvVar, readEnv } from '../config/env.ts';
@@ -14,10 +9,8 @@ export const CREDENTIAL_KEYRING_VAR = engineEnvVar(
 export type CredentialPurpose =
   | 'spindrift-github-app-key'
   | 'spindrift-github-webhook-secret'
-  /** The manifest-flow CSRF state, sealed into the flow and never stored. */
   | 'spindrift-github-setup-state'
   | 'spindrift-registry-credential'
-  /** One envelope holds a Function's whole environment map. */
   | 'spindrift-function-env';
 
 const keyId = z
@@ -45,12 +38,10 @@ const envelopeDocument = z
   })
   .strict();
 
-/** Thrown when the keyring is built, not when a credential is first opened. */
 export class CredentialKeyringConfigError extends Error {
   override readonly name = 'CredentialKeyringConfigError';
 }
 
-/** The message never contains plaintext. */
 export class CredentialDecryptError extends Error {
   override readonly name = 'CredentialDecryptError';
 }
@@ -62,7 +53,6 @@ interface KeyMaterial {
 
 export interface OpenedCredential {
   readonly plaintext: string;
-  /** Sealed with an inactive key; the caller should reseal. */
   readonly needsRotation: boolean;
 }
 
@@ -85,10 +75,6 @@ function decodeKey(id: string, encoded: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/**
- * Caches imported WebCrypto keys, never plaintext. Each process builds its own
- * keyring from the same Secret.
- */
 export class CredentialKeyring {
   private constructor(
     readonly activeKeyId: string,

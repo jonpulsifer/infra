@@ -11,7 +11,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/client"
 )
 
-// platform is the SMBIOS identity a qualification records.
 type platform struct {
 	vendor, model, sku, biosVendor, biosVersion, biosDate string
 }
@@ -21,8 +20,6 @@ func readPlatform(dir string) platform {
 	return platform{r("sys_vendor"), r("product_name"), r("product_sku"), r("bios_vendor"), r("bios_version"), r("bios_date")}
 }
 
-// inspect prints what EK discovery finds on this machine and contacts no
-// service. It writes no NV and makes no persistent object.
 func inspect(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	device := fs.String("tpm", env("TPM_DEVICE", "/dev/tpmrm0"), "TPM resource manager device")

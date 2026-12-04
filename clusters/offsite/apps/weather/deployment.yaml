@@ -1,7 +1,4 @@
 ---
-# The weather API (`apps/weather`): `/v1` for apps and `/mcp` for mate. It has
-# no gateway: mate reaches the Service in-cluster and people reach ingress.yaml
-# over the tailnet, because the Tempest stations locate the family's homes.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,8 +18,6 @@ spec:
         secret.reloader.stakater.com/reload: weather-env
     spec:
       automountServiceAccountToken: false
-      # toFQDNs only matches names Cilium's DNS proxy saw resolved through the
-      # policy's rule; ndots 1 keeps the search domains off the upstream names.
       dnsConfig:
         options:
           - {name: ndots, value: "1"}
@@ -34,17 +29,13 @@ spec:
           type: RuntimeDefault
       containers:
         - name: weather
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # full `ghcr.io/…/weather…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/weather:latest@sha256:c50ed7cf66ab058948f5fabf945d98c2522f6ca0b5402a71b5d7eb910691e7d7
+          image: ghcr.io/jonpulsifer/weather:latest@sha256:bd906410a8f5879aa6a88965e8fb2bdeb86a8d845490cd5b9d5ae6fae3e83a72
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
           env:
-            # The first place is home, where a question with no place is
-            # answered.
             - name: WEATHER_PLACES
               value: "debert=45.363,-63.276;halifax=44.649,-63.602;tofield=53.371,-112.666"
             - name: TEMPESTWX_IGNORE_STATIONS
@@ -101,8 +92,6 @@ spec:
       targetPort: http
       protocol: TCP
 ---
-# mate and the tailnet proxy reach weather, and weather reaches only its three
-# upstreams.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -117,14 +106,11 @@ spec:
     ingress: true
     egress: true
   ingress:
-    # The readinessProbe comes from the node.
     - fromEntities:
         - host
       toPorts:
         - ports:
             - {port: "8080", protocol: TCP}
-    # mate's bot pod calls /mcp; the tailscale operator runs ingress.yaml's
-    # proxy in its own namespace.
     - fromEndpoints:
         - matchLabels:
             io.kubernetes.pod.namespace: mate

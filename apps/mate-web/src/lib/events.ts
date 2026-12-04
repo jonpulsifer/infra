@@ -21,7 +21,6 @@ export type ThreadEvent =
   | { type: 'notice'; text: string | null }
   | { type: 'reset' };
 
-/** The turn in flight: the answer so far, its status line, tools and steps. */
 export type LiveTurn = {
   text: string;
   status: string | null;
@@ -32,10 +31,8 @@ export type LiveTurn = {
 export type ThreadView = {
   messages: Message[];
   turn: LiveTurn | null;
-  /** A turn was asked for and has not finished; the server may not have started it. */
   awaiting: boolean;
   notice: string | null;
-  /** The event ring moved past this client: the messages must be refetched. */
   stale: boolean;
 };
 
@@ -55,7 +52,6 @@ const time = (message: Message): number => {
   return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
 };
 
-/** Messages by id, the later copy winning, oldest first. */
 export function mergeMessages(
   current: readonly Message[],
   incoming: readonly Message[],
@@ -82,7 +78,6 @@ function upsertTool(tools: readonly ToolCall[], tool: ToolCall): ToolCall[] {
   return tools.map((t, i) => (i === index ? tool : t));
 }
 
-/** A stored message that ends the turn in flight. */
 const endsTurn = (message: Message): boolean =>
   message.role === 'notice' ||
   (message.role === 'assistant' && message.outcome !== null);
@@ -130,7 +125,6 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
   }
 }
 
-/** The messages a fetch returned, merged with what events already delivered. */
 export function loaded(
   view: ThreadView,
   messages: readonly Message[],
@@ -142,7 +136,6 @@ export function loaded(
   };
 }
 
-/** After a reset: the fetched page replaces what this client held. */
 export function refetched(
   view: ThreadView,
   messages: readonly Message[],
@@ -191,7 +184,6 @@ export function asMessage(value: unknown): Message | null {
   };
 }
 
-/** One SSE frame as an event, or null when it is malformed or unknown. */
 export function parseEvent(type: string, data: string): ThreadEvent | null {
   let body: unknown;
   try {

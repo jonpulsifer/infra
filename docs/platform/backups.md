@@ -99,6 +99,7 @@ Velero skips a pod that is not running when the backup starts, and records a war
 
 ## Related
 
+- Decisions: [Backups decisions](backups/decisions.md)
 - [Restore a database](../runbooks/restore-a-database.md)
 - [Restore OpenBao](../runbooks/restore-openbao.md)
 - [Recover a re-created database](../runbooks/recover-a-re-created-database.md)

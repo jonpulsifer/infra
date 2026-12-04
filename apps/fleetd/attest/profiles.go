@@ -14,12 +14,8 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/classes"
 )
 
-// defaultProfile judges a machine whose class is empty: a first-sight device
-// that attests from HookOS before anyone has declared it.
 const defaultProfile = "talos"
 
-// LoadPolicies reads every *.yaml file of a directory as a profile, named by
-// its file.
 func LoadPolicies(dir string) (map[string]*Policy, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
 	if err != nil {
@@ -39,8 +35,6 @@ func LoadPolicies(dir string) (map[string]*Policy, error) {
 	return profiles, nil
 }
 
-// CheckClasses refuses a class table the profiles cannot serve: a class
-// whose profile is missing or disagrees about Secure Boot.
 func CheckClasses(table classes.Table, profiles map[string]*Policy) error {
 	if _, ok := profiles[defaultProfile]; !ok {
 		return fmt.Errorf("no %q policy profile", defaultProfile)
@@ -57,9 +51,6 @@ func CheckClasses(table classes.Table, profiles map[string]*Policy) error {
 	return nil
 }
 
-// policyFor picks the profile that judges a machine of the class. A class
-// the table lacks, or a renewal from a class that does not reattest, is an
-// internal failure: it records and quarantines nothing.
 func (v *Verifier) policyFor(class string, renewal bool) (*Policy, error) {
 	name := defaultProfile
 	if class != "" {
@@ -79,16 +70,11 @@ func (v *Verifier) policyFor(class string, renewal bool) (*Policy, error) {
 	return p, nil
 }
 
-// bootFacts are what the firmware and shim measured about revocation: the
-// SHA-256 of the dbx variable and of shim's SbatLevel variable. Either is
-// empty when the log holds none.
 type bootFacts struct {
 	DBX  string `json:"dbx,omitempty"`
 	SBAT string `json:"sbat,omitempty"`
 }
 
-// noteBoot records the revocation facts the log holds, and keeps the older
-// one for a fact it lacks: only shim measures the SBAT level.
 func (r *Record) noteBoot(events []attest.Event) {
 	f := bootFactsOf(events)
 	if f.DBX != "" {
@@ -129,8 +115,6 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// variableEvent splits a UEFI_VARIABLE_DATA event into the variable's name
-// and value.
 func variableEvent(b []byte) (name string, data []byte, ok bool) {
 	if len(b) < 32 {
 		return "", nil, false

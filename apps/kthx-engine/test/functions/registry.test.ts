@@ -1,5 +1,3 @@
-// The fixture declares no vessel locations, so each connected case adds what
-// connectTarget would write.
 import { describe, expect, test } from 'bun:test';
 import type { InstallationManifest } from '../../src/config/manifest.ts';
 import { functionsFor } from '../../src/functions/index.ts';

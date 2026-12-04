@@ -1,8 +1,5 @@
 //go:build cgo
 
-// The install code on the software TPM: an intake pass's confirm, signed by
-// the session's AK, answers one wrapped to the TPM once the installer has
-// rendered the config, and nothing else does.
 package attest
 
 import (
@@ -20,11 +17,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// confirmWire sits between the client and the service on the confirm. It
-// keeps the answer's body. With strangers set it first does what a host that
-// saw the session id could: post empty evidence for it on the intake and the
-// renewal routes, and confirm with a forged signature. With unsigned set it
-// sends the machine's confirm without its signature, as an older client does.
 type confirmWire struct {
 	strangers bool
 	unsigned  bool
@@ -101,7 +93,6 @@ func TestIntakePassGetsAnInstallCode(t *testing.T) {
 	if err != nil || res.Verdict.Verdict != protocol.VerdictPass {
 		t.Fatalf("intake: %v", err)
 	}
-	// The client unwrapped with its TPM the code the installer was given.
 	reqs := c.requests()
 	if len(reqs) != 1 || res.InstallCode == "" || reqs[0].Code != res.InstallCode {
 		t.Fatalf("install code %q, install requests %+v", res.InstallCode, reqs)
@@ -109,7 +100,6 @@ func TestIntakePassGetsAnInstallCode(t *testing.T) {
 	if r := reqs[0]; r.Serial != simSerial || r.UUID != simClaim.UUID || r.Node != "testbox" || r.Class != "worker-g5" {
 		t.Fatalf("install request %+v", r)
 	}
-	// The answer on the plain-HTTP device flow carries the code only wrapped.
 	answer, _ := wire.seen()
 	raw, _ := base64.RawURLEncoding.DecodeString(res.InstallCode)
 	var confirmed protocol.ConfirmResponse
@@ -127,9 +117,6 @@ func TestIntakePassGetsAnInstallCode(t *testing.T) {
 	}
 }
 
-// A host that saw the session id cannot end a passed session, by posting
-// evidence for it or a confirm with a forged signature, and gets no code: the
-// machine's own confirm still lands and gets its code.
 func TestStrangersCannotTakeAPassedSession(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	h.bind()
@@ -156,8 +143,6 @@ func TestStrangersCannotTakeAPassedSession(t *testing.T) {
 	}
 }
 
-// A tink-attest that predates the signature still confirms its pass, and
-// gets no code.
 func TestUnsignedConfirmPassesWithoutACode(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	c := newFakeInstaller(nil)
@@ -182,7 +167,6 @@ func TestUnsignedConfirmPassesWithoutACode(t *testing.T) {
 	}
 }
 
-// A device NetBox does not define smbios_uuid for still gets its verdict.
 func TestSMBIOSUUIDWaitsForTheField(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -196,8 +180,6 @@ func TestSMBIOSUUIDWaitsForTheField(t *testing.T) {
 	}
 }
 
-// A pass proves a TPM 2.0 and records it when the field is empty, and never
-// over an owner's value.
 func TestPassRecordsTPMVersionOnlyWhenEmpty(t *testing.T) {
 	for _, c := range []struct {
 		name   string

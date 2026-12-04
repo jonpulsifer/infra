@@ -59,3 +59,4 @@ The k6 operator on folly runs each new TestRun, a k6 test, in a runner Job. Each
 
 - [Install Windows monitoring](../runbooks/install-windows-monitoring.md)
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
+- Decisions: [Observability decisions](observability/decisions.md)

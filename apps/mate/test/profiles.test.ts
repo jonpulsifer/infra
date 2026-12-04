@@ -24,7 +24,6 @@ const operator = PROFILES.get('operator') as Profile;
 const investigator = PROFILES.get('investigator') as Profile;
 const custodian = PROFILES.get('custodian') as Profile;
 
-/** PROFILES with `profile` added, or put in place of the one with its key. */
 function declared(
   profile: Profile,
   key = profile.id,
@@ -274,9 +273,11 @@ describe('grantsWithin', () => {
     expect(withinCeiling(operator).map((p) => p.id)).toEqual([
       'operator',
       'investigator',
+      'default',
     ]);
     expect(withinCeiling(investigator).map((p) => p.id)).toEqual([
       'investigator',
+      'default',
     ]);
   });
 });
@@ -361,8 +362,6 @@ Your tools run in this thread's own sandbox, a Kata microVM on the offsite clust
     expect(text).toContain('A 401 from folly');
   });
 
-  // The persona file says who is speaking; a preamble that did too would
-  // contradict it.
   test.each([
     ['operator', operatorPreamble],
     ['investigator', investigatorPreamble],
@@ -385,7 +384,6 @@ describe('the overrides', () => {
     expect(custodian.overrides(custodian.grants)).toBe(text);
   });
 
-  // The daily check's assignment merges pull requests it did not open.
   test("custodian's let an assignment's merge rule replace the own-PR limit", () => {
     const text = custodian.overrides(custodian.grants);
     expect(text).toContain(
@@ -394,7 +392,6 @@ describe('the overrides', () => {
     expect(text).toContain('A task that forbids a merge or an apply wins');
   });
 
-  // The daily check's report leaves out what is healthy.
   test("custodian's let an assignment's report layout replace the summary", () => {
     expect(custodian.overrides(custodian.grants)).toContain(
       "An assignment's own report layout replaces this summary.",

@@ -1,18 +1,11 @@
-/**
- * A plain ustar writer, independent of the static adapter's reader, so a test
- * can hand that reader a real bundle.
- */
-
 const BLOCK = 512;
 
 export interface TarEntry {
   readonly name: string;
   readonly bytes: Uint8Array;
-  /** `0` for a regular file, `5` for a directory. Defaults to a file. */
   readonly type?: string;
 }
 
-/** Gzipped, as the adapter receives it. */
 export function tarball(entries: readonly TarEntry[]): Uint8Array<ArrayBuffer> {
   return Bun.gzipSync(tar(entries));
 }
@@ -26,12 +19,10 @@ export function tar(entries: readonly TarEntry[]): Uint8Array<ArrayBuffer> {
     data.set(entry.bytes);
     blocks.push(data);
   }
-  // Two zero blocks end an archive.
   blocks.push(new Uint8Array(BLOCK * 2));
   return concat(blocks);
 }
 
-/** One 512-byte ustar header, checksum included. */
 export function header(entry: TarEntry): Uint8Array<ArrayBuffer> {
   const block = new Uint8Array(BLOCK);
   write(block, entry.name, 0, 100);
@@ -40,7 +31,6 @@ export function header(entry: TarEntry): Uint8Array<ArrayBuffer> {
   write(block, '000000 ', 116, 8);
   write(block, `${entry.bytes.length.toString(8).padStart(11, '0')} `, 124, 12);
   write(block, '00000000000 ', 136, 12);
-  // The checksum field is treated as spaces while the checksum is computed.
   write(block, '        ', 148, 8);
   write(block, entry.type ?? '0', 156, 1);
   write(block, 'ustar\0', 257, 6);

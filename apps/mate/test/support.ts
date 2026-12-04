@@ -77,14 +77,12 @@ interface Timer {
   seq: number;
 }
 
-/** Noon UTC, far from a day boundary, for tests whose labels read the wall clock. */
 export const NOON_UTC = Date.UTC(2026, 5, 15, 12);
 
 export class FakeClock implements Clock {
   private timers: Timer[] = [];
   private seq = 0;
 
-  /** pi reads `Date.now()` itself, so a test that shares a token's expiry with it starts there. */
   constructor(private time = 1_700_000_000_000) {}
 
   now(): number {
@@ -111,7 +109,6 @@ export class FakeClock implements Clock {
     });
   }
 
-  /** Moves time forward, firing due timers in order and letting promises settle between them. */
   async advance(ms: number): Promise<void> {
     const target = this.time + ms;
     await settle();
@@ -134,7 +131,6 @@ export class FakeClock implements Clock {
   }
 }
 
-/** Yields to the event loop `rounds` times so queued continuations run. */
 export async function settle(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -144,13 +140,10 @@ export async function settle(rounds = 8): Promise<void> {
 export interface Sent {
   channelId: string;
   id: string;
-  /** The answer, or a notice's words. */
   content: string;
-  /** Every `-# ` line: status, tool list, footer and mark. */
   subtext: string[];
   hasStop: boolean;
   edits: number;
-  /** The body as last sent, for assertions on its wire shape. */
   body: OutMessage;
 }
 
@@ -215,13 +208,10 @@ export class RecordingInstruments implements Instruments {
   started = 0;
   readonly startedBy: { profile: string; mode: Mode }[] = [];
   live = 0;
-  /** The interactive lane's last value, as `waitersBy.interactive`. */
   waiters = 0;
-  /** The interactive lane's last value, as `queuedBy.interactive`. */
   queued = 0;
   readonly waitersBy: Record<Lane, number> = { interactive: 0, automation: 0 };
   readonly queuedBy: Record<Lane, number> = { interactive: 0, automation: 0 };
-  /** The interactive lane's last value, as `runningBy.interactive`. */
   running = 0;
   readonly runningBy: Record<Lane, number> = { interactive: 0, automation: 0 };
   mcp: boolean | null = null;
@@ -229,7 +219,6 @@ export class RecordingInstruments implements Instruments {
   readonly tokenMints: string[] = [];
   readonly tokenStamps: string[] = [];
   appReady: boolean | null = null;
-  /** Every sign-in state reported, oldest first. */
   readonly chatgptStates: (ChatgptSignIn | null)[] = [];
   readonly routes: { route: Route; reason: RouteReason | null }[] = [];
   readonly failures: Failure[] = [];
@@ -338,11 +327,9 @@ export class RecordingInstruments implements Instruments {
 
 export class FakeDiscord implements Discord {
   readonly messages: Sent[] = [];
-  /** Every message in every channel, mate's own included, oldest first. */
   readonly posted: Posted[] = [];
   historyCalls = 0;
   failHistory: Error | null = null;
-  /** While set, history reads wait on it. */
   gateHistory: Promise<void> | null = null;
   readonly threads: {
     channelId: string;
@@ -358,7 +345,6 @@ export class FakeDiscord implements Discord {
   failEdits: Error | null = null;
   failDeletes: Error | null = null;
   failReactions: Error | null = null;
-  /** Direct messages, which live outside every thread. */
   readonly dms: { userId: string; content: string }[] = [];
   failDirectMessages: Error | null = null;
   private readonly reactions = new Set<string>();
@@ -366,7 +352,6 @@ export class FakeDiscord implements Discord {
 
   constructor(private readonly me = 'bot') {}
 
-  /** A human's message landing in a channel. */
   post(channelId: string, content: string, authorId: string, name = 'jawn') {
     this.posted.push({
       channelId,
@@ -470,7 +455,6 @@ export class FakeDiscord implements Discord {
     this.acks.push(interactionId);
   }
 
-  /** Ephemeral slash-command answers, by interaction. */
   readonly whispers: { interactionId: string; line: string }[] = [];
   async whisperBack(interactionId: string, _token: string, line: string) {
     this.whispers.push({ interactionId, line });
@@ -481,9 +465,7 @@ export class FakeDiscord implements Discord {
     this.reactions.add(`${channelId}/${messageId}/${emoji}`);
   }
 
-  /** What `whoAmI` answers, for a resumed session. */
   identity = { userId: 'bot', username: 'mate', applicationId: 'app' };
-  /** What `voiceChannelOf` answers, by user. */
   readonly voiceStates = new Map<string, string | null>();
   async whoAmI() {
     return this.identity;
@@ -495,7 +477,6 @@ export class FakeDiscord implements Discord {
     this.reactions.delete(`${channelId}/${messageId}/${emoji}`);
   }
 
-  /** mate's own reactions on one message, in the order they were added. */
   reactionsOn(channelId: string, messageId: string): string[] {
     const prefix = `${channelId}/${messageId}/`;
     return [...this.reactions]
@@ -511,7 +492,6 @@ export class FakeDiscord implements Discord {
     return this.inThread(threadId).map((m) => m.content);
   }
 
-  /** Built the way the real surface builds it. */
   canvas(threadId: string, clock: Clock = new FakeClock()): Canvas {
     return new DiscordCanvas(this, threadId, `discord:${threadId}`, clock);
   }
@@ -532,12 +512,10 @@ export function discordRef(id: string, channelId: string): ThreadRef {
 
 type Dispatch = Parameters<Parameters<Gateway['on']>[1]>[0];
 
-/** A real `Client` over a gateway that only the test dispatches on. */
 export class FakeGateway implements DiscordGateway {
   readonly client: Client;
   connects = 0;
   destroys = 0;
-  /** While set, the identify budget waits on it. */
   gateBudget: Promise<void> | null = null;
   readonly budget = {
     waitForBudget: async (_signal: AbortSignal) => {
@@ -572,7 +550,6 @@ export class FakeGateway implements DiscordGateway {
     this.client = new Client({ rest: new REST(), gateway });
   }
 
-  /** One gateway event, its payload only as complete as the test needs. */
   dispatch(t: GatewayDispatchEvents, d: unknown): void {
     this.deliver?.({ t, d, op: 0, s: 1 } as Dispatch, 0);
   }

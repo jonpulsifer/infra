@@ -16,7 +16,6 @@ from tally.synthetic import (
     round2,
 )
 
-# Values computed by running web/src/fixtures/generate.ts under bun.
 TS_GOLDEN = {
     1337: {
         "transactions": 4875,
@@ -56,7 +55,7 @@ def test_mulberry32_stays_in_unit_interval(seed):
 def test_js_round_ties_go_up():
     assert js_round(2.5) == 3
     assert js_round(-2.5) == -2
-    assert round2(1.005) == 1.0  # 1.005 * 100 is 100.49999999999999 in binary, as in JS
+    assert round2(1.005) == 1.0
 
 
 @pytest.mark.parametrize("seed", sorted(TS_GOLDEN))

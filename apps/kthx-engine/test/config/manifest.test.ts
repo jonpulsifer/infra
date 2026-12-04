@@ -61,8 +61,6 @@ describe('the authenticated Gateway trust boundary', () => {
       }),
     ).not.toThrow();
 
-    // The attestation comes from the environment, so no manifest write can set
-    // it.
     expect(
       (
         await resolveManifest(manifest, {
@@ -77,7 +75,6 @@ describe('the authenticated Gateway trust boundary', () => {
 
   test('the running version is a deployment fact, and unset is null', async () => {
     const manifest = parseManifest(fixtureText, FIXTURE);
-    // From the environment, so no manifest write can set it.
     expect(
       (await resolveManifest(manifest, { KTHX_ENGINE_VERSION: ' 1.2.3 ' }))
         .controlPlane.version,
@@ -162,7 +159,6 @@ describe('boot fails loudly', () => {
   });
 
   test('on a Target that repeats another’s vessel and adapter', () => {
-    // `(vessel, adapter)` identifies a Target.
     const document = fixtureText.replace(
       '  - vessel: cloud\n    adapter: static',
       '  - vessel: cluster\n    adapter: kubernetes',
@@ -173,8 +169,6 @@ describe('boot fails loudly', () => {
   });
 
   test('when a Target names a vessel the document does not declare', () => {
-    // `reconcileManifestTargets` looks vessels up by name, so the reference
-    // must resolve.
     const document = fixtureText.replace(
       '  - vessel: cloud\n    adapter: static',
       '  - vessel: hosting\n    adapter: static',
@@ -200,10 +194,6 @@ describe('boot fails loudly', () => {
   });
 });
 
-/**
- * A vessel's `kind` shapes its location. Its surfaces come from `targets` and
- * the connect probe.
- */
 describe('a vessel’s kind is not a list of the runtimes on it', () => {
   test('a document may declare a surface no table pairs with that kind', () => {
     const document = fixtureText.replace(
@@ -224,10 +214,6 @@ describe('a vessel’s kind is not a list of the runtimes on it', () => {
   });
 });
 
-/**
- * The caller workflow runs with the connected repository's permissions. A sha
- * ref freezes the reusable workflow, and a branch follows its merge gate.
- */
 describe('the reusable build workflow ref', () => {
   const line = (value: string) => `  buildWorkflow: ${value}`;
   const current = fixtureText
@@ -262,7 +248,6 @@ describe('the reusable build workflow ref', () => {
   });
 
   test('accepts null, which is an installation that has published none', () => {
-    // A placeholder ref would look complete and fail at the first build.
     const manifest = parseManifest(
       fixtureText.replace(current ?? '', line('null')),
       'test',
@@ -271,7 +256,6 @@ describe('the reusable build workflow ref', () => {
   });
 });
 
-/** `controlPlaneVessel` and `homeVessel` must each name a declared vessel. */
 describe('the vessels this installation is built on', () => {
   const fixture = Bun.YAML.parse(fixtureText) as Record<string, unknown>;
 
@@ -296,7 +280,6 @@ describe('the vessels this installation is built on', () => {
   });
 
   test('the home vessel must declare the shared services', () => {
-    // `cluster` declares no `shared`.
     expect(() =>
       parseManifest(
         withInstallation({
@@ -310,7 +293,6 @@ describe('the vessels this installation is built on', () => {
   });
 
   test('no other vessel may declare them', () => {
-    // Two vessels with `shared` would give two answers.
     const vessels = (fixture.vessels as Record<string, unknown>[]).map(
       (vessel) => ({
         ...vessel,
@@ -341,7 +323,6 @@ describe('the vessels this installation is built on', () => {
       artifactsProject: 'example-artifacts',
       secretStoreContainer: 'example-secrets',
     });
-    // The fixture declares no vessel locations, so there is no project to read.
     expect(homeVesselProjectOf(manifest)).toBeNull();
     expect(isDeclaredInstallationVessel(manifest, 'cloud')).toBe(true);
     expect(isDeclaredInstallationVessel(manifest, 'somewhere-else')).toBe(

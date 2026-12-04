@@ -1,12 +1,5 @@
-/**
- * In-process wake-ups for attempt-event stream pumps. An optimization only: the
- * 750ms pump poll in `src/web/streams.ts` converges with every wake-up dropped,
- * and writes from the reconciler process always wait for it.
- */
-
 type Listener = () => void;
 
-// Bun's SQL client has no session-level LISTEN, so NOTIFY cannot replace this.
 const listeners = new Map<string, Set<Listener>>();
 
 export function notifyAttemptEvent(componentId: string): void {
@@ -15,9 +8,7 @@ export function notifyAttemptEvent(componentId: string): void {
   for (const listener of set) {
     try {
       listener();
-    } catch {
-      // One throwing listener must not stop the rest from waking.
-    }
+    } catch {}
   }
 }
 

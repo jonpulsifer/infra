@@ -1,9 +1,4 @@
 ---
-# The OCR worker: Docling on CPU for scanned statements, in an image that holds
-# its own models (apps/tally/Dockerfile.ocr). network-policy.yaml gives it DNS
-# for names in this namespace and no destination: the api admits it only once
-# a worker listener with its own token exists. Scaled to zero until the
-# worker's queue lands; the image's command is an import smoke test.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,9 +20,6 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # The DNS proxy answers only names in this namespace (network-policy.yaml),
-      # so the api's full name is looked up as written, before any search
-      # domain the proxy would refuse.
       dnsConfig:
         options:
           - name: ndots
@@ -39,8 +31,6 @@ spec:
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
-      # A page of OCR is seconds of every core; optiplex runs folly's control
-      # plane and cannot spare them.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -51,9 +41,7 @@ spec:
                     values: [optiplex]
       containers:
         - name: tally-ocr
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/tally-ocr…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:cb1cd2c494ba830b598cd9aef2374999d48cb9208252d82b17d7c0faeff44286
+          image: ghcr.io/jonpulsifer/tally-ocr:latest@sha256:77db75334fa6d444dfda8e862eab81424f2a4f0fd5e4d5d886b58999835725a4
           imagePullPolicy: IfNotPresent
           env:
             - name: TALLY_API_URL

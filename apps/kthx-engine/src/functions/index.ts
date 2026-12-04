@@ -1,8 +1,3 @@
-/**
- * The Function deployers a manifest supports: Workers on the first Cloudflare
- * account vessel, Cloud Run functions on the home vessel. Either is `null`
- * until the manifest connects that surface.
- */
 import type { Fetcher, TokenProvider } from '../adapters/deploy/cloud/http.ts';
 import {
   homeVesselOf,
@@ -29,8 +24,6 @@ export function functionsFor(input: FunctionsForInput): FunctionDeployers {
     (vessel): vessel is Extract<VesselSeed, { kind: 'cloudflare-account' }> =>
       vessel.kind === 'cloudflare-account' && vessel.location !== undefined,
   );
-  // Every declared zone, in order: `WorkersFunctions` asks the account which
-  // one it carries.
   const zoneNames = manifest.dns.zones.map((zone) => zone.name);
   const workers =
     cloudflareVessel === undefined ||
@@ -47,7 +40,6 @@ export function functionsFor(input: FunctionsForInput): FunctionDeployers {
           ...(fetch ? { fetch } : {}),
         });
 
-  // `null` until the home vessel declares a cloud project location.
   const project = homeVesselProjectOf(manifest);
   const home = homeVesselOf(manifest);
   const cloudrunTarget = manifest.targets.find(

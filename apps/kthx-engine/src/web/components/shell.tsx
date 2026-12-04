@@ -40,10 +40,6 @@ import { Roflcopter } from './roflcopter.tsx';
 import { AppDot } from './status.tsx';
 import { Wordmark } from './wordmark.tsx';
 
-/**
- * `path` is where a click goes and `roots` are the prefixes that light the
- * entry. Outside Settings, `path` is one of `roots`, so a click lights its row.
- */
 interface RailDestination {
   readonly key: string;
   readonly label: string;
@@ -52,10 +48,6 @@ interface RailDestination {
   readonly roots: readonly string[];
 }
 
-/**
- * Targets links to `/targets`, which opens Connections, so a click lights
- * Targets and not the Settings entry.
- */
 export const WORKSPACE: readonly RailDestination[] = [
   {
     key: 'overview',
@@ -107,7 +99,6 @@ export const DEVELOPER: readonly RailDestination[] = [
   { key: 'mcp', label: 'MCP', icon: Bot, path: '/mcp', roots: ['/mcp'] },
 ];
 
-/** Lights for any `/settings` path no more specific entry claims. */
 export const FOOTER_SETTINGS: RailDestination = {
   key: 'settings',
   label: 'Settings',
@@ -116,11 +107,6 @@ export const FOOTER_SETTINGS: RailDestination = {
   roots: ['/settings'],
 };
 
-/**
- * The phone bar: Apps is one link, and Targets folds into Settings. Datastores
- * and Functions keep their own, since no Settings tab reaches them. The
- * Developer pages are a search away.
- */
 export const PHONE_NAV: readonly RailDestination[] = [
   {
     key: 'overview',
@@ -173,17 +159,11 @@ export const PHONE_NAV: readonly RailDestination[] = [
   },
 ];
 
-/** Apps the rail lists before "All apps" takes over. */
 const RAIL_APPS_CAP = 8;
 
-// A per-browser preference, stored beside the theme key.
 const RAIL_KEY = 'kthx-engine.rail';
 const OLD_RAIL_KEY = 'spindrift.rail';
 
-/**
- * Guarded for static test renders, which have no `localStorage`. An unreadable
- * preference means expanded.
- */
 function railCollapsed(): boolean {
   if (typeof localStorage === 'undefined') return false;
   try {
@@ -205,9 +185,7 @@ function rememberRail(collapsed: boolean): void {
   try {
     localStorage.setItem(RAIL_KEY, collapsed ? 'collapsed' : 'expanded');
     localStorage.removeItem(OLD_RAIL_KEY);
-  } catch {
-    // A blocked or full store only loses the preference for this visit.
-  }
+  } catch {}
 }
 
 function under(path: string, root: string): boolean {
@@ -215,7 +193,6 @@ function under(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 
-/** The length of the longest matching root, or -1 for none. */
 function specificity(path: string, roots: readonly string[]): number {
   let best = -1;
   for (const root of roots) {
@@ -224,10 +201,6 @@ function specificity(path: string, roots: readonly string[]): number {
   return best;
 }
 
-/**
- * The most specific root wins, so an entry for a section of Settings outranks
- * the one for all of it. At most one candidate lights.
- */
 export function activeKey(
   path: string,
   candidates: readonly {
@@ -256,10 +229,6 @@ function initials(displayName: string): string {
   ).toUpperCase();
 }
 
-/**
- * A native popover, so the platform handles the top layer, Escape, outside
- * presses and focus. It sits in the header because phones hide the rail.
- */
 function AccountMenu({
   principal,
   onNavigate,
@@ -347,10 +316,6 @@ function RailToggle({
   );
 }
 
-/**
- * Always a real `<button>`, so a keyboard reaches it. `detail` states in words
- * what a leading dot shows only in colour.
- */
 function RailRow({
   active = false,
   collapsed,
@@ -410,10 +375,6 @@ function RailRow({
   );
 }
 
-/**
- * Named by its visible heading, which stays for screen readers when the rail
- * collapses.
- */
 function RailGroup({
   id,
   label,
@@ -482,10 +443,6 @@ function RailAppSkeleton() {
   );
 }
 
-/**
- * Polls faster while any App is mid-release. A failed read draws no rows and
- * says nothing.
- */
 function useRailApps(): {
   readonly apps: readonly AppListItem[] | undefined;
   readonly loading: boolean;
@@ -511,17 +468,13 @@ export function AppShell({
 }: {
   readonly path: string;
   readonly principal: Principal;
-  /** The server's `KTHX_ENGINE_VERSION`, or `null` when none is set. */
   readonly version?: string | null;
-  /** Fetched in an effect when omitted, and a static render runs no effects. */
   readonly apps?: readonly AppListItem[];
   readonly onNavigate: (path: string) => void;
   readonly onSignOut: () => void;
   readonly themeControl: ReactNode;
   readonly children: ReactNode;
 }) {
-  // Also the server snapshot, since it reads `false` without a `window`. React
-  // requires the third argument during a server render.
   const reconnecting = useSyncExternalStore(
     onConnectionChange,
     isReconnecting,
@@ -545,7 +498,6 @@ export function AppShell({
     roots: [`/apps/${app.id}`],
   }));
   const winner = activeKey(path, [
-    // A kthx site is an App too, so its workspace lights the whole list.
     { key: 'apps:all', roots: ['/apps', '/sites'] },
     ...appEntries,
     ...WORKSPACE,
@@ -570,7 +522,6 @@ export function AppShell({
               type="button"
               aria-label={`${PRODUCT_NAME} overview`}
               onClick={() => onNavigate('/')}
-              // `group` lets the wordmark's hover wink fire across this padding.
               className="group flex min-w-0 flex-1 items-center rounded-sm px-1.5 py-1 hover:bg-rail-active/60"
             >
               <Wordmark
@@ -686,19 +637,15 @@ export function AppShell({
 
       <div className="relative min-w-0">
         <header className="sticky top-0 z-30 flex h-12 items-center gap-4 border-b border-border bg-topbar/90 px-4 backdrop-blur sm:px-6">
-          {/* The product's one flyover. Inside the sticky header, so the pass
-              stays on screen however far the document has scrolled. */}
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />
           <div className="ml-auto flex items-center gap-2">
-            {/* The trigger shows on phones only; the rail has its own Search row. */}
             <CommandPalette
               onNavigate={onNavigate}
               open={paletteOpen}
               onOpenChange={setPaletteOpen}
               triggerClassName="md:hidden"
             />
-            {/* Hidden only where an expanded rail's footer carries it. */}
             <div className={collapsed ? undefined : 'md:hidden'}>
               {themeControl}
             </div>
@@ -720,8 +667,6 @@ export function AppShell({
           </div>
         </header>
         {reconnecting ? (
-          // A stalled stream looks like a quiet one, so the shell says when it
-          // is retrying.
           <div
             role="status"
             className="flex items-center gap-2 border-b border-border bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground sm:px-6"
@@ -732,7 +677,6 @@ export function AppShell({
         ) : null}
         <main className="min-w-0 pb-20 md:pb-0">{children}</main>
         {version ? (
-          // Padded clear of the fixed phone bar, which would otherwise hide it.
           <footer className="px-4 pb-24 pt-2 text-[11px] text-muted-foreground sm:px-6 md:pb-3">
             <span className="font-mono" title={`Running ${version}`}>
               {PRODUCT_NAME} {version}
@@ -769,7 +713,6 @@ export function AppShell({
         })}
       </nav>
 
-      {/* Mounted once in the shell; `notify()` reaches it from anywhere. */}
       <ToastHost />
     </div>
   );

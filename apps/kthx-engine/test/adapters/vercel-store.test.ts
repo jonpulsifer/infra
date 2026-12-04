@@ -1,7 +1,3 @@
-/**
- * What the Vercel store promises beyond the shared contract, which
- * `test/conformance/adapters.test.ts` covers.
- */
 import { describe, expect, test } from 'bun:test';
 import { VercelSecretStore } from '../../src/adapters/store/vercel.ts';
 import { vercelProjectName } from '../../src/domain/vercel-project.ts';
@@ -26,8 +22,6 @@ describe('§10: the value is write-only on the far side too', () => {
     const { api, store } = storeFor();
     await store.put(SCOPE, 'DATABASE_URL', 'postgres://secret');
 
-    // The platform serves `plain` and decrypts `encrypted` on request. Only
-    // `sensitive` is never returned by its own API.
     expect(api.environment(PROJECT)).toEqual([
       { key: 'DATABASE_URL', type: 'sensitive' },
     ]);
@@ -37,7 +31,6 @@ describe('§10: the value is write-only on the far side too', () => {
     const { store } = storeFor();
     const reference = await store.put(SCOPE, 'TOKEN', 'the-value');
 
-    // This store has no `open`, so every verb it offers returns metadata only.
     const described = await store.describe(reference);
     const listed = await store.versions(SCOPE, 'TOKEN');
     expect(JSON.stringify([described, listed])).not.toContain('the-value');
@@ -51,8 +44,6 @@ describe('config can be set before anything has been deployed', () => {
 
     await store.put(SCOPE, 'TOKEN', 'value');
 
-    // Config can be set before the first deploy. The deploy adapter creates the
-    // same project, and both name it with `vercelProjectName`.
     expect(api.hasProject(PROJECT)).toBe(true);
   });
 
@@ -71,7 +62,6 @@ describe('a put supersedes rather than accumulating', () => {
     const first = await store.put(SCOPE, 'TOKEN', 'one');
     const second = await store.put(SCOPE, 'TOKEN', 'two');
 
-    // The platform answers `403` to a create whose key already exists.
     expect(second).not.toEqual(first);
     expect(api.environment(PROJECT)).toEqual([
       { key: 'TOKEN', type: 'sensitive' },
@@ -85,7 +75,6 @@ describe('a reference names the project it lives on', () => {
     const { store } = storeFor();
     const reference = await store.put(SCOPE, 'TOKEN', 'value');
 
-    // `describe` gets only the reference, so the reference carries the project.
     expect(reference.key).toBe(`${PROJECT}/TOKEN`);
     expect((await store.describe(reference))?.key).toBe('TOKEN');
   });

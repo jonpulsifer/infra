@@ -1,4 +1,3 @@
-/** One Build shown as an attempt, whether placed or not. */
 import { z } from 'zod';
 import { elapsedSince } from '../../domain/elapsed.ts';
 import { targetRowLabel } from '../../domain/target.ts';
@@ -12,9 +11,7 @@ export const getBuildDetailInput = z.object({
 export type GetBuildDetailInput = z.infer<typeof getBuildDetailInput>;
 
 export interface GetBuildDetailResult {
-  /** `id` is `null` because a Build is not a Deploy. */
   readonly attempt: DeployView;
-  /** The newest Deploy that used this Build, or `null`. */
   readonly deployId: number | null;
 }
 
@@ -35,7 +32,6 @@ export const getBuildDetail: Command<
       component: {
         with: {
           app: true,
-          // The placement of record, which `deployApp` acts on.
           placedTarget: { with: { vessel: true } },
         },
       },
@@ -53,7 +49,6 @@ export const getBuildDetail: Command<
   const { view: buildView } = await buildViewOf(context, build);
   const target = build.component.placedTarget;
 
-  // Where this Build is headed: the placement of record, as `deployApp` resolves it.
   const previousLive = target
     ? await context.db.query.deploys.findFirst({
         where: (deploys, { eq, and }) =>
@@ -83,15 +78,11 @@ export const getBuildDetail: Command<
       buildView?.runner ?? null,
       target === null ? null : targetRowLabel(target),
     ),
-    // A Build serves nothing, so it has no address.
     url: '',
     urlLive: false,
     previousReleaseServing: previousLive !== null,
-    // A failed Build says why in its own log. A Diagnosis belongs to a Deploy.
     diagnosis: null,
-    // Drift needs a LIVE release, and a Build has placed nothing.
     drift: null,
-    // An empty list renders no section.
     resources: [],
     source: sourceViewOf(build.component.app, build),
     build: buildView,
@@ -102,17 +93,12 @@ export const getBuildDetail: Command<
     configVersion: null,
     artifactDigest: build.artifactDigest,
     previousDeployId: previousLive?.id ?? null,
-    // Rollback names a Deploy's Build, and this attempt has no Deploy.
     rollbackable: false,
   };
 
   return ok({ attempt, deployId: build.deploys[0]?.id ?? null });
 };
 
-/**
- * A Build's status in the phase words the screen renders. A succeeded Build is
- * `WAITING`: the artifact exists and nothing has placed it.
- */
 const PHASE = {
   PENDING: 'PENDING',
   RUNNING: 'APPLYING',
@@ -127,7 +113,6 @@ const PHASE_WORD = {
   FAILED: 'Build failed',
 } as const;
 
-/** A `null` runner is a supplied artifact: nothing ran, so nothing was built. */
 function headlineFor(
   status: keyof typeof PHASE,
   runner: string | null,

@@ -1,8 +1,3 @@
-/**
- * Test support for the hands: the real mate-hands daemon on pipes shaped like
- * an exec stream, and a recorder for the hands instruments. The pipes never
- * send EOF when mate closes, as a pods/exec v4 stream cannot.
- */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,7 +46,6 @@ export const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
 export class RecordingHandsInstruments implements HandsInstruments {
   live = 0;
-  /** The interactive lane's waiters. */
   waiters = 0;
   readonly waitersBy: Record<Lane, number> = { interactive: 0, automation: 0 };
   pool: { ready: number; wanted: number } | null = null;
@@ -115,12 +109,10 @@ export function tempDir(name: string): string {
   return made;
 }
 
-/** Stops every rig and daemon started here and removes every temp dir. */
 export async function cleanUp(): Promise<void> {
   await closeRigs();
   for (const proc of spawned.splice(0)) {
     proc.kill('SIGTERM');
-    // A test may have left it stopped.
     proc.kill('SIGCONT');
     await proc.exited;
   }
@@ -144,7 +136,6 @@ export interface DaemonOptions {
   args?: string[];
 }
 
-/** A daemon on pipes. `close()` sends no EOF, as a pods/exec stream cannot. */
 export function daemon(opts: DaemonOptions = {}): Started {
   const cwd = opts.cwd ?? tempDir('cwd');
   const state = opts.state ?? tempDir('state');
@@ -200,7 +191,6 @@ export function daemon(opts: DaemonOptions = {}): Started {
   return { exec, proc, cwd, state };
 }
 
-/** The flag that follows `name` in a hands command. */
 function flag(command: string[], name: string): string | undefined {
   const at = command.indexOf(name);
   return at < 0 ? undefined : command[at + 1];
@@ -208,15 +198,10 @@ function flag(command: string[], name: string): string | undefined {
 
 export interface PipeKube {
   kube: Kube;
-  /** Every daemon an exec started, oldest first. */
   readonly started: Started[];
   readonly commands: string[][];
 }
 
-/**
- * A `Kube` whose exec starts the daemon on pipes, in `cwd` with `home`, all
- * sharing one ledger, as the execs into one pod do.
- */
 export function pipeKube(opts: {
   cwd: string;
   home?: string;
@@ -253,7 +238,6 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** The pids a command wrote into `path`, once there are `count` of them. */
 export async function pidsIn(path: string, count: number): Promise<number[]> {
   for (let i = 0; i < 250; i++) {
     const pids = await Bun.file(path)
@@ -291,7 +275,6 @@ export const THIRD_THREAD: ThreadRef = {
 };
 export const GUILD = '1509024936717455381';
 
-/** A sandbox config with every credential off; tests turn on what they check. */
 export const SANDBOX_IMAGE =
   'ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:6f135be2df9ddf2cca529e845b3325cba5c6e72c8587c1ce48ec30bd5b10cbac';
 
@@ -333,9 +316,7 @@ export interface Turn {
   readonly lease: TurnLeaseImpl;
   readonly env: ThreadHands['env'];
   readonly events: LeaseEvent[];
-  /** Each event's kind, with a step's step. */
   kinds(): string[];
-  /** Aborts the turn's signal, as the brain does when the turn ends. */
   end(): void;
 }
 
@@ -356,7 +337,6 @@ export function begin(thread: ThreadHands): Turn {
   };
 }
 
-/** A context whose signal the test aborts, as pi's Stop does a tool's. */
 export function aborting(): { context: Context; abort: () => void } {
   const controller = new AbortController();
   return {
@@ -370,7 +350,6 @@ export class FakeApp implements TokenSource {
   asked = 0;
   readonly revoked: string[] = [];
   failMint: Error | null = null;
-  /** Holds every mint until it settles, as a slow GitHub does. */
   hold: Promise<void> | null = null;
   async token(): Promise<{ token: string }> {
     this.asked += 1;
@@ -392,13 +371,11 @@ export interface Rig {
   readonly workspace: string;
   readonly home: string;
   hands: KubeHands;
-  /** Another KubeHands on the same cluster, as a restarted mate would be. */
   another(overrides?: Partial<KubeHandsDeps>): KubeHands;
 }
 
 const fakes: FakeKube[] = [];
 
-/** KubeHands on a FakeKube whose pods run the real daemon. */
 export function rig(
   opts: { config?: Partial<SandboxConfig>; deps?: Partial<KubeHandsDeps> } = {},
 ): Rig {
@@ -446,7 +423,6 @@ export function rig(
   };
 }
 
-/** Stops every rig's apiserver and daemons. */
 export async function closeRigs(): Promise<void> {
   await Promise.all(fakes.splice(0).map((fake) => fake.close()));
 }

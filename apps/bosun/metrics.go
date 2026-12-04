@@ -9,35 +9,27 @@ import (
 	"sync"
 )
 
-// Counters only; gauges are read off the live pool at render time.
 type metrics struct {
 	mu           sync.Mutex
-	boots        map[string]int            // class -> skiffs booted
-	exits        map[string]map[string]int // class -> reason -> skiffs gone
-	onlineSum    map[string]float64        // class -> total mint-to-online seconds
-	onlineCount  map[string]int            // class -> skiffs that came online
+	boots        map[string]int
+	exits        map[string]map[string]int
+	onlineSum    map[string]float64
+	onlineCount  map[string]int
 	ghErrors     int
 	buildClaims  int
-	buildResults map[string]int // "succeeded"|"failed" -> builds finished
+	buildResults map[string]int
 	engineErrors int
 }
 
-// Exit reasons. "completed" means the guest finished its job and powered off.
 const (
 	exitCompleted  = "completed"
 	exitWedged     = "wedged"
 	exitLifetime   = "lifetime"
 	exitJITExpired = "jit_expired"
 	exitBootFailed = "boot_failed"
-	// A VMM that died unasked, in practice the cgroup OOM killer: MemoryMax on
-	// bosun's unit reaps the biggest guest.
-	exitKilled = "killed"
-	// Stopped by drain: idle skiffs after deregistration, busy ones only at the
-	// drain deadline, which loses their job.
-	exitDrained = "drained"
-	// A build skiff whose heartbeat was refused (cancelled, or the lease moved),
-	// killed so it never pushes an unwanted image.
-	exitCancelled = "cancelled"
+	exitKilled     = "killed"
+	exitDrained    = "drained"
+	exitCancelled  = "cancelled"
 )
 
 func newMetrics() *metrics {
@@ -65,7 +57,6 @@ func (m *metrics) exit(class, reason string) {
 	m.exits[class][reason]++
 }
 
-// Seconds from JIT mint to GitHub first reporting the runner online.
 func (m *metrics) online(class string, seconds float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -85,7 +76,6 @@ func (m *metrics) buildClaimed() {
 	m.buildClaims++
 }
 
-// status is buildSucceeded or buildFailed; its lower case is the label.
 func (m *metrics) buildResult(status string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -98,8 +88,6 @@ func (m *metrics) kthxEngineError() {
 	m.engineErrors++
 }
 
-// render writes the Prometheus text format by hand. live counts idle and busy
-// skiffs per class; desired is each class's warm count.
 func (m *metrics) render(live map[string]poolState, desired map[string]int) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,8 +149,6 @@ func (m *metrics) render(live map[string]poolState, desired map[string]int) stri
 
 type poolState struct{ idle, busy int }
 
-// A textfile: skiffs inherit bosun's IPAddressDeny, so a port Prometheus could
-// reach would open the pod CIDR to job code. The mtime is the heartbeat.
 func writeTextfile(path, body string) error {
 	tmp := path + ".tmp"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

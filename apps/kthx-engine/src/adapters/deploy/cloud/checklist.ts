@@ -1,8 +1,3 @@
-/**
- * Prerequisite checklists for cloud Targets, each folded from one probe by the
- * shape of its refusal, so the items cannot disagree. An item the probe never
- * reached is unmet with `assessed: false`, so no fix is generated for it.
- */
 import type {
   Prerequisite,
   PrerequisiteResult,
@@ -10,7 +5,6 @@ import type {
 import type { SurfaceProbe } from '../../../domain/vessel.ts';
 import type { CloudResponse } from './http.ts';
 
-/** In display order. */
 export const CLOUD_PREREQUISITES = [
   'PLATFORM_API',
   'OIDC_FEDERATION',
@@ -19,16 +13,10 @@ export const CLOUD_PREREQUISITES = [
 
 export interface CloudChecklistSubject {
   readonly project: string;
-  /** The service as named where an operator would enable it. */
   readonly service: string;
-  /** The resource the probe listed, as the failure sentence names it. */
   readonly scope: string;
 }
 
-/**
- * Matched in the body too: some calls carry it as a parsed `reason`, others
- * only inside the message.
- */
 const SERVICE_DISABLED = 'SERVICE_DISABLED';
 
 export function cloudChecklist(
@@ -56,7 +44,6 @@ export function cloudChecklist(
         met: false,
         assessed: true,
         detail: `the ${subject.service} API is not enabled on ${disabledProject(probe.consumer, subject)}`,
-        // A field too, so `remediation.ts` never parses the sentence for it.
         ...(consumer === undefined ? {} : { consumer }),
       },
       OIDC_FEDERATION: notAssessed(subject.service),
@@ -72,14 +59,12 @@ export function cloudChecklist(
         assessed: true,
         detail: `the federated identity may not act on ${subject.scope}: ${probe.message}`,
       },
-      // Unassessed: a refusal is also what a missing project looks like.
       VESSEL: notAssessed(subject.service),
     });
   }
 
   if (probe.status === 404) {
     return checklist(CLOUD_PREREQUISITES, {
-      // It answered, so the service is on.
       PLATFORM_API: { met: true },
       OIDC_FEDERATION: notAssessed(subject.service),
       VESSEL: {
@@ -96,10 +81,6 @@ export function cloudChecklist(
   );
 }
 
-/**
- * The service switched off on this project is `absent`. Every other refusal is
- * `undetermined`, including a `404`, which a missing IAM grant also produces.
- */
 export function cloudSurfaceProbe(
   probe: CloudResponse<unknown>,
   subject: CloudChecklistSubject,
@@ -115,8 +96,6 @@ export function cloudSurfaceProbe(
     probe.reason === SERVICE_DISABLED ||
     probe.body.includes(SERVICE_DISABLED)
   ) {
-    // A different consumer is the federated token's own project, which says
-    // nothing about what this vessel carries.
     if (probe.consumer !== null && probe.consumer !== subject.project) {
       return {
         kind: 'undetermined',
@@ -134,7 +113,6 @@ export function cloudSurfaceProbe(
   };
 }
 
-/** In display order. */
 const TOKEN_PREREQUISITES = [
   'PLATFORM_API',
   'API_TOKEN',
@@ -142,18 +120,11 @@ const TOKEN_PREREQUISITES = [
 ] as const satisfies readonly Prerequisite[];
 
 export interface TokenChecklistSubject {
-  /** The product as named where an operator would fix a token. */
   readonly service: string;
-  /** The boundary the probe named: an account id or a team slug. */
   readonly vessel: string;
-  /** What that boundary is called on this platform: `account`, `team`. */
   readonly noun: string;
 }
 
-/**
- * The checklist for a Target reached with a configured bearer. The platform
- * federates nothing, so its middle item is `API_TOKEN`.
- */
 export function tokenChecklist(
   probe: CloudResponse<unknown>,
   subject: TokenChecklistSubject,
@@ -167,14 +138,12 @@ export function tokenChecklist(
   }
   if (probe.status === 401 || probe.status === 403) {
     return checklist(TOKEN_PREREQUISITES, {
-      // It answered, so the API is reachable.
       PLATFORM_API: { met: true },
       API_TOKEN: {
         met: false,
         assessed: true,
         detail: `this installation's ${subject.service} token may not act on ${subject.vessel}: ${probe.message}`,
       },
-      // Unassessed: a refusal is also what a missing boundary looks like.
       VESSEL: notAssessed(subject.service),
     });
   }
@@ -195,10 +164,6 @@ export function tokenChecklist(
   );
 }
 
-/**
- * Never `absent`: neither tokened platform has a per-boundary switch, so a
- * refusal is `undetermined` and cannot delete a Target over an expired token.
- */
 export function tokenSurfaceProbe(
   probe: CloudResponse<unknown>,
   subject: TokenChecklistSubject,
@@ -213,10 +178,6 @@ export function tokenSurfaceProbe(
   };
 }
 
-/**
- * GCP refuses when the token's billing consumer has the service off, whatever
- * project the URL names, and its ErrorInfo names that consumer.
- */
 function disabledProject(
   consumer: string | null,
   subject: CloudChecklistSubject,
@@ -227,7 +188,6 @@ function disabledProject(
   return `${consumer} — the project this installation’s calls bill to, not ${subject.project}`;
 }
 
-/** Every item unmet and unassessed, with one sentence. */
 function allUnmet(
   names: readonly Prerequisite[],
   detail: string,
@@ -248,16 +208,13 @@ function notAssessed(service: string): Unmet {
   };
 }
 
-/** `assessed` is required, so each arm decides which kind of unmet it is. */
 type Unmet = {
   readonly met: false;
   readonly assessed: boolean;
   readonly detail: string;
-  /** See {@link PrerequisiteResult.consumer}. Only the disabled-service arm. */
   readonly consumer?: string;
 };
 
-/** Answers in declared order, which is display order. */
 function checklist<Name extends Prerequisite>(
   names: readonly Name[],
   answers: Record<Name, { met: true } | Unmet>,

@@ -1,17 +1,9 @@
-/**
- * The file surface detection reads, so it runs over a git tree or an unpacked
- * archive without a checkout. Paths are root-relative, `/`-separated, and name
- * files only; directories are implied by their files.
- */
-
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { RepositoryRef } from '../repository.ts';
 
 export interface SourceTree {
-  /** Every file path. Implementations cache it; detection asks repeatedly. */
   paths(): Promise<readonly string[]>;
-  /** One file's text, or `null` when it is not there. */
   readText(path: string): Promise<string | null>;
 }
 
@@ -19,10 +11,6 @@ export async function exists(tree: SourceTree, path: string): Promise<boolean> {
   return (await tree.paths()).includes(path);
 }
 
-/**
- * Whether a relative path stays inside its root, by string only.
- * {@link diskTree} also compares real paths.
- */
 export function within(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
   return (
@@ -37,8 +25,6 @@ export function diskTree(root: string): SourceTree {
   const absoluteRoot = resolve(root);
   let listing: Promise<readonly string[]> | null = null;
 
-  // An unpacked archive is untrusted and Bun.file() follows symlinks, so a read
-  // must resolve inside the real root.
   async function resolveWithin(path: string): Promise<string | null> {
     if (!within(path)) return null;
     const absolute = resolve(absoluteRoot, path);
@@ -77,14 +63,12 @@ export function diskTree(root: string): SourceTree {
   };
 }
 
-/** The slice of `RepositoryReader` that {@link gitHubTree} reads through. */
 export interface TreeReader {
   treePaths(
     ref: RepositoryRef,
     fullName: string,
     commit: string,
   ): Promise<readonly string[]>;
-  /** `null` when the file is not at that commit. */
   readFile(
     ref: RepositoryRef,
     fullName: string,
@@ -93,10 +77,6 @@ export interface TreeReader {
   ): Promise<string | null>;
 }
 
-/**
- * Pinned to a commit, so the proposal shown and the kthx file written into the
- * configuration PR describe the same revision.
- */
 export function gitHubTree(
   reader: TreeReader,
   ref: RepositoryRef,

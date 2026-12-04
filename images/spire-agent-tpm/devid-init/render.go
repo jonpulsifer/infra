@@ -7,16 +7,11 @@ import (
 	"strings"
 )
 
-// Placeholders in agent.conf. They are not ${...}, which Flux's post-build
-// substitution would rewrite.
 const (
 	placeholderAttestor = "@NODE_ATTESTOR@"
 	placeholderDataDir  = "@DATA_DIR@"
 )
 
-// render writes agent.conf with the attestor's block, <attestor>.conf from the
-// same directory, in place of @NODE_ATTESTOR@, and dataDir for @DATA_DIR@.
-// The agent runs one node attestor, so the config holds exactly one.
 func render(configDir, attestor, dataDir, out string) error {
 	tmpl, err := os.ReadFile(filepath.Join(configDir, "agent.conf"))
 	if err != nil {

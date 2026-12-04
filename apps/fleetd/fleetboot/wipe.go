@@ -12,17 +12,10 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// probeVariable is the EFI variable the wipe writes and removes to learn
-// that the firmware stores variables, under a GUID no firmware uses.
 const probeVariable = "FleetWriteProbe-7e1ab0f1-0000-4000-8000-0000000000aa"
 
 const mib = 1 << 20
 
-// wipe wipes the install disk: every partition's signatures and first 16
-// MiB, the disk's signatures, both GPTs, the first and last MiB, and for a
-// retirement the rest of the disk. A run that installs first proves the
-// firmware stores EFI variables, since next-boot writes them after the
-// disk is written.
 func (e *Executor) wipe(ctx context.Context, r protocol.BootRun) (string, error) {
 	if !r.Wipe {
 		return "nothing wiped this run", nil
@@ -75,7 +68,6 @@ func (e *Executor) wipe(ctx context.Context, r protocol.BootRun) (string, error)
 		}
 	}
 	_, _ = e.Host.Run(ctx, "blockdev", "--rereadpt", d.Path)
-	// blkid exits 2 when it finds nothing; anything else proves nothing.
 	out, err := e.Host.Run(ctx, "blkid", "-p", d.Path)
 	switch code := exitCode(err); {
 	case err == nil:
@@ -87,7 +79,6 @@ func (e *Executor) wipe(ctx context.Context, r protocol.BootRun) (string, error)
 	return "wiped " + d.Path, nil
 }
 
-// zeroAt writes length zero bytes at offset of the device and syncs them.
 func zeroAt(path string, offset, length int64) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
@@ -105,8 +96,6 @@ func zeroAt(path string, offset, length int64) error {
 	return f.Sync()
 }
 
-// probeEFIVars writes and removes a 1 KiB variable. efivarfs takes a
-// variable in one write: its 4-byte attributes, then the data.
 func (e *Executor) probeEFIVars() error {
 	if err := e.mountEFIVars(); err != nil {
 		return fmt.Errorf("%v; nothing wiped", err)
@@ -124,10 +113,6 @@ func (e *Executor) probeEFIVars() error {
 	return nil
 }
 
-// mountEFIVars mounts efivarfs where it is missing and makes it writable:
-// it has one superblock, so any earlier read-only mount holds for all. Its
-// errors say which of the two failed, apart from a firmware that refuses a
-// write.
 func (e *Executor) mountEFIVars() error {
 	if !e.Host.IsMountpoint(e.EFIVars) {
 		if err := e.Host.Mount("efivarfs", e.EFIVars, "efivarfs", ""); err != nil {
@@ -140,8 +125,6 @@ func (e *Executor) mountEFIVars() error {
 	return nil
 }
 
-// exitCode is a failed command's exit status, or -1 when it did not exit,
-// as when it was not found or its context ended.
 func exitCode(err error) int {
 	var x interface{ ExitCode() int }
 	if errors.As(err, &x) {
@@ -150,5 +133,4 @@ func exitCode(err error) int {
 	return -1
 }
 
-// remaining is how long is left before deadline, as of now.
 func (e *Executor) remaining(deadline time.Time) time.Duration { return deadline.Sub(e.now()) }

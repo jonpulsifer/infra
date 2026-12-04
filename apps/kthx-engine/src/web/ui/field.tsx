@@ -1,7 +1,3 @@
-/**
- * Form atoms. `Field` derives `htmlFor` and `id` from one `name`, and Radix's
- * `Label` keeps a double-click from selecting the caption.
- */
 import { Root as LabelRoot } from '@radix-ui/react-label';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from './utils.ts';
@@ -48,7 +44,6 @@ export function Field({
   name: string;
   label: string;
   hint?: string;
-  /** Shown under the input, which it marks `aria-invalid`. */
   issue?: string | null;
   children?: ReactNode;
 }) {

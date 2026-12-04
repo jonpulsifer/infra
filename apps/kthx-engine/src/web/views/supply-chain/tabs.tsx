@@ -1,7 +1,3 @@
-/**
- * The Sources, Builds and Artifacts tabs under one supply chain nav entry, and
- * the chain diagram each of those screens renders below its ledger.
- */
 import supplyChainFlow from '../../client/diagrams/supply-chain.svg';
 import { Flow } from '../../components/flow.tsx';
 import { Tabs } from '../../ui/tabs.tsx';

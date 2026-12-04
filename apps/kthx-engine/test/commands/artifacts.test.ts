@@ -1,5 +1,3 @@
-// One Build is one Artifact behind many Deploys, so a count comes out per
-// Artifact, never per Deploy row.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { listArtifacts } from '../../src/commands/artifacts/list.ts';
 import type {
@@ -78,7 +76,6 @@ async function seed(
       artifactDigest: input.artifactDigest,
       artifactRefs: input.artifactRefs ?? null,
       bundleDigest: digest('b'),
-      // `??` would swallow an explicit null, which marks a supplied artifact.
       runner: input.runner === undefined ? 'hosted' : input.runner,
       verifiedBuildLevel: input.verifiedBuildLevel ?? null,
     })

@@ -1,8 +1,3 @@
-/**
- * The setup steps beside the current one. A step behind is a button and a step
- * ahead is text: the order matters, and the last step is the write.
- */
-
 import type { CSSProperties } from 'react';
 import type { StepStatus } from '../../../commands/views.ts';
 import { StepGlyph, statusWord } from '../../components/status.tsx';
@@ -10,7 +5,6 @@ import { cn } from '../../ui/utils.ts';
 
 export interface RailStep {
   readonly title: string;
-  /** The answer, when there is one. */
   readonly value?: string;
   readonly status: StepStatus;
 }
@@ -22,7 +16,6 @@ export function StepRail({
 }: {
   readonly steps: readonly RailStep[];
   readonly current: number;
-  /** Absent makes every step plain text. */
   onJump?(step: number): void;
 }) {
   return (
@@ -70,8 +63,6 @@ export function StepRail({
             ) : (
               <div
                 aria-current={here ? 'step' : undefined}
-                // Named on the current row only, so the highlight travels between
-                // rows. Two elements with one name abort the transition.
                 style={
                   here
                     ? ({ viewTransitionName: 'setup-step' } as CSSProperties)

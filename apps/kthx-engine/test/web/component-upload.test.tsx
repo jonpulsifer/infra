@@ -30,7 +30,6 @@ const render = (component: ComponentView, archiveSourced = true): string =>
 
 describe('the Component upload control', () => {
   test('is absent where nothing places the Component', () => {
-    // `uploadArchive` needs a targetId, and a first placement is `deployApp`'s act.
     expect(render(COMPONENT)).toBe('');
     expect(render({ ...COMPONENT, serving: [] })).toBe('');
   });

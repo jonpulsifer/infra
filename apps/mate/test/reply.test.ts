@@ -40,7 +40,6 @@ describe('a streamed reply', () => {
     expect(message!.content).toBe('');
     expect(message!.subtext).toEqual(['-# ⟳ reading files']);
     expect(message!.hasStop).toBe(true);
-    // Text becomes the answer only once it outlives RUN_GRACE_MS.
     reply.update({ kind: 'text', delta: 'a' });
     await clock.advance(RUN_GRACE_MS);
     reply.update({ kind: 'text', delta: 'b' });
@@ -64,7 +63,6 @@ describe('a streamed reply', () => {
     const clock = new FakeClock();
     const canvas = new FakeCanvas();
     const reply = new Reply(canvas, clock, silentLog, 't', 1_000);
-    // Repaints queued behind an in-flight one must not be applied after finish.
     reply.update({ kind: 'status', line: 'thinking' });
     reply.update({ kind: 'text', delta: 'an answer' });
     reply.update({ kind: 'status', line: null });
@@ -171,7 +169,6 @@ describe('tool calls', () => {
       call: { id: 'c1', title: 'read files', state: 'in_progress' },
     });
     await settle();
-    // Cards skip the repaint cadence: they arrive at tool-call rate.
     expect(canvas.cards).toEqual([
       { id: 'c1', title: 'read files', state: 'in_progress' },
     ]);
@@ -207,7 +204,6 @@ describe('tool calls', () => {
       call: { id: 'c1', title: 'read files', state: 'complete' },
     });
     reply.update({ kind: 'status', line: null });
-    // A tool call's state change alone repaints.
     reply.update({
       kind: 'tool',
       call: { id: 'c2', title: 'bun test', state: 'error' },
@@ -290,20 +286,17 @@ describe('what the agent says between tool calls', () => {
     const clock = new FakeClock();
     const discord = new FakeDiscord();
     const reply = new Reply(discord.canvas('t'), clock, silentLog, 't', 1_000);
-    // The harness clears its status on a run's first token, so the run fills the line.
     reply.update({ kind: 'text', delta: 'Let me look at the vault item.' });
     reply.update({ kind: 'status', line: null });
     await clock.advance(0);
     const [card] = discord.inThread('t');
     expect(card!.subtext).toEqual(['-# ⟳ Let me look at the vault item.']);
-    // A running tool call takes the line back from the run.
     reply.update({
       kind: 'tool',
       call: { id: 'c1', title: 'op read', state: 'in_progress' },
     });
     reply.update({ kind: 'status', line: 'op read…' });
     await clock.advance(1_000);
-    // The sentence stays as a step on the card.
     expect(card!.subtext).toEqual([
       '-# 💬 Let me look at the vault item.',
       '-# ⟳ op read',

@@ -56,7 +56,6 @@ spec:
       compression: gzip
 {{- if and $.Values.backup.recoverFrom $.Values.backup.recoverFromPath }}
 ---
-# The store the recovery reads: another namespace's archive, the same Garage keys.
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:

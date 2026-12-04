@@ -1,4 +1,3 @@
-/** `helm template` over the App chart, parsed. Nothing here imports the control plane. */
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -19,7 +18,6 @@ export interface RenderedObject {
 
 export type Values = Record<string, unknown>;
 
-/** A Deploy's App, Component and digest-pinned image, and a Target's platform values. */
 const BASELINE: Values = {
   app: {
     name: 'blog',
@@ -44,7 +42,6 @@ const BASELINE: Values = {
   },
 };
 
-/** Merges records recursively; arrays and scalars in `overrides` replace. */
 function merge(base: Values, overrides: Values): Values {
   const merged: Values = { ...base };
   for (const [key, value] of Object.entries(overrides)) {
@@ -61,7 +58,6 @@ function isRecord(value: unknown): value is Values {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Values go through a file because `--set` has its own escaping grammar. */
 export async function render(
   overrides: Values = {},
 ): Promise<RenderedObject[]> {
@@ -119,7 +115,6 @@ export function kinds(objects: RenderedObject[]): string[] {
   return objects.map((object) => object.kind);
 }
 
-/** `Chart.yaml`, as `helm show chart` reads it when a Target is pinned. */
 export async function chartMetadata(): Promise<{
   name: string;
   version: string;

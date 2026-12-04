@@ -252,7 +252,6 @@ describe('firing wakes', () => {
       pr: null,
     });
     const listed = await store.list();
-    // The replacement lands between the tick's list and its claim.
     store.list = async () => {
       await wakes.schedule({
         ref: THREAD,

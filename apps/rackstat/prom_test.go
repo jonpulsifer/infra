@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// promVec builds a query API response with one sample per map; the `_value`
-// key holds the sample value and every other key is a label.
 func promVec(samples ...map[string]any) string {
 	results := []map[string]any{}
 	for _, s := range samples {
@@ -33,7 +31,6 @@ func promVec(samples ...map[string]any) string {
 	return string(b)
 }
 
-// fakeProm is a real HTTP server, so httpProm's transport and parsing run end to end.
 func fakeProm(t *testing.T) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +90,6 @@ func TestHTTPPromRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// values round to one decimal place
 	if len(vals) != 2 || vals[0] != 8.3 || vals[1] != 9.1 {
 		t.Errorf("unexpected range values: %+v", vals)
 	}

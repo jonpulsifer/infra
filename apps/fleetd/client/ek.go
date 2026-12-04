@@ -14,33 +14,14 @@ import (
 	"github.com/google/go-tpm/tpmutil"
 )
 
-// EK discovery follows the TCG EK Credential Profile for TPM Family 2.0,
-// Level 0, version 2.7: the NV index contents (2.2.2.2), the allowed EK
-// Template and EK Nonce configurations (2.2.2.3), the Low Range (2.2.2.4),
-// the High Range (2.2.2.5), the TPMT_PUBLIC calculation (2.2.2.6) and the
-// default templates L-1 and L-2 (5.3).
-
-// The classes of a failed EK discovery. Only an NV index that is not defined
-// at all lets discovery go on with the profile's default, and that is no
-// error.
 var (
-	// ErrNVPermission is an index the TPM will not let this client read.
-	ErrNVPermission = errors.New("not readable")
-	// ErrNVTransport is a read the TPM did not answer, or failed for a
-	// reason that is neither absence nor permission.
-	ErrNVTransport = errors.New("read failed")
-	// ErrNVMalformed is an index whose contents are not what the profile
-	// stores there.
-	ErrNVMalformed = errors.New("malformed")
-	// ErrUnsupportedEKProfile is a well-formed EK template or provisioning
-	// this client cannot recreate and activate.
+	ErrNVPermission         = errors.New("not readable")
+	ErrNVTransport          = errors.New("read failed")
+	ErrNVMalformed          = errors.New("malformed")
 	ErrUnsupportedEKProfile = errors.New("unsupported EK profile")
-	// ErrEKCertMismatch is a certificate that names another key than the EK
-	// its template makes.
-	ErrEKCertMismatch = errors.New("the EK certificate names another key")
+	ErrEKCertMismatch       = errors.New("the EK certificate names another key")
 )
 
-// NVError is a failed read or check of one EK credential NV index.
 type NVError struct {
 	Index uint32
 	Class error
@@ -57,22 +38,12 @@ func nvFail(index uint32, class error, format string, args ...any) error {
 	return &NVError{Index: index, Class: class, Err: fmt.Errorf(format, args...)}
 }
 
-// EK is an endorsement key as discovery resolved it.
 type EK struct {
-	// Alg is "rsa" or "ecc".
-	Alg string
-	// Template is the marshaled TPMT_PUBLIC that recreates the key. Every
-	// use decodes it afresh, so nothing shares or mutates it.
-	Template []byte
-	// PublicDER is the key's SubjectPublicKeyInfo, and Hash its lowercase
-	// hex SHA-256.
-	PublicDER []byte
-	Hash      string
-	// Cert is the certificate's DER from NV, without trailing padding; nil
-	// when its index is not defined.
-	Cert []byte
-	// TemplateNV and NonceNV are whether the manufacturer's EK Template and
-	// EK Nonce shaped Template.
+	Alg                 string
+	Template            []byte
+	PublicDER           []byte
+	Hash                string
+	Cert                []byte
 	TemplateNV, NonceNV bool
 }
 
@@ -84,7 +55,6 @@ type ekProfile struct {
 	defaults              func() tpm2.Public
 }
 
-// The Low Range with the default templates L-1 and L-2, ECC first.
 var ekProfiles = []ekProfile{
 	{alg: "ecc", name: "ECC NIST P256", typ: tpm2.AlgECC, cert: 0x01c0000a, nonce: 0x01c0000b, template: 0x01c0000c, uniqueSize: 32, defaults: DefaultEKTemplateECC},
 	{alg: "rsa", name: "RSA 2048", typ: tpm2.AlgRSA, cert: 0x01c00002, nonce: 0x01c00003, template: 0x01c00004, uniqueSize: 256, defaults: DefaultEKTemplateRSA},
@@ -99,11 +69,6 @@ func profileOf(alg string) (ekProfile, error) {
 	return ekProfile{}, fmt.Errorf("%w: %q; supported: RSA 2048 and ECC NIST P256 in the low range", ErrUnsupportedEKProfile, alg)
 }
 
-// DiscoverEKs finds the EKs an attestation sends: each whose certificate the
-// TPM holds in the Low Range, ECC first, or the RSA EK alone when the TPM
-// holds none there, which only an approved pin then admits. Certificates in
-// the High Range are not used; HighRangeNote says when they are the only
-// ones.
 func DiscoverEKs(rw io.ReadWriter) ([]*EK, error) {
 	var out []*EK
 	for _, p := range ekProfiles {
@@ -123,8 +88,6 @@ func DiscoverEKs(rw io.ReadWriter) ([]*EK, error) {
 	return out, nil
 }
 
-// HighRangeNote says why discovery sends no certificate when the TPM holds
-// EK certificates in the High Range alone, and is empty otherwise.
 func HighRangeNote(rw io.ReadWriter, eks []*EK) string {
 	for _, e := range eks {
 		if e.Cert != nil {
@@ -141,8 +104,6 @@ func HighRangeNote(rw io.ReadWriter, eks []*EK) string {
 	return ""
 }
 
-// The handle range the registry reserves for EK credentials, the High
-// Range's first certificate, and the EK certificate chain range inside it.
 const (
 	nvEKFirst        = 0x01c00000
 	nvEKLast         = 0x01c07fff
@@ -151,8 +112,6 @@ const (
 	nvChainLast      = 0x01c001ff
 )
 
-// HighRangeEKCerts lists the defined NV indexes that hold an EK certificate
-// in the High Range: the even ones from 0x01c00012, but the chain range.
 func HighRangeEKCerts(rw io.ReadWriter) ([]uint32, error) {
 	var out []uint32
 	next := uint32(nvEKFirst)
@@ -181,8 +140,6 @@ func HighRangeEKCerts(rw io.ReadWriter) ([]uint32, error) {
 	}
 }
 
-// DiscoverEK resolves, creates and checks the EK of one profile, with or
-// without a certificate.
 func DiscoverEK(rw io.ReadWriter, alg string) (*EK, error) {
 	p, err := profileOf(alg)
 	if err != nil {
@@ -235,10 +192,6 @@ func discover(rw io.ReadWriter, p ekProfile, cert []byte) (*EK, error) {
 	return e, nil
 }
 
-// ekTemplate is the TPMT_PUBLIC calculation of 2.2.2.6: the default when
-// the EK Template is absent, the EK Template unmodified when the EK Nonce is
-// absent, else the EK Template with the nonce, padded with zeros, as its
-// unique field. Each call answers a template of its own.
 func ekTemplate(p ekProfile, rawTemplate, nonce []byte) (tpm2.Public, error) {
 	if rawTemplate == nil {
 		if nonce != nil {
@@ -268,10 +221,6 @@ func ekTemplate(p ekProfile, rawTemplate, nonce []byte) (tpm2.Public, error) {
 
 var symAES128CFB = tpm2.SymScheme{Alg: tpm2.AlgAES, KeyBits: 128, Mode: tpm2.AlgCFB}
 
-// decodeEKTemplate parses an EK Template and refuses one this client cannot
-// activate a credential with: the server wraps credentials for an AES-128
-// CFB storage key named with SHA-256, and activation satisfies PolicyA
-// alone (5.3.2).
 func decodeEKTemplate(p ekProfile, raw []byte) (tpm2.Public, error) {
 	t, err := tpm2.DecodePublic(raw)
 	if err != nil {
@@ -327,8 +276,6 @@ func decodeEKTemplate(p ekProfile, raw []byte) (tpm2.Public, error) {
 	return t, nil
 }
 
-// createEK makes the EK from a marshaled template and answers its
-// SubjectPublicKeyInfo. The key is transient and flushed.
 func createEK(rw io.ReadWriter, template []byte) ([]byte, error) {
 	t, err := tpm2.DecodePublic(template)
 	if err != nil {
@@ -342,8 +289,6 @@ func createEK(rw io.ReadWriter, template []byte) ([]byte, error) {
 	return x509.MarshalPKIXPublicKey(pub)
 }
 
-// loadEK recreates the discovered EK for one use, and refuses a key that is
-// not the one discovery sent.
 func loadEK(rw io.ReadWriter, e *EK) (tpmutil.Handle, error) {
 	t, err := tpm2.DecodePublic(e.Template)
 	if err != nil {
@@ -360,8 +305,6 @@ func loadEK(rw io.ReadWriter, e *EK) (tpmutil.Handle, error) {
 	return h, nil
 }
 
-// readEKIndex reads one EK credential NV index whole. It answers nil and no
-// error only when the index is not defined.
 func readEKIndex(rw io.ReadWriter, index uint32) ([]byte, error) {
 	tpm := transport.FromReadWriter(rw)
 	h := direct.TPMHandle(index)
@@ -375,9 +318,6 @@ func readEKIndex(rw io.ReadWriter, index uint32) ([]byte, error) {
 	case pub.DataSize == 0:
 		return nil, nvFail(index, ErrNVMalformed, "defined with no data")
 	}
-	// The owner's authorization is not subject to dictionary-attack
-	// protection, but the index's own is unless it sets noDA: a wrong guess
-	// there would count against the TPM's lockout.
 	auth := direct.AuthHandle{Handle: direct.TPMRHOwner, Auth: direct.PasswordAuth(nil)}
 	switch {
 	case pub.Attributes.OwnerRead:
@@ -412,8 +352,6 @@ func readEKIndex(rw io.ReadWriter, index uint32) ([]byte, error) {
 	return out, nil
 }
 
-// nvReadChunk is the most one TPM2_NV_Read asks for: TPM_PT_NV_BUFFER_MAX,
-// at most nvChunk.
 func nvReadChunk(rw io.ReadWriter) (int, error) {
 	max, err := tpmProperty(rw, tpmPTNVBufferMax)
 	if err != nil {
@@ -427,7 +365,6 @@ func nvReadChunk(rw io.ReadWriter) (int, error) {
 
 const tpmPTNVBufferMax = 0x12c
 
-// tpmProperty reads one TPM property, which the TPM must report.
 func tpmProperty(rw io.ReadWriter, prop uint32) (uint32, error) {
 	vals, _, err := tpm2.GetCapability(rw, tpm2.CapabilityTPMProperties, 1, prop)
 	if err != nil {
@@ -441,8 +378,6 @@ func tpmProperty(rw io.ReadWriter, prop uint32) (uint32, error) {
 	return 0, fmt.Errorf("the TPM does not report property %#x", prop)
 }
 
-// nvPublic answers an index's public area, or nothing and no error when the
-// index is not defined.
 func nvPublic(tpm transport.TPM, index uint32) (*direct.NVReadPublicResponse, *direct.TPMSNVPublic, error) {
 	rsp, err := direct.NVReadPublic{NVIndex: direct.TPMHandle(index)}.Execute(tpm)
 	if errors.Is(err, direct.TPMRCHandle) {

@@ -9,7 +9,7 @@ spec:
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: 94.2.0
+      version: 94.2.2
       sourceRef:
         kind: HelmRepository
         name: prometheus
@@ -23,12 +23,9 @@ spec:
     remediation:
       retries: 5
   values:
-    # The monitoring-crds Kustomization owns the CRDs. The chart installs them
-    # from its crds/ directory, so disabling them here deletes none.
     crds:
       enabled: false
     defaultRules:
-      # target-down.yaml declares it without the Windows desktops.
       disabled:
         KubeJobFailed: true
         TargetDown: true
@@ -37,13 +34,8 @@ spec:
         kubeControllerManager: true
         kubeProxy: false
         kubeSchedulerAlerting: true
-    # Nested: the chart ignores a dotted `kubelet.enabled` key. Kubelet carries
-    # cAdvisor.
     kubelet:
       enabled: true
-    # Static pods on the control plane's host network, which
-    # clusters/folly/talos/patches.tf binds to the node address. etcd serves
-    # plain-HTTP metrics on 2381; the chart's ports and schemes match.
     kubeControllerManager:
       enabled: true
       endpoints: ["${API_SERVER_IP}"]
@@ -71,19 +63,11 @@ spec:
         pathType: Prefix
       prometheusSpec:
         serviceDiscoveryRole: EndpointSlice
-        # k6 TestRuns push metrics by remote write, which is off by default.
         enableRemoteWriteReceiver: true
         retention: 30d
-        # The TSDB's disk also holds jellyfin's media and every local-path PVC;
-        # 16GB stops it filling that disk. 30d of this cluster is about 15GiB.
         retentionSize: 16GB
-        # Both sites alert into one channel, and multi-cluster dashboards group
-        # on `cluster`.
         externalLabels:
           cluster: ${CLUSTER_NAME}
-        # No node is tainted, so this term alone keeps the TSDB's writes off the
-        # control-plane node's disk, which etcd shares. The chart merges it with
-        # its soft podAntiAffinity.
         affinity:
           nodeAffinity:
             requiredDuringSchedulingIgnoredDuringExecution:
@@ -98,8 +82,6 @@ spec:
               accessModes: ["ReadWriteOnce"]
               resources:
                 requests:
-                  # The live PVC is larger; the template is immutable and
-                  # local-path enforces neither size, so retentionSize bounds it.
                   storage: 50Gi
     grafana:
       admin:
@@ -119,12 +101,8 @@ spec:
           access: proxy
           url: http://victoria-logs-server.monitoring.svc.cluster.local:9428
           orgId: 1
-          # Grafana ignores a provisioned data source whose version is not
-          # above the stored one, so a change here must raise the version.
           version: 3
           jsonData:
-            # Log shippers write as AccountID 1; a query with no header reads
-            # the empty tenant 0. Strings: the plugin rejects integers here.
             multitenancyHeaders:
               AccountID: "1"
               ProjectID: "0"
@@ -158,7 +136,6 @@ spec:
       downloadDashboardsImage:
         repository: jonpulsifer/bashcurljq
         tag: latest
-      # Without DAC_READ_SEARCH, init-chown-data fails on restart: "chown: /var/lib/grafana/csv: Permission denied".
       initChownData:
         securityContext:
           readOnlyRootFilesystem: true
@@ -216,8 +193,6 @@ spec:
         enabled: true
         storageClassName: local-path
         size: 1Gi
-      # Dashboards come from git; the volume keeps what the UI adds, such as
-      # public dashboard links.
       podAnnotations:
         backup.velero.io/backup-volumes: storage
     alertmanager:
@@ -227,10 +202,8 @@ spec:
           group_wait: 30s
           group_interval: 5m
           repeat_interval: 12h
-          # Anything the AlertmanagerConfig sub-route does not take lands here.
           receiver: "null"
           routes:
-            # Watchdog always fires, and Slack cannot show its absence.
             - receiver: "null"
               matchers:
                 - alertname = "Watchdog"
@@ -248,12 +221,9 @@ spec:
             equal: [namespace]
           - target_matchers: [alertname = "InfoInhibitor"]
       alertmanagerSpec:
-        # Selects the Slack AlertmanagerConfig in base/monitoring; the chart's
-        # default empty selector selects nothing.
         alertmanagerConfigSelector:
           matchLabels:
             alertmanagerConfig: slack
-        # Otherwise the operator limits that route to namespace=monitoring alerts.
         alertmanagerConfigMatcherStrategy:
           type: None
       ingress:
@@ -271,19 +241,13 @@ spec:
               - *am
         pathType: Prefix
     kube-state-metrics:
-      # Backup CronJobs carry this label; ../../base/monitoring/backup-rules.yaml
-      # selects them by label_lolwtf_ca_backup.
       metricLabelsAllowlist:
         - cronjobs=[lolwtf.ca/backup]
-      # Gateway API generation series; the config and alerts are in
-      # ../../base/monitoring/gateway-api-generation.yaml.
       customResourceState:
         enabled: true
         create: false
         name: kube-state-metrics-gateway-api
       rbac:
-        # The chart grants RBAC only for built-in collectors; without these the
-        # custom-resource config exports nothing.
         extraRules:
           - apiGroups: [gateway.networking.k8s.io]
             resources: [gateways, httproutes]

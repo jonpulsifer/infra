@@ -1,6 +1,3 @@
-# The people registry for mate's web surface (apps/mate/src/people.ts): each
-# person's tailnet logins, platform identities, profile and daily turns.
-# mate reads it at boot, and Reloader restarts mate on a change.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -11,7 +8,7 @@ metadata:
         app.kubernetes.io/part-of: mate
 type: Opaque
 stringData:
-    people.json: ENC[AES256_GCM,data:A03jzU53mHpdfE8ILGat9A2gbR7P9PLcdMcXhGnJkBwk59GPL0s1B50CJI4H8W4iGUuhqK+VrE6cKIGEtbaFa1kgMeHRzoRiZqwMjmBNqEQFVz+ksID+KpBvT9Puf75ohJkaleGf7IAH0AlTLvtnNDu/k33ySLvLHIhVegzxUcLP8DReV96USdQu3iCrPKp8/hII/aWsCP+p41dfLAM7r3tf8WdDJ7qfkmtnxC4ta9q23yF9pAWx90SB5Xqg/Q==,iv:8PQe0KBs1tArocpnsxsIYzWIW33Q0T9+f9yCOvIB9/Q=,tag:n0JNapTiVEDj9lnQmF4EYg==,type:str]
+    people.json: ENC[AES256_GCM,data:OTLfos9vIcklkSHFL7IY9XP0dLEgJ6XM0JNOj3XzC6k17bZp/IsxEo+bWArU8PDX57o55Kshk0trf6Xrrsj+I5wXWKIjDDZ7HPl3s+tPUYRxxDjHdCC9dSm4Au6LNIzIvCxdVa+tk+JoK7wLNnK5eN7s9esiyCllaqn2ifcvEJsB5YArKwK9qGJBW0/jm22k8IJRMVFpiswzZp6ANUZbgkovZDk5K2aebyZ78yqGsIGrOTwfOil3qvKrO52jw4+en8II656hEGJsqUF4bWL7AXbff2U+oHUc7qHyiw4DPshYTBwi6UgDy6WIyxBtbZftd9hBUDdCDWp19uWBZrF+8VHBSj0t8gtpXfdGVknJjL/H8dZ6JkWGh7GemuQS68r66AoNHnMLr4yuIf5b4kmFp8ZopesZBgMyTcSo/JhKW4AbR7b4DZJwvNzR6t2n6Vw6QgWCbbQjW00+bZKdcNCRQBfWRdLZmm0OM6SNC6YFIpgWWyVrhOX7q9x2gQLNnlrLerGxeCAmsYLGy/CwZCWD7VXr9x9j0y9EWKVcgDP3a++BlKTI/lyqiT3m5GfV94DjDVtq53E=,iv:sD1ACD/1u8k/MKhJ5hVQaZ7fbjVTIVPO9FvJGMxSOLw=,tag:QH/QV+XT1P/lw02E6IplyA==,type:str]
 sops:
     age:
         - enc: |
@@ -24,6 +21,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-12-01T04:21:03Z"
-    mac: ENC[AES256_GCM,data:0N70+0iTDgJzTrwH3f+/buPnGhR11g799i227u8Y61MEI9YSoBhv4tnfL+96r5HvCBZYFCZhUQp/7vFCMWFit9deLbKFlvVvuO7gt32rF8FIPwoHwuQjDZquxIrdTQZ1rJafr7TR8hSgdMw1zI7FpAT1j6/tV8+mN51K8Z9dIes=,iv:eDZQDfN5SKAGVPiWfl7/yVgErFH4mv1MWS/4Z9dO4co=,tag:sLGA2VAvJVSB5TjIbC8Sqg==,type:str]
+    lastmodified: "2026-12-01T22:06:47Z"
+    mac: ENC[AES256_GCM,data:blYNc5LGjEa2dfqvDPL7AHta+OtrAw6k24wTchrkUsJL8cr5c90JWzzO72ktzueOlFW/SDroFM8wdmSvrpZdSWcQyZEaqpO+e27Lrj+EK5LmElwOfEtoGemsjW2PBLqUQtFj7kFVFvIxhR/7We8pZo4a4jpBD3CviUJQ2nQ39LM=,iv:2xRfukM8s5E6tf/oWMAYjN486Y8G/hw/EGubpOh2FKw=,tag:079C2VbKzIbabujFVfe7BQ==,type:str]
     version: 3.13.3

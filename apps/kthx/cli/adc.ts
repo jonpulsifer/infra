@@ -1,9 +1,3 @@
-/**
- * The caller's Google Application Default Credentials: an access token for the
- * sites bucket, the email a site's marker names as its owner, and an ID token
- * the server checks against that email. A gcloud user's `authorized_user` file
- * and a workload's `external_account` file are read; no gcloud binary runs.
- */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -15,15 +9,12 @@ import {
 import { parseFederationCredential } from '@repo/archive/federation-credential';
 import { KthxError } from './error.ts';
 
-/** The `aud` a service account's ID token carries, which the server accepts. */
 export const ID_AUDIENCE = 'https://kthx.dev';
 
 const GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
-/** Re-mint this long before expiry, so a call never carries a dying token. */
 const EARLY_MS = 60_000;
 
 export interface Credentials {
-  /** The file the credentials came from. */
   readonly source: string;
   accessToken(): Promise<string>;
   email(): Promise<string>;
@@ -32,7 +23,6 @@ export interface Credentials {
 
 type Env = Record<string, string | undefined>;
 
-/** Where gcloud and Google's libraries look, in their order. */
 export function adcPath(env: Env = process.env): string {
   const named = env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
   if (named) return named;
@@ -86,7 +76,6 @@ interface Minted {
   readonly until: number;
 }
 
-/** The refresh-token grant answers an access token and, for gcloud's scopes, an ID token. */
 function userCredentials(
   source: string,
   document: Record<string, unknown>,
@@ -193,11 +182,6 @@ async function tokenInfoEmail(
   return body.email.toLowerCase();
 }
 
-/**
- * A workload's federated credential, impersonating a service account whose
- * email is the owner. The ID token is minted with the federated token, which
- * `roles/iam.workloadIdentityUser` lets ask for one.
- */
 function workloadCredentials(
   source: string,
   config: FederationConfig,
@@ -266,7 +250,6 @@ function workloadCredentials(
   };
 }
 
-/** Read, never trusted: the server is what verifies a token. */
 function claimsOf(token: string): Record<string, unknown> {
   try {
     const part = token.split('.')[1] ?? '';

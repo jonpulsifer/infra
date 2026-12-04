@@ -1,5 +1,3 @@
-// Only the `code=` leg is believed, and its `state` must match the session.
-// GitHub's docs say not to rely on `installation_id=`, so that leg only redirects.
 import { describe, expect, test } from 'bun:test';
 import { base64urlEncode } from '@repo/archive/bytes';
 import type { RequestAuthentication } from '../../src/auth/types.ts';
@@ -125,7 +123,6 @@ describe('the setup landing', () => {
 
   test('the install callback is a pure refresh signal — nothing is believed', async () => {
     const { land } = serve({ ring: null });
-    // No keyring: this leg never needs the App identity.
     const response = await land('?installation_id=99999');
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe('/#/repos');

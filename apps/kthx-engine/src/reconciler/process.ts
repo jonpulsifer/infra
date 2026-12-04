@@ -1,7 +1,3 @@
-/**
- * Runs every reconciler loop under one supervisor: each loop retries its own
- * failures with bounded backoff, and one signal stops them all.
- */
 import type { SecretStore } from '../adapters/store/contract.ts';
 import type { AdapterRegistry, Clock } from '../commands/types.ts';
 import type { InstallationManifest } from '../config/manifest.schema.ts';
@@ -58,23 +54,16 @@ interface SupervisorOptions {
   readonly onFailure?: (failure: LoopFailure) => void;
 }
 
-/**
- * Loops read `manifest` and `adapters` per pass and never capture them:
- * production supplies getters over the value `refresh` replaces.
- */
 export interface ReconcilerContext {
   readonly db: Database;
   readonly adapters: AdapterRegistry;
   readonly clock: Clock;
   readonly manifest: InstallationManifest;
-  /** Absent, the context never changes after startup. */
   readonly refresh?: () => Promise<void>;
 }
 
 const DEFAULT_TARGET_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_REPOSITORY_INTERVAL_MS = 5 * 60_000;
-// Far below the other loops, because the operator who just saved the manifest
-// is watching. A tick costs one select when nothing changed.
 const DEFAULT_MANIFEST_INTERVAL_MS = 30_000;
 
 export type ReconcilerProcessEvent =
@@ -96,8 +85,6 @@ export interface ReconcilerOptions {
   readonly onEvent?: (event: ReconcilerProcessEvent) => void;
 }
 
-// `Promise.all` cannot reject here: each loop's retry chain absorbs its own
-// failures, so one failed loop never stops its siblings.
 async function superviseLoops(
   loops: readonly SupervisedLoop[],
   options: SupervisorOptions,
@@ -112,7 +99,6 @@ export async function runReconciler(
 ): Promise<void> {
   if (options.signal.aborted) return;
 
-  // Fails at startup when the installation has no store for config retention.
   storeFor(context);
 
   const passed = (loop: ReconcilerLoopName): void =>
@@ -143,7 +129,6 @@ export async function runReconciler(
         runConfigLoop(
           {
             db: context.db,
-            // A getter, so each pass uses the store the current manifest names.
             get store() {
               return storeFor(context);
             },
@@ -186,7 +171,6 @@ export async function runReconciler(
 
   const refresh = context.refresh;
   if (refresh !== undefined) {
-    // Supervised, so a database error while re-reading backs off and retries.
     loops.push({
       name: 'manifest',
       run: async (signal) => {
@@ -222,8 +206,6 @@ export async function runReconciler(
           {
             intervalMs: DEFAULT_REPOSITORY_INTERVAL_MS,
             signal,
-            // The webhook route calls `dispatchAutoDeploys` too, so a missed
-            // delivery still deploys on the next tick.
             onPass: async (passes) => {
               passed('repository');
               await dispatchAutoDeploys(context, passes);

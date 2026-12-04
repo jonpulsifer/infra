@@ -1,8 +1,5 @@
 name: ARC Smoke
 
-# Proves on demand that a self-hosted scale set can run a job: the runner
-# reaches its dind daemon, and a `services:` container answers on localhost.
-
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +18,6 @@ jobs:
   dind:
     runs-on: ${{ inputs.cluster }}
     timeout-minutes: 10
-    # A service that never turns healthy fails the job before any step runs.
     services:
       postgres:
         image: postgres:19-alpine

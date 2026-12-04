@@ -1,14 +1,10 @@
 ---
-# promtool tests for the S3 VIP alert in anchor-vips.yaml, run by `mise run k8s:check-rules`.
 rule_files:
   - anchor-vips.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # capsule holds the S3 VIP until minute 5, when its Garage loses quorum. keepalived moves the VIP
-  # to forge at minute 7. The alert stays quiet through the failover, then fires when forge's
-  # Garage fails at minute 20 with no other anchor serving.
   - interval: 1m
     input_series:
       - series: 'garage_s3_vip_held{instance="capsule",site="folly"}'

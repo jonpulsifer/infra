@@ -15,7 +15,7 @@ func TestFahrenheit(t *testing.T) {
 		deci int
 		want float64
 	}{
-		{1072, 224.96}, // what a controller set to 225F publishes
+		{1072, 224.96},
 		{0, 32},
 		{1000, 212},
 		{1306, 267.08},
@@ -84,7 +84,6 @@ func TestShortTempsArrayClearsProbes(t *testing.T) {
 	}
 }
 
-// pit_reached_target keeps the band alerts quiet during the ramp.
 func TestReachedTargetLatchesPerCook(t *testing.T) {
 	s := fixedState(t, time.Unix(100, 0))
 	ramp := Temps{Name: "temps", CookID: 7, Temps: []int{600}, SetTemp: 1072}
@@ -97,7 +96,6 @@ flameboss_pit_reached_target{device="1"} 0
 		t.Error(err)
 	}
 
-	// A later dip must not unlatch it: the alerts exist for a pit that fell back.
 	s.Temps(1, Temps{Name: "temps", CookID: 7, Temps: []int{1050}, SetTemp: 1072})
 	s.Temps(1, ramp)
 	if v := only(t, s, "flameboss_pit_reached_target"); v != 1 {
@@ -149,13 +147,11 @@ func TestSilenceEndsTheCook(t *testing.T) {
 			t.Errorf("%s after the retire window = %d, want 0", metric, got)
 		}
 	}
-	// Message counters describe the controller and outlive the cook.
 	if got := testutil.CollectAndCount(s, "flameboss_messages_total"); got != 1 {
 		t.Errorf("messages_total after the retire window = %d, want 1", got)
 	}
 }
 
-// A first connection is not a reconnect.
 func TestReconnectsCountTransitions(t *testing.T) {
 	s := fixedState(t, time.Unix(1000, 0))
 	s.SetBrokerConnected("s2.myflameboss.com", true)
@@ -169,7 +165,6 @@ func TestReconnectsCountTransitions(t *testing.T) {
 	}
 }
 
-// A broker that never connects must export 0, not no series.
 func TestBrokerNeverConnectedExportsZero(t *testing.T) {
 	s := fixedState(t, time.Unix(1000, 0))
 	s.SetBrokerConnected("myflameboss.com", false)
@@ -205,8 +200,6 @@ flameboss_device_server{device="193415",server="s2.myflameboss.com"} 1
 	}
 }
 
-// only fails unless name has one series, so an assertion cannot read the first
-// of several.
 func only(t *testing.T, c prometheus.Collector, name string) float64 {
 	t.Helper()
 	ch := make(chan prometheus.Metric, 64)
@@ -238,7 +231,6 @@ func only(t *testing.T, c prometheus.Collector, name string) float64 {
 	return found[0]
 }
 
-// A relabelled probe must not leave its old name behind as a second series.
 func TestProbeLabelsFollowTheController(t *testing.T) {
 	s := fixedState(t, time.Unix(1000, 0))
 	s.Labels(1, []string{"Pit", "Brisket", "", "Butt"})
@@ -257,7 +249,6 @@ flameboss_probe_info{device="1",label="Butt",probe="3"} 1
 	}
 }
 
-// A false would read as "no alarm" to the rules that fall back on it.
 func TestAlarmSettingsAreUnknownUntilPublished(t *testing.T) {
 	s := fixedState(t, time.Unix(1000, 0))
 	for _, metric := range []string{"flameboss_meat_alarm_enabled", "flameboss_pit_alarm_enabled", "flameboss_supply_volts"} {
@@ -269,7 +260,7 @@ func TestAlarmSettingsAreUnknownUntilPublished(t *testing.T) {
 	s.MeatAlarm(1, 1, "on")
 	s.MeatAlarm(1, 2, "off")
 	s.MeatAlarm(1, 3, "keep_warm")
-	s.MeatAlarm(1, 4, "on") // no such probe
+	s.MeatAlarm(1, 4, "on")
 	s.PitAlarm(1, true)
 	s.SupplyVoltage(1, 121)
 	want := `
@@ -291,7 +282,6 @@ flameboss_supply_volts{device="1"} 12.1
 	}
 }
 
-// An event with no cook is dropped; one during a cook ends with that cook.
 func TestControllerEventsBelongToTheCook(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := fixedState(t, start)
@@ -319,7 +309,7 @@ func TestControllerEventsBelongToTheCook(t *testing.T) {
 	}
 
 	s.MeatAlarmTriggered(1, 2)
-	s.MeatAlarmTriggered(1, 9) // no such probe
+	s.MeatAlarmTriggered(1, 9)
 	s.now = func() time.Time { return start.Add(time.Minute) }
 	s.PitAlarmTriggered(1)
 	s.VentAdvice(1)

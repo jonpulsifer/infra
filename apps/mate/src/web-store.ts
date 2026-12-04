@@ -1,21 +1,12 @@
-/**
- * The web surface's transcript in `mate_web_messages`: what a person said,
- * mate's answers with their tool calls and steps, and mate's notices. Each
- * message belongs to its thread's `mate_threads` row and goes when it does. The web
- * has no history of its own, so `Surface.history` and the browser both read it.
- */
 import type { SQL } from 'bun';
 import { type Clock, systemClock } from './clock.ts';
 import { type Outcome, type ToolCall, threadKey } from './surface.ts';
 
 export type WebRole = 'user' | 'assistant' | 'notice';
 
-/** As the API answers it. */
 export interface WebMessage {
-  /** A decimal string, ordered: a later message has a larger id. */
   readonly id: string;
   readonly role: WebRole;
-  /** The person's id, or mate's own. */
   readonly author: string;
   readonly text: string;
   readonly tools: readonly ToolCall[];
@@ -35,15 +26,12 @@ export interface NewWebMessage {
 
 export interface WebPage {
   readonly limit: number;
-  /** Only messages older than this id. */
   readonly before?: string;
 }
 
 export interface WebStore {
   add(thread: string, message: NewWebMessage): Promise<WebMessage>;
-  /** The thread's messages, newest first. */
   page(thread: string, query: WebPage): Promise<WebMessage[]>;
-  /** The first user message's text of each thread that has one. */
   firsts(threads: readonly string[]): Promise<Map<string, string>>;
 }
 
@@ -72,12 +60,10 @@ function toMessage(row: Row): WebMessage {
   };
 }
 
-/** The column holds the row's key, which its foreign key cascades from. */
 function keyOf(thread: string): string {
   return threadKey({ surface: 'web', channelId: 'web', id: thread });
 }
 
-/** A `before` that is not a whole number pages from the newest. */
 function cursor(before: string | undefined): number | null {
   if (before === undefined || !/^\d{1,15}$/.test(before)) return null;
   return Number(before);
@@ -129,7 +115,6 @@ export class PostgresWebStore implements WebStore {
   }
 }
 
-/** The same contract in memory: mate with no database, and the web tests. */
 export class MemoryWebStore implements WebStore {
   private readonly rows: { thread: string; message: WebMessage }[] = [];
   private serial = 0;

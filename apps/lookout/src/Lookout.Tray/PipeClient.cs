@@ -4,7 +4,6 @@ using System.Text.Json;
 
 namespace Lookout.Tray;
 
-/// <summary>One request, one response, over the agent's named pipe.</summary>
 public sealed class PipeClient
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(3);

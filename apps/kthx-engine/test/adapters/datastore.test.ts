@@ -1,7 +1,3 @@
-/**
- * The datastore adapters against a fake cluster API. Phases come from the
- * operator, and a connection stays `null` until the operator confirms it.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   CloudDatastoreAdapter,
@@ -27,7 +23,6 @@ function targetOn(fake: FakeKubernetes): DeployTarget {
       adapter: 'kubernetes',
       apiServer: fake.apiServer,
       namespace: 'spindrift-apps',
-      // A Datastore outlives its Apps, so it lives in no App's namespace.
       datastoreNamespace: 'spindrift-datastores',
       delivery: {
         flavour: 'flux-helmrelease',
@@ -38,7 +33,6 @@ function targetOn(fake: FakeKubernetes): DeployTarget {
   };
 }
 
-/** An installation-provided barman ObjectStore in the datastore namespace. */
 function aStore(name: string): FakeObject {
   return {
     apiVersion: 'barmancloud.cnpg.io/v1',
@@ -82,12 +76,9 @@ describe('provision', () => {
       storage: { size: '4Gi' },
       bootstrap: { initdb: { database: 'orders', owner: 'orders' } },
     });
-    // Server-side apply, so re-provisioning converges on one object.
     expect(fake.requests.at(-1)?.contentType).toBe(
       'application/apply-patch+yaml',
     );
-    // No ObjectStore in the namespace: the Cluster archives nowhere and no
-    // schedule is written, rather than one naming a store that is not there.
     expect(object?.spec).not.toHaveProperty('plugins');
     expect(fake.all('scheduledbackups')).toEqual([]);
   });
@@ -113,8 +104,6 @@ describe('provision', () => {
         },
       ],
     });
-    // Still one write: the schedule's first backup would meet a Cluster that
-    // is still bootstrapping, so `protect` adds it once the Cluster is Ready.
     expect(fake.pathsOf('PATCH')).toHaveLength(1);
   });
 
@@ -212,7 +201,6 @@ describe('provision', () => {
     expect(ref).toBe('valkey/spindrift-datastores/sessions');
     const object = fake.get('valkeyclusters/spindrift-datastores/sessions');
     expect(object?.apiVersion).toBe('valkey.io/v1alpha1');
-    // The operator's default storage is ephemeral.
     expect(object?.spec).toMatchObject({
       shards: 1,
       persistence: { size: '1Gi' },
@@ -228,22 +216,16 @@ describe('provision', () => {
       storageGiB: 1,
     });
 
-    // The operator sets none of these, and admission records its refusal on a
-    // StatefulSet the adapter never reads.
     const spec = fake.get('valkeyclusters/spindrift-datastores/sessions')
       ?.spec as Record<string, any>;
     expect(spec.podSecurityContext).toMatchObject({
       runAsNonRoot: true,
       seccompProfile: { type: 'RuntimeDefault' },
     });
-    // The valkey image has no `USER` and drops from root itself, so the kubelet
-    // refuses it as root unless a non-root uid is explicit.
     expect(spec.podSecurityContext.runAsUser).toBeGreaterThan(0);
-    // The volume has to be writable by whatever that uid is.
     expect(spec.podSecurityContext.fsGroup).toBe(
       spec.podSecurityContext.runAsGroup,
     );
-    // `server` is the operator's own container; any other name adds a second.
     const hardened = {
       allowPrivilegeEscalation: false,
       capabilities: { drop: ['ALL'] },
@@ -251,8 +233,6 @@ describe('provision', () => {
     expect(spec.containers).toEqual([
       { name: 'server', securityContext: hardened },
     ]);
-    // The operator adds an exporter sidecar unasked, and admission would fail
-    // the whole pod on it.
     expect(spec.exporter).toEqual({ enabled: false });
   });
 
@@ -315,8 +295,6 @@ describe('observe', () => {
     expect(first?.connection).toBeNull();
   });
 
-  // A Ready CloudNativePG cluster implies its `-app` Secret exists, so the
-  // adapter needs no grant on Secrets.
   test('names the CloudNativePG credential without reading it', async () => {
     const { adapter, target } = adapterOn();
     await adapter.provision(target, {
@@ -360,7 +338,6 @@ describe('observe', () => {
       engine: 'valkey',
       storageGiB: 1,
     });
-    // The operator prefixes everything it creates with `valkey-`.
     fake.place('services/spindrift-datastores/valkey-sessions', {
       apiVersion: 'v1',
       kind: 'Service',
@@ -371,8 +348,6 @@ describe('observe', () => {
       target,
       'valkey/spindrift-datastores/sessions',
     );
-    // The operator authenticates nobody without an ACL user, and `redis://`
-    // because no mainstream client parses `valkey://`.
     expect(state?.connection).toBe(
       'redis://valkey-sessions.spindrift-datastores.svc:6379',
     );
@@ -405,10 +380,6 @@ describe('observe', () => {
   });
 });
 
-/**
- * While the operator's status says it is still working, a refusal on an object
- * the status read never touches is the sentence that matters.
- */
 describe('a refusal underneath a stuck datastore', () => {
   const INADMISSIBLE =
     'create Pod valkey-sessions-0 in StatefulSet valkey-sessions failed error: pods "valkey-sessions-0" is forbidden: violates PodSecurity "restricted:latest": allowPrivilegeEscalation != false';
@@ -429,7 +400,6 @@ describe('a refusal underneath a stuck datastore', () => {
 
   test('outranks the operator saying it is still working', async () => {
     const { adapter, target } = adapterOn({
-      // The operator reports this forever while its pods are refused.
       status: () => ({ state: 'Updating', message: 'Updating ValkeyNodes' }),
       lists: {
         events: [
@@ -454,8 +424,6 @@ describe('a refusal underneath a stuck datastore', () => {
       'valkey/spindrift-datastores/sessions',
     );
     expect(state?.detail).toBe(INADMISSIBLE);
-    // Still WAITING: a refused pod comes up once the manifest is fixed, so the
-    // event changes the sentence and never the verdict.
     expect(state?.phase).toBe('WAITING');
     expect(state?.reason).toBeUndefined();
   });
@@ -471,7 +439,6 @@ describe('a refusal underneath a stuck datastore', () => {
           },
         ],
       }),
-      // None of these events is a refusal, so the operator's line stands.
       lists: {
         events: [
           event({
@@ -549,8 +516,6 @@ describe('a refusal underneath a stuck datastore', () => {
             type: 'Warning',
             reason: 'ExceededQuota',
             message: 'the one that is still true',
-            // `events.k8s.io` sets `eventTime` and no `lastTimestamp`, so
-            // both orderings must work.
             eventTime: '2026-08-10T21:05:00Z',
             involvedObject: { name: 'valkey-sessions' },
           }),
@@ -573,7 +538,6 @@ describe('a refusal underneath a stuck datastore', () => {
   test('keeps the operator status line when events are refused', async () => {
     const { adapter, target } = adapterOn({
       status: () => ({ state: 'Updating', message: 'Updating ValkeyNodes' }),
-      // Events are refused, as when the Role is unbound or lacks this rule.
       forbidden: ['events'],
     });
     await adapter.provision(target, {
@@ -643,10 +607,6 @@ describe('destroy', () => {
   });
 });
 
-/**
- * A Datastore provisioned before its installation offered a store, brought
- * under that store by the datastore loop.
- */
 describe('protect', () => {
   test('keeps the generation prefix on the re-applied Cluster', async () => {
     const { fake, adapter, target } = adapterOn({
@@ -691,7 +651,6 @@ describe('protect', () => {
       cluster: { name: 'orders' },
       pluginConfiguration: { name: 'barman-cloud.cloudnative-pg.io' },
     });
-    // Six fields, seconds first, in UTC: 02:00-03:00 in Halifax all year.
     expect(schedule?.spec).toMatchObject({
       schedule: expect.stringMatching(/^0 \d{1,2} 6 \* \* \*$/),
     });
@@ -734,8 +693,6 @@ describe('protect', () => {
       bootstrap: { initdb: { database: 'ledger', owner: 'ledger' } },
       plugins: [{ parameters: { barmanObjectName: 'vault' } }],
     });
-    // The instance restarts to load the plugin, so the first pass leaves the
-    // schedule, whose immediate backup would fail against it.
     expect(fake.all('scheduledbackups')).toEqual([]);
 
     await adapter.protect(target, ref);
@@ -819,10 +776,6 @@ describe('protect', () => {
   });
 });
 
-/**
- * The ingress exception around one Datastore. The default-deny floor under it
- * is in `clusters/base/platform/kthx-engine-target/networkpolicy.yaml`.
- */
 describe('permit', () => {
   test('admits the App namespace and selects the datastore by its operator label', async () => {
     const { fake, adapter, target } = adapterOn();
@@ -839,8 +792,6 @@ describe('permit', () => {
     );
     expect(policy?.apiVersion).toBe('networking.k8s.io/v1');
     expect(policy?.spec).toEqual({
-      // CloudNativePG labels every instance pod this way, though no API
-      // promises it.
       podSelector: { matchLabels: { 'cnpg.io/cluster': 'orders' } },
       policyTypes: ['Ingress'],
       ingress: [
@@ -858,11 +809,7 @@ describe('permit', () => {
         },
       ],
     });
-    // An egress policy would cut off CloudNativePG's instance manager and both
-    // operators' DNS.
     expect(policy?.spec).not.toHaveProperty('egress');
-    // The Cilium kind is only needed to name a gateway, and none fronts a
-    // datastore.
     expect(fake.all('ciliumnetworkpolicies')).toEqual([]);
   });
 
@@ -882,7 +829,6 @@ describe('permit', () => {
     expect(policy?.spec).toMatchObject({
       podSelector: { matchLabels: { 'valkey.io/cluster': 'sessions' } },
     });
-    // Valkey authenticates nobody, so this policy is its only boundary.
     expect(policy?.spec).toMatchObject({ policyTypes: ['Ingress'] });
   });
 
@@ -901,8 +847,6 @@ describe('permit', () => {
 
     await adapter.permit(target, mine, ['app-storefront']);
 
-    // A namespace-wide `podSelector: {}` would admit another App's Valkey; the
-    // cluster label admits only replication and the cluster bus.
     const policy = fake.get(
       'networkpolicies/spindrift-datastores/spindrift-sessions',
     );
@@ -912,7 +856,6 @@ describe('permit', () => {
       podSelector: { matchLabels: { 'valkey.io/cluster': 'sessions' } },
     });
     expect(from).not.toContainEqual({ podSelector: {} });
-    // One policy per Datastore, so there is no shared one to widen.
     expect(
       fake.get('networkpolicies/spindrift-datastores/spindrift-other'),
     ).toBeUndefined();
@@ -932,7 +875,6 @@ describe('permit', () => {
     expect(
       fake.get('networkpolicies/spindrift-datastores/spindrift-orders'),
     ).toBeUndefined();
-    // The loop calls this on a schedule, so revoking twice is not an error.
     await adapter.permit(target, ref, []);
   });
 
@@ -947,7 +889,6 @@ describe('permit', () => {
 
     await adapter.destroy(target, ref);
 
-    // Nothing owns the policy, so nothing else would collect it.
     expect(
       fake.get('networkpolicies/spindrift-datastores/spindrift-orders'),
     ).toBeUndefined();
@@ -963,10 +904,7 @@ describe('permit', () => {
       ['app-storefront'],
     );
 
-    // `spindrift-apps` has no deny floor, and this identity's Role there is
-    // read-and-remove only.
     expect(fake.requests.slice(before)).toEqual([]);
-    // False, so the caller records no permitted namespace.
     expect(written).toBe(false);
   });
 
@@ -983,8 +921,6 @@ describe('permit', () => {
 
     await adapter.destroy(target, 'postgres/spindrift-apps/orders');
 
-    // The Role there grants no `networkpolicies`, and `delete` does not
-    // swallow a `403`, so asking would leave the row undestroyable.
     expect(fake.get('clusters/spindrift-apps/orders')).toBeUndefined();
     expect(
       fake.requests.filter((request) =>

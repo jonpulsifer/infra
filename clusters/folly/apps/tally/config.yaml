@@ -1,6 +1,4 @@
 ---
-# Who owns a ledger, by tailnet login, comma-separated. The tailnet Ingress
-# (tailnet-ingress.yaml) sets Tailscale-User-Login; a tagged node carries none.
 apiVersion: v1
 kind: ConfigMap
 metadata:

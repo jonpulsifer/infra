@@ -1,12 +1,9 @@
-# promtool tests for fleetd-rules.yaml, run by `mise run k8s:check-rules`.
-# rule_files names the rendered PrometheusRule; kustomization.yaml omits this file.
 rule_files:
   - fleetd.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # fleetd renders a config at minute 10, and the node fetches it at minute 51.
   - interval: 1m
     input_series:
       - series: 'fleet_install_configs_oldest_age_seconds{job="node-exporter",instance="spore"}'
@@ -31,7 +28,6 @@ tests:
         alertname: FleetInstallPending
         exp_alerts: []
 
-  # A node asks for a config fleetd does not hold at minutes 10 and 20, then is provisioned again.
   - interval: 1m
     input_series:
       - series: 'fleet_install_config_missing_total{job="node-exporter",instance="spore"}'
@@ -53,7 +49,6 @@ tests:
         alertname: FleetInstallConfigMissing
         exp_alerts: []
 
-  # A node asks again for its served config from minute 10 to minute 20, then is provisioned again.
   - interval: 1m
     input_series:
       - series: 'fleet_install_config_refetched_total{job="node-exporter",instance="spore"}'
@@ -75,7 +70,6 @@ tests:
         alertname: FleetInstallConfigRefetched
         exp_alerts: []
 
-  # A node booted HookOS after its install at minute 10.
   - interval: 1m
     input_series:
       - series: 'fleet_hookos_after_success_total{job="node-exporter",instance="spore"}'
@@ -97,7 +91,6 @@ tests:
         alertname: FleetNodeBootedHookOSAfterInstall
         exp_alerts: []
 
-  # spore's boot files and enrollment name serve until minute 10, then both checks fail.
   - interval: 1m
     input_series:
       - series: 'talos_boot_serving{instance="spore",site="folly"}'
@@ -129,7 +122,6 @@ tests:
               message: fleetd does not serve the enrollment name
               description: "fleetd is down, has no trusted certificate for the enrollment name, or spore exports no talos-boot-check metrics, so HookOS cannot attest and an installed node cannot fetch its config. Read journalctl -u fleetd and the ACME renewal on spore (nix/services/fleetd.nix)."
 
-  # spore exports no boot checks at all.
   - interval: 1m
     input_series:
       - series: 'up{job="node-exporter",instance="spore"}'
@@ -145,7 +137,6 @@ tests:
               message: fleetd does not serve the enrollment name
               description: "fleetd is down, has no trusted certificate for the enrollment name, or spore exports no talos-boot-check metrics, so HookOS cannot attest and an installed node cannot fetch its config. Read journalctl -u fleetd and the ACME renewal on spore (nix/services/fleetd.nix)."
 
-  # fleetd's DevID listener answers until minute 10, then stops.
   - interval: 1m
     input_series:
       - series: 'fleetd_devid_serving{instance="spore",job="node-exporter"}'
@@ -165,7 +156,6 @@ tests:
               message: fleetd does not answer on its DevID listener
               description: "fleetd is down or its DevID listener on port 8444 does not answer, so no node renews its LDevID or passes its hourly check, and new SPIRE agents fall back to the EK attestor. Read journalctl -u fleetd on spore (nix/services/fleetd.nix)."
 
-  # A worker falls back to PXE at minute 10 and its unattended boot is refused.
   - interval: 1m
     input_series:
       - series: 'talos_attest_verdicts_total{instance="spore",verdict="refused",reason="unattended-boot"}'
@@ -186,7 +176,6 @@ tests:
               message: "A machine booted HookOS unprompted and failed attestation"
               description: "A node booted HookOS while no run expected it, and its attestation failed. fleetd refused it and recorded nothing, so it keeps its identity. Read the device's NetBox journal and journalctl -u fleetd on spore, and look for a BIOS reset or a disk fault."
 
-  # spore has not mirrored a release in seven hours.
   - interval: 1m
     input_series:
       - series: 'talos_boot_mirror_last_success_timestamp_seconds{instance="spore",site="folly"}'
@@ -203,8 +192,6 @@ tests:
               message: The Talos boot mirror on spore has not verified a release for 6 hours
               description: "talos-boot-mirror.service fails, or has never succeeded. spore serves its last verified release. A Talos version bump fails the mirror until that version's release exists."
 
-  # spore quarantined riptide, then capsule passed it later: the newer pass is current, so no alert.
-  # optiplex's only record, on forge, is a quarantine, so it fires.
   - interval: 1m
     input_series:
       - series: 'talos_attest_machine_status{instance="spore",machine="riptide",status="quarantined"}'
@@ -232,8 +219,6 @@ tests:
               message: "optiplex failed attestation and is quarantined"
               description: "fleetd refused optiplex, and its LDevID is withdrawn. Read the reason in GET /machines on fleetd's admin API or in /var/lib/fleetd/attest/verdicts.jsonl, as docs/runbooks/provision-a-node.md says."
 
-  # spore issued riptide's first LDevID, which nears its expiry, and capsule served the renewal: the
-  # newest expiry counts, so no alert. optiplex's only LDevID, on forge, expires within 23 days.
   - interval: 1m
     input_series:
       - series: 'talos_attest_ldevid_expiry_timestamp_seconds{instance="spore",machine="riptide"}'
@@ -253,8 +238,6 @@ tests:
               message: "optiplex's LDevID expires within 23 days"
               description: "tpm-reattest has not renewed optiplex's LDevID. Read its log in the spire namespace, or attest the machine again, before the LDevID expires and its SPIRE agent falls back to the EK attestor."
 
-  # riptide's newest check, on capsule, is an hour old, so spore's 4-hour-old one does not count.
-  # optiplex last passed 4 hours ago and is a node, so it fires. oldbox was retired: no node, no alert.
   - interval: 1m
     input_series:
       - series: 'talos_attest_last_checked_timestamp_seconds{instance="spore",machine="riptide"}'
@@ -283,8 +266,6 @@ tests:
               message: "optiplex has not passed a TPM quote check in 3 hours"
               description: "fleetd has recorded no passing hourly check of optiplex. Read tpm-reattest's log on the node in the spire namespace: NO TPM is a TPM that is off or gone, RENEWAL FAILED a transport error, a timeout or a refusal. The node is not quarantined for any of these."
 
-  # spore refused a check of riptide at minute 10: the alert fires for an hour, then clears. A pass
-  # never fires.
   - interval: 1m
     input_series:
       - series: 'talos_attest_check_last_timestamp_seconds{instance="spore",machine="riptide",verdict="refused"}'
@@ -306,8 +287,6 @@ tests:
         alertname: TalosAttestCheckFailed
         exp_alerts: []
 
-  # spore saw riptide's PCR 0 change, then capsule's later check matched once the owner explained it:
-  # the newer check is current, so no alert. optiplex's newest check, on forge, shows a change.
   - interval: 1m
     input_series:
       - series: 'talos_attest_pcr0_changed{instance="spore",machine="riptide"}'
@@ -334,9 +313,6 @@ tests:
               message: "optiplex's PCR 0 changed at the same BIOS version"
               description: "optiplex's firmware measured itself differently while it reports the BIOS version it had when NetBox recorded its PCR 0. Read the device's NetBox journal for both values. Once a firmware setting or update explains it, set that version's entry in pcr0_by_bios to the new value, and the next hourly check clears this."
 
-  # optiplex, the control plane, failed in place on spore, and no anchor has a newer record: critical.
-  # riptide failed in place on forge, then passed on capsule later: the newer record clears it. A
-  # failed-no-quarantine check's own timestamp never raises the warning rule.
   - interval: 1m
     input_series:
       - series: 'talos_attest_failed_no_quarantine{instance="spore",machine="optiplex"}'
@@ -370,7 +346,6 @@ tests:
               message: "Control-plane node optiplex failed attestation and is not quarantined"
               description: "optiplex's TPM quoted a boot that misses fleetd's renewal policy. It keeps its status and LDevID because it runs the control plane, and NetBox's attest_verdict reads failed-no-quarantine. Read the device's NetBox journal and journalctl -u fleetd on spore, then reinstall or fix the node; the next passing check clears this."
 
-  # A kubelet asks at minute 0 and nobody approves; a renewal asked at the same time is approved.
   - interval: 1m
     input_series:
       - series: 'kube_certificatesigningrequest_created{certificatesigningrequest="csr-join",signer_name="kubernetes.io/kube-apiserver-client-kubelet"}'
@@ -399,7 +374,6 @@ tests:
               message: "Kubelet certificate request csr-join has waited an hour"
               description: "A node's kubelet asked for its client certificate an hour ago and nobody approved it, so the node does not register. fleetd approves a worker it installs within a pass; read the device's NetBox journal for why it did not, and journalctl -u fleetd on spore. A join with the cluster's bootstrap token, such as shale's or a control plane's, is the owner's to approve. https://wiki.lolwtf.ca/runbooks/install-talos-on-a-node/"
 
-  # A Kubernetes upgrade puts the subject back at minute 10, and Flux puts the placeholder back at minute 40.
   - interval: 1m
     input_series:
       - series: 'fleet_node_client_approval_subjects{job="node-exporter",instance="spore"}'

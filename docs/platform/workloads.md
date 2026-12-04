@@ -54,3 +54,4 @@ Argo CD runs on folly from `clusters/folly/apps/argo/`. Git declares no Argo `Ap
 
 - [Kubernetes](kubernetes.md)
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
+- Decisions: [Workloads decisions](workloads/decisions.md)

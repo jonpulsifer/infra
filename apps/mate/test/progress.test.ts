@@ -1,7 +1,3 @@
-/**
- * The status line a thread watches while it waits: through the surface port
- * first, then as each adapter draws it.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { DiscordNotice } from '../src/discord.ts';
 import {
@@ -29,7 +25,6 @@ import {
 const ME = 'U0BOT';
 const OWNER = 'UAR78LSKC';
 const CHANNEL = 'C062BS4GADR';
-/** How long the first thread holds the only turn slot. */
 const TURN_MS = 30_000;
 
 const config: ThreadsConfig = {
@@ -45,7 +40,6 @@ let log: RecordingLog;
 let metrics: RecordingInstruments;
 let serial = 0;
 
-/** The prompt `hold` keeps its slot for `TURN_MS`; every other one answers at once. */
 const answering: Script = (prompt) =>
   prompt === 'hold' ? [{ wait: TURN_MS }, { text: 'held' }] : [{ text: 'ok' }];
 
@@ -81,7 +75,6 @@ function build(holdMs = TURN_MS) {
   return { threads, brain };
 }
 
-/** A thread that has to wait behind one holding the only slot. */
 async function queued(holdMs = TURN_MS) {
   const built = build(holdMs);
   void built.threads.onMessage(mention('hold'));
@@ -151,14 +144,12 @@ describe('the line when the wait ends badly', () => {
       id: first?.id ?? '',
       text: STORE_DOWN,
     });
-    // Remove-then-post leaves the same words, so only the call log shows an edit in place.
     expect(calls.filter((call) => call.call === 'post')).toHaveLength(1);
     expect(calls.filter((call) => call.call === 'remove')).toHaveLength(0);
   });
 
   test('a line that cannot be taken back is left standing, and the answer still lands', async () => {
     const { start } = await queued();
-    // Every draw fails from here, including the removal at the turn's start.
     surface.failNotice = new Error('rate limited');
     await clock.advance(TURN_MS + 5_000);
 
@@ -188,7 +179,6 @@ describe('the line when the wait ends badly', () => {
     await clock.advance(TURN_MS);
     await settle();
 
-    // The rewrite failed, so the reason arrives as a plain post.
     expect(surface.linesIn(start.id)).toEqual([STORE_DOWN]);
     expect(log.of('the waiting line could not be drawn')).toHaveLength(1);
   });
@@ -203,7 +193,6 @@ describe('the line as each surface draws it', () => {
     await notice.say(MINT_STEPS.booting);
     expect(discord.contentsIn('thread-1')).toEqual([MINT_STEPS.booting]);
     expect(discord.inThread('thread-1')[0]?.edits).toBe(1);
-    // No Stop button: nothing is running yet to cancel.
     expect(discord.inThread('thread-1')[0]?.hasStop).toBe(false);
 
     await notice.done(null);
@@ -216,7 +205,6 @@ describe('the line as each surface draws it', () => {
     await notice.say(MINT_STEPS.booting);
     discord.failDeletes = new Error('429 too many requests');
 
-    // Raised so `Progress` counts the failure and the caller posts instead.
     await expect(notice.done(null)).rejects.toThrow('429');
     expect(discord.contentsIn('thread-1')).toEqual([MINT_STEPS.booting]);
   });
@@ -239,7 +227,6 @@ describe('the line as each surface draws it', () => {
     };
     const notice = new SlackNotice(api, thread);
 
-    // A plain message: a stream chunk would count as part of the answer.
     await notice.say(MINT_STEPS.creating);
     await notice.say('<@U0NOPE> booting');
     await notice.done(null);

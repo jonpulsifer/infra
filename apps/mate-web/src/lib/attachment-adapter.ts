@@ -6,11 +6,6 @@ import {
 import { ACCEPT, contentRefusal, mediaType, refusal } from './attachments.ts';
 import type { Attachment } from './types.ts';
 
-/**
- * Text files only, each read whole when it is added so a refusal shows before
- * the message is sent. The composer reports a thrown refusal as an
- * `attachmentAddError`.
- */
 export const textAttachments: AttachmentAdapter = {
   accept: ACCEPT,
   async add({ file }) {
@@ -38,7 +33,6 @@ export const textAttachments: AttachmentAdapter = {
   async remove() {},
 };
 
-/** The contract's attachment for each one the composer sent. */
 export function toAttachments(
   sent: readonly CompleteAttachment[] | undefined,
 ): Attachment[] {

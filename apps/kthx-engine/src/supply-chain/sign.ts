@@ -1,7 +1,3 @@
-/**
- * Core's artifact signature. {@link CoreSupplyChain} calls the signer only
- * after provenance verifies and meets the Target's minimum level.
- */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +55,6 @@ export type ArtifactFinalization =
       readonly message: string;
     };
 
-/** `ok: false` refuses the deploy, and `reason` is what the operator reads. */
 export interface SignatureVerification {
   readonly ok: boolean;
   readonly reason: string | null;
@@ -76,10 +71,6 @@ export interface SignatureVerifier {
 
 export interface SupplyChain {
   finalize(input: FinalizeArtifactInput): Promise<ArtifactFinalization>;
-  /**
-   * Re-checked at image deploy admission before any row is written, so a
-   * finalized Build can still be refused here.
-   */
   verifySignature(input: VerifySignatureInput): Promise<SignatureVerification>;
 }
 
@@ -178,7 +169,6 @@ export class CosignSigner implements ArtifactSigner {
     artifact: Artifact,
     bundlePath: string,
   ): readonly string[] {
-    // Any artifact type: the signature covers the digest, and `files` has one.
     const immutableRef = digestPinnedRef(artifact);
     if (immutableRef === null) {
       throw new Error(`artifact ${artifact.digest} has no immutable reference`);

@@ -1,22 +1,9 @@
-/**
- * Speech the bridge does itself: Scribe for everyone's words, each person on
- * their own session so the words stay theirs, text-to-speech for mate's, and
- * the floor between them. The owner speaking over mate is a barge-in: the
- * mouth is hushed and mate is told how much was voiced; anyone else talking
- * over mate is just talk. Words that are mostly mate's own recent words are
- * taken for echo through someone's speakers and dropped. A session for
- * someone other than the owner closes after a quiet spell and opens again
- * at their next word. Logs carry counts, never words.
- */
 import type { Log } from './log.ts';
 import type { Mouth } from './mouth.ts';
 import type { ScribeEars } from './scribe.ts';
 
-/** How long mate's words count as echo after they are voiced. */
 export const ECHO_WINDOW_MS = 8_000;
-/** The share of a transcript's words found in mate's recent words that makes it echo. */
 export const ECHO_SHARE = 0.8;
-/** Quiet after which a session for someone other than the owner closes. */
 export const OTHERS_IDLE_MS = 60_000;
 
 export interface EarsHandlers {
@@ -27,23 +14,18 @@ export interface EarsHandlers {
 
 export interface NativeSpeechOptions {
   ownerId: string;
-  /** One Scribe session; `idleMs` set means it may close when quiet. */
   ears: (userId: string, handlers: EarsHandlers, idleMs?: number) => ScribeEars;
   mouth: Mouth;
   log: Log;
   now?: () => number;
-  /** Someone's words, interim or committed. */
   onTranscript(userId: string, text: string, final: boolean): void;
-  /** The owner spoke over mate; `heardChars` is how much of the reply was voiced. */
   onBargeIn(heardChars: number): void;
-  /** The owner's ears ended for good; the call is deaf to the owner. */
   onDeaf(reason: string): void;
 }
 
 export interface NativeCounts {
   bargeIns: number;
   echoes: number;
-  /** Sessions opened for people other than the owner. */
   others: number;
 }
 
@@ -53,7 +35,6 @@ export class NativeSpeech {
   private readonly ears = new Map<string, ScribeEars>();
   private readonly mouth: Mouth;
   private spoken: { words: Set<string>; at: number }[] = [];
-  /** The utterance in progress already caused a barge-in. */
   private bargedIn = false;
   private stopped = false;
   readonly counts: NativeCounts = { bargeIns: 0, echoes: 0, others: 0 };
@@ -62,7 +43,6 @@ export class NativeSpeech {
     this.mouth = options.mouth;
   }
 
-  /** Opens the owner's ears; anyone else's open at their first frame. */
   start(): Promise<void> {
     return this.earsFor(this.options.ownerId).start();
   }
@@ -167,7 +147,6 @@ export class NativeSpeech {
     for (const word of words) {
       if (this.spoken.some((entry) => entry.words.has(word))) found += 1;
     }
-    // A word or two is echo only when every word is mate's.
     const share = found / words.length;
     return words.length < 3 ? share === 1 : share >= ECHO_SHARE;
   }

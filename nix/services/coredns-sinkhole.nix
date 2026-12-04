@@ -2,8 +2,6 @@
 let
   fleet = import ../lib/fleet.nix;
   lab = import ../lib/anchor.nix;
-  # CoreDNS forwards over TLS; the host itself uses the local resolver first
-  # and these same endpoints as recovery if CoreDNS is unavailable.
   upstreams = [
     "1.1.1.2"
     "1.0.0.2"
@@ -19,8 +17,6 @@ in
     resolv_conf_local_only='NO'
   '';
 
-  # CoreDNS owns port 53 on every interface. Keep resolved and Tailscale DNS
-  # from competing for that listener or rewriting the host's resolver path.
   services.resolved.enable = lib.mkForce false;
   services.tailscale.extraSetFlags = [ "--accept-dns=false" ];
 

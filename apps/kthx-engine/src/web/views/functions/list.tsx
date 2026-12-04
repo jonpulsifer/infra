@@ -1,7 +1,3 @@
-/**
- * The Functions ledger: every `fetch(request, env)` handler this installation
- * deploys, independent of any App. A row opens its editor.
- */
 import { Plus, Zap } from 'lucide-react';
 import type { FunctionListItem } from '../../../commands/views.ts';
 import { useRead } from '../../poll.ts';

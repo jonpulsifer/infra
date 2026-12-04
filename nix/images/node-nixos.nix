@@ -1,9 +1,3 @@
-# The NixOS node image a folly `nixos` class installs: a GPT disk image with an EFI system partition
-# that holds one UKI at the removable path and an ext4 root that grows into the disk on first boot.
-# .github/workflows/node-images.yml builds it, signs the UKI with the lab's UKI key, compresses it
-# and pins the release in clusters/folly/fleet/classes.json; the provision-image Template writes it
-# to the node's disk and drops fleet-seed.json on the ESP. A Secure Boot node cannot sign a UKI of its
-# own, so the image carries no Nix daemon and no switch: an update is a new image.
 {
   config,
   lib,
@@ -67,7 +61,6 @@ in
   };
 
   boot = {
-    # The firmware loads the UKI from the removable path; no loader writes the ESP after the build.
     loader = {
       grub.enable = false;
       systemd-boot.enable = false;
@@ -75,7 +68,6 @@ in
     };
     initrd = {
       systemd.enable = true;
-      # The root partition grows to the disk, then x-systemd.growfs (autoResize) grows ext4 into it.
       systemd.repart.enable = true;
       availableKernelModules = [
         "nvme"
@@ -99,20 +91,13 @@ in
     };
   };
 
-  # The image is what the node runs: no Nix store database comes with it, so a collector would
-  # delete the store, and no switch can change the signed UKI. The nightly upgrade would try both.
   nix.enable = false;
   nix.gc.automatic = lib.mkForce false;
   system.switch.enable = false;
   system.autoUpgrade.enable = false;
 
-  # No static hostname: hostnamed keeps a static one over any transient one, and the seed sets the
-  # node's name as a transient hostname on first boot.
   networking.hostName = "";
 
-  # The install wrote the seed's address on the ESP. The first boot fetches the seed once, keeps it
-  # for the units that read it, and names the host; the ESP stays read-only; a later boot finds the
-  # stored seed and does nothing.
   systemd.services.fleet-seed = {
     description = "Fetch the fleet seed on first boot";
     unitConfig = {

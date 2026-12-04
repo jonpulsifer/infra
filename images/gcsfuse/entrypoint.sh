@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Mounts $BUCKET read-only at $MOUNT and unmounts on SIGTERM. A mount left
-# behind on the node's emptyDir path wedges the kubelet's volume teardown.
 set -uo pipefail
 
 : "${BUCKET:?BUCKET names the bucket to mount}"

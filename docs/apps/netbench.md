@@ -44,3 +44,4 @@ To add a target, add an entry to `clusters/folly/apps/netbench/02-targets.yaml` 
 - Source: `apps/netbench/`
 - Manifests: `clusters/folly/apps/netbench/` and `clusters/base/apps/iperf3/`
 - Image: `ghcr.io/jonpulsifer/netbench`
+- Decisions: [netbench decisions](netbench/decisions.md)

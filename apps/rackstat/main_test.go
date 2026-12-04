@@ -66,7 +66,6 @@ func TestSnapshotCachesAndServes(t *testing.T) {
 	if decoded.Errors != nil {
 		t.Errorf("healthy snapshot should carry no errors, got %v", decoded.Errors)
 	}
-	// probes is never null in the JSON: the pixlet app iterates it directly
 	if decoded.Probes == nil {
 		t.Error("probes should serialize as an empty array, not null")
 	}

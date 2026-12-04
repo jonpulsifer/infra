@@ -1,6 +1,4 @@
 ---
-# A second repository for the same URL: `monitoring` owns `prometheus` and
-# depends on this Kustomization, so sharing it deadlocks a fresh cluster.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata:

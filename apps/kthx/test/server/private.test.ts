@@ -1,7 +1,3 @@
-/**
- * A deployment with a private host: the landing page differs by door, the
- * owner routes answer an ID token on every door, and site hosts stay public.
- */
 import { describe, expect, test } from 'bun:test';
 import { readConfig } from '../../server/env.ts';
 import { ask, withServer, ZONE } from '../harness/server.ts';

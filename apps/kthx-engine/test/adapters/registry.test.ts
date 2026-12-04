@@ -1,7 +1,3 @@
-/**
- * Adapter registry wiring. The installer projects the identity token outside
- * the default service-account path, and the file rotates.
- */
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import {
@@ -68,10 +64,6 @@ test('source adapter returns explicitly passed source stager when provided', asy
   expect(registry.source?.()).toBe(customStager);
 });
 
-/**
- * Discovery must reuse the registry's federated provider: a provider built per
- * call re-runs the STS exchange and bypasses the token cache.
- */
 test('discovery reaches the cloud with the registry-wide token', async () => {
   const yaml = await Bun.file(
     join(import.meta.dir, '../fixtures/installation.example.yaml'),
@@ -101,10 +93,6 @@ test('discovery reaches the cloud with the registry-wide token', async () => {
   ]);
 });
 
-/**
- * Google access tokens expire in an hour, so the Secret Manager store uses the
- * federated token and never `KTHX_ENGINE_STORE_TOKEN`.
- */
 test('the cloud store writes with the federated token, not a stored one', async () => {
   const yaml = await Bun.file(
     join(import.meta.dir, '../fixtures/installation.example.yaml'),
@@ -130,12 +118,10 @@ test('the cloud store writes with the federated token, not a stored one', async 
   expect(authorizations).toEqual(['Bearer the-federated-token']);
 });
 
-/** From the manifest's control-plane Kubernetes Target, never the database. */
 test('dns is null when the manifest states no control-plane cluster connection', async () => {
   const yaml = await Bun.file(
     join(import.meta.dir, '../fixtures/installation.example.yaml'),
   ).text();
-  // The fixture seeds no `location` on any vessel and no Target `connection`.
   const manifest = await resolveManifest(parseManifest(yaml, 'test'), {});
 
   const registry = createAdapterRegistry({ manifest, env: {} });

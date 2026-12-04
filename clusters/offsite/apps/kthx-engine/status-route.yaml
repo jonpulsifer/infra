@@ -1,22 +1,15 @@
 ---
-# Catch-all for App names with nothing deployed; the control plane answers with
-# a status page. Any Component's exact hostname outranks this wildcard.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: kthx-apps-status
   namespace: kthx-apps
   annotations:
-    # Holds external-dns off these wildcards, which Terraform owns. Both
-    # spellings: external-dns v0.22.0 changed the prefix with no fallback.
     external-dns.alpha.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
     external-dns.kubernetes.io/controller: lolwtf.ca/kthx-dnsendpoint
 spec:
-  # No sectionName: names arrive over TLS from the lab and over HTTP from the tunnel.
   parentRefs:
     - name: kthx-apps
-  # The dedicated App zone only. Elsewhere this wildcard would answer for names
-  # Terraform or kthx owns, and Cilium splits two routes on one wildcard 50/50.
   hostnames:
     - "*.${KTHX_ENGINE_DOMAIN}"
   rules:

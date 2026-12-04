@@ -3,10 +3,6 @@ using System.Text.Json;
 
 namespace Lookout.Agent;
 
-/// <summary>
-/// Where the policy comes from. C:\ProgramData\Lookout\settings.json overrides
-/// the default, which is the policy on main.
-/// </summary>
 public sealed record AgentSettings(Uri PolicyUrl)
 {
     public const string DefaultPolicyUrl = "https://raw.githubusercontent.com/jonpulsifer/infra/main/apps/lookout/policy/policy.json";

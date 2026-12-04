@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Checks kthx in production end to end on a throwaway site, then deletes it and
-# frees its name. Usage: kthx-verify.sh [name].
-# Needs curl, jq, bun, kubectl with cnpg, the kthx CLI
-# (`bun add -g https://kthx.dev/cli/kthx.tgz`), and Application Default
-# Credentials that may write the sites bucket.
 set -euo pipefail
 
 ZONE=${KTHX_ZONE:-kthx.dev}
@@ -11,8 +6,6 @@ CONTEXT=${KTHX_CONTEXT:-offsite}
 NAMESPACE=${KTHX_NAMESPACE:-kthx}
 CLUSTER=${KTHX_CLUSTER:-kthx-db}
 DATABASE=${KTHX_DATABASE:-kthx}
-# How long a deploy may take to show: the bucket mount caches each file's
-# metadata for about ten seconds.
 FRESH_SECONDS=${KTHX_FRESH_SECONDS:-30}
 
 APEX="https://$ZONE"
@@ -32,7 +25,6 @@ tmp=$(mktemp -d)
 deployed=no
 cleanup() {
   local code=$?
-  # Harmless after the final delete: a missing site deletes nothing.
   if [[ $deployed == yes ]]; then
     (cd "$tmp/v1" && printf '%s\n' "$NAME" | kthx rm --force) >/dev/null 2>&1 || true
   fi
@@ -62,14 +54,12 @@ check() {
   fi
 }
 
-# A unique query string misses any edge cache after a deploy or a delete.
 nonce=0
 fresh() {
   nonce=$((nonce + 1))
   printf '%s?cachebust=%s-%s' "$1" "$$" "$nonce"
 }
 
-# Polls a path until its body holds the text, for at most FRESH_SECONDS.
 shows() {
   local url=$1 text=$2 waited=0
   while ((waited < FRESH_SECONDS)); do
@@ -86,8 +76,6 @@ site_psql() {
     "$CLUSTER" -- -d "$DATABASE" -Atq -v ON_ERROR_STOP=1 -c "$1"
 }
 
-# Deploy 1 has a `404.html` and deploy 2 deletes it, so the status of an
-# unknown path shows from outside which deploy serves.
 mkdir -p "$tmp/v1/about" "$tmp/v2/about"
 echo '<!doctype html><title>smoke</title>deploy one' >"$tmp/v1/index.html"
 echo '<!doctype html>about one' >"$tmp/v1/about/index.html"
@@ -96,8 +84,6 @@ echo '<!doctype html><title>smoke</title>deploy two' >"$tmp/v2/index.html"
 echo '<!doctype html>about two' >"$tmp/v2/about/index.html"
 echo 'console.log("two")' >"$tmp/v2/app.js"
 
-# The CLI's update check writes under XDG_CONFIG_HOME, so this run stays out of
-# the operator's own config.
 export XDG_CONFIG_HOME="$tmp/config"
 export KTHX_ORIGIN="${KTHX_ORIGIN:-$APEX}"
 
@@ -145,8 +131,6 @@ check '  keeps a signed cookie' "$me" "$(jq -r '.id // empty' <"$body")"
 
 echo
 echo "documents"
-# As a browser sends them: a non-GET `/api/*` with an `Origin` must name this
-# host, and a JSON route needs a `content-type`.
 json=(-H "cookie: $cookie" -H "origin: $SITE" -H 'content-type: application/json')
 
 check 'POST /api/db/notes' 201 "$(req POST "$SITE/api/db/notes" "${json[@]}" \
@@ -173,7 +157,6 @@ check 'GET the deleted document' 404 "$(req GET "$SITE/api/db/notes/$doc" \
 
 echo
 echo "realtime"
-# Subscribe, write over HTTP, and wait for the create frame the write fans out.
 # shellcheck disable=SC2016 # the single quotes are the point: this is JavaScript
 saw=$(bun -e '
 const [site, cookie] = Bun.argv.slice(-2);

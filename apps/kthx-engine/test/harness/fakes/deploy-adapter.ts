@@ -1,4 +1,3 @@
-/** A `DeployAdapter` that records each call and replays scripted verdicts. */
 import type {
   DeployAdapter,
   DeployEvent,
@@ -37,36 +36,23 @@ export interface RecordedApply {
   desired: DesiredState;
 }
 
-/** Each `*Throws` makes its method throw the message. */
 export interface FakeDeployAdapterOptions {
   adapter?: TargetAdapter;
   artifactTypes?: readonly ArtifactType[];
-  /** One entry per `apply`; the last repeats once the script runs out. */
   script?: readonly ScriptedAttempt[];
-  /** Overrides on {@link CAPABLE_DISCOVERY} for what `inspect` reports. */
   discovery?: Partial<TargetDiscovery>;
-  /** Checklist items to report unmet, with the sentence behind each. */
   unmet?: Readonly<Partial<Record<Prerequisite, string>>>;
-  /** When set, `inspect` throws this message. */
   unreachable?: string;
-  /**
-   * When set, `inspect` reports the surface absent, as a project with the service
-   * off does, and every prerequisite unmet with this detail.
-   */
   surfaceAbsent?: string;
-  /** The contract forbids `apply` from throwing, but a buggy adapter does. */
   applyThrows?: string;
-  /** When set, `run`, `executions` and `restart` refuse with this. */
   noRuns?: string;
   runThrows?: string;
   restartThrows?: string;
   destroyThrows?: string;
   sweepThrows?: string;
-  /** Fails reading runs while `run` works, as a Role without `list` does. */
   executionsThrows?: string;
 }
 
-/** Passes everything, so a test that excludes a Target names what it lacks. */
 export const CAPABLE_DISCOVERY: TargetDiscovery = {
   arch: ['amd64', 'arm64'],
   gpu: false,
@@ -82,7 +68,6 @@ export const CAPABLE_DISCOVERY: TargetDiscovery = {
   reachableSecretStores: ['gcp-secret-manager'],
 };
 
-/** A fixed time for event stamps. */
 const AT = new Date('2000-01-01T00:00:00.000Z');
 
 const DEFAULT_ATTEMPT: ScriptedAttempt = {
@@ -106,9 +91,7 @@ export class FakeDeployAdapter implements DeployAdapter {
   private readonly script: readonly ScriptedAttempt[];
   private readonly options: FakeDeployAdapterOptions;
   private attempts = 0;
-  /** What `observe` reports, set by `apply` or `place`. */
   private readonly placed = new Map<DeployRef, ObservedState>();
-  /** Each ref's runs, oldest first. */
   private readonly runs = new Map<DeployRef, JobExecution[]>();
 
   constructor(options: FakeDeployAdapterOptions = {}) {
@@ -118,7 +101,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     this.script = options.script?.length ? options.script : [DEFAULT_ATTEMPT];
   }
 
-  /** Places a workload core never applied, as the far side reports it. */
   place(ref: DeployRef, state: ObservedState): void {
     this.placed.set(ref, state);
   }
@@ -127,7 +109,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     return this.placed.size;
   }
 
-  /** Merges into what later `inspect` calls report. */
   discover(discovery: Partial<TargetDiscovery>): void {
     this.options.discovery = { ...this.options.discovery, ...discovery };
   }
@@ -142,7 +123,6 @@ export class FakeDeployAdapter implements DeployAdapter {
       throw new Error(this.options.applyThrows);
     }
 
-    // An undeclared artifact type is a core bug, answered as a `FAILED` verdict.
     if (!this.artifactTypes.includes(desired.artifact.type)) {
       const verdict: DeployVerdict = {
         phase: 'FAILED',
@@ -188,7 +168,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     }
   }
 
-  /** Records a run core never started, as a scheduler would. */
   ran(ref: DeployRef, execution: JobExecution): void {
     this.runs.set(ref, [...(this.runs.get(ref) ?? []), execution]);
   }
@@ -205,7 +184,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     }
     const refusal = this.refusalFor(ref);
     if (refusal !== null) return refusal;
-    // Names only, never values, as real adapters report a run's parameters.
     const names = Object.keys(options.env ?? {});
     const execution: JobExecution = {
       name: `${ref}-run-${(this.runs.get(ref)?.length ?? 0) + 1}`,
@@ -217,7 +195,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     return { kind: 'started', execution };
   }
 
-  /** The detail counts restarts per ref, so a test can tell two presses apart. */
   async restart(_target: DeployTarget, ref: DeployRef): Promise<Restarted> {
     this.restarted.push(ref);
     if (this.options.restartThrows !== undefined) {
@@ -281,7 +258,6 @@ export class FakeDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Shared by `run` and `executions`, so no run starts that cannot be listed. */
   private refusalFor(
     ref: DeployRef,
   ): Extract<JobRuns, { kind: 'none' }> | null {

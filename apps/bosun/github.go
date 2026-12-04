@@ -20,10 +20,7 @@ import (
 	"time"
 )
 
-// githubClient addresses one runner by id and has no list method: GitHub's list
-// keeps unconsumed JIT registrations as ghosts.
 type githubClient interface {
-	// The config expires ~1h from this call if unconsumed, so mint just before boot.
 	GenerateJITConfig(ctx context.Context, repo, name string, labels []string) (runnerID int64, encodedJITConfig string, err error)
 	GetRunner(ctx context.Context, repo string, runnerID int64) (status string, busy bool, err error)
 	DeleteRunner(ctx context.Context, repo string, runnerID int64) error
@@ -33,9 +30,8 @@ const githubAPIBase = "https://api.github.com"
 
 type ghClient struct {
 	httpClient *http.Client
-	// Resolves the bearer for repo; production wires (*appAuth).Token.
-	token func(ctx context.Context, repo string) (string, error)
-	base  string
+	token      func(ctx context.Context, repo string) (string, error)
+	base       string
 }
 
 func newGHClient(auth *appAuth) *ghClient {
@@ -94,8 +90,6 @@ func (c *ghClient) DeleteRunner(ctx context.Context, repo string, runnerID int64
 	return doRequest(ctx, c.httpClient, http.MethodDelete, url, bearer, nil, nil)
 }
 
-// doRequest serves ghClient with an installation token and appAuth with the
-// App's own JWT.
 func doRequest(ctx context.Context, client *http.Client, method, url, bearer string, body, out any) error {
 	var reqBody io.Reader
 	if body != nil {
@@ -132,7 +126,6 @@ func doRequest(ctx context.Context, client *http.Client, method, url, bearer str
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// A >=300 response; callers read statusCode to spot a 404.
 type httpStatusError struct {
 	method, url, status string
 	statusCode          int
@@ -143,26 +136,22 @@ func (e *httpStatusError) Error() string {
 	return fmt.Sprintf("github %s %s: %s: %s", e.method, e.url, e.status, e.body)
 }
 
-// runnerGone treats a 404 from the DELETE itself as success. The method check
-// matters: DeleteRunner's auth calls also 404 when the App is not installed.
 func runnerGone(err error) bool {
 	var se *httpStatusError
 	return errors.As(err, &se) && se.statusCode == http.StatusNotFound && se.method == http.MethodDelete
 }
 
-// appAuth signs App JWTs by hand and caches one installation token per
-// installation until near its ~1h expiry.
 type appAuth struct {
 	appID int64
-	key   *rsa.PrivateKey // read once at construction; never logged
+	key   *rsa.PrivateKey
 
 	httpClient *http.Client
-	base       string           // overridable for tests
-	now        func() time.Time // overridable for tests
+	base       string
+	now        func() time.Time
 
 	mu            sync.Mutex
-	installations map[string]int64      // repo -> installation id
-	tokens        map[int64]cachedToken // installation id -> cached token
+	installations map[string]int64
+	tokens        map[int64]cachedToken
 }
 
 type cachedToken struct {
@@ -171,10 +160,9 @@ type cachedToken struct {
 }
 
 const (
-	jwtClockSkew = 60 * time.Second // iat is backdated for clock drift, as GitHub advises
-	jwtLifetime  = 9 * time.Minute  // GitHub caps exp at 10 minutes from iat; a minute of margin
+	jwtClockSkew = 60 * time.Second
+	jwtLifetime  = 9 * time.Minute
 
-	// A cached token this close to its 1h expiry counts as stale, so none dies mid-call.
 	tokenRefreshMargin = 5 * time.Minute
 )
 
@@ -194,7 +182,6 @@ func newAppAuth(appID int64, privateKeyFile string) (*appAuth, error) {
 	}, nil
 }
 
-// GitHub emits PKCS#1 keys; PKCS#8 is accepted for keys re-exported elsewhere.
 func loadPrivateKey(path string) (*rsa.PrivateKey, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -218,7 +205,6 @@ func loadPrivateKey(path string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// signJWT signs an App JWT by hand: RS256 over base64url(header).base64url(claims).
 func (a *appAuth) signJWT() (string, error) {
 	now := a.now()
 	header, err := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT"})
@@ -242,8 +228,6 @@ func (a *appAuth) signJWT() (string, error) {
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-// Token returns an installation token for repo, cached until its refresh
-// margin. Nothing here is logged.
 func (a *appAuth) Token(ctx context.Context, repo string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -266,8 +250,6 @@ func (a *appAuth) Token(ctx context.Context, repo string) (string, error) {
 	if err != nil {
 		var herr *httpStatusError
 		if errors.As(err, &herr) && herr.statusCode == http.StatusNotFound {
-			// The installation is gone (uninstalled or reinstalled under a new id), so
-			// the next call re-resolves.
 			delete(a.installations, repo)
 			delete(a.tokens, instID)
 		}
@@ -292,8 +274,6 @@ func (a *appAuth) resolveInstallation(ctx context.Context, repo string) (int64, 
 	return resp.ID, nil
 }
 
-// Narrowed to Administration: write, the one permission bosun uses, so a stolen
-// token can do only what bosun does.
 func (a *appAuth) mintInstallationToken(ctx context.Context, instID int64) (cachedToken, error) {
 	jwt, err := a.signJWT()
 	if err != nil {

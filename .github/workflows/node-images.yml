@@ -1,8 +1,4 @@
 name: node-images
-# Builds the NixOS node image, nix/images/node-nixos.nix, signs the UKI on its
-# EFI system partition with the UKI key in 1Password, verifies it against the
-# committed certificate, and publishes the compressed image as an immutable
-# release. A pull request only evaluates the image: the build needs the key.
 on:
   push:
     branches: [main]
@@ -27,7 +23,6 @@ on:
     paths: *paths
   workflow_dispatch:
 
-# An evicted pending run publishes nothing, so runs queue.
 concurrency:
   group: node-images-${{ github.ref }}
   queue: max
@@ -58,8 +53,6 @@ jobs:
           set -euo pipefail
           nix eval --raw ".#packages.x86_64-linux.$ATTRIBUTE.drvPath"
           echo
-      # A pull request proves the image evaluates. A push to main or a
-      # dispatch builds, when the 1Password token is set.
       - name: Decide whether to build
         id: gate
         env:
@@ -90,9 +83,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install the signature and disk tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq sbsigntool mtools zstd
-      # systemd-repart assembles the image under `unshare --map-root-user` inside the Nix
-      # sandbox, and the runner's kernel refuses an unprivileged user namespace by default,
-      # so the build dies writing uid_map without this.
       - name: Allow user namespaces for systemd-repart
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
@@ -111,8 +101,6 @@ jobs:
           UKI_SIGNING_KEY: ${{ env.OP_ITEM }}/uki_signing_key
           UKI_SIGNING_CERT: ${{ env.OP_ITEM }}/uki_signing_cert
 
-      # The private key lives only in this runner's temp directory, and the
-      # loaded certificate must be the committed one.
       - name: Stage the key
         env:
           UKI_SIGNING_KEY: ${{ steps.op.outputs.UKI_SIGNING_KEY }}
@@ -138,9 +126,6 @@ jobs:
           install -m 0644 "$out/$file" "$RUNNER_TEMP/out/${ASSET%.zst}"
           ls -l "$RUNNER_TEMP/out"
 
-      # The UKI sits at the removable path on the first partition of type
-      # ESP. mtools reads and writes the partition in place through the
-      # image offset, so nothing is mounted.
       - name: Sign the UKI in the image
         run: |
           set -euo pipefail
@@ -203,10 +188,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      # Releases in this repository are immutable, and a tag name that an
-      # immutable release used is spent for good. Each build is its own
-      # release, tagged with the run id. The class table pins the asset's URL
-      # and digest, and the install downloads it from here.
       - name: Publish the image
         id: publish
         env:
@@ -232,11 +213,6 @@ jobs:
             echo "Digest: \`$DIGEST\`"
           } >>"$GITHUB_STEP_SUMMARY"
 
-  # fleetd installs only an image pinned by URL and digest, so each build pins
-  # the image it published in clusters/folly/fleet/classes.json, through a pull
-  # request the continuous-delivery App opens and merges, as talos-images.yml
-  # does for the installer. The nixos class must already be in the table: the
-  # pin fills its image fields and adds no class.
   pin:
     needs: build
     if: >-
@@ -251,8 +227,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          # The pull request's checks run only when the identity that opens it
-          # also pushes the branch, so git must not send GITHUB_TOKEN.
           persist-credentials: false
       - name: Mint a continuous-delivery App token
         id: cd-app-token

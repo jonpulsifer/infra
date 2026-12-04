@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rackstat
-          image: ghcr.io/jonpulsifer/rackstat:latest@sha256:bbfbb14e2a03c8147a28ece16ff3ae35cc08398d10238b6ca71d41913ab7d464
+          image: ghcr.io/jonpulsifer/rackstat:latest@sha256:dbf27ea665f5fb9b9b6b328e33346bf8bee459ed400e4f8dab7dc0394d9e4407
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
@@ -35,9 +35,6 @@ spec:
               value: http://prom-stack-kube-prometheus-prometheus.monitoring.svc:9090
             - name: CLUSTER_NAME
               value: ${CLUSTER_NAME}
-            # offsite is its API server by its API_SERVER_HOSTNAME, a Cloudflare
-            # record from its topology: Flux substitutes only this cluster's.
-            # lb is Grafana's VIP, a route the UDM learns by BGP.
             - name: PROBES
               value: wan=1.1.1.1:443,offsite=offsite.lolwtf.ca:6443,lb=10.3.0.66:443
             - name: ROOT_KUSTOMIZATION

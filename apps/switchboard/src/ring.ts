@@ -6,12 +6,6 @@ import type { Log } from './log.ts';
 import { createApp, type MissionDeps, type PersonaDeps } from './server.ts';
 import { readTargets } from './targets.ts';
 
-/**
- * Missions are on only with a token and at least one target; otherwise the
- * route answers 503 and the mission agent is never looked up. A mission agent
- * that cannot be resolved turns missions off rather than failing boot: the
- * alert path must never depend on the game agent existing.
- */
 export async function resolveMission(
   config: Config,
   log: Log,
@@ -36,12 +30,6 @@ export async function resolveMission(
   }
 }
 
-/**
- * The persona routes are on only with a token; each named agent that
- * resolves is editable, and one that does not is logged and left out, so a
- * renamed agent never keeps the ringer from booting. The snapshot needs the
- * GitHub App; without it an edit is live only, and the log says so.
- */
 export async function resolvePersona(
   config: Config,
   log: Log,
@@ -99,17 +87,11 @@ export async function resolvePersona(
   };
 }
 
-/**
- * The ringer: settles the agent id, then serves /ring and /alertmanager. A
- * ConfigError from either step is the caller's to turn into an exit status.
- */
 export async function startRing(
   env: Record<string, string | undefined>,
   log: Log,
 ): Promise<void> {
   const config = readConfig(env);
-  // Settled before the port opens, so a pod that cannot name its agent never
-  // reports ready.
   const agentId = await resolveAgentId(config, { log });
   const mission = await resolveMission(config, log);
   const persona = await resolvePersona(config, log);
@@ -122,8 +104,6 @@ export async function startRing(
   Bun.serve({
     port: config.port,
     hostname: '0.0.0.0',
-    // Headroom over the largest Alertmanager group. Bun refuses a larger body
-    // before buffering it, which the pod's memory limit could not absorb.
     maxRequestBodySize: 1024 * 1024,
     fetch: app.fetch,
   });

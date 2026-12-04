@@ -1,8 +1,3 @@
-/**
- * `createDatastore` provisions a managed Datastore in a vessel, on the one
- * surface there that can host it. Attaching it to an App is `attachDatastore`'s
- * job.
- */
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -23,7 +18,6 @@ export const createDatastoreInput = z
     name: z.string().min(1),
     engine: z.enum(['postgres', 'valkey']),
     vesselId: z.uuid(),
-    /** API only, and not stored: `provision` is called once, from here. */
     storageGiB: z.number().int().min(1).default(10),
   })
   .strict();
@@ -35,7 +29,6 @@ export interface CreateDatastoreResult {
   readonly name: string;
   readonly engine: DatastoreEngine;
   readonly vesselId: string;
-  /** The adapter's handle, which the reconcile loop polls from here on. */
   readonly ref: string;
 }
 
@@ -50,8 +43,6 @@ export const createDatastore: Command<
     return failed('NOT_FOUND', `there is no Vessel with id ${input.vesselId}`);
   }
 
-  // The adapter addresses the surface through its Target. None means the vessel
-  // kind never hosts a database, or its hosting surface was never probed.
   const target = await datastoreSurfaceTargetOf(context.db, vessel);
   if (target === undefined) {
     return failed(
@@ -67,8 +58,6 @@ export const createDatastore: Command<
     );
   }
 
-  // Placement excludes a Target without this capability, which says the cluster
-  // runs the engine's operator, so no Component could use a Datastore here.
   const capabilities = capabilitiesOfRow(target, {
     artifactTypes:
       context.adapters.deploy(target.adapter)?.artifactTypes ?? null,
@@ -91,11 +80,7 @@ export const createDatastore: Command<
     );
   }
 
-  // Inserted first: the far-side object is named after the Datastore, so only
-  // the unique key on (vessel_id, name) can refuse a duplicate.
   const now = context.clock.now();
-  // Each generation of a name archives under its own prefix: the id is new
-  // every time, so a re-created Datastore never meets the old WAL.
   const id = randomUUID();
   const serverName = `${input.name}-${id.slice(0, 8)}`;
   try {
@@ -112,7 +97,6 @@ export const createDatastore: Command<
       updatedAt: now,
     });
   } catch {
-    // The unique key is the only constraint this insert can violate.
     return failed(
       'NOT_DEPLOYABLE',
       `${datastoreVesselLabel(vessel)} already has a Datastore called '${input.name}'`,

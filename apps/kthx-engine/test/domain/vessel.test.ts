@@ -17,7 +17,6 @@ import {
 
 describe('the surfaces a connect probes for', () => {
   test('every kind has something to ask about', () => {
-    // An empty list would let a connect succeed and register no Target.
     for (const kind of VESSEL_KINDS) {
       expect(surfacesToProbe(kind).length).toBeGreaterThan(0);
     }
@@ -32,7 +31,6 @@ describe('the surfaces a connect probes for', () => {
   });
 
   test('reads in one direction, and there is no other', () => {
-    // Nothing maps a surface to its vessel kind; the Target rows answer that.
     expect(Object.keys(exports).sort()).toEqual([
       'DATASTORE_SURFACE_BY_VESSEL_KIND',
       'PROBED_SURFACES_BY_VESSEL_KIND',
@@ -70,8 +68,6 @@ describe('which declared zone an account can serve', () => {
   });
 
   test('a read that established nothing falls back to the head', () => {
-    // A failed read must not stop a deploy; the platform still refuses a bad
-    // zone, with a better sentence.
     expect(servableZone(['private.test', 'public.test'], null)).toBe(
       'private.test',
     );
@@ -118,7 +114,6 @@ describe('what a vessel is asked, by kind and by role', () => {
   });
 
   test('a cluster is asked nothing even as the home', () => {
-    // No code here can read a bucket, store or signing key from a cluster.
     expect(vesselPrerequisitesFor('cluster', ['home'])).toEqual([]);
   });
 

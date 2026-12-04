@@ -1,7 +1,3 @@
-/**
- * `connectRepository` opens a configuration pull request and adopts nothing:
- * `authoritativeCommit` stays null however many times it runs.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { dispatch } from '../../src/commands/registry.ts';
@@ -28,7 +24,6 @@ const database = withIsolatedDatabase();
 
 const NOW = new Date('2026-07-28T12:00:00.000Z');
 
-/** Says `job`, which detection never infers, so a test can tell who answered. */
 const AUTHORED_JOB = [
   'version: 1',
   'component:',
@@ -55,7 +50,6 @@ const proposal: DetectionProposal = {
   watchPaths: ['services/api'],
 };
 
-/** A repository whose root is a Go service and nothing else. */
 const GO_SERVICE = {
   'README.md': 'unconnected',
   'go.mod': 'module example.com/app\n',
@@ -96,7 +90,6 @@ async function context(
   };
 }
 
-/** An operator override, so detection holds still in pull request tests. */
 const input = (fake: FakeGitHub) => ({
   fullName: fake.fullName,
   overrides: [
@@ -159,8 +152,6 @@ describe('connecting a repository', () => {
   });
 
   test('keys the row on the name the host answers with, not the one typed', async () => {
-    // GitHub answers any spelling or old name with the canonical `full_name`;
-    // the row's unique key is case-sensitive and rename-blind.
     const fake = new FakeGitHub({ fullName: 'Example/App' });
     fake.commitFiles('main', { 'README.md': 'unconnected' });
     fake.rename('example/app');
@@ -187,14 +178,11 @@ describe('connecting a repository', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_FOUND');
-    // GitHub answers a missing repository and an unselected one identically.
     expect(result.failure.message).toContain('does not exist');
     expect(result.failure.message).toContain('repository selection');
     expect(await database().db.select().from(repositories)).toEqual([]);
   });
 
-  // The wizard connects a repository it just listed, so NOT_FOUND would be
-  // wrong.
   test('a quota refusal is not a missing repository', async () => {
     const fake = new FakeGitHub();
     fake.rateLimited = true;
@@ -243,7 +231,6 @@ describe('connecting a repository', () => {
       },
     });
 
-    // A null `buildWorkflow` means repositories cannot be connected.
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_DEPLOYABLE');
@@ -258,7 +245,6 @@ describe('connecting a repository', () => {
     const failingFetch = (async (input: any) => {
       const urlStr =
         typeof input === 'string' ? input : (input?.url ?? String(input));
-      // Connect reads the default branch's head before it writes anything.
       const write =
         urlStr.includes('/pulls') ||
         (urlStr.includes('/git/') && !urlStr.endsWith('/git/ref/heads/main'));
@@ -274,7 +260,6 @@ describe('connecting a repository', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.pullRequest).toBeNull();
-    // The error tells a failed pull request from one that was never needed.
     expect(result.value.pullRequestError).toContain('pull request error');
 
     const [row] = await database()
@@ -314,7 +299,6 @@ describe('connecting a repository', () => {
     fake.commitFiles('main', { 'README.md': 'unconnected' });
     const loop = await context(fake);
 
-    // The registry validates input; the handler holds no schema of its own.
     const refused = await dispatch(
       'connectRepository',
       { fullName: 'not-a-full-name', scopes: [] },
@@ -349,10 +333,6 @@ describe('connecting a repository', () => {
   });
 });
 
-/**
- * The command detects at the default branch's current head, so the file it
- * writes describes the code there now.
- */
 describe('connecting a repository without being told what is in it', () => {
   test('detects the root and writes the kthx file it implies', async () => {
     const fake = new FakeGitHub();
@@ -372,7 +352,6 @@ describe('connecting a repository without being told what is in it', () => {
       ['README.md', 'go.mod', WORKFLOW_PATH, DECLARATION_FILE].sort(),
     );
     expect(written['kthx.yaml']).toContain('kind: service');
-    // The body says whether detection or an operator proposed the file.
     expect(fake.pulls[0]?.body).toContain('detection');
   });
 
@@ -398,8 +377,6 @@ describe('connecting a repository without being told what is in it', () => {
 
     expect(result.ok).toBe(true);
     const written = fake.filesAt(fake.head(CONFIG_BRANCH) ?? '');
-    // `apps/lib` is a library and is skipped. `apps/api` has no package.json,
-    // so discovery reads past the workspace list.
     expect(
       Object.keys(written)
         .filter((path) => path.endsWith(DECLARATION_FILE))
@@ -417,7 +394,6 @@ describe('connecting a repository without being told what is in it', () => {
     await connectRepository({ fullName: fake.fullName }, await context(fake));
 
     const written = fake.filesAt(fake.head(CONFIG_BRANCH) ?? '');
-    // Detection would say `service`; the authored file wins.
     expect(written['kthx.yaml']).toContain('kind: job');
   });
 
@@ -433,7 +409,6 @@ describe('connecting a repository without being told what is in it', () => {
     const before = fake.filesAt(base);
     const written = fake.filesAt(fake.head(CONFIG_BRANCH) ?? '');
     expect(written['spindrift.yaml']).toContain('kind: job');
-    // No second file appears beside it to outrank it.
     expect(Object.keys(written).filter((path) => !(path in before))).toEqual([
       WORKFLOW_PATH,
     ]);
@@ -452,8 +427,6 @@ describe('connecting a repository without being told what is in it', () => {
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_DEPLOYABLE');
     expect(result.failure.message).toContain('nothing it knows how to build');
-    // The repo loop would reconcile a scopeless row forever and never find an
-    // App.
     expect(await database().db.select().from(repositories)).toEqual([]);
     expect(fake.pulls).toEqual([]);
   });
@@ -509,14 +482,10 @@ describe('inspecting a repository before connecting it', () => {
         reason: 'Go — go.mod is in this directory',
         frontend: 'railpack',
         dockerfile: null,
-        // Both zero-config build fields travel, so the screen can render the
-        // full file.
         buildCommand: null,
         outputDirectory: null,
         watchPaths: ['.', 'go.mod'],
         declaration: null,
-        // Ruled-out kinds carry a reason, so the creation flow can show them
-        // disabled.
         unavailable: {
           website: 'Go projects build a program, not a directory of files',
           job: 'jobs are asserted, never inferred',
@@ -581,7 +550,6 @@ describe('inspecting a repository before connecting it', () => {
     if (!result.ok) return;
     expect(result.value.scopes[0]).toMatchObject({
       outcome: 'detected',
-      // A Dockerfile sets the frontend, never the kind.
       kind: 'website',
       frontend: 'dockerfile',
       dockerfile: 'Dockerfile',
@@ -642,14 +610,11 @@ describe('inspecting a repository before connecting it', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.failure.code).toBe('NOT_FOUND');
-    // GitHub answers a missing repository and an unselected one identically.
     expect(result.failure.message).toContain('does not exist');
     expect(result.failure.message).toContain('repository selection');
   });
 
   test('a quota refusal is not a missing repository', async () => {
-    // `RATE_LIMITED` and `ACCESS_LOST` stay apart, so a spent quota never reads
-    // as a lost repository.
     const fake = new FakeGitHub();
     fake.rateLimited = true;
 
@@ -731,8 +696,6 @@ describe('listRepositories', () => {
   });
 
   test('a repository the host would not answer about is listed, and says so', async () => {
-    // Listing refreshes each repository from the host, so a failure marks it
-    // stale.
     const fake = new FakeGitHub();
     fake.commitFiles('main', { 'README.md': 'unconnected' });
     await connectRepository(input(fake), await context(fake));
@@ -759,8 +722,6 @@ describe('listRepositories', () => {
       .set({ authoritativeCommit: adopted })
       .where(eq(repositories.id, connected.value.repositoryId));
 
-    // A push the loop has not adopted yet. Refreshing the row must not adopt
-    // it.
     const pushed = fake.commitFiles('main', { 'README.md': 'pushed' });
 
     const result = await listRepositories({}, await context(fake));
@@ -817,8 +778,6 @@ describe('listRepositories', () => {
         repositoryId: '99',
         fullName: 'example/available',
         defaultBranch: 'trunk',
-        // From the manifest's repository host, which an enterprise installation
-        // sets.
         cloneUrl: 'https://git.example.test/example/available.git',
         rowExists: false,
       },

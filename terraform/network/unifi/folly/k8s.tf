@@ -1,11 +1,8 @@
 locals {
-  # UniFi subnets take the gateway-host (.1) form; cidrhost() ignores host bits.
   node_cidr = "${cidrhost(local.topology.K8S_NODE_CIDR, 1)}/${split("/", local.topology.K8S_NODE_CIDR)[1]}"
   lb_cidr   = local.topology.LB_RANGE
   dhcp_cidr = local.topology.K8S_DHCP_CIDR
 
-  # Every node the nodes file declares, from its first install on, keeps its
-  # name and address through a reinstall.
   nodes = yamldecode(file("${path.module}/../../../../clusters/folly/inventory/nodes.yaml")).nodes
 
   static_records = merge(
@@ -31,17 +28,6 @@ resource "unifi_network" "k8s" {
     interface_type = "none"
   }
 
-  # Kea on spore (nix/services/kea.nix) is the network's DHCP server: the
-  # gateway relays each request to spore's bootstrap address and Kea answers
-  # through it, with the same pool, lease, resolvers and boot file this block
-  # carried while the gateway leased the network itself. Each node's Talos
-  # config carries its address statically, so the pool serves only machines
-  # that netboot: firmware PXE, HookOS, and a fresh install's first boot
-  # before it applies its config. It is K8S_DHCP_CIDR, which holds no node's
-  # address. The block stays, disabled, as the rollback: enabled = true here
-  # and false on the relay returns the gateway's own DHCP in one apply. A
-  # removed boot block would stay live on the controller, so it is disabled
-  # in place.
   dhcp_server = {
     enabled   = false
     leasetime = local.one_day
@@ -55,10 +41,6 @@ resource "unifi_network" "k8s" {
     boot        = merge(local.boot_option, { enabled = false })
   }
 
-  # The relay is gateway-originated traffic onto the bootstrap VLAN, so no
-  # policy admits it; spore's own firewall admits UDP 67 on that interface.
-  # Kea's replies come back on the bootstrap VLAN to the router address here,
-  # which the firewall admits ahead of the bootstrap block (firewall.tf).
   dhcp_relay = {
     enabled = true
     servers = [local.boot_server]
@@ -71,8 +53,6 @@ resource "unifi_network" "k8s" {
       ])
       error_message = "A node's address in clusters/folly/inventory/nodes.yaml is inside K8S_DHCP_CIDR, the Kubernetes network's DHCP pool."
     }
-    # node_ports keys by switch port, so a shared port would drop a node silently,
-    # and a shared address would publish two names for one host.
     precondition {
       condition     = length(distinct([for m in values(local.nodes) : m.address])) == length(local.nodes)
       error_message = "Two nodes in clusters/folly/inventory/nodes.yaml share an address."
@@ -84,9 +64,6 @@ resource "unifi_network" "k8s" {
   }
 }
 
-# The nodes' DHCP reservations leave state and stay on the controller, as
-# skip_forget_on_destroy kept them: an AMT in DHCP mode shares its node's MAC
-# and still leases the node's address there. Talos needs none of them.
 removed {
   from = unifi_client.k8s_nodes
 

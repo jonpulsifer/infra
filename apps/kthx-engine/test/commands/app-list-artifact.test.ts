@@ -1,5 +1,3 @@
-// Apps with no config all share one configVersion, so `artifact` must come from
-// the Build's digest to tell them apart.
 import { describe, expect, test } from 'bun:test';
 import { listApps } from '../../src/commands/apps/list.ts';
 import { getAppWorkspace } from '../../src/commands/apps/workspace.ts';
@@ -53,7 +51,6 @@ function context(): CommandContext {
   };
 }
 
-/** One LIVE App on its own artifact, with no config. */
 async function seedLiveApp(
   ctx: CommandContext,
   options: { readonly prefix: string; readonly artifactDigest: string },
@@ -82,7 +79,6 @@ async function seedLiveApp(
   );
   if (!component.ok) throw new Error(component.failure.message);
 
-  // A Target is unique per (vessel, adapter), and this runs twice in one test.
   const vessel = await insertVessel(ctx.db, 'kubernetes', {
     name: `cluster-${crypto.randomUUID()}`,
   });
@@ -108,7 +104,6 @@ async function seedLiveApp(
     })
     .returning();
 
-  // An empty config document still hashes, to the same value for every App.
   const emptyConfigVersion = await configVersionOf([]);
 
   const [deploy] = await ctx.db

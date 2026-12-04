@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CallPanel } from './components/CallPanel.tsx';
 import { Chat } from './components/Chat.tsx';
+import { Instructions } from './components/Instructions.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me, Thread } from './lib/types.ts';
@@ -35,7 +36,6 @@ export function App() {
     }
   }, []);
 
-  // A refresh that fails keeps the app up; only the first load shows errors.
   const refreshMe = useCallback(async () => {
     try {
       setLoad({ kind: 'ready', me: await api.me() });
@@ -85,8 +85,6 @@ function NotListed() {
 
 function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   const [threads, setThreads] = useState<Thread[]>([]);
-  // The open thread rides in the URL hash, so a reload keeps it; the list
-  // refresh fills in the rest of the placeholder.
   const [current, setCurrent] = useState<Thread | null>(() => {
     const id = decodeURIComponent(location.hash.slice(1));
     return id
@@ -102,6 +100,14 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
       : null;
   });
   const [profile, setProfile] = useState(me.person.profile);
+  const [model, setModel] = useState('');
+  const [voiceProfile, setVoiceProfile] = useState('');
+  const selectedVoiceProfile = me.voiceProfiles?.some(
+    ({ id }) => id === voiceProfile,
+  )
+    ? voiceProfile
+    : '';
+  const [showInstructions, setShowInstructions] = useState(false);
   const [sidebar, setSidebar] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -114,12 +120,9 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
       setCurrent((c) => {
         const listed = c && list.find((t) => t.id === c.id);
         if (listed) return listed;
-        // A hash naming a thread the list does not hold opens a new chat.
         return c?.updatedAt === '' ? null : c;
       });
-    } catch {
-      // The list stays as it was; the next refresh tries again.
-    }
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -164,7 +167,7 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
   currentRef.current = currentId;
 
   const startCall = () => {
-    callRef.current = new Call(currentId, {
+    callRef.current = new Call(currentId, selectedVoiceProfile, {
       onState: (state, reason) => {
         if (state !== 'ended') {
           setCall((c) => c && { ...c, state });
@@ -198,6 +201,11 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
 
   const newChat = current === null;
   const profiles = me.profiles.length ? me.profiles : [me.person.profile];
+  const title = `${current?.source ? `${current.source} · ` : ''}${current?.title || 'New chat'}`;
+  const threadProfile = newChat ? me.person.profile : current.profile;
+  const profileLabel = threadProfile === 'default' ? 'Default' : threadProfile;
+  const defaultModel = me.profileModels?.[newChat ? profile : threadProfile];
+  const modelLabel = current?.model || defaultModel || 'Profile default';
 
   return (
     <div className="app">
@@ -209,7 +217,14 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
         onSelect={select}
         onNew={() => select(null)}
         onClose={() => setSidebar(false)}
+        onInstructions={() => {
+          setSidebar(false);
+          setShowInstructions(true);
+        }}
       />
+      {showInstructions && (
+        <Instructions onClose={() => setShowInstructions(false)} />
+      )}
       <main className="main">
         <header className="topbar">
           <button
@@ -220,42 +235,41 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
           >
             <MenuIcon />
           </button>
-          <h1 className="title">
-            {current?.source ? `${current.source} · ` : ''}
-            {current?.title || 'New chat'}
+          <h1 className="title" title={title}>
+            {title}
           </h1>
           {me.fallback && (
             <span
               className="badge warn"
-              title="The main model is out of quota; mate is answering with its fallback model."
+              title="Requests for the main ChatGPT model use its fallback. Other model choices are unaffected."
             >
-              fallback model
+              ChatGPT fallback active
             </span>
           )}
-          {newChat && profiles.length > 1 ? (
-            <select
-              className="profile-picker"
-              aria-label="Profile"
-              value={profile}
-              onChange={(event) => setProfile(event.target.value)}
-            >
-              {profiles.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="badge">
-              {newChat ? me.person.profile : current?.profile}
-            </span>
-          )}
+          {me.person.voice &&
+            !call &&
+            !current?.source &&
+            !!me.voiceProfiles?.length && (
+              <select
+                className="profile-picker"
+                aria-label="Voice profile"
+                value={selectedVoiceProfile}
+                onChange={(event) => setVoiceProfile(event.target.value)}
+              >
+                <option value="">Default voice</option>
+                {me.voiceProfiles.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
           {me.person.voice && !call && !current?.source && (
             <button
               type="button"
               className="icon-button call-button"
               aria-label="Call mate"
-              title="Call mate"
+              title="Call mate (uses a separate voice model)"
               onClick={startCall}
             >
               <PhoneIcon />
@@ -275,12 +289,67 @@ function Home({ me, refreshMe }: { me: Me; refreshMe: () => Promise<void> }) {
             </button>
           </div>
         )}
+        <div className="chat-controls">
+          <div className="chat-control">
+            <span className="chat-control-label">Profile</span>
+            {newChat && profiles.length > 1 ? (
+              <select
+                className="profile-picker"
+                aria-label="Profile"
+                value={profile}
+                onChange={(event) => setProfile(event.target.value)}
+              >
+                {profiles.map((p) => (
+                  <option key={p} value={p}>
+                    {p === 'default' ? 'Default' : p}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="badge" title={profileLabel}>
+                {profileLabel}
+              </span>
+            )}
+          </div>
+          <div className="chat-control">
+            <span className="chat-control-label">Chat model</span>
+            {newChat && (me.models?.length ?? 0) > 0 ? (
+              <select
+                className="profile-picker"
+                aria-label="Chat model"
+                title="Applies when you send the first message"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+              >
+                <option value="">{modelLabel}</option>
+                {me.models?.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                className="badge"
+                title={
+                  newChat
+                    ? modelLabel
+                    : `${modelLabel} · Set when this chat starts`
+                }
+              >
+                {modelLabel}
+              </span>
+            )}
+          </div>
+        </div>
         <Chat
           key={currentId ?? 'new'}
+          personName={me.person.name}
           thread={current}
           profile={
             newChat && profile !== me.person.profile ? profile : undefined
           }
+          model={newChat && model ? model : undefined}
           onCreated={onCreated}
           onTurnEnd={onTurnEnd}
           onError={setFlash}

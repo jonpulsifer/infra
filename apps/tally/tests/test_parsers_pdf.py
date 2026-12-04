@@ -104,7 +104,7 @@ def test_importing_one_parser_first_does_not_hide_the_others(monkeypatch):
     monkeypatch.setattr(registry, "_LOADED", False)
     for name in ("csv_", "ofx", "xlsx", "pdf"):
         monkeypatch.delitem(sys.modules, f"tally.parsers.{name}", raising=False)
-    importlib.import_module("tally.parsers.pdf")  # a direct import registers PdfParser alone
+    importlib.import_module("tally.parsers.pdf")
     assert [type(p).__name__ for p in registry._REGISTRY] == ["PdfParser"]
     names = {type(p).__name__ for p in registry.parsers()}
     assert {"CsvParser", "OfxParser", "XlsxParser", "PdfParser"} <= names

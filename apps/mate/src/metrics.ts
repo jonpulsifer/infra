@@ -21,7 +21,6 @@ import type { Failure, Route, RouteReason } from './route.ts';
 import type { StopReason } from './sandbox.ts';
 import type { InboundDropReason, SurfaceName } from './surface.ts';
 
-/** `brain-failed`: the brain or its store threw, so the harness never reported an end. */
 export type TurnEnd = StopReason | 'brain-failed';
 
 export interface TurnSample {
@@ -29,7 +28,6 @@ export interface TurnSample {
   costUsd?: number | null;
 }
 
-/** How a turn a restart cut off came out. */
 export type TurnResumeResult = 'resumed' | 'lost' | 'discarded';
 
 export type ProviderErrorKind = 'limit' | 'auth' | 'timeout' | 'other';
@@ -44,15 +42,9 @@ export type StoreOp =
 
 export interface ChatgptSignIn {
   readonly signedIn: boolean;
-  /**
-   * When the access token stops working, in epoch ms: its expiry, or when
-   * chatgpt.com refused it, until its rotation gets through. Null while
-   * signed out.
-   */
   readonly expiresAt: number | null;
 }
 
-/** The bounded set a tool's name is counted under. */
 export type ToolLabel = 'bash' | 'read' | 'write' | 'edit' | 'kthx' | 'other';
 
 export function toolLabel(tool: string): ToolLabel {
@@ -67,7 +59,6 @@ export interface Instruments extends HandsInstruments, McpInstruments {
   gatewayClosed(code: number, fatal: boolean): void;
   queueDepth(depth: number, lane: Lane): void;
   turnsRunning(count: number, lane: Lane): void;
-  /** `null` (no App) reports nothing, since a 0 would fire the alert forever. */
   githubAppReady(ready: boolean | null): void;
   turnStarted(profile: string, mode: Mode): void;
   turnEnded(reason: TurnEnd, sample: TurnSample): void;
@@ -75,26 +66,17 @@ export interface Instruments extends HandsInstruments, McpInstruments {
   toolEnded(tool: string, isError: boolean): void;
   providerError(kind: ProviderErrorKind): void;
   storeFailed(op: StoreOp): void;
-  /** An allowlisted human's message that ran nothing and said nothing. */
   inboundDropped(surface: SurfaceName, reason: InboundDropReason): void;
-  /** `null` reports nothing: mate has no credential store, or has not read it yet. */
   chatgpt(state: ChatgptSignIn | null): void;
-  /** One per request for the primary model; `reason` is null on the primary. */
   modelRouted(route: Route, reason: RouteReason | null): void;
-  /** One per request ChatGPT failed, not the ones the breaker sends past it. */
   primaryFailed(reason: Failure): void;
-  /** `null` reports nothing: no fallback, so nothing routes. */
   primaryUp(up: boolean | null): void;
-  /** A message the web surface took, by the registry id of who sent it. */
   webMessage(person: string, kind: WebMessageKind): void;
-  /** A turn refused because its person's day is spent. */
   personCapped(person: string): void;
 }
 
-/** A new thread's first message, or a reply in one. */
 export type WebMessageKind = 'thread' | 'reply';
 
-/** Where an ignored message was, never what it said. */
 export interface IgnoredMessage {
   readonly surface: SurfaceName;
   readonly channelId: string | null;
@@ -102,7 +84,6 @@ export interface IgnoredMessage {
   readonly messageId: string | null;
 }
 
-/** An allowlisted human's message that ran nothing and said nothing: counted, and logged without its words. */
 export function inboundIgnored(
   metrics: Pick<Instruments, 'inboundDropped'>,
   log: Log,
@@ -115,40 +96,26 @@ export function inboundIgnored(
 
 let cached: { provider: MeterProvider; instruments: Instruments } | null = null;
 
-// Module state, so re-minted instruments keep the last readings.
 let latest: { limit: SessionStartLimit; readAt: number } | null = null;
-/** `null` until a preflight has run, and for good where no App is configured. */
 let appReady: boolean | null = null;
-/** One entry per configured bridge, so the gauge is absent without one. */
 const mcp = new Map<string, boolean>();
 let chatgpt: ChatgptSignIn | null = null;
-/** `null` while no router runs, so the gauge is absent without a fallback. */
 let primary: boolean | null = null;
 let live = 0;
 const waiters: Record<Lane, number> = { interactive: 0, automation: 0 };
 const queued: Record<Lane, number> = { interactive: 0, automation: 0 };
 const running: Record<Lane, number> = { interactive: 0, automation: 0 };
-// With no pool configured both stay 0, which keeps a ready-versus-wanted alert
-// quiet.
 let pool = { ready: 0, wanted: 0 };
 
-/**
- * Re-mints when the global MeterProvider changes: the metrics API has no proxy
- * provider, so an instrument minted before the SDK stays a no-op.
- */
 export function getInstruments(): Instruments {
   const provider = metrics.getMeterProvider();
   if (cached?.provider === provider) return cached.instruments;
-  // Names already carry their Prometheus unit and `_total`, so the collector's
-  // exporter passes them through as alerts spell them.
   const meter = provider.getMeter('mate');
   const observe = (
     gauge: ObservableGauge,
     pick: (l: SessionStartLimit) => number,
   ) =>
     gauge.addCallback((result) => {
-      // Past `reset_after` the budget has reset, so a stale low reading would
-      // keep a reserve alert firing.
       if (!latest) return;
       if (Date.now() - latest.readAt >= latest.limit.reset_after) return;
       result.observe(pick(latest.limit));
@@ -172,7 +139,6 @@ export function getInstruments(): Instruments {
     meter.createObservableGauge('mate_discord_session_start_max_concurrency'),
     (l) => l.max_concurrency,
   );
-  // Reported on every collection: MateNotReporting fires on its absence.
   meter
     .createObservableGauge('mate_sandboxes_live')
     .addCallback((result) => result.observe(live));
@@ -204,7 +170,6 @@ export function getInstruments(): Instruments {
       if (chatgpt === null) return;
       result.observe(chatgpt.signedIn ? 1 : 0);
     });
-  // Seconds left at collection time, so the alert needs no clock of its own.
   meter
     .createObservableGauge('mate_chatgpt_token_expiry_seconds', { unit: 's' })
     .addCallback((result) => {
@@ -235,14 +200,12 @@ export function getInstruments(): Instruments {
   const primaryFailures = meter.createCounter(
     'mate_model_primary_failures_total',
   );
-  // `person` is the registry id, never a login.
   const webMessages = meter.createCounter('mate_web_messages_total');
   const personCaps = meter.createCounter('mate_person_capped_turns_total');
   const firstToken = meter.createHistogram(
     'mate_turn_first_token_milliseconds',
     { unit: 'ms' },
   );
-  // USD has no Prometheus unit, so this declares none.
   const cost = meter.createHistogram('mate_turn_cost_usd');
   const mintDuration = meter.createHistogram(
     'mate_mint_duration_milliseconds',
@@ -346,7 +309,6 @@ export function getInstruments(): Instruments {
   return instruments;
 }
 
-/** Defers every mint to the first call, so holding this reference mints nothing. */
 export function lazyInstruments(): Instruments {
   return {
     identifyLimit: (limit) => getInstruments().identifyLimit(limit),

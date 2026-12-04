@@ -1,7 +1,3 @@
-/**
- * A Zod 4 schema described as data, so a form renders whatever keys the schema
- * declares. An `unsupported` node renders as a visible refusal.
- */
 import type { z } from 'zod';
 
 export type FormNode =
@@ -14,41 +10,33 @@ export type FormNode =
   | { readonly kind: 'array'; readonly element: FormNode }
   | {
       readonly kind: 'union';
-      /** `null` for an untagged union. */
       readonly discriminator: string | null;
       readonly variants: readonly FormVariant[];
     }
   | { readonly kind: 'unsupported'; readonly type: string };
 
-/** `url` gets an input the browser validates; other rules stay the schema's. */
 export type StringFormat = 'text' | 'url';
 
 export interface FormField {
   readonly key: string;
   readonly label: string;
   readonly node: FormNode;
-  /** The key may be absent. */
   readonly optional: boolean;
-  /** The key may be present and `null`. */
   readonly nullable: boolean;
-  /** The schema's own `.describe()` text, where it has one. */
   readonly description: string | null;
 }
 
 export interface FormVariant {
   readonly label: string;
-  /** `null` for an untagged union. */
   readonly tag: string | null;
   readonly node: FormNode;
 }
 
-/** Zod 4's `.def`, typed structurally so no internal type is imported. */
 interface Definition {
   readonly type: string;
   readonly shape?: Record<string, unknown>;
   readonly element?: unknown;
   readonly innerType?: unknown;
-  /** A pipe's input schema. */
   readonly in?: unknown;
   readonly options?: readonly unknown[];
   readonly discriminator?: string;
@@ -74,7 +62,6 @@ function descriptionOf(schema: unknown): string | null {
   return typeof described === 'string' ? described : null;
 }
 
-/** A defaulted key may be absent, so `default` counts as optional. */
 function unwrap(schema: unknown): Wrapping {
   let optional = false;
   let nullable = false;
@@ -106,7 +93,6 @@ function unwrap(schema: unknown): Wrapping {
   }
 }
 
-/** `apexZone` → `Apex zone`; `zeroConfigFrontend` → `Zero config frontend`. */
 export function humanize(key: string): string {
   const spaced = key
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -116,7 +102,6 @@ export function humanize(key: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-/** Never throws: a shape it cannot read is `unsupported`, naming the type. */
 export function describeSchema(schema: unknown): FormNode {
   const def = definitionOf(schema);
   if (def === null) return { kind: 'unsupported', type: 'unknown' };
@@ -142,18 +127,12 @@ export function describeSchema(schema: unknown): FormNode {
     case 'union':
       return unionNode(def);
     case 'pipe':
-      // Zod 4 makes `.transform()` a pipe. Its input side is what a document
-      // may say, which is what the form edits.
       return describeSchema(def.in);
     default:
       return { kind: 'unsupported', type: def.type };
   }
 }
 
-/**
- * `z.url()` puts the format on the definition and `z.string().url()` puts it in
- * a check. The manifest schema uses both.
- */
 function stringFormat(def: Definition): StringFormat {
   if (def.format === 'url') return 'url';
   for (const check of def.checks ?? []) {
@@ -198,10 +177,6 @@ function unionNode(def: Definition): FormNode {
   );
 }
 
-/**
- * `T | T[]` is described as `T[]`: the bare arm is another spelling of a
- * one-element list. `null` for any other union.
- */
 function oneOrMany(
   discriminator: string | null,
   variants: readonly FormVariant[],
@@ -211,14 +186,11 @@ function oneOrMany(
   const single = variants.find((variant) => variant.node.kind !== 'array');
   if (list === undefined || single === undefined) return null;
   if (list.node.kind !== 'array') return null;
-  // FormNodes are acyclic and built in one property order, so equal JSON is an
-  // equal shape. This module runs in the browser, so no Bun deep-equal.
   return JSON.stringify(list.node.element) === JSON.stringify(single.node)
     ? list.node
     : null;
 }
 
-/** The arm's index when its discriminator is not a literal. */
 function tagOf(
   node: FormNode,
   discriminator: string,

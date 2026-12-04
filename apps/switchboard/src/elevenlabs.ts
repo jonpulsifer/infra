@@ -1,8 +1,5 @@
 const OUTBOUND_CALL_URL =
   'https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call';
-// The outbound-call endpoint answers once the callee picks up or the ring
-// times out, so a person who takes a while to reach the phone still counts
-// as a placed call. A read of a conversation is quick.
 const CALL_TIMEOUT_MS = 75_000;
 const TIMEOUT_MS = 10_000;
 
@@ -30,7 +27,6 @@ export interface PlaceCallOptions {
   readonly agentPhoneNumberId: string;
   readonly toNumber: string;
   readonly dynamicVariables: Record<string, string>;
-  /** Sent as conversation_config_override when set. */
   readonly conversationConfigOverride?: Record<string, unknown>;
 }
 
@@ -46,11 +42,6 @@ interface OutboundCallResponse {
   sip_call_id?: string;
 }
 
-/**
- * One request, bounded and never retried: a redial is the caller's decision,
- * not this function's. The thrown error never carries the request URL, body
- * or destination number, so a caller can log it as-is.
- */
 export async function placeOutboundCall(
   opts: PlaceCallOptions,
 ): Promise<OutboundCallResult> {
@@ -65,8 +56,6 @@ export async function placeOutboundCall(
       body: JSON.stringify({
         agent_id: opts.agentId,
         agent_phone_number_id: opts.agentPhoneNumberId,
-        // The trunk is voip.ms, which routes 11 digits and answers 404 to a
-        // leading plus. The config and the allow-list stay E.164.
         to_number: opts.toNumber.replace(/^\+/, ''),
         conversation_initiation_client_data: {
           dynamic_variables: opts.dynamicVariables,
@@ -115,7 +104,6 @@ export interface Conversation {
   };
 }
 
-/** One bounded read of a conversation; any failure is null, never a throw. */
 export async function fetchConversation(
   apiKey: string,
   conversationId: string,
@@ -137,7 +125,6 @@ export async function fetchConversation(
 
 const AGENTS_URL = 'https://api.elevenlabs.io/v1/convai/agents';
 
-/** One bounded read of an agent, whole; any failure is null, never a throw. */
 export async function fetchAgent(
   apiKey: string,
   agentId: string,
@@ -157,10 +144,6 @@ export async function fetchAgent(
   }
 }
 
-/**
- * One bounded PATCH of an agent, never retried. The API merges objects, so
- * the body carries only the leaves to change. False on any failure.
- */
 export async function patchAgent(
   apiKey: string,
   agentId: string,
@@ -189,7 +172,6 @@ export interface SimulateOptions {
   readonly apiKey: string;
   readonly agentId: string;
   readonly dynamicVariables: Record<string, string>;
-  /** The system prompt of the simulated callee. */
   readonly calleePrompt: string;
   readonly calleeFirstMessage: string;
   readonly turns: number;
@@ -199,11 +181,6 @@ interface SimulateResponse {
   simulated_conversation?: readonly ConversationTurn[];
 }
 
-/**
- * A text-only rehearsal: ElevenLabs plays the agent against a simulated
- * callee for `turns` turns and returns the transcript shaped like a finished
- * conversation. Null on any failure; nothing is dialled.
- */
 export async function simulateConversation(
   opts: SimulateOptions,
 ): Promise<Conversation | null> {

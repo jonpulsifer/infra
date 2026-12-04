@@ -1,10 +1,4 @@
 # syntax=docker/dockerfile:1
-#
-# The per-thread sandbox mate runs the agent's tools in, through mate-hands.
-# Its tools are baked in because the agent runs as uid 1337 with no root, and
-# HOME is an emptyDir, so a tool the agent installs goes with the sandbox. The
-# build context is the repo root, so the image can compile packages/mate-hands;
-# the root .dockerignore lets in the files copied from this directory.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS base
 
 FROM base AS toolset
@@ -18,23 +12,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # renovate: datasource=github-releases depName=FiloSottile/age
 ARG AGE_VERSION=1.3.2
 # renovate: datasource=github-releases depName=sharkdp/bat
-ARG BAT_VERSION=0.26.1
+ARG BAT_VERSION=0.27.0
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.5
 # renovate: datasource=github-releases depName=cilium/cilium-cli
 ARG CILIUM_CLI_VERSION=0.20.3
-# Must equal the operator's version, the appVersion of the chart that
-# clusters/base/platform/cloudnative-pg/helm-release.yaml pins. Renovate reads
-# it from the chart index and bumps it with the chart, in one pull request.
 # renovate: datasource=custom.cnpg-operator depName=cloudnative-pg/cloudnative-pg
 ARG CNPG_VERSION=1.30.2
 # renovate: datasource=github-releases depName=open-policy-agent/conftest
 ARG CONFTEST_VERSION=0.71.1
-# Must equal d2 in the root mise.toml: `docs:diagrams` commits its output.
 # renovate: datasource=github-releases depName=terrastruct/d2
 ARG D2_VERSION=0.10.0
 # renovate: datasource=github-releases depName=dandavison/delta
-ARG DELTA_VERSION=0.22.0
+ARG DELTA_VERSION=0.23.0
 # renovate: datasource=github-releases depName=eza-community/eza
 ARG EZA_VERSION=0.23.5
 # renovate: datasource=github-releases depName=fluxcd/flux2
@@ -55,7 +45,6 @@ ARG KUBECTL_VERSION=1.37.3
 ARG KUSTOMIZE_VERSION=5.8.3
 # renovate: datasource=github-releases depName=jdx/mise
 ARG MISE_VERSION=2026.11.14
-# No Renovate datasource covers 1Password's CDN, so this pin moves by hand.
 ARG OP_VERSION=2.39.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
 ARG PIXLET_VERSION=0.55.1
@@ -67,19 +56,15 @@ ARG SHELLCHECK_VERSION=0.11.0
 ARG SHFMT_VERSION=3.14.1
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=3.13.3
-# The clusters' Talos API client; keep it on their Talos minor.
 # renovate: datasource=github-releases depName=siderolabs/talos
 ARG TALOSCTL_VERSION=1.14.7
 # renovate: datasource=github-releases depName=terraform-docs/terraform-docs
 ARG TERRAFORM_DOCS_VERSION=0.25.1
-# Must equal opentofu in the root mise.toml: the repo's tasks run this binary
-# in its place.
 # renovate: datasource=github-releases depName=opentofu/opentofu
 ARG TOFU_VERSION=1.13.10
 # renovate: datasource=github-releases depName=mikefarah/yq
 ARG YQ_VERSION=4.54.3
 
-# gh goes to libexec: `gh` on PATH is the wrapper copied in below.
 RUN set -eux; \
     mkdir -p /out/bin /out/libexec; \
     cd "$(mktemp -d)"; \
@@ -137,13 +122,6 @@ RUN set -eux; \
     tar -xzf archive --no-same-owner -C /out/bin tofu; \
     chmod 0755 /out/bin/* /out/libexec/*
 
-# mate-hands, the tool daemon mate execs over one pods/exec stream to run the
-# agent's file and shell calls. mate opens one link per turn, at its first tool
-# call, and shuts it down when the turn ends. It imports only Bun's built-ins,
-# so the toolset's bun compiles it with no install. It has its own stage and
-# layer, so a daemon change leaves the tool layers cached.
-# It starts in HOME, which the agent writes, so it must not load a .env or a
-# bunfig.toml from its working directory.
 FROM toolset AS hands
 COPY packages/mate-hands/src /src/mate-hands
 RUN /out/bin/bun build --compile --minify \
@@ -179,17 +157,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       zip \
     && rm -rf /var/lib/apt/lists/*
 
-# /usr/local/bin, because HOME is an emptyDir at runtime and Debian's
-# /etc/profile resets PATH in login shells, dropping a prepended directory.
 COPY --from=toolset /out/bin/ /usr/local/bin/
 COPY --from=toolset /out/libexec/ /usr/local/libexec/
 
 COPY images/mate-sandbox/gh /usr/local/bin/gh
 
-# The CLI comes from the image that serves it. Renovate moves this pin weekly,
-# so the sandbox can run a build up to a week behind the one the apex serves.
-# It is a Bun bundle: `kthx` on PATH is the shim copied in below, and
-# `kthx upgrade` would install a second copy the shim never runs.
 COPY --from=ghcr.io/jonpulsifer/kthx:latest@sha256:f9a228bb5953297724df9723dd02e8056784c9e77e8fe18b02b29346033c2937 /app/apps/kthx/dist/kthx.tgz /tmp/kthx.tgz
 RUN set -eux; \
     mkdir -m 0755 -p /usr/local/lib/kthx; \
@@ -210,9 +182,6 @@ RUN groupadd -g 1337 agent \
 USER 1337:1337
 WORKDIR /home/agent
 
-# HOME and the XDG roots sit on the pod's emptyDir; mate writes each turn's
-# credentials under HOME through mate-hands. The kthx update check is off
-# because the CLI is root-owned and pinned.
 ENV HOME=/home/agent \
     USER=agent \
     XDG_DATA_HOME=/home/agent/.local/share \
@@ -224,9 +193,6 @@ ENV HOME=/home/agent \
     NO_COLOR=1 \
     KTHX_NO_UPDATE_CHECK=1
 
-# Runs as the sandbox uid, so a binary that cannot start fails the build.
-# cilium, helm, kubectl, kubectl-cnpg, kustomize, pixlet and talosctl reject
-# `--version`; ssh has only `-V`.
 RUN set -eux; \
     for tool in age age-keygen bat bun conftest d2 delta eza flux fzf gh hubble \
                 jq kthx mate-hands mise op promtool shellcheck shfmt \
@@ -244,9 +210,6 @@ RUN set -eux; \
     talosctl version --client >/dev/null; \
     ssh -V 2>/dev/null
 
-# `gh auth token` needs no network. Through the wrapper it must print the token
-# file's contents. It must also fail when mate empties the file between turns,
-# but `set -e` ignores a `!` command, so the build does not enforce that case.
 RUN set -eux; \
     d="$(mktemp -d)"; \
     printf %s 'ghs-a-token' >"$d/token"; \
@@ -258,7 +221,6 @@ RUN set -eux; \
       gh auth token >/dev/null 2>&1; \
     rm -rf "$d"
 
-# mate-hands answers a hello over a pipe as the sandbox uid, and exits at EOF.
 RUN set -eux; \
     d="$(mktemp -d)"; \
     printf '%s\n' '{"id":1,"method":"hello","params":{}}' \
@@ -266,8 +228,5 @@ RUN set -eux; \
     grep -q '"protocol":2' "$d/out"; \
     rm -rf "$d"
 
-# sleep is a keepalive: mate execs a mate-hands daemon for each turn. tini
-# reaps what those daemons orphan and forwards SIGTERM, so a pod delete is
-# prompt.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["sleep", "infinity"]

@@ -1,7 +1,3 @@
-/**
- * A site file's `Content-Type`, from its extension. The bucket stores it with
- * each object, and nginx serves what the bucket says.
- */
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   htm: 'text/html; charset=utf-8',

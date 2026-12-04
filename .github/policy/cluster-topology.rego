@@ -1,8 +1,5 @@
 package main
 
-# Checks the cluster-topology ConfigMap contract. `input` is the conftest
-# --combine shape: an array of {"contents": <ConfigMap>, "path": <file path>}.
-
 import rego.v1
 
 required_keys := {
@@ -21,16 +18,12 @@ required_keys := {
 	"BGP_CILIUM_ASN",
 }
 
-# folly's node addresses are the NetBox export's, so its ConfigMap carries no
-# NODE_ADDRESSES. offsite has no NetBox and must carry it.
 folly_cluster := "folly"
 
 cidr_keys := {"K8S_NODE_CIDR", "CILIUM_POD_CIDR", "SERVICE_CIDR", "CILIUM_NATIVE_ROUTING_CIDR", "LB_RANGE"}
 
-# A DNS label, which is also what the kubelet registers as the node name.
 hostname_pattern := `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`
 
-# Keys are the range names that the overlap denial prints.
 range_kind := {
 	"node_cidrs": "K8S_NODE_CIDR",
 	"pod_cidrs": "CILIUM_POD_CIDR",
@@ -73,7 +66,6 @@ cidr_mask(prefix) := m if {
 	m := bits.lsh(bits.rsh(4294967295, 32 - prefix), 32 - prefix)
 }
 
-# Holds when the host bits of the address are zero.
 is_canonical_cidr(cidr) if {
 	parts := split(cidr, "/")
 	count(parts) == 2
@@ -116,7 +108,6 @@ is_flux_configmap(i) if {
 	d.metadata.namespace == "flux-system"
 }
 
-# Gates every fact-level check below.
 has_flat_string_data(i) if {
 	d := docs[i].contents
 	is_object(d.data)
@@ -135,8 +126,6 @@ all_facts_present(i) if {
 
 dns_entries(facts) := split(facts.CLUSTER_DNS, ",")
 
-# The data stays flat strings, so the hostname-to-address map is a JSON object
-# written as one string.
 node_addresses(facts) := nodes if {
 	json.is_valid(facts.NODE_ADDRESSES)
 	nodes := json.unmarshal(facts.NODE_ADDRESSES)
@@ -278,9 +267,6 @@ deny contains msg if {
 	msg := sprintf("%s: CILIUM_NATIVE_ROUTING_CIDR must contain %s", [doc_path(i), key])
 }
 
-# folly's nodes carry static addresses, so the Kubernetes network's DHCP pool
-# is K8S_DHCP_CIDR, a part of the node prefix that no static address and
-# neither the gateway nor the API server takes.
 has_dhcp_cidr(i) if is_string(doc_data(i).K8S_DHCP_CIDR)
 
 deny contains msg if {
@@ -399,7 +385,6 @@ deny contains msg if {
 	msg := sprintf("%s: NODE_ADDRESSES gives %s to both %s and %s", [doc_path(i), second, first, other])
 }
 
-# One schedulable control plane, reached at its own address: no VIP.
 deny contains msg if {
 	some i, _ in docs
 	all_facts_present(i)

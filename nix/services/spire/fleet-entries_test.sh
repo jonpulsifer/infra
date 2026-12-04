@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Runs the fleetd entry applier against a stub spire-server CLI that keeps its entries and agents in
-# a JSON file, and checks what each run changes. check evaluates its condition after the run, so
-# the conditions are single-quoted and read rc there.
 # shellcheck disable=SC2016,SC2034
 set -euo pipefail
 
@@ -64,8 +61,6 @@ hashA=$(printf 'a%.0s' {1..64})
 hashB=$(printf 'b%.0s' {1..64})
 failures=0
 
-# state <entries> <agents>: an entry is [id, spiffe path, parent path, selectors...] and an agent
-# is [id path, selectors...].
 state() {
   jq -n --argjson e "$1" --argjson a "$2" '
     def sp: {trust_domain: "lolwtf.ca", path: .};
@@ -73,7 +68,6 @@ state() {
     {entries: [$e[] | {id: .[0], spiffe_id: (.[1] | sp), parent_id: (.[2] | sp), selectors: [.[3:][] | sel]}],
      agents: [$a[] | {id: (.[0] | sp), selectors: [.[1:][] | sel], banned: false}]}' >"$STATE"
 }
-# nodes <nodes> [<revoked>]
 nodes() { jq -n --argjson n "$1" --argjson r "${2:-[]}" '{nodes: $n, revoked: $r}' >"$NODES_FILE"; }
 apply() {
   : >"$LOG"
@@ -89,7 +83,6 @@ check() {
     failures=$((failures + 1))
   fi
 }
-# issued <spiffe path> <parent path>: how many entries issue it.
 issued() { jq --arg s "$1" --arg p "$2" '[.entries[] | select(.spiffe_id.path == $s and .parent_id.path == $p)] | length' "$STATE"; }
 agent() { jq -r --arg p "$1" '.agents[] | select(.id.path == $p) | if .banned then "banned" else "live" end' "$STATE"; }
 fpS=$(printf '5%.0s' {1..40})

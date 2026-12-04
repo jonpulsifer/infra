@@ -48,7 +48,6 @@ function overlaps(
 
 describe('what gets drawn', () => {
   test('a Component nothing can reach has no ingress at all', () => {
-    // `reach: none` means the Component has no address at all.
     const { nodes, edges } = topology([component('worker')], []);
     expect(nodes.some((node) => node.id === INGRESS)).toBe(false);
     expect(edges).toHaveLength(0);
@@ -88,8 +87,6 @@ describe('what gets drawn', () => {
 
 describe('a Datastore is attached to the App, not to one Component', () => {
   test('so every Component gets a wire to it', () => {
-    // A Datastore attaches by `datastores.appId`, so its variable lands in
-    // every Component of the App.
     const { edges } = topology(
       [component('web'), component('worker')],
       [datastore('primary')],
@@ -181,8 +178,6 @@ describe('the geometry holds', () => {
   });
 
   test('every label fits the gap it is centred in', () => {
-    // Node cards paint over the wire layer, so a label wider than its gap is
-    // clipped. 5.6px is one character of the 10px mono the label is set in.
     const byId = new Map(busy.nodes.map((node) => [node.id, node]));
     for (const edge of busy.edges) {
       const from = byId.get(edge.from)!;
@@ -193,7 +188,6 @@ describe('the geometry holds', () => {
   });
 
   test('the longest variable either engine can produce still fits', () => {
-    // The gap is sized for this list; a new engine's variable belongs in it.
     const worst = topology([component('web')], [datastore('primary')]);
     const [from, to] = [worst.nodes[0]!, worst.nodes[1]!];
     const gap = to.x - (from.x + from.width);
@@ -204,8 +198,6 @@ describe('the geometry holds', () => {
 });
 
 describe('the highlight only fires where it separates something', () => {
-  // The component's `emphasise` condition, minus its focus check; it is not
-  // exported.
   const touches = (edge: { from: string; to: string }, id: string) =>
     edge.from === id || edge.to === id;
   const emphasises = (

@@ -1,8 +1,3 @@
-/**
- * First-run setup for an unconfigured installation. The steps edit one
- * document, and `configureInstallation` writes it once: each write reconciles
- * Targets.
- */
 import { CircleAlert, PartyPopper, Rocket } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { StepStatus } from '../../../commands/views.ts';
@@ -26,25 +21,17 @@ import {
 } from './installation.tsx';
 import { type RailStep, StepRail } from './step-rail.tsx';
 
-/** One screen: a manifest key to confirm, or the cloud to ask. */
 export type OnboardingAsk = {
   readonly title: string;
   readonly blurb: string;
 } & (
   | {
       readonly kind: 'field';
-      /** Where in the document the answer goes, outermost key first. */
       readonly at: Path;
     }
   | { readonly kind: 'discovery' }
 );
 
-/**
- * In the order asked: the name needs nothing, and discovery can be slow or
- * refuse. The GitHub App is created after the write, from the stored manifest.
- * Each asked key is one `isUnconfiguredInstallation` reads, so answering any
- * one ends onboarding.
- */
 export const ONBOARDING_ASKS: readonly OnboardingAsk[] = [
   {
     kind: 'field',
@@ -68,10 +55,6 @@ export const ONBOARDING_ASKS: readonly OnboardingAsk[] = [
   },
 ];
 
-/**
- * The step asking about `path`, or `-1`. A prefix match, since an issue at
- * `supplyChain.registry.0` belongs to the step asking `supplyChain.registry`.
- */
 export function stepAsking(path: string): number {
   return ONBOARDING_ASKS.findIndex((ask) => {
     if (ask.kind !== 'field') return false;
@@ -80,7 +63,6 @@ export function stepAsking(path: string): number {
   });
 }
 
-/** Schema issues for the current step, which gate Continue. */
 export function stepIssues(document: unknown, step: number): FieldErrors {
   const issues = new Map<string, readonly string[]>();
   for (const [path, messages] of manifestIssues(document)) {
@@ -89,7 +71,6 @@ export function stepIssues(document: unknown, step: number): FieldErrors {
   return issues;
 }
 
-/** The document's answer to one ask, as a line for the rail. */
 function answerTo(document: unknown, ask: OnboardingAsk): string | undefined {
   if (ask.kind !== 'field') return undefined;
   const value = valueAt(document, ask.at);
@@ -97,10 +78,6 @@ function answerTo(document: unknown, ask: OnboardingAsk): string | undefined {
   return Array.isArray(value) ? value.join(', ') : String(value);
 }
 
-/**
- * A walked-past step is `done`, since every value arrives pre-filled. A step
- * the write refused is `failed` wherever it is.
- */
 function railSteps(
   document: unknown,
   errors: FieldErrors,
@@ -120,13 +97,11 @@ function railSteps(
   }));
 }
 
-/** Issues from the last write attempt win a collision with the step check. */
 function merged(errors: FieldErrors, blocking: FieldErrors): FieldErrors {
   if (blocking.size === 0) return errors;
   return new Map([...blocking, ...errors]);
 }
 
-/** The step the hash names, clamped: `#/setup/9` opens the last one. */
 function stepInHash(): number {
   if (typeof location === 'undefined') return 0;
   const asked = /^#\/setup\/(\d+)/.exec(location.hash)?.[1];
@@ -134,11 +109,9 @@ function stepInHash(): number {
   return Math.min(Math.max(at - 1, 0), ONBOARDING_ASKS.length - 1);
 }
 
-/** Session storage, so an unsaved document never outlives its tab. */
 const HELD = 'kthx-engine.setup';
 const OLD_HELD = 'spindrift.setup';
 
-/** Any failure to read the held document starts fresh. */
 function restored(): unknown {
   try {
     const held =
@@ -156,21 +129,14 @@ function remember(document: unknown): void {
   try {
     sessionStorage.setItem(HELD, JSON.stringify(document));
     sessionStorage.removeItem(OLD_HELD);
-  } catch {
-    // Without storage, a reload loses the answers; nothing else breaks.
-  }
+  } catch {}
 }
 
-/** A refused path, named as the question that asks about it. */
 function refusedAs(path: string): string {
   const at = stepAsking(path);
   return ONBOARDING_ASKS[at]?.title ?? path;
 }
 
-/**
- * Names each refused path as the step that asks it. Paths discovery wrote
- * have no step, so they are named as themselves.
- */
 export function refusalSentence(paths: readonly string[]): string {
   const asked = [
     ...new Set(paths.filter((path) => stepAsking(path) >= 0).map(refusedAs)),
@@ -187,13 +153,11 @@ export function refusalSentence(paths: readonly string[]): string {
     .join(' ');
 }
 
-/** `initial` is the manifest the caller already read to find it unconfigured. */
 export function Onboarding({
   initial,
   onDone,
 }: {
   readonly initial: unknown;
-  /** `next` is a path to open, or `null` for the product's first screen. */
   onDone(next: string | null): void;
 }) {
   const [document, setDocument] = useState<unknown>(
@@ -204,8 +168,6 @@ export function Onboarding({
   const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // The step lives in the hash and the document in session storage, so reload
-  // and Back both survive.
   const setStep = (next: number) => {
     const clamped = Math.min(Math.max(next, 0), ONBOARDING_ASKS.length - 1);
     const move = () => {
@@ -213,7 +175,6 @@ export function Onboarding({
       if (typeof location !== 'undefined')
         location.hash = `/setup/${clamped + 1}`;
     };
-    // A view transition where the browser has one; `move` runs either way.
     const view = globalThis.document as
       | { startViewTransition?: (update: () => void) => unknown }
       | undefined;
@@ -233,14 +194,10 @@ export function Onboarding({
   useEffect(() => remember(document), [document]);
 
   const finish = async () => {
-    // Checked here so each issue reaches its field; the command validates
-    // again and has the final say.
     const issues = manifestIssues(document);
     if (issues.size > 0) {
       const paths = [...issues.keys()];
       setErrors(issues);
-      // Back to the step asking the first refused value, since only one step's
-      // control is mounted. Values discovery wrote have no step.
       const asked = paths
         .map(stepAsking)
         .filter((at) => at >= 0)
@@ -296,7 +253,6 @@ export function Onboarding({
   );
 }
 
-/** Stateless, so a test can render any step. */
 export function OnboardingView({
   step,
   document,
@@ -317,7 +273,6 @@ export function OnboardingView({
   onChange(document: unknown): void;
   onStep(step: number): void;
   onFinish(): void;
-  /** A document restored from a file, reported like the final write. */
   onRestored(outcome: SaveOutcome): void;
   onDone(next: string | null): void;
 }) {
@@ -334,8 +289,6 @@ export function OnboardingView({
   const last = step === ONBOARDING_ASKS.length - 1;
   const blocking = stepIssues(document, step);
   const held = [...blocking.values()][0]?.[0];
-  // The discovery step has no form around it, so a submit button would do
-  // nothing.
   const submits = ask.kind !== 'discovery';
   const advance = () => {
     if (blocking.size > 0) return;
@@ -346,14 +299,12 @@ export function OnboardingView({
     document,
     errors: merged(errors, blocking),
     disabled: saving,
-    // One question on screen, so its control takes focus.
     autoFocus: true,
     onChange,
   };
 
   const body = (
     <>
-      {/* Keyed by step, so each question remounts and replays the animation. */}
       <Card key={step} className="motion-safe:animate-rise">
         <CardHeader>
           <Rocket aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
@@ -433,8 +384,6 @@ export function OnboardingView({
     >
       <div>
         {ask.kind === 'discovery' ? (
-          // No form here: the discovery panel submits its own, and forms cannot
-          // nest.
           <div className="flex flex-col gap-6">{body}</div>
         ) : (
           <form
@@ -452,7 +401,6 @@ export function OnboardingView({
   );
 }
 
-/** One asked key, rendered from the manifest schema. */
 function AskedField({
   at,
   form,
@@ -484,10 +432,6 @@ function AskedField({
   return <SchemaFields fields={[field]} at={at.slice(0, -1)} form={form} />;
 }
 
-/**
- * The GitHub App's manifest flow reads the stored manifest, so it can run only
- * after this write. The connections screen runs it.
- */
 function OnboardingDone({
   targets,
   onDone,
@@ -511,8 +455,6 @@ function OnboardingDone({
               <p className="mt-1 text-sm text-muted-foreground">
                 Targets reconciled, in rank order:
               </p>
-              {/* Staggered in rank order, the order the write reconciled them.
-                  A screen reader hears one comma-separated sentence. */}
               <ul className="mt-1 flex flex-wrap gap-x-1 text-sm text-muted-foreground">
                 {targets.map((target, index) => (
                   <li
@@ -553,15 +495,10 @@ function OnboardingDone({
   );
 }
 
-/**
- * No product navigation, since every screen it reaches is empty. The header
- * and rail stay put while the step changes height.
- */
 function OnboardingShell({
   rail,
   children,
 }: {
-  /** Absent on the finished screen. */
   readonly rail?: ReactNode;
   readonly children: ReactNode;
 }) {

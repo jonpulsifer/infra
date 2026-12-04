@@ -1,9 +1,3 @@
-/**
- * The Cloudflare Pages deploy adapter, for public `files` sites. The platform
- * federates no identity, so its account token comes from the environment, and a
- * deployment takes no labels, so the digest and Deploy ride its commit message.
- */
-
 import { type BundleFile, readBundle } from '@repo/archive/bundle';
 import type { FederationOptions } from '@repo/archive/federation';
 import type {
@@ -80,38 +74,21 @@ import {
 } from './assets.ts';
 
 export interface PagesAdapterOptions {
-  /** Mints the account credential per call. */
   readonly token: TokenProvider;
-  /**
-   * The federated cloud token for the artifact registry, kept apart so neither
-   * credential is ever sent to the other's far side.
-   */
   readonly artifactToken: TokenProvider;
-  /**
-   * Signs a short-lived URL for a supplied upload's `gs://` object, or `null`
-   * where none is configured.
-   */
   readonly federation?: FederationOptions | null;
   readonly fetch?: Fetcher;
   readonly now?: () => number;
 }
 
-/** The product's name in a sentence about enabling it. */
 const SERVICE_NAME = 'Cloudflare Pages';
 
-/** The account-wide API root; a Target's `endpoint` overrides it. */
 export const DEFAULT_ENDPOINT = CLOUDFLARE_API_ROOT;
 
-/**
- * The branch a new project is created with. An existing project keeps its own;
- * see {@link PagesDeployAdapter.ensureProject}.
- */
 const PRODUCTION_BRANCH = 'production';
 
-/** The platform's cap on a project name. */
 const PROJECT_NAME_LIMIT = 58;
 
-/** Where the digest and the deploy travel, since a deployment carries no labels. */
 const DIGEST_MARKER = 'kthx-engine-digest=';
 const DEPLOY_MARKER = 'kthx-engine-deploy=';
 const PREVIOUS_DIGEST_MARKER = 'spindrift-digest=';
@@ -125,10 +102,6 @@ interface PagesProject {
   readonly production_branch?: string;
 }
 
-/**
- * The `*_data` blocks hold Cloudflare's reason when issuance fails; the
- * envelope's `errors` is empty for a domain that failed validation.
- */
 interface PagesDomain {
   readonly name?: string;
   readonly status?: string;
@@ -137,16 +110,10 @@ interface PagesDomain {
 }
 
 export interface PagesDomainState {
-  /** Serving now, not merely accepted. */
   readonly serving: boolean;
-  /** Cloudflare's own word for it, for the deploy log. */
   readonly status: string;
 }
 
-/**
- * Statuses that turn `active` on their own once the certificate issues. Any
- * other status but `active`, including one Cloudflare adds later, is a refusal.
- */
 const SETTLING = ['initializing', 'pending'] as const;
 
 function domainState(
@@ -219,8 +186,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       );
     }
 
-    // The account credential authorizes nothing at a registry, so the registry
-    // arm reads with the federated token.
     const staged = artifactAddress(desired.artifact);
     const location =
       fetchableStagedAddress(staged) ??
@@ -250,8 +215,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       return failure;
     }
 
-    // Every create is a new production deployment, so a re-run adopts the one
-    // this Deploy already made unless it failed. Read-then-create is not atomic.
     const existing = await this.findDeployment(
       http,
       connection,
@@ -279,7 +242,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       }
       yield this.events.log(`the bundle holds ${files.length} files`, project);
 
-      // A generator cannot yield from inside the progress callback.
       const lines: string[] = [];
       const uploaded = await uploadAssets({
         client: http,
@@ -345,8 +307,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       );
     }
 
-    // Production always answers on the project's subdomain; a deployment's own
-    // address changes every release.
     const address =
       ensured.value.subdomain === undefined
         ? deployment.url
@@ -356,8 +316,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       phase: 'LIVE',
       ref,
       ...(address === undefined ? {} : { url: address }),
-      // `attachDomain` only lets the name serve here. The deploy loop publishes
-      // the record, which must target the project, not one deployment.
       ...(ensured.value.subdomain === undefined
         ? {}
         : {
@@ -370,10 +328,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /**
-   * What the latest deployment serves. The digest rides the commit message, so a
-   * deployment made elsewhere reports an empty digest and shows as drift.
-   */
   async observe(
     target: DeployTarget,
     ref: DeployRef,
@@ -425,7 +379,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       path: this.projectPath(connection, project),
     });
 
-    // The DELETE's status is not trusted; the read-back decides.
     const read = await http.json<Envelope<PagesProject>>({
       method: 'GET',
       path: this.projectPath(connection, project),
@@ -457,10 +410,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     return { kind: 'none', because: NOTHING_RUNS };
   }
 
-  /**
-   * A Pages Target runs no jobs, so placement never sends one here. It still
-   * refuses in a sentence, for a caller that skips the kind check.
-   */
   async run(_target: DeployTarget, _ref: DeployRef): Promise<StartedRun> {
     return { kind: 'none', because: NOTHING_RUNS };
   }
@@ -473,7 +422,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     return { kind: 'none', because: NOTHING_RUNS };
   }
 
-  /** The checklist, discovery and surface, from one probe. */
   async inspect(target: DeployTarget): Promise<TargetInspection> {
     const connection = this.connectionOf(target);
     if (connection === null) {
@@ -498,12 +446,10 @@ export class PagesDeployAdapter implements DeployAdapter {
     };
   }
 
-  /** Fetch the staged bundle and read it into files. Throws; `apply` catches. */
   private async fetchBundle(
     http: CloudHttp,
     location: string,
   ): Promise<readonly BundleFile[]> {
-    // Errors name `location`, never the signed URL, which is a bearer capability.
     let url: string;
     try {
       url = await fetchableBundleUrl(
@@ -527,7 +473,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       }
       return readBundle(fetched.value);
     }
-    // Anything else is a registry ref, and the bytes are its one layer.
     let layer: Uint8Array<ArrayBuffer>;
     try {
       layer = await pullFilesLayer({
@@ -546,11 +491,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     return readBundle(layer);
   }
 
-  /**
-   * The deployment an earlier attempt of this Deploy created, found by
-   * {@link DEPLOY_MARKER} on the first page. `null` also when the read is
-   * refused, so a flaky list never blocks a deploy.
-   */
   private async findDeployment(
     http: CloudHttp,
     connection: CloudflarePagesAdapterConnection,
@@ -577,10 +517,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     );
   }
 
-  /**
-   * The project, created only if absent. An existing project comes back with
-   * its own production branch.
-   */
   private async ensureProject(
     http: CloudHttp,
     connection: CloudflarePagesAdapterConnection,
@@ -605,8 +541,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       path: `/accounts/${encodeURIComponent(connection.account)}/pages/projects`,
       body: { name: project, production_branch: PRODUCTION_BRANCH },
     });
-    // A 409 is a lost create race; read the project back instead of trusting
-    // the conflict's body.
     if (!created.ok && created.kind === 'status' && created.status === 409) {
       const after = unwrap(
         await http.json<Envelope<PagesProject>>({
@@ -624,10 +558,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     return { ok: true, value: made.value ?? {} };
   }
 
-  /**
-   * One deployment from the uploaded manifest. Only the production `branch`
-   * serves the canonical name; any other branch makes a preview.
-   */
   private async deploy(
     http: CloudHttp,
     connection: CloudflarePagesAdapterConnection,
@@ -639,7 +569,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     const form = new FormData();
     form.append('manifest', JSON.stringify(manifest));
     form.append('branch', branch);
-    // The one free-text field that comes back on a read.
     form.append(
       'commit_message',
       `${DIGEST_MARKER}${desired.artifact.digest} ${DEPLOY_MARKER}${desired.deploy}`,
@@ -658,11 +587,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     return { ok: true, value: created.value };
   }
 
-  /**
-   * Adds the vanity name and reports its status. A 200 does not mean it serves:
-   * a first attach is `initializing` until the certificate issues, which takes
-   * no published time, so the deploy does not wait for it.
-   */
   private async attachDomain(
     http: CloudHttp,
     connection: CloudflarePagesAdapterConnection,
@@ -675,8 +599,6 @@ export class PagesDeployAdapter implements DeployAdapter {
       body: { name: domain },
     });
     if (attached.ok) return domainState(unwrap(attached));
-    // The duplicate refusal's status is undocumented, so a read decides: a name
-    // already here reports its state, and only an absent one keeps the error.
     const read = await http.json<Envelope<PagesDomain>>({
       method: 'GET',
       path: `${this.projectPath(connection, project)}/domains/${encodeURIComponent(domain)}`,
@@ -690,7 +612,6 @@ export class PagesDeployAdapter implements DeployAdapter {
     connection: CloudflarePagesAdapterConnection,
   ): TargetDiscovery {
     return {
-      // An empty `arch` excludes no Target on architecture.
       arch: [],
       gpu: false,
       resourceCeiling: {},
@@ -698,15 +619,10 @@ export class PagesDeployAdapter implements DeployAdapter {
       postgres: false,
       valkey: false,
       egressFiltering: false,
-      // No image is admitted here, and an engine would make `verifiedDeploy`
-      // true of a Target that verifies nothing.
       policyEngine: { installed: false, mode: null },
-      // No process ever writes a line here.
       logHistorySeconds: 0,
       servedHosts: connection.servedHosts ?? [],
-      // Nothing is pulled: the files were uploaded, and the platform holds them.
       reachableRegistries: [],
-      // A site has no runtime to resolve a secret reference with.
       reachableSecretStores: [] as readonly StoreAdapter[],
     };
   }
@@ -741,10 +657,6 @@ export class PagesDeployAdapter implements DeployAdapter {
   }
 }
 
-/**
- * The prerequisite checklist from one probe. `API_TOKEN` stands in for
- * `OIDC_FEDERATION`, since the platform has no federation to check.
- */
 export function pagesChecklist(
   probe: CloudResponse<unknown>,
   account: string,
@@ -752,10 +664,6 @@ export function pagesChecklist(
   return tokenChecklist(probe, subjectOf(account));
 }
 
-/**
- * Whether the probe shows the account carries Pages. Never `absent`: Pages
- * cannot be switched off, and a refusal is not an absence.
- */
 export function pagesSurfaceProbe(
   probe: CloudResponse<unknown>,
   account: string,
@@ -767,10 +675,6 @@ function subjectOf(account: string): TokenChecklistSubject {
   return { service: SERVICE_NAME, vessel: account, noun: 'account' };
 }
 
-/**
- * Why nothing can be fetched: no address, a bundle on one installation's own
- * disk, or only registries this identity cannot read.
- */
 function unfetchableArtifact(
   artifact: Artifact,
   staged: string | null,
@@ -785,10 +689,6 @@ function unfetchableArtifact(
   return `Cloudflare Pages is fed the bytes, and none of the artifact's homes (${hosts}) is a registry this installation's identity can read`;
 }
 
-/**
- * One project per (App, Component), lowercased because the name is a DNS label
- * under the platform's own subdomain.
- */
 export function projectName(desired: DesiredState): string {
   return workloadName(desired, PROJECT_NAME_LIMIT).toLowerCase();
 }
@@ -807,10 +707,6 @@ function parseRef(
   return parseScopedRef(connection.account, 'pages', ref);
 }
 
-/**
- * Neither failed nor deployed is `WAITING`, not `APPLYING`: the bytes are
- * uploaded, and only the platform's own propagation remains.
- */
 function phaseOf(deployment: PagesDeployment): DeployPhase {
   const status = deployment.latest_stage?.status;
   if (status === 'failure' || status === 'canceled') return 'FAILED';
@@ -820,7 +716,6 @@ function phaseOf(deployment: PagesDeployment): DeployPhase {
   return 'WAITING';
 }
 
-/** One marker's value out of the commit message, or `''` where there is none. */
 function markerIn(
   message: string | undefined,
   ...markers: readonly string[]

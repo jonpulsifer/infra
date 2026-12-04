@@ -1,7 +1,3 @@
-/**
- * The GitHub REST API behind the real `GitHubApp`: a small git object store,
- * Actions runs, and the real `Accept` negotiation. Anything else answers 404.
- */
 import { encodeBuildReport } from '../../../src/adapters/build/report.ts';
 import type { Fetcher } from '../../../src/integrations/github/http.ts';
 import { tarball } from '../tar.ts';
@@ -10,7 +6,6 @@ const BASE = 'https://api.git.invalid';
 
 export interface RecordedRequest {
   method: string;
-  /** Path and query, without the base URL. */
   path: string;
   body: unknown;
   authorization: string | null;
@@ -23,7 +18,6 @@ export interface RecordedPullRequest {
   body: string;
   head: string;
   base: string;
-  /** `'open'` until a test calls {@link FakeGitHub.closePullRequest}. */
   state: 'open' | 'closed';
 }
 
@@ -31,7 +25,6 @@ interface StoredCommit {
   tree: string;
   parents: string[];
   message: string;
-  /** `null` when the host cannot match the author to a user. */
   authorLogin: string | null;
   authorName: string;
   authoredAt: string;
@@ -50,28 +43,15 @@ export interface RecordedDispatch {
   inputs: Record<string, string>;
 }
 
-/**
- * A dispatch answers 204 and names no run, so the caller finds the run by its
- * name after `discoveryDelay` list calls, and it ends after `duration` reads.
- */
 export interface FakeActionsOptions {
-  /** List calls before a dispatched run becomes visible. `0` is immediate. */
   discoveryDelay?: number;
-  /** Status reads before the run completes. */
   duration?: number;
-  /** Anything but `success` is a failed build. */
   conclusion?: string;
-  /** The job log for the dispatched spec; the default ends in a valid report. */
   log?: (spec: Record<string, unknown>) => string;
-  /** Anything but 200 withholds the log of a concluded run. */
   logStatus?: number;
-  /** List calls that answer `500` before the endpoint serves. */
   listFailures?: number;
-  /** Status reads that answer `500` before the endpoint serves. */
   statusFailures?: number;
-  /** The caller files the repository has; unset, every dispatch is accepted. */
   callers?: readonly string[];
-  /** Dispatches that answer `500` before the endpoint serves. */
   dispatchFailures?: number;
 }
 
@@ -84,30 +64,20 @@ interface FakeRun {
 }
 
 export interface FakeGitHubOptions {
-  /** `owner/name` of the one repository this host serves. */
   fullName?: string;
   defaultBranch?: string;
-  /** The installation id tokens are minted for. */
   installationId?: string;
-  /** The account that installation sits on. */
   accountLogin?: string;
-  /** Share it with the client under test, so both measure token expiry alike. */
   now?: () => Date;
   actions?: FakeActionsOptions;
 }
 
-/** GitHub installation tokens expire after an hour. */
 const TOKEN_LIFETIME_MS = 60 * 60 * 1000;
 
-/** A hex counter, since a real hash would tie tree assertions to file bytes. */
 function objectId(counter: number): string {
   return counter.toString(16).padStart(40, '0');
 }
 
-/**
- * Draws only the line the real 415 draws: "Must accept 'application/json'",
- * which `application/vnd.github+json` satisfies and `text/plain` does not.
- */
 function acceptsJson(accept: string | null): boolean {
   if (accept === null || accept.trim() === '') return true;
   return accept.split(',').some((entry) => {
@@ -122,7 +92,6 @@ function acceptsJson(accept: string | null): boolean {
 }
 
 export class FakeGitHub {
-  /** The current `owner/name`; {@link FakeGitHub.rename} moves it. */
   fullName: string;
   readonly installationId: string;
   readonly accountLogin: string;
@@ -134,15 +103,9 @@ export class FakeGitHub {
 
   defaultBranch: string;
 
-  /**
-   * Every call but a token mint answers 404, as a removed, deleted or suspended
-   * installation does.
-   */
   accessLost = false;
-  /** Set to answer every call with a quota refusal. */
   rateLimited = false;
 
-  /** Names this repository answered to before a {@link FakeGitHub.rename}. */
   private readonly previousNames = new Set<string>();
   private readonly blobs = new Map<string, string>();
   private readonly trees = new Map<string, Map<string, string>>();
@@ -196,7 +159,6 @@ export class FakeGitHub {
     return files;
   }
 
-  /** Commits exactly these files onto a branch, with no base tree. */
   commitFiles(
     branch: string,
     files: Record<string, string>,
@@ -225,22 +187,16 @@ export class FakeGitHub {
     return commit;
   }
 
-  /** Closes a pull request without merging it. */
   closePullRequest(number: number): void {
     const pull = this.pulls.find((candidate) => candidate.number === number);
     if (pull !== undefined) pull.state = 'closed';
   }
 
-  /**
-   * The old name keeps answering with the new `full_name`, since `fetch` follows
-   * the host's 301 before the client sees a body.
-   */
   rename(fullName: string): void {
     this.previousNames.add(this.fullName);
     this.fullName = fullName;
   }
 
-  /** Pointing a branch back at an older commit models the API lagging a push. */
   setHead(branch: string, commit: string): void {
     this.branches.set(branch, commit);
   }
@@ -267,7 +223,6 @@ export class FakeGitHub {
     return new Response('{"message":"Not Found"}', { status: 404 });
   }
 
-  /** The host's own 415 body. */
   private unsupportedMediaType(accept: string | null): Response {
     return this.json(
       {
@@ -298,8 +253,6 @@ export class FakeGitHub {
       });
     }
 
-    // Minting presents the App JWT, so it precedes the access check: an App that
-    // lost a repository can still mint.
     const minting = url.pathname.match(
       /^\/app\/installations\/([^/]+)\/access_tokens$/,
     );
@@ -319,7 +272,6 @@ export class FakeGitHub {
 
     if (this.accessLost) return this.notFound();
 
-    // A bare array, as the real endpoint answers.
     if (url.pathname === '/app/installations' && request.method === 'GET') {
       return this.json([
         {
@@ -370,7 +322,6 @@ export class FakeGitHub {
     );
   };
 
-  /** Whether a run is over, and how: cancelled wins over the scripted end. */
   private concluded(run: FakeRun): {
     done: boolean;
     conclusion: string | null;
@@ -413,7 +364,6 @@ export class FakeGitHub {
       const spec = JSON.parse(inputs.spec ?? '{}') as Record<string, unknown>;
       this.runs.push({
         id: this.runNumber,
-        // What the caller workflow's `run-name` produces.
         name: `kthx ${inputs.correlation ?? ''}`,
         reads: 0,
         log: this.actions.log(spec),
@@ -436,7 +386,6 @@ export class FakeGitHub {
           name: run.name,
           status: 'queued',
           conclusion: null,
-          // A cancel from outside the dispatching process reads this.
           html_url: `https://github.com/${this.fullName}/actions/runs/${run.id}`,
         })),
       });
@@ -463,7 +412,6 @@ export class FakeGitHub {
     if (cancel && method === 'POST') {
       const run = this.runs.find((each) => each.id === Number(cancel[1]));
       if (run === undefined) return this.notFound();
-      // A concluded run answers 409, as the host does.
       if (this.concluded(run).done) {
         return this.json({ message: 'Cannot cancel a workflow run' }, 409);
       }
@@ -498,8 +446,6 @@ export class FakeGitHub {
 
     const log = rest.match(/^\/actions\/jobs\/(\d+)\/logs$/);
     if (log && method === 'GET') {
-      // It negotiates as JSON but answers with plain text. The real API refuses
-      // a non-JSON `Accept` before looking up the job.
       if (!acceptsJson(accept)) return this.unsupportedMediaType(accept);
       const run = this.runs.find((each) => each.id === Number(log[1]));
       if (run === undefined) return this.notFound();
@@ -528,7 +474,6 @@ export class FakeGitHub {
         : this.json({ object: { sha: commit } });
     }
 
-    // A tree or commit id, as the real endpoint takes; `recursive` flattens.
     const gitTree = rest.match(/^\/git\/trees\/(.+)$/);
     if (gitTree) {
       const requested = decodeURIComponent(gitTree[1] ?? '');
@@ -565,8 +510,6 @@ export class FakeGitHub {
       const requested = decodeURIComponent(commit[1] ?? '');
       const resolved = this.branches.get(requested) ?? requested;
       const stored = this.commits.get(resolved);
-      // The git commit under `commit`, and the host's matched user, or `null`,
-      // under `author`.
       return stored === undefined
         ? this.notFound()
         : this.json({
@@ -588,8 +531,6 @@ export class FakeGitHub {
       const at = this.branches.get(ref) ?? ref;
       const file = this.filesAt(at)[decodeURIComponent(contents[1] ?? '')];
       if (file === undefined) return this.notFound();
-      // Raw bytes only for the raw media type; otherwise JSON with the file in
-      // base64.
       return accept === 'application/vnd.github.raw'
         ? new Response(file)
         : this.json({
@@ -604,8 +545,6 @@ export class FakeGitHub {
       const at = decodeURIComponent(archive[1] ?? '');
       if (!this.commits.has(at)) return this.notFound();
       this.tarballs.push(at);
-      // A gzipped tar wrapping the tree in `owner-repo-sha/`, as GitHub serves
-      // it and the build routes unwrap it.
       const root = `${this.fullName.replace('/', '-')}-${at.slice(0, 7)}`;
       const files = this.filesAt(at);
       return new Response(
@@ -620,7 +559,6 @@ export class FakeGitHub {
       );
     }
 
-    // Before the listing below, which `startsWith` would also match.
     const onePull = rest.match(/^\/pulls\/(\d+)$/);
     if (onePull) {
       const pull = this.pulls.find(
@@ -686,7 +624,6 @@ export class FakeGitHub {
         tree: String(body.tree ?? ''),
         parents: (body.parents ?? []) as string[],
         message: String(body.message ?? ''),
-        // The host attributes a commit the App makes to its bot user.
         authorLogin: `${this.accountLogin}[bot]`,
         authorName: this.accountLogin,
         authoredAt: this.now().toISOString(),
@@ -697,7 +634,6 @@ export class FakeGitHub {
     const update = rest.match(/^\/git\/refs\/heads\/(.+)$/);
     if (update && method === 'PATCH') {
       const name = decodeURIComponent(update[1] ?? '');
-      // The host answers 422 for a missing ref, where a 404 is easy to assume.
       if (!this.branches.has(name)) {
         return this.json({ message: 'Reference does not exist' }, 422);
       }
@@ -712,7 +648,6 @@ export class FakeGitHub {
     }
 
     if (rest === '/pulls' && method === 'POST') {
-      // GitHub refuses a second open pull request for one head.
       const head = String(body.head ?? '');
       if (this.pulls.some((p) => p.head === head && p.state === 'open')) {
         return this.json({ message: 'Validation Failed' }, 422);
@@ -730,7 +665,6 @@ export class FakeGitHub {
       return this.json(pull, 201);
     }
 
-    // A second connect rewrites the open pull request on its branch.
     const editPull = rest.match(/^\/pulls\/(\d+)$/);
     if (editPull && method === 'PATCH') {
       const number = Number(editPull[1]);
@@ -745,10 +679,6 @@ export class FakeGitHub {
   }
 }
 
-/**
- * A fresh RSA keypair: the private half as PEM, PKCS#8 or the PKCS#1 GitHub hands
- * out, and the public half as a WebCrypto key for verifying a JWT.
- */
 export async function testAppKey(
   format: 'pkcs8' | 'pkcs1' = 'pkcs8',
 ): Promise<{ pem: string; publicKey: CryptoKey }> {
@@ -778,7 +708,6 @@ export async function testAppKey(
   };
 }
 
-/** A green run's log, whose report echoes the dispatched bundle digest. */
 function defaultBuildLog(spec: Record<string, unknown>): string {
   const digest = `sha256:${'a'.repeat(64)}`;
   const destination = String(spec.destination ?? 'registry.invalid/app');

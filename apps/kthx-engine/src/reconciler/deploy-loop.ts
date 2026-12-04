@@ -1,8 +1,3 @@
-/**
- * Claims Deploy intents, runs each through its adapter to a verdict, and reads
- * converged releases back for drift and soak. It polls; an optional `wakeup`
- * can only shorten a sleep.
- */
 import {
   and,
   asc,
@@ -73,35 +68,22 @@ import {
 
 export interface DeployLoopContext {
   readonly db: Database;
-  /**
-   * `dns` publishes vanity records for platform-named Targets; `kthx` holds the
-   * names minted under its site zone.
-   */
   readonly adapters: Pick<AdapterRegistry, 'deploy' | 'dns' | 'kthx'>;
   readonly clock: Clock;
   readonly manifest: InstallationManifest;
 }
 
-// `PENDING` is a developer waiting. `APPLYING` and `WAITING` outlive a pass
-// only when a reconciler died mid-attempt.
 const UNSETTLED: readonly DeployPhase[] = ['PENDING', 'APPLYING', 'WAITING'];
 const IN_FLIGHT: readonly DeployPhase[] = ['APPLYING', 'WAITING'];
 
-/** An in-flight phase untouched for this long is reclaimable. */
 export const DEFAULT_CLAIM_TIMEOUT_MS = 15 * 60_000;
 
-// Keeps `updated_at` moving while an adapter emits only logs, which write no
-// row, so a slow but healthy apply is not reclaimed.
 export const DEPLOY_HEARTBEAT_MS = 60_000;
 
-// Three times the adapters' ten-minute convergence deadline. Past it the lease
-// stops renewing, so a hung call is reclaimed; `attempt_id` fences its writes.
 export const DEPLOY_ATTEMPT_MAX_MS = 30 * 60_000;
 
 export interface LoopIntervals {
-  /** While anything is unsettled. */
   readonly fastMs: number;
-  /** Otherwise. Still seconds, because this is time to pickup. */
   readonly slowMs: number;
 }
 
@@ -110,13 +92,8 @@ export const DEFAULT_INTERVALS: LoopIntervals = {
   slowMs: 2_000,
 };
 
-// Minutes: a drift pass costs one adapter round trip per live release.
 export const DEFAULT_DRIFT_INTERVAL_MS = 5 * 60_000;
 
-// The first drift pass at least this long after `LIVE` judges the soak, so the
-// judgement can arrive up to one drift interval late.
-// ponytail: pull the next observation forward to the earliest open window, at
-// one more select per pass, if that lateness ever matters.
 export const DEPLOY_SOAK_MS = 2 * 60_000;
 
 export function intervalFor(
@@ -128,10 +105,6 @@ export function intervalFor(
     : intervals.slowMs;
 }
 
-/**
- * Read after each pass: a pass returns only terminal outcomes, and an intent
- * may have arrived while it ran.
- */
 export async function unsettledPhases(
   context: DeployLoopContext,
 ): Promise<readonly DeployPhase[]> {
@@ -142,10 +115,6 @@ export async function unsettledPhases(
   return rows.map((row) => row.phase);
 }
 
-/**
- * The row lock lasts only until `APPLYING` is written. The phase is then a
- * lease that blocks the pair until it goes stale, and a stale one is retried.
- */
 export async function claimNextDeploy(
   context: DeployLoopContext,
 ): Promise<Deploy | null> {
@@ -172,7 +141,6 @@ export async function claimNextDeploy(
               lte(deploys.updatedAt, staleBefore),
             ),
           ),
-          // A recent in-flight Deploy owns this Component@Target.
           notExists(
             tx
               .select({ id: activeDeploys.id })
@@ -188,16 +156,12 @@ export async function claimNextDeploy(
           ),
         ),
       )
-      // Oldest first, so intents for one Component@Target apply in order.
       .orderBy(asc(deploys.id))
       .limit(1)
-      // Locks the pair's desired row, so a replica skips the whole pair and
-      // never claims a newer intent for the same workload.
       .for('update', { of: componentTargetDesired, skipLocked: true });
 
     if (row === undefined) return null;
 
-    // Only a fresh `PENDING` counts as pickup; a reclaimed lease is a retry.
     if (row.deploy.phase === 'PENDING') {
       reconcilerPickupLatency.record(
         (now.getTime() - row.deploy.createdAt.getTime()) / 1000,
@@ -205,8 +169,6 @@ export async function claimNextDeploy(
       );
     }
 
-    // The lock ends with this transaction; the attempt id then tells the holder
-    // from a predecessor whose lease was reclaimed.
     const attemptId = crypto.randomUUID();
     await tx
       .update(deploys)
@@ -232,7 +194,6 @@ interface AttemptSubject {
   readonly adapter: DeployAdapter;
 }
 
-/** Backend-neutral: every adapter renders its own resources from this. */
 export function desiredStateFor(
   subject: AttemptSubject,
   manifest: InstallationManifest,
@@ -240,17 +201,12 @@ export function desiredStateFor(
   const { deploy, app, component, build, target } = subject;
   return {
     deploy: String(deploy.id),
-    // What this intent pinned, never re-read from `components`, so an edit
-    // made after the intent cannot change what it places.
     ...deploy.desired,
-    // Immutable: `checkDeployable` admits only a `SUCCEEDED` Build.
     artifact: {
       type: build.artifactType,
       digest: build.artifactDigest ?? '',
       refs: build.artifactRefs ?? [],
     },
-    // Derived from the Component's row, so a rollback never takes back a
-    // bookmarked name.
     hostname: hostnameFor({
       app: app.name,
       component: deploy.desired.component,
@@ -265,15 +221,10 @@ export function desiredStateFor(
 
 export interface AttemptOutcome {
   readonly deployId: number;
-  /** `LOST`: the claim was reclaimed, so this attempt wrote no verdict. */
   readonly phase: 'LIVE' | 'FAILED' | 'LOST';
   readonly url: string | null;
 }
 
-/**
- * Phases come only from the adapter, and a throw becomes an `INTERNAL` verdict.
- * Every write is fenced on the claim's attempt id; a lost lease abandons.
- */
 export async function runAttempt(
   context: DeployLoopContext,
   deploy: Deploy,
@@ -290,8 +241,6 @@ export async function runAttempt(
   const desired = desiredStateFor(subject, context.manifest);
   const targetRef = deployTargetOf(subject.target, subject.vessel);
 
-  // The reservation `setComponentVanity` enforces, for names it never checks:
-  // canonical names, and vanity labels stored without that check.
   const shadowed = ownHostnameMintedIn(
     desired.hostname,
     installationHostnames(context.manifest.controlPlane),
@@ -304,9 +253,6 @@ export async function runAttempt(
     });
   }
 
-  // The edits refuse a name another Component holds. This catches the rest:
-  // canonical names, which no edit mints, and rows written past the edits. The
-  // older Component keeps the name, so one of the two deploys.
   const clash = await nameClash(
     context.db,
     context.manifest.dns.zones,
@@ -341,14 +287,11 @@ export async function runAttempt(
   let cancelledBy: string | null = null;
   const refreshUntil = context.clock.now().getTime() + DEPLOY_ATTEMPT_MAX_MS;
   const heartbeat = setInterval(() => {
-    // Past the cap the lease stops renewing, but the ownership check goes on:
-    // only those later ticks can see a reclaim and set `lost`.
     const refreshLease = context.clock.now().getTime() < refreshUntil;
     void heartbeatAttempt(context, deploy.id, attemptId, refreshLease).then(
       (held) => {
         if (!held) lost = true;
       },
-      // A failed write is not a lost lease; the next tick asks again.
       () => {},
     );
   }, DEPLOY_HEARTBEAT_MS);
@@ -359,7 +302,6 @@ export async function runAttempt(
     let next = await stream.next();
     while (!next.done) {
       if (lost) {
-        // `return` runs the adapter's `finally` blocks; its verdict is unused.
         await stream.return({
           phase: 'FAILED',
           reason: 'INTERNAL',
@@ -367,12 +309,8 @@ export async function runAttempt(
         });
         return abandon(context, attempt);
       }
-      // Checked per event: `stream.return` cannot interrupt a pending `next()`,
-      // so an adapter that never yields is ended only by the lease cap.
       cancelledBy ??= await cancelRequestOn(context, deploy.id, attemptId);
       if (cancelledBy !== null) {
-        // The reclaim's tear-down. An adapter that mints a deployment per
-        // create stops watching it, and the platform may still finish it.
         await stream.return({
           phase: 'FAILED',
           reason: 'INTERNAL',
@@ -401,7 +339,6 @@ const RECLAIMED_SENTENCE =
   'this attempt lost its claim to another reconciler and wrote nothing; ' +
   'the attempt that holds the claim reports what happened';
 
-/** Logged, so a fenced-out attempt does not read as a rollout that stopped. */
 async function abandon(
   context: DeployLoopContext,
   attempt: { appId: string; componentId: string; deployId: number },
@@ -417,10 +354,6 @@ function cancelledSentence(by: string): string {
   return `cancelled by ${by}`;
 }
 
-/**
- * Who asked this attempt to stop, or `null`. Fenced: a request on a reclaimed
- * row is the new holder's to honour.
- */
 async function cancelRequestOn(
   context: DeployLoopContext,
   deployId: number,
@@ -435,7 +368,6 @@ async function cancelRequestOn(
   return row?.by ?? null;
 }
 
-/** No `reason` or blame: a cancellation indicts neither side. */
 async function settleCancelled(
   context: DeployLoopContext,
   subject: AttemptSubject,
@@ -472,10 +404,6 @@ async function settleCancelled(
   return { deployId, phase: 'FAILED', url: null };
 }
 
-/**
- * `false` when the Deploy is gone or another attempt holds it. With
- * `refreshLease` off it only checks, for an attempt past the lease cap.
- */
 export async function heartbeatAttempt(
   context: DeployLoopContext,
   deployId: number,
@@ -517,8 +445,6 @@ async function absorb(
     ...(event.reason === undefined ? {} : { reason: event.reason }),
   });
 
-  // Only non-terminal phases come from the stream; the terminal one is written
-  // once, with the verdict, so the row cannot disagree with it.
   if (event.phase === 'APPLYING' || event.phase === 'WAITING') {
     await context.db
       .update(deploys)
@@ -527,18 +453,10 @@ async function absorb(
   }
 }
 
-/**
- * Every write an attempt makes to its Deploy row goes through this; zero rows
- * matched is the refusal. No claim mints `''`, so a null id matches no row.
- */
 function fencedOn(deployId: number, attemptId: string | null) {
   return and(eq(deploys.id, deployId), eq(deploys.attemptId, attemptId ?? ''));
 }
 
-/**
- * Fenced ({@link fencedOn}): a reclaimed attempt ends in {@link abandon} and
- * cannot write its verdict over the holder's.
- */
 async function settle(
   context: DeployLoopContext,
   subject: AttemptSubject,
@@ -555,12 +473,9 @@ async function settle(
   };
 
   if (verdict.phase === 'LIVE') {
-    // A platform that names its own address returns it; else core's stands.
     const canonicalUrl =
       verdict.url ?? displayUrl({ canonical: desired.hostname.canonical });
 
-    // Screens print the vanity, but only where this deploy publishes it: a
-    // cluster release, or a Target that reported an `address` to point it at.
     const publishesVanity =
       coreMintsCanonical(subject.target.adapter) ||
       verdict.address !== undefined;
@@ -577,8 +492,6 @@ async function settle(
         blame: null,
         detail: null,
         debug: null,
-        // A deploy that was just applied is what was asked for. Left
-        // set, a previous attempt's drift would follow the new release around.
         driftedAt: null,
         observedDigest: desired.artifact.digest,
         updatedAt: now,
@@ -592,7 +505,6 @@ async function settle(
       phase: 'LIVE',
     });
 
-    // A cluster release publishes its own record; other Targets need one here.
     if (!coreMintsCanonical(subject.target.adapter)) {
       await publishVanityRecord(context, attempt, desired, verdict);
     }
@@ -601,7 +513,6 @@ async function settle(
   }
 
   const diagnosis = diagnosisOf(verdict);
-  // Cluster events expire in about an hour, so this is the only lasting copy.
   const settled = await context.db
     .update(deploys)
     .set({
@@ -619,11 +530,9 @@ async function settle(
     reason: verdict.reason,
   });
 
-  // `exposure` is never touched on red: the previous release is still serving.
   return { deployId, phase: 'FAILED', url: null };
 }
 
-/** Never fails a LIVE deploy: a DNS error goes to the attempt log. */
 async function publishVanityRecord(
   context: DeployLoopContext,
   attempt: { appId: string; componentId: string; deployId: number },
@@ -643,13 +552,9 @@ async function publishVanityRecord(
 
   const handle = dnsHandleFor(desired.app, desired.component);
 
-  // A cleared vanity, or a label on a Component that does not serve, withdraws
-  // its record; idempotent when none was published.
   if (desired.hostname.vanity === undefined) {
     try {
       await dns.withdraw(handle);
-      // External-dns never owns an apex record (`isApexName`), so a bare domain
-      // keeps resolving after this.
       await recordDeployEvent(context.db, attempt, {
         type: 'log',
         line:
@@ -683,8 +588,6 @@ async function publishVanityRecord(
       target: verdict.address.target,
       proxied: verdict.address.proxied,
     });
-    // An apex is create-once: external-dns has no ownership marker for it and
-    // drops every later update.
     const apex = isApexName(
       desired.hostname.vanity,
       context.manifest.dns.zones,
@@ -710,29 +613,19 @@ export interface DriftReport {
   readonly deployId: number;
   readonly drifted: boolean;
   readonly observedDigest: string | null;
-  /** Why the platform will not converge, when that is the drift. */
   readonly driftDetail: string | null;
 }
 
-/**
- * Reports drift and never corrects it: re-converging is a Deploy somebody
- * presses, so a deliberate manual change survives.
- */
 export async function observeConverged(
   context: DeployLoopContext,
 ): Promise<readonly DriftReport[]> {
   const now = context.clock.now();
-  // Only the release each pair's desired row names: a superseded row stays LIVE
-  // but is not what serves, and would read as drift forever.
   const live = await context.db
     .select({ deploy: deploys })
     .from(componentTargetDesired)
     .innerJoin(deploys, eq(deploys.id, componentTargetDesired.desiredDeployId))
     .where(eq(deploys.phase, 'LIVE'));
 
-  // Concurrent, so the pass costs the slowest Target.
-  // ponytail: unbounded fan-out, add a concurrency cap if an installation ever
-  // carries enough placements to make that a thundering herd.
   const reports = (
     await Promise.all(
       live.map(({ deploy }) => observeOne(context, deploy, now)),
@@ -757,13 +650,10 @@ async function observeOne(
       deploy.ref,
     );
   } catch {
-    // An unreachable Target has not drifted.
     return null;
   }
   const observed = state?.artifactDigest ?? null;
 
-  // Measured from the row's last write, the `LIVE` verdict for a fresh release.
-  // Judged before the drift write below moves it.
   if (
     deploy.soakedAt === null &&
     deploy.faultyAt === null &&
@@ -772,8 +662,6 @@ async function observeOne(
     await judgeSoak(context, subject, state, now);
   }
 
-  // The Component's current schedule, so a cadence changed since this Deploy
-  // reads as drift.
   const scheduleArgs = {
     desiredSchedule: subject.component.schedule,
     ...(state?.schedule === undefined
@@ -788,15 +676,12 @@ async function observeOne(
     ...(state === null ? {} : { observedPhase: state.phase }),
   });
 
-  // The platform's sentence while it is the reason, since it is gone once the
-  // object reconciles. A stopped schedule gets core's; the platform said none.
   const driftDetail = !drifted
     ? null
     : state?.phase === 'FAILED'
       ? (state.detail ?? null)
       : scheduleDrift(scheduleArgs);
 
-  // Stored for the UI, and cleared once the release matches again.
   if (
     drifted !== (deploy.driftedAt !== null) ||
     observed !== deploy.observedDigest ||
@@ -824,10 +709,6 @@ async function observeOne(
 const FAULTY_SENTENCE =
   'the platform reports this release failed after it had passed readiness';
 
-/**
- * `FAILED` on the object still carrying this release's digest is faulty, and
- * anything else has soaked. Either stamp is final; the phase stays `LIVE`.
- */
 async function judgeSoak(
   context: DeployLoopContext,
   subject: AttemptSubject,
@@ -835,7 +716,6 @@ async function judgeSoak(
   now: Date,
 ): Promise<void> {
   const { deploy } = subject;
-  // Mid-rollout is neither verdict; the next observing pass judges.
   if (state?.phase === 'APPLYING' || state?.phase === 'WAITING') return;
   if (
     state === null ||
@@ -849,7 +729,6 @@ async function judgeSoak(
     return;
   }
 
-  // Never guessed: every reason but `TIMEOUT` blames somebody.
   const reason = state.reason ?? null;
   const diagnosis = {
     reason,
@@ -885,7 +764,6 @@ async function judgeSoak(
   });
 }
 
-/** `null` when the Deploy is not runnable. */
 async function subjectOf(
   context: DeployLoopContext,
   deploy: Deploy,
@@ -903,14 +781,12 @@ async function subjectOf(
     .innerJoin(apps, eq(components.appId, apps.id))
     .innerJoin(builds, eq(deploys.buildId, builds.id))
     .innerJoin(targets, eq(deploys.targetId, targets.id))
-    // `vesselId` is NOT NULL, so the inner join drops nothing.
     .innerJoin(vessels, eq(targets.vesselId, vessels.id))
     .where(eq(deploys.id, deploy.id));
 
   if (row === undefined) return null;
   const target = row.target;
   const vessel = row.vessel;
-  // One act writes both halves, but nothing enforces that.
   if (!hasTargetConnection(target) || !hasVesselLocation(vessel)) return null;
 
   const adapter = context.adapters.deploy(target.adapter);
@@ -929,7 +805,6 @@ export interface DeployLoopOptions {
   readonly intervals?: LoopIntervals;
   readonly driftIntervalMs?: number;
   readonly signal?: AbortSignal;
-  /** An early wake-up, such as `LISTEN`/`NOTIFY`; it only shortens a sleep. */
   readonly wakeup?: (signal: AbortSignal) => Promise<void>;
   readonly onPass?: (pass: LoopPass) => void;
 }
@@ -937,19 +812,13 @@ export interface DeployLoopOptions {
 export interface LoopPass {
   readonly applied: readonly AttemptOutcome[];
   readonly drift: readonly DriftReport[];
-  /** Read from the database after the pass; this sets the next interval. */
   readonly unsettled: readonly DeployPhase[];
 }
 
 export interface DeployPassOptions {
-  /** The loop passes `false` except on the drift interval. */
   readonly observe?: boolean;
 }
 
-/**
- * Claims in rounds and runs each round concurrently, at most one attempt per
- * Component@Target. Rounds repeat so one pair's queued intents apply in order.
- */
 export async function runDeployPass(
   context: DeployLoopContext,
   options: DeployPassOptions = {},
@@ -963,11 +832,8 @@ export async function runDeployPass(
       claimed.push(next);
     }
     if (claimed.length === 0) break;
-    // ponytail: unbounded fan-out, bounded in practice by how many distinct
-    // Component@Targets are pending at once. Add a pool if that stops holding.
     const outcomes = await Promise.all(
       claimed.map(async (deploy) => {
-        // `runAttempt` runs the whole apply, so this is the deploy's duration.
         const startedAt = Date.now();
         const outcome = await runAttempt(context, deploy);
         reconcilerAttemptDuration.record((Date.now() - startedAt) / 1000, {
@@ -982,7 +848,6 @@ export async function runDeployPass(
     }
   }
 
-  // `null` when skipped, so a tick that did not observe records no false zero.
   const driftReports =
     options.observe === false ? null : await observeConverged(context);
   if (driftReports !== null) {
@@ -1001,14 +866,12 @@ export async function runDeployPass(
   };
 }
 
-// Polls: a watch across a WAN tunnel can die while still looking connected.
 export async function runDeployLoop(
   context: DeployLoopContext,
   options: DeployLoopOptions = {},
 ): Promise<void> {
   const intervals = options.intervals ?? DEFAULT_INTERVALS;
   const driftMs = options.driftIntervalMs ?? DEFAULT_DRIFT_INTERVAL_MS;
-  // Zero, so the first pass observes.
   let nextDriftAt = 0;
 
   while (!options.signal?.aborted) {
@@ -1016,7 +879,6 @@ export async function runDeployLoop(
     const observe = startedAt >= nextDriftAt;
     if (observe) nextDriftAt = startedAt + driftMs;
 
-    // Wall clock: `context.clock` is domain time, which tests inject.
     const passWallStartedAt = Date.now();
     const pass = await runDeployPass(context, { observe });
     reconcilerLoopDuration.record((Date.now() - passWallStartedAt) / 1000, {
@@ -1039,7 +901,6 @@ function sleep(ms: number, options: DeployLoopOptions): Promise<void> {
     };
     const timer = setTimeout(done, ms);
     options.signal?.addEventListener('abort', done, { once: true });
-    // A rejected wake-up is a dropped notification, which the poll tolerates.
     options.wakeup?.(controller.signal).then(done, () => {});
   });
 }

@@ -1,16 +1,7 @@
-/**
- * Runs a route's attest step with outbound commands stubbed and returns what it
- * would have signed. Cloud Run admits the platform manifest an index resolves
- * to, so the step signs children too, but never BuildKit's attestation manifest.
- */
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/**
- * A real single-platform build: `provenance` and `sbom` still make it an index,
- * and its second entry is the attestation manifest.
- */
 export const SINGLE_PLATFORM_INDEX = {
   schemaVersion: 2,
   mediaType: 'application/vnd.oci.image.index.v1+json',
@@ -37,12 +28,9 @@ export const SINGLE_PLATFORM_INDEX = {
   ],
 };
 
-/** The index digest the builder reports, which a Deploy pins. */
 export const INDEX_DIGEST =
   'sha256:426ae4acd70b00275a15f9ea9191666ac15d472fb369f57f9f4b89de7c3305ac';
-/** The manifest a runtime resolves the index to, which admission checks. */
 export const RUNTIME_DIGEST = SINGLE_PLATFORM_INDEX.manifests[0]?.digest ?? '';
-/** BuildKit's attestation manifest, which no runtime resolves to. */
 export const ATTACHMENT_DIGEST =
   SINGLE_PLATFORM_INDEX.manifests[1]?.digest ?? '';
 
@@ -51,15 +39,10 @@ export const GCLOUD_STUB = `case "$*" in
 esac
 exit 0`;
 
-/** Prints the index for any arguments; `printf`, as a test may stub `cat`. */
 export function indexStub(): string {
   return `printf '%s\\n' '${JSON.stringify(SINGLE_PLATFORM_INDEX)}'`;
 }
 
-/**
- * Runs `script` under `bash`, which `set -euo pipefail` needs, with `stubs` first
- * on `PATH`, and returns the `destination@digest` from each `attesting` line.
- */
 export async function attested(
   script: string,
   stubs: Record<string, string>,
@@ -74,7 +57,6 @@ export async function attested(
       await chmod(path, 0o755);
     }
     const path = join(directory, 'step.sh');
-    // The build service expands the route's `$$` escape back to `$`.
     await writeFile(path, script.replaceAll('$$', '$'));
 
     const child = Bun.spawn(['bash', path], {

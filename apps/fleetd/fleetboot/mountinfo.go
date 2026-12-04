@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// mountpointIn says whether a mountinfo table, /proc/self/mountinfo's
-// format, mounts a file system at path. The mount point is the fifth field,
-// with spaces escaped as \040.
 func mountpointIn(mountinfo []byte, path string) bool {
 	s := bufio.NewScanner(bytes.NewReader(mountinfo))
 	for s.Scan() {

@@ -1,10 +1,3 @@
-/**
- * The models mate's brain talks to, and what each pays with. The OpenCode Go
- * key is a mounted file read on every request, so a rotation needs no restart
- * and the key never enters `process.env`, stream options or a log. The
- * ChatGPT provider signs in through the credential store instead. With a
- * fallback, requests for a ChatGPT primary go through the router.
- */
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type Api,
@@ -31,12 +24,9 @@ import {
 
 export { CHATGPT_PROVIDER } from './route.ts';
 
-/** The only variable pi-ai's OpenCode Go provider reads its key from. */
 export const MODEL_KEY_ENV = 'OPENCODE_API_KEY';
-/** The ChatGPT model a sign-in's test request goes to while turns use another. */
 export const CHATGPT_MODEL = 'gpt-6-sol';
 
-/** What production registers: the fallback's provider, then ChatGPT's. */
 export function defaultProviders(): Provider[] {
   return [opencodeGoProvider(), openaiCodexProvider()];
 }
@@ -58,8 +48,6 @@ function lookup(models: Models, name: string, wanted: string): Model<Api> {
   return model;
 }
 
-// The catalog maps an unsupported level to null, and a null level sends no
-// reasoning parameter, so the model would think at its own default.
 function supported(name: string, model: Model<Api>, level: ThinkingLevel) {
   const levels = getSupportedThinkingLevels(model);
   if (!levels.includes(level)) {
@@ -69,12 +57,6 @@ function supported(name: string, model: Model<Api>, level: ThinkingLevel) {
   }
 }
 
-/**
- * Throws `ConfigError` for a provider not in `providers`, a model the
- * catalog lacks, a thinking level outside pi-ai's
- * `getSupportedThinkingLevels(model)`, or a fallback that is the primary or
- * backs a primary other than ChatGPT.
- */
 export function createModelSetup({
   spec: wanted,
   thinking,
@@ -124,7 +106,6 @@ export function createModelSetup({
     }
     const level = fallbackThinking ?? clampThinkingLevel(backup, thinking);
     supported('MATE_FALLBACK_THINKING', backup, level);
-    // Compaction follows the lane's window, so a smaller fallback could overflow.
     if (backup.contextWindow < model.contextWindow) {
       log.warn('the fallback model has the smaller context window', {
         primary: spec(model),
@@ -145,10 +126,6 @@ export function createModelSetup({
   return { models, direct, model: unpriced(model), thinking, router };
 }
 
-/**
- * A profile's own model. MATE_MODEL's own spec returns `setup.model`, so the
- * router still sees it; any other model goes straight to its provider.
- */
 export function profileModel(
   setup: ModelSetup,
   name: string,
@@ -163,7 +140,6 @@ export function profileModel(
   return { model, thinking };
 }
 
-/** The model a ChatGPT sign-in proves: the lane's own, or pi's `gpt-6-sol`. */
 export function chatgptModel(setup: ModelSetup): Model<Api> | null {
   if (setup.model.provider === CHATGPT_PROVIDER) return setup.model;
   return setup.direct.getModel(CHATGPT_PROVIDER, CHATGPT_MODEL) ?? null;
@@ -188,4 +164,20 @@ function keyReader(file: string, log: Log): () => Promise<string | undefined> {
     failing = true;
     return undefined;
   };
+}
+
+export function webModels(
+  setup: ModelSetup,
+  fallback?: string | null,
+): string[] {
+  const choices = [
+    spec(setup.model),
+    ...(fallback ? [fallback] : []),
+    'opencode-go/gpt-6-luna',
+    'openai-codex/gpt-6-sol',
+  ];
+  return [...new Set(choices)].filter((choice) => {
+    const [provider, id] = choice.split('/');
+    return !!setup.direct.getModel(provider ?? '', id ?? '');
+  });
 }

@@ -15,8 +15,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// A machine's name is one path element. A claimed serial or hostname never
-// becomes a path under the state directory.
 func TestStoreRefusesPathsAsNames(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenStore(dir)
@@ -47,8 +45,6 @@ func TestStoreRefusesPathsAsNames(t *testing.T) {
 	}
 }
 
-// The intake name a claim for a serial NetBox lacks waits under is a safe
-// slug of the claimed serial, never a path.
 func TestIntakeNameNeverIsAPath(t *testing.T) {
 	for serial, want := range map[string]string{
 		"MXL0172Q6L":           "intake-mxl0172q6l",
@@ -68,8 +64,6 @@ func TestIntakeNameNeverIsAPath(t *testing.T) {
 	}
 }
 
-// The pending store is capped, the oldest claims give way, and a slug two
-// serials share never hands one serial's claim to the other.
 func TestPendingStoreIsCappedAndKeyedBySerial(t *testing.T) {
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
@@ -86,7 +80,6 @@ func TestPendingStoreIsCappedAndKeyedBySerial(t *testing.T) {
 	if len(ps) != 2 || ps[0].Serial != "P-2" || ps[1].Serial != "P-3" {
 		t.Fatalf("pending after the cap: %+v", ps)
 	}
-	// Writing a serial again replaces its own claim and evicts nobody else.
 	if err := s.SavePending(Pending{Serial: "p-3", EKHashes: map[string]string{"rsa": "b"}, UpdatedAt: t0.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +89,6 @@ func TestPendingStoreIsCappedAndKeyedBySerial(t *testing.T) {
 	if p, ok, _ := s.Pending("P-3"); !ok || p.EKHashes["rsa"] != "b" || p.Serial != "P-3" {
 		t.Fatalf("rewritten claim %+v %v", p, ok)
 	}
-	// "A_B" and "AX5FB" share the slug ax5fb; a claim for one is not the other's.
 	if err := s.SavePending(Pending{Serial: "A_B", EKHashes: map[string]string{"rsa": "c"}, UpdatedAt: t0.Add(2 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +100,6 @@ func TestPendingStoreIsCappedAndKeyedBySerial(t *testing.T) {
 	}
 }
 
-// One serial has one record: a save under a new name retires the old
-// directory, and the lookup by serial prefers the newest.
 func TestStoreKeepsOneRecordPerSerial(t *testing.T) {
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
@@ -122,7 +112,6 @@ func TestStoreKeepsOneRecordPerSerial(t *testing.T) {
 	if err := s.Save(Record{Machine: "shoal", Serial: "mxl9", Status: StatusAttested, UpdatedAt: t0.Add(time.Hour)}, map[string][]byte{fileLDevIDCert: []byte("pem")}); err != nil {
 		t.Fatal(err)
 	}
-	// A save alone retires nothing: only a pass, which proved the serial, does.
 	if _, ok, _ := s.Record("intake-mxl9"); !ok {
 		t.Fatal("a save retired another record on its own")
 	}
@@ -143,7 +132,6 @@ func TestStoreKeepsOneRecordPerSerial(t *testing.T) {
 	if len(recs) != 1 {
 		t.Fatalf("%d records", len(recs))
 	}
-	// Two names for one serial that both exist, as after a crash: the newest wins.
 	if err := os.MkdirAll(filepath.Join(s.dir, "machines", "aaa-old"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +143,6 @@ func TestStoreKeepsOneRecordPerSerial(t *testing.T) {
 	}
 }
 
-// A machine's identity is the SHA-1 of its LDevID, the agent ID SPIRE's
-// tpm_devid gives it, and its EK hashes; one with no LDevID has only hashes.
 func TestStoreIdentities(t *testing.T) {
 	s, err := OpenStore(t.TempDir())
 	if err != nil {

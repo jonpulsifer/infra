@@ -72,3 +72,4 @@ Chrony syncs from NTS servers and polls the other two anchors.
 
 - [Remote access](remote-access.md)
 - [Built apps](../../apps/kthx/built-apps.md)
+- Decisions: [Ingress and DNS decisions](ingress-and-dns/decisions.md)

@@ -1,17 +1,5 @@
 name: go
 
-# bosun's tests did not run anywhere. A change to apps/bosun/*.go routes to
-# nothing in .github/scripts/validation-impact.sh, so the nix workflow's
-# flake-check never fired for one -- and the host builds that would have run
-# `go test` through buildGoModule's check phase are push-to-main only, gated
-# on the same filter. The suite executed only when some unrelated nix file
-# changed and a host closure happened to be rebuilt.
-#
-# So: the Go modules in apps/, tested on their own terms, on the PR. Straight
-# toolchain rather than through nix, because this needs to answer in seconds
-# on a path filter this narrow; the host builds still exercise the same tests
-# through the package on merge.
-
 on:
   push:
     branches: [main]
@@ -31,7 +19,6 @@ on:
       - 'images/spire-agent-tpm/devid-init/**'
       - 'images/spiffe-adc/**'
       - 'images/spiffe-adc-test/go/**'
-      # fleetd's tests read these.
       - 'clusters/folly/talos/secureboot/**'
       - 'nix/services/spire/roots/**'
       - 'packages/pkcs11signer/**'
@@ -55,7 +42,6 @@ on:
       - 'images/spire-agent-tpm/devid-init/**'
       - 'images/spiffe-adc/**'
       - 'images/spiffe-adc-test/go/**'
-      # fleetd's tests read these.
       - 'clusters/folly/talos/secureboot/**'
       - 'nix/services/spire/roots/**'
       - 'packages/pkcs11signer/**'
@@ -99,13 +85,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: ${{ matrix.module }}/go.mod
-          # Most of these modules are stdlib-only and have no go.sum, which
-          # setup-go's default cache looks for and fails without.
           cache: false
-      # fleetd's software TPM (go-tpm-tools/simulator) links libcrypto.
       - if: matrix.module == 'apps/fleetd'
         run: dpkg -s libssl-dev >/dev/null 2>&1 || (sudo apt-get update -q && sudo apt-get install -yq libssl-dev)
-      # pkcs11signer's tests sign on a SoftHSM2 token, and fail rather than skip without it.
       - if: matrix.module == 'packages/pkcs11signer'
         run: |
           sudo apt-get update -q
@@ -113,17 +95,8 @@ jobs:
           echo PKCS11SIGNER_REQUIRE_SOFTHSM=1 >> "$GITHUB_ENV"
       - run: go build ./...
       - run: go vet ./...
-      # -race, because bosun's pool is reached from the poll loop, every
-      # skiff's awaitExit goroutine, and the drain path at once. The runner
-      # has a C toolchain; a workstation without one fails this with
-      # "requires cgo", which reads as a broken suite rather than a missing
-      # compiler.
       - run: go test -race ./...
 
-  # `mise run pki:verify` had no workflow entry, so a change to
-  # terraform/pki/certs matched no path filter anywhere, ran zero jobs and
-  # reported green -- while every host auto-upgrades its trust store from main.
-  # The committed chain is the one artifact of a root re-birth; it gets a gate.
   pki-verify:
     name: pki:verify
     runs-on: ubuntu-latest

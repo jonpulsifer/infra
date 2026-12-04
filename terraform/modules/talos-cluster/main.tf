@@ -1,6 +1,3 @@
-# Talos machine config for one cluster, applied over the Talos API (50000).
-# No Kubernetes provider: this root must work while the cluster is down.
-
 module "topology" {
   source = "../cluster-topology"
   site   = var.site
@@ -11,18 +8,10 @@ locals {
   cluster_endpoint = "https://${local.topology.API_SERVER_HOSTNAME}:${local.topology.API_SERVER_PORT}"
   controlplanes    = { for name, n in var.nodes : name => n if n.role == "controlplane" }
   workers          = { for name, n in var.nodes : name => n if n.role == "worker" }
-  # talos_cluster bootstraps etcd on the control plane at API_SERVER_IP, and
-  # every other control plane joins the cluster it serves.
-  bootstrap = { for name, n in local.controlplanes : name => n if n.address == local.topology.API_SERVER_IP }
-  joining   = { for name, n in local.controlplanes : name => n if n.address != local.topology.API_SERVER_IP }
+  bootstrap        = { for name, n in local.controlplanes : name => n if n.address == local.topology.API_SERVER_IP }
+  joining          = { for name, n in local.controlplanes : name => n if n.address != local.topology.API_SERVER_IP }
 }
 
-# The secrets bundle is a 1Password Secure Note whose note is secrets.yaml
-# (the `talosctl gen secrets` shape, with the imported service-account signing
-# key; the Kubernetes CA is the bundle's own). Ephemeral:
-# never in plan or state. The provider's ephemeral item (v3.3.1) exposes
-# note_value but no sections or files, which is why it is a note. Its os CA
-# is also what mints the os:admin client certificate below.
 ephemeral "onepassword_item" "secrets" {
   vault = var.op_vault
   uuid  = var.secrets_item_uuid
@@ -31,8 +20,6 @@ ephemeral "onepassword_item" "secrets" {
 locals {
   bundle = yamldecode(ephemeral.onepassword_item.secrets.note_value)
 
-  # talosctl's YAML keys to the provider's machine_secrets attribute names.
-  # Values stay base64 PEM, as in secrets.yaml.
   machine_secrets = {
     cluster = {
       id     = local.bundle.cluster.id
@@ -55,16 +42,12 @@ locals {
   }
 }
 
-# os:admin credentials derived from the bundle on every run. With not_before
-# unset the certificate carries the os CA's own validity, so nothing rotates.
 ephemeral "talos_client_configuration" "this" {
   cluster_name    = local.topology.CLUSTER_NAME
   machine_secrets = local.machine_secrets
   endpoints       = [for n in local.controlplanes : n.address]
 }
 
-# Image Factory schematic: the extension set is part of the node's identity.
-# An upgrade that drops it drops the extensions.
 resource "talos_image_factory_schematic" "this" {
   schematic = yamlencode({
     customization = {

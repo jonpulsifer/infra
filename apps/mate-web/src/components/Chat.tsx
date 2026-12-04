@@ -17,9 +17,10 @@ import { Composer } from './Composer.tsx';
 import { AssistantMessage, SystemMessage, UserMessage } from './Messages.tsx';
 
 type Props = {
+  personName: string;
   thread: Thread | null;
-  /** The profile a new thread asks for, or undefined for the person's own. */
   profile: string | undefined;
+  model: string | undefined;
   onCreated: (thread: Thread) => void;
   onTurnEnd: () => void;
   onError: (message: string) => void;
@@ -37,8 +38,10 @@ const reason = (error: unknown): string =>
     : 'The message was not sent.';
 
 export function Chat({
+  personName,
   thread,
   profile,
+  model,
   onCreated,
   onTurnEnd,
   onError,
@@ -74,6 +77,7 @@ export function Chat({
             await api.createThread({
               ...body,
               ...(profile ? { profile } : {}),
+              ...(model ? { model } : {}),
             }),
           );
           return;
@@ -87,7 +91,7 @@ export function Chat({
         throw new MessageNotSentError(reason(error));
       }
     },
-    [thread, profile, onCreated, onError, awaiting, add],
+    [thread, profile, model, onCreated, onError, awaiting, add],
   );
 
   const onCancel = useCallback(async () => {
@@ -103,7 +107,7 @@ export function Chat({
     messages: list,
     convertMessage: toThreadMessage,
     isRunning: isRunning(view),
-    isDisabled: thread?.state === 'closed' || Boolean(thread?.source),
+    isDisabled: Boolean(thread?.source),
     hasEarlier,
     onLoadEarlier: loadEarlier,
     onNew,
@@ -122,10 +126,11 @@ export function Chat({
           )}
           <ThreadPrimitive.Empty>
             <div className="empty">
-              <p className="empty-title">What can mate do for you?</p>
-              <p className="empty-hint">
-                Ask a question, or tap the phone to talk.
-              </p>
+              <span className="mate-mark hero-mark" aria-hidden="true" />
+              <h2 className="empty-title">
+                Hello{personName && `, ${personName.split(' ')[0]}`}.
+              </h2>
+              <p className="empty-hint">What would you like to work on?</p>
             </div>
           </ThreadPrimitive.Empty>
           <ThreadPrimitive.Messages
@@ -141,10 +146,15 @@ export function Chat({
               <p className="notice-line">
                 This {thread.source} history is read-only.
               </p>
-            ) : thread?.state === 'closed' ? (
-              <p className="notice-line">This thread is closed.</p>
             ) : (
-              <Composer onRefuse={onError} />
+              <>
+                {thread?.state === 'closed' && (
+                  <p className="notice-line">
+                    Send a message to reopen this thread.
+                  </p>
+                )}
+                <Composer onRefuse={onError} />
+              </>
             )}
           </ThreadPrimitive.ViewportFooter>
         </ThreadPrimitive.Viewport>

@@ -16,6 +16,10 @@ Keylime's verifier replays a node's UEFI event log against the quoted PCRs, then
 
 - Talos's kernel has no IMA, so the evidence is PCRs 0 to 7 and the event log. There is no runtime file integrity.
 - The policy judges the running node. Intake, which requires the HookOS signing authority, stays fleetd's.
+- The reference state carries the renewal's required authorities, because Keylime judges only running nodes. `apps/fleetd/attest/keylime.go`
+- The policy accepts each EFI certificate GUID in the order current tpm2-tools prints and in the byte-swapped order older releases print. `apps/keylime-policy/lolwtf_mb_policy.py`
+- The server image is Fedora-based because Fedora packages Keylime for aarch64 and x86_64, while nixpkgs does not and upstream's images are amd64 only. `images/keylime-server/Dockerfile`
+- The server image runs as a fixed uid, so the host can own the bind-mounted state directory ahead of the package's dynamic account. `images/keylime-server/Dockerfile`
 
 ## Reference
 

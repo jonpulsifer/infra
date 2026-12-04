@@ -1,7 +1,3 @@
-/**
- * The edge static-hosting deploy adapter against a fake platform API, with a
- * real gzipped tar from `test/harness/tar.ts`. It serves `Public` reach only.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   DeployEvent,
@@ -98,10 +94,6 @@ async function drain(
 }
 
 describe('the asset key is the platform’s formula, not ours', () => {
-  /**
-   * From the published formula, not this code: BLAKE3 over the base64 contents
-   * plus the extension without its dot, hex, first 32 characters.
-   */
   test('a known file hashes to a known key', () => {
     expect(hashOf({ path: '/index.html', bytes: bytes('<h1>hi</h1>') })).toBe(
       'e5e943f01929441dfbb0d4956a759fda',
@@ -116,7 +108,6 @@ describe('the asset key is the platform’s formula, not ours', () => {
   });
 
   test('a file with no extension hashes with an empty one', () => {
-    // A leading dot starts a name, not an extension.
     expect(hashOf({ path: '/LICENSE', bytes: bytes('x') })).toBe(
       hashOf({ path: '/nested/LICENSE', bytes: bytes('x') }),
     );
@@ -135,7 +126,6 @@ describe('§9: edge static hosting serves Public only', () => {
       );
       expect(verdict.phase).toBe('FAILED');
       if (verdict.phase === 'FAILED') {
-        // Placement already excludes this Target, so this is core's bug.
         expect(verdict.reason).toBe('INTERNAL');
         expect(blameFor(verdict.reason)).toBe('platform');
         expect(verdict.detail).toContain('a public reach only');
@@ -165,7 +155,6 @@ describe('a deploy is check, upload, deploy', () => {
       '/assets/app.css',
       '/index.html',
     ]);
-    // The production branch is the live site; any other is a preview.
     expect(api.serving(PROJECT)?.branch).toBe('production');
   });
 
@@ -180,7 +169,6 @@ describe('a deploy is check, upload, deploy', () => {
 
     expect(api.uploads).not.toContain(held);
     expect(api.uploads).toHaveLength(1);
-    // The manifest lists every file served, not only the uploads.
     expect(api.servedPaths(PROJECT)).toEqual([
       '/assets/app.css',
       '/index.html',
@@ -218,7 +206,6 @@ describe('a supplied upload is fetched out of the depot', () => {
   };
 
   test('a bundle staged at gs:// is signed for, fetched, and served', async () => {
-    // A supplied upload has only a depot address, read via a V4 signed URL.
     const api = new FakeCloudflarePages({
       bundle: { origin: 'https://storage.googleapis.com', bytes: SITE },
     });
@@ -237,7 +224,6 @@ describe('a supplied upload is fetched out of the depot', () => {
         }
         if (request.url.includes(':signBlob')) {
           signed.push(request.url);
-          // Two bytes, so the hex encoding is checkable without arithmetic.
           return Response.json({ signedBlob: btoa('\x01\xfe') });
         }
         if (request.url.startsWith('https://storage.googleapis.com')) {
@@ -298,7 +284,6 @@ describe('the digest travels where a deployment can carry it', () => {
   test('a deployment nobody here made reports no digest, which reads as drift', async () => {
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(TARGET, desired()));
-    // A dashboard deploy, whose commit message carries no marker.
     const form = new FormData();
     form.append('manifest', '{}');
     form.append('branch', 'production');
@@ -329,11 +314,7 @@ describe('§9: the platform names its own', () => {
     );
     expect(verdict.phase).toBe('LIVE');
     if (verdict.phase === 'LIVE') {
-      // A deployment's own URL changes every release, so it cannot be what a
-      // name points at.
       expect(verdict.url).toBe(`https://${PROJECT}.pages.example.test`);
-      // The vanity record points at the same subdomain, proxied, because
-      // Cloudflare flattens an apex CNAME.
       expect(verdict.address).toEqual({
         recordType: 'CNAME',
         target: `${PROJECT}.pages.example.test`,
@@ -354,8 +335,6 @@ describe('§9: the platform names its own', () => {
   });
 
   test('a name already on the project is the state being asked for', async () => {
-    // The duplicate refusal is undocumented, so the adapter reads the domain
-    // back instead of the status code.
     const { adapter } = adapterFor({
       domainAnswer: { status: 409, body: null },
       domainsAlready: { [PROJECT]: ['shop.example.com'] },
@@ -383,8 +362,6 @@ describe('§9: the platform names its own', () => {
   });
 
   test('a certificate still issuing is said, and does not fail the deploy', async () => {
-    // Every first attach is `initializing`, and the site already serves on its
-    // own address, so the deploy does not wait for the certificate.
     const { adapter } = adapterFor({ domainStatus: 'initializing' });
     const { verdict, events } = await drain(
       adapter.apply(
@@ -428,7 +405,6 @@ describe('a built files artifact is pulled out of the registry', () => {
       layer: SITE,
     });
     const api = new FakeCloudflarePages({});
-    // One transport, split by host.
     const adapter = new PagesDeployAdapter({
       token: api.token,
       artifactToken: async () => 'federated-token',
@@ -471,7 +447,6 @@ describe('a built files artifact is pulled out of the registry', () => {
       expect(blameFor(verdict.reason)).toBe('platform');
       expect(verdict.detail).toContain('ghcr.io');
     }
-    // No anonymous pull on the way to refusing.
     expect(registry.requests).toEqual([]);
   });
 });
@@ -494,7 +469,6 @@ describe('what this Target cannot fetch, it says so about', () => {
   });
 
   test('a bundle nothing can fetch says that, rather than blaming a credential', async () => {
-    // With no depot, an upload is staged on the web pod's own disk.
     const { adapter } = adapterFor();
     const { verdict } = await drain(
       adapter.apply(
@@ -619,7 +593,6 @@ describe('§13: the standing checklist', () => {
     expect(byName.get('PLATFORM_API')?.met).toBe(true);
     expect(byName.get('API_TOKEN')?.met).toBe(false);
     expect(byName.get('API_TOKEN')?.assessed).toBe(true);
-    // An unanswered check is unassessed, never met.
     expect(byName.get('VESSEL')?.met).toBe(false);
     expect(byName.get('VESSEL')?.assessed).toBe(false);
   });
@@ -638,8 +611,6 @@ describe('§13: the standing checklist', () => {
   });
 
   test('the surface is never reported absent, because nothing can establish it', async () => {
-    // Static hosting is not a per-account switch, so no refusal means the
-    // account lacks it.
     const { adapter } = adapterFor({ refuseList: { status: 403 } });
     expect((await adapter.inspect(TARGET)).surface.kind).toBe('undetermined');
   });
@@ -650,7 +621,6 @@ describe('§13: the standing checklist', () => {
       (item) => item.name,
     );
     expect(names).not.toContain('OIDC_FEDERATION');
-    // The screen shows this order.
     expect(names).toEqual(['PLATFORM_API', 'API_TOKEN', 'VESSEL']);
   });
 });
@@ -680,7 +650,6 @@ describe('a re-apply finds the deployment it already made', () => {
     const again = await drain(adapter.apply(TARGET, desired()));
 
     expect(again.verdict.phase).toBe('LIVE');
-    // Found by its commit-message marker.
     expect(api.deploymentCount).toBe(1);
     expect(
       again.events.some(

@@ -52,7 +52,7 @@ describe('config', () => {
       api: 'https://api.elevenlabs.io',
       keyFile: '/k',
       voiceId: 'B3MaEpg3jVTwjxbDmLJE',
-      ttsModel: 'eleven_flash_v2_5',
+      ttsModel: 'eleven_v4_turbo',
       scribeRedialCap: 5,
     });
     expect(() =>

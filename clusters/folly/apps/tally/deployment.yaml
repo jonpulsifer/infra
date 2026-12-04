@@ -1,8 +1,4 @@
 ---
-# tally's API, CLI push endpoint and web app (`apps/tally`). It decrypts rows
-# in memory with the keyring from external-secret.yaml and stores them sealed
-# in tally-db. The only text it sends off-box is merchant descriptor strings,
-# to the classifier provider network-policy.yaml admits.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,14 +18,10 @@ spec:
         app.kubernetes.io/name: tally
         app.kubernetes.io/part-of: tally
       annotations:
-        # tally reads the keyring, the key and the database URI at boot, so a
-        # rotation of any of them rolls the pod.
         secret.reloader.stakater.com/reload: tally,tally-db-app
         configmap.reloader.stakater.com/reload: tally
     spec:
       automountServiceAccountToken: false
-      # A service link would set TALLY_PORT and TALLY_SERVICE_HOST, which share
-      # the app's own TALLY_ settings prefix.
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
@@ -40,9 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tally
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/tally…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/tally:latest@sha256:e3a55788d10cbca5d018d102ce46abf2544e748168f668ae480ff4474d3cd87b
+          image: ghcr.io/jonpulsifer/tally:latest@sha256:aa64872feb97cdd57e1dbe5c9da3cea0854a8923b50b5b865cc17311b22b519b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -61,9 +51,6 @@ spec:
                 configMapKeyRef:
                   name: tally
                   key: TALLY_OWNERS
-            # The API-key route. The ChatGPT route runs the codex CLI under a
-            # writable CODEX_HOME, which this image does not carry yet, so the
-            # Secret's codex-auth field is not mounted.
             - name: TALLY_PROVIDER
               value: openai_api
             - name: TALLY_OPENAI_API_KEY
@@ -104,9 +91,7 @@ spec:
               cpu: 50m
               memory: 256Mi
             limits:
-              # Dashboards decrypt and aggregate the ledger in memory.
               memory: 1Gi
-              # No CPU limit: an import's parse and a dashboard's decrypt burst.
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -123,7 +108,6 @@ spec:
             items:
               - key: keyring.json
                 path: keyring.json
-        # Uploads spool here before the parser reads them.
         - name: tmp
           emptyDir:
             sizeLimit: 512Mi

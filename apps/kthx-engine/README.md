@@ -53,20 +53,20 @@ The tests enforce these rules:
 
 ## Code map
 
-| Directory | Holds |
-| --- | --- |
-| `src/web/` | The `web` process: the server, the command dispatch, and the React client in `client/` and `views/` |
-| `src/commands/` | Each authenticated product action, as a command in `registry.ts` |
-| `src/domain/` | Product rules and value types that no backend owns |
-| `src/adapters/` | The build routes, deploy backends, datastores, DNS and secret stores. `registry.ts` wires them into an installation. |
-| `src/reconciler/` | The `reconciler` process and its loops |
-| `src/config/` | The installation manifest, its schema and its upgrades |
-| `src/db/` | The Drizzle schema, the client and the migrations |
-| `src/auth/` | Passkeys, sessions and the optional Gateway identity |
-| `src/integrations/github/` | The GitHub App, the webhook and the configuration pull requests |
-| `src/storage/` | Archive staging, the bosun build outbox and registry access |
-| `src/supply-chain/` | Provenance verification and signing |
-| `src/functions/` | Functions on Cloudflare Workers and Cloud Run |
+| Directory                  | Holds                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/web/`                 | The `web` process: the server, the command dispatch, and the React client in `client/` and `views/`                  |
+| `src/commands/`            | Each authenticated product action, as a command in `registry.ts`                                                     |
+| `src/domain/`              | Product rules and value types that no backend owns                                                                   |
+| `src/adapters/`            | The build routes, deploy backends, datastores, DNS and secret stores. `registry.ts` wires them into an installation. |
+| `src/reconciler/`          | The `reconciler` process and its loops                                                                               |
+| `src/config/`              | The installation manifest, its schema and its upgrades                                                               |
+| `src/db/`                  | The Drizzle schema, the client and the migrations                                                                    |
+| `src/auth/`                | Passkeys, sessions and the optional Gateway identity                                                                 |
+| `src/integrations/github/` | The GitHub App, the webhook and the configuration pull requests                                                      |
+| `src/storage/`             | Archive staging, the bosun build outbox and registry access                                                          |
+| `src/supply-chain/`        | Provenance verification and signing                                                                                  |
+| `src/functions/`           | Functions on Cloudflare Workers and Cloud Run                                                                        |
 
 ## Deploy
 

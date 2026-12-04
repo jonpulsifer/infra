@@ -1,7 +1,3 @@
-/**
- * The Firebase Hosting API behind the real adapter. `populateFiles` asks only
- * for hashes it lacks, and a release takes only a finalized version.
- */
 import type { Fetcher } from '../../../src/adapters/deploy/cloud/http.ts';
 import { CLOUD_ENDPOINTS } from '../installation.ts';
 
@@ -15,26 +11,16 @@ export interface RecordedHostingRequest {
 export interface FakeHostingOptions {
   readonly project?: string;
   readonly sites?: readonly string[];
-  /** Appears between the adapter's read and its create, which then gets 409. */
   readonly appearsBeforeCreate?: string;
-  /**
-   * Ids in no visible project: a deleted site's id is reserved forever, so the
-   * create gets 409 and the read-back finds nothing.
-   */
   readonly reserved?: readonly string[];
-  /** Hashes already held, which `populateFiles` does not ask for. */
   readonly held?: readonly string[];
-  /** An artifact origin that serves `bytes` at every address. */
   readonly bundle?: {
     readonly origin: string;
     readonly bytes: Uint8Array;
   };
-  /** When set, listing sites answers with this. */
   readonly refuseList?: { status: number; body: unknown };
   readonly refuseVersion?: { status: number; body: unknown };
-  /** When set, deleting a site answers with this and keeps the site. */
   readonly refuseDelete?: { status: number; body: unknown };
-  /** When set, adding a domain answers with this. */
   readonly domainAnswer?: { status: number; body: unknown };
   readonly token?: string;
 }
@@ -49,7 +35,6 @@ interface FakeVersion {
 
 const UPLOAD_BASE = 'https://upload.example.test/files';
 
-/** The documented maximum of file hashes per `populateFiles` call. */
 const POPULATE_LIMIT = 1000;
 
 export class FakeHosting {
@@ -58,7 +43,6 @@ export class FakeHosting {
 
   private readonly sites = new Set<string>();
   private readonly versions = new Map<string, FakeVersion>();
-  /** Each site's released version name. */
   private readonly released = new Map<string, string>();
   private readonly domains = new Map<string, string[]>();
   private readonly held: Set<string>;
@@ -74,7 +58,6 @@ export class FakeHosting {
     return this.options.project ?? 'example-vessel';
   }
 
-  /** The adapter's token provider. */
   token = (): string => this.options.token ?? 'federated-token';
 
   hasSite(site: string): boolean {
@@ -111,7 +94,6 @@ export class FakeHosting {
   fetch: Fetcher = async (request) => {
     const url = new URL(request.url);
 
-    // The bundle is an artifact address outside the hosting API, with no token.
     const bundle = this.options.bundle;
     if (bundle !== undefined && url.origin === new URL(bundle.origin).origin) {
       return new Response(bundle.bytes as unknown as BodyInit);
@@ -120,8 +102,6 @@ export class FakeHosting {
     if (url.href.startsWith(UPLOAD_BASE)) {
       const hash = url.pathname.split('/').pop() ?? '';
       const bytes = new Uint8Array(await request.clone().arrayBuffer());
-      // The upload address is the SHA-256 of the gzipped file, so both the gzip
-      // and the hash are checked.
       if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
         return json(400, invalid('the uploaded file is not gzipped'));
       }
@@ -177,7 +157,6 @@ export class FakeHosting {
         if (this.options.appearsBeforeCreate === id && !this.sites.has(id)) {
           this.sites.add(id);
         }
-        // An existing or reserved id answers 409, as the real API does.
         if (this.sites.has(id) || this.options.reserved?.includes(id)) {
           return json(409, {
             error: {
@@ -192,8 +171,6 @@ export class FakeHosting {
       }
     }
 
-    // A site itself is only `projects/{project}/sites/{id}`; the flat
-    // `sites/{id}` form holds sub-collections, and anything else there 404s.
     const projectSiteMatch = path.match(
       new RegExp(`^projects/${this.project}/sites/([^/]+)$`),
     );
@@ -299,7 +276,6 @@ export class FakeHosting {
         ),
       );
     }
-    // Calls accumulate into the version, as documented.
     version.files = { ...version.files, ...files };
     const wanted = [...new Set(Object.values(files))].filter(
       (hash) => !this.held.has(hash),

@@ -1,19 +1,3 @@
-# A stored manifest as it was written before `vessels` was a key.
-#
-# **Frozen. Never edit this file to match a schema change** — that is the one
-# thing that would make the corpus it belongs to stop meaning anything. It is a
-# snapshot of a document that really was written to a real installation's
-# `installation.manifest` column, and the property under test is that such a
-# document still boots. Editing it forward proves only that a document written
-# today parses today.
-#
-# The shape: a vessel was the shared prefix of `<name>-cloudrun` and
-# `<name>-static`, and the boundary's own facts — where it is, what it can
-# reach — were restated on every surface's connection.
-#
-# `installation` is deliberately not the value any declaration in this suite
-# carries, so a boot that silently re-seeded from a declaration instead of
-# loading this document is visible rather than plausible.
 installation: stored-before-vessels
 
 controlPlane:
@@ -84,9 +68,6 @@ targets:
           gateway:
             name: cluster-gateway
             namespace: gateway
-  # The two surfaces of one project, and the two places its facts were stated.
-  # `servedHosts` deliberately disagrees between them: two surfaces of one
-  # boundary genuinely could, and the union is what the seeding path stored.
   - name: cloud-cloudrun
     adapter: cloudrun
     connection:

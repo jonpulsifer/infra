@@ -1,7 +1,3 @@
-/**
- * The exec transport: the apiserver request, and `v4.channel.k8s.io` frames as
- * stdin, stdout, stderr and a close status.
- */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { Server, ServerWebSocket } from 'bun';
 import {
@@ -18,7 +14,6 @@ interface Data {
   never: true;
 }
 
-/** A pods/exec endpoint the test drives frame by frame. */
 class RawExec {
   readonly urls: URL[] = [];
   readonly headers: Headers[] = [];
@@ -243,8 +238,6 @@ describe('exec', () => {
     expect(raw.stdin.length).toBe(1);
     expect(raw.stdin[0]?.[0]).toBe(0);
     expect(decoder.decode(raw.stdin[0]?.subarray(1))).toBe('{"id":1}\n');
-    // kata-clh stops writing stdout once stdin reaches EOF, so closing the
-    // writable must never close the socket.
     expect(raw.clientClosed).toBe(false);
     raw.send(STDOUT, 'still talking');
     raw.hangUp();
@@ -252,8 +245,6 @@ describe('exec', () => {
   });
 
   test('a refused upgrade explains itself with the plain GET', async () => {
-    // A 403 reaches Bun's WebSocket as a bare close, so the reason comes from
-    // a plain HTTP GET.
     const server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,

@@ -1,7 +1,3 @@
-/**
- * Asks the cloud what this installation already has (projects, buckets and KMS
- * signing keys), so an operator confirms manifest values instead of typing them.
- */
 import {
   CloudHttp,
   type CloudResponse,
@@ -13,23 +9,13 @@ const RESOURCE_MANAGER = 'https://cloudresourcemanager.googleapis.com';
 const STORAGE = 'https://storage.googleapis.com';
 const KEY_MANAGEMENT = 'https://cloudkms.googleapis.com';
 
-/** The reason code for a disabled API. Some calls carry it only in the message. */
 const SERVICE_DISABLED = 'SERVICE_DISABLED';
 
-/** A symmetric key validates as a signer, then fails at the first cosign call. */
 const SIGNING_PURPOSE = 'ASYMMETRIC_SIGN';
 
-/**
- * ponytail: fixed caps on pages and key rings. Reaching one reports
- * `unavailable`, so a truncated list never looks complete.
- */
 const MAX_PAGES = 20;
 const MAX_KEY_RINGS = 20;
 
-/**
- * A failed read is `unavailable`, never an empty `found`. `suggested` is set
- * only when there is one candidate.
- */
 export type Discovered<Value> =
   | {
       readonly kind: 'found';
@@ -38,11 +24,8 @@ export type Discovered<Value> =
     }
   | { readonly kind: 'unavailable'; readonly reason: string };
 
-/** What was being asked about, in the sentence an operator reads. */
 interface Subject {
-  /** What the service is called where an operator would go to enable it. */
   readonly service: string;
-  /** What was being listed, named for the refusal sentence. */
   readonly scope: string;
 }
 
@@ -50,16 +33,13 @@ type Listing<Item> =
   | { readonly ok: true; readonly items: readonly Item[] }
   | { readonly ok: false; readonly reason: string };
 
-/** Each API names its array differently, and every one carries `nextPageToken`. */
 type Page = Record<string, unknown>;
 
 export interface GcpDiscoveryOptions {
-  /** Mints a bearer token per request, never a stored credential. */
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
 }
 
-/** Each read answers `found` or `unavailable` and never throws. */
 export class GcpDiscovery {
   private readonly resourceManager: CloudHttp;
   private readonly storage: CloudHttp;
@@ -77,7 +57,6 @@ export class GcpDiscovery {
     this.keyManagement = client(KEY_MANAGEMENT);
   }
 
-  /** Every project this identity can see, active ones only. */
   async projects(): Promise<Discovered<string>> {
     const listed = await this.collect<{
       projectId?: string;
@@ -95,7 +74,6 @@ export class GcpDiscovery {
           | undefined) ?? [],
     );
     if (!listed.ok) return unavailable(listed.reason);
-    // A project pending deletion is still listed and cannot be deployed to.
     return found(
       listed.items
         .filter((project) => (project.lifecycleState ?? 'ACTIVE') === 'ACTIVE')
@@ -121,10 +99,6 @@ export class GcpDiscovery {
     );
   }
 
-  /**
-   * Key rings are listed per location, so a caller picks a location here instead
-   * of fanning out over every one.
-   */
   async keyLocations(project: string): Promise<Discovered<string>> {
     const listed = await this.collect<{ locationId?: string }>(
       this.keyManagement,
@@ -140,10 +114,6 @@ export class GcpDiscovery {
     );
   }
 
-  /**
-   * Signing keys as `gcpkms://` plus the key's resource name, the signer form.
-   * ponytail: one call per key ring, in sequence; a refused ring fails the read.
-   */
   async signingKeys(
     project: string,
     location: string,
@@ -190,7 +160,6 @@ export class GcpDiscovery {
     return found(keys);
   }
 
-  /** Walks a paginated listing to the end, up to {@link MAX_PAGES} pages. */
   private async collect<Item>(
     http: CloudHttp,
     subject: Subject,
@@ -227,7 +196,6 @@ export class GcpDiscovery {
   }
 }
 
-/** A refused read as the sentence an operator acts on. */
 function reasonFor(
   failure: Extract<CloudResponse<unknown>, { ok: false }>,
   subject: Subject,
@@ -239,8 +207,6 @@ function reasonFor(
     failure.reason === SERVICE_DISABLED ||
     failure.body.includes(SERVICE_DISABLED)
   ) {
-    // ErrorInfo names the project whose API is off, which is often the token's
-    // own project.
     return failure.consumer === null
       ? `the ${subject.service} API is not enabled, so ${subject.scope} could not be listed`
       : `the ${subject.service} API is not enabled in ${failure.consumer} — the project this installation's calls bill to — so ${subject.scope} could not be listed`;

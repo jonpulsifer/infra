@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// A SUCCESS the BMC does not back is a report any host on the Tinkerbell
-// channel can make: the node stays in the cluster while the machine is on.
 func TestRetirementWaitsForTheBMCToReportPowerOff(t *testing.T) {
 	r, nb, kube, api := newRetiredTest(t, "")
 	kube.power = "on"

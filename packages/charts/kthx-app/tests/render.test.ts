@@ -1,10 +1,6 @@
-/**
- * Rendering assertions for the App chart. Nothing here imports the control plane.
- */
 import { describe, expect, test } from 'bun:test';
 import { chartMetadata, kinds, one, render } from './render.ts';
 
-/** external-dns v0.22.0 moved the default annotation prefix, and a controller reads only one. */
 const PREFIXES = [
   'external-dns.alpha.kubernetes.io/',
   'external-dns.kubernetes.io/',
@@ -75,7 +71,6 @@ describe('the suspended CronJob', () => {
   test('an unscheduled job is suspended, on a date that never occurs', async () => {
     const cronJob = one(await render({ app: { kind: 'job' } }), 'CronJob');
     expect(cronJob.spec.suspend).toBe(true);
-    // 31 February: `schedule` is required, so it names a date that never occurs.
     expect(cronJob.spec.schedule).toBe('0 0 31 2 *');
   });
 
@@ -89,7 +84,6 @@ describe('the suspended CronJob', () => {
   });
 
   test('it keeps an execution history a Job could not', async () => {
-    // Helm would prune a plain Job on upgrade, leaving one run of history.
     const cronJob = one(await render({ app: { kind: 'job' } }), 'CronJob');
     expect(cronJob.spec.successfulJobsHistoryLimit).toBeGreaterThan(1);
     expect(cronJob.spec.failedJobsHistoryLimit).toBeGreaterThan(1);
@@ -100,8 +94,6 @@ describe('the three exclusions', () => {
   const excluded = ['Cluster', 'Gateway', 'Certificate', 'Namespace'];
 
   test('no Datastore, no Gateway or certificate, no Namespace', async () => {
-    // These belong to the vessel: a release-scoped datastore dies with the release, and a
-    // release-scoped gateway takes every other App's routes with it.
     for (const values of [
       {},
       { app: { kind: 'job' } },
@@ -132,7 +124,6 @@ describe('the deploy label', () => {
   });
 
   test('it is never in a selector', async () => {
-    // Selectors are immutable, so a per-deploy value would break every later upgrade.
     const objects = await render();
     const deployment = one(objects, 'Deployment');
     const service = one(objects, 'Service');
@@ -170,9 +161,7 @@ describe('the deploy label', () => {
 });
 
 describe('the value contract', () => {
-  // The number itself is checked in `apps/kthx-engine`'s suite.
   test('every rendered object carries the version it was rendered under', async () => {
-    // Helm ignores unknown values, so each object records the contract it was rendered under.
     const chart = await chartMetadata();
     const declared = chart.annotations?.[CONTRACT_KEY];
     expect(declared).toBeDefined();
@@ -193,7 +182,6 @@ describe('fixed defaults', () => {
   });
 
   test('the port it probes is the port it tells the process about', async () => {
-    // A zero-config image listens on `PORT`, which nothing else sets on a cluster.
     const container = one(await render(), 'Deployment').spec.template.spec
       .containers[0];
     const port = container.env.find(
@@ -203,7 +191,6 @@ describe('fixed defaults', () => {
   });
 
   test('hardening has no per-App opt-out', async () => {
-    // The zero-config base image must run non-root on a read-only root filesystem.
     const pod = one(
       await render({ app: { securityContext: { runAsUser: 0 } } }),
       'Deployment',
@@ -229,7 +216,6 @@ describe('fixed defaults', () => {
   });
 
   test('NetworkPolicy is on and PodDisruptionBudget is off', async () => {
-    // `minAvailable: 1` at one replica would block the node drain of every auto-upgrade reboot.
     for (const values of [{}, { app: { kind: 'job' } }]) {
       const rendered = kinds(await render(values));
       expect(rendered).toContain('NetworkPolicy');
@@ -257,8 +243,6 @@ describe('fixed defaults', () => {
   });
 
   test('a routed Component admits the gateway’s identity, not its namespace', async () => {
-    // Cilium's host-networked gateway Envoy carries the `ingress` identity, which no
-    // `namespaceSelector` matches; without this the listener answers 503.
     const objects = await render();
     const admission = one(objects, 'CiliumNetworkPolicy');
     expect(admission.apiVersion).toBe('cilium.io/v2');
@@ -268,14 +252,12 @@ describe('fixed defaults', () => {
     expect(admission.spec.ingress).toEqual([
       {
         fromEntities: ['ingress'],
-        // A string: Cilium's port is not the integer a NetworkPolicy takes.
         toPorts: [{ ports: [{ port: '8080', protocol: 'TCP' }] }],
       },
     ]);
   });
 
   test('it renders for either routed reach, and never without a route', async () => {
-    // Same condition as the route: `reach: none` has no gateway to admit.
     for (const reach of ['private', 'public'] as const) {
       expect(kinds(await render({ app: { reach } }))).toContain(
         'CiliumNetworkPolicy',
@@ -298,7 +280,6 @@ describe('the route', () => {
       { name: 'cluster-gateway', namespace: 'gateway' },
     ]);
     expect(route.spec.hostnames).toEqual(['blog-web.apps.example.test']);
-    // Routes publish their address; the NetworkPolicy blocks the bypass.
     for (const prefix of PREFIXES) {
       expect(route.metadata.annotations?.[`${prefix}exclude`]).toBeUndefined();
     }
@@ -338,8 +319,6 @@ describe('the route', () => {
             port: 80,
           },
           http: {
-            // Only `cookie`, which carries the session. This list alone keeps a client's
-            // `x-forwarded-*` headers, which can redirect a sign-in, out of the check.
             allowedHeaders: ['cookie'],
             allowedResponseHeaders: [
               'set-cookie',
@@ -353,8 +332,6 @@ describe('the route', () => {
   });
 
   test('the filter never forwards the header that names the return target', async () => {
-    // oauth2-proxy trusts `X-Auth-Request-Redirect` from any caller, so forwarding a
-    // browser's copy would let it choose where a sign-in returns.
     const route = one(
       await render({ app: { reach: 'private', auth: 'proxy' } }),
       'HTTPRoute',
@@ -376,7 +353,6 @@ describe('the route', () => {
   });
 
   test('the filter renders on a public route too, unmet audience aside', async () => {
-    // Placement decides whether a Target may serve `{public, proxy}`; the chart renders it.
     const route = one(
       await render({ app: { reach: 'public', auth: 'proxy' } }),
       'HTTPRoute',
@@ -385,8 +361,6 @@ describe('the route', () => {
   });
 
   test('the route is held out of DNS, so only one source publishes', async () => {
-    // Otherwise external-dns's `gateway-httproute` source also publishes these names. Any
-    // value other than `dns-controller` makes it skip the route.
     for (const reach of ['private', 'public'] as const) {
       const route = one(await render({ app: { reach } }), 'HTTPRoute');
       for (const prefix of PREFIXES) {
@@ -398,7 +372,6 @@ describe('the route', () => {
   });
 
   test('a route with no gateway to attach to fails to render', async () => {
-    // Placement refuses this first; the chart is the backstop.
     expect(
       render({ platform: { gateway: { name: '', namespace: '' } } }),
     ).rejects.toThrow(/gateway/);
@@ -407,7 +380,6 @@ describe('the route', () => {
 
 describe('the published record', () => {
   test('reach decides the record, and the chart states it', async () => {
-    // A private A record points at an RFC1918 address, which the internet cannot reach.
     const asPrivate = one(
       await render({ app: { reach: 'private', auth: 'proxy' } }),
       'DNSEndpoint',
@@ -436,7 +408,6 @@ describe('the published record', () => {
   });
 
   test("the target is the Target's value, not the gateway it routes onto", async () => {
-    // An address that appears nowhere else in the render, so the record cannot come from the gateway.
     const endpoint = one(
       await render({
         platform: {
@@ -450,7 +421,6 @@ describe('the published record', () => {
   });
 
   test('every hostname on the route is published', async () => {
-    // A vanity name with no record would resolve to whatever wildcard still answers.
     const endpoint = one(
       await render({
         app: {
@@ -470,7 +440,6 @@ describe('the published record', () => {
   });
 
   test('an apex hostname publishes exactly like any other name (ticket 137)', async () => {
-    // The chart never inspects a hostname's shape, so an apex is a proxied CNAME like any name.
     const objects = await render({
       app: {
         reach: 'public',
@@ -493,7 +462,6 @@ describe('the published record', () => {
   });
 
   test("it renders on the route's condition, and never without one", async () => {
-    // A record for a name nothing routes resolves and then 404s.
     for (const reach of ['private', 'public'] as const) {
       expect(kinds(await render({ app: { reach } }))).toContain('DNSEndpoint');
     }
@@ -509,7 +477,6 @@ describe('the published record', () => {
   });
 
   test('a reach with nowhere to point fails to render', async () => {
-    // An empty target would publish a name that resolves to nothing.
     await expect(
       render({
         app: { reach: 'private' },
@@ -527,7 +494,6 @@ describe('the published record', () => {
 });
 
 describe('config delivery', () => {
-  /** Two variables, as the control plane renders them from a pinned document. */
   const CONFIGURED = {
     app: {
       secretEnv: [
@@ -547,7 +513,6 @@ describe('config delivery', () => {
   };
 
   test('one secret per variable, never a blob', async () => {
-    // An `envFrom` would deliver the config as one blob.
     const container = one(await render(CONFIGURED), 'Deployment').spec.template
       .spec.containers[0];
 
@@ -558,7 +523,6 @@ describe('config delivery', () => {
     const token = container.env.find(
       (entry: { name: string }) => entry.name === 'TOKEN',
     );
-    // The variable name is the Secret key, because a store's item name is not always a legal key.
     expect(token.valueFrom.secretKeyRef).toEqual({
       name: 'blog-web',
       key: 'TOKEN',
@@ -582,7 +546,6 @@ describe('config delivery', () => {
         remoteRef: { key: 'blog--web--metal--DSN', version: '2' },
       },
     ]);
-    // ESO resyncs after a Deploy adds or changes a pinned reference.
     expect(external.spec.refreshInterval).toBe('1m');
   });
 
@@ -592,21 +555,18 @@ describe('config delivery', () => {
   });
 
   test('config with no store named on the Target refuses to render', async () => {
-    // Otherwise the ExternalSecret never syncs and the workload waits forever.
     await expect(render({ app: CONFIGURED.app })).rejects.toThrow(
       /platform.secretStore.name/,
     );
   });
 
   test('no Component-declared volumes beyond the writable /tmp', async () => {
-    // A Component cannot declare volumes, so there is no PVC lifecycle to manage.
     const pod = one(await render(), 'Deployment').spec.template.spec;
     expect(pod.volumes).toEqual([{ name: 'tmp', emptyDir: {} }]);
   });
 });
 
 describe('datastore delivery', () => {
-  /** A CloudNativePG credential in its Secret, and a Valkey address with no credential. */
   const ATTACHED = {
     app: {
       datastores: [
@@ -619,7 +579,6 @@ describe('datastore delivery', () => {
     },
   };
 
-  /** The container's env, keyed by variable, from whichever workload rendered. */
   function env(object: {
     spec?: any;
   }): Record<string, { value?: string; valueFrom?: any }> {
@@ -634,7 +593,6 @@ describe('datastore delivery', () => {
   test('a generated credential is read straight from the operator-owned Secret', async () => {
     const variables = env(one(await render(ATTACHED), 'Deployment'));
 
-    // CloudNativePG's `<cluster>-app` Secret holds the connection string under `uri`.
     expect(variables.DATABASE_URL?.valueFrom.secretKeyRef).toEqual({
       name: 'orders-app',
       key: 'uri',
@@ -652,12 +610,10 @@ describe('datastore delivery', () => {
   });
 
   test('the credential never travels the pinned-store path', async () => {
-    // A same-namespace credential is referenced, never copied through the config store.
     const objects = await render(ATTACHED);
     expect(kinds(objects)).not.toContain('ExternalSecret');
   });
 
-  /** A Datastore in `spindrift-datastores` and a release in `app-<name>`, which a `secretKeyRef` cannot cross. */
   const ACROSS = {
     app: {
       datastores: [
@@ -680,7 +636,6 @@ describe('datastore delivery', () => {
   test('a credential in another namespace is mirrored in, not reached across', async () => {
     const objects = await render(ACROSS);
 
-    // The datastore store; this fixture leaves the config store unset.
     const mirror = objects.find(
       (object: any) =>
         object.kind === 'ExternalSecret' &&
@@ -688,10 +643,8 @@ describe('datastore delivery', () => {
     ) as any;
     expect(mirror.spec.secretStoreRef.name).toBe('spindrift-datastores');
     expect(mirror.spec.dataFrom).toEqual([{ extract: { key: 'orders-app' } }]);
-    // Polls, because the datastore operator rotates the credential without a Deploy.
     expect(mirror.spec.refreshInterval).toBe('1h');
 
-    // The container reads the mirror under the operator's own key.
     const variables = env(one(objects, 'Deployment'));
     expect(variables.DATABASE_URL?.valueFrom.secretKeyRef).toEqual({
       name: `${mirror.metadata.name}`,
@@ -700,12 +653,10 @@ describe('datastore delivery', () => {
   });
 
   test('a same-namespace credential still grows no mirror', async () => {
-    // Where the namespaces coincide, the direct reference needs no mirror.
     expect(kinds(await render(ATTACHED))).not.toContain('ExternalSecret');
   });
 
   test('a job gets its connections too', async () => {
-    // Both workloads build the container through `kthx-app.podSpec`.
     const variables = env(
       one(
         await render({ ...ATTACHED, app: { ...ATTACHED.app, kind: 'job' } }),
@@ -723,7 +674,6 @@ describe('datastore delivery', () => {
 });
 
 describe('shared pod annotations reach the pod template', () => {
-  // A restart changes `shared.podAnnotations`, which rolls the pods and nothing else.
   const STAMP = {
     'kthx.dev/restarted-at': '2026-08-23T12:00:00.000Z',
   };
@@ -736,7 +686,6 @@ describe('shared pod annotations reach the pod template', () => {
     const annotations = deployment.spec.template.metadata.annotations;
     expect(annotations).toMatchObject(STAMP);
     expect(annotations[CONTRACT_KEY]).toBeDefined();
-    // On the Deployment's own metadata it would roll nothing.
     for (const key of Object.keys(STAMP)) {
       expect(deployment.metadata.annotations).not.toHaveProperty([key]);
     }

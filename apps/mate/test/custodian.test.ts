@@ -124,7 +124,6 @@ test('the day starts its thread under the custodian profile, asked by the owner'
     clock: fixed,
   });
   await job.tick();
-  // The thread exists, so the tick does nothing more.
   await job.tick();
   job.stop();
   const first: Start = {
@@ -149,7 +148,6 @@ test('one root and one queued assignment per day, including after restart', asyn
     },
   };
   const clock = new FakeClock();
-  // FakeClock's initial time is not today's date: inject a minimal fixed clock.
   const fixed = {
     now: () => at('2026-07-03T21:00:00Z'),
     after: clock.after.bind(clock),

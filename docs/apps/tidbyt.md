@@ -58,3 +58,4 @@ No alert rule is specific to the displays or Tronbyt. The default kube-prometheu
 - Manifests: `clusters/folly/apps/tronbyt/`
 - Images: `ghcr.io/jonpulsifer/rackstat` and `ghcr.io/tronbyt/server`
 - Previews: `.github/workflows/pixlet-preview.yml`
+- Decisions: [Tidbyt apps decisions](tidbyt/decisions.md)

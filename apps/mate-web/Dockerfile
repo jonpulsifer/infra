@@ -1,9 +1,5 @@
 # syntax=docker/dockerfile:1
-#
-# mate-web: the household's browser app for mate, a static bundle that nginx
-# serves on 8080. The context is the repo root, because turbo prune reads the
-# root lockfile. The Ingress sends /api to mate and /talk to mate-voice.
-FROM cgr.dev/chainguard/node:latest-dev@sha256:c29ceec5977bc1a11e164ce1799c7295d77055591b136c77ae22eacb840d8825 AS bun
+FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS bun
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
 ENV BUN_INSTALL=/usr/local \
@@ -14,7 +10,7 @@ RUN apk add --no-cache bash curl unzip \
 
 FROM bun AS pruner
 # renovate: datasource=npm depName=turbo
-ARG TURBO_VERSION=2.11.9
+ARG TURBO_VERSION=2.11.13
 WORKDIR /app
 COPY . .
 RUN bun x "turbo@${TURBO_VERSION}" prune mate-web --docker

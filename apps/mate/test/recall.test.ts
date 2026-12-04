@@ -1,4 +1,3 @@
-/** The recall tools against Postgres: the listing's window, the transcript's shape and its pages. */
 import { describe, expect, test } from 'bun:test';
 import {
   type AssistantMessage,
@@ -86,7 +85,6 @@ const CONVERSATION: Message[] = [
 
 let serial = 0;
 
-/** A thread row with a session of `messages`, last changed at `updatedAt`. */
 async function seed(
   messages: readonly Message[],
   updatedAt: number,
@@ -101,7 +99,6 @@ async function seed(
       ${updatedAt - HOUR}, ${updatedAt})`;
   await sql`INSERT INTO pi_sessions (id, created_at, next_id, next_seq)
     VALUES (${key}, ${updatedAt - HOUR}, ${messages.length + 2}, 2)`;
-  // A bookkeeping entry with no model messages comes first, as pi writes one.
   const entries = [
     { id: 1, kind: 'settings', data: { x: 1 } },
     ...messages.map((message, i) => ({
@@ -230,7 +227,6 @@ describe('the Postgres source', () => {
       NOW - 50 * HOUR,
     );
     const nul = await seed([user('after the bad record')], NOW - 51 * HOUR);
-    // pi can store a tool's NUL byte as a JSON escape, which a jsonb cast refuses.
     await sql`UPDATE pi_entries SET record = ${'{"id":1,"kind":"settings","data":"a\\u0000b"}'}
       WHERE session_id = ${nul} AND id = 1`;
     serial += 1;

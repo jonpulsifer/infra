@@ -1,5 +1,3 @@
-# Nothing writes here. With force_destroy off, the remaining objects block removal;
-# remove the bucket and its policy once they are accounted for.
 resource "google_storage_bucket" "trusted_artifacts" {
   name                        = "trusted-artifacts"
   location                    = local.region

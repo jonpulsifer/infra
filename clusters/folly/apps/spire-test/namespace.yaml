@@ -1,5 +1,3 @@
-# The upload Job reaches the agent through a csi.spiffe.io volume and carries
-# spiffe-adc as an image volume, both admitted at the restricted level.
 apiVersion: v1
 kind: Namespace
 metadata:

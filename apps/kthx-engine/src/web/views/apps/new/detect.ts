@@ -1,9 +1,3 @@
-/**
- * What one repository read asks, and which detected directory the draft may
- * adopt. A reopened draft keeps its answers, and a read about one directory
- * never adopts another.
- */
-
 import type { Draft, DraftAction } from '../../../../domain/creation-draft.ts';
 import {
   DECLARATION_FILE,
@@ -15,7 +9,6 @@ import type { InputOf, OutputOf } from '../../../client.ts';
 export type InspectedScope = OutputOf<'inspectRepository'>['scopes'][number];
 export type DetectedScope = Extract<InspectedScope, { outcome: 'detected' }>;
 
-/** A named directory is read alone, never searched for in a whole-tree read. */
 export function inspection(
   fullName: string,
   scope?: string,
@@ -23,10 +16,6 @@ export function inspection(
   return scope === undefined ? { fullName } : { fullName, scopes: [scope] };
 }
 
-/**
- * The kthx file the configuration pull request commits for this scope,
- * from the commit's own serializer. Null when detection proposed nothing.
- */
 export function kthxFileFor(scope: InspectedScope | undefined): string | null {
   if (scope === undefined || scope.outcome !== 'detected') return null;
   return serializeKthxFile({
@@ -46,7 +35,6 @@ export function kthxFileFor(scope: InspectedScope | undefined): string | null {
   });
 }
 
-/** Where that file lands: the kthx file the scope already holds, if any. */
 export function declarationPathFor(
   scope: InspectedScope | undefined,
   subpath: string,
@@ -72,9 +60,7 @@ function soleDetected(scopes: readonly InspectedScope[]): DetectedScope | null {
 
 export type ReadOutcome =
   | { readonly act: 'detect'; readonly action: DraftAction }
-  /** Several candidates, or an answered draft: the chooser shows the list. */
   | { readonly act: 'offer' }
-  /** Nothing deployable in the directory asked about. */
   | { readonly act: 'refuse'; readonly message: string };
 
 function detected(scope: DetectedScope): ReadOutcome {
@@ -90,7 +76,6 @@ function detected(scope: DetectedScope): ReadOutcome {
   };
 }
 
-/** Reads durable fields only, since session state resets on reopen. */
 function answered(draft: Draft): boolean {
   return draft.scopeByOperator === true || draft.detection.scope !== undefined;
 }
@@ -99,10 +84,8 @@ export function outcomeOf(
   draft: Draft,
   read: {
     readonly fullName: string;
-    /** The directory this read asked about, or undefined for the repository. */
     readonly scope: string | undefined;
     readonly found: readonly InspectedScope[];
-    /** Every scope known once this read is merged in. */
     readonly merged: readonly InspectedScope[];
   },
 ): ReadOutcome {
@@ -118,7 +101,6 @@ export function outcomeOf(
     };
   }
 
-  // A whole-repository read never overrides an answered draft, as on reopen.
   if (answered(draft)) return { act: 'offer' };
 
   const named = read.found.find(

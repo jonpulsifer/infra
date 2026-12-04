@@ -1,7 +1,3 @@
-/**
- * One Apps list: built Apps first, then kthx's sites. kthx being absent or
- * down never costs the built rows.
- */
 import { describe, expect, test } from 'bun:test';
 import type { KthxClient, KthxSite } from '../../src/adapters/kthx.ts';
 import { listApps } from '../../src/commands/apps/list.ts';
@@ -111,7 +107,6 @@ function context(
   };
 }
 
-/** One App with one LIVE service, so its row carries every optional field. */
 async function seedApp(ctx: CommandContext): Promise<string> {
   const app = await createApp(
     {

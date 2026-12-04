@@ -197,8 +197,6 @@ describe('build dispatch follow-ups', () => {
       })
       .returning();
 
-    // A far side that yields nothing for its whole run, as a bosun host does,
-    // held open until the test lets it finish.
     let finish!: () => void;
     const held = new Promise<void>((resolve) => {
       finish = resolve;
@@ -230,7 +228,6 @@ describe('build dispatch follow-ups', () => {
         { buildId: build!.id, route: 'hosted' },
         context,
       );
-      // Each read is real I/O, so the claim can commit between reads.
       for (let i = 0; i < 200 && !started; i += 1) await row();
       expect(started).toBe(true);
       expect((await row()).leasedAt).toEqual(leasedAt);
@@ -246,8 +243,6 @@ describe('build dispatch follow-ups', () => {
       ) {
         current = await row();
       }
-      // Renewed under the claim while nothing was said, so the row reads as
-      // live.
       expect(current.status).toBe('RUNNING');
       expect(current.leasedAt).toEqual(renewedAt);
 
@@ -367,7 +362,6 @@ describe('build dispatch follow-ups', () => {
     const allTargets = await ctx.db.select().from(targets).limit(1);
     const targetId = allTargets[0]!.id;
 
-    // Only `hosted` is constructible here.
     const selectedRoute = await routeForTarget(targetId, ctx);
     expect(selectedRoute).toBe('hosted');
   });

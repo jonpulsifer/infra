@@ -1,8 +1,4 @@
 ---
-# The harness image every new sandbox runs. CD rewrites this digest; mate reads
-# the mounted file at each mint, so a new sandbox image restarts nothing.
-# Digest-pinned: the agent's tool calls run in this image with no approval
-# step. CD anchors on the image name beside the digest.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,4 +8,4 @@ metadata:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
 data:
-  image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:ba590569bfe6157d36131249c44d9fdf0fe7993343a8bb351cb00e1e8720738e
+  image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:6aec9a95e5f495ff7ec55b05e4db6d8e34cbd8aada8693b48a917e65c2b6f9ba

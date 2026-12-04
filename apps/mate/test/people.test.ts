@@ -46,7 +46,7 @@ describe('the people registry', () => {
   test('refuses a profile that is not interactive, naming the ones that are', () => {
     refused(
       { people: [{ ...jo, profile: 'custodian' }] },
-      'person jo names profile custodian, which must be one of operator, investigator',
+      'person jo names profile custodian, which must be one of operator, investigator, default',
     );
     refused({ people: [{ ...jo, profile: 'nope' }] }, 'names profile nope');
   });
@@ -109,8 +109,12 @@ describe('the people registry', () => {
     expect(profilesFor(people.get('jo') ?? jo)).toEqual([
       'operator',
       'investigator',
+      'default',
     ]);
-    expect(profilesFor(people.get('kid') ?? kid)).toEqual(['investigator']);
+    expect(profilesFor(people.get('kid') ?? kid)).toEqual([
+      'investigator',
+      'default',
+    ]);
   });
 });
 

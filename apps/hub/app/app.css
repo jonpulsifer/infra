@@ -6,30 +6,17 @@
     "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
-/* ============================================================================
-   Weather Hub ground
-   ----------------------------------------------------------------------------
-   Two form factors share one layout: the 800x480 kiosk panel the Pis drive,
-   and a phone running the installed PWA. The dashboard owns its own height
-   (h-dvh) and decides where scrolling is allowed, so this file only sets the
-   ground colour and the behaviours a kiosk browser needs.
-   ========================================================================= */
-
 html,
 body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background: #0b0f15; /* cool weather-night ground */
+  background: #0b0f15;
   color: white;
   color-scheme: dark;
-  /* The kiosk is a touchscreen with no address bar to reveal; a rubber-band
-     overscroll there is just the dashboard sliding off its own display. */
   overscroll-behavior: none;
 }
 
-/* A kiosk has no pointer to reveal a scrollbar for, and on a phone the panels
-   scroll under the header where a track would sit on top of the content. */
 * {
   scrollbar-width: none;
   -ms-overflow-style: none;

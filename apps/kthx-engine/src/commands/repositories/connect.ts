@@ -1,8 +1,3 @@
-/**
- * `connectRepository` writes one `repositories` row and opens one configuration
- * pull request. It adopts nothing; the repo loop or creation adopts the default
- * branch afterwards. Connecting again re-adopts the row and rewrites the branch.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { repositories } from '../../db/schema.ts';
@@ -28,7 +23,6 @@ const fullName = z
   .trim()
   .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be owner/name');
 
-/** A repo-relative directory, `.` for the root. */
 const scopePath = z
   .string()
   .trim()
@@ -55,12 +49,7 @@ const operatorBuild = z.discriminatedUnion('frontend', [
 export const connectRepositoryInput = z
   .object({
     fullName,
-    /**
-     * Detection runs here, against the commit this connect resolves. Omitted
-     * means the root, or what is below it when the root is not an App.
-     */
     scopes: z.array(scopePath).min(1).max(24).optional(),
-    /** Asserts the proposal instead of detecting it. */
     overrides: z
       .array(
         z.object({
@@ -81,18 +70,11 @@ export interface ConnectRepositoryResult {
   readonly repositoryId: string;
   readonly fullName: string;
   readonly defaultBranch: string;
-  /** The configuration pull request to merge; null when opening it failed. */
   readonly pullRequest: number | null;
-  /** Why `pullRequest` is null. The repository stays connected either way. */
   readonly pullRequestError: string | null;
-  /** Always null: this command adopts nothing. */
   readonly authoritativeCommit: null;
 }
 
-/**
- * Detection's proposals, or the operator's overrides marked `operator`. Scopes
- * detection cannot build are dropped; the caller refuses when none survive.
- */
 async function configurationScopes(
   input: ConnectRepositoryInput,
   host: RepositoryHost,
@@ -100,14 +82,11 @@ async function configurationScopes(
   defaultBranch: string,
 ): Promise<{
   readonly scopes: ConfigurationScope[];
-  /** The revision read. */
   readonly commit: string;
 }> {
-  // Resolved now, so a branch that moved since the inspection is read as it is.
   const commit = await host.branchHead(ref, input.fullName, defaultBranch);
 
   if (input.overrides !== undefined) {
-    // An override states what to write; the branch is read only for where.
     return {
       commit,
       scopes: await Promise.all(
@@ -178,8 +157,6 @@ export const connectRepository: Command<
     );
   }
 
-  // The configuration PR's CI caller names this workflow; without one there is
-  // no build route to connect to, and inspectRepository says so up front.
   const buildWorkflow = context.manifest.github?.buildWorkflow ?? null;
   if (buildWorkflow === null) {
     return failed(
@@ -188,7 +165,6 @@ export const connectRepository: Command<
     );
   }
 
-  // Each read refuses through `unreadable`: lost access is a refusal, not a 500.
   let ref: ReturnType<typeof repositoryRefOf>;
   try {
     ref = await host.installationFor(input.fullName);
@@ -196,8 +172,6 @@ export const connectRepository: Command<
     return unreadable(input.fullName, cause);
   }
 
-  // Keyed on the host's spelling, which the repo loop also writes: the host
-  // ignores case and follows renames, and the unique index does neither.
   let fullName: string;
   let defaultBranch: string;
   try {
@@ -220,7 +194,6 @@ export const connectRepository: Command<
   }
 
   if (scopes.length === 0) {
-    // No row: the repo loop would reconcile a scopeless one forever.
     return failed(
       'NOT_DEPLOYABLE',
       `kthx found nothing it knows how to build in ${input.fullName} at ${commit.slice(0, 7)}. Add a kthx.yaml or a Dockerfile to the directory you want deployed, then connect it again.`,
@@ -242,8 +215,6 @@ export const connectRepository: Command<
       set: {
         installationId: ref.installationId,
         defaultBranch,
-        // The reads above just proved access, so any freeze is cleared now
-        // instead of lasting a repo-loop interval.
         access: 'active',
         frozenReason: null,
         frozenAt: null,
@@ -271,7 +242,6 @@ export const connectRepository: Command<
       .set({ configPullRequest: opened.number, updatedAt: now })
       .where(eq(repositories.id, row!.id));
   } catch (cause) {
-    // Fail open: the repository stays connected, and the result says why.
     pullRequestError = cause instanceof Error ? cause.message : String(cause);
   }
 

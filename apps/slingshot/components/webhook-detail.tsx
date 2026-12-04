@@ -234,8 +234,6 @@ ${webhook.body || ''}`;
     }
   }, [webhook?.body]);
 
-  // Formatted after mount: the server's time zone can differ from the
-  // browser's, which breaks hydration.
   useEffect(() => {
     setMounted(true);
     if (webhook) {

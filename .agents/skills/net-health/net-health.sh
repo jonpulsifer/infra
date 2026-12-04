@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Read-only forensics for a bad-internet day at folly: the Starlink dish's own
-# event log, the gateway's WAN monitor, and one client's 5-minute Wi-Fi series.
-# Prints compact tables in the lab's time zone. `data` and `site` write the
-# series the net.kthx.dev page renders.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -21,7 +17,6 @@ need curl; need jq; need column
 [[ -x "$UNIFI" ]] || die "unifi.sh not found at $UNIFI"
 mkdir -p "$WORK"; chmod 700 "$WORK"
 
-# The day under study, in the lab's zone. NET_DAY=yesterday or NET_DAY=2026-10-12 move it.
 DAY=$(TZ="$LAB_TZ" date -d "${NET_DAY:-today}" +%Y-%m-%d)
 DAY_START=$(TZ="$LAB_TZ" date -d "$DAY 00:00" +%s)
 DAY_END=$((DAY_START + 86400))
@@ -38,13 +33,11 @@ post() {
   curl -sk -b "$JAR" -H "x-csrf-token: $(cat "$CSRF_FILE")" -H 'Content-Type: application/json' \
     -H 'Accept: application/json' -X POST "$HOST/proxy/network/api$1" -d "$2"
 }
-# report <5minutes.user|5minutes.ap|5minutes.gw> <attrs json array> [macs json array]
 report() {
   local body="{\"attrs\":$2,\"start\":$((DAY_START * 1000)),\"end\":$((DAY_END * 1000))"
   [[ -n "${3:-}" ]] && body+=",\"macs\":$3"
   post "/s/$SITE/stat/report/$1" "$body}"
 }
-# The controller's system log, the only place UniFi Network 10 keeps client events.
 syslog() {
   login
   curl -sk -b "$JAR" -H "x-csrf-token: $(cat "$CSRF_FILE")" -H 'Content-Type: application/json' \
@@ -66,14 +59,11 @@ dish_history() {
     || grpc '{"get_history":{}}' > "$WORK/dish-history.json"
   cat "$WORK/dish-history.json"
 }
-# Events as TSV: epoch, seconds, reason, severity. The eventLog timestamps are
-# epoch nanoseconds; the dish's `outages` array is on another timebase.
 dish_events_tsv() {
   dish_history | jq -r '.dishGetHistory.eventLog.events[]
     | [((.startTimestampNs|tonumber)/1e9|floor), (((.durationNs // "0")|tonumber)/1e9*10|round/10),
        (.reason|sub("EVENT_REASON_";"")), (.severity|sub("EVENT_SEVERITY_";""))] | @tsv'
 }
-# WAN monitor lines from the gateway journal, as TSV: epoch, message.
 wan_monitor_tsv() {
   local since; since=$(date -u -d "@$DAY_START" '+%Y-%m-%d %H:%M')
   "$UNIFI" ssh "journalctl --since '$since' --no-pager 2>/dev/null | grep -E 'wan-failover-monitor|wan-failover-interfaces' | grep -v 'loss=0/'" \
@@ -83,7 +73,6 @@ wan_monitor_tsv() {
         printf '%s\t%s\n' "$(date -u -d "$stamp" +%s)" "${msg:0:160}"
       done
 }
-# Resolve a client by name, IP or MAC; prints its stat/sta record or alluser record.
 find_client() {
   local q="$1" rec
   rec=$(get "/s/$SITE/stat/sta" | jq -c --arg q "$q" 'first(.data[] | select((.hostname//"")+(.name//"")+(.ip//"")+(.mac//"") | ascii_downcase | contains($q|ascii_downcase))) // empty')
@@ -140,7 +129,6 @@ cmd_client() {
        ((.parameters.SIGNAL_STRENGTH.name // "") + "dBm"), (.parameters.DURATION.name // "")] | @tsv' | column -t -s$'\t'
 }
 
-# data <client> <dir>: write <dir>/data.js for the site.
 cmd_data() {
   local rec mac name out="${2:?usage: data <client> <dir>}"
   rec=$(find_client "${1:?usage: data <client> <dir>}")
@@ -180,7 +168,6 @@ cmd_data() {
   echo "wrote $out/data.js: $(jq -r 'length' <<<"$wifi") wifi bins, $(jq -r 'length' <<<"$dish") dish events, $(jq -r 'length' <<<"$monitor") monitor lines"
 }
 
-# site <client> <dir>: the page plus its data, ready for `kthx deploy <dir>`.
 cmd_site() {
   local out="${2:?usage: site <client> <dir>}"
   mkdir -p "$out"

@@ -1,7 +1,3 @@
-// The board names the folly PBX's dialplan, its ARI channel variables and the
-// paths its network policy admits; these tests read those files and fail when
-// either side is renamed without the other. turbo.json and typescript.yml list
-// the files as inputs to this package's tests.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +14,6 @@ function read(file: string): string {
   return readFileSync(join(CONFIG, file), 'utf8');
 }
 
-/** Each context the dialplan files declare, with its extensions. */
 function dialplan(): Map<string, Set<string>> {
   const contexts = new Map<string, Set<string>>();
   for (const file of readdirSync(CONFIG).filter((f) => f.endsWith('.conf'))) {

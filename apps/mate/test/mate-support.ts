@@ -1,12 +1,8 @@
-/**
- * Test support for driving a whole `Mate`: a config, a database over the
- * test's own pool, pi's faux model, and Discord's real listener over a fake
- * gateway whose events the test dispatches.
- */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '@earendil-works/pi-ai';
 import {
+  type FauxResponseFactory,
   type FauxResponseStep,
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux';
@@ -35,7 +31,6 @@ export const OWNER = '308072071949320204';
 export const CHANNEL = '1509024937422356532';
 export const APP = '900000000000000002';
 
-/** Real time, with every timer it armed cancelled at the end of a test. */
 export class RealClock implements Clock {
   private readonly timers = new Map<ReturnType<typeof setTimeout>, number>();
 
@@ -52,7 +47,6 @@ export class RealClock implements Clock {
     return timer;
   }
 
-  /** The delay of each timer still armed. */
   armed(): number[] {
     return [...this.timers.values()];
   }
@@ -73,7 +67,6 @@ export class RealClock implements Clock {
   }
 }
 
-/** A profile root holding only a short AGENTS.md. */
 export function profileRoot(): string {
   const root = tempDir('profile');
   writeFileSync(join(root, 'AGENTS.md'), 'You help.\n');
@@ -86,7 +79,6 @@ export interface ConfigOverrides
   readonly brain?: Partial<BrainConfig>;
 }
 
-/** mate on pi's faux model, Discord alone, and every credential off. */
 export function mateConfig(overrides: ConfigOverrides = {}): Config {
   const { sandbox, brain, ...rest } = overrides;
   const imageFile = join(tempDir('sandbox-image'), 'image');
@@ -143,11 +135,9 @@ export function mateConfig(overrides: ConfigOverrides = {}): Config {
 }
 
 export interface TestDatabase extends Database {
-  /** Called as mate closes it; the pool itself stays open for the next test. */
   onClose: () => void | Promise<void>;
 }
 
-/** The test's pool as mate's database, already migrated. */
 export function testDatabase(sql: SQL | null): TestDatabase {
   const db: TestDatabase = {
     sql,
@@ -161,9 +151,9 @@ export function testDatabase(sql: SQL | null): TestDatabase {
   return db;
 }
 
-/** pi's faux provider, as `faux/faux`. */
 export function fauxModel(): {
   provider: Provider;
+  budgetProvider: Provider;
   respond(...steps: FauxResponseStep[]): void;
 } {
   const faux = fauxProvider({
@@ -172,15 +162,34 @@ export function fauxModel(): {
     tokenSize: { min: 3, max: 3 },
     models: [{ id: 'faux', reasoning: true }],
   });
+  const budget = fauxProvider({
+    api: 'faux',
+    provider: 'opencode-go',
+    tokenSize: { min: 3, max: 3 },
+    models: [{ id: 'qwen3.8-max', reasoning: true }],
+  });
   return {
     provider: faux.provider,
-    respond: (...steps) => faux.setResponses(steps),
+    budgetProvider: budget.provider,
+    respond: (...steps) => {
+      let next = 0;
+      const shared: FauxResponseFactory[] = steps.map(
+        () => (context, options, state, model) => {
+          const step = steps[next++];
+          if (!step) throw new Error('the faux model ran out of responses');
+          return typeof step === 'function'
+            ? step(context, options, state, model)
+            : step;
+        },
+      );
+      faux.setResponses(shared);
+      budget.setResponses(shared);
+    },
   };
 }
 
 let serial = 0;
 
-/** Discord's real listener over a gateway the test dispatches on. */
 export class DiscordDriver {
   readonly gateway = new FakeGateway();
   readonly listener: SurfaceListener;
@@ -215,18 +224,15 @@ export class DiscordDriver {
     await settle();
   }
 
-  /** The owner mentions mate in the allowed channel; returns the message id. */
   mention(content: string): string {
     return this.message(CHANNEL, `<@${ME}> ${content}`, [{ id: ME }]);
   }
 
-  /** The owner writes in a thread, as history shows it too. */
   say(threadId: string, content: string): string {
     this.api.post(threadId, content, OWNER);
     return this.message(threadId, content, []);
   }
 
-  /** The owner presses a thread's Stop button. */
   stop(key: string): void {
     this.gateway.dispatch(GatewayDispatchEvents.InteractionCreate, {
       id: `i-${++serial}`,

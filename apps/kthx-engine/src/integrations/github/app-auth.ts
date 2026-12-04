@@ -1,8 +1,3 @@
-/**
- * The GitHub App's own authentication: JWT signing and installation tokens.
- * Identity is read per mint, from the installation Secret first and then the
- * sealed `github_app` row, which the setup route fills while the pod runs.
- */
 import { createPrivateKey } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -17,13 +12,8 @@ import { type Fetcher, GitHubHttp } from './http.ts';
 
 const SINGLETON_ID = 1;
 
-/** GitHub caps an App JWT at ten minutes; nine leaves room for clock skew. */
 const APP_JWT_LIFETIME_SECONDS = 9 * 60;
 
-/**
- * A token that expires mid-request returns a `401` that reads as lost access,
- * so a cached token is replaced this long before it expires.
- */
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 const SETUP_STATE_LIFETIME_MS = 15 * 60 * 1000;
@@ -33,10 +23,6 @@ const conversionResponse = z.object({
   slug: z.string().min(1),
   client_id: z.string().min(1),
   pem: z.string().min(1),
-  /**
-   * GitHub types this `string | null`. Null is stored as no secret, which
-   * refuses every delivery.
-   */
   webhook_secret: z.string().min(1).nullable().catch(null),
 });
 
@@ -44,7 +30,6 @@ const setupState = z
   .object({ userId: z.string().min(1), issuedAt: z.number().int() })
   .strict();
 
-/** `status` is the HTTP status the setup route answers with. */
 export class GitHubAppSetupError extends Error {
   override readonly name = 'GitHubAppSetupError';
   constructor(
@@ -62,7 +47,6 @@ export interface GitHubAppIdentity {
 }
 
 export const GITHUB_APP_ID_VAR = engineEnvVar('KTHX_ENGINE_GITHUB_APP_ID');
-/** PEM, PKCS#1 or PKCS#8. */
 export const GITHUB_APP_PRIVATE_KEY_VAR = engineEnvVar(
   'KTHX_ENGINE_GITHUB_APP_PRIVATE_KEY',
 );
@@ -82,21 +66,13 @@ export function hasGitHubAppEnvIdentity(
 export interface GitHubAppAuthOptions {
   readonly db: Database;
   readonly clock: Clock;
-  /** `null` disables the sealed-row path; an adopted App needs no keyring. */
   readonly keyring: CredentialKeyring | null;
   readonly env: Record<string, string | undefined>;
-  /** No trailing slash. */
   readonly apiBaseUrl: string;
-  /** GitHub's web origin, which the manifest form posts to. */
   readonly webBaseUrl: string;
   readonly controlPlaneHostname: string;
   readonly installationName: string;
-  /** Read only on the adopt path; the manifest flow stores GitHub's slug. */
   readonly appSlug?: string | null;
-  /**
-   * Must be reachable from GitHub: the tunnel URL, never the LAN name. `null`
-   * declares no webhook.
-   */
   readonly webhookUrl: string | null;
   readonly fetch?: Fetcher;
 }
@@ -117,7 +93,6 @@ function encodeJson(value: unknown): string {
   return base64url(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/** GitHub issues PKCS#1 keys; WebCrypto imports only PKCS#8. */
 function pkcs8Der(pem: string): Uint8Array {
   return new Uint8Array(
     createPrivateKey(pem).export({ type: 'pkcs8', format: 'der' }),
@@ -138,13 +113,11 @@ export class GitHubAppAuth {
     return {
       appId,
       slug: this.options.appSlug?.trim() || `app-${appId}`,
-      // GitHub accepts the App id as a JWT `iss`, and the Secret has no client id.
       clientId: appId,
       pem,
     };
   }
 
-  /** `null` until an App exists. */
   async identity(): Promise<GitHubAppIdentity | null> {
     const adopted = this.envIdentity();
     if (adopted !== null) {
@@ -170,10 +143,6 @@ export class GitHubAppAuth {
       : { state: 'authorized', slug: identity.slug, appId: identity.appId };
   }
 
-  /**
-   * The subject recorded on source receipts. It reads `identity()` because an
-   * adopted App has no row.
-   */
   async principalSubject(ref: InstallationRef): Promise<string> {
     const identity = await this.identity();
     if (identity === null) {
@@ -199,7 +168,6 @@ export class GitHubAppAuth {
       );
     }
     const issuedAt = Math.floor(this.options.clock.now().getTime() / 1000);
-    // Backdated a minute: GitHub rejects an `iat` ahead of its own clock.
     const claims = {
       iat: issuedAt - 60,
       exp: issuedAt + APP_JWT_LIFETIME_SECONDS,
@@ -222,10 +190,6 @@ export class GitHubAppAuth {
     return `Bearer ${await this.installationToken(ref)}`;
   }
 
-  /**
-   * Drops the cached token a `401` refused. The transport re-sends once, so a
-   * second `401` classifies as `ACCESS_LOST`.
-   */
   rejectedAuthorization(ref: InstallationRef, authorization: string): 'retry' {
     const cached = this.tokens.get(ref.installationId);
     if (cached !== undefined && authorization.endsWith(cached.token)) {
@@ -265,10 +229,6 @@ export class GitHubAppAuth {
     return token.token;
   }
 
-  /**
-   * The create-the-App form. The `state` nonce seals the operator and issue
-   * time, and the callback checks both.
-   */
   async setup(userId: string): Promise<{ action: string; manifest: string }> {
     if (this.options.keyring === null) {
       throw new GitHubAppSetupError(
@@ -310,10 +270,6 @@ export class GitHubAppAuth {
     };
   }
 
-  /**
-   * An existing row refuses before GitHub is asked. `client_secret` is dropped
-   * because nothing here makes user-to-server calls.
-   */
   async convertManifestCode(input: {
     readonly code: string;
     readonly state: string | null;
@@ -431,8 +387,6 @@ export class GitHubAppAuth {
   }
 
   private async row() {
-    // Without a keyring the sealed columns cannot be opened, so the row
-    // counts as absent.
     if (this.options.keyring === null) return null;
     const row = await this.options.db.query.githubApp.findFirst({
       where: (app, { eq: equal }) => equal(app.id, SINGLETON_ID),
@@ -450,7 +404,6 @@ export class GitHubAppAuth {
     return row;
   }
 
-  /** Re-seals a key sealed under a legacy keyring key, so rotation can finish. */
   private async openSealedKey(ciphertext: string): Promise<string> {
     const keyring = this.options.keyring;
     if (keyring === null) {
@@ -474,10 +427,6 @@ export class GitHubAppAuth {
     return opened.plaintext;
   }
 
-  /**
-   * Cached on the material it came from, the env PEM or the sealed
-   * ciphertext, so a replaced key misses the cache.
-   */
   private key(
     cacheKey: string,
     material: () => Promise<string>,
@@ -496,10 +445,6 @@ export class GitHubAppAuth {
   }
 }
 
-/**
- * Read per delivery, so the webhook route sees an App created after boot. The
- * installation Secret wins over the sealed row; `null` refuses every delivery.
- */
 export async function githubAppWebhookSecret(
   db: Database,
   keyring: CredentialKeyring | null,

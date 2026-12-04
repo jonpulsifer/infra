@@ -52,10 +52,6 @@ import { namesUnder, type Placement, placementsFor } from './names.ts';
 
 export const getAppWorkspaceInput = z.object({
   name: z.string().min(1),
-  /**
-   * The selected Component's name; absent selects the App's first. It narrows
-   * only the per-Component half of {@link WorkspaceView}.
-   */
   component: z.string().min(1).optional(),
 });
 export type GetAppWorkspaceInput = z.infer<typeof getAppWorkspaceInput>;
@@ -73,14 +69,12 @@ export const getAppWorkspace: Command<
     with: {
       repository: true,
       components: {
-        // Oldest first, so the default selection is stable across loads.
         orderBy: (comps, { asc }) => [asc(comps.createdAt)],
         with: {
           deploys: {
             orderBy: (deploys, { desc }) => [desc(deploys.createdAt)],
             limit: 1,
             with: {
-              // With the vessel: `deployTargetOf` needs both to read a job's runs.
               target: { with: { vessel: true } },
               build: true,
             },
@@ -90,8 +84,6 @@ export const getAppWorkspace: Command<
             limit: 1,
           },
           placedTarget: { with: { vessel: true } },
-          // Pairs still serving: `placeComponent` leaves the old pair's desired
-          // row until `unplaceComponent` retires it.
           desiredTargets: { with: { target: { with: { vessel: true } } } },
         },
       },
@@ -128,8 +120,6 @@ export const getAppWorkspace: Command<
 
   const latestDeploy = selected?.deploys[0];
   const latestTarget = latestDeploy?.target;
-  // The placement of record, which the deploy button acts on. Deploy history
-  // would name a Target the Component has moved away from.
   const workspaceTarget = selected?.placedTarget ?? undefined;
 
   const now = context.clock.now();
@@ -148,7 +138,6 @@ export const getAppWorkspace: Command<
       reach: comp.reach,
       auth: comp.auth,
       ...(placed === undefined ? {} : { target: targetRowLabel(placed) }),
-      // Sorted by label so the order is stable across loads.
       serving: comp.desiredTargets
         .map((pair) => ({
           targetId: pair.targetId,
@@ -164,8 +153,6 @@ export const getAppWorkspace: Command<
     };
   });
 
-  // Keyed on id: `datastores` is unique on (vessel_id, name), so two vessels
-  // can each hold a store of the same name.
   const datastoresMap = new Map<string, DatastoreView>();
 
   for (const ds of [...app.datastores, ...unattachedDatastores]) {
@@ -174,8 +161,6 @@ export const getAppWorkspace: Command<
       name: ds.name,
       engine: ds.engine,
       provenance: ds.provenance,
-      // Attached to the App, so it names the first Component whatever the
-      // selection.
       attachedTo:
         ds.appId === null ? null : (app.components[0]?.name ?? app.name),
       target: datastoreVesselLabel(ds.vessel),
@@ -184,15 +169,11 @@ export const getAppWorkspace: Command<
     });
   }
 
-  // Keys only, never values, for the selected Component on its placed Target:
-  // the pair a `Set variable` here acts on.
   const configKeys =
     selected && workspaceTarget
       ? await configuredKeys(context.db, selected.id, workspaceTarget.id)
       : [];
 
-  // Attempt-level checkpoints only. A status event with a `resource` is one
-  // step inside an attempt, and would crowd real checkpoints out of the limit.
   const events = await context.db.query.attemptEvents.findMany({
     where: (ev, { eq, and, isNull }) =>
       and(
@@ -201,7 +182,6 @@ export const getAppWorkspace: Command<
         isNull(ev.resource),
       ),
     orderBy: (ev, { desc }) => [desc(ev.id)],
-    // The only bound: the view renders what it is given.
     limit: 10,
   });
 
@@ -244,8 +224,6 @@ export const getAppWorkspace: Command<
       buildId: latestDeploy.buildId,
     });
   } else if (selected?.builds[0]) {
-    // A new App's first Build: its status events all carry a `resource`, so
-    // the filter above sees none until it ends.
     const build = selected.builds[0];
     activity.push({
       kind: 'build',
@@ -273,8 +251,6 @@ export const getAppWorkspace: Command<
     (one) => one.componentId === selected?.id,
   );
 
-  // A job has no address. The vanity host is a fallback for a serving
-  // Component not yet deployed.
   const url =
     latestDeploy?.url ??
     (selected?.kind === 'job' ? '' : (selectedDomain?.vanity ?? ''));
@@ -312,8 +288,6 @@ export const getAppWorkspace: Command<
     };
   }
 
-  // A faulty release is the soak's verdict after `LIVE`. It fills the same
-  // columns as a red attempt, so the same panel explains it.
   const diagnosis: Diagnosis | null =
     latestDeploy &&
     (latestDeploy.phase === 'FAILED' || latestDeploy.faultyAt !== null) &&
@@ -336,7 +310,6 @@ export const getAppWorkspace: Command<
           detail: latestDeploy.driftDetail,
         };
 
-  // Unmet rows only and without remediation, which the Targets screen composes.
   const unmetPrerequisites: readonly PrerequisiteRowView[] = (
     workspaceTarget?.prerequisites ?? []
   )
@@ -347,11 +320,8 @@ export const getAppWorkspace: Command<
       ...(row.detail === undefined ? {} : { detail: row.detail }),
     }));
 
-  // An archive App consults no build route, so it has none to choose.
   const buildRoute = app.sourceKind === 'repo' ? app.buildRoute : null;
 
-  // No App id: it would narrow the options to the route already chosen. An
-  // option eligible here can still fail `setAppBuildRoute`'s registry check.
   const buildRouteOptions: readonly BuildRouteOptionView[] =
     app.sourceKind === 'repo' && workspaceTarget
       ? (await buildRouteFor(workspaceTarget.id, context)).candidates.map(
@@ -380,8 +350,6 @@ export const getAppWorkspace: Command<
           at: app.lockedAt.toISOString(),
         };
 
-  // Pushed but not live: the adopted commit against the serving Build's, rerun
-  // suffix stripped. `dispatched`: the newest Build is of it and has not failed.
   const commitOf = (ref: string | undefined) => ref?.split('#')[0] ?? null;
   const servingCommit = commitOf(latestDeploy?.build.commit);
   const newestBuild = selected?.builds[0];
@@ -421,8 +389,6 @@ export const getAppWorkspace: Command<
       : false,
     phase: phaseFor(latestDeploy?.phase, selected?.builds[0]?.status),
     url,
-    // A placed job is `LIVE` with no address, and a faulty release is `LIVE`
-    // with nothing answering; neither is serving.
     urlLive:
       url !== '' &&
       latestDeploy?.phase === 'LIVE' &&
@@ -440,8 +406,6 @@ export const getAppWorkspace: Command<
     runtime,
     autoDeploy: app.sourceKind === 'repo' ? app.autoDeploy : null,
     domain,
-    // A null `buildRoute` cannot tell an archive App from a repo App with no
-    // route, so this is stated.
     archiveSourced: app.sourceKind !== 'repo',
     buildRoute,
     buildRouteOptions,
@@ -463,10 +427,6 @@ export const getAppWorkspace: Command<
   return ok({ workspace });
 };
 
-/**
- * Each Component's names as `setComponentZone` and `setComponentVanity` preview
- * them, and as the deploy loop mints them.
- */
 function domainOf(
   app: string,
   comps: readonly {
@@ -507,7 +467,6 @@ function domainOf(
           zone === null || !coreNamesIt
             ? null
             : componentCanonical({ app, component: comp.name, zone }),
-        // `@` means the zone apex and is no address, so the label becomes a host.
         vanity: zone === null || label === null ? null : vanity(label, zone),
         hostnames: placed.flatMap((placement) =>
           namesUnder(app, placement, zones, comp.zone, label),
@@ -517,13 +476,6 @@ function domainOf(
   };
 }
 
-/**
- * The Deploy's raw `debug` payload as text, or `null` when there is none. An
- * empty `{}` or `[]` counts as none, so the panel omits its disclosure.
- *
- * ponytail: duplicated in `deploys/get-detail.ts`. Lift it into `domain/` if
- * a third caller appears.
- */
 function evidenceOf(debug: unknown): string | null {
   if (debug === null || debug === undefined) return null;
   if (typeof debug === 'string') return debug.trim() === '' ? null : debug;
@@ -534,17 +486,9 @@ function evidenceOf(debug: unknown): string | null {
   return serialised;
 }
 
-/**
- * How many job runs the screen asks for. The App chart's CronJob keeps the same
- * number of runs, so on kubernetes it is also the retention depth.
- *
- * ponytail: other backends keep their own run count and report it nowhere.
- * Return the depth from `executions` if an adapter can observe it.
- */
 const RETAINED_RUNS = 10;
 
 interface PlacedJob {
-  /** The adapter's opaque handle; null until an `apply` placed something. */
   readonly ref: string | null;
   readonly target: {
     readonly id: string;
@@ -559,10 +503,6 @@ interface PlacedJob {
   } | null;
 }
 
-/**
- * The runs a job has had, read live from the platform. A failure returns an
- * empty state, and a failed list keeps the `executions` arm so Run now shows.
- */
 async function executionsOf(
   context: CommandContext,
   componentId: string,
@@ -612,7 +552,6 @@ async function executionsOf(
       because: `The runs on ${targetLabel({ vessel: vessel.name, adapter: surface.adapter })} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
-  // The ref names no job the adapter can report on, so nothing can run either.
   if (runs.kind === 'none') return { kind: 'none', because: runs.because };
 
   return {
@@ -621,7 +560,6 @@ async function executionsOf(
       name: execution.name,
       outcome: execution.outcome,
       detail: execution.detail ?? '',
-      // Accepted but not started, so there is no start time yet.
       when:
         execution.startedAt === null
           ? 'just now'
@@ -630,10 +568,6 @@ async function executionsOf(
   };
 }
 
-/**
- * A timeline title named by its attempt, such as Build 41, so build and
- * deploy lines differ. Build steps name their own phases, so it only lowercases.
- */
 function checkpointTitle(
   kind: 'build' | 'deploy',
   phase: string | null,

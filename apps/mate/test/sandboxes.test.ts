@@ -1,6 +1,11 @@
-/** KubeHands' sandboxes against a fake apiserver: the manifest, the mint and the pool. */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
@@ -60,7 +65,6 @@ const FULL: Partial<SandboxConfig> = {
 
 type Json = Record<string, any>;
 
-/** One turn that makes one tool call, so the thread gets its sandbox. */
 async function mint(
   r: Rig,
   thread: ThreadRef = THREAD,
@@ -86,7 +90,6 @@ function envOf(container: Json): Json {
   );
 }
 
-/** Spares carry the spare label; a claimed one keeps its `mate-spare-` name. */
 function spareNames(r: Rig): string[] {
   return [...r.fake.sandboxes.entries()]
     .filter(
@@ -95,10 +98,6 @@ function spareNames(r: Rig): string[] {
     .map(([name]) => name);
 }
 
-/**
- * A stand-in for the token file mate stamps each turn. `null` leaves it
- * absent, as in a sandbox before its first turn or after its last.
- */
 function tokenFile(contents: string | null): string {
   const dir = mkdtempSync(join(tmpdir(), 'mate-token-'));
   const path = join(dir, '.github-token');
@@ -106,10 +105,6 @@ function tokenFile(contents: string | null): string {
   return path;
 }
 
-/**
- * `git credential <operation>` under the harness container's env. System and
- * global config are empty, as in the sandbox: no `/etc/gitconfig`, empty HOME.
- */
 function credential(
   r: Rig,
   token: string,
@@ -128,9 +123,7 @@ function credential(
   }[]) {
     if (entry.value !== undefined) env[entry.name] = entry.value;
   }
-  // The pod's value is a path inside the sandbox.
   env.MATE_GITHUB_TOKEN_FILE = token;
-  // A fill gets no credential on stdin, or git answers it without asking a helper.
   const answer =
     operation === 'fill' ? '' : 'username=x-access-token\npassword=a-pat\n';
   return Bun.spawnSync(['git', 'credential', operation], {
@@ -139,7 +132,6 @@ function credential(
   });
 }
 
-/** A Sandbox as an earlier mate, or another process, left it. */
 async function plant(
   r: Rig,
   name: string,
@@ -223,17 +215,17 @@ describe('the manifest', () => {
     });
     expect(pod.initContainers[0].name).toBe('checkout');
     expect(pod.initContainers[0].command).toEqual([
-      'git',
-      'clone',
+      '/bin/sh',
+      '-c',
+      expect.any(String),
+      'mate-checkout',
+      WORKSPACE,
       '--depth',
       '50',
       '--branch',
       'main',
       'https://github.com/jonpulsifer/infra',
-      WORKSPACE,
     ]);
-    // The clone runs as the harness uid so the agent owns every file;
-    // safe.directory covers the mount root.
     expect(pod.initContainers[0].securityContext.runAsUser).toBe(1337);
     expect(pod.initContainers[0].imagePullPolicy).toBe('IfNotPresent');
 
@@ -246,15 +238,12 @@ describe('the manifest', () => {
       requests: { cpu: '250m', memory: '512Mi' },
       limits: { cpu: '2000m', memory: '4Gi' },
     });
-    // The model and its key live in mate's pod; the sandbox runs tools only.
     const names = Object.keys(envOf(harness));
     expect(names.filter((n) => n.startsWith('OPENCODE_'))).toEqual([]);
     expect(names).not.toContain('KTHX_AGENT_TOKEN');
     expect(envOf(harness).KUBECONFIG.value).toBe('/home/agent/.kube/config');
   });
 
-  // mise has no wildcard for disable_tools, so the image lists every repo tool.
-  // An unlisted tool makes mise resolve it on every `mise run`, which fails offline.
   test('selects the sandbox node and tolerates its taint when a label is named', async () => {
     const r = rig({
       config: {
@@ -305,13 +294,72 @@ describe('the manifest', () => {
     );
   });
 
+  test('reruns checkout without touching a finished workspace', async () => {
+    const r = rig();
+    await mint(r);
+    const { command } = podTemplate(r).initContainers[0];
+    const dir = mkdtempSync(join(tmpdir(), 'mate-checkout-'));
+    try {
+      const source = join(dir, 'source');
+      const workspace = join(dir, 'workspace');
+      const tracked = join(workspace, 'tracked');
+      const untracked = join(workspace, 'untracked');
+      const run = (args: string[], cwd = dir) => Bun.spawnSync(args, { cwd });
+      const checkout = () =>
+        run(
+          command.map((arg: string) => {
+            if (arg === WORKSPACE) return workspace;
+            if (arg === SANDBOX_CONFIG.checkoutRepo) return `file://${source}`;
+            return arg;
+          }),
+        );
+
+      expect(run(['git', 'init', '-b', 'main', source]).exitCode).toBe(0);
+      writeFileSync(join(source, 'tracked'), 'original');
+      expect(run(['git', 'add', 'tracked'], source).exitCode).toBe(0);
+      expect(
+        run(
+          [
+            'git',
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.test',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-m',
+            'initial checkout',
+          ],
+          source,
+        ).exitCode,
+      ).toBe(0);
+
+      mkdirSync(workspace);
+      writeFileSync(untracked, 'existing content');
+      expect(checkout().exitCode).not.toBe(0);
+      expect(readFileSync(untracked, 'utf8')).toBe('existing content');
+      rmSync(untracked);
+
+      expect(checkout().exitCode).toBe(0);
+      expect(readFileSync(tracked, 'utf8')).toBe('original');
+      writeFileSync(tracked, 'local edit');
+      writeFileSync(untracked, 'thread work');
+      rmSync(source, { recursive: true });
+
+      expect(checkout().exitCode).toBe(0);
+      expect(readFileSync(tracked, 'utf8')).toBe('local edit');
+      expect(readFileSync(untracked, 'utf8')).toBe('thread work');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('hands both containers the git config the checkout needs', async () => {
     const r = rig({ config: FULL });
     await mint(r);
     const pod = podTemplate(r);
 
-    // fsGroup leaves the emptyDir root uid 0, so git needs safe.directory to
-    // trust the repo. The image's agent user has no ident for `git commit`.
     for (const container of [pod.initContainers[0], pod.containers[0]]) {
       const env = envOf(container);
       expect(env.GIT_CONFIG_KEY_0.value).toBe('safe.directory');
@@ -322,10 +370,8 @@ describe('the manifest', () => {
       expect(env.GIT_CONFIG_VALUE_2.value).toBe(
         '332275392+clanky-bot[bot]@users.noreply.github.com',
       );
-      // The push username GitHub fixes for installation tokens is not the author.
       expect(env.GIT_CONFIG_VALUE_1.value).not.toBe('x-access-token');
     }
-    // The checkout gets no credential helper and no secrets.
     const checkout = envOf(pod.initContainers[0]);
     expect(checkout.GIT_CONFIG_COUNT.value).toBe('3');
     expect(checkout.OP_CONNECT_TOKEN).toBeUndefined();
@@ -341,8 +387,6 @@ describe('the manifest', () => {
     expect(env.SWITCHBOARD_URL.value).toBe(
       'http://switchboard.elevenlabs.svc.cluster.local:8080',
     );
-    // Optional: a missing Secret must not hold the sandbox in
-    // CreateContainerConfigError. The pod names the Secret, never the token.
     expect(env.SWITCHBOARD_RING_TOKEN.valueFrom.secretKeyRef).toEqual({
       name: 'mate-switchboard',
       key: 'SWITCHBOARD_RING_TOKEN',
@@ -371,9 +415,7 @@ describe('the manifest', () => {
       optional: true,
     });
     expect(env.MATE_GITHUB_TOKEN_FILE.value).toBe('/home/agent/.github-token');
-    // Never both 1Password authentication paths.
     expect(env.OP_SERVICE_ACCOUNT_TOKEN).toBeUndefined();
-    // Otherwise a missing credential blocks when the agent's tool gives git a terminal.
     expect(env.GIT_TERMINAL_PROMPT.value).toBe('0');
   });
 
@@ -386,7 +428,6 @@ describe('the manifest', () => {
     await mint(r);
     const env = envOf(podTemplate(r).containers[0]);
     expect(env.KTHX_ORIGIN.value).toBe('https://kthx.example.test');
-    // mate calls the engine's MCP server itself, with a token only it holds.
     expect(env.KTHX_AGENT_TOKEN).toBeUndefined();
   });
 
@@ -418,7 +459,6 @@ describe('the manifest', () => {
       const harness = pod.containers[0];
 
       expect(pod.serviceAccountName).toBe('mate-sandbox-kthx');
-      // The Kubernetes API token stays off; only the Google one is projected.
       expect(pod.automountServiceAccountToken).toBe(false);
       expect(pod.volumes).toContainEqual({
         name: 'kthx-gcp',
@@ -490,7 +530,6 @@ describe('the manifest', () => {
     });
   });
 
-  // The helper is a shell snippet, so only running git proves its shape.
   test('git fills a github.com credential from the file mate stamped', async () => {
     const r = rig({ config: FULL });
     await mint(r);
@@ -500,12 +539,10 @@ describe('the manifest', () => {
     expect(filled.stdout.toString()).toContain('username=x-access-token');
     expect(filled.stdout.toString()).toContain('password=ghs-a-token');
 
-    // Scoped to the one URL: no other host reaches this helper.
     const other = credential(r, token, 'fill', 'gitlab.com');
     expect(other.exitCode).not.toBe(0);
     expect(other.stdout.toString()).not.toContain('password=');
 
-    // Without the helper reset, this decoy global helper would answer first.
     const decoy = join(dirname(token), 'decoy.gitconfig');
     writeFileSync(
       decoy,
@@ -515,7 +552,6 @@ describe('the manifest', () => {
     expect(contested.stdout.toString()).toContain('username=x-access-token');
   });
 
-  // GitHub reports a blank password as a rejected credential, which reads as revoked.
   test('a token that is absent or blank fails the fill rather than answering', async () => {
     const r = rig({ config: FULL });
     await mint(r);
@@ -527,7 +563,6 @@ describe('the manifest', () => {
     }
   });
 
-  // No token file: a helper that read it before checking the operation would fail.
   test('storing and erasing a credential never read the token', async () => {
     const r = rig({ config: FULL });
     await mint(r);
@@ -539,8 +574,6 @@ describe('the manifest', () => {
     }
   });
 
-  // gh ignores git's credential helper, so images/mate-sandbox/gh wraps it and
-  // reads these variables by name. This test keeps the two in step.
   test('names the environment the image gh wrapper reads', async () => {
     const r = rig({ config: FULL });
     await mint(r);
@@ -556,7 +589,6 @@ describe('the manifest', () => {
     expect(read.size).toBeGreaterThan(0);
     for (const name of read) expect(env[name]).toBeDefined();
 
-    // gh gets its token only through the wrapper: the pod holds a path, never a token.
     expect(env.GH_TOKEN).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
   });
@@ -641,7 +673,6 @@ describe('the mint', () => {
       'lolwtf.ca/hands': '2',
       'lolwtf.ca/thread': THREAD.id,
     });
-    // The old one is left for boot's condemn pass.
     expect(r.fake.sandboxes.has(NAME)).toBe(true);
   });
 
@@ -703,12 +734,9 @@ describe('the warm pool', () => {
       'lolwtf.ca/profile': 'operator',
       'lolwtf.ca/spare': 'true',
     });
-    // The pod needs `app.kubernetes.io/name`, which the network policy selects on;
-    // without it a spare can reach the LAN.
     expect(spare.spec.podTemplate.metadata.labels).toEqual(
       spare.metadata.labels,
     );
-    // Its own short TTL, because nothing but the sweep renews a spare.
     const ttl = Date.parse(spare.spec.shutdownTime) - Date.now();
     expect(ttl).toBeGreaterThan(25 * 60_000);
     expect(ttl).toBeLessThanOrEqual(30 * 60_000);
@@ -730,12 +758,9 @@ describe('the warm pool', () => {
     expect(adopted.metadata.labels['lolwtf.ca/channel']).toBe(THREAD.channelId);
     expect(adopted.metadata.labels['lolwtf.ca/surface']).toBe('discord');
     expect(adopted.metadata.labels['lolwtf.ca/spare']).toBeUndefined();
-    // The claiming patch also sets a thread's TTL.
     expect(Date.parse(adopted.spec.shutdownTime) - Date.now()).toBeGreaterThan(
       110 * 60_000,
     );
-    // The spare's clone is as old as the spare, so it is fetched forward first,
-    // and the ref is passed as `$1`, never spliced into the script.
     const refresh = r.fake.execs.find((e) => e.command[0] === '/bin/sh');
     expect(refresh?.container).toBe(HARNESS_CONTAINER);
     expect(refresh?.command).toEqual([
@@ -745,7 +770,6 @@ describe('the warm pool', () => {
       'mate',
       'main',
     ]);
-    // agent-sandbox copies template labels onto the running pod, so the pod names its thread too.
     expect(adopted.spec.podTemplate.metadata.labels).toEqual(
       adopted.metadata.labels,
     );
@@ -817,7 +841,6 @@ describe('the warm pool', () => {
     await Bun.sleep(10);
     await r.hands.ensureSpares();
     expect(Date.parse(spare.spec.shutdownTime)).toBeGreaterThan(first);
-    // The resourceVersion stops a stale renewal overwriting a claimed spare's TTL.
     const slide = r.fake.patches.filter((p) => p.name === name).at(-1);
     expect(
       (slide?.body.metadata as Json | undefined)?.resourceVersion,
@@ -830,12 +853,10 @@ describe('the warm pool', () => {
     const first = r.hands.ensureSpares();
     await until(() => spareNames(r).length === 1);
 
-    // Joining the pass in flight would report the pool as counted before this call.
     const second = r.hands.ensureSpares();
     r.fake.markReady(spareNames(r)[0] ?? '');
     await Promise.all([first, second]);
 
-    // Only the second pass had a spare to renew.
     expect(
       r.fake.patches.filter((p) => p.name.startsWith('mate-spare-')),
     ).toHaveLength(1);
@@ -846,7 +867,6 @@ describe('the warm pool', () => {
     await r.hands.ensureSpares();
     const [inherited] = spareNames(r);
 
-    // Nothing on a spare records the ref it was built from.
     r.hands = r.another();
     await r.hands.ensureSpares();
     await until(() => !r.fake.sandboxes.has(inherited ?? ''));
@@ -896,13 +916,11 @@ describe('the warm pool', () => {
     r.fake.markNotReady(broken ?? '');
 
     await r.hands.ensureSpares();
-    // Not renewed: the TTL is the only thing that removes an unusable spare.
     expect(Date.parse(spare.spec.shutdownTime)).toBe(held);
     await until(() => !r.fake.sandboxes.has(broken ?? ''));
     expect(r.log.of('condemned a spare that stopped being ready')).toHaveLength(
       1,
     );
-    // The resourceVersion stops a condemn landing on a spare a thread just claimed.
     const took = r.fake.patches.filter((patch) => patch.name === broken).at(0);
     expect(
       (took?.body.metadata as Json | undefined)?.resourceVersion,
@@ -923,7 +941,6 @@ describe('the warm pool', () => {
     r.fake.markNotReady(broken ?? '');
     r.fake.patchFails = true;
     await r.hands.ensureSpares();
-    // One sandbox held, none usable: only this gauge shows a pool that stopped working.
     expect(r.metrics.pool).toEqual({ ready: 0, wanted: 1 });
   });
 
@@ -935,7 +952,6 @@ describe('the warm pool', () => {
     r.fake.patchFails = true;
 
     await r.hands.ensureSpares();
-    // It still holds node room, so a replacement would push the pool past its size.
     expect(spareNames(r)).toEqual([broken ?? '']);
     expect(
       r.log.of('could not condemn a spare that stopped being ready'),
@@ -949,7 +965,6 @@ describe('the warm pool', () => {
     r.fake.commandFails = 'fatal: could not read from remote repository';
 
     const minted = await mint(r);
-    // A spare is only worth handing out with a current checkout.
     expect(minted).toMatchObject({ sandbox: NAME, source: 'fresh' });
     expect(
       r.log.of('could not bring an adopted spare up to date; minting one'),
@@ -965,7 +980,6 @@ describe('the warm pool', () => {
     r.fake.deleteFails = true;
 
     await mint(r);
-    // A failed delete must not leave a second object carrying the thread's labels.
     const wearing = [...r.fake.sandboxes.entries()]
       .filter(([, o]) => (o.metadata as Json).labels['lolwtf.ca/thread'])
       .map(([name]) => name);
@@ -982,15 +996,12 @@ describe('the warm pool', () => {
     await until(() => spareNames(r).length === 1);
     r.fake.terminating(adopted.sandbox as string);
 
-    // Still labelled for the thread but terminating; `reuse` would fail on it.
     const again = await mint(r);
     expect(again.sandbox).not.toBe(adopted.sandbox);
     expect(again.source).toBe('spare');
   });
 });
 
-// A sandbox is minted for one profile: its labels, name and env follow the
-// profile's grants.
 describe('profiles', () => {
   const READER = `${NAME}-r`;
   const ORIGIN = 'https://kthx.example.test';
@@ -1077,7 +1088,6 @@ describe('profiles', () => {
       'lolwtf.ca/thread': THREAD.id,
       'lolwtf.ca/channel': THREAD.channelId,
     });
-    // Minted with the window open, for the clone.
     expect(
       sandboxLabels(THREAD, GUILD, INVESTIGATOR)['lolwtf.ca/checkout'],
     ).toBe('open');
@@ -1123,7 +1133,6 @@ describe('profiles', () => {
     expect(
       await list(`lolwtf.ca/minted-by=mate,lolwtf.ca/guild=${GUILD}`),
     ).toEqual([sandboxName(OTHER_THREAD)]);
-    // Release finds it under the wider selector.
     await r.hands.release(THREAD, 'quiet');
     expect(r.fake.sandboxes.has(READER)).toBe(false);
   });
@@ -1147,7 +1156,6 @@ describe('profiles', () => {
   test('an operator sandbox found for an investigator thread is condemned', async () => {
     const r = reader();
     await mint(r);
-    // A later mate, with this thread's row born investigator.
     r.hands = r.another();
     expect(await mintAs(r, INVESTIGATOR)).toMatchObject({
       sandbox: READER,
@@ -1314,7 +1322,6 @@ describe('profiles', () => {
     await plant(r, NAME, sandboxLabels(THREAD, GUILD, CUSTODIAN));
     await r.hands.start();
     expect(r.metrics.live).toBe(1);
-    // An automation waiter takes an idle automation holder, never an interactive one.
     await clock.advance(PREEMPT_IDLE_MS);
     expect((await mintAs(r, CUSTODIAN, OTHER_THREAD)).error).toBeNull();
     await until(() => !r.fake.sandboxes.has(NAME));

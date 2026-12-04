@@ -1,11 +1,5 @@
 package attest
 
-// KeylimeRefstate renders a profile as the reference state Keylime's
-// fleetd-profile policy (apps/keylime-policy/lolwtf_mb_policy.py) reads: the
-// profile's own keys, with required_authorities already the list that
-// governs the boot in question, since Keylime judges only running nodes and
-// knows no intake. Every list is present, so a consumer reads [] and never
-// null.
 func KeylimeRefstate(p *Policy, renewal bool) map[string]any {
 	required := p.RequiredAuthorities
 	if renewal {

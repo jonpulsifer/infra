@@ -1,16 +1,3 @@
-# The `04` shape as a chart-seeded installation's stored row holds it: every
-# key current, and `github.buildWorkflow` carrying the seed document's
-# placeholder ref instead of an operator's pin.
-#
-# That value is not inert the way `spindrift.example.com` is. `connectRepository`
-# writes it into a caller workflow inside connected repositories, and it names a
-# repository this project does not own — so `manifest-upgrade.ts` nulls exactly
-# this string, and only this string, on the way through validation. This file is
-# what proves that scrub is load-bearing: it boots, the row is rewritten with
-# `buildWorkflow: null`, and nothing else about the document moves.
-#
-# `installation.name` differs from every declaration this suite mounts, for the
-# reason `01` gives.
 installation:
   name: stored-with-chart-placeholder-workflow
   controlPlaneVessel: cluster
@@ -73,8 +60,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

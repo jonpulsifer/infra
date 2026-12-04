@@ -16,8 +16,6 @@ func (at *admitTest) hookosJournals() int {
 	return n
 }
 
-// A provision that succeeded and whose node attests from HookOS again, with
-// its config unread, is journaled once per run, across a restart too.
 func TestAdmitJournalsAHookOSBootAfterASuccessfulInstall(t *testing.T) {
 	at := newAdmitTest(t, rackMAC, []map[string]any{declared(nil)}, []map[string]any{nic(nodeNIC, nodeID, "eth0", rackMAC)})
 	if code, why := at.admit(testCode); code != http.StatusCreated {
@@ -45,8 +43,6 @@ func TestAdmitJournalsAHookOSBootAfterASuccessfulInstall(t *testing.T) {
 	}
 }
 
-// A reprovision or wipe netboots on purpose, and a failed run or a fetched
-// config is no boot of HookOS after success.
 func TestAdmitJournalsNoHookOSBootForAnythingElse(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

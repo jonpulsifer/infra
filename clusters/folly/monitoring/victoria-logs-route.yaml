@@ -1,6 +1,4 @@
 ---
-# VictoriaLogs' write endpoint for log shippers outside the cluster. The name
-# resolves to the gateway's private address, so it answers only on the LAN.
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: HTTPRoute
 metadata:
@@ -13,8 +11,6 @@ spec:
   hostnames:
     - logs.${SECRET_DOMAIN}
   rules:
-    # Only /insert: VictoriaLogs has no authentication, so /select would give
-    # every LAN client read access to all logs.
     - matches:
         - path:
             type: PathPrefix

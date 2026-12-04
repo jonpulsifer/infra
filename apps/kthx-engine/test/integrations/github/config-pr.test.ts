@@ -1,7 +1,3 @@
-/**
- * The configuration pull request. Tests assert on the resulting tree, which the
- * fake models, and on each written file parsing back to what was meant.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   DECLARATION_FILE,
@@ -67,7 +63,6 @@ describe('the kthx file kthx writes', () => {
     expect(parsed.kind).toBe(proposal.kind);
     expect(parsed.build).toEqual(proposal.build);
     expect(parsed.watchPaths).toEqual(proposal.watchPaths);
-    // An in-repo file outranks detection.
     expect(parsed.source).toBe('kthx-file');
   });
 
@@ -86,8 +81,6 @@ describe('the kthx file kthx writes', () => {
   test.each(['true', 'false', 'null', '~', '3', '1.5'])(
     'round-trips a build command YAML would otherwise retype: %s',
     (command) => {
-      // Unquoted, these parse as non-strings, and one unreadable file makes the
-      // repo loop reject the whole commit.
       const typed: DetectionProposal = {
         ...railpack,
         build: {
@@ -115,12 +108,9 @@ describe('the CI caller', () => {
   test("calls the manifest's reusable workflow and nothing else", () => {
     const caller = buildWorkflowCaller(BUILD_WORKFLOW);
     expect(caller).toContain(`uses: ${BUILD_WORKFLOW}`);
-    // The run starts on a dispatch into the connected repository.
     expect(caller).toContain('workflow_dispatch:');
     expect(caller).not.toContain('on: push');
-    // Cloud identity is federated, so the file carries no stored credential.
     expect(caller).toContain('id-token: write');
-    // A called workflow can only narrow this token, so it grants GHCR push.
     expect(caller).toContain('packages: write');
     expect(caller).not.toMatch(/secrets\./);
   });
@@ -129,7 +119,6 @@ describe('the CI caller', () => {
     expect(WORKFLOW_PATH).toBe('.github/workflows/kthx.yml');
     expect(CALLER_WORKFLOW_FILE).toBe('kthx.yml');
     expect(isCorrelatedRunName('kthx dispatch-1', 'dispatch-1')).toBe(true);
-    // A repository still on the legacy caller stamps the legacy prefix.
     expect(isCorrelatedRunName('spindrift dispatch-1', 'dispatch-1')).toBe(
       true,
     );
@@ -260,7 +249,6 @@ describe('opening it against the repository API', () => {
 
     expect(opened.branch).toBe(CONFIG_BRANCH);
     expect(fake.head(CONFIG_BRANCH)).toBe(opened.commit);
-    // The default branch moves only when a human merges.
     expect(fake.head('main')).toBe(base);
 
     const commits = fake.requests.filter(
@@ -285,7 +273,6 @@ describe('opening it against the repository API', () => {
   });
 
   test('cuts the configuration branch when there is not one yet', async () => {
-    // GitHub answers an update to a missing ref with 422, where a read gets 404.
     const fake = new FakeGitHub();
     const { opened } = await open(fake);
 
@@ -301,7 +288,6 @@ describe('opening it against the repository API', () => {
     const fake = new FakeGitHub();
     const first = await open(fake);
 
-    // From the second connect on, the pull request already exists.
     const existing = (async (request: any) => {
       const url = new URL(typeof request === 'string' ? request : request.url);
       if (request.method === 'POST' && url.pathname.endsWith('/pulls')) {
@@ -329,7 +315,6 @@ describe('opening it against the repository API', () => {
     );
 
     expect(second.number).toBe(first.opened.number);
-    // The title and body must describe the second connection, as its diff does.
     const pull = fake.pulls.find(
       (candidate) => candidate.number === second.number,
     );
@@ -345,7 +330,6 @@ describe('opening it against the repository API', () => {
 
     expect(second.opened.commit).not.toBe(first.opened.commit);
     expect(fake.head(CONFIG_BRANCH)).toBe(second.opened.commit);
-    // The second run patches the existing ref instead of creating it again.
     expect(
       fake.requests.filter(
         (request) =>
@@ -358,7 +342,6 @@ describe('opening it against the repository API', () => {
           request.method === 'POST' && request.path.endsWith('/git/refs'),
       ),
     ).toHaveLength(1);
-    // GitHub refuses a second pull request for the branch, so the first is reused.
     expect(second.opened.number).toBe(first.opened.number);
     expect(fake.pulls).toHaveLength(1);
   });
@@ -367,7 +350,6 @@ describe('opening it against the repository API', () => {
     const fake = new FakeGitHub();
     const first = await open(fake);
 
-    // GitHub answers 422 when the pull request already exists.
     const failingFetch = (async (request: any) => {
       const url = new URL(typeof request === 'string' ? request : request.url);
       if (request.method === 'POST' && url.pathname.endsWith('/pulls')) {
@@ -433,8 +415,6 @@ describe('opening it against the repository API', () => {
 
   test('a failed lookup of the legacy branch opens nothing', async () => {
     const fake = new FakeGitHub();
-    // A legacy pull request may stand behind the failure, so guessing "none"
-    // would open a second one beside it.
     const failingLookup = (async (request: Request) => {
       const url = new URL(request.url);
       if (request.method === 'GET' && url.pathname.endsWith('/pulls')) {

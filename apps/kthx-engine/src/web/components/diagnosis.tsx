@@ -1,8 +1,3 @@
-/**
- * The failure block: the reason code verbatim, the blame chip, whether the
- * previous release still serves, and the evidence persisted at failure.
- * Evidence is null when the failure never reached a platform.
- */
 import { useState } from 'react';
 import { reasonCovers } from '../../adapters/deploy/contract.ts';
 import type { Diagnosis, DriftView } from '../../commands/views.ts';
@@ -65,11 +60,6 @@ export function DiagnosisPanel({
   );
 }
 
-/**
- * A live release that no longer matches what runs. With no `detail`, something
- * else is serving; with one, the platform refuses every reconcile and `detail`
- * is its own sentence. Nothing corrects drift automatically.
- */
 export function DriftPanel({
   drift,
   url,

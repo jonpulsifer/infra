@@ -1,13 +1,3 @@
-# A stored manifest holding the one sha this repository's own seed
-# declarations ever pinned: `github.buildWorkflow` at `@0a7d0ea0…`. The
-# offsite rebuild seeded from a declaration that stated exactly this, so its
-# row holds the value where no mounted correction can reach it — and every
-# caller `connectRepository` writes copies a workflow frozen at that commit.
-# `movePinnedBuildWorkflowToMain` moves it to `@main`; nothing else in the
-# document changes.
-#
-# `installation.name` differs from every declaration this suite mounts, for the
-# reason `01` gives.
 installation:
   name: stored-with-sha-pinned-build-workflow
   controlPlaneVessel: cluster
@@ -70,8 +60,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

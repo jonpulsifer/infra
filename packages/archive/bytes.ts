@@ -1,9 +1,3 @@
-/**
- * Byte helpers with no runtime dependency, so browser and server code share one
- * base64url codec and one constant-time comparison.
- */
-
-/** WebCrypto accepts it; a SharedArrayBuffer view does not type-check. */
 export type Bytes = Uint8Array<ArrayBuffer>;
 
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
@@ -18,7 +12,6 @@ export function base64urlEncode(bytes: Bytes | ArrayBuffer): string {
     .replaceAll('=', '');
 }
 
-/** `null` for anything that is not unpadded base64url. */
 export function base64urlDecode(value: string): Bytes | null {
   if (!BASE64URL.test(value)) return null;
   const padded = value.replaceAll('-', '+').replaceAll('_', '/');
@@ -34,7 +27,6 @@ export function base64urlDecode(value: string): Bytes | null {
   }
 }
 
-/** Constant time for equal lengths: no early exit at the first difference. */
 export function equalBytes(left: Bytes, right: Bytes): boolean {
   if (left.length !== right.length) return false;
   let difference = 0;
@@ -44,7 +36,6 @@ export function equalBytes(left: Bytes, right: Bytes): boolean {
   return difference === 0;
 }
 
-/** Constant time over the UTF-8 bytes. */
 export function equalText(left: string, right: string): boolean {
   return equalBytes(
     new TextEncoder().encode(left),

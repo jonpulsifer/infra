@@ -1,27 +1,18 @@
-/**
- * The header's breadcrumb trail, derived from the path alone so it never waits
- * on a loading screen.
- */
-
 import { WORDMARK } from '../brand.ts';
 
 export interface Crumb {
   readonly label: string;
-  /** Absent on the last crumb: it is where the reader already is. */
   readonly path?: string;
 }
 
-// The Settings roots in `components/shell.tsx` carry the same list.
 const SETTINGS_ROOTS = new Set(['settings', 'targets', 'repos', 'storage']);
 
-/** The supply chain stages, which share one rail entry. */
 const SUPPLY_CHAIN: Record<string, string> = {
   builds: 'Builds',
   sources: 'Sources',
   artifacts: 'Artifacts',
 };
 
-/** The Developer pages, each one segment with no index above it. */
 const DEVELOPER: Record<string, string> = {
   cli: 'CLI',
   sdk: 'SDK',
@@ -37,7 +28,6 @@ function trail(path: string): Crumb[] {
   if (head === undefined) return [{ label: 'Overview', path: '/' }];
 
   if (SETTINGS_ROOTS.has(head)) {
-    // `/targets`, `/repos` and `/storage` all open Connections.
     const section =
       head === 'settings' ? (rest[0] ?? 'connections') : 'connections';
     return [
@@ -67,12 +57,10 @@ function trail(path: string): Crumb[] {
     return [{ label: developer, path }];
   }
 
-  // A Datastore id is a uuid, so the trail stops at the noun.
   if (head === 'datastores') {
     return [{ label: 'Datastores', path: '/datastores' }];
   }
 
-  // A kthx site is an App too, so it sits under Apps.
   if (head === 'sites' && rest[0]) {
     return [
       { label: 'Apps', path: '/apps' },
@@ -80,7 +68,6 @@ function trail(path: string): Crumb[] {
     ];
   }
 
-  // Everything left names an App, including a bare `/<name>`.
   const crumbs: Crumb[] = [{ label: 'Apps', path: '/apps' }];
   const tail = head === 'apps' ? rest : [head];
   if (tail[0] === 'new') {

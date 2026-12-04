@@ -35,8 +35,6 @@ patches:
       - op: replace
         path: /spec/upgrade
         value: { cleanupOnFail: true, remediation: { retries: 5 } }
-  # chart.spec.interval exists only on chart.spec releases; chartRef-backed
-  # ones carry this label to skip it.
   - target:
       group: helm.toolkit.fluxcd.io
       version: v2

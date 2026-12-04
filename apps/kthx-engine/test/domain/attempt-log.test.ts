@@ -195,7 +195,6 @@ describe('attempt log: blame is derived, never independently supplied', () => {
   });
 
   test('the write API never accepts a caller-supplied blame (closed at the type level)', () => {
-    // The status arm has no blame field, so adding one here fails to compile.
     const event: import('../../src/domain/attempt-log.ts').AttemptLogEvent = {
       type: 'status',
       phase: 'FAILED',
@@ -270,11 +269,9 @@ describe('attempt log: resume cursor', () => {
 });
 
 describe('attempt log: line ceiling', () => {
-  // Filling and paging the full ceiling takes about 6s on a shared runner.
   const CEILING_TIMEOUT_MS = 30_000;
   const MARKER = `output truncated after ${MAX_ATTEMPT_LOG_LINES} lines; the runner keeps the rest`;
 
-  /** Pages through the stream, since one read returns at most 500 entries. */
   async function everything(ref: AttemptStreamRef): Promise<AttemptLogEntry[]> {
     const entries: AttemptLogEntry[] = [];
     let after: AttemptLogCursor | undefined;
@@ -312,7 +309,6 @@ describe('attempt log: line ceiling', () => {
       const { app, component, build } = await seedAttempt();
       const scope = { appId: app.id, componentId: component.id };
       const attempt = { ...scope, buildId: build.id };
-      // Set first: the marker reads runUrl when it is written.
       const runUrl = 'https://github.com/example/app/actions/runs/1234';
       await database()
         .db.update(builds)
@@ -329,8 +325,6 @@ describe('attempt log: line ceiling', () => {
         type: 'log',
         line: 'two past the ceiling',
       });
-      // A new connection has no cached count, so it counts the table and drops
-      // the line instead of writing a second marker.
       const resurrected = createDb(database().connect());
       await recordBuildEvent(resurrected, attempt, {
         type: 'log',
@@ -346,7 +340,6 @@ describe('attempt log: line ceiling', () => {
         componentId: component.id,
         buildId: build.id,
       });
-      // The ceiling's lines, the marker and the verdict.
       expect(entries).toHaveLength(MAX_ATTEMPT_LOG_LINES + 2);
       const lines = entries.filter((entry) => entry.type === 'log');
       expect(lines).toHaveLength(MAX_ATTEMPT_LOG_LINES + 1);
@@ -410,7 +403,6 @@ describe('attempt log: line ceiling', () => {
       componentId: component.id,
       buildId: build.id,
     };
-    // Raw SQL, so this process has no cached count for the attempt.
     await database().db.execute(sql`
       insert into attempt_events (app_id, component_id, attempt_kind, build_id, event_type, line)
       values (${app.id}::uuid, ${component.id}::uuid, 'build', ${build.id}, 'log', 'already there')

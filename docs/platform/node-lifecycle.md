@@ -64,3 +64,4 @@ See [Identity](identity.md#terms) for the credential terms and [Tinkerbell](nixo
 - [Technical design](../reference/folly-design.md): component relationships, sequence diagrams, tradeoffs, evidence and threats.
 - [Prepare a machine](../runbooks/prepare-a-machine.md), [Provision a node](../runbooks/provision-a-node.md), [Reprovision a node](../runbooks/reprovision-a-node.md), [Retire a node](../runbooks/retire-a-node.md)
 - [Identity](identity.md), [fleetd](../apps/fleetd.md), [Tinkerbell](nixos/tinkerbell.md), [NetBox](netbox.md)
+- Decisions: [Node lifecycle decisions](node-lifecycle/decisions.md)

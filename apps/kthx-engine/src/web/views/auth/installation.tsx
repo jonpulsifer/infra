@@ -1,8 +1,3 @@
-/**
- * The installation manifest editor, rendered from the manifest schema, since
- * keys leave and arrive. The row has no revision, so concurrent saves lose one
- * edit; each save re-reads it.
- */
 import {
   CircleAlert,
   CircleCheck,
@@ -23,14 +18,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { Skeleton } from '../../ui/skeleton.tsx';
 import { DiscoveryPanel } from './discovery.tsx';
 
-/** What the last save attempt produced. */
 export type SaveOutcome =
   | { readonly kind: 'saved'; readonly targets: readonly string[] }
-  /** The document is wrong, and the issues say where. */
   | { readonly kind: 'invalid'; readonly message: string }
-  /** A fact about this installation, not a field to correct. */
   | { readonly kind: 'refused'; readonly message: string }
-  /** A transport or session failure. */
   | { readonly kind: 'failed'; readonly message: string };
 
 export function InstallationSettings() {
@@ -60,8 +51,6 @@ export function InstallationSettings() {
   }, [load]);
 
   const save = async () => {
-    // Checked here so each issue reaches its field; the command validates
-    // again and has the final say.
     const issues = manifestIssues(document);
     if (issues.size > 0) {
       setErrors(issues);
@@ -80,7 +69,6 @@ export function InstallationSettings() {
       });
       if (result.ok) {
         setOutcome({ kind: 'saved', targets: result.value.targets });
-        // Re-read the stored row: another save may have come in between.
         await load();
       } else {
         setOutcome(refusalOf(result.failure));
@@ -153,10 +141,6 @@ export function InstallationSettings() {
   );
 }
 
-/**
- * `INVALID_INPUT` has a field to fix, `NOT_DEPLOYABLE` is a fact about this
- * installation, and anything else is a transport failure. Onboarding shares it.
- */
 export function refusalOf(failure: TransportFailure): SaveOutcome {
   switch (failure.code) {
     case 'INVALID_INPUT':
@@ -168,12 +152,9 @@ export function refusalOf(failure: TransportFailure): SaveOutcome {
   }
 }
 
-/** Server-reported issues, keyed the way the form keys its controls. */
 export function issuesOf(failure: TransportFailure): FieldErrors {
   const errors = new Map<string, string[]>();
   for (const issue of failure.issues ?? []) {
-    // Issue paths start at the command input's `manifest` key; the form's
-    // paths start inside the document.
     const path = issue.path.replace(/^manifest\.?/, '');
     const existing = errors.get(path);
     if (existing === undefined) {
@@ -229,14 +210,12 @@ export function InstallationSettingsView({
         </p>
       </div>
 
-      {/* Discovered values are unsaved edits until the manifest is saved. */}
       <DiscoveryPanel
         document={document}
         disabled={saving}
         onChange={onChange}
       />
 
-      {/* Top-level scalar keys, outside any card. */}
       {plain.length === 0 ? null : (
         <SchemaFields fields={plain} at={[]} form={form} />
       )}
@@ -257,8 +236,6 @@ export function InstallationSettingsView({
             {field.node.kind === 'object' &&
             !field.optional &&
             !field.nullable ? (
-              // A required object renders its keys under the card's title. An
-              // optional one keeps its wrapper, where "not configured" is said.
               <SchemaFields
                 fields={field.node.fields}
                 at={[field.key]}
@@ -292,10 +269,6 @@ export function InstallationSettingsView({
   );
 }
 
-/**
- * Downloads the stored document, not the form's unsaved edits. It is JSON,
- * which the restore below reads back as YAML.
- */
 function DownloadInstallation({ disabled }: { readonly disabled: boolean }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -353,16 +326,11 @@ function DownloadInstallation({ disabled }: { readonly disabled: boolean }) {
   );
 }
 
-/**
- * Sends the file's text for the server to parse. The input resets after each
- * attempt, since choosing the same file again fires no change event.
- */
 export function RestoreInstallation({
   disabled,
   onRestored,
 }: {
   readonly disabled: boolean;
-  /** Called with every attempt's outcome. */
   onRestored(outcome: SaveOutcome): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -418,10 +386,6 @@ export function RestoreInstallation({
   );
 }
 
-/**
- * The last attempt's outcome. Onboarding shares it, so both screens show a
- * refusal the same way.
- */
 export function Outcome({ outcome }: { readonly outcome: SaveOutcome | null }) {
   if (outcome === null) return null;
 

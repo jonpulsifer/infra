@@ -20,7 +20,6 @@ spec:
     - Ingress
   ingress:
     - from:
-        # Same-namespace pods; the rest are the Target's named namespaces.
         - podSelector: {}
         {{- range .Values.platform.networkPolicy.allowedNamespaces }}
         - namespaceSelector:

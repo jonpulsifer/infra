@@ -1,8 +1,3 @@
-/**
- * How a daemon ends, and what it leaves: stdin EOF, `shutdown`, the watchdog,
- * and a newer epoch taking over. Every way kills the process groups it
- * started, including background children of finished commands.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import {
@@ -33,7 +28,6 @@ function hands(options: ConstructorParameters<typeof Hands>[0] = {}): Hands {
   return started;
 }
 
-// A daemon still running is shut down, so no test leaves a `sleep 300`.
 afterEach(async () => {
   for (const h of running.splice(0)) {
     try {
@@ -45,10 +39,6 @@ afterEach(async () => {
   removeScratch();
 });
 
-/**
- * Starts one running command and one finished command that left a
- * background child, and returns the pids to watch.
- */
 async function busy(h: Hands, dir: string): Promise<number[]> {
   const bg = join(dir, 'bg.pids');
   await h.result('exec', {
@@ -244,7 +234,6 @@ describe('the state directory', () => {
     });
     const tmp = `${ledger.path}.tmp`;
     mkfifo(tmp);
-    // A reader, so a regression writes into the FIFO and does not hang.
     const reader = openSync(tmp, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       ledger.save([]);

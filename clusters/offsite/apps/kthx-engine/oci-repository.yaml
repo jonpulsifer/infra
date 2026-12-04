@@ -1,6 +1,4 @@
 ---
-# .github/workflows/spindrift-charts.yml pushes packages/charts/kthx-engine here
-# on each merge that touches it, tagged with its Chart.yaml version.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
 metadata:

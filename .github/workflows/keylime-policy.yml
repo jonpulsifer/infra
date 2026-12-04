@@ -1,8 +1,5 @@
 name: keylime-policy
 
-# The fleetd-profile measured-boot policy for Keylime, in Python with the
-# standard library only. Its cases are shared with apps/fleetd's Go tests,
-# which go.yml runs on the same paths.
 on:
   push:
     branches: [main]

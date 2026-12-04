@@ -1,5 +1,3 @@
-// Drives the browser's command routes, session check included, and edits the
-// document through `forms/document.ts` as the form does.
 import { describe, expect, test } from 'bun:test';
 import type { CommandContext, Principal } from '../../src/commands/types.ts';
 import type {
@@ -24,8 +22,6 @@ import { withIsolatedDatabase } from '../harness/db.ts';
 import { authoredFixture, fixtureManifest } from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
-// `fixture` is the authored document; `resolved` adds the deployment's
-// federation, as a context carries it.
 const fixture = await authoredFixture();
 const resolved = await fixtureManifest();
 
@@ -37,7 +33,6 @@ const OPERATOR: Principal = {
 
 const FROZEN = new Date('2024-06-01T00:00:00.000Z');
 
-// Resolved per dispatch, as `serve.ts` does, so a read after a write sees the row.
 async function context(): Promise<CommandContext> {
   const stored = await currentStoredManifest(database().db);
   return {
@@ -89,7 +84,6 @@ async function seed(): Promise<void> {
   await writeStoredManifest(database().db, fixture);
 }
 
-// The real loader, so its placeholder arm writes the row a fresh installation boots with.
 async function bootUnconfigured(): Promise<void> {
   await loadStoredManifest(database().db);
 }
@@ -120,11 +114,8 @@ describe('reading this installation from the browser', () => {
       value: { manifest: AuthoredManifest };
     };
     expect(body.ok).toBe(true);
-    // Whole, because `configureInstallation` takes the whole document.
     const stored = await storedManifest();
     expect(stored).toBeDefined();
-    // Authored, not resolved: the strict schema refuses the resolved keys, and
-    // the form validates before it dispatches.
     expect(body.value.manifest).toEqual(stored as AuthoredManifest);
   });
 
@@ -211,16 +202,13 @@ describe('configuring this installation from the browser', () => {
     const { value } = (await read.json()) as {
       value: { manifest: InstallationManifest };
     };
-    // A bare string reads back as a one-element list.
     expect(valueAt(value.manifest, ['supplyChain', 'registry'])).toEqual([
       'registry.example.test/second',
     ]);
   });
 
   test('reconciles the Targets the written document declares', async () => {
-    // Reconciliation runs inside the manifest write's transaction.
     await seed();
-    // Every existing vessel's surfaces are taken, so a new Target needs a new vessel.
     const declaredVessels = [
       ...fixture.vessels,
       { name: 'spare', kind: 'cluster' as const },

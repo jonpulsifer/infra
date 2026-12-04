@@ -1,9 +1,3 @@
-/**
- * Cloud Logging entries, the records they reduce to, and the resume cursor.
- * The cursor is `{ at, insertId }`, not a page token: a page token expires and
- * names a place in one query, where these name a place in the log itself.
- */
-
 export const TASK_INDEX_LABEL = 'run.googleapis.com/task_index';
 
 export interface CloudLogPage {
@@ -18,7 +12,6 @@ export interface CloudLogEntry {
   readonly jsonPayload?: unknown;
   readonly severity?: string;
   readonly resource?: { readonly labels?: Record<string, string> };
-  /** On a job's entries, the execution and task that wrote them. */
   readonly labels?: Record<string, string>;
 }
 
@@ -42,7 +35,6 @@ export function cloudLogRecord(entry: CloudLogEntry): CloudLogRecord | null {
     at,
     insertId: entry.insertId,
     line,
-    // A revision for a service, a task for a run, even when there is only one.
     replica:
       entry.resource?.labels?.revision_name ??
       taskReplica(entry.labels?.[TASK_INDEX_LABEL]) ??

@@ -1,8 +1,3 @@
-/**
- * The manifests the read-only profile leans on agree with the code that
- * stamps its sandboxes: a CiliumNetworkPolicy whose selector matches nothing
- * fails open, and RBAC cannot subtract a grant added by mistake.
- */
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { HANDS_LABEL } from '../src/lease.ts';
@@ -17,7 +12,6 @@ const MATE_DIR = 'clusters/offsite/apps/mate/';
 const NAME = 'app.kubernetes.io/name';
 const READ_VERBS = ['get', 'list', 'watch'];
 
-/** Every document in a repo file. */
 async function documents(path: string): Promise<Json[]> {
   const parsed = Bun.YAML.parse(await Bun.file(new URL(path, ROOT)).text());
   return [parsed].flat().filter(Boolean) as Json[];
@@ -31,7 +25,6 @@ async function one(path: string, kind: string, name: string): Promise<Json> {
   return found;
 }
 
-/** Each CiliumNetworkPolicy in mate's directory, with the file it sits in. */
 async function policies(): Promise<{ file: string; policy: Json }[]> {
   const files = readdirSync(new URL(MATE_DIR, ROOT)).filter((file) =>
     file.endsWith('.yaml'),
@@ -192,7 +185,6 @@ describe('the read-only sandbox account', () => {
       'mate-sandbox-reader',
     );
     checkRules(role.rules.slice(0, 1));
-    // A new name goes here on purpose, once no GET on it changes state.
     expect(role.rules).toEqual([
       {
         apiGroups: [''],
@@ -238,8 +230,6 @@ describe('the read-only sandbox account', () => {
 });
 
 describe("the operator's overrides", () => {
-  // The prompt tells the model it may comment `atlantis apply`; Atlantis
-  // decides whether that comment applies.
   test('claim an apply only the Atlantis policy grants', async () => {
     expect(OPERATOR.overrides(OPERATOR.grants)).toContain(
       'comment `atlantis apply`',

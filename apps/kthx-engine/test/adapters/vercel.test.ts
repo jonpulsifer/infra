@@ -1,7 +1,3 @@
-/**
- * The Vercel deploy adapter against a fake of the platform API, with real
- * gzipped tars from `test/harness/tar.ts`.
- */
 import { describe, expect, test } from 'bun:test';
 import { readdir, readlink } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -41,10 +37,8 @@ const TARGET: DeployTarget = {
   connection: CONNECTION,
 };
 
-/** The project `vercelProjectName` gives App `shop`, Component `site`. */
 const PROJECT = 'shop-site';
 
-/** The installation's DNS zones, the only names the adapter ever detaches. */
 const ZONES = ['example.test'];
 
 function desired(overrides: Partial<DesiredState> = {}): DesiredState {
@@ -68,16 +62,11 @@ function desired(overrides: Partial<DesiredState> = {}): DesiredState {
   };
 }
 
-/** Two files, which is enough for path handling to be visible. */
 const SITE = tarball([
   { name: 'index.html', bytes: bytes('<!doctype html>home') },
   { name: 'assets/app.css', bytes: bytes('body{}') },
 ]);
 
-/**
- * A `vercel-output` artifact: the Build Output tree under `.vercel/output/`,
- * with the files a function's `filePathMap` names at the root beside it.
- */
 const OUTPUT_TREE = tarball([
   { name: '.vercel/output/config.json', bytes: bytes('{"version":3}') },
   {
@@ -90,10 +79,6 @@ const OUTPUT_TREE = tarball([
   },
 ]);
 
-/**
- * The tree with its symlinks lifted out into the manifest the adapter recreates
- * them from, each path relative to the deployment root.
- */
 function linkedTree(
   links: readonly { path: string; target: string }[],
   manifestDir = '__spindrift',
@@ -126,7 +111,6 @@ function adapterFor(
     api,
     adapter: new VercelDeployAdapter({
       token: api.token,
-      // One fake stands for both the platform and the artifact registry.
       artifactToken: api.token,
       zones: ZONES,
       fetch: api.fetch,
@@ -168,7 +152,6 @@ describe('§4: build stays separate from deploy', () => {
       string,
       unknown
     >;
-    // With all three null, the platform serves the upload and builds nothing.
     expect(settings.framework).toBeNull();
     expect(settings.buildCommand).toBeNull();
     expect(settings.installCommand).toBeNull();
@@ -178,8 +161,6 @@ describe('§4: build stays separate from deploy', () => {
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(TARGET, desired()));
 
-    // The fake refuses a deployment that references a file it never received,
-    // so a served project proves the order.
     expect(api.servedPaths(PROJECT)).toEqual(['assets/app.css', 'index.html']);
     expect(api.uploads).toHaveLength(2);
   });
@@ -217,16 +198,11 @@ describe('the platform’s own build output deploys prebuilt', () => {
       },
     });
 
-  /**
-   * Stands in for `vercel deploy`: records the directory and inputs, and
-   * registers the deployment the real CLI would create.
-   */
   function cliAdapter(tree: Uint8Array<ArrayBuffer> = OUTPUT_TREE): {
     api: FakeVercel;
     adapter: VercelDeployAdapter;
     calls: PrebuiltDeployInput[];
     trees: string[][];
-    /** Every symlink in the tree the CLI was handed, as `path -> target`. */
     links: Record<string, string>[];
   } {
     const calls: PrebuiltDeployInput[] = [];
@@ -238,7 +214,6 @@ describe('the platform’s own build output deploys prebuilt', () => {
       trees.push(
         (
           await Array.fromAsync(
-            // Without `dot: true` the glob skips `.vercel/`.
             new Bun.Glob('**/*').scan({ cwd: input.directory, dot: true }),
           )
         ).sort(),
@@ -269,7 +244,6 @@ describe('the platform’s own build output deploys prebuilt', () => {
     const { verdict } = await drain(adapter.apply(TARGET, buildOutput()));
 
     expect(verdict.phase).toBe('LIVE');
-    // The adapter finds the CLI's deployment by the meta it set.
     expect(api.servedPrebuilt(PROJECT)).toBe(true);
   });
 
@@ -298,8 +272,6 @@ describe('the platform’s own build output deploys prebuilt', () => {
     const { verdict } = await drain(adapter.apply(TARGET, buildOutput()));
 
     expect(verdict.phase).toBe('LIVE');
-    // Recreated as links with the target verbatim: the platform counts a
-    // linked function as the one it points at.
     expect(links[0]).toEqual({
       '.vercel/output/functions/home.func': 'index.func',
       '.vercel/output/functions/home.segments/_tree.segment.rsc.func':
@@ -342,8 +314,6 @@ describe('the platform’s own build output deploys prebuilt', () => {
   });
 
   test('a chain of links that only escapes once it is followed is refused too', async () => {
-    // `a` links to `.vercel`, so `a/c` is made at `.vercel/c` and its target
-    // resolves to a missing `secret` at the root, which realpath refuses.
     const { adapter, calls } = cliAdapter(
       linkedTree([
         { path: '.vercel/output/a', target: '..' },
@@ -367,7 +337,6 @@ describe('the platform’s own build output deploys prebuilt', () => {
 });
 
 describe('a supplied upload is fetched out of the depot', () => {
-  /** Where `stageArchiveBytes` stages an upload when there is a depot. */
   const OBJECT = 'gs://bluenose-spindrift-source/abc123.tgz';
 
   const FEDERATION = {
@@ -391,7 +360,6 @@ describe('a supplied upload is fetched out of the depot', () => {
     signed: string[];
     fetched: string[];
   } {
-    // A signed URL points at the storage host, so the fake depot serves there.
     const api = new FakeVercel({
       bundle: { origin: 'https://storage.googleapis.com', bytes: SITE },
     });
@@ -413,7 +381,6 @@ describe('a supplied upload is fetched out of the depot', () => {
         }
         if (request.url.includes(':signBlob')) {
           signed.push(request.url);
-          // Two bytes, so the hex encoding is checkable without arithmetic.
           return Response.json({ signedBlob: btoa('\x01\xfe') });
         }
         if (request.url.startsWith('https://storage.googleapis.com')) {
@@ -426,13 +393,11 @@ describe('a supplied upload is fetched out of the depot', () => {
   }
 
   test('a bundle staged at gs:// is signed for, fetched, and deployed', async () => {
-    // An upload has no registry reference, and HTTP clients cannot fetch gs://.
     const { api, adapter, signed, fetched } = depotAdapter();
     const { verdict } = await drain(adapter.apply(TARGET, supplied(OBJECT)));
 
     expect(verdict.phase).toBe('LIVE');
     expect(api.servedPaths(PROJECT)).toEqual(['assets/app.css', 'index.html']);
-    // The federated identity signs; the fetch uses the signed URL.
     expect(signed).toHaveLength(1);
     expect(fetched).toHaveLength(1);
     expect(fetched[0]).toContain('/bluenose-spindrift-source/abc123.tgz?');
@@ -440,8 +405,6 @@ describe('a supplied upload is fetched out of the depot', () => {
   });
 
   test('a bundle nothing can fetch says that, rather than blaming a registry', async () => {
-    // With no depot, an upload is staged on the web pod's own disk, which no
-    // adapter can fetch. A registry sentence would send the operator to IAM.
     const { adapter } = depotAdapter();
     const { verdict } = await drain(
       adapter.apply(TARGET, supplied('upload://abc123')),
@@ -609,16 +572,13 @@ describe('§6: the verdict is the platform’s, read from the deployment', () =>
 
     expect(verdict.phase).toBe('LIVE');
     if (verdict.phase === 'LIVE') {
-      // The API answers a bare host; the adapter adds the scheme.
       expect(verdict.url).toBe(`https://${PROJECT}.vercel.app`);
-      // Every Vercel project uses the same vendor CNAME.
       expect(verdict.address).toEqual({
         recordType: 'CNAME',
         target: 'cname.vercel-dns.com',
         proxied: true,
       });
     }
-    // WAITING is emitted once, however many polls it takes.
     const waiting = events.filter(
       (event) => event.type === 'status' && event.phase === 'WAITING',
     );
@@ -668,8 +628,6 @@ describe('§6: the verdict is the platform’s, read from the deployment', () =>
       zones: ZONES,
       fetch: api.fetch,
       pollIntervalMs: 1,
-      // Every poll costs a minute, so the five-minute budget runs out long
-      // before the fake settles.
       sleep: async () => {
         now += 60_000;
       },
@@ -713,9 +671,7 @@ describe('§13: the checklist is standing, and connect always succeeds', () => {
 
     expect(byName.get('PLATFORM_API')?.met).toBe(true);
     expect(byName.get('API_TOKEN')?.met).toBe(false);
-    // A refused listing says nothing about whether the team exists.
     expect(byName.get('VESSEL')?.assessed).toBe(false);
-    // Every team can hold projects, so a refusal never makes it absent.
     expect(inspection.surface?.kind).toBe('undetermined');
   });
 
@@ -816,14 +772,12 @@ describe('a re-apply finds the deployment it already made', () => {
     const again = await drain(adapter.apply(TARGET, desired()));
 
     expect(again.verdict.phase).toBe('LIVE');
-    // The second apply finds the first deployment by its Deploy meta.
     expect(api.deploymentCount).toBe(1);
     expect(
       again.events.some(
         (event) => event.type === 'log' && event.line.includes('adopting'),
       ),
     ).toBe(true);
-    // Only the first apply's two files were uploaded.
     expect(
       api.requests.filter((request) => request.path === '/v2/files'),
     ).toHaveLength(2);
@@ -831,8 +785,6 @@ describe('a re-apply finds the deployment it already made', () => {
 
   test('an attempt that died after creating is recovered, not orphaned', async () => {
     const { api, adapter } = adapterFor({ pollsBeforeSettling: 3 });
-    // The first attempt creates the deployment and dies before any verdict, as
-    // when a lease is reclaimed.
     await abandonAfter(
       adapter.apply(TARGET, desired()),
       (event) =>
@@ -852,7 +804,6 @@ describe('a re-apply finds the deployment it already made', () => {
 
     const again = await drain(adapter.apply(TARGET, desired()));
 
-    // A failed deployment never served, so a retry creates a new one.
     expect(again.verdict.phase).toBe('FAILED');
     expect(api.deploymentCount).toBe(2);
   });

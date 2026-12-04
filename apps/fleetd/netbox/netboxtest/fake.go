@@ -1,6 +1,3 @@
-// Package netboxtest is the one in-memory NetBox the fleet and attest tests
-// share: the part of NetBox's REST API fleetd uses, over device, interface,
-// MAC, switch and changelog records that are plain JSON objects.
 package netboxtest
 
 import (
@@ -16,7 +13,6 @@ import (
 	"time"
 )
 
-// Change is one record of the fake's changelog.
 type Change struct {
 	ID       int
 	DeviceID int
@@ -26,12 +22,9 @@ type Change struct {
 	Post     map[string]any
 }
 
-// Fake serves a device list and records the patches and journal entries it
-// receives. Its fields are the store: a test seeds and reads them under Mu.
 type Fake struct {
 	Mu sync.Mutex
-	// T, when set, fails the test on a request the fake does not serve.
-	T testing.TB
+	T  testing.TB
 
 	Devices  []map[string]any
 	Ifaces   []map[string]any
@@ -41,29 +34,20 @@ type Fake struct {
 	Journals []map[string]any
 	Deleted  []string
 
-	// Changes is the changelog, oldest first.
 	Changes []Change
 
-	// Apply makes a device PATCH change the stored device, as NetBox does,
-	// and log the change as User.
-	Apply bool
-	User  string
-	// OnPatch sees each device PATCH body before it is applied.
+	Apply   bool
+	User    string
 	OnPatch func(id string, patch map[string]any)
 
-	// FailPatch answers every device write 502, FailDevices every device
-	// read, FailMACs every MAC read and FailChanges every changelog read.
 	FailPatch, FailDevices, FailMACs, FailChanges bool
 
-	// PageSize > 0 pages the device list with next links that name a foreign
-	// host, as NetBox's do. Pages counts device list requests.
 	PageSize int
 	Pages    int
 
 	NextID int
 }
 
-// ID is a fresh record ID.
 func (f *Fake) ID() int {
 	if f.NextID == 0 {
 		f.NextID = 1000
@@ -72,7 +56,6 @@ func (f *Fake) ID() int {
 	return f.NextID
 }
 
-// Iface is the interface with this ID, nil when there is none.
 func (f *Fake) Iface(id int) map[string]any {
 	for _, i := range f.Ifaces {
 		if fmt.Sprint(i["id"]) == fmt.Sprint(id) {
@@ -82,13 +65,11 @@ func (f *Fake) Iface(id int) map[string]any {
 	return nil
 }
 
-// LogChange appends a change of a device's custom fields by user.
 func (f *Fake) LogChange(deviceID int, pre, post map[string]any, user string) {
 	f.NextID++
 	f.Changes = append(f.Changes, Change{ID: f.NextID, DeviceID: deviceID, User: user, Time: time.Now(), Pre: pre, Post: maps.Clone(post)})
 }
 
-// Set changes a field of the first device, or its status, under the lock.
 func (f *Fake) Set(field string, value any) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -99,14 +80,12 @@ func (f *Fake) Set(field string, value any) {
 	f.Devices[0]["custom_fields"].(map[string]any)[field] = value
 }
 
-// FailPatches turns the device write failure on or off.
 func (f *Fake) FailPatches(fail bool) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	f.FailPatch = fail
 }
 
-// JournalWith is the journal comments that contain substr.
 func (f *Fake) JournalWith(substr string) []string {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -124,7 +103,6 @@ func customFields(d map[string]any) map[string]any {
 	return cf
 }
 
-// applyPatch merges a device PATCH into the stored device.
 func (f *Fake) applyPatch(id string, p map[string]any) {
 	for _, d := range f.Devices {
 		if fmt.Sprint(d["id"]) != id {
@@ -163,7 +141,6 @@ func listed(w http.ResponseWriter, results []map[string]any) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(results), "next": nil, "results": results})
 }
 
-// Handler is the fake as an http.Handler.
 func (f *Fake) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

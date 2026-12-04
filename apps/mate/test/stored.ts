@@ -1,11 +1,9 @@
-/** What pi stored for a session, read through a harness that never runs a task. */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createModels, type Message } from '@earendil-works/pi-ai';
 import { createRegistry, Harness } from '@earendil-works/pi-durable';
 import { openStorage } from '@repo/pi-store-postgres';
 import type { SQL } from 'bun';
 
-/** The root conversation's messages, oldest first. */
 export async function transcript(
   sql: SQL,
   sessionId: string,
@@ -35,7 +33,6 @@ export function toolText(messages: Message[], toolCallId: string): string {
     .join('');
 }
 
-/** The model and thinking level the root conversation is configured with. */
 export async function storedAgent(sql: SQL, sessionId: string) {
   const harness = await Harness.open(
     await openStorage(sql, sessionId),

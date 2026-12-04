@@ -1,5 +1,3 @@
-# Raspberry Pi 4 driving a full-screen dashboard on an attached display. Hosts add their
-# wireless networks and, optionally, services.kiosk.public.
 { ... }:
 let
   fleet = import ../lib/fleet.nix;

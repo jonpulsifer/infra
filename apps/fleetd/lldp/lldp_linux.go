@@ -14,7 +14,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// packetMreq is the kernel's struct packet_mreq.
 type packetMreq struct {
 	Ifindex int32
 	Type    uint16
@@ -28,10 +27,6 @@ func htons(v uint16) uint16 {
 	return binary.NativeEndian.Uint16(b[:])
 }
 
-// Listen reads the NIC's frames of the LLDP ethertype until one from the
-// switch parses or wait passes. The socket joins the nearest-bridge group,
-// which a NIC that filters multicast would drop. The attest action runs
-// privileged in the host's network namespace, so it may open the socket.
 func Listen(ifname string, wait time.Duration) (protocol.LLDP, error) {
 	iface, err := net.InterfaceByName(ifname)
 	if err != nil {
@@ -59,7 +54,6 @@ func Listen(ifname string, wait time.Duration) (protocol.LLDP, error) {
 		if left <= 0 {
 			return protocol.LLDP{}, fmt.Errorf("no LLDP frame on %s in %s", ifname, wait)
 		}
-		// A zero timeout blocks for ever.
 		tv := syscall.NsecToTimeval(max(left.Nanoseconds(), int64(time.Millisecond)))
 		if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
 			return protocol.LLDP{}, fmt.Errorf("receive timeout: %w", err)

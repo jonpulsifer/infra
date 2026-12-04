@@ -1,6 +1,3 @@
-# A stored manifest as this build writes one: `12` with github.buildWorkflow naming
-# the reusable workflow `kthx-engine-build.yml`. A document naming the old file
-# is upgraded by `renameBuildWorkflow`.
 installation:
   name: stored-without-control-plane
   controlPlaneVessel: cluster
@@ -61,8 +58,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

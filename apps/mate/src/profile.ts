@@ -1,12 +1,3 @@
-/**
- * Each profile's system prompt: the shared persona, its preamble, the owner's
- * global AGENTS.md, its overrides of those rules, the repo's AGENTS.md, what
- * Rowbutt remembers and an index of its skills, read from mate's own copy of
- * the repo once per process.
- * The skills' locations point into the sandbox's checkout, where the model
- * reads them with its tools. `brainProfiles` resolves each profile's prompt,
- * model and turn timeout at boot.
- */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type {
@@ -32,19 +23,15 @@ import {
 } from './skills.ts';
 import type { SurfaceName } from './surface.ts';
 
-/** Later directories win a duplicate skill name. */
 export const SKILL_DIRS = [
   'apps/mate/profile/skills',
   '.agents/skills',
 ] as const;
 export const AGENTS_FILE = 'AGENTS.md';
-/** Shared with the owner's local pi package, so it holds no capability claims. */
 export const PERSONA_FILE = 'apps/mate/profile/persona.md';
-/** What Rowbutt has learned; the nightly dream edits it through a pull request, and the local pi reads it too. */
 export const MEMORY_FILE = 'apps/mate/profile/memory.md';
 export const MEMORY_HEADING = `# What you remember (${MEMORY_FILE})`;
 export const OWNER_AGENTS_FILE = 'apps/mate/profile/owner-agents.md';
-/** Only when the persona file is missing or empty, so the model keeps an identity. */
 export const FALLBACK_PERSONA =
   "You are Rowbutt, the owner's coding and operations agent for this homelab.";
 
@@ -54,7 +41,6 @@ const SURFACES: Record<SurfaceName, string> = {
   web: 'web chat',
 };
 
-/** Never rejects: a missing file is logged and left out, so mate still boots. */
 export async function loadSystemPrompts(
   options: ProfileOptions,
   profiles: Iterable<Profile>,
@@ -73,6 +59,7 @@ export async function loadSystemPrompts(
       [
         persona ?? FALLBACK_PERSONA,
         profile.preamble(SURFACES[surface], options),
+        'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
         `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured))}`,
@@ -93,7 +80,6 @@ export async function loadSystemPrompts(
   );
 }
 
-/** ConfigError for a profile model the catalog lacks, or a thinking level it does not support. */
 export function brainProfiles(
   setup: ModelSetup,
   prompts: ProfilePrompts,
@@ -144,7 +130,6 @@ async function readProfileFile(
   return null;
 }
 
-/** The title, the Priority line and the profile's `## ` sections; a missing section is logged. */
 function ownerRules(
   text: string,
   { id, ownerSections }: Profile,
@@ -184,7 +169,6 @@ async function skillsIndex(
   } catch (error) {
     log.warn('skills not loaded', { root, error: String(error) });
   }
-  // loadSkills says nothing about a directory that is missing or empty.
   for (const dir of dirs) {
     if (!loaded.some((skill) => skill.filePath.startsWith(`${dir}/`))) {
       log.warn('profile file missing', {

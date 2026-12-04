@@ -1,6 +1,4 @@
 ---
-# The provider reads its keys through the agent's socket on the host, and no
-# level below privileged admits a hostPath volume.
 apiVersion: v1
 kind: Namespace
 metadata:

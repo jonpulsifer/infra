@@ -1,5 +1,3 @@
-// Builds the rolling 24 h window from raw device observations. A two-piece
-// station splits its metrics across an AIR and a SKY, so samples merge both.
 import { WEATHERFLOW_CONFIG } from './config';
 import type {
   DeviceObsResponse,
@@ -9,16 +7,12 @@ import type {
 } from './types';
 import { HISTORY_FIELDS } from './types';
 
-/** One decoded device observation. Every metric is optional: an AIR row
- * carries no wind, a SKY row no temperature. */
 export type HistorySample = { timestamp: number } & Partial<
   Record<HistoryField | 'rainAccum', number>
 >;
 
 type Layout = Partial<Record<HistoryField | 'rainAccum', number>>;
 
-// `rainAccum` covers one reporting interval, so the window's sum is 24 h rain,
-// which differs from the local-day total the latest observation reports.
 const OBS_LAYOUTS: Record<string, Layout> = {
   obs_st: {
     windSpeed: 2,
@@ -46,10 +40,6 @@ const OBS_LAYOUTS: Record<string, Layout> = {
   },
 };
 
-/**
- * An unknown `type` yields no samples, so a new record format thins the window
- * and leaves the poll intact.
- */
 export function decodeDeviceObs(res: DeviceObsResponse): HistorySample[] {
   const layout = res.type ? OBS_LAYOUTS[res.type] : undefined;
   if (!layout || !res.obs) return [];
@@ -99,10 +89,6 @@ function extremesFor(
   return found;
 }
 
-/**
- * Averages into `count` even buckets, then pins the buckets holding the true low
- * and high, so the curve reaches the extremes the panel labels.
- */
 function downsample(
   points: Array<[number, number]>,
   count: number,
@@ -140,10 +126,6 @@ function downsample(
   return out;
 }
 
-/**
- * Returns undefined when no sample falls inside the window, so the caller keeps
- * its previous window.
- */
 export function buildHistory(
   samples: HistorySample[],
   now: number = Date.now(),

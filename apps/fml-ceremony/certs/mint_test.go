@@ -47,7 +47,6 @@ func mint(t *testing.T, masterHex string) anchors {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two CA levels sit below the root and one below the intermediate.
 	rootDER, err := SelfSigned(rootMat.Ed25519, Profile{
 		Path:       rootMat.Leaf.Path,
 		RawSubject: subject(t, "Folly Mountain Laboratories Root CA"),
@@ -79,7 +78,6 @@ func mint(t *testing.T, masterHex string) anchors {
 	return anchors{rootDER, intDER, rootMat.Ed25519, intMat.Ed25519, rootCert, intCert}
 }
 
-// Only Ed25519 anchors can pass this: RFC 8032 signatures are deterministic.
 func TestMintIsBitIdentical(t *testing.T) {
 	const master = "2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218"
 	a := mint(t, master)
@@ -90,7 +88,6 @@ func TestMintIsBitIdentical(t *testing.T) {
 	if !bytes.Equal(a.intDER, b.intDER) {
 		t.Fatalf("intermediate DER differs between runs:\n%x\n%x", a.intDER, b.intDER)
 	}
-	// Guards against the equality above passing on a constant.
 	c := mint(t, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
 	if bytes.Equal(a.rootDER, c.rootDER) {
 		t.Fatal("two different masters minted the same root")
@@ -123,13 +120,9 @@ func TestSignatureIgnoresRandomness(t *testing.T) {
 	}
 }
 
-// Byte equality holds only under a pinned toolchain: Go's compatibility promise
-// does not cover crypto/x509's extension order or DER layout.
 func TestDeterminismScope(t *testing.T) {
 	a := mint(t, "2d85dabefa504eefea7740977b1f9110daf404cc24422896a209b41eca970218")
 
-	// A failure means a toolchain bump changed crypto/x509's DER output. The
-	// transcript's recorded Go version tells a verifier which output applies.
 	for _, tc := range []struct{ name, der, want string }{
 		{"root", string(a.rootDER), "1444dc58af29362e9580f88695dae3fe9ebd0f166fb73d5a9f75a5a34b77119d"},
 		{"intermediate", string(a.intDER), "968abc141cd7520de0c7d5605a5fe29fe42fd9b847d001ea79a3225dd0b051eb"},
@@ -145,9 +138,9 @@ func TestDeterminismScope(t *testing.T) {
 		got = append(got, e.Id.String())
 	}
 	want := []string{
-		"2.5.29.15", // keyUsage
-		"2.5.29.19", // basicConstraints
-		"2.5.29.14", // subjectKeyIdentifier
+		"2.5.29.15",
+		"2.5.29.19",
+		"2.5.29.14",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("Go %s emits %v, this test was written against %v", runtime.Version(), got, want)
@@ -190,8 +183,6 @@ func TestSerialProperties(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Minus the tag and length octets. RFC 5280 caps the value, leading
-			// zero octet included, at 20.
 			if n := len(encoded) - 2; n > 20 {
 				t.Errorf("%s: serial encodes to %d octets", d.Path, n)
 			}
@@ -202,8 +193,6 @@ func TestSerialProperties(t *testing.T) {
 			seen[key] = master[:8] + "/" + d.Path
 		}
 	}
-	// One key at two paths needs two serials: RFC 5280 forbids reusing a serial
-	// under one issuer.
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -246,8 +235,6 @@ func TestChainLinks(t *testing.T) {
 		t.Errorf("the root's validity is %s..%s", a.rootCert.NotBefore, a.rootCert.NotAfter)
 	}
 
-	// Only the root is trusted, so the cluster CA must chain through the
-	// intermediate to it.
 	_, clusterKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

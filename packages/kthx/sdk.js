@@ -1,28 +1,3 @@
-/*
- * kthx: `window.kthx` for a site. One classic script, no build step.
- *
- *   const c = kthx.db.collection('votes')
- *   await c.create({ host: 'optiplex' })          // → the document, with an id
- *   await c.get(id) / c.findById(id)              // → the document, or null
- *   await c.update(id, patch, { overwrite, ifMatch })   // SHALLOW MERGE
- *   await c.put(id, doc, { ifMatch, ifNoneMatch })      // upsert
- *   await c.delete(id)
- *   await c.find({ where, orderBy, limit, offset })     // → [documents]
- *   await c.where({ host: 'optiplex' }).orderBy('created_at', 'desc').limit(20).find()
- *   await c.count({ host: 'optiplex' })           // → a number
- *   c.subscribe({ onCreate, onUpdate, onDelete }) // → unsubscribe
- *   await kthx.db.collections()                   // → [{ name, count }]
- *   const room = kthx.live.join('cursors')        // → { send, on, peers, leave }
- *   await kthx.ai.chat('summarise this')          // → a string
- *   for await (const d of await kthx.ai.chat(msgs, { stream: true })) {}
- *   kthx.ai.baseURL                               // absolute; for the OpenAI SDK
- *   await kthx.ready; kthx.me.id; kthx.site.name
- *
- * The socket opens on the first subscribe or join, pings every 30 s, and
- * reconnects with backoff, re-sending its subscriptions and rooms. Everything
- * is scoped to the site by its origin. Every rejection is an Error carrying
- * `.code`, `.status`, `.message` and, on a 429, `.retryAfter` in seconds.
- */
 (() => {
   const me = { id: null };
   const site = { name: null, url: null };
@@ -50,7 +25,6 @@
     return error;
   }
 
-  /** A call to this site's API: JSON in, JSON or nothing out. */
   async function call(path, init = {}) {
     const response = await fetch(path, init);
     if (!response.ok) throw await failed(response);
@@ -65,14 +39,11 @@
       body: JSON.stringify(body),
     });
 
-  // --- db ------------------------------------------------------------------
-
   const path = (collection, id) =>
     `/api/db/${encodeURIComponent(collection)}${
       id === undefined ? '' : `/${encodeURIComponent(id)}`
     }`;
 
-  /** The immutable builder: every step is a new query, `find` runs it. */
   function query(collection, spec) {
     return {
       where: (where) => query(collection, { ...spec, where }),
@@ -98,7 +69,6 @@
 
   function collection(name) {
     const runner = query(name, {});
-    /** One document by id. `findById` is the same call under Quick's name. */
     const get = async (id) => {
       const response = await fetch(path(name, id));
       if (response.status === 404) return null;
@@ -108,7 +78,6 @@
     return {
       name,
 
-      /** One document, or an array of up to 100 written all or nothing. */
       async create(document) {
         const answer = await send('POST', path(name), document);
         return Array.isArray(document) ? answer.items : answer;
@@ -117,15 +86,6 @@
       get,
       findById: get,
 
-      /**
-       * A SHALLOW MERGE of top-level keys.
-       *
-       * A nested object or array in `patch` replaces the stored one whole; a
-       * key set to `null` is stored as `null`, not deleted; a key you leave out
-       * is kept. `{overwrite: true}` replaces the whole document, which is the
-       * only way to drop a key. Pass `{ifMatch: doc.etag}` and a concurrent
-       * write rejects with 412 instead of silently winning.
-       */
       update(id, patch, options = {}) {
         const url = options.overwrite
           ? `${path(name, id)}?overwrite=1`
@@ -160,7 +120,6 @@
       limit: runner.limit,
       offset: runner.offset,
 
-      /** Every write to this collection, this tab's own included. */
       subscribe(handlers) {
         const watcher = { collection: name, handlers };
         watchers.add(watcher);
@@ -189,14 +148,11 @@
     getCollections: () => call('/api/db').then((body) => body.collections),
   };
 
-  // --- the socket ----------------------------------------------------------
-
   const watchers = new Set();
   const rooms = new Map();
   let socket = null;
   let backoff = 500;
   let heartbeat = null;
-  /** Frames sent before the socket was open, behind the replayed state. */
   const pending = [];
 
   function connect() {
@@ -213,7 +169,6 @@
         socket.send(JSON.stringify({ t: 'join', room }));
       }
       for (const queued of pending.splice(0)) socket.send(queued);
-      // Cloudflare cuts an idle socket at 100 s; the server closes at 120.
       clearInterval(heartbeat);
       heartbeat = setInterval(() => {
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -231,16 +186,10 @@
     };
   }
 
-  /** Queue a frame behind `ready`: the cookie identifying it must exist first. */
   function frame(body) {
-    // `ready` rejects when /api/me does — a site still provisioning answers 503
-    // — and this derived promise is not the one a page can catch, so it says so
-    // here rather than surfacing as an unhandled rejection per frame.
     ready.then(
       () => {
         connect();
-        // `onopen` replays subscriptions and joins from their own state; only
-        // what cannot be derived from it waits here.
         if (socket.readyState === WebSocket.OPEN) {
           socket.send(JSON.stringify(body));
         } else if (
@@ -267,7 +216,6 @@
             body.doc,
           );
         } else {
-          // Too large to ride along: fetch what the frame only named.
           db.collection(name)
             .get(body.id)
             .then((document) => {
@@ -322,21 +270,10 @@
     },
   };
 
-  // --- files ---------------------------------------------------------------
-
   const filesPath = (name) =>
     `/api/files/${String(name).split('/').map(encodeURIComponent).join('/')}`;
 
   const files = {
-    /**
-     * The bytes at a path, uploaded.
-     *
-     * A `File` carries its own name and type, so `upload(file)` is the whole
-     * call; a string is `text/plain` and anything else is serialised as
-     * `application/json` unless a `type` says otherwise. The server takes
-     * images, audio, video, PDF, JSON and text — never HTML, SVG or script,
-     * which on this origin would be a page rather than a file.
-     */
     async upload(path, body, options = {}) {
       if (body === undefined && path && typeof path.name === 'string') {
         body = path;
@@ -363,23 +300,9 @@
     url: (name) => `${location.origin}/files/${name}`,
   };
 
-  // --- not yet -------------------------------------------------------------
-
-  /** A named backend this build does not carry, said plainly rather than as a 404. */
-  /**
-   * A model, on the operator's key, through this site's own origin.
-   *
-   * `chat` is the whole of the convenience: one prompt in, one string out, and
-   * with `{stream: true}` an async iterator of the deltas. Anything the OpenAI
-   * API takes that this does not — tools, images, a second choice — is
-   * `baseURL` and the real SDK, which this exists beside rather than in front
-   * of.
-   */
   const ai = {
-    // Absolute: the OpenAI SDK rejects a relative baseURL at request time.
     baseURL: `${location.origin}/api/ai/v1`,
 
-    /** Relative, like every other call here; `baseURL` is absolute for the SDK. */
     async chat(input, options = {}) {
       const { model, stream, ...rest } = options;
       const body = {
@@ -389,8 +312,6 @@
             ? [{ role: 'user', content: input }]
             : input,
       };
-      // Left out rather than sent empty: the server fills in its own default,
-      // and a `model: undefined` on the wire is a model named `null`.
       if (model) body.model = model;
       if (stream) body.stream = true;
       const response = await fetch('/api/ai/v1/chat/completions', {
@@ -407,13 +328,6 @@
     },
   };
 
-  /**
-   * The SSE frames as the strings a page wants: one delta at a time.
-   *
-   * The `finally` is the stop button: breaking out of the loop must cancel the
-   * body, because that is what aborts the request and lets the server stop
-   * paying for an answer nobody is reading any more.
-   */
   async function* deltas(response) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -423,8 +337,6 @@
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        // A frame ends on a blank line; whatever follows the last one is half a
-        // frame and waits for the next chunk.
         const frames = buffer.split('\n\n');
         buffer = frames.pop() ?? '';
         for (const frame of frames) {

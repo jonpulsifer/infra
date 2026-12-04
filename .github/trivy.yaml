@@ -1,8 +1,6 @@
-# Loaded by .github/workflows/trivy.yml through its trivy-config input.
 scan:
   skip-dirs:
     - "**/tests"
     - "**/test"
     - "**/fixtures"
-    # trivy-action keeps its vulnerability database here, inside the checkout.
     - ".cache"

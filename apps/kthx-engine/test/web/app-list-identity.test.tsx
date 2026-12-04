@@ -1,6 +1,3 @@
-// `apps.name` is not unique, so each App list row keys, links and deletes by id.
-// The view tests read the returned element tree: markup cannot show which id a
-// handler closed over.
 import { describe, expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { deleteApp } from '../../src/commands/apps/delete.ts';
@@ -72,8 +69,6 @@ function context(): CommandContext {
   };
 }
 
-// Two different Apps with one name: a service and a website. Their Components
-// differ, since two `<app>-<component>` workloads of one name cannot coexist.
 async function seedTwins(ctx: CommandContext, name: string) {
   const made: { id: string; kind: 'service' | 'website' }[] = [];
   for (const kind of ['service', 'website'] as const) {
@@ -114,8 +109,6 @@ async function seedTwins(ctx: CommandContext, name: string) {
   return made;
 }
 
-// A serving `web` and a red `worker`, each on its own Target so the two
-// releases are independent.
 async function seedSplitApp(ctx: CommandContext) {
   const name = `split-${crypto.randomUUID().slice(0, 8)}`;
   const app = await createApp(
@@ -201,7 +194,6 @@ describe('an App is as healthy as its worst Component', () => {
     expect(row).toBeDefined();
     if (!row) return;
 
-    // `components[0]` is the serving `web`, so the phase must come from the worst.
     expect(row.phase).toBe('FAILED');
     expect(row.componentCount).toBe(2);
     expect(row.failing).toBe(1);
@@ -253,7 +245,6 @@ describe('two Apps answer to one name', () => {
     const rows = listed.value.apps.filter((app) => app.name === name);
     expect(rows).toHaveLength(2);
 
-    // The kind check catches a row that links to its twin.
     for (const row of rows) {
       const workspace = await getAppWorkspace({ name: row.id }, ctx);
       expect(workspace.ok).toBe(true);
@@ -262,7 +253,6 @@ describe('two Apps answer to one name', () => {
       expect(workspace.value.workspace.components[0]?.kind).toBe(row.kind);
     }
 
-    // By name, both rows would land on the same App.
     const byName = await getAppWorkspace({ name }, ctx);
     expect(byName.ok).toBe(true);
     if (!byName.ok) return;
@@ -289,7 +279,6 @@ describe('two Apps answer to one name', () => {
       expect(review.value.appId).toBe(row.id);
     }
 
-    // By name alone the review is ambiguous, so it is refused.
     const ambiguous = await deleteApp({ name, confirm: false }, ctx);
     expect(ambiguous.ok).toBe(false);
     if (ambiguous.ok) return;
@@ -320,7 +309,6 @@ describe('two Apps answer to one name', () => {
   });
 });
 
-// Every element in a tree, depth first, as returned and not rendered.
 function* elements(node: ReactNode): Generator<ReactElement> {
   if (Array.isArray(node)) {
     for (const child of node) yield* elements(child as ReactNode);
@@ -366,7 +354,6 @@ const TWIN_VIEW: AppRowsView = {
   next: null,
 };
 
-// A site may share a built App's name; its key cannot collide with an id.
 const TWIN_SITE: SiteListItem = {
   name: 'twins',
   url: 'https://twins.sites.example',
@@ -404,14 +391,12 @@ function rowsOf(onNavigate: (path: string) => void = () => undefined) {
 
 describe('the list renders two same-named rows as two Apps', () => {
   test('there are two rows, keyed by id rather than by name', () => {
-    // Keyed by name, React would reconcile the twins into one row.
     expect(rowsOf().map((row) => row.key)).toEqual([...IDS]);
   });
 
   test('each row navigates to its own App', () => {
     const visited: string[] = [];
     for (const row of rowsOf((path) => visited.push(path))) {
-      // The row itself is the button.
       for (const inner of elements(
         AppRow(row.props as Parameters<typeof AppRow>[0]),
       )) {
@@ -437,7 +422,6 @@ describe('the list renders two same-named rows as two Apps', () => {
       throw new Error('a row offered no delete');
     });
     expect(targets.map((target) => target.appId)).toEqual([...IDS]);
-    // The name is for the confirmation's wording; the command acts on the id.
     expect(targets.map((target) => target.name)).toEqual(['twins', 'twins']);
   });
 
@@ -451,7 +435,6 @@ describe('the list renders two same-named rows as two Apps', () => {
     const rows = [...elements(filtered)].filter(
       (element) => element.type === AppRow,
     );
-    // Only the second twin has that address.
     expect(rows.map((row) => row.key)).toEqual([IDS[1]!]);
   });
 
@@ -475,7 +458,6 @@ describe('the list renders two same-named rows as two Apps', () => {
   });
 });
 
-// The first element in a row's tree that answers a click: the row's button.
 function clickOf(tree: ReactNode): () => void {
   for (const inner of elements(tree)) {
     const control = inner.props as { onClick?: () => void };
@@ -557,8 +539,6 @@ describe('App links preserve the stored URL contract', () => {
   });
 });
 
-// The App list drops a deleted row itself instead of re-reading, so its filter
-// decides what stays on screen. `onDeleted` receives an `AppIdentity`.
 describe('deleting one twin leaves the other on screen', () => {
   test('dropping the row by id keeps its same-named sibling', () => {
     const remaining = TWIN_ROWS.filter((app) => app.id !== IDS[0]);

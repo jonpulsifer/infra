@@ -1,9 +1,3 @@
-// Package derive implements SPEC.md: the labelled HKDF tree that turns one
-// 256-bit master seed into every key Folly Mountain Laboratories holds.
-//
-// The tree is exactly three levels — master, branch, leaf — and derivation is
-// chained, so a branch-secret holder derives their own leaves without the
-// master. That is the two-tier quorum written as arithmetic.
 package derive
 
 import (
@@ -11,18 +5,13 @@ import (
 	"strings"
 )
 
-// Sanity bounds: HKDF info has no practical limit, but a longer path is a bug in
-// whatever generated it.
 const (
 	MaxPathBytes      = 128
 	MaxPathComponents = 16
 )
 
-// Root is the mandatory first component.
 const Root = "fml"
 
-// SplitPath validates a path and returns its components. It never normalises,
-// because normalising maps two distinct intents onto one key.
 func SplitPath(path string) ([]string, error) {
 	if path == "" {
 		return nil, fmt.Errorf("derive: empty path")
@@ -30,8 +19,6 @@ func SplitPath(path string) ([]string, error) {
 	if len(path) > MaxPathBytes {
 		return nil, fmt.Errorf("derive: path %q is %d octets, limit %d", path, len(path), MaxPathBytes)
 	}
-	// A leading, trailing or doubled "/" becomes an empty component, which
-	// checkComponent rejects.
 	parts := strings.Split(path, "/")
 	if len(parts) > MaxPathComponents {
 		return nil, fmt.Errorf("derive: path %q has %d components, limit %d", path, len(parts), MaxPathComponents)
@@ -50,8 +37,6 @@ func SplitPath(path string) ([]string, error) {
 	return parts, nil
 }
 
-// The charset excludes "/", so joining components is injective and two
-// distinct component lists always get distinct HKDF info.
 func checkComponent(c string) error {
 	if c == "" {
 		return fmt.Errorf("empty")
@@ -68,8 +53,6 @@ func checkComponent(c string) error {
 	return nil
 }
 
-// isVersion matches "v" nonzero-digit *digit. A leading zero would give one
-// version two spellings and two keys.
 func isVersion(c string) bool {
 	if len(c) < 2 || c[0] != 'v' || c[1] < '1' || c[1] > '9' {
 		return false
@@ -82,7 +65,6 @@ func isVersion(c string) bool {
 	return true
 }
 
-// CheckBranchPath accepts fml/<branch>/<version>.
 func CheckBranchPath(path string) error {
 	parts, err := SplitPath(path)
 	if err != nil {
@@ -94,8 +76,6 @@ func CheckBranchPath(path string) error {
 	return nil
 }
 
-// CheckLeafPath requires at least two components below branchPath. A branch
-// secret does not identify its branch, so the descent check stops cross-branch keys.
 func CheckLeafPath(branchPath, leafPath string) error {
 	if err := CheckBranchPath(branchPath); err != nil {
 		return err

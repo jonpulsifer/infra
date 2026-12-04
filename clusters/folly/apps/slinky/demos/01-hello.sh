@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# One task on every node, then two tasks on two nodes, with srun.
-# Each line names the Kubernetes node under the slurmd pod that ran it.
 set -euo pipefail
 
 nodes=$(sinfo -h -t idle -o %D | head -1)

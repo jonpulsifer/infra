@@ -48,6 +48,12 @@ const messages = (list: unknown): Message[] =>
 
 export const api = {
   me: () => call<Me>('/api/me'),
+  instructions: () => call<{ text: string }>('/api/instructions'),
+  saveInstructions: (text: string) =>
+    call<{ text: string }>('/api/instructions', {
+      method: 'PUT',
+      body: { text },
+    }),
 
   threads: async (): Promise<Thread[]> =>
     (await call<{ threads?: Thread[] }>('/api/threads')).threads ?? [],
@@ -55,6 +61,7 @@ export const api = {
   createThread: async (body: {
     text: string;
     profile?: string;
+    model?: string;
     attachments?: Attachment[];
   }): Promise<Thread> =>
     (

@@ -11,14 +11,12 @@ import (
 	"time"
 )
 
-// Named so the test adapter can match queries by identity.
 const (
-	queryNodeUp    = `up{job="node-exporter"}`
-	queryNodeTemp  = `max by (node, instance) (node_hwmon_temp_celsius)`
-	queryNodeCPU   = `100 - avg by (node, instance) (rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m])) * 100`
-	queryNodeMem   = `(1 - node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"}) * 100`
-	queryNodeReady = `kube_node_status_condition{condition="Ready",status="true"}`
-	// Watchdog and InfoInhibitor fire forever by design; they are noise here.
+	queryNodeUp     = `up{job="node-exporter"}`
+	queryNodeTemp   = `max by (node, instance) (node_hwmon_temp_celsius)`
+	queryNodeCPU    = `100 - avg by (node, instance) (rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m])) * 100`
+	queryNodeMem    = `(1 - node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"}) * 100`
+	queryNodeReady  = `kube_node_status_condition{condition="Ready",status="true"}`
 	queryAlerts     = `ALERTS{alertstate="firing",alertname!~"Watchdog|InfoInhibitor"}`
 	queryCPUHistory = `100 * (1 - avg(rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[10m])))`
 )
@@ -28,14 +26,13 @@ type promSample struct {
 	Value  float64
 }
 
-// promSource is implemented by httpProm and by the tests' cannedProm.
 type promSource interface {
 	Query(ctx context.Context, query string) ([]promSample, error)
 	Range(ctx context.Context, query string, window, step time.Duration) ([]float64, error)
 }
 
 type httpProm struct {
-	base   string // no trailing slash
+	base   string
 	client *http.Client
 }
 
@@ -71,7 +68,6 @@ func (p *httpProm) Query(ctx context.Context, query string) ([]promSample, error
 	return samples, nil
 }
 
-// Range returns the values of the first series of a range query.
 func (p *httpProm) Range(ctx context.Context, query string, window, step time.Duration) ([]float64, error) {
 	end := time.Now()
 	vals := url.Values{

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# The attestation story from the verifier's side: what fleetd on spore holds, trusts and decided.
-#
-#   demo-tpm-spore.sh <node> [serial]      # runs over ssh to spore; serial defaults from NetBox's inventory
-#   demo-tpm-spore.sh surge --follow       # tail fleetd's journal for the node while the node script runs act 6
-#
-# Read-only. Needs ssh to spore (sudo there) and the repo checkout for the node's serial.
 set -euo pipefail
 node=${1:?usage: demo-tpm-spore.sh <node> [serial|--follow]}
 host=${SPORE_HOST:-spore.pirate-musical.ts.net}

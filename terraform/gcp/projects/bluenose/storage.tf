@@ -19,8 +19,6 @@ resource "google_storage_bucket" "kthx_engine_source" {
     }
   }
 
-  # Bundles under ephemeral/ never reach 10 newer versions, so only these two rules expire them.
-  # Re-staging a commit overwrites its bundle, which resets its age.
   lifecycle_rule {
     condition {
       age            = 30
@@ -32,7 +30,6 @@ resource "google_storage_bucket" "kthx_engine_source" {
     }
   }
 
-  # With versioning on, a delete or overwrite only archives the live object.
   lifecycle_rule {
     condition {
       days_since_noncurrent_time = 7
@@ -85,8 +82,6 @@ resource "google_storage_bucket" "kthx_engine_source_named" {
     }
   }
 
-  # Bundles under ephemeral/ never reach 10 newer versions, so only these two rules expire them.
-  # Re-staging a commit overwrites its bundle, which resets its age.
   lifecycle_rule {
     condition {
       age            = 30
@@ -98,7 +93,6 @@ resource "google_storage_bucket" "kthx_engine_source_named" {
     }
   }
 
-  # With versioning on, a delete or overwrite only archives the live object.
   lifecycle_rule {
     condition {
       days_since_noncurrent_time = 7
@@ -127,8 +121,6 @@ resource "google_storage_bucket_iam_member" "trusted_builder_source_named" {
   member = "serviceAccount:${data.google_project.trusted_builds.number}@cloudbuild.gserviceaccount.com"
 }
 
-# The kthx depot: release archives under releases/, site files under files/<site>/,
-# and database dumps under backups/pg/.
 resource "google_storage_bucket" "kthx" {
   name                        = "bluenose-kthx"
   location                    = local.region
@@ -139,8 +131,6 @@ resource "google_storage_bucket" "kthx" {
     enabled = true
   }
 
-  # Only backups expire on age. A release row points at its archive by digest, and the
-  # server's sweep deletes archives that no row references.
   lifecycle_rule {
     condition {
       age            = 30
@@ -152,8 +142,6 @@ resource "google_storage_bucket" "kthx" {
     }
   }
 
-  # With versioning on, deletes and overwrites only archive. Bucket-wide because site quotas meter
-  # live objects only, and any anonymous visitor can overwrite their own files without limit.
   lifecycle_rule {
     condition {
       days_since_noncurrent_time = 7
@@ -173,10 +161,6 @@ resource "google_storage_bucket_iam_member" "kthx" {
   member = google_service_account.kthx.member
 }
 
-# kthx quick sites: each site is the folder `<name>/` holding its live files and
-# the `<name>/.kthx` marker that names its owner. nginx serves it through a
-# read-only gcsfuse mount; `kthx deploy` writes it straight from the caller's
-# credentials. Versioning is the only undo.
 resource "google_storage_bucket" "kthx_sites" {
   name                        = "bluenose-kthx-sites"
   location                    = local.region

@@ -21,16 +21,12 @@ import (
 
 var errNotAttested = errors.New("the attest service holds no LDevID for this serial")
 
-// The files SPIRE's tpm_devid agent plugin reads, named in tpm_devid.conf.
 const (
 	certFile = "devid.crt.pem"
 	pubFile  = "devid.pub.blob"
 	privFile = "devid.priv.blob"
 )
 
-// DevID is the attest service's answer to GET /devid/<serial>. The LAK fields
-// are for re-attestation, which SPIRE does not do: tpm_devid makes its own
-// throwaway AK at every attestation.
 type DevID struct {
 	CertPEM string `json:"ldevid_cert_pem"`
 	PubB64  string `json:"ldevid_pub_blob_b64"`
@@ -68,9 +64,6 @@ func fetch(ctx context.Context, c *http.Client, base, serial string) (*DevID, er
 	return &d, nil
 }
 
-// check refuses an LDevID that SPIRE would refuse, or that would map to
-// another node: the node alias selects on the subject CN, and the attest
-// service sets the serialNumber attribute to the SMBIOS serial.
 func (d *DevID) check(node, serial string, now time.Time) error {
 	rest := []byte(d.CertPEM)
 	for {
@@ -119,9 +112,6 @@ func (d *DevID) check(node, serial string, now time.Time) error {
 	return nil
 }
 
-// blob decodes a TPM blob and drops a TPM2B size prefix if it has one. SPIRE
-// hands each file to go-tpm, which adds the prefix itself, so a blob written
-// by tpm2_create would not load as is.
 func blob(b64 string) ([]byte, error) {
 	b, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {

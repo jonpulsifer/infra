@@ -16,31 +16,20 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// NetBox is the system of record for machines and their lifecycle. The
-// service reads a machine's class, status, approved binding and EK pins from
-// the device with its serial, and writes each verdict to the device's custom
-// fields. It never writes the approved binding, which git declares. The local state
-// directory stays the cache of what fleetd issued.
 type NetBox struct {
 	netbox.Client
 	Log *slog.Logger
 }
 
-// NewNetBox is the NetBox at url, which token opens.
 func NewNetBox(url, token string, hc *http.Client, log *slog.Logger) *NetBox {
 	return &NetBox{Client: netbox.Client{URL: url, Token: token, HTTP: hc}, Log: log}
 }
 
-// fieldEmpty says whether a custom field's raw value is null or a blank
-// string.
 func fieldEmpty(raw json.RawMessage) bool {
 	var s *string
 	return json.Unmarshal(raw, &s) == nil && (s == nil || strings.TrimSpace(*s) == "")
 }
 
-// pcr0Map reads pcr0_by_bios, a JSON object of BIOS version to PCR 0 hex.
-// null, or anything that is not such an object, reads as empty; an entry
-// whose value is not a string is dropped.
 func pcr0Map(d netbox.Device) map[string]string {
 	var raw map[string]any
 	_ = json.Unmarshal(d.Field("pcr0_by_bios"), &raw)
@@ -53,8 +42,6 @@ func pcr0Map(d netbox.Device) map[string]string {
 	return out
 }
 
-// PCR0ByBIOS is the PCR 0 the device records for each BIOS version, and
-// whether NetBox defines the field at all.
 func (n *NetBox) PCR0ByBIOS(ctx context.Context, serial string) (map[string]string, bool, error) {
 	d, ok, err := n.device(ctx, serial)
 	if err != nil {
@@ -80,8 +67,6 @@ func machineOf(d netbox.Device, mac string) Machine {
 		Quarantined: strings.HasPrefix(d.Verdict, StatusQuarantined)}
 }
 
-// netboxChange is one record of NetBox's changelog, with the custom fields
-// of the object before and after the change.
 type netboxChange struct {
 	ID       int       `json:"id"`
 	Time     time.Time `json:"time"`
@@ -94,18 +79,11 @@ type netboxChange struct {
 	} `json:"postchange_data"`
 }
 
-// changesPage and maxChanges bound how much of a device's changelog
-// bindingAuthor reads before it gives up.
 const (
 	changesPage = 200
 	maxChanges  = 5000
 )
 
-// bindingAuthor is the user who made the newest change to the device's
-// approved binding, from NetBox's changelog, newest first. It errs when the
-// changelog does not answer, when no record changes the binding, and when
-// the newest one that does sets another value than want, as when the
-// record that set it was pruned.
 func (n *NetBox) bindingAuthor(ctx context.Context, deviceID int, want map[string]string) (string, error) {
 	approvedOf := func(data *struct {
 		CustomFields map[string]any `json:"custom_fields"`
@@ -143,7 +121,6 @@ func (n *NetBox) bindingAuthor(ctx context.Context, deviceID int, want map[strin
 	return "", fmt.Errorf("no change to the binding among the device's newest %d changelog records", maxChanges)
 }
 
-// byAlg keys an RSA and an ECC EK hash by algorithm, leaving out an empty one.
 func byAlg(rsa, ecc string) map[string]string {
 	out := map[string]string{}
 	if h := strings.ToLower(strings.TrimSpace(rsa)); h != "" {
@@ -155,7 +132,6 @@ func byAlg(rsa, ecc string) map[string]string {
 	return out
 }
 
-// Lookup implements MachineSource.
 func (n *NetBox) Lookup(ctx context.Context, serial string) (Machine, bool, error) {
 	d, ok, err := n.device(ctx, serial)
 	if err != nil || !ok {
@@ -172,9 +148,6 @@ func (n *NetBox) Lookup(ctx context.Context, serial string) (Machine, bool, erro
 
 var hostnameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
-// serialSlug is a claimed serial as one safe name element: letters, digits
-// and hyphens stay, lower-cased, and anything else is its hex. A serial is
-// a claim until the TPM proves it, and it must never become a path.
 func serialSlug(serial string) string {
 	var b strings.Builder
 	for _, r := range serialKey(serial) {
@@ -190,9 +163,6 @@ func serialSlug(serial string) string {
 	return b.String()
 }
 
-// intakeName is the name a claim for a serial NetBox lacks waits under: the
-// claimed hostname when it reads as one the owner set, else
-// intake-<serial slug>.
 func intakeName(claim protocol.Machine) string {
 	h := strings.ToLower(strings.TrimSpace(claim.Hostname))
 	switch h {
@@ -205,11 +175,6 @@ func intakeName(claim protocol.Machine) string {
 	return h
 }
 
-// Bind puts a box's MAC on the declared stub it attested as, the planned
-// device the owner entered, and journals a MAC it wrote. The stub keeps its
-// name and stays planned until its node fetches its config. It reports whether it wrote the MAC; a MAC
-// already on file that is the claim's is no write, and another is
-// netbox.ErrMACTaken.
 func (n *NetBox) Bind(ctx context.Context, deviceID int, claim protocol.Machine) (bool, error) {
 	mac := normalMAC(claim.MAC)
 	if !netbox.ValidMAC(mac) {
@@ -223,15 +188,6 @@ func (n *NetBox) Bind(ctx context.Context, deviceID int, claim protocol.Machine)
 	return true, nil
 }
 
-// Record implements Recorder: the verdict and the issued serials go to the
-// device's custom fields before the machine gets its answer. Only a pass
-// whose session proved the EKs writes the pins: the approved binding it
-// matched, or else only an empty pin, and only a pass refreshes
-// sku and bios_version. A hourly check's pass writes only the verdict, its
-// time and what the quote showed for PCR 0. A quarantine writes only its
-// verdict, which revokes the identity and which fleetd cordons the
-// node on; the status stays. A pass leaves the status alone too. The
-// journal entry follows on its own.
 func (n *NetBox) Record(ctx context.Context, r Record) error {
 	d, ok, err := n.device(ctx, r.Serial)
 	if err != nil {
@@ -262,9 +218,6 @@ func (n *NetBox) Record(ctx context.Context, r Record) error {
 	return nil
 }
 
-// recordPlan is what a record writes to its device: the custom fields, the
-// journal entries that go before the write (with the log line each pairs
-// with, or nil), the entry for the verdict itself and the entries that follow.
 type recordPlan struct {
 	fields        map[string]any
 	early         [][2]string
@@ -273,23 +226,15 @@ type recordPlan struct {
 	notes         [][2]string
 }
 
-// planRecord is the pure part of Record: the fields and journal entries the
-// record writes to the device d.
 func planRecord(d netbox.Device, r Record) (recordPlan, error) {
 	fields := map[string]any{}
 	var p recordPlan
 	var kind, comment string
 	switch {
 	case r.unquarantined:
-		// A control-plane node keeps its identity and is not cordoned: it
-		// serves the cluster's API.
 		fields["attest_verdict"] = fmt.Sprintf("%s: %s", protocol.VerdictFailedNoQuarantine, r.CheckFailed)
 		kind, comment = "danger", fmt.Sprintf("fleetd: failed attestation (%s) and not quarantined, since %s is a control-plane node: %s", r.CheckFailed, d.Name, netbox.Plain(strings.Join(r.Detail, "; ")))
 	case r.Status == StatusAttested && r.check:
-		// A hourly check issues nothing: the verdict and its time are all it
-		// writes, besides what the quote showed for PCR 0. A routine pass
-		// leaves no journal entry. A device quarantined since the check
-		// started stays as it is.
 		if d.Status == statusFailed || strings.HasPrefix(d.Verdict, StatusQuarantined) {
 			return recordPlan{}, fmt.Errorf("%s was quarantined during the check; the pass is not recorded", d.Name)
 		}
@@ -308,11 +253,6 @@ func planRecord(d netbox.Device, r Record) (recordPlan, error) {
 			fields["bios_version"] = r.BIOS
 		}
 		if r.EKProven {
-			// A pass that matched an approved binding pins the binding alone:
-			// each approved hash, and no pin for an algorithm it leaves out,
-			// so a removed TPM's EK and an extra EK the pass sent stay
-			// unpinned. Without a binding a pin on file is kept, and only an
-			// empty one is written.
 			for _, pin := range []struct{ field, alg, cur string }{{"ek_hash", "rsa", d.EKHash}, {"ek_hash_ecc", "ecc", d.EKHashECC}} {
 				cur := strings.ToLower(strings.TrimSpace(pin.cur))
 				if len(r.approved) > 0 {
@@ -342,14 +282,9 @@ func planRecord(d netbox.Device, r Record) (recordPlan, error) {
 			if len(r.EKIssuers) > 0 {
 				fields["ek_issuer"] = strings.Join(r.EKIssuers, ", ")
 			}
-			// fleetd keys the config by this UUID. NetBox
-			// refuses a custom field it does not define, so the verdict
-			// never waits for terraform/netbox/folly to add it.
 			if u, ok := smbiosUUID(r.UUID); ok && d.Field("smbios_uuid") != nil {
 				fields["smbios_uuid"] = u
 			}
-			// Activating a credential against the EK proves a TPM 2.0, which
-			// a stub declared without the fact lacks. An owner's value stays.
 			if d.Field("tpm_version") != nil && fieldEmpty(d.Field("tpm_version")) {
 				fields["tpm_version"] = "2.0"
 			}
@@ -375,12 +310,6 @@ func planRecord(d netbox.Device, r Record) (recordPlan, error) {
 	return p, nil
 }
 
-// pcr0Fields records what a running node's quote showed: the BIOS version
-// it reported, and its PCR 0 under that version when pcr0_by_bios holds
-// none yet. A PCR 0 that differs from the one on file for the same version
-// is never written over: the entry stays until the owner explains the
-// change by editing it, and each check journals it again until then. It
-// answers the journal entries, by kind and comment.
 func pcr0Fields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	p := r.pcr0
 	if p == nil {
@@ -397,7 +326,6 @@ func pcr0Fields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	if d.Field("pcr0_by_bios") == nil {
 		return notes
 	}
-	// The owner's entries go back as they were; only the new key is added.
 	raw := map[string]json.RawMessage{}
 	if err := json.Unmarshal(d.Field("pcr0_by_bios"), &raw); err != nil || raw == nil {
 		if string(d.Field("pcr0_by_bios")) != "null" {
@@ -408,7 +336,6 @@ func pcr0Fields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	_, present := raw[p.BIOS]
 	switch cur, ok := pcr0Map(d)[p.BIOS]; {
 	case !ok && present:
-		// An entry the owner wrote that is not a digest stays untouched.
 	case !ok:
 		raw[p.BIOS], _ = json.Marshal(p.PCR0)
 		fields["pcr0_by_bios"] = raw
@@ -419,10 +346,6 @@ func pcr0Fields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	return notes
 }
 
-// bootFields records the dbx and SBAT hashes a pass measured, in the fields
-// NetBox defines. A value that differs from the one on file replaces it and
-// leaves a warning, since only the owner can say whether a firmware or shim
-// update explains it. It never fails a pass.
 func bootFields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	var notes [][2]string
 	for _, f := range []struct {
@@ -448,11 +371,6 @@ func bootFields(d netbox.Device, r Record, fields map[string]any) [][2]string {
 	return notes
 }
 
-// networkFields writes where an intake pass found the machine plugged in, as
-// its AK signed it, into each network field NetBox defines. A pass without
-// a fact clears its field, so no older address or port outlives a newer
-// pass. fleetd cables the machine to the port; the address is for
-// the owner.
 func networkFields(d netbox.Device, r Record, fields map[string]any) {
 	var addr, chassis, port, at any
 	if n := r.Network; n != nil {
@@ -480,8 +398,6 @@ func networkFields(d netbox.Device, r Record, fields map[string]any) {
 	}
 }
 
-// journalLater posts a journal entry on its own: the journal is history,
-// not state, and need not hold up the answer.
 func (n *NetBox) journalLater(ctx context.Context, deviceID int, kind, comment, serial string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -492,10 +408,6 @@ func (n *NetBox) journalLater(ctx context.Context, deviceID int, kind, comment, 
 	}()
 }
 
-// Backfill writes a pass fleetd holds to a device whose verdict is
-// empty, as after the verdict fields were created in NetBox. A non-empty
-// verdict, and a device being decommissioned or offline, are never touched.
-// It reports whether it wrote.
 func (n *NetBox) Backfill(ctx context.Context, r Record) (bool, error) {
 	d, ok, err := n.device(ctx, r.Serial)
 	if err != nil || !ok {
@@ -520,9 +432,6 @@ func (n *NetBox) Backfill(ctx context.Context, r Record) (bool, error) {
 	return true, nil
 }
 
-// MarkPending notes on the device that an intake waits for approval.
-// A claim proved nothing, so it writes neither status nor pins, and never
-// over a pass on file: the device's verdict stays attested.
 func (n *NetBox) MarkPending(ctx context.Context, serial, detail string) error {
 	d, ok, err := n.device(ctx, serial)
 	if err != nil || !ok {
@@ -531,7 +440,6 @@ func (n *NetBox) MarkPending(ctx context.Context, serial, detail string) error {
 	if d.Verdict == StatusAttested || strings.HasPrefix(d.Verdict, protocol.VerdictFailedNoQuarantine) {
 		return nil
 	}
-	// A quarantine stands until the owner clears it; the claim is only journaled.
 	if !strings.HasPrefix(d.Verdict, StatusQuarantined) {
 		if err := n.Patch(ctx, d.ID, "", map[string]any{"attest_verdict": StatusPending}); err != nil {
 			return err
@@ -541,8 +449,6 @@ func (n *NetBox) MarkPending(ctx context.Context, serial, detail string) error {
 	return nil
 }
 
-// Verdict reads a machine's newest verdict from its device. A device with
-// no verdict, one that waits for approval, or one retired, is not found.
 func (n *NetBox) Verdict(ctx context.Context, serial string) (protocol.Status, bool, error) {
 	d, ok, err := n.device(ctx, serial)
 	if err != nil || !ok {
@@ -555,7 +461,6 @@ func (n *NetBox) Verdict(ctx context.Context, serial string) (protocol.Status, b
 	st := protocol.Status{Node: d.Name, Class: d.Class, Site: d.Site, UpdatedAt: d.LastUpdated, LDevIDSerial: strings.ToLower(d.LDevIDSerial)}
 	switch v := d.Verdict; {
 	case v == StatusAttested, strings.HasPrefix(v, protocol.VerdictFailedNoQuarantine):
-		// A control-plane node that failed in place keeps its identity.
 		st.Status = protocol.StatusAttested
 	case strings.HasPrefix(v, StatusQuarantined):
 		st.Status = protocol.StatusQuarantined

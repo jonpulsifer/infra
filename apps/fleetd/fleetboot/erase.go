@@ -15,10 +15,6 @@ import (
 
 const block = 4096
 
-// planSamples picks the 4 KiB blocks a retirement's erase must change:
-// sixteen spread over the disk past its first 16 MiB, and three in each
-// partition of 64 MiB or more, past the partition's first 32 MiB.
-// Partition starts and lengths are in 512-byte sectors, as sysfs counts.
 func planSamples(size int64, parts []part) []int64 {
 	var out []int64
 	for i := int64(1); i <= 16; i++ {
@@ -43,8 +39,6 @@ func (e *Executor) flushBufs(ctx context.Context, d Disk) {
 	_, _ = e.Host.Run(ctx, "blockdev", "--flushbufs", d.Path)
 }
 
-// writeCanaries writes random blocks at the samples and records what reads
-// back from each.
 func (e *Executor) writeCanaries(ctx context.Context, d Disk, samples []int64) ([]canary, error) {
 	f, err := os.OpenFile(d.Path, os.O_RDWR, 0)
 	if err != nil {
@@ -74,8 +68,6 @@ func (e *Executor) writeCanaries(ctx context.Context, d Disk, samples []int64) (
 	return out, nil
 }
 
-// verifyErase passes only when every canary reads differently now. A
-// canary that read back as zeros was never written, and fails it too.
 func (e *Executor) verifyErase(ctx context.Context, d Disk, canaries []canary) (bool, error) {
 	e.flushBufs(ctx, d)
 	f, err := os.Open(d.Path)
@@ -101,19 +93,11 @@ func (e *Executor) verifyErase(ctx context.Context, d Disk, canaries []canary) (
 	return len(canaries) > 0 && missing == 0 && kept == 0, nil
 }
 
-// eraseMethod tries one way to erase the disk; false means the method is
-// unsupported or failed.
 type eraseMethod struct {
 	name string
 	run  func(ctx context.Context, d Disk, size int64, deadline time.Time) bool
 }
 
-// erase runs the methods from the strongest to the weakest: an NVMe
-// sanitize, an NVMe format, a secure discard, a discard, and a zeroing of
-// the disk. A method passes only on evidence: canaries written before it
-// must all read differently after it, so a discard the device ignores
-// fails and the next one runs. A discard only advises the device; the
-// canaries are what decide.
 func (e *Executor) erase(ctx context.Context, d Disk, size int64, samples []int64, deadline time.Time) error {
 	methods := []eraseMethod{
 		{"nvme sanitize", e.nvmeSanitize},
@@ -151,8 +135,6 @@ func (e *Executor) erase(ctx context.Context, d Disk, size int64, samples []int6
 	return fmt.Errorf("no method erased %s", d.Path)
 }
 
-// timed runs a tool with what is left before the deadline, and says
-// whether it succeeded.
 func (e *Executor) timed(ctx context.Context, deadline time.Time, name string, args ...string) bool {
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -163,8 +145,6 @@ func (e *Executor) timed(ctx context.Context, deadline time.Time, name string, a
 	return err == nil
 }
 
-// nvmeField reads a "name : value" field of nvme-cli's id-ctrl, id-ns or
-// sanitize-log output as a number; hex values carry 0x.
 func nvmeField(out []byte, name string) (int64, bool) {
 	s := bufio.NewScanner(bytes.NewReader(out))
 	for s.Scan() {
@@ -178,8 +158,6 @@ func nvmeField(out []byte, name string) (int64, bool) {
 	return 0, false
 }
 
-// sanitizeStatus reads SSTAT, the last field of the sanitize log's line
-// that names it.
 func sanitizeStatus(out []byte) (int64, bool) {
 	s := bufio.NewScanner(bytes.NewReader(out))
 	for s.Scan() {
@@ -193,8 +171,6 @@ func sanitizeStatus(out []byte) (int64, bool) {
 	return 0, false
 }
 
-// sanitizeAction is the sanitize action SANICAP allows, crypto erase (4)
-// before block erase (2), or 0 for none.
 func sanitizeAction(sanicap int64) int {
 	switch {
 	case sanicap&1 != 0:
@@ -247,9 +223,6 @@ func (e *Executor) nvmeSanitize(ctx context.Context, d Disk, _ int64, deadline t
 	return false
 }
 
-// formatArgs are the secure-erase setting and the LBA format an NVMe
-// format keeps: a crypto erase when FNA allows it, and the namespace's own
-// format from FLBAS. ok is false when OACS has no format.
 func formatArgs(oacs, fna, flbas int64) (ses, lbaf int64, ok bool) {
 	if oacs&2 == 0 {
 		return 0, 0, false
@@ -282,9 +255,6 @@ func (e *Executor) nvmeFormat(ctx context.Context, d Disk, _ int64, deadline tim
 	return e.timed(ctx, deadline, "nvme", "format", d.Path, fmt.Sprintf("--ses=%d", ses), fmt.Sprintf("--lbaf=%d", lbaf), "--force", fmt.Sprintf("--timeout=%d", ms))
 }
 
-// zeroDisk zeroes the disk in 64 MiB chunks, and stops before the deadline
-// when the next chunk would not fit, since the kernel cannot interrupt a
-// chunk once it starts. A partial zeroing proves nothing and fails.
 func (e *Executor) zeroDisk(ctx context.Context, d Disk, size int64, deadline time.Time) bool {
 	const chunk = 64 * mib
 	var took time.Duration

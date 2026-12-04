@@ -1,7 +1,3 @@
-/**
- * The two MCP servers: this console's, where every command is a tool, and the
- * one each kthx site serves over its own documents.
- */
 import { KeyRound } from 'lucide-react';
 import type { DeveloperSurfaces } from '../../../commands/developer/surfaces.ts';
 import { DefinitionGrid } from '../../components/object-explorer.tsx';
@@ -11,7 +7,6 @@ import { EmptyState } from '../../ui/empty-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { NoKthx, Prose, Section, Snippet, SurfacesScreen } from './shared.tsx';
 
-/** A site's tools, in the order kthx lists them. A test holds this to kthx. */
 export const SITE_MCP_TOOLS: readonly {
   readonly name: string;
   readonly does: string;
@@ -50,7 +45,6 @@ function Address({ url }: { readonly url: string | null }) {
   );
 }
 
-/** No hooks, so a static render shows every state. */
 export function McpPage({
   surfaces,
   onNavigate,
@@ -82,7 +76,6 @@ export function McpPage({
           </EmptyState>
         ) : (
           <>
-            {/* The grid carries a top margin for a page's first section. */}
             <div className="[&>dl]:mt-0">
               <DefinitionGrid
                 entries={[

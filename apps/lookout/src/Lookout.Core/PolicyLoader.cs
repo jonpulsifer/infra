@@ -1,10 +1,5 @@
 namespace Lookout;
 
-/// <summary>
-/// Fetches the policy and the config files it names from git, caching each in
-/// ProgramData. When the fetch fails, the cache serves, so a desktop that is
-/// offline keeps converging to the last policy it saw.
-/// </summary>
 public sealed class PolicyLoader(ISystem system, Uri policyUrl)
 {
     public async Task<(PolicyBundle? Bundle, string? Error)> LoadAsync(CancellationToken ct)

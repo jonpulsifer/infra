@@ -1,9 +1,3 @@
-// spiffe-adc is the executable behind an Application Default Credentials
-// document whose credential_source is an executable. A Google client library
-// runs it with GOOGLE_EXTERNAL_ACCOUNT_AUDIENCE set when it needs a subject
-// token, about once an hour. It asks the node's SPIRE agent for a JWT-SVID for
-// that audience and prints the reply the library expects. Nothing runs between
-// two exchanges, so a pod needs no sidecar and no file to keep fresh.
 package main
 
 import (
@@ -25,7 +19,6 @@ const (
 	timeout          = 10 * time.Second
 )
 
-// response is the executable-sourced credential reply, version 1.
 type response struct {
 	Version    int    `json:"version"`
 	Success    bool   `json:"success"`
@@ -46,8 +39,6 @@ func main() {
 	}
 }
 
-// run answers one request. A failure is reported on stdout in the reply's own
-// shape, so the library shows the message instead of a bare exit code.
 func run(ctx context.Context, env func(string) string, fetch fetcher, stdout io.Writer) error {
 	resp, err := answer(ctx, env, fetch)
 	if err == nil {
@@ -84,8 +75,6 @@ func answer(ctx context.Context, env func(string) string, fetch fetcher) (respon
 	return response{Version: 1, Success: true, TokenType: tokenType, IDToken: token, Expiration: expiry.Unix()}, nil
 }
 
-// fetchJWTSVID asks the Workload API at SPIFFE_ENDPOINT_SOCKET, go-spiffe's
-// own variable, for a JWT-SVID with the one audience.
 func fetchJWTSVID(ctx context.Context, audience string) (string, time.Time, error) {
 	svid, err := workloadapi.FetchJWTSVID(ctx, jwtsvid.Params{Audience: audience})
 	if err != nil {
@@ -94,8 +83,6 @@ func fetchJWTSVID(ctx context.Context, audience string) (string, time.Time, erro
 	return svid.Marshal(), svid.Expiry, nil
 }
 
-// writeFile caches the reply where the library asked, readable by the
-// workload's user only.
 func writeFile(path string, resp response) error {
 	b, err := json.Marshal(resp)
 	if err != nil {

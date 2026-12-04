@@ -1,4 +1,3 @@
-# weatherpi4: kiosk Pi 4 off-lab, joining the house SSIDs.
 { ... }:
 {
   imports = [ ../profiles/pi4-kiosk.nix ];

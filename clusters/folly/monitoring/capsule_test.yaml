@@ -1,12 +1,10 @@
 ---
-# promtool tests for the NetBox alerts in capsule.yaml, run by `mise run k8s:check-rules`.
 rule_files:
   - capsule.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # PostgreSQL stops at minute 5; the other units stay active.
   - interval: 1m
     input_series:
       - series: 'node_systemd_unit_state{instance="capsule",name="netbox.service",state="active"}'
@@ -31,7 +29,6 @@ tests:
               message: "postgresql.service on capsule is not active"
               description: "NetBox, its PostgreSQL, Redis or RQ worker, or the Tailscale serve that publishes it is down on capsule. The UI and API at https://capsule.<tailnet> fail, and intake that writes NetBox stops; the clusters keep running. `systemctl status` and `journalctl -u` on the unit show why."
 
-  # node-exporter on capsule exports no NetBox unit at all.
   - interval: 1m
     input_series:
       - series: 'node_systemd_unit_state{instance="capsule",name="chronyd.service",state="active"}'

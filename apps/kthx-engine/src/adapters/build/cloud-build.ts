@@ -1,8 +1,3 @@
-/**
- * The cloud build route: submits the shared BuildKit program to the cloud build
- * service, reads its log while it runs, and attests the image it pushed.
- */
-
 import type { RegistryFlavour } from '../../domain/artifact-name.ts';
 import {
   buildKitProgramFor,
@@ -32,7 +27,6 @@ import {
 
 export type Fetcher = (request: Request) => Promise<Response>;
 
-/** Mints a bearer token per request, never a stored credential. */
 export type TokenProvider = () => string | Promise<string>;
 
 interface CloudBuild {
@@ -42,58 +36,37 @@ interface CloudBuild {
 }
 
 interface LogEntry {
-  /** The log service's own entry id, used to skip entries already emitted. */
   readonly insertId?: string;
   readonly textPayload?: string;
   readonly timestamp?: string;
 }
 
-/**
- * How far before the newest entry read each search reaches back. Entries are
- * ingested out of order, and {@link keyOf} drops what was already emitted.
- */
 const LOG_LATENESS_MS = 60_000;
 
-/** Pages per search. The next poll re-reads the window, so stopping early adds only latency. */
 const MAX_LOG_PAGES = 50;
 
-/**
- * How long a finished build's log is read for its report. Ingestion lags the
- * writer, and the report is written in the build's last seconds.
- */
 const LOG_TAIL_TIMEOUT_MS = 60_000;
 
 interface LogTail {
-  /** Entries already emitted, by {@link keyOf}. */
   readonly seen: Set<string>;
-  /** The newest entry timestamp seen, which anchors the next search's window. */
   newest: Date | null;
-  /** Everything emitted, for {@link parseBuildReport}. */
   log: string;
 }
 
 export interface CloudBuildRouteOptions extends PollingOptions {
   readonly name: string;
-  /** The build service's API root, without a trailing slash. */
   readonly endpoint: string;
-  /** The log service's API root, without a trailing slash. */
   readonly logsEndpoint: string;
   readonly project: string;
   readonly region: string;
   readonly image: string;
   readonly zeroConfigFrontend: string;
-  /** The installation's KMS signing key, used here only for the attestation. */
   readonly signer: string;
-  /**
-   * `projects/<project>/attestors/<name>`, or empty for no attestation. A cloud
-   * runtime's admission checks this attestation, not the registry signature.
-   */
   readonly attestor: string;
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
 }
 
-/** `EXPIRED` is a build that waited in the queue past its deadline and never ran. */
 const TERMINAL = new Set([
   'SUCCESS',
   'FAILURE',
@@ -108,11 +81,8 @@ export class CloudBuildRoute implements BuildAdapter {
   readonly logFidelity: LogFidelity = 'LIVE_TEXT';
   readonly provenanceBuilderId =
     'https://cloudbuild.googleapis.com/GoogleHostedWorker';
-  /** L3: a managed, ephemeral worker the repository's maintainers cannot reach. */
   readonly buildLevel: BuildLevel = 3;
-  /** Secrets ride the build step's environment, never the program text. */
   readonly carriesHeldSecret = true;
-  /** The step's metadata token covers one vendor's registries and nothing else. */
   readonly selfAuthorizedRegistries: readonly RegistryFlavour[] = [
     'artifactRegistry',
   ];
@@ -174,8 +144,6 @@ export class CloudBuildRoute implements BuildAdapter {
       if (TERMINAL.has(status)) break;
 
       if (budget.expired()) {
-        // Best-effort: the Build fails either way, and the service's own timeout
-        // reclaims a worker the cancel missed.
         yield {
           type: 'log',
           at: now(),
@@ -192,15 +160,12 @@ export class CloudBuildRoute implements BuildAdapter {
       await budget.tick();
     }
 
-    // Read again after the build concludes: its last seconds, which carry the
-    // report, were written after the loop's final read.
     const drain = deadlineFrom({
       ...this.options,
       timeoutMs: LOG_TAIL_TIMEOUT_MS,
     });
     for (;;) {
       yield* this.readLog(build.id, tail, now);
-      // A red build prints no report, so one read is enough.
       if (status !== 'SUCCESS') break;
       if (parseBuildReport(tail.log) !== null) break;
       if (drain.expired()) break;
@@ -210,7 +175,6 @@ export class CloudBuildRoute implements BuildAdapter {
     const log = tail.log;
 
     if (status !== 'SUCCESS') {
-      // A build that timed out, expired or was cancelled blames nobody.
       return buildFailed(
         logs,
         status === 'TIMEOUT' || status === 'EXPIRED' || status === 'CANCELLED'
@@ -221,8 +185,6 @@ export class CloudBuildRoute implements BuildAdapter {
       );
     }
 
-    // The build's `results` lists only images the service pushed itself, so the
-    // report comes from the log.
     const report = parseBuildReport(log);
     if (report === null) {
       return buildFailed(
@@ -240,16 +202,11 @@ export class CloudBuildRoute implements BuildAdapter {
       level: this.buildLevel,
       report: {
         ...report,
-        // The backend provenance core verifies before signing.
         statement: { build: build.id, project: this.options.project },
       },
     });
   }
 
-  /**
-   * Cancel every unfinished build under the dispatch id's tag. The service
-   * assigns build ids, so the tag is how the route finds its build.
-   */
   async cancel(handle: BuildHandle): Promise<void> {
     const filter = encodeURIComponent(`tags="${tagFor(handle.dispatchId)}"`);
     const listed = await this.json<{ builds?: CloudBuild[] }>(
@@ -280,8 +237,6 @@ export class CloudBuildRoute implements BuildAdapter {
   ): Promise<CloudBuild> {
     const attest = attestStep(spec.destinations, this.options);
     const dockerConfig = dockerConfigFor(spec.registryAuth);
-    // Secrets stay out of the program text. `literalDollars` because a secret's
-    // value is text, never a substitution.
     const stepEnv = [
       ...(dockerConfig === null
         ? []
@@ -313,9 +268,7 @@ export class CloudBuildRoute implements BuildAdapter {
             ? []
             : [{ ...attest, args: attest.args.map(literalDollars) }]),
         ],
-        // The build's output goes to the log service, which `readLog` polls.
         options: { logging: 'CLOUD_LOGGING_ONLY' },
-        // What `cancel` finds the build by, from the Build row alone.
         ...(dispatchId === undefined ? {} : { tags: [tagFor(dispatchId)] }),
       },
     });
@@ -333,10 +286,6 @@ export class CloudBuildRoute implements BuildAdapter {
     );
   }
 
-  /**
-   * New entries since the last read. A page token belongs to one search, so each
-   * poll starts a fresh search; an empty page carrying a token is not the end.
-   */
   private async *readLog(
     id: string,
     tail: LogTail,
@@ -369,8 +318,6 @@ export class CloudBuildRoute implements BuildAdapter {
           },
         );
       } catch {
-        // A failed log read never fails the build: the status read decides, and
-        // the next poll searches the same window again.
         return;
       }
 
@@ -424,7 +371,6 @@ export class CloudBuildRoute implements BuildAdapter {
   }
 }
 
-/** The prefix is for a person reading the console; a UUID is already a valid tag. */
 function tagFor(dispatchId: string): string {
   return `spindrift-${dispatchId}`;
 }
@@ -436,20 +382,13 @@ interface BuildStep {
   readonly env?: readonly string[];
 }
 
-/** `default` is the build's service account, which holds the registry writer grant. */
 const METADATA_TOKEN_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 
-/** `/workspace` is the only volume a build's steps share. */
 const DIGEST_PATH = '/workspace/kthx-engine-digest';
 
-/**
- * The full image: `sign-and-create` is a `beta` command, and slim images cannot
- * install missing components.
- */
 const ATTEST_IMAGE = 'gcr.io/google.com/cloudsdktool/cloud-sdk:stable';
 
-/** Hosts the step's metadata token can push to. */
 function googleRegistryHosts(destinations: readonly string[]): string[] {
   const hosts = destinations.map(
     (destination) => destination.split('/')[0] ?? '',
@@ -461,7 +400,6 @@ function isGoogleRegistryHost(host: string): boolean {
   return host.endsWith('docker.pkg.dev') || host === 'gcr.io';
 }
 
-/** Destinations on those hosts, whose manifests the attestation step can read. */
 function googleRegistryDestinations(
   destinations: readonly string[],
 ): readonly string[] {
@@ -470,19 +408,10 @@ function googleRegistryDestinations(
   );
 }
 
-/**
- * Escapes every `$` as `$$`. The build service expands `$NAME` in step fields
- * and rejects names it does not know, and every dollar here is the shell's.
- */
 function literalDollars(field: string): string {
   return field.replaceAll('$', '$$$$');
 }
 
-/**
- * Mints the step's registry token at run time, so none sits in the submitted
- * build or expires in the queue. It merges into {@link REGISTRY_AUTH_VAR}
- * because the shared program writes its own Docker config from that variable.
- */
 function registryAuth(destinations: readonly string[]): string {
   const hosts = googleRegistryHosts(destinations);
   if (hosts.length === 0) return '';
@@ -514,7 +443,6 @@ export ${REGISTRY_AUTH_VAR}
 `;
 }
 
-/** Hands the program's `$digest` to the attestation step, so one place parses the metadata. */
 function exportDigest(attest: BuildStep | null): string {
   return attest === null ? '' : `\nprintf '%s' "$digest" > ${DIGEST_PATH}\n`;
 }
@@ -530,10 +458,6 @@ const SIGNER_PATTERN =
   /^gcpkms:\/\/projects\/([^/]+)\/locations\/([^/]+)\/keyRings\/([^/]+)\/cryptoKeys\/([^/]+)$/;
 const ATTESTOR_PATTERN = /^projects\/([^/]+)\/attestors\/([^/]+)$/;
 
-/**
- * The attestation step, or `null` where none is configured. A malformed signer
- * or attestor throws, so the submit fails with a sentence in the build's log.
- */
 function attestStep(
   destinations: readonly string[],
   options: Pick<CloudBuildRouteOptions, 'signer' | 'attestor'>,
@@ -564,7 +488,6 @@ function attestStep(
   return {
     name: ATTEST_IMAGE,
     entrypoint: 'bash',
-    // Otherwise a missing component prompts to install and the step hangs.
     env: ['CLOUDSDK_CORE_DISABLE_PROMPTS=1'],
     args: [
       '-c',
@@ -697,10 +620,6 @@ done
   };
 }
 
-/**
- * An entry's identity: `insertId`, else timestamp plus text. The fallback can
- * merge two identical lines written in the same second.
- */
 function keyOf(entry: LogEntry): string {
   if (entry.insertId !== undefined && entry.insertId !== '') {
     return entry.insertId;

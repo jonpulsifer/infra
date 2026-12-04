@@ -1,20 +1,13 @@
-/**
- * Registry push credentials, one per host, sealed with the installation
- * keyring. Stored because Docker Hub trusts no federated identity. Plaintext
- * leaves only through `authFor`, for a dispatch.
- */
 import { eq, inArray } from 'drizzle-orm';
 import type { CredentialKeyring } from '../crypto/credential-envelope.ts';
 import type { Database } from '../db/client.ts';
 import { registryCredentials } from '../db/schema.ts';
 
-/** Bound into each envelope: changing it orphans every stored credential. */
 export const REGISTRY_CREDENTIAL_PURPOSE = 'spindrift-registry-credential';
 
 export interface RegistryAuth {
   readonly host: string;
   readonly username: string;
-  /** Plaintext for one dispatch; never persisted in this form. */
   readonly secret: string;
 }
 
@@ -25,19 +18,13 @@ export interface RegistryCredentialSummary {
 }
 
 export interface RegistryCredentialStore {
-  /** Replaces any credential already held for the host. */
   put(input: {
     readonly host: string;
     readonly username: string;
     readonly secret: string;
   }): Promise<void>;
-  /** `false` when there was none. */
   forget(host: string): Promise<boolean>;
   list(): Promise<readonly RegistryCredentialSummary[]>;
-  /**
-   * Hosts with no credential are left out: the route's own identity reaching
-   * the registry is the ordinary case.
-   */
   authFor(hosts: readonly string[]): Promise<readonly RegistryAuth[]>;
 }
 
@@ -86,8 +73,6 @@ export function registryCredentialStore(
 
       const opened: RegistryAuth[] = [];
       for (const row of rows) {
-        // Throws on an envelope the keyring cannot open: dispatching without
-        // the credential would surface as an untraceable unauthorized push.
         const { plaintext } = await keyring.open(
           row.secret,
           REGISTRY_CREDENTIAL_PURPOSE,

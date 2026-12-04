@@ -1,9 +1,3 @@
-/**
- * pi's `ExecutionEnv` over mate-hands. `HandsLink` keeps one daemon connection
- * to a sandbox; `HandsEnv` is the stable per-thread facade pi's tools call. It
- * resolves paths in the brain, never throws, and gives up on a call the
- * daemon does not answer.
- */
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Context } from '@earendil-works/chord/context';
@@ -49,11 +43,8 @@ import {
 import { type Log, plain } from './log.ts';
 import { redact } from './redact.ts';
 
-/** A file call's bound once it has a link: pings do not catch a hung syscall. */
 export const FILE_DEADLINE_MS = 60_000;
-/** How long an aborted call waits for the daemon before settling on its own. */
 export const ABORT_GRACE_MS = 5_000;
-/** How long a failed open's error answers every caller. */
 export const OPEN_BACKOFF_MS = 3_000;
 const STDERR_LINE_LIMIT = 500;
 const CLOSE_STATUS_MS = 1_000;
@@ -63,12 +54,10 @@ type TextLineReader = Extract<
   { ok: true }
 >['value'];
 
-/** The sandbox, or its pod, is not there any more; its files went with it. */
 export class SandboxGone extends Error {
   override readonly name = 'SandboxGone';
 }
 
-/** The sandbox runs no daemon that speaks this protocol. */
 export class HandsImageTooOld extends Error {
   override readonly name = 'HandsImageTooOld';
 }
@@ -77,15 +66,10 @@ class LinkSealed extends Error {
   override readonly name = 'LinkSealed';
 }
 
-/** The owner's epoch from a `superseded` answer, the one place B's field is read. */
 export function supersededEpoch(error: unknown): number | null {
   return error instanceof HandsError ? (error.ownerEpoch ?? null) : null;
 }
 
-/**
- * Newer than every epoch before it in this process. A clock that stepped
- * back, or a daemon started past the clock, cannot make an epoch repeat.
- */
 export class Epochs {
   private last = 0;
 
@@ -108,22 +92,13 @@ export interface HandsLinkOptions {
   readonly log: Log;
   readonly clock?: Clock;
   readonly metrics?: HandsInstruments;
-  /** Where to connect; throws `SandboxGone` when the sandbox's pod is not there. */
   locate(): Promise<HandsTarget>;
-  /** The daemon's working directory in the sandbox. */
   readonly cwd?: string;
-  /** Refuses a daemon whose home differs, since credentials are stamped there. */
   readonly expectHome?: string | null;
   readonly epochs?: Epochs;
 }
 
-/**
- * One daemon connection to one sandbox at a time, opened on demand. A new
- * connection takes a new epoch, so its daemon kills whatever an earlier one
- * left running.
- */
 export class HandsLink {
-  /** Counts successful opens. */
   generation = 0;
   private client: HandsClient | null = null;
   private target: HandsTarget | null = null;
@@ -139,16 +114,11 @@ export class HandsLink {
     this.epochs = opts.epochs ?? processEpochs;
   }
 
-  /** The open client, without connecting. */
   current(): HandsClient | null {
     const client = this.client;
     return client && !client.isClosed ? client : null;
   }
 
-  /**
-   * The open client, or one opened now. Callers share one open, which no
-   * caller's abort cancels.
-   */
   get(signal?: AbortSignal): Promise<HandsClient> {
     if (this.sealed) {
       return Promise.reject(new LinkSealed('the hands link is sealed'));
@@ -164,7 +134,6 @@ export class HandsLink {
     return raced(this.opening, signal);
   }
 
-  /** Closes the open client: it asks the daemon to kill its children and exit. */
   async close(): Promise<void> {
     const client = this.client;
     this.client = null;
@@ -173,7 +142,6 @@ export class HandsLink {
     await client.close();
   }
 
-  /** Gives up on `client`, which a call found unanswering. */
   drop(client: HandsClient, reason: HandsDropReason): void {
     if (this.closedByMate.has(client)) return;
     this.closedByMate.add(client);
@@ -186,7 +154,6 @@ export class HandsLink {
     void client.close();
   }
 
-  /** Every later `get` fails at once; the open client stays for a last retire. */
   seal(): void {
     this.sealed = true;
   }
@@ -311,10 +278,6 @@ export class HandsLink {
   }
 }
 
-/**
- * `mismatch` covers a daemon on another protocol and an exec that failed
- * before `hello`: the image has no daemon, or one too old to start.
- */
 async function connectResult(
   error: unknown,
   stream: ExecStream,
@@ -325,7 +288,6 @@ async function connectResult(
   }
   if (error.detail.code === 'mismatch') return 'mismatch';
   if (error.detail.code !== 'closed') return 'failed';
-  // The client closed the stream on its way out; the status is due now.
   const close = await Promise.race([
     stream.closed,
     Bun.sleep(CLOSE_STATUS_MS).then(() => null),
@@ -333,7 +295,6 @@ async function connectResult(
   return close?.status?.status === 'Failure' ? 'mismatch' : 'failed';
 }
 
-/** The daemon's JSON log lines, redacted, into mate's log. */
 function stderrLines(
   log: Log,
   fields: Record<string, unknown>,
@@ -371,7 +332,6 @@ function raced<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-/** Why a call has no client: no sandbox this turn, or the caller gave up. */
 export class LeaseFailure {
   constructor(
     readonly message: string,
@@ -379,22 +339,16 @@ export class LeaseFailure {
   ) {}
 }
 
-/** What a turn's lease gives the env; D1-internal. */
 export interface LeaseAccess {
-  /** The turn's client, leasing a sandbox and connecting on first use. */
   client(signal: AbortSignal | undefined): Promise<HandsClient | LeaseFailure>;
-  /** The open client, without connecting. */
   current(): HandsClient | null;
-  /** Closes `client`'s link: a call gave up on it. */
   drop(client: HandsClient, reason: HandsDropReason): void;
 }
 
 export interface HandsEnvOptions {
-  /** The file namespace's name; defaults to one unique to this env. */
   readonly id?: string;
   readonly cwd?: string;
   readonly home?: string;
-  /** The running turn's lease, or `null` outside a turn. */
   lease(): LeaseAccess | null;
   readonly clock?: Clock;
   readonly metrics?: HandsInstruments;
@@ -421,12 +375,6 @@ type Call<T> = (client: HandsClient, signal?: AbortSignal) => Promise<T>;
 const ABORTED: Failure = { code: 'aborted', message: 'aborted' };
 const READER_CLOSED = 'Text line reader is closed';
 
-/**
- * pi's `ExecutionEnv` for one thread, the same object for the thread's life.
- * Its `id` names the thread's sandboxes, which no other thread holds, and pi
- * keys its write queue on it. A call outside a turn fails; a call in one
- * leases the thread's sandbox on first use.
- */
 export class HandsEnv implements ExecutionEnv {
   readonly id: string;
   cwd: string;
@@ -515,10 +463,6 @@ export class HandsEnv implements ExecutionEnv {
     );
   }
 
-  /**
-   * The daemon has no positional reads, so the file is read whole, within its
-   * read limit, and served from memory.
-   */
   async openBinaryReader(
     path: string,
     options: { noFollow?: boolean } | undefined,
@@ -548,7 +492,6 @@ export class HandsEnv implements ExecutionEnv {
     return ok(new BufferedBinaryReader(opened, bytes.value, resolved));
   }
 
-  /** One page of the daemon's whole listing at a time. */
   async openDirReader(
     path: string,
     context: Context,
@@ -727,15 +670,12 @@ export class HandsEnv implements ExecutionEnv {
     const onUpdate = (update: ShellOutputUpdate) => {
       const view = update.kind === 'replace' ? update.output : update.metadata;
       spillPath = view.spillPath ?? spillPath;
-      // pi takes appended chunks only, and a `replace` carries the whole
-      // tail again: what the earlier chunks already said is left out.
       const text =
         update.kind === 'replace'
           ? unseen(tail, update.output.text)
           : outputText(update);
       tail = update.kind === 'replace' ? update.output.text : tail + text;
       if (tail.length > TAIL_KEPT) tail = tail.slice(-TAIL_KEPT);
-      // The daemon merges both streams into one.
       if (text !== '') onOutput?.(text, context, { stream: 'stdout' });
     };
     const params = {
@@ -778,7 +718,6 @@ export class HandsEnv implements ExecutionEnv {
     return err(error);
   }
 
-  /** Never connects: with no open link there is nothing to release. */
   async cleanup(_context: Context): Promise<void> {
     const client = this.opts.lease()?.current();
     if (!client) return;
@@ -790,7 +729,6 @@ export class HandsEnv implements ExecutionEnv {
     if (timer) this.clock.cancel(timer);
   }
 
-  /** A reader's call, on the client that opened it and no other. */
   readerCall<T>(
     client: HandsClient,
     method: 'reader.readLine' | 'reader.close',
@@ -876,7 +814,6 @@ export class HandsEnv implements ExecutionEnv {
     return { ok: false, failure };
   }
 
-  /** The daemon's answer, or a local end: the file deadline, or the abort grace. */
   private race<T>(
     kind: Kind,
     client: HandsClient,
@@ -970,7 +907,6 @@ class HandsLineReader implements TextLineReader {
   }
 }
 
-/** A file read whole, so every read sees the bytes it was opened with. */
 class BufferedBinaryReader implements BinaryReader {
   private closed = false;
 
@@ -1047,7 +983,6 @@ class ListedDirReader implements DirReader {
   async close(_context: Context): Promise<void> {}
 }
 
-/** An argv as one shell command whose words reach the program unparsed. */
 export function shellWords(argv: readonly string[]): string {
   return argv.map((word) => `'${word.replaceAll("'", `'\\''`)}'`).join(' ');
 }
@@ -1066,10 +1001,8 @@ function outputText(update: ShellOutputUpdate): string {
       : '';
 }
 
-/** How much delivered output is kept to match a `replace` against. */
 const TAIL_KEPT = 256 * 1024;
 
-/** `text` without its longest start that `tail` already ends with. */
 export function unseen(tail: string, text: string): string {
   const probe = text.slice(0, 32);
   if (!probe) return text;
@@ -1080,21 +1013,18 @@ export function unseen(tail: string, text: string): string {
   ) {
     if (text.startsWith(tail.slice(at))) return text.slice(tail.length - at);
   }
-  // A start shorter than the probe can still overlap the tail's end.
   for (let size = Math.min(probe.length - 1, tail.length); size > 0; size--) {
     if (tail.endsWith(text.slice(0, size))) return text.slice(size);
   }
   return text;
 }
 
-/** A positive whole limit on the wire, where JSON has no infinity. */
 function wireLimit(limit: number): number {
   return Number.isFinite(limit)
     ? Math.max(1, Math.floor(limit))
     : Number.MAX_SAFE_INTEGER;
 }
 
-/** A whole count on the wire: pi reads while `lines < maxLines`, so it rounds up. */
 function wireLines(maxLines: number | undefined): number | undefined {
   if (maxLines === undefined || maxLines === Number.POSITIVE_INFINITY) {
     return undefined;

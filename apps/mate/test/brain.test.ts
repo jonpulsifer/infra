@@ -1,7 +1,3 @@
-/**
- * The brain against Postgres, pi-ai's faux model and hands over a temp
- * directory: turns, Stop, faults, quarantine, durable resume and retention.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,7 +127,6 @@ function faux(
   };
 }
 
-// $1 per million tokens both ways, so a turn's cost is visible.
 const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 
 const tool = (
@@ -156,7 +151,6 @@ function thread(): ThreadRef {
 const OPERATOR = PROFILES.get('operator') as Profile;
 const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 const DREAMER = PROFILES.get('dreamer') as Profile;
-/** Operator's powers, with a turn cut at 300ms. */
 const SHORT: Profile = { ...OPERATOR, id: 'short' };
 const PROMPTS: Record<string, SystemPrompts> = {
   operator: {
@@ -253,10 +247,6 @@ async function opened(built: Built, ref = thread(), profile = 'operator') {
   return { ref, row, session };
 }
 
-/**
- * Prompts once the old harness has drained. A refusal while it drains opens
- * nothing, so asking again changes no count a test reads.
- */
 async function promptOnceDrained(
   built: Built,
   session: Awaited<ReturnType<typeof opened>>['session'],
@@ -322,7 +312,6 @@ describe('a turn', () => {
     });
     expect(built.hands.acquisitions).toBe(1);
     expect(built.metrics.tools).toEqual([{ tool: 'bash', isError: false }]);
-    // The hooks recorded where the checkout lives.
     await built.brain.release(row.ref, 'quiet');
     expect((await built.store.get(row.key))?.sandbox).toBeNull();
   });
@@ -354,7 +343,6 @@ describe('a turn', () => {
       (message) =>
         message.role === 'assistant' ? [message.usage.cost.total] : [],
     );
-    // One message per model request.
     expect(costs).toHaveLength(2);
     expect(result.costUsd).toBeCloseTo(
       costs.reduce((sum, cost) => sum + cost, 0),
@@ -436,6 +424,23 @@ describe('a turn', () => {
 });
 
 describe('opening a thread', () => {
+  test('the web model override reaches the provider instead of the profile default', async () => {
+    const model = faux('faux-new');
+    model.script(fauxAssistantMessage('hello'));
+    const built = build(model, { webModels: ['faux/faux-old'] });
+    const ref: ThreadRef = { ...thread(), surface: 'web' };
+    await built.store.create(ref, 'operator', 'u1', 'faux/faux-old');
+    const { session } = await opened(built, ref);
+    const result = await built.brain.prompt(
+      session,
+      'hi',
+      new Recorder(),
+      ASKER,
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(model.options.map((option) => option.model)).toEqual(['faux-old']);
+  });
+
   test('a fresh session is not resumed; after a release and a reopen it is', async () => {
     const model = faux();
     model.script(fauxAssistantMessage('one'));
@@ -548,10 +553,7 @@ describe('Stop', () => {
     });
     const { session } = await opened(built);
     const running = built.brain.prompt(session, 'hi', new Recorder(), ASKER);
-    // This run takes the first reply, so it is never left for the third prompt.
     await called.wait;
-    // mate-db stops answering, so every commit from here on waits, and so
-    // does the abort, which queues behind them.
     const stalled = gate();
     faults.holdCommit = stalled.wait;
     answer.open();
@@ -688,7 +690,6 @@ describe('the turn timeout', () => {
   });
 });
 
-/** `storage`, with some of its methods replaced. */
 function decorated(storage: Storage, over: Partial<Storage>): Storage {
   return new Proxy(storage, {
     get(target, key) {
@@ -699,7 +700,6 @@ function decorated(storage: Storage, over: Partial<Storage>): Storage {
   });
 }
 
-/** Storage whose reads throw a plain error, as a session pi cannot make sense of would. */
 function corrupt(storage: Storage): Storage {
   return new Proxy(storage, {
     get(target, key) {
@@ -717,7 +717,6 @@ function corrupt(storage: Storage): Storage {
   });
 }
 
-/** Opens each id through `wrap`, so a test can corrupt or gate one. */
 function sessionsWith(
   wrap: (id: string, storage: Storage) => Storage,
 ): SessionSource & { opened: string[] } {
@@ -863,13 +862,10 @@ function kthxTool(
   };
 }
 
-/** What a test does to the commits and closes of the sessions it opens. */
 interface Plan {
-  /** Commits after this many from now fail, as a dropped connection would. */
   failAfter: number | null;
   seen: number;
   delayMs: number;
-  /** Commits wait on this, as they would on a mate-db that stopped answering. */
   holdCommit: Promise<void> | null;
   holdClose: Promise<void> | null;
 }
@@ -905,7 +901,6 @@ function plan(): Plan {
   };
 }
 
-/** Fails commits from the next one after `after`, counting from now. */
 function failFrom(target: Plan, after: number): void {
   target.failAfter = after;
   target.seen = 0;
@@ -925,7 +920,6 @@ describe('a harness that faults', () => {
     answers(model, 'answered');
     const built = build(model, { sessions });
     const { session, row } = await opened(built);
-    // The prompt is admitted, then the run's next commit is lost.
     failFrom(faults, 1);
     const first = await built.brain.prompt(
       session,
@@ -999,9 +993,6 @@ describe('a harness that faults', () => {
     answers(model, 'answered');
     const built = build(model, {
       sessions,
-      // The abort makes three delayed commits, 450 ms of sleep, so it always
-      // runs past the deadline, and the idle wait after it has most of a
-      // deadline to spare on a slow runner.
       timeouts: { discard: 400 },
     });
     const { session } = await opened(built);
@@ -1081,7 +1072,6 @@ describe('a harness that faults', () => {
     for (const text of ['one', 'two']) {
       await built.brain.prompt(session, text, new Recorder(), ASKER);
     }
-    // mate-db blips for three prompts, each of which tries to set it aside.
     rowsDown = true;
     for (const text of ['a', 'b', 'c']) {
       await expect(
@@ -1109,8 +1099,6 @@ describe('a harness that faults', () => {
 describe('a mate-db that stops answering', () => {
   test('faults the turn once the pool has heard nothing for its idle timeout', async () => {
     const proxy = stallingProxy(database().url);
-    // Scaled down from 30 s and 10 s: the client's bounds on a silent
-    // connection and on the store's retry of it.
     const sql = new SQL(proxy.url, {
       ...POOL_OPTIONS,
       idleTimeout: 1,
@@ -1147,7 +1135,6 @@ describe('a mate-db that stops answering', () => {
 
 const INTERRUPTED = 'was interrupted and may have partially run';
 
-/** Settles when `context` aborts, as a real call to kthx ends on abort. */
 function aborted(context: Context): Promise<void> {
   return new Promise((resolve) => {
     context.abortSignal?.addEventListener('abort', () => resolve(), {
@@ -1206,7 +1193,6 @@ describe('a restart mid-turn', () => {
     const drawn = card.updates.length;
     await first.brain.abandon();
     expect(await outcome).toBeInstanceOf(TurnAbandoned);
-    // The card is left as it was: its status line and Stop button stay.
     expect(card.updates.slice(drawn)).toEqual([]);
     const log = first.hands.log;
     expect(log.indexOf('exec-aborted')).toBeGreaterThanOrEqual(0);
@@ -1222,7 +1208,6 @@ describe('a restart mid-turn', () => {
     const resumed = await second.brain.resume(reopened, sink, ASKER);
     expect(resumed.stopReason).toBe('end_turn');
     expect(sink.text).toBe('picked it back up');
-    // pi ends the interrupted bash without starting it again.
     expect(sink.cards).toContainEqual({
       id: 'c-bash',
       title: '$ sleep 30',
@@ -1279,7 +1264,6 @@ describe('a restart mid-turn', () => {
   for (const point of ['tool start', 'after the tool ended', 'mid-stream']) {
     test(`a crash at ${point} resumes to the answer`, async () => {
       const held = gate();
-      // Mid-stream needs an answer that takes a while to arrive.
       const model = faux(
         'faux-new',
         'off',
@@ -1310,7 +1294,6 @@ describe('a restart mid-turn', () => {
           hold: (method) =>
             point === 'tool start' && method === 'exec' ? held.wait : null,
         },
-        // The held model step never answers, as in the routed case below.
         timeouts: { abandonClose: 100 },
       });
       const { session, row } = await opened(first);
@@ -1462,7 +1445,6 @@ describe('putting threads away', () => {
         profiles: readonly string[],
       ) => {
         const found = await rows.closedBefore(before, limit, profiles);
-        // A reply lands between the listing and the delete.
         if (reply) await rows.open(reply, 'operator');
         return found;
       },
@@ -1492,7 +1474,6 @@ describe('putting threads away', () => {
 });
 
 describe('profiles', () => {
-  /** The system prompt and the tool names, replayed from the system messages in order. */
   function heard(messages: readonly Message[]) {
     let systemPrompt: string | undefined;
     const tools = new Set<string>();
@@ -1505,7 +1486,6 @@ describe('profiles', () => {
     return { systemPrompt, tools: [...tools].sort() };
   }
 
-  /** What pi sent the model on each step: the system prompt and the tool names. */
   function seen(model: Faux, text = 'ok', count = 4) {
     const asked: ReturnType<typeof heard>[] = [];
     model.script(
@@ -1736,14 +1716,12 @@ describe('profiles', () => {
 
 interface Routed {
   readonly setup: ModelSetup;
-  /** The pre-cutover lane: qwen3.8-max, with nothing routed. */
   readonly unrouted: ModelSetup;
   codex(...steps: FauxResponseStep[]): void;
   go(...steps: FauxResponseStep[]): void;
   readonly asked: string[];
 }
 
-/** mate's two providers, played by faux ones that carry their ids. */
 function routed(): Routed {
   const asked: string[] = [];
   const track =
@@ -1883,7 +1861,6 @@ describe('a routed model', () => {
   test('a step a restart cut off on qwen3.8-max resumes on it, straight through the router', async () => {
     const models = routed();
     const asked = gate();
-    // The step never answers: SIGTERM finds it waiting on the model.
     models.go(() => {
       asked.open();
       return new Promise(() => {});

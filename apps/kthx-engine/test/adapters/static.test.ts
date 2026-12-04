@@ -1,7 +1,3 @@
-/**
- * The static-hosting deploy adapter and its bundle reader, against a fake of
- * the hosting API. Tars come from `test/harness/tar.ts`, not the reader.
- */
 import { describe, expect, test } from 'bun:test';
 import { BundleError, readBundle } from '@repo/archive/bundle';
 import type {
@@ -63,7 +59,6 @@ function desired(overrides: Partial<DesiredState> = {}): DesiredState {
   };
 }
 
-/** A site of two files, which is enough for order and dedup to be visible. */
 const SITE = tarball([
   { name: 'index.html', bytes: bytes('<!doctype html>home') },
   { name: 'assets/app.css', bytes: bytes('body{}') },
@@ -104,8 +99,6 @@ describe('§9: static hosting serves Public only', () => {
       );
       expect(verdict.phase).toBe('FAILED');
       if (verdict.phase === 'FAILED') {
-        // Placement never sends a non-public Component here, so one arriving is
-        // core's bug: INTERNAL, not REJECTED.
         expect(verdict.reason).toBe('INTERNAL');
         expect(blameFor(verdict.reason)).toBe('platform');
         expect(verdict.detail).toContain('a public reach only');
@@ -126,7 +119,6 @@ describe('the release is five steps, in the product’s order', () => {
       '/assets/app.css',
       '/index.html',
     ]);
-    // The product refuses to release a draft version, and so does the fake.
     expect(api.serving('shop-site')?.status).toBe('FINALIZED');
   });
 
@@ -140,8 +132,6 @@ describe('the release is five steps, in the product’s order', () => {
   });
 
   test('only the files the product does not hold are uploaded', async () => {
-    // The offered hash is over the gzipped bytes, which the product stores and
-    // deduplicates on.
     const first = adapterFor();
     await drain(first.adapter.apply(TARGET, desired()));
     expect(first.api.uploads).toHaveLength(2);
@@ -154,7 +144,6 @@ describe('the release is five steps, in the product’s order', () => {
   });
 
   test('a site of more than a thousand files is offered in chunks the API takes', async () => {
-    // The API refuses more than 1000 file hashes in one `populateFiles` call.
     const many = tarball(
       Array.from({ length: 1_001 }, (_, at) => ({
         name: `assets/${at}.txt`,
@@ -174,7 +163,6 @@ describe('the release is five steps, in the product’s order', () => {
       api.pathsOf('POST').filter((path) => path.endsWith(':populateFiles')),
     ).toHaveLength(2);
     expect(api.servedPaths('shop-site')).toHaveLength(1_001);
-    // Hashes from both chunks' answers are uploaded, not only the last's.
     expect(api.uploads).toHaveLength(1_001);
   });
 
@@ -215,8 +203,6 @@ describe('the release is five steps, in the product’s order', () => {
 
     const { verdict } = await drain(adapter.apply(TARGET, desired()));
 
-    // The one create is refused with a 409, and the deploy is applied to the
-    // site that exists.
     expect(
       api.pathsOf('POST').filter((path) => path.endsWith('/sites')),
     ).toHaveLength(1);
@@ -228,8 +214,6 @@ describe('the release is five steps, in the product’s order', () => {
   });
 
   test('a name reserved by a deleted site is refused as spent, not as existing', async () => {
-    // A site id is global and stays reserved after its site is deleted, so its
-    // create collides forever and the read-back finds nothing.
     const { adapter } = adapterFor({ reserved: ['shop-site'] });
 
     const { verdict } = await drain(adapter.apply(TARGET, desired()));
@@ -244,8 +228,6 @@ describe('the release is five steps, in the product’s order', () => {
   });
 
   test('a 409 whose read-back never answered is not called spent', async () => {
-    // Only a read-back that answers 404 proves the name is spent. A failed one
-    // says nothing, and "rename the App" would spend a second id.
     const { api } = adapterFor({ reserved: ['shop-site'] });
     let reads = 0;
     const adapter = new StaticDeployAdapter({
@@ -316,7 +298,6 @@ describe('a built files artifact is pulled out of the registry', () => {
       '/assets/app.css',
       '/index.html',
     ]);
-    // Registry reads carry the hosting identity, never an anonymous pull.
     expect(registry.requests.length).toBeGreaterThan(0);
     for (const request of registry.requests) {
       expect(request.authorization).toStartWith('Bearer ');
@@ -324,8 +305,6 @@ describe('a built files artifact is pulled out of the registry', () => {
   });
 
   test('an image at a files address is refused with the layer count in the sentence', async () => {
-    // A build route with no files arm pushes an ordinary image. The layer count
-    // tells that apart from a corrupt push.
     const { adapter } = ociAdapter({ layerCount: 4 });
     const { verdict } = await drain(adapter.apply(TARGET, built([AR_REF])));
 
@@ -364,7 +343,6 @@ describe('a built files artifact is pulled out of the registry', () => {
 });
 
 describe('a supplied upload is fetched out of the depot', () => {
-  /** Where `stageArchiveBytes` stages an upload when there is a depot. */
   const OBJECT = 'gs://bluenose-spindrift-source/abc123.tgz';
 
   const FEDERATION = {
@@ -388,7 +366,6 @@ describe('a supplied upload is fetched out of the depot', () => {
     signed: string[];
     fetched: string[];
   } {
-    // A signed URL points at the storage host, so the fake depot serves there.
     const api = new FakeHosting({
       bundle: { origin: 'https://storage.googleapis.com', bytes: SITE },
     });
@@ -406,7 +383,6 @@ describe('a supplied upload is fetched out of the depot', () => {
         }
         if (request.url.includes(':signBlob')) {
           signed.push(request.url);
-          // Two bytes, so the hex encoding is checkable without arithmetic.
           return Response.json({ signedBlob: btoa('\x01\xfe') });
         }
         if (request.url.startsWith('https://storage.googleapis.com')) {
@@ -419,7 +395,6 @@ describe('a supplied upload is fetched out of the depot', () => {
   }
 
   test('a bundle staged at gs:// is signed for, fetched, and served', async () => {
-    // An upload has no registry reference, and HTTP clients cannot fetch gs://.
     const { api, adapter, signed, fetched } = depotAdapter();
     const { verdict } = await drain(adapter.apply(TARGET, supplied(OBJECT)));
 
@@ -428,7 +403,6 @@ describe('a supplied upload is fetched out of the depot', () => {
       '/assets/app.css',
       '/index.html',
     ]);
-    // The federated identity signs; no stored credential is used.
     expect(signed).toHaveLength(1);
     expect(fetched).toHaveLength(1);
     expect(fetched[0]).toContain('/bluenose-spindrift-source/abc123.tgz?');
@@ -436,8 +410,6 @@ describe('a supplied upload is fetched out of the depot', () => {
   });
 
   test('a bundle nothing can fetch says that, rather than blaming a registry', async () => {
-    // With no depot, an upload is staged on the web pod's own disk, which no
-    // adapter can fetch. A registry sentence would send the operator to IAM.
     const { adapter } = depotAdapter();
     const { verdict } = await drain(
       adapter.apply(TARGET, supplied('upload://abc123')),
@@ -453,7 +425,6 @@ describe('a supplied upload is fetched out of the depot', () => {
   });
 
   test('an installation that federates nothing refuses rather than crashes', async () => {
-    // Without `federation` nothing can sign for a depot object.
     const api = new FakeHosting({
       bundle: { origin: 'https://storage.googleapis.com', bytes: SITE },
     });
@@ -507,7 +478,6 @@ describe('§9: the vanity name is one record on the serving site', () => {
 describe('§6: what a failure is, and whose it is', () => {
   test('an artifact that cannot be fetched blames the platform', async () => {
     const { adapter } = adapterFor({
-      // The bundle is served elsewhere, so the depot address answers a refusal.
       bundle: { origin: 'https://nowhere.example.test', bytes: SITE },
     });
     const { verdict } = await drain(adapter.apply(TARGET, desired()));
@@ -561,8 +531,6 @@ describe('observe, destroy, and what the site is called', () => {
   });
 
   test('a site released by something else reports drift rather than agreement', async () => {
-    // The digest lives on a label the adapter writes. A version released by
-    // hand carries none, so it compares unequal to every desired digest.
     const { api, adapter } = adapterFor();
     await drain(adapter.apply(TARGET, desired()));
     const serving = api.serving('shop-site');
@@ -587,8 +555,6 @@ describe('observe, destroy, and what the site is called', () => {
   });
 
   test('a destroy that does not remove the site is never reported as one', async () => {
-    // A DELETE on a path the API does not serve also answers 404. If destroy
-    // resolved, `unplaceComponent` would orphan the Deploy row of a live site.
     const { api, adapter } = adapterFor({
       refuseDelete: {
         status: 404,
@@ -613,8 +579,6 @@ describe('observe, destroy, and what the site is called', () => {
     });
     expect(siteId(long).length).toBeLessThanOrEqual(30);
     expect(siteId(long)).toBe(siteId({ ...long }));
-    // Truncation alone would make these one site, and the second deploy would
-    // replace the first.
     expect(siteId(long)).not.toBe(siteId(other));
   });
 });
@@ -624,7 +588,6 @@ describe('§13 and §17: what this Target is honest about', () => {
     const { adapter } = adapterFor();
     const { prerequisites } = await adapter.inspect(TARGET);
     expect(deriveHealth(prerequisites, 'static')).toBe('healthy');
-    // No chart runs on this backend, so there is no chart contract to check.
     expect(prerequisites.map((item) => item.name)).not.toContain(
       'CHART_CONTRACT',
     );
@@ -647,8 +610,6 @@ describe('§13 and §17: what this Target is honest about', () => {
   });
 
   test('refuses to run, rather than being unimplemented', async () => {
-    // Placement never sends a job here, but a caller that skips the kind check
-    // still gets a sentence it can show, not a throw.
     const { adapter } = adapterFor();
     const refusal = {
       kind: 'none',
@@ -700,8 +661,6 @@ describe('the bundle reader', () => {
   });
 
   test('a path that leaves the bundle is refused, not normalized away', () => {
-    // A bundle is untrusted input, and a path outside its site could reach
-    // another App's files.
     expect(() =>
       readBundle(
         tarball([{ name: '../elsewhere/evil.html', bytes: bytes('x') }]),
@@ -729,7 +688,6 @@ describe('the bundle reader', () => {
   });
 
   test('an entry a website cannot contain is skipped, not fatal', () => {
-    // A static host has no symlinks; the files around one still deploy.
     const archive = tar([
       { name: 'link', bytes: new Uint8Array(), type: '2' },
       { name: 'index.html', bytes: bytes('hi') },
@@ -740,8 +698,6 @@ describe('the bundle reader', () => {
   });
 
   test('an archive that ends inside an entry is malformed, not silently short', () => {
-    // Cut inside the entry's declared data, so the archive claims more bytes
-    // than it carries.
     const truncated = tar([
       { name: 'big.bin', bytes: bytes('x'.repeat(1000)) },
     ]).slice(0, 700);
@@ -759,10 +715,8 @@ describe('the bundle reader', () => {
   });
 });
 
-/** One pax record, in the `<length> <key>=<value>\n` form the format uses. */
 function paxRecord(key: string, value: string): Uint8Array<ArrayBuffer> {
   const body = `${key}=${value}\n`;
-  // The length includes its own digits, so it is solved for.
   let length = body.length + 3;
   while (`${length}`.length + 1 + body.length !== length) {
     length = `${length}`.length + 1 + body.length;

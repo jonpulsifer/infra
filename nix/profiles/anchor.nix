@@ -1,7 +1,3 @@
-# An anchor is one of the three Raspberry Pi 5s (capsule, spore and forge) that run the lab's
-# shared network services: recursive DNS and NTP behind the ns1 and ns2 VIPs, and Garage behind the
-# S3 VIP. spore alone serves the Talos boot files and fleetd on the bootstrap VLAN
-# (../hosts/spore.nix).
 {
   config,
   lib,
@@ -28,7 +24,8 @@ in
   ];
 
   config = {
-    # The anchors' check services write gauges here, for node-exporter's textfile collector.
+    boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
+
     services.prometheus.exporters.node = {
       enabledCollectors = [ "textfile" ];
       extraFlags = [ "--collector.textfile.directory=${metricsDir}" ];
@@ -36,7 +33,6 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${metricsDir} 0755 root root -"
-      # No service writes these any more, and node-exporter would export their last series forever.
       "r ${metricsDir}/talos-attest.prom"
       "r ${metricsDir}/talos-attest-check.prom"
       "r ${metricsDir}/fleet-controller.prom"

@@ -1,7 +1,3 @@
-/**
- * `deleteFunction` removes a Function from its target, then deletes the row, so
- * a refused removal changes nothing.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { functions } from '../../db/schema.ts';

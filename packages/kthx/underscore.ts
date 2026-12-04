@@ -1,30 +1,16 @@
-/**
- * The `/_/` surface every kthx site has: `db` (JSON by key over a caller's `KthxStore`),
- * `me` (an anonymous per-browser cookie) and `ws` (one socket for store watches and rooms).
- * There is no login: anyone on a site's origin reads and writes its keys.
- */
 import { createHash } from 'node:crypto';
 
 export const MAX_KEY_CHARS = 256;
 export const MAX_VALUE_BYTES = 64 * 1024;
 export const MAX_LIST = 500;
-// ponytail: counts rows per site; track bytes when a legitimate site nears the cap.
-/** Bounds a site's storage at `MAX_KEYS * MAX_VALUE_BYTES`; at the cap only a new key is refused. */
 export const MAX_KEYS = 1000;
 const MAX_ROOM_CHARS = 128;
-// ponytail: flat per-socket ceilings; per-site quotas when a site outgrows them.
 const MAX_ROOMS = 32;
 const MAX_FRAME_BYTES = 16 * 1024;
 
-/** What a site's `db` keeps: JSON text by key, each with the etag of that text. */
 export interface KthxStore {
   list(prefix: string): Promise<readonly { key: string; text: string }[]>;
   get(key: string): Promise<{ text: string; etag: string } | undefined>;
-  /**
-   * Writes when `ifMatch` equals the stored etag (`*`: any row) or `ifNoneMatch` finds no row.
-   * The check and the write must be one atomic step, so two racing writers cannot both win.
-   * `stale` is a refused precondition; `full` is a new key the site has no room for.
-   */
   put(
     key: string,
     value: unknown,
@@ -37,7 +23,6 @@ export interface KthxStore {
 
 export interface KthxSurface {
   readonly store: KthxStore;
-  /** Off under `kthx dev`, which is plain http on localhost. */
   readonly secure?: boolean;
 }
 
@@ -45,10 +30,6 @@ function refuse(status: number, code: string, message: string): Response {
   return Response.json({ code, message }, { status });
 }
 
-/**
- * Answers a decoded `/_/` path other than `/_/sdk.js`. `undefined` means Bun took the
- * socket; `null` means the path is not kthx's.
- */
 export function underscoreResponse(
   request: Request,
   pathname: string,
@@ -77,7 +58,6 @@ const ME_COOKIE = 'kthx_me';
 const ME_LIFETIME_S = 365 * 24 * 60 * 60;
 const UUID = /^[0-9a-f-]{36}$/;
 
-/** This browser's id on this site, with the `set-cookie` header when the id is new. */
 function meOf(
   request: Request,
   secure: boolean,
@@ -100,7 +80,6 @@ function meOf(
   };
 }
 
-/** JSON with object keys sorted, so equal values hash equal. */
 export function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     typeof item === 'object' && item !== null && !Array.isArray(item)
@@ -113,7 +92,6 @@ export function canonical(value: unknown): string {
   );
 }
 
-// Every write on a site goes to one topic; the SDK filters by key or prefix.
 const dbTopic = (site: string) => `kthx:${site}:db`;
 
 async function list(request: Request, store: KthxStore): Promise<Response> {
@@ -164,8 +142,6 @@ async function kv(
         'TOO_LARGE',
         `a value is at most ${MAX_VALUE_BYTES / 1024} KiB`,
       );
-      // Canonical JSON only drops whitespace, so a body over twice the cap
-      // cannot fit under it; refusing here keeps a huge body out of the parser.
       if (Number(request.headers.get('content-length')) > 2 * MAX_VALUE_BYTES) {
         return tooLarge;
       }
@@ -186,7 +162,6 @@ async function kv(
           'a value is not null; DELETE removes a key',
         );
       }
-      // jsonb has no NUL; `JSON.stringify` writes one as an unescaped `\u0000`.
       if (/(^|[^\\])(\\\\)*\\u0000/.test(text)) {
         return refuse(400, 'INVALID_VALUE', 'a value has no NUL');
       }
@@ -230,9 +205,7 @@ async function kv(
 export interface KthxSocketData {
   readonly kind: 'kthx';
   readonly site: string;
-  /** The `kthx_me` id, which is what a room shows the others. */
   readonly me: string;
-  /** The rooms this socket is in, so `close` can leave them. */
   readonly rooms: Set<string>;
 }
 
@@ -259,9 +232,6 @@ function upgrade(
 
 const roomTopic = (site: string, room: string) => `kthx:${site}:room:${room}`;
 
-// ponytail: presence and fan-out are in-process, which holds for one replica; more
-// need Postgres LISTEN/NOTIFY between them.
-/** Room topic → peer id → how many of that peer's sockets are in the room. */
 const presence = new Map<string, Map<string, number>>();
 
 type Socket = Bun.ServerWebSocket<unknown>;

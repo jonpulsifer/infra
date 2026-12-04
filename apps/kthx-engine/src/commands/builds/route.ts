@@ -8,10 +8,6 @@ import {
 } from '../../domain/build-route.ts';
 import type { BuildDispatchContext } from './dispatch.ts';
 
-/**
- * The level is a threshold, then admin rank wins; an App's chosen route only
- * narrows the admitted set. `appId` is optional: creation asks before an App exists.
- */
 export async function routeForTarget(
   targetId: string,
   context: BuildDispatchContext,
@@ -20,7 +16,6 @@ export async function routeForTarget(
   return (await buildRouteFor(targetId, context, appId)).route;
 }
 
-/** The same selection, with every candidate and the reason behind each. */
 export async function buildRouteFor(
   targetId: string,
   context: BuildDispatchContext,
@@ -45,7 +40,6 @@ export async function buildRouteFor(
       minimumLevel:
         (target.minimumLevel as 1 | 2 | 3 | null) ??
         DEFAULT_MINIMUM_BUILD_LEVEL,
-      // Null narrows nothing: the App has no opinion.
       ...(chosen === null ? {} : { routes: [chosen] }),
     },
     (routeName) => context.adapters.build(routeName) !== null,
@@ -64,10 +58,6 @@ async function appBuildRoute(
   return app?.buildRoute ?? null;
 }
 
-/**
- * Refuses a route the Target will not take when it is chosen, instead of at
- * dispatch. `null` when the route is fine.
- */
 export function refusalForChosenRoute(
   candidates: readonly BuildRouteCandidate[],
   route: string,

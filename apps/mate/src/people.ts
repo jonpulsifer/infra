@@ -1,19 +1,11 @@
-/**
- * The people registry: who may use the web surface, the tailnet logins they
- * sign in with, and the profile that bounds their threads. Read once at boot
- * from MATE_PEOPLE_FILE; a change takes a restart. A login is matched here
- * and never leaves this module: logs, metrics and rows carry the id.
- */
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { ConfigError } from './config.ts';
 import { PROFILES, type Profile, withinCeiling } from './profiles.ts';
-import type { Person } from './surface.ts';
+import type { Person, SurfaceName } from './surface.ts';
 
-/** mate's own author id on the web, so no person may take it. */
 export const WEB_ME = 'mate';
 
-// A label value, as a profile id is: it goes into metrics and rows.
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
 
 const PersonSchema = z.strictObject({
@@ -49,7 +41,6 @@ const RegistrySchema = z.strictObject({
 
 export interface PersonEntry extends Person {
   readonly logins: readonly string[];
-  /** The ElevenLabs voice their calls speak in; null takes the default. */
   readonly voiceId: string | null;
   readonly discordId?: string;
   readonly slackId?: string;
@@ -76,13 +67,20 @@ export class People {
     return this.byId.get(id);
   }
 
-  /** The person a login header names; trimmed and lowercased first. */
+  onSurface(surface: SurfaceName, author: string): PersonEntry | undefined {
+    if (surface === 'web') return this.get(author);
+    for (const person of this.byId.values()) {
+      if (surface === 'discord' && person.discordId === author) return person;
+      if (surface === 'slack' && person.slackId === author) return person;
+    }
+    return undefined;
+  }
+
   signedIn(login: string): PersonEntry | undefined {
     return this.byLogin.get(login.trim().toLowerCase());
   }
 }
 
-/** Throws ConfigError naming what is wrong, never a login. */
 export function parsePeople(
   raw: unknown,
   profiles: ReadonlyMap<string, Profile> = PROFILES,
@@ -130,7 +128,6 @@ export function parsePeople(
   return new People(parsed.data.people);
 }
 
-/** Reads and checks the registry at boot; ConfigError when it cannot be used. */
 export function readPeople(
   path: string,
   profiles: ReadonlyMap<string, Profile> = PROFILES,
@@ -152,7 +149,6 @@ export function readPeople(
   return parsePeople(raw, profiles);
 }
 
-/** The interactive profile ids a person may open a thread as, theirs first. */
 export function profilesFor(
   person: Person,
   profiles: ReadonlyMap<string, Profile> = PROFILES,

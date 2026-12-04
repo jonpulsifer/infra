@@ -1,8 +1,4 @@
 ---
-# mate-voice: the bridge that holds Rowbutt's Discord voice connection
-# (`apps/mate-voice`). mate stays the only gateway session; the bridge dials
-# mate's /voice WebSocket (service.yaml) and asks mate to send each voice state
-# update. It needs no token, no database and no ServiceAccount.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,7 +9,6 @@ metadata:
     app.kubernetes.io/part-of: mate
 spec:
   replicas: 1
-  # Two bridges would both dial mate, and mate keeps only the last.
   strategy:
     type: Recreate
   selector:
@@ -25,7 +20,6 @@ spec:
         app.kubernetes.io/name: mate-voice
         app.kubernetes.io/part-of: mate
     spec:
-      # The bridge leaves the call on SIGTERM; a few seconds covers it.
       terminationGracePeriodSeconds: 10
       automountServiceAccountToken: false
       securityContext:
@@ -36,39 +30,23 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate-voice
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/mate-voice…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:0b756b26a52398a8ffa55313de1d385ac97755184eac221079c312bb41c5086b
+          image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:ce5e57ddf9cbdbce8388fa7eb8edd18f1978db77db292eb3ed63c150eb5a03d8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
           env:
-            # mate's Service, whose /voice path upgrades to the bridge link.
             - name: MATE_VOICE_MATE_URL
               value: ws://mate.mate.svc.cluster.local:8080/voice
             - name: MATE_VOICE_PORT
               value: "8080"
-            # How long the bridge stays in a call with mate unreachable before
-            # it leaves on its own.
             - name: MATE_VOICE_ORPHAN_MS
               value: "30000"
-            # The bridge hears and speaks itself: Scribe for the owner's words
-            # and text-to-speech in this voice, the owner's clone that the
-            # mission caller uses, with the read key mounted below. The other
-            # mode, MATE_VOICE_ELEVENLABS_ENGINE_ID with the write key and the
-            # engine the reconciler created from desired/speech-engines/ in
-            # clusters/offsite/apps/elevenlabs, hands both to ElevenLabs Speech
-            # Engine, which refuses a cloned voice. Neither set leaves a call
-            # silent.
             - name: MATE_VOICE_ELEVENLABS_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
-            - name: MATE_VOICE_ELEVENLABS_TTS_MODEL
-              value: eleven_v4_turbo
             - name: MATE_VOICE_ELEVENLABS_KEY_FILE
               value: /var/run/mate-voice/elevenlabs/key
-            # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -79,8 +57,6 @@ spec:
             - name: elevenlabs
               mountPath: /var/run/mate-voice/elevenlabs
               readOnly: true
-          # 503 until the link to mate is up, so a bridge that cannot reach
-          # mate is never Ready.
           readinessProbe:
             httpGet:
               path: /healthz
@@ -95,7 +71,6 @@ spec:
               drop: ["ALL"]
             seccompProfile:
               type: RuntimeDefault
-          # Opus decoding in WASM and DAVE's native crypto, for one call.
           resources:
             requests:
               cpu: 100m
@@ -105,8 +80,6 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        # Until the 1Password item is readable the Secret is missing, and the
-        # pod still starts; the key file is then absent and the engine off.
         - name: elevenlabs
           secret:
             secretName: mate-voice-elevenlabs

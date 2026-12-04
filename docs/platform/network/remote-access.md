@@ -49,4 +49,5 @@ The Connectors carry `tag:k8s`, `tag:k8s-<site>`, and `tag:folly` or `tag:offsit
 ## Related
 
 - [Network](../network.md)
+- Decisions: [Remote access decisions](remote-access/decisions.md)
 - [Deploy a NixOS host](../../runbooks/deploy-a-nixos-host.md)

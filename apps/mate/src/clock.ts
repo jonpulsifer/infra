@@ -26,7 +26,6 @@ export const systemClock: Clock = {
     }),
 };
 
-/** A time the owner reads: the hour today, the date as well on another day. */
 export function utc(ms: number, now: number): string {
   const [day, time] = new Date(ms).toISOString().split('T');
   const today = new Date(now).toISOString().split('T')[0];

@@ -16,8 +16,6 @@ DEFAULT_DONE_F = 203
 DEFAULT_WRAP_F = 165
 CACHE_TTL_SECONDS = 15
 
-# The lab's alert thresholds and `for` windows, from
-# clusters/folly/monitoring/flameboss-rules.yaml.
 AT_SET_F = 5
 LOW_BY_F = 25
 HIGH_BY_F = 30
@@ -29,8 +27,6 @@ PIT_HIGH_SECONDS = 600
 STARVING_SECONDS = 900
 PIT_PROBE_SECONDS = 300
 
-# A stall holds over the hour and its newer half, so a probe climbing out is
-# not stalled. ETAs wait for the wrap point, where the climb to pull is near linear.
 STALL_FLOOR_F = 140
 STALL_MIN_FPH = -1
 STALL_RATE_FPH = 4
@@ -40,16 +36,16 @@ ETA_MIN_RATE_FPH = 3
 ETA_MAX_SECONDS = 8 * 3600
 RATE_WINDOW_SECONDS = 1800
 WRAP_FRESH_SECONDS = 1800
-BAR_FLOOR_F = 40  # fridge-cold meat: where the probe bars start
+BAR_FLOOR_F = 40
 
-FRAME_MS = 100  # divided by scale on 2x, while frame counts double
+FRAME_MS = 100
 SPLASH_FRAME_MS = 50
-BUDGET_FRAMES = 148  # inside the 15s Tronbyt dwell
+BUDGET_FRAMES = 148
 ALERT_FRAMES = 40
 CALM_FRAMES = 50
 MIN_CALM_FRAMES = 30
 MAX_ALERT_PAGES = 2
-FIRE_LOOP = 24  # frames before the fire repeats without a jump, so pages can cut anywhere
+FIRE_LOOP = 24
 BLINK_FRAMES = 4
 GROW_FRAMES = 8
 REVEAL_FRAMES = 10
@@ -57,8 +53,6 @@ BREATH_FRAMES = 16
 FAN_STEP_DEGREES = 10
 IDLE_FRAMES = 40
 
-# PULL IT is set a letter at a time so each letter can shine: steps that keep
-# the terminus capitals apart and inside the border.
 PULL_STEP = {1: 8, 2: 14}
 
 FONTS = {
@@ -66,8 +60,6 @@ FONTS = {
     2: {"hero": "terminus-32", "big": "terminus-28", "mid": "terminus-18", "small": "terminus-12", "fan": "terminus-14"},
 }
 
-# Per font: (advance of a capital, blank rows above a capital, capital height).
-# Readings that must fit are measured with render.Text().size() instead.
 METRICS = {
     "tom-thumb": (4, 0, 5),
     "terminus-12": (6, 2, 8),
@@ -100,8 +92,6 @@ COLOR_BLACK = "#000000"
 COLOR_WHITE = "#ffffff"
 PROBE_COLORS = ["#ff5c8a", "#4cc3ff", "#b48aff"]
 
-# Flame layers, outermost first: (color, share of each tongue's size). 2x
-# has the room for a white-hot heart as well.
 FLAME_LAYERS = [
     ("#a01000", 1.0),
     ("#ff3c00", 0.76),
@@ -116,7 +106,7 @@ GHOST_LAYERS = [
     ("#6c6c6c", 0.3),
 ]
 TONGUE_STEPS = 6
-LOW_FIRE = 0.4  # a starving fire's flame height, as a share of a full one
+LOW_FIRE = 0.4
 COALS = ["#7a1000", "#b01c00", "#e03400", "#ff6a00", "#ffae1a"]
 COAL_GAP = "#4a0800"
 ASH = ["#3a3a3a", "#4c4c4c", "#5e5e5e"]
@@ -282,7 +272,6 @@ def cook_state(device, cook, cloud, done_f, wrap_f):
         "pit_low": pit_low,
         "pit_high": pit_high,
         "starving": starving,
-        # The same conditions held over each rule's `for` window: these call alerts.
         "held": {
             "pit_low": pit_low and sustained([d != None and d > LOW_BY_F for d in under], step, now, PIT_LOW_SECONDS),
             "pit_high": pit_high and sustained([d != None and d < -HIGH_BY_F for d in under], step, now, PIT_HIGH_SECONDS),
@@ -514,8 +503,6 @@ def printable(text):
 def clamp(value, lo, hi):
     return max(lo, min(hi, value))
 
-# Words.
-
 def shown(temp_f, ctx):
     """A Fahrenheit reading as the display shows it: rounded, in its units."""
     return int(math.round(temp_f if ctx["units"] == "F" else (temp_f - 32) * 5 / 9))
@@ -577,8 +564,6 @@ def text_width(text, font):
 
 def fits(text, font, room):
     return text_width(text, font) - 1 <= room
-
-# Drawing.
 
 def at(x, y, child):
     return render.Padding(pad = (x, y, 0, 0), child = child)
@@ -661,8 +646,6 @@ def sprite(art, palette, px):
                 start = j
         rows.append(render.Row(children = runs))
     return render.Column(children = rows)
-
-# The fire.
 
 def fire_frames(st, ctx):
     """The fire scene, one widget per frame of FIRE_LOOP. It burns low while
@@ -841,8 +824,6 @@ def fan(angle, ctx):
     widget = sprite(["".join(row) for row in grid], FAN_COLORS if ctx["live"] else FAN_STALE, 1)
     ctx["fans"][key] = widget
     return widget
-
-# Calm pages.
 
 def pit_status(st, ctx):
     """Seven characters or fewer on the pit against set, and their colour: the
@@ -1260,8 +1241,6 @@ def dotted(value, color, width, height, y_lim, scale):
     dots = [at(x, y, render.Box(width = scale, height = scale, color = color)) for x in range(0, width, 3 * scale)]
     return render.Stack(children = [render.Box(width = width, height = height)] + dots)
 
-# Alerts.
-
 def page_alert(kind, st, ctx, frames):
     """A page in a border of chasing lights: an animated icon, two big words
     and detail lines shown in turn."""
@@ -1405,8 +1384,6 @@ def sparkles(f, ctx, avoid):
             out.append(at(x - arm, y, render.Box(width = 2 * arm + s, height = s, color = color)))
     return out
 
-# Alert icons, drawn on a 1x pixel grid and bevelled on 2x.
-
 ICON_PALETTE = {
     "w": "#fff1dc",
     "g": "#b4b4b4",
@@ -1504,7 +1481,6 @@ SOCKET_ART = [
     "wwwww.",
 ]
 
-# "h" marks the vent's holes, which open and close.
 VENT_ART = [
     "....gggg....",
     "..gggggggg..",
@@ -1662,8 +1638,6 @@ def icon_quiet(f, ctx):
     if (f // (4 * s)) % 2 == 0:
         parts.append(at(0, 2 * s, icon_art(CROSS_ART, s)))
     return render.Stack(children = parts)
-
-# Idle and errors.
 
 def page_idle(state, ctx):
     """A controller with no cook: the kettle cold with its lid down, snoozing

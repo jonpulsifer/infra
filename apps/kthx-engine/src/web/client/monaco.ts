@@ -1,8 +1,3 @@
-/**
- * Monaco, loaded from the console's own origin through its AMD loader. Loaded
- * once per tab, because `javascriptDefaults` is global and each open would
- * reconfigure it.
- */
 import { MONACO_BASE, monacoLoaderBase } from '../monaco-path.ts';
 
 export interface MonacoModel {
@@ -37,7 +32,6 @@ export interface MonacoEditorInstance {
   dispose(): void;
 }
 
-/** The subset of `monaco.editor.IStandaloneThemeData` this app fills in. */
 interface EditorThemeData {
   readonly base: 'vs' | 'vs-dark';
   readonly inherit: boolean;
@@ -72,7 +66,6 @@ export interface MonacoNamespace {
   readonly KeyCode: { readonly KeyS: number };
 }
 
-/** The types the editor checks a handler's `fetch(request, env, ctx)` against. */
 const ENV_DTS = `
 interface FunctionEnv {
   readonly [name: string]: string | undefined;
@@ -90,7 +83,6 @@ interface AmdRequire {
   config(options: { paths: Record<string, string> }): void;
 }
 
-/** Monaco's loader sets `window.monaco` and passes its callback nothing. */
 function amdWindow(): { require: AmdRequire; monaco: MonacoNamespace } {
   return window as unknown as {
     require: AmdRequire;
@@ -116,8 +108,6 @@ function isDarkTheme(): boolean {
   return matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-// `getComputedStyle` returns a custom property's `light-dark()` unresolved, so
-// the regex picks a half. Any other colour goes through a canvas to become hex.
 const LIGHT_DARK =
   /light-dark\(\s*(#[0-9a-f]{3,8})\s*,\s*(#[0-9a-f]{3,8})\s*\)/i;
 
@@ -157,7 +147,6 @@ function resolveToken(raw: string, dark: boolean): string {
   return toHex6(ctx.fillStyle);
 }
 
-/** No leading `#` — the shape `monaco.editor.defineTheme`'s `rules` want. */
 function bare(hex: string): string {
   return hex.startsWith('#') ? hex.slice(1) : hex;
 }
@@ -181,7 +170,6 @@ function readTokens(dark: boolean) {
   };
 }
 
-/** Rerun on every theme change, since each token resolves to a different hex. */
 function applyTheme(ns: MonacoNamespace): void {
   const dark = isDarkTheme();
   const t = readTokens(dark);
@@ -220,7 +208,6 @@ function applyTheme(ns: MonacoNamespace): void {
   ns.editor.setTheme('kthx');
 }
 
-/** Wraps `editor.create` so the caller's options apply over these defaults. */
 function installDefaultOptions(ns: MonacoNamespace): void {
   const fontFamily =
     getComputedStyle(document.body).getPropertyValue('--font-mono').trim() ||
@@ -281,7 +268,6 @@ export async function loadMonaco(): Promise<MonacoNamespace> {
         const { require } = amdWindow();
         require.config({ paths: { vs: monacoLoaderBase(location.origin) } });
         require(['vs/editor/editor.main'], () => {
-          // `window.monaco` exists only once this callback fires.
           const { monaco } = amdWindow();
           configure(monaco);
           resolve(monaco);

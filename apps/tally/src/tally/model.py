@@ -138,9 +138,6 @@ class Rule(Model):
     hits: int = 0
 
 
-# Import preview: what the review screen reacts to.
-
-
 class ParsedRow(Model):
     """One transaction as a file states it, before it has a ledger identity."""
 

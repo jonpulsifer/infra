@@ -21,11 +21,6 @@ function asOf(transactions: Transaction[]) {
   return transactions.reduce((m, t) => (t.date > m ? t.date : m), '');
 }
 
-/**
- * Fold a preview into a ledger the way the server's apply does. The synthetic
- * preview's rows already carry their account, so file assignments only
- * unblock the commit here.
- */
 export function applyDecisions(
   ledger: Ledger,
   preview: ImportPreview,
@@ -96,10 +91,6 @@ export function applyDecisions(
   };
 }
 
-/**
- * The same interface as the server, held in memory over the deterministic
- * synthetic ledger. Nothing leaves the page.
- */
 export function syntheticApi(seed = 1337): Api {
   const built = buildLedger(seed);
   let ledger = built.ledger;

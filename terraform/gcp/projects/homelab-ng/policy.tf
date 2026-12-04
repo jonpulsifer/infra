@@ -1,4 +1,3 @@
-# allUsers grants need this.
 resource "google_org_policy_policy" "allow_all_domains" {
   name   = "projects/${local.project}/policies/iam.allowedPolicyMemberDomains"
   parent = "projects/${local.project}"
@@ -21,7 +20,6 @@ resource "google_org_policy_policy" "allow_all_services" {
   }
 }
 
-# cloudfunctions needs to create the project@appspot.gserviceaccount.com account
 resource "google_org_policy_policy" "allow_service_accounts" {
   name   = "projects/${local.project}/policies/iam.disableServiceAccountCreation"
   parent = "projects/${local.project}"
@@ -32,7 +30,6 @@ resource "google_org_policy_policy" "allow_service_accounts" {
   }
 }
 
-# datadog needs keys
 resource "google_org_policy_policy" "allow_service_account_keys" {
   name   = "projects/${local.project}/policies/iam.disableServiceAccountKeyCreation"
   parent = "projects/${local.project}"
@@ -141,10 +138,8 @@ resource "google_org_policy_policy" "allowed_workload_identity_providers" {
         allowed_values = [
           "is:https://token.actions.githubusercontent.com",
           "is:https://oidc.vercel.com/jonpulsifer",
-          # Cluster ServiceAccount token issuers, from terraform/pki.
           "is:https://oidc.lolwtf.ca/folly",
           "is:https://oidc.lolwtf.ca/offsite",
-          # SPIRE's JWT-SVID issuer, served from folly.
           "is:https://spire.lolwtf.ca"
         ]
       }
@@ -161,7 +156,7 @@ resource "google_org_policy_policy" "allowed_locations" {
       values {
         allowed_values = [
           "in:northamerica-northeast1-locations",
-          "in:us-east1-locations" # free tier compute engine
+          "in:us-east1-locations"
         ]
       }
     }

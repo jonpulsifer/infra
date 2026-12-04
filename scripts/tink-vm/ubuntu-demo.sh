@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# Spike: install Ubuntu 24.04 on a local VM through the provision-ubuntu Template's actions, then
-# boot it under Secure Boot with the db of the lab's nodes. Steps: fetch and verify the pinned cloud
-# image, boot folly's HookOS UKI (Secure Boot off, agent and intake pointed at nothing), build
-# ./ubuntu-installer in HookOS's Docker as CI would, put the node's cloud-init user-data and an install code where the
-# attest step would, run the Template's actions as tink-agent would (the reboot action ends the VM), enroll
-# a throwaway PK and KEK and the nodes' db (the Microsoft UEFI CAs and the lab's two certificates),
-# boot the disk, read the Secure Boot and TPM state from inside, and show that a changed byte in
-# shim, and in GRUB, stops the boot. Nothing leaves the VM but its pulls from Docker Hub, GHCR,
-# Alpine's mirror and Ubuntu's archive (cloud-init installs tpm2-tools); attest is off, so
-# tink-attest never runs.
-#
-# HOOKOS_UKI names a HookOS UKI; unset, the latest talos-folly release's asset is downloaded.
-# NODE_DB names the raw efivarfs dump of a node's db; unset, the certificates in ./db are used, the
-# ones riptide's db holds besides the lab's. TINK_VM_MEM defaults to 10240 MiB here, since HookOS
-# keeps the installer image in memory.
-# Needs what tink-vm.sh needs, plus gh (for the download), gpg, curl, ssh-keygen and python3.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +10,6 @@ vm() { bash "$here/tink-vm.sh" "$@"; }
 step() { printf '%s %s\n' "$(date -u +%T)" "$*"; }
 log=$work/serial.log
 
-# wait_for TIMEOUT EXTENDED-REGEX: wait for the pattern on the serial console.
 wait_for() {
   local end=$((SECONDS + $1))
   until grep -aqE -- "$2" "$log" 2>/dev/null; do
@@ -38,13 +21,11 @@ wait_for() {
   done
 }
 
-# boot_disk: start the disk's boot in the background with a fresh console log.
 boot_disk() {
   : >"$log"
   vm disk &
 }
 
-# down: wait for the VM to exit, as it does when the guest powers off or the firmware gives up.
 down() {
   local end=$((SECONDS + ${1:-120})) disk=$work/disk.qcow2
   while pgrep -f "qemu-system-x86_64.*$disk" >/dev/null; do
@@ -56,8 +37,6 @@ down() {
   done
 }
 
-# tamper_test LABEL FILE REGEX: boot the good disk, change one byte of FILE on the ESP, boot again
-# and wait for the refusal REGEX.
 tamper_test() {
   cp --reflink=auto "$work/disk-good.qcow2" "$work/disk.qcow2"
   boot_disk
@@ -113,9 +92,6 @@ data='{"Hardware":{"Interfaces":[{"DHCP":{"MAC":"52:54:00:12:34:56","Hostname":"
   "installer_image":"ubuntu-installer:spike"}'
 vm actions "$here/ubuntu-installer/template.yaml" "$data" >"$srv/actions.sh"
 
-# What decision 1's mTLS fetch would hand the node: its cloud-init user-data, with the harness's SSH
-# key (the installer adds meta-data from the Hardware's hostname). The console autologin and the
-# helpers are the spike's own, so this script can drive the installed system.
 pl=$work/payload
 rm -rf "$pl"
 seed=$pl/var/lib/cloud/seed/nocloud
@@ -151,7 +127,6 @@ EOF
 chmod 0755 "$pl/usr/local/sbin/tamper"
 tar -C "$pl" --owner=0 --group=0 -czf "$srv/payload.tar.gz" .
 
-# The code stands in for the one talos-attest answers; the Template's wipe-disk needs it to exist.
 head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' >"$srv/install_code"
 python3 -I -m http.server --bind 127.0.0.1 --directory "$srv" "$port" >/dev/null 2>&1 &
 http=$!
@@ -163,7 +138,6 @@ qemu=$!
 vm wait 180 "(ns: getty) HookOS"
 step "HookOS shell up"
 
-# The getty's docker is an alias with -it; a script runs hook-docker's own.
 d="nerdctl -n services.linuxkit exec hook-docker"
 host=http://10.0.2.2:$port
 until vm run 10 "$d docker info >/dev/null 2>&1" >/dev/null; do sleep 2; done

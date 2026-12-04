@@ -1,9 +1,3 @@
-/**
- * Normalizes an upload to a gzipped tar, the format every build route extracts
- * with `tar -xz`. A ZIP is transcoded deterministically, so one upload always
- * stages under one digest; anything else is refused. Digest the normalized
- * bytes: build routes check the staged object's sha256 before extracting.
- */
 import { deflateRawSync, gunzipSync, inflateRawSync } from 'node:zlib';
 
 export type ArchiveFormat = 'gzip' | 'zip';
@@ -25,14 +19,9 @@ export class ArchiveFormatError extends Error {
   }
 }
 
-/**
- * Sniffs the magic number, never the filename: an upload with no name is
- * called `upload.zip` whatever it holds.
- */
 export function sniffArchiveFormat(bytes: Uint8Array): ArchiveFormat | null {
   if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b)
     return 'gzip';
-  // PK\3\4 local header, PK\5\6 end of an empty archive, PK\7\8 spanned marker.
   if (
     bytes.length >= 4 &&
     bytes[0] === 0x50 &&
@@ -46,15 +35,10 @@ export function sniffArchiveFormat(bytes: Uint8Array): ArchiveFormat | null {
 
 export interface NormalizedArchive {
   readonly bytes: Uint8Array;
-  /** Ends in `.tar.gz` after a transcode. */
   readonly filename: string;
   readonly from: ArchiveFormat;
 }
 
-/**
- * Passes a gzip through, transcodes a ZIP, and otherwise throws
- * {@link ArchiveFormatError}. `maxBytes` caps a ZIP's declared unpacked size.
- */
 export function normalizeArchive(
   filename: string,
   bytes: Uint8Array,
@@ -75,10 +59,6 @@ export function normalizeArchive(
   };
 }
 
-/**
- * Re-frames a gzipped tar with fixed settings so its digest follows the tar: a
- * host may compress one commit's tarball differently on each fetch.
- */
 export function canonicalGzip(bytes: Uint8Array): Uint8Array {
   return gzip(new Uint8Array(gunzipSync(bytes)));
 }
@@ -100,7 +80,6 @@ interface ZipEntry {
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
-/** A 22-byte record plus a comment of up to 64 KiB. */
 const EOCD_MAX = 22 + 0xffff;
 const STORED = 0;
 const DEFLATED = 8;
@@ -115,8 +94,6 @@ function readZipEntries(
 
   const count = view.getUint16(eocd + 10, true);
   const start = view.getUint32(eocd + 16, true);
-  // Zip64 sets these to sentinels and keeps the real values in a record this
-  // reader does not parse, so it is refused instead of half-read.
   if (count === 0xffff || start === 0xffffffff) {
     throw new ArchiveFormatError(
       'UNSUPPORTED_ZIP',
@@ -124,8 +101,6 @@ function readZipEntries(
     );
   }
 
-  // Sum declared sizes first so a zip bomb is refused before anything inflates;
-  // `inflateEntry` then holds each entry to its declared size.
   let declared = 0;
   for (let index = 0, scan = start; index < count; index += 1) {
     if (scan + 46 > zip.length) break;
@@ -192,7 +167,6 @@ function readZipEntries(
   return entries;
 }
 
-// Scans backwards: a variable-length comment follows the record at the end.
 function findEndOfCentralDirectory(
   view: DataView,
   length: number,
@@ -224,8 +198,6 @@ function inflateEntry(
       `${filename} compresses ${path} with method ${method}; this boundary reads stored and deflated entries only.`,
     );
   }
-  // The local extra field can differ in length from the central copy, so the
-  // data offset comes from the local header.
   const nameLength = view.getUint16(localHeader + 26, true);
   const extraLength = view.getUint16(localHeader + 28, true);
   const from = localHeader + 30 + nameLength + extraLength;
@@ -254,10 +226,6 @@ function inflateEntry(
   return bytes;
 }
 
-/**
- * Read so executable bits survive the transcode. The high byte of
- * `version made by` is the host system, and 3 is unix.
- */
 function modeOf(
   madeBy: number,
   externalAttributes: number,
@@ -269,7 +237,6 @@ function modeOf(
   return directory ? 0o755 : 0o644;
 }
 
-/** Uploads are untrusted: refuse an entry that extracts outside the root. */
 function safePath(path: string, filename: string): string {
   const normalized = path.replaceAll('\\', '/').replace(/^\/+/, '');
   const escapes =
@@ -290,7 +257,6 @@ const BLOCK = 512;
 const REGULAR = '0';
 const DIRECTORY = '5';
 const GNU_LONG_NAME = 'L';
-/** The ustar name field, in bytes. */
 const NAME_LIMIT = 100;
 
 function tarGzOf(entries: readonly ZipEntry[]): Uint8Array {
@@ -299,8 +265,6 @@ function tarGzOf(entries: readonly ZipEntry[]): Uint8Array {
     const name = entry.directory ? `${entry.path}/` : entry.path;
     const bytes = new TextEncoder().encode(name);
     if (bytes.length > NAME_LIMIT) {
-      // A GNU long-name entry, whose data is the full name. The ustar prefix
-      // field cannot hold a long name that has no `/` in the right place.
       blocks.push(
         header(`${'././@LongLink'}`, bytes.length + 1, 0o644, GNU_LONG_NAME),
       );
@@ -318,13 +282,11 @@ function tarGzOf(entries: readonly ZipEntry[]): Uint8Array {
       blocks.push(padded(entry.bytes));
     }
   }
-  // Two zero blocks end an archive; tar warns when there is only one.
   blocks.push(new Uint8Array(BLOCK * 2));
 
   return gzip(concat(blocks));
 }
 
-/** No mtime, no filename and a fixed level: equal input gives equal bytes. */
 function gzip(tar: Uint8Array): Uint8Array {
   const body = new Uint8Array(deflateRawSync(tar, { level: 9 }));
   const out = new Uint8Array(10 + body.length + 8);
@@ -355,7 +317,6 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** Safe to cut: the long-name entry before this header has the full name. */
 function truncate(name: string): string {
   const bytes = new TextEncoder().encode(name);
   if (bytes.length <= NAME_LIMIT) return name;
@@ -379,15 +340,14 @@ function header(
 
   write(name, 0, 100);
   octal(mode & 0o7777, 100, 8);
-  octal(0, 108, 8); // uid
-  octal(0, 116, 8); // gid
+  octal(0, 108, 8);
+  octal(0, 116, 8);
   octal(size, 124, 12);
-  octal(0, 136, 12); // mtime, constant so the digest depends only on content
+  octal(0, 136, 12);
   write(typeFlag, 156, 1);
   write('ustar', 257, 6);
   write('00', 263, 2);
 
-  // tar sums the header with its own checksum field read as spaces.
   block.fill(0x20, 148, 156);
   let sum = 0;
   for (const byte of block) sum += byte;

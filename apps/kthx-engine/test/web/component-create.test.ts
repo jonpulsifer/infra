@@ -1,5 +1,3 @@
-// `createComponentInput` is a strict discriminated union: a field a kind does
-// not take is refused, not ignored, so each payload is checked against it.
 import { describe, expect, test } from 'bun:test';
 import { createComponentInput } from '../../src/commands/components/create.ts';
 import type { WorkspaceView } from '../../src/commands/views.ts';
@@ -53,7 +51,6 @@ describe('what the Components card posts', () => {
     });
     expect(accepted(scheduled).success).toBe(true);
 
-    // Omitted, not empty: `''` is not a cron expression.
     const unscheduled = componentCreation(APP_ID, {
       name: 'nightly',
       kind: 'job',
@@ -72,7 +69,6 @@ describe('what the Components card posts', () => {
     expect(worker).toMatchObject({ command: ['node', 'job.js'] });
     expect(accepted(worker).success).toBe(true);
 
-    // Omitted, not empty: `argv` refuses `[]`.
     const plain = componentCreation(APP_ID, {
       name: 'worker',
       kind: 'service',
@@ -84,8 +80,6 @@ describe('what the Components card posts', () => {
 
   test('a typed entrypoint is split on whitespace', () => {
     expect(argvOf('  node   job.js ')).toEqual(['node', 'job.js']);
-    // ponytail: no shell quoting, so this is four words. Pinned because it is
-    // the ceiling, not an accident.
     expect(argvOf('sh -c "a b"')).toEqual(['sh', '-c', '"a', 'b"']);
   });
 
@@ -100,8 +94,6 @@ describe('the Target a first Deploy names', () => {
 
   const withAnUnplacedSelection = (): WorkspaceView => ({
     ...placed,
-    // No placement of record, as `getAppWorkspace` answers for a Component
-    // `createComponent` just wrote.
     componentId: 'component-nightly',
     targetId: undefined,
     components: [
@@ -119,14 +111,12 @@ describe('the Target a first Deploy names', () => {
   });
 
   test('is the sibling’s, where the selected Component has no placement', () => {
-    // `deployApp` will not guess a Target, and a first deploy is what writes one.
     expect(targetForFirstDeploy(withAnUnplacedSelection())).toBe(
       'bluenose/kubernetes',
     );
   });
 
   test('is nothing at all where the selection is placed', () => {
-    // A Target against an existing placement is a move, which is `placeComponent`'s act.
     expect(
       targetForFirstDeploy({ ...placed, targetId: 'target-metal' }),
     ).toBeUndefined();

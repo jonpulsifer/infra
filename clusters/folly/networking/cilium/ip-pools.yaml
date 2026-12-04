@@ -16,6 +16,5 @@ spec:
   blocks:
     - cidr: ${LB_RANGE}
   serviceSelector:
-    # Selects every Service: nothing is labelled debug=lol.
     matchExpressions:
       - { key: debug, operator: NotIn, values: [lol] }

@@ -18,8 +18,6 @@ import (
 
 type clientKey struct{}
 
-// withClient carries the address an evidence request came from to the
-// Verifier.
 func withClient(ctx context.Context, addr string) context.Context {
 	return context.WithValue(ctx, clientKey{}, addr)
 }
@@ -29,11 +27,6 @@ func clientOf(ctx context.Context) string {
 	return s
 }
 
-// clientAddress is the address a request came from: its TCP peer, or, on a
-// unix socket that only a local proxy reaches, the X-Real-IP header the
-// proxy sets from its peer. fleetd serves the device flow on TCP, so a
-// TCP peer's X-Real-IP is ignored: any caller can send one. It is "" when
-// neither names an address.
 func clientAddress(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		if a, err := netip.ParseAddr(host); err == nil {
@@ -46,13 +39,6 @@ func clientAddress(r *http.Request) string {
 	return ""
 }
 
-// attestedNetwork is the evidence's network facts when the session's AK
-// signed them, with what is malformed dropped, or nil. Unsigned facts, or
-// facts the AK did not sign, are logged and never recorded: fleetd cables a
-// machine to the port and checks it against the device's expected_port, so
-// only the TPM that passed may speak for them. The address must also be the
-// one the evidence came from, so a machine never names another's lease; one
-// that is not is dropped, the port kept, and the device's journal says why.
 func (v *Verifier) attestedNetwork(ctx context.Context, s *session, req protocol.EvidenceRequest) *protocol.Network {
 	if req.Network == nil {
 		return nil
@@ -83,8 +69,6 @@ func orUnknown(s string) string {
 	return s
 }
 
-// networkSigned checks that the session's AK signed NetworkDigest of the
-// facts with ECDSA over SHA-256, as AKTemplate prescribes.
 func networkSigned(s *session, n protocol.Network, raw []byte) error {
 	if len(raw) == 0 {
 		return errors.New("the network facts are not signed")
@@ -100,8 +84,6 @@ func networkSigned(s *session, n protocol.Network, raw []byte) error {
 	return nil
 }
 
-// cleanNetwork keeps an IPv4 address and an LLDP neighbour with a chassis
-// ID and a port ID of printable ASCII, each at most 255 characters.
 func cleanNetwork(n protocol.Network) protocol.Network {
 	var out protocol.Network
 	if a, err := netip.ParseAddr(n.Address); err == nil && a.Is4() {

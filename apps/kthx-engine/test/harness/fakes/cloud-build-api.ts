@@ -1,16 +1,9 @@
-/**
- * The build and log HTTP APIs behind the real route. A build ends after
- * `duration` status reads, the log service serves only what was written by the
- * last status read, and a page token continues one frozen search.
- */
-
 import type { Fetcher } from '../../../src/adapters/build/cloud-build.ts';
 import { encodeBuildReport } from '../../../src/adapters/build/report.ts';
 
 export const BUILD_HOST = 'https://builds.invalid';
 export const LOGS_HOST = 'https://logs.invalid';
 
-/** The timestamp of every build's first log line. */
 const INGEST_EPOCH = Date.parse('2026-07-28T00:00:00.000Z');
 
 export interface RecordedRequest {
@@ -21,22 +14,12 @@ export interface RecordedRequest {
 }
 
 export interface FakeCloudBuildOptions {
-  /** Status reads that answer `WORKING` before the terminal status. */
   duration?: number;
-  /** The terminal status, such as `SUCCESS`. */
   status?: string;
-  /** The lines a build writes for its submitted program. */
   log?: (program: string) => readonly string[];
-  /** Entries per page, whatever was asked: the real service often sends fewer. */
   pageSize?: number;
-  /**
-   * Each search's first page comes back empty with a token, which the vendor
-   * documents as a search that ran out of time, not a caught-up log.
-   */
   cutShort?: boolean;
-  /** When set, submit answers with this HTTP status. */
   refuseSubmit?: number;
-  /** When set, every log read answers 503. */
   breakLogs?: boolean;
   token?: string;
 }
@@ -57,17 +40,13 @@ interface FakeEntry {
 interface FakeBuild {
   id: string;
   reads: number;
-  /** What the list endpoint filters by. */
   tags: readonly string[];
   cancelled: boolean;
   lines: readonly string[];
-  /** Lines written so far, which the log service may not have ingested yet. */
   written: number;
-  /** The lines the log service serves. */
   ingested: FakeEntry[];
 }
 
-/** One `entries.list` search, frozen when it was issued. */
 interface FakeSearch {
   entries: readonly FakeEntry[];
   from: number;
@@ -78,7 +57,6 @@ export class FakeCloudBuild {
   readonly logsEndpoint = LOGS_HOST;
   readonly requests: RecordedRequest[] = [];
   readonly programs: string[] = [];
-  /** Every submitted build's steps, including the attestation step. */
   readonly steps: BuildStep[][] = [];
   readonly cancelled: string[] = [];
 
@@ -106,7 +84,6 @@ export class FakeCloudBuild {
     };
   }
 
-  /** The route's token provider; every request must bear this token. */
   token = (): string => this.options.token ?? 'federated-token';
 
   readonly fetch: Fetcher = async (request) => {
@@ -120,7 +97,6 @@ export class FakeCloudBuild {
       authorization: request.headers.get('Authorization'),
     });
 
-    // Both services refuse a request without the right bearer token.
     if (request.headers.get('Authorization') !== `Bearer ${this.token()}`) {
       return json(401, { error: 'unauthenticated' });
     }
@@ -169,10 +145,6 @@ export class FakeCloudBuild {
     return json(200, { metadata: { build: { id, status: 'QUEUED' } } });
   }
 
-  /**
-   * Refuses a list with no tag filter: a route that dropped the filter would
-   * cancel every build in the project.
-   */
   private list(filter: string | null): Response {
     const tag = /^tags="([^"]+)"$/.exec(filter ?? '')?.[1];
     if (tag === undefined) return json(400, { error: 'unsupported filter' });
@@ -183,7 +155,6 @@ export class FakeCloudBuild {
     });
   }
 
-  /** An ended build answers 400, as the service does. */
   private cancel(id: string): Response {
     const build = this.builds.get(id);
     if (build === undefined) return json(404, { error: 'no such build' });
@@ -202,10 +173,6 @@ export class FakeCloudBuild {
       : 'WORKING';
   }
 
-  /**
-   * Each status read lets the build write. As in a BuildKit run, the last lines,
-   * report included, land on the tick the status turns terminal.
-   */
   private read(id: string): Response {
     const build = this.builds.get(id);
     if (build === undefined) return json(404, { error: 'no such build' });
@@ -222,10 +189,6 @@ export class FakeCloudBuild {
     return json(200, { id, status: this.statusOf(build) });
   }
 
-  /**
-   * With no `pageToken`, a new search over what is ingested now. A token
-   * continues its search's frozen results and is not a watermark.
-   */
   private logs(body: unknown): Response {
     if (this.options.breakLogs) return json(503, { error: 'log service down' });
 
@@ -234,7 +197,6 @@ export class FakeCloudBuild {
       pageToken?: string;
       resourceNames?: unknown;
     };
-    // `entries.list` requires `resourceNames`, the parents to read from.
     if (
       !Array.isArray(request.resourceNames) ||
       request.resourceNames.length === 0
@@ -265,7 +227,6 @@ export class FakeCloudBuild {
     return this.page(entries, 0, this.options.cutShort);
   }
 
-  /** Catches up to what the build had written by its last status read. */
   private ingest(build: FakeBuild): void {
     while (build.ingested.length < build.written) {
       const index = build.ingested.length;
@@ -302,7 +263,6 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-/** A green build's log, echoing the program's digest and destination. */
 function defaultBuildLog(program: string): readonly string[] {
   const bundleDigest = /'(sha256:[^']+)'/.exec(program)?.[1] ?? '';
   const destination =

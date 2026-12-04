@@ -11,7 +11,6 @@ import (
 
 var recordStatuses = []string{StatusAttested, StatusQuarantined, StatusRetired}
 
-// Metrics renders the Prometheus text exposition.
 func (v *Verifier) Metrics() (string, error) {
 	recs, err := v.Store.Records()
 	if err != nil {
@@ -26,8 +25,6 @@ func (v *Verifier) Metrics() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A claim that waits for approval is not a machine record; it is
-	// reported under the name the machine claimed, or its serial.
 	pendingNames := map[string]bool{}
 	for _, p := range pendings {
 		name := p.Machine
@@ -116,8 +113,6 @@ func (v *Verifier) Metrics() (string, error) {
 	for _, k := range checkKeys {
 		fmt.Fprintf(&b, "talos_attest_checks_total{machine=%q,verdict=%q} %d\n", k[0], k[1], checks[k].N)
 	}
-	// A counter born at its first refusal shows no increase() to alert on,
-	// so the time of the newest one is exported beside it.
 	head("talos_attest_check_last_timestamp_seconds", "gauge", "When each machine's newest hourly check with each verdict ended, since the service started.")
 	for _, k := range checkKeys {
 		fmt.Fprintf(&b, "talos_attest_check_last_timestamp_seconds{machine=%q,verdict=%q} %d\n", k[0], k[1], checks[k].Last.Unix())
@@ -153,8 +148,6 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(text))
 }
 
-// WriteMetricsFile writes the exposition for node-exporter's textfile
-// collector, through a rename so the collector never reads half a file.
 func (v *Verifier) WriteMetricsFile(path string) error {
 	text, err := v.Metrics()
 	if err != nil {

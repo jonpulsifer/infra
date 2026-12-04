@@ -1,6 +1,3 @@
-# Bring-your-own posture: the module creates neither key nor attestor and attaches only the
-# grants that fit them. The README lists what the caller arranges where they live.
-
 module "supply_chain" {
   source = "../.."
 

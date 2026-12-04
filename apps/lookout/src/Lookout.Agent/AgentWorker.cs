@@ -2,10 +2,6 @@ using System.Text.Json;
 
 namespace Lookout.Agent;
 
-/// <summary>
-/// The loop: fetch the policy, observe the three agents, converge what drifted
-/// unless paused, then write status.json, the textfile metric and the log.
-/// </summary>
 public sealed class AgentWorker(ISystem system, AgentSettings settings, AgentState state, ILogger<AgentWorker> log) : BackgroundService
 {
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(15);

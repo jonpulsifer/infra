@@ -114,7 +114,13 @@ mate downloads no file on a message. The prompt ends with a line naming each fil
 
 `apps/mate-voice/` is the bridge that holds Rowbutt's Discord voice connection, and `packages/mate-voice-protocol/` is the JSON protocol the two speak. mate stays the only gateway session: the bridge dials mate's `/voice` WebSocket on its port, asks mate to send each voice state update on the gateway, and mate relays the bot's own `VOICE_STATE_UPDATE` and the `VOICE_SERVER_UPDATE` back. Both sides heartbeat every five seconds, and three missed beats end the link. A second bridge that dials in replaces the first.
 
-`/join`, `/leave`, and a mention that says only `join` or `leave`, are the voice commands. mate registers the two slash commands on its guild at every READY, and the guild's Discord settings decide who sees them. Every path checks `MATE_ALLOWED_USER_IDS`: another user is refused. mate joins whichever voice channel the owner is in; `MATE_ALLOWED_CHANNEL_IDS` gates the text channels, not the voice ones.
+Use `/join` to join your current voice channel, `/join channel:` to choose a voice channel in the same server, and `/leave` to leave. Only the Discord owner can use the commands (`MATE_DISCORD_OWNER_ID`, or the sole entry in `MATE_ALLOWED_USER_IDS`). The owner must be allowlisted. Discord settings control who sees the commands; mate checks who runs them.
+
+To add a voice-only server, use Discord’s Add to Server with the `bot` and `applications.commands` scopes. Grant the bot View Channel, Connect, and Speak in the voice channels. Add the server ID to the comma-separated `MATE_VOICE_GUILD_IDS` and restart mate to register its commands.
+
+The slash command picker shows command registration, not bot membership. If `/join` says to join a voice channel while you are in one, check the server’s member list for the bot. Extra servers have no text tasks, call threads, or transcript posts.
+
+Neither what people say nor mate’s spoken replies are copied into home call threads by default. Set `MATE_VOICE_TRANSCRIPT_REPLIES=true` to change the startup default, or use `/voice-transcript enabled:` to override it until restart. Without an option, the command reports the current setting. This only controls transcript posts. It does not stop live transcription, change what the speech provider retains, or prevent voice tasks from posting to the thread.
 
 A slash command is answered where only its user sees it; a mention is answered in its channel, and that channel gets the call's status lines. mate holds one call. It leaves when the owner leaves the channel, when the channel has nobody else in it, when asked, and when the bridge stalls.
 
@@ -124,9 +130,13 @@ While no `mate-voice` pod is linked, the commands answer that the bridge is not 
 
 The bridge can hear and speak itself, when `MATE_VOICE_ELEVENLABS_VOICE_ID` names a voice. `scribe.ts` streams each person's decoded voice to ElevenLabs Scribe as 48 kHz mono in 100 ms chunks, over one realtime WebSocket per speaker with the key in `MATE_VOICE_ELEVENLABS_KEY_FILE`, the read key, which holds `speech_to_text` and `text_to_speech`; the owner's session lives with the call and anyone else's closes after a minute of quiet and reopens at their next word; Scribe's VAD closes each utterance, and the bridge sends every partial and committed transcript to mate over the link, the speaker being the owner.
 
-`mouth.ts` speaks mate's reply through the text-to-speech multi-context WebSocket in that voice, on `MATE_VOICE_ELEVENLABS_TTS_MODEL`, one context per utterance: mate's `speak` deltas go up a clause or a sentence at a time, since the server voices each piece as it comes, and the audio comes back as 24 kHz mono in many small chunks.
+`mouth.ts` speaks mate's reply through the text-to-dialogue multi-context WebSocket in that voice, on `MATE_VOICE_ELEVENLABS_TTS_MODEL`, one context per utterance: mate's `speak` deltas go up a clause or a sentence at a time, since the server voices each piece as it comes, and the audio comes back as 24 kHz mono in many small chunks.
 
-Both files are Discord wrappers, Opus in and the 48 kHz stereo player out, around `packages/mate-voice-speech/`, which holds the Scribe and text-to-speech sessions, their URLs and message schemas, and the clause splitter. mate's browser calls in `apps/mate/src/web-call.ts` run the same sessions on raw PCM.
+Both files are Discord wrappers, Opus in and the 48 kHz stereo player out, around `packages/mate-voice-speech/`, which holds the Scribe and dialogue sessions, their URLs and message schemas, and the clause splitter. mate's browser calls in `apps/mate/src/web-call.ts` run the same sessions on raw PCM.
+
+Before starting a browser call, choose a **Voice profile** beside the call button. Each profile changes how mate phrases its spoken replies. Its `voiceEnv` setting in `apps/mate/src/voice-profiles.ts` can also select a distinct ElevenLabs voice.
+
+Without a profile voice, mate uses the person’s voice if set, or `MATE_WEB_VOICE_ID`. **Default voice** uses that same order and adds no style instructions. These settings apply only to browser calls.
 
 `playback.ts` plays each utterance as one stream through the same player as the join tone, in its turn in the queue: the stream starts once it holds `JITTER_MS` of audio, the chunks after it join the same resource, the player fills an underrun of up to `MAX_MISSED_FRAMES` frames with silence, and the context's final message ends the stream.
 
@@ -140,9 +150,9 @@ The other mode is ElevenLabs Speech Engine, when `MATE_VOICE_ELEVENLABS_ENGINE_I
 
 Each spoken turn arrives as the whole transcript so far. `speech-engine.ts` streams the voice lane's reply back in chunks tagged with the turn's id, and a newer turn aborts the reply under way. The voice lane in `voice-lane.ts` answers each turn on `MATE_VOICE_MODEL` at `MATE_VOICE_THINKING`, with a spoken-style prompt, within `MATE_VOICE_TIMEOUT_MS` for the whole turn, tool rounds included.
 
-A turn with no word from the model after `MATE_VOICE_FILLER_MS` opens with one short flat filler such as "One sec.", and a tool round the model starts before saying anything opens with "On it."; each is said at most once a turn, is part of the reply that the transcript records, and `0` turns the filler off.
+A turn with no word from the model after `MATE_VOICE_FILLER_MS` opens with one short flat filler such as "One sec.", and a tool round the model starts before saying anything opens with "On it."; each is said at most once a turn, is part of the spoken reply, and `0` turns the filler off.
 
-Its tools are in `voice-tools.ts` and run in mate's own process. A call has one thread in the text channel the join came from, opened at the call's first spoken line and registered with the threads; the owner's committed words and mate's replies are posted there as the call goes.
+Its tools are in `voice-tools.ts` and run in mate's own process. A home call has one thread in the text channel the join came from, opened at the call's first spoken line and registered with the threads; committed words are posted there, and spoken replies are copied only when enabled.
 
 `start_task` posts the task in that thread and runs it there as a typed message would, with the thread's sandbox, cards and Stop button, one task after another; `task_status` says whether each task started from the call still runs; `channel_members` lists who is in the voice channel by display name, username and roles, and who is talking, from the speaking events the bridge relays; `recall_threads` and `recall_thread` read mate's other threads.
 
@@ -295,3 +305,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `clusters/offsite/apps/mate/database.yaml`: the session store
 - `clusters/offsite/monitoring/mate-rules.yaml`: alerts, tested by `mise run k8s:check-rules`
 - `.github/containers.json`: the CD entries for both images
+
+## Reference
+
+- Decisions: [How Rowbutt works decisions](how-it-works/decisions.md)

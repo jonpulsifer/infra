@@ -1,7 +1,3 @@
-/**
- * The Kubernetes API calls mate makes, on Bun's `fetch` and `WebSocket`, with
- * `pods/exec` framing (`v4.channel.k8s.io`) turned into stdin/stdout streams.
- */
 import { dirname, resolve } from 'node:path';
 
 export const SA_DIR = '/var/run/secrets/kubernetes.io/serviceaccount';
@@ -22,10 +18,8 @@ export interface Credentials {
 export interface KubeConfig {
   readonly server: string;
   readonly namespace: string;
-  /** PEM bundle the server must chain to; absent means the system store. */
   readonly ca?: string;
   readonly insecure?: boolean;
-  /** Read per request: a projected ServiceAccount token rotates under a running pod. */
   readonly credentials: () => Promise<Credentials>;
 }
 
@@ -103,7 +97,6 @@ export interface ExecClose {
 
 export interface ExecStream {
   readonly stdout: ReadableStream<Uint8Array>;
-  /** Stays open for the life of the stream: v4 framing has no half-close, and kata-clh drops stdout after stdin EOF. */
   readonly stdin: WritableStream<Uint8Array>;
   readonly closed: Promise<ExecClose>;
   close(): void;
@@ -306,8 +299,6 @@ export async function discoverKube(
   return kubeconfigConfig(path, env.MATE_KUBE_CONTEXT?.trim() || undefined);
 }
 
-// Bun's WebSocket takes an options argument, but `lib.dom`'s declaration wins
-// over bun-types, and the DOM lib is loaded for `@discordjs/*`.
 type BunWebSocket = new (
   url: string | URL,
   options: Bun.WebSocketOptions,
@@ -366,7 +357,6 @@ export class Kube {
     return (await response.json()) as T;
   }
 
-  /** One bounded watch; the caller re-lists and re-watches when it ends. */
   async *watch<T>(
     path: string,
     query: Record<string, string>,
@@ -454,8 +444,6 @@ export class Kube {
       switch (bytes[0]) {
         case 1:
           if (payload.length > 0) {
-            // enqueue throws once the reader is cancelled, and nothing reads
-            // stdout after that.
             try {
               stdoutController.enqueue(payload);
             } catch {}
@@ -515,9 +503,6 @@ export class Kube {
     };
   }
 
-  // Bun reports a refused upgrade as a bare close, so a plain GET on the same
-  // URL fetches the reason: 403 is missing RBAC, 404 a gone pod, and 400
-  // "Upgrade request required" a live pod with the fault elsewhere.
   private async explainExec(url: URL, reason: string): Promise<string> {
     try {
       const response = await this.request(url.pathname + url.search);

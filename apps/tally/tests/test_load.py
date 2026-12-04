@@ -42,7 +42,6 @@ YNAB_HEADER = (
     '"Account","Flag","Date","Payee","Category Group/Category","Category Group",'
     '"Category","Memo","Outflow","Inflow","Cleared"'
 )
-# Two accounts, four categorised rows, one transfer pair, one uncategorised row.
 YNAB_ROWS = [
     '"Test Chequing","","2031-01-02","Fake Mart","Everyday: Groceries","Everyday","Groceries",'
     '"","$25.10","$0.00","Reconciled"',
@@ -58,7 +57,6 @@ YNAB_ROWS = [
     '"","$30.00","$0.00","Reconciled"',
     '"Test Visa","","2031-01-23","Mystery Vendor","","","","","$7.00","$0.00","Reconciled"',
 ]
-# The bank's own export of the chequing account: the same money, bank spellings, one row more.
 SCOTIA_ROWS = [
     "1/2/31,-25.10,-,POS Purchase,FAKE MART 0001",
     "1/15/31,1500.00,-,Payroll Deposit,EXAMPLE CORP",
@@ -127,7 +125,7 @@ def test_collect_opens_zips_sniffs_members_and_keeps_identity_names_out(finance,
         == "unreadable PDF"
     )
     assert reasons["Finances__junk.pdf"] == "unreadable PDF"
-    assert found.excluded == 1  # the CRA directory, pruned before descent
+    assert found.excluded == 1
     assert "secret.csv" not in shown
 
 
@@ -164,7 +162,6 @@ def test_batches_put_the_register_first_then_rows_by_date_then_statements():
     ]
     got = [[s.shown for s in b] for b in load.batches(sources)]
     assert got == [["Register.csv"], ["early.csv", "late.csv"], ["holdings.pdf"]]
-    # one group per shape, however the dates interleave
     mixed = [*sources, src("later.pdf", fmt="pdf", on=date(2031, 4, 1))]
     got = [[s.shown for s in b] for b in load.batches(mixed)]
     assert got == [["Register.csv"], ["early.csv", "late.csv"], ["later.pdf"], ["holdings.pdf"]]
@@ -180,17 +177,13 @@ def test_load_twice_adds_once_and_maps_the_bank_export_onto_the_register_account
     assert {"Test Chequing", "Test Visa"} <= set(names)
     assert names["Test Visa"].kind is AccountKind.credit
     assert names["Test Chequing"].kind is AccountKind.chequing
-    # the bank export landed in the register's chequing account: three duplicates, one new row
     assert first.accounts["Finances__Scotiabank__chq.csv"] == names["Test Chequing"].id
     (register, bank) = first.batches
     assert (register.added, bank.added) == (len(YNAB_ROWS), 1)
-    # the copy in the zip is a twin by content; of the export's 4 rows the register
-    # holds 2 by id, 1 matches fuzzily (dropped), 1 is new
     assert first.twins == 1
     assert (bank.files, bank.rows, bank.held, bank.new, bank.dropped) == (1, 4, 2, 2, 1)
     assert bank.unmatched_in_overlap == 0
     assert first.added == len(ledger.transactions) == len(YNAB_ROWS) + 1
-    # the owner's categories came along, and the rules they seed classified the bank spellings
     cats = {c.id for c in ledger.categories}
     by_desc = {t.descriptor: t for t in ledger.transactions}
     assert by_desc["Lantern Cafe"].category_id == "coffee"
@@ -200,7 +193,6 @@ def test_load_twice_adds_once_and_maps_the_bank_export_onto_the_register_account
     assert {r.match for r in ledger.rules} >= {"fake mart", "lantern cafe", "widget shop"}
     assert by_desc["MONTHLY FEE"].category_id == "uncategorized"
     assert [t for t in ledger.transactions if t.transfer_id]
-    # what disagreed: the junk PDF and the identity member, nothing else
     assert {s.name for s in first.skipped} == {
         "Finances__junk.pdf",
         "Finances__Scotiabank__2031 e-statements__Passport.pdf",
@@ -208,7 +200,7 @@ def test_load_twice_adds_once_and_maps_the_bank_export_onto_the_register_account
         "Finances__Scotiabank__2031 e-statements__manage.statements.pdfFilename.pdf",
     }
     assert first.unclear == [] and first.gaps == []
-    assert first.uncategorised == 2  # the mystery vendor and the monthly fee
+    assert first.uncategorised == 2
 
     second = run(finance, settings, http, dry_run=False)
     assert second.added == 0
@@ -286,9 +278,6 @@ def test_an_export_that_matches_two_accounts_waits_for_the_owner():
     assert (u.shown, set(u.candidates)) == ("chq.csv", {"a", "b"})
     assert got.chosen == {}
 
-    # a decision sticks to its key for the rest of the batch, so a later statement
-    # of the same card (a precise key: the file names its account) with no overlap
-    # lands in the same account
     card = load.Source(
         Path("card.csv"),
         "card.csv",
@@ -313,7 +302,6 @@ def test_an_export_that_matches_two_accounts_waits_for_the_owner():
     )
     assert both.chosen == {"card.csv": "b", "later.csv": "b"}
     assert both.decided == {"Bank:CARD-1": "b"}
-    # the overlap outranks memory: a second card whose rows sit in another account
     other = load.Source(
         Path("other.csv"),
         "other.csv",
@@ -328,8 +316,7 @@ def test_an_export_that_matches_two_accounts_waits_for_the_owner():
     forced = load.choose_accounts(
         [s], ledger, remembered={}, overrides={"chq.csv": "b"}, window_days=3
     )
-    assert forced.chosen == {"chq.csv": "b"} and forced.decided == {}  # a shape is not a card
-    # memory answers only when the rows say nothing
+    assert forced.chosen == {"chq.csv": "b"} and forced.decided == {}
     quiet = load.Source(
         Path("quiet.csv"),
         "quiet.csv",
@@ -561,9 +548,6 @@ def test_unpack_refuses_what_is_not_a_zip(tmp_path, settings):
     assert got.path is None and got.reason == "not a zip tally can open"
 
 
-# the command
-
-
 def test_the_load_command_reports_and_exits_3_when_a_file_needs_an_account(
     finance, settings, http, monkeypatch
 ):
@@ -576,7 +560,7 @@ def test_the_load_command_reports_and_exits_3_when_a_file_needs_an_account(
     runner = CliRunner()
 
     result = runner.invoke(cli.app, ["load", str(finance), "--dry-run"])
-    assert result.exit_code == 0, result.output  # junk files are listed, not counted
+    assert result.exit_code == 0, result.output
     assert "rows would be added" in result.output
     assert "Accounts decided" in result.output and "Test Chequing" in result.output
     assert "Not read" in result.output and "junk.pdf" in result.output

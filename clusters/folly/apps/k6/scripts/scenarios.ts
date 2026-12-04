@@ -2,7 +2,6 @@ import { check } from 'k6';
 import http from 'k6/http';
 import type { Options } from 'k6/options';
 
-// The TestRun's runner env sets these, so this file names no host.
 const targets = {
   app: __ENV.TARGET_APP_URL,
   control_plane: __ENV.TARGET_CONTROL_PLANE_URL,
@@ -49,7 +48,6 @@ export function control_plane() {
   hit(targets.control_plane);
 }
 
-// An unclaimed App name: the control plane's status page answers it with 404.
 export function edge() {
   hit(targets.edge, 404);
 }

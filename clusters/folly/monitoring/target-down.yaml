@@ -1,6 +1,4 @@
 ---
-# The chart's TargetDown without the Windows desktops, which are off by design.
-# windows-exporters.yaml alerts on a desktop agent that is broken.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

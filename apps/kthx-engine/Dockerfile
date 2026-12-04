@@ -1,7 +1,5 @@
 # syntax=docker/dockerfile:1
-# One image, two processes: `web` is the default command and the chart starts
-# `reconciler` with its own. The client ships as prebuilt files in dist/.
-FROM cgr.dev/chainguard/node:latest-dev@sha256:c29ceec5977bc1a11e164ce1799c7295d77055591b136c77ae22eacb840d8825 AS base
+FROM cgr.dev/chainguard/node:latest-dev@sha256:35a6eb96f6e34b540d0313255868648910d96a94486841744d01b4397dd92f86 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
 ENV BUN_INSTALL=/usr/local \
@@ -12,12 +10,11 @@ RUN apk add --no-cache bash curl unzip \
 
 FROM base AS pruner
 # renovate: datasource=npm depName=turbo
-ARG TURBO_VERSION=2.11.9
+ARG TURBO_VERSION=2.11.13
 WORKDIR /app
 COPY . .
 RUN bun x "turbo@${TURBO_VERSION}" prune kthx-engine --docker
 
-# Everything, so the client can be compiled.
 FROM base AS builder
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
@@ -26,33 +23,24 @@ RUN bun install --frozen-lockfile
 COPY --from=pruner /app/out/full/ .
 RUN bun run build --filter=kthx-engine
 
-# Production dependencies only, so no bundler or Tailwind. src/web/server.ts must
-# not import HTML; test/web/routes.test.ts enforces it.
 FROM base AS deps
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/bun.lock ./bun.lock
 RUN bun install --frozen-lockfile --production
 
-# First-party stand-in for the cosign and slsa-verifier CLIs.
 FROM ghcr.io/jonpulsifer/kthx-engine-verifier:latest@sha256:aa6def1fec3a94c3938df494bdecb838d68d7429f7ebc7ec711dcdac288769e2 AS supply-chain-tools
 
-FROM cgr.dev/chainguard/node:latest@sha256:7433beeb774f19e8b435f7028d2ceac9866b66b1b19ca90c433f39c44a7f531f AS runner
+FROM cgr.dev/chainguard/node:latest@sha256:d33f3c8d96a230358551e4fe707ea41aad4869cee6d139315e888daa455cda05 AS runner
 ENV NODE_ENV=production \
   PORT=3000
 WORKDIR /app
-# The chart runs uid 65532 on a read-only root filesystem, so files are copied
-# world-readable.
 COPY --from=deps --chmod=755 /app ./
 COPY --from=builder --chmod=755 /app/apps/kthx-engine/src ./apps/kthx-engine/src
 COPY --from=builder --chmod=755 /app/apps/kthx-engine/dist ./apps/kthx-engine/dist
-# `deps` has each workspace's package.json and symlink but no source, and the
-# server imports archive source at run time. `pruner` has no node_modules to copy.
 COPY --from=pruner --chmod=755 /app/out/full/packages/archive ./packages/archive
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=supply-chain-tools /spindrift-verifier /usr/local/bin/spindrift-verifier
-# Fail the build when a chart command's module is missing. @repo/archive is
-# checked through its node_modules symlink, the path the server resolves.
 RUN test -f /app/apps/kthx-engine/src/web/server.ts \
   && test -f /app/apps/kthx-engine/src/reconciler/main.ts \
   && test -f /app/apps/kthx-engine/src/db/migrate.ts \

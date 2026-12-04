@@ -1,12 +1,7 @@
-/**
- * `/api/mcp`: the framing, and that every tool is the `/api` handler behind it,
- * so tool writes carry the server's etags and stale ones are refused.
- */
 import { describe, expect, test } from 'bun:test';
 import { writes } from '../../server/limits.ts';
 import { ask, OWNER, withServer } from '../harness/server.ts';
 
-/** Written out here, so the server cannot define what is expected. */
 const TOOLS = [
   'site_info',
   'db_collections',
@@ -82,7 +77,6 @@ async function call(
   return { text: result.content[0]?.text ?? '', isError: result.isError };
 }
 
-/** A successful tool result, parsed. */
 async function json(
   site: Site,
   name: string,
@@ -238,7 +232,6 @@ describe('the tools', () => {
     expect(updated).toMatchObject({ title: 'first', done: true });
     expect(updated.etag).not.toBe(created.etag);
 
-    // Only the shared `/api/db` statement refuses a stale etag.
     const stale = await call(site, 'db_update', {
       collection: 'notes',
       id,
@@ -288,7 +281,6 @@ describe('the tools', () => {
 
   test('an argument never becomes path text', async () => {
     const site = await claimed('mcp-path');
-    // `new URL` would collapse `..` and `.` before the router splits the path.
     for (const collection of ['..', '.', 'a/b', 'Notes']) {
       const answer = await call(site, 'db_get', { collection, id: 'zzz' });
       expect(answer.isError).toBe(true);
@@ -307,7 +299,6 @@ describe('the tools', () => {
       collection: 'notes',
       doc: { title: 'one' },
     });
-    // A control character would throw out of `Headers` as a 500.
     for (const ifMatch of ['x\r\nX-Evil: 1', 'not-an-etag', 7]) {
       const answer = await call(site, 'db_update', {
         collection: 'notes',
@@ -336,9 +327,7 @@ describe('the tools', () => {
   test('reads are unmetered, writes spend the site bucket', async () => {
     const site = await claimed('mcp-meter');
     await json(site, 'db_create', { collection: 'notes', doc: { a: 1 } });
-    while (!writes.site.spend(site.name)) {
-      // drain this site's bucket
-    }
+    while (!writes.site.spend(site.name)) {}
     expect((await send(site, { method: 'ping' })).result).toEqual({});
     expect(
       (await call(site, 'db_query', { collection: 'notes' })).isError,

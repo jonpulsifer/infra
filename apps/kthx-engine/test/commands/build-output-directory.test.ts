@@ -1,5 +1,3 @@
-// A files build ships the directory the scope's kthx file names, read at the
-// build's commit.
 import { describe, expect, test } from 'bun:test';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
 import type {
@@ -43,7 +41,6 @@ const declaring = (outputDirectory: string) =>
     '',
   ].join('\n');
 
-/** Dispatches a files build of `site` at a commit holding `files`. */
 async function dispatchedOutputDirectory(
   files: Record<string, string>,
 ): Promise<string | null | undefined> {

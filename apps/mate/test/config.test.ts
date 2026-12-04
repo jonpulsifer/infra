@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 import {
   readBrainConfig,
   readConfig,
   readSandboxConfig,
 } from '../src/config.ts';
 import { TTL_MS } from '../src/lease.ts';
+
+const catalogSol = openaiCodexProvider()
+  .getModels()
+  .map((model) => model.id)
+  .filter((id) => /^gpt-\d+(?:\.\d+)*-sol$/.test(id))
+  .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+const expectedSol = `openai-codex/${catalogSol[0]}`;
 
 const minimal = {
   DISCORD_TOKEN: 'token',
@@ -83,7 +91,8 @@ describe('config from the environment', () => {
       api: 'https://api.elevenlabs.io',
       keyFile: '/run/key',
       voiceId: 'B3MaEpg3jVTwjxbDmLJE',
-      ttsModel: 'eleven_flash_v2_5',
+      profileVoiceIds: {},
+      ttsModel: 'eleven_v4_turbo',
       connectTimeoutMs: 10_000,
       scribeRedialCap: 5,
       idleMs: 300_000,
@@ -98,6 +107,24 @@ describe('config from the environment', () => {
         MATE_ELEVENLABS_API: 'http://api.test',
       }),
     ).toThrow('MATE_ELEVENLABS_API');
+  });
+
+  test('reads and validates independent browser call voice IDs', () => {
+    const env = {
+      ...minimal,
+      MATE_ELEVENLABS_KEY_FILE: '/run/key',
+      MATE_WEB_VOICE_ID: 'DefaultVoice0001',
+      MATE_WEB_NEWFOUNDLANDER_VOICE_ID: 'NewfoundlandVoice01',
+    };
+    expect(readConfig(env).voice.web?.profileVoiceIds).toEqual({
+      newfoundlander: 'NewfoundlandVoice01',
+    });
+    expect(() =>
+      readConfig({
+        ...env,
+        MATE_WEB_VILLAGE_QUEBECER_VOICE_ID: 'not an id',
+      }),
+    ).toThrow('MATE_WEB_VILLAGE_QUEBECER_VOICE_ID must be a voice id');
   });
 
   test('refuses a non-positive number', () => {
@@ -199,7 +226,7 @@ describe('config from the environment', () => {
         switchboard: null,
       },
       brain: {
-        model: 'openai-codex/gpt-6-sol',
+        model: expectedSol,
         thinking: 'medium',
         fallbackModel: 'opencode-go/qwen3.8-max',
         fallbackThinking: null,
@@ -346,7 +373,6 @@ describe('config from the environment', () => {
       repo: 'infra',
       extraRepos: [],
     });
-    // The sandbox gets the flag and never the App key.
     expect(
       readSandboxConfig({ ...minimal, MATE_GITHUB_APP_ID: '334190' }).github,
     ).toBe(true);
@@ -356,7 +382,6 @@ describe('config from the environment', () => {
       ).some((key) => /key|app/i.test(key)),
     ).toBe(false);
 
-    // A turn could outlive its hour-long installation token.
     expect(() =>
       readConfig({
         ...minimal,
@@ -390,7 +415,6 @@ describe('config from the environment', () => {
       mcp: [],
     });
 
-    // The CLI half alone, with the origin normalised the way the CLI does it.
     expect(
       halves({
         ...minimal,
@@ -401,7 +425,6 @@ describe('config from the environment', () => {
       mcp: [],
     });
 
-    // Google federation is its own switch, with names that default.
     expect(
       halves({ ...minimal, MATE_KTHX_GCP_AUDIENCE: ' //iam/pool/provider ' })
         .cli.gcp,
@@ -423,7 +446,6 @@ describe('config from the environment', () => {
       credentialsConfigMap: 'other-cm',
     });
 
-    // The MCP half alone: mate holds the token, and the sandbox sees none of it.
     expect(
       halves({
         ...minimal,
@@ -445,7 +467,6 @@ describe('config from the environment', () => {
     }
   });
 
-  // A spare holds a whole sandbox's memory.
   test('keeps no warm spares unless a number is given', () => {
     const spares = (env: Record<string, string>) =>
       readConfig(env).sandbox.spares;
@@ -457,8 +478,9 @@ describe('config from the environment', () => {
     );
   });
 
-  test('the model is provider/model, and gpt-6-sol unless told otherwise', () => {
-    expect(readBrainConfig({}).model).toBe('openai-codex/gpt-6-sol');
+  test('the model is provider/model, and the newest catalog Sol unless told otherwise', () => {
+    expect(catalogSol.length).toBeGreaterThan(0);
+    expect(readBrainConfig({}).model).toBe(expectedSol);
     expect(
       readBrainConfig({ MATE_MODEL: ' opencode-go/qwen3.8-flash ' }).model,
     ).toBe('opencode-go/qwen3.8-flash');

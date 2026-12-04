@@ -6,7 +6,6 @@
 (buildGoModule.override { go = go_1_27; }) {
   pname = "fleetd";
   version = "0.0.1";
-  # go.mod replaces pkcs11signer with ../../packages/pkcs11signer, so the source is rooted at the repo.
   src = lib.fileset.toSource {
     root = ../..;
     fileset = lib.fileset.unions [
@@ -23,15 +22,12 @@
     ];
   };
   modRoot = "apps/fleetd";
-  vendorHash = "sha256-GX+zuWmCJqLLIGnmtwCaA9uFeo+ru300qqWLt4Z2d30=";
+  vendorHash = "sha256-V52LyfDx+vor4XZOnpFaCfiJ7wisn/6Y/x+EsrNcgWI=";
   subPackages = [
     "."
     "cmd/tink-attest"
   ];
-  # cgo loads a PKCS#11 module such as ykcs11 for the DevID CA key on its token.
   env.CGO_ENABLED = "1";
-  # The software-TPM tests need the simulator's C sources, which vendoring drops; the go workflow
-  # runs them with cgo, and this check runs the rest without.
   preCheck = "export CGO_ENABLED=0";
 
   meta = {

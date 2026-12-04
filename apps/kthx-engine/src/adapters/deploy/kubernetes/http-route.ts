@@ -1,8 +1,3 @@
-/**
- * Whether the gateway serves the routes a release rendered. A ready release
- * says Helm applied them, not that any gateway accepted them: a route with
- * `ResolvedRefs=False` answers 503 behind a green HelmRelease.
- */
 import type { KubernetesObject } from './api.ts';
 
 export const HTTP_ROUTE = {
@@ -11,7 +6,6 @@ export const HTTP_ROUTE = {
   plural: 'httproutes',
 } as const;
 
-/** Both must hold on every parent, or some request is not served. */
 const REQUIRED = ['Accepted', 'ResolvedRefs'] as const;
 
 interface ParentRef {
@@ -32,7 +26,6 @@ interface RouteParentStatus {
   conditions?: RouteCondition[];
 }
 
-/** `null` when every route is served by every gateway it names. */
 export function unroutable(routes: readonly KubernetesObject[]): string | null {
   if (routes.length === 0) {
     return 'the release rendered no HTTPRoute for this Component yet';

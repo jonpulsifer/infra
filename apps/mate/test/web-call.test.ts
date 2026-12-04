@@ -17,7 +17,8 @@ const CONFIG: WebVoiceConfig = {
   api: 'https://api.test',
   keyFile: '/nonexistent/key',
   voiceId: 'DefaultVoice0001',
-  ttsModel: 'eleven_flash_v2_5',
+  profileVoiceIds: { newfoundlander: 'NewfoundlandVoice01' },
+  ttsModel: 'eleven_v4_turbo',
   connectTimeoutMs: 50,
   scribeRedialCap: 0,
   idleMs: 5 * 60_000,
@@ -70,7 +71,6 @@ class Browser implements CallSocket {
   }
 }
 
-/** A lane that says its words in order, waiting on `gate` before each after the first. */
 function lane(words: string[], gate?: Promise<void>): VoiceLane {
   return {
     async *reply(_turns, signal) {
@@ -119,7 +119,7 @@ function harness(laneFor: VoiceLane | null = lane(['Sure. '])) {
     return { call, browser };
   };
   const scribe = () => sockets.find((s) => s.url.includes('speech-to-text'));
-  const tts = () => sockets.find((s) => s.url.includes('text-to-speech'));
+  const tts = () => sockets.find((s) => s.url.includes('text-to-dialogue'));
   return { calls, clock, log, sockets, lines, open, scribe, tts };
 }
 
@@ -160,8 +160,10 @@ describe('a browser call', () => {
     ]);
     expect(browser.of('saying')).toEqual([{ type: 'saying', text: 'Sure. ' }]);
     const tts = h.tts();
-    expect(tts?.url).toContain('/v1/text-to-speech/BensVoice00001/');
-    expect(tts?.sent.some((m) => m.text === 'Sure. ')).toBe(true);
+    expect(tts?.url).toContain('/v1/text-to-dialogue/multi-stream-input');
+    expect(tts?.sent.some((m) => JSON.stringify(m).includes('Sure. '))).toBe(
+      true,
+    );
     const audio = Buffer.from([1, 0, 2, 0, 3, 0]);
     tts?.receive({ audio: audio.toString('base64'), contextId: 'u1' });
     expect(browser.audio).toEqual([audio]);
@@ -177,8 +179,35 @@ describe('a browser call', () => {
     await settle();
     h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
     await settle();
-    expect(h.tts()?.url).toContain(`/v1/text-to-speech/${CONFIG.voiceId}/`);
+    expect(h.tts()?.url).toContain('/v1/text-to-dialogue/multi-stream-input');
   });
+
+  test.each([
+    ['newfoundlander', 'NewfoundlandVoice01'],
+    ['village-quebecer', BEN.voiceId],
+    [null, BEN.voiceId],
+  ] as const)(
+    'voice profile %s selects audio voice %s',
+    async (voiceProfile, voiceId) => {
+      const h = harness();
+      h.calls.open({
+        person: BEN,
+        thread: 't-ben',
+        socket: new Browser(),
+        voiceProfile,
+        work: null,
+        transcript: () => {},
+      });
+      await settle();
+      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+      await settle();
+      expect(h.tts()?.sent).toContainEqual(
+        expect.objectContaining({
+          inputs: [{ text: 'Sure. ', voice_id: voiceId }],
+        }),
+      );
+    },
+  );
 
   test('words over mate hush the browser and the voice, and the call keeps only what was voiced', async () => {
     let release = () => {};
@@ -204,7 +233,6 @@ describe('a browser call', () => {
     await settle();
     tts?.receive({ audio: 'AQA=', contextId: 'u1' });
     expect(browser.audio).toHaveLength(1);
-    // A second partial of the same utterance is not another barge-in.
     h.scribe()?.receive({ message_type: 'partial_transcript', text: 'wait a' });
     expect(call.counts.bargeIns).toBe(1);
   });
@@ -223,41 +251,52 @@ describe('a browser call', () => {
     expect(call.counts.bargeIns).toBe(0);
   });
 
-  test('the lane speaks to the person by name, with the thread’s tools and no channel roster', async () => {
-    const seen: { tools: string[]; prompt?: string }[] = [];
-    const h = harness({
-      async *reply(_turns, _signal, _id, tools = [], say = {}) {
-        seen.push({
-          tools: tools.map((tool) => tool.name),
-          ...(say.prompt ? { prompt: say.prompt } : {}),
-        });
-        yield 'Okay. ';
-      },
-    });
-    const browser = new Browser();
-    h.calls.open({
-      person: ANNA,
-      thread: 't-anna',
-      socket: browser,
-      work: {
-        startTask: async () => 't-anna',
-        threadState: () => 'idle',
-        recall: null,
-        now: () => h.clock.now(),
-      },
-      transcript: () => {},
-    });
-    await settle();
-    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
-    await settle();
-    expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
-    expect(seen[0]?.prompt).toContain('browser voice call with Anna');
-  });
+  test.each([
+    [null, 'plain spoken English'],
+    ['village-quebecer', 'Never switch to a fully French sentence or reply'],
+    ['newfoundlander', 'hooks in your line'],
+  ] as const)(
+    'the lane gets voice profile %s and retains the thread’s tools',
+    async (voiceProfile, direction) => {
+      const seen: { tools: string[]; prompt?: string }[] = [];
+      const h = harness({
+        async *reply(_turns, _signal, _id, tools = [], say = {}) {
+          seen.push({
+            tools: tools.map((tool) => tool.name),
+            ...(say.prompt ? { prompt: say.prompt } : {}),
+          });
+          yield 'Okay. ';
+        },
+      });
+      const browser = new Browser();
+      h.calls.open({
+        person: ANNA,
+        thread: 't-anna',
+        socket: browser,
+        voiceProfile,
+        work: {
+          startTask: async () => 't-anna',
+          threadState: () => 'idle',
+          recall: null,
+          now: () => h.clock.now(),
+        },
+        transcript: () => {},
+      });
+      await settle();
+      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+      await settle();
+      expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
+      expect(seen[0]?.prompt).toContain('browser voice call with Anna');
+      expect(seen[0]?.prompt).toContain(direction);
+      if (!voiceProfile) expect(seen[0]?.prompt).not.toContain('playful');
+    },
+  );
 
-  test('says how work it started went once the thread settles', async () => {
+  test('a restarted call on the same thread hears the exact pending task result', async () => {
     let round = 0;
+    const complete: ((result: string | null) => void)[] = [];
     const h = harness({
-      async *reply(_turns, _signal, _id, tools = []) {
+      async *reply(turns, _signal, _id, tools = []) {
         round += 1;
         if (round === 1) {
           await tools
@@ -266,6 +305,11 @@ describe('a browser call', () => {
           yield 'Started. ';
           return;
         }
+        expect(
+          turns.some((turn) =>
+            turn.content.includes('Clear skies in Halifax.'),
+          ),
+        ).toBe(true);
         yield 'It is sunny.';
       },
     });
@@ -275,7 +319,10 @@ describe('a browser call', () => {
       thread: 't-anna',
       socket: browser,
       work: {
-        startTask: async () => 't-anna',
+        startTask: async (_task, result) => {
+          complete.push(result);
+          return 't-anna';
+        },
         threadState: () => 'idle',
         recall: null,
         now: () => h.clock.now(),
@@ -288,12 +335,18 @@ describe('a browser call', () => {
       text: 'check the weather',
     });
     await settle();
-    h.calls.onThreadSettled('elsewhere');
-    await settle();
     expect(round).toBe(1);
-    h.calls.onThreadSettled('t-anna');
+    const replacement = new Browser();
+    h.calls.open({
+      person: ANNA,
+      thread: 't-anna',
+      socket: replacement,
+      work: null,
+      transcript: () => {},
+    });
+    complete[0]?.('Clear skies in Halifax.');
     await settle();
-    expect(browser.of('saying').at(-1)).toEqual({
+    expect(replacement.of('saying').at(-1)).toEqual({
       type: 'saying',
       text: 'It is sunny.',
     });
@@ -422,6 +475,7 @@ describe('the /talk handlers', () => {
       },
       ANNA,
       't-anna',
+      'village-quebecer',
     );
     expect(answer).toBeUndefined();
     expect(handlers.available()).toBe(true);
@@ -429,6 +483,7 @@ describe('the /talk handlers', () => {
       kind: 'talk',
       person: ANNA,
       thread: 't-anna',
+      voiceProfile: 'village-quebecer',
     });
     const sent: (string | Uint8Array)[] = [];
     let closed: string | null = null;

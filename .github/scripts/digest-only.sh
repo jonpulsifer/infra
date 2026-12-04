@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Exits 0 when every file is a CD deploy target in .github/containers.json that
-# differs only at its first-party image digest line and still pins one. A chart
-# that splits the image into `repository:` and `tag:` pins the digest on the
-# `tag:` line, so that form counts too.
-# usage: digest-only.sh <base> <head> <file>...
 
 set -euo pipefail
 
@@ -19,7 +14,5 @@ done < <(jq -r '.deploy[][]' .github/containers.json)
 for f in "$@"; do
   [[ -n "${targets[$f]:-}" ]] || exit 1
   git diff --quiet --ignore-matching-lines="$re" "$base" "$head" -- "$f" || exit 1
-  # Read through a process substitution: under pipefail, `grep -q` closing the
-  # pipe early would fail a match with SIGPIPE.
   grep -Eq "$re" < <(git show "$head:$f" 2>/dev/null) || exit 1
 done

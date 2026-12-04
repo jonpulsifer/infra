@@ -12,7 +12,6 @@ import {
   stopTelemetry,
 } from '../src/telemetry.ts';
 
-/** The histogram bucket bounds as sent on the wire. */
 function boundsOf(body: string, metric: string): number[] {
   const payload = JSON.parse(body) as {
     resourceMetrics: {
@@ -64,7 +63,6 @@ describe('the OTLP endpoint', () => {
 describe('the SDK', () => {
   test('registers nothing without an endpoint, so a test run exports nothing', async () => {
     expect(startTelemetry({}, silentLog)).toBe(false);
-    // Idempotent and safe with nothing started: the exit path calls it blind.
     await stopTelemetry();
   });
 
@@ -78,8 +76,6 @@ describe('the SDK', () => {
       },
     });
     try {
-      // Minted before the SDK starts: the metrics API has no re-binding proxy,
-      // so getInstruments must re-mint once the provider changes.
       getInstruments().turnStarted('operator', 'interactive');
       expect(
         startTelemetry(
@@ -104,7 +100,6 @@ describe('the SDK', () => {
       getInstruments().primaryFailed('transient');
       getInstruments().primaryUp(false);
       getInstruments().inboundDropped('slack', 'stale');
-      // The exit flush carries the last counters out before the 15 s export interval.
       await stopTelemetry();
     } finally {
       collector.stop(true);
@@ -116,21 +111,16 @@ describe('the SDK', () => {
     const sent = bodies[0] ?? '';
     expect(sent).toContain('mate_gateway_closes_total');
     expect(sent).toContain('4004');
-    // The collector's Prometheus exporter leaves names in this form alone.
     expect(sent).toContain('mate_mint_duration_milliseconds');
     expect(sent).toContain('mate_exec_open_milliseconds');
-    // The names MateChatGPTSignedOut and MateChatGPTTokenNotRefreshing read.
     expect(sent).toContain('mate_chatgpt_signed_in');
     expect(sent).toContain('mate_chatgpt_token_expiry_seconds');
-    // The names MateModelPrimaryFailing and the dashboard read.
     expect(sent).toContain('mate_model_routes_total');
     expect(sent).toContain('mate_model_primary_failures_total');
     expect(sent).toContain('mate_model_primary_up');
     expect(sent).toContain('mate_inbound_dropped_total');
     expect(sent).not.toContain('mate_attach_duration_milliseconds');
-    // The resource attribute the collector turns into the `exported_job` label.
     expect(sent).toContain('service.name');
-    // Without these views the SDK's default buckets stop at 10 000 ms, below the mint above.
     expect(boundsOf(sent, 'mate_mint_duration_milliseconds')).toEqual([
       ...MINT_BOUNDARIES,
     ]);
@@ -149,7 +139,6 @@ describe('the SDK', () => {
 
 describe('the fatal close codes', () => {
   test('are exactly the ones the PrometheusRule calls configuration errors', () => {
-    // The alert matches `fatal="true"`, but its description names these codes.
     expect([...FATAL_CLOSE_CODES].sort((a, b) => a - b)).toEqual([
       4004, 4010, 4011, 4012, 4013, 4014,
     ]);

@@ -1,7 +1,3 @@
-/**
- * Runs the hosted route's report step as the workflow file ships it, with a
- * `docker` shim on `PATH` so the base-digest probe never leaves the machine.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   chmod,
@@ -25,20 +21,14 @@ const REPORT_STEP = 'Report what was built';
 const BUNDLE_DIGEST = `sha256:${'b'.repeat(64)}`;
 const IMAGE_DIGEST = `sha256:${'a'.repeat(64)}`;
 const DESTINATION = 'ghcr.io/jonpulsifer/spindrift/demo/web';
-/** The report carries one reference per destination registry. */
 const AR_DESTINATION =
   'northamerica-northeast1-docker.pkg.dev/trusted-builds/i/demo/web';
 const DESTINATIONS = [DESTINATION, AR_DESTINATION];
 
 const BASE_DIGEST = `sha256:${'c'.repeat(64)}`;
 
-/**
- * An absent `docker` and an unreachable registry look the same to the step:
- * no stdout and a non-zero exit.
- */
 const UNREACHABLE = 'exit 1';
 
-/** Buildx names the base in a package URL, so its digest reads `sha256%3A…`. */
 const PROVENANCE = `cat <<'JSON'
 {"SLSA":{"materials":[{"uri":"pkg:docker/library/alpine@${BASE_DIGEST.replace(':', '%3A')}?platform=linux%2Famd64"}]}}
 JSON`;
@@ -54,17 +44,12 @@ async function reportScript(): Promise<string> {
   return step.run;
 }
 
-/**
- * Only `docker` is shimmed, because the step's `jq`, `grep` and `sed` parsing
- * is what is under test.
- */
 async function runReportStep(docker: string = UNREACHABLE) {
   const directory = await mkdtemp(join(tmpdir(), 'kthx-engine-report-'));
   try {
     const script = join(directory, 'report.sh');
     await writeFile(script, await reportScript());
 
-    // The argv log tells a probe that answered null from one that never ran.
     const argv = join(directory, 'docker-argv');
     const bin = join(directory, 'bin');
     await mkdir(bin, { recursive: true });
@@ -73,8 +58,6 @@ async function runReportStep(docker: string = UNREACHABLE) {
       `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >> ${JSON.stringify(argv)}\n${docker}\n`,
     );
     await chmod(join(bin, 'docker'), 0o755);
-    // GitHub runs `run:` blocks under bash, and the step's `set -o pipefail` is
-    // not a legal option in dash.
     const child = Bun.spawn(['bash', script], {
       stdout: 'pipe',
       stderr: 'pipe',
@@ -115,8 +98,6 @@ describe('the hosted route reports a statement admission can read', () => {
     expect(report).not.toBeNull();
     expect(report?.bundleDigest).toBe(BUNDLE_DIGEST);
     expect(report?.digest).toBe(IMAGE_DIGEST);
-    // In destination order, since a Target that declares no reachable
-    // registries gets `refs[0]`.
     expect(report?.refs).toEqual(
       DESTINATIONS.map((destination) => `${destination}@${IMAGE_DIGEST}`),
     );
@@ -152,14 +133,11 @@ describe('the hosted route reports a statement admission can read', () => {
     expect(
       statement.predicate.buildDefinition.externalParameters.bundleDigest,
     ).toBe(BUNDLE_DIGEST);
-    // in-toto digests are bare hex; the verifier re-adds the prefix.
     expect(statement.subject[0]?.digest.sha256).toBe(
       IMAGE_DIGEST.replace('sha256:', ''),
     );
     expect(statement.predicateType).toBe('https://slsa.dev/provenance/v1');
 
-    // The verifier's `--builder-id` comes from the route profile, so the
-    // workflow and this constant must agree.
     const route = new GitHubActionsBuildRoute({
       name: 'hosted',
       host: {} as never,

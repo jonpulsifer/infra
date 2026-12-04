@@ -8,10 +8,6 @@ metadata:
     app.kubernetes.io/name: spire-agent
     app.kubernetes.io/part-of: spire
   annotations:
-    # The agent reads its config only at startup, and the init container picks
-    # its node attestor then. Only a first attestation reads spire-bundle,
-    # which spore rewrites on every CA rotation, so a bundle change restarts no
-    # agent.
     configmap.reloader.stakater.com/reload: spire-agent,spire-attest
 spec:
   selector:
@@ -26,22 +22,15 @@ spec:
         app.kubernetes.io/part-of: spire
     spec:
       serviceAccountName: spire-agent
-      # The workload attestor maps a caller's PID to its pod through the host's
-      # /proc, and reaches the kubelet at <node name>:10250.
       hostPID: true
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       priorityClassName: system-node-critical
-      # The Talos root labels the nodes whose TPM 2.0 is on.
       nodeSelector:
         lolwtf.ca/tpm: "true"
       initContainers:
-        # Fetches the node's LDevID from the attest service by SMBIOS serial
-        # and renders agent.conf with tpm_devid, or with the EK attestor when
-        # ATTEST_URL is empty or the LDevID is missing or does not check out.
         - name: devid-init
-          # One literal with the agent's image, which CD rewrites.
-          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:322391528aaa403e47a71112c8162e2e99176a08b3f3ebb5083d01a807afad1a
+          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:ba7f1ccde9fe609c8d6571056e7600dc82d214bebd02e83b722367d3b81a8b0f
           imagePullPolicy: IfNotPresent
           command: ["/opt/spire/bin/spire-devid-init"]
           env:
@@ -55,7 +44,6 @@ spec:
                   name: spire-attest
                   key: ATTEST_URL
                   optional: true
-          # product_serial is 0400 root.
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -82,10 +70,7 @@ spec:
               mountPath: /run/spire/agent
       containers:
         - name: spire-agent
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/spire-agent-tpm…@sha256:` string, so keep it one
-          # literal. The zero digest stands until main builds the first image.
-          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:322391528aaa403e47a71112c8162e2e99176a08b3f3ebb5083d01a807afad1a
+          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:ba7f1ccde9fe609c8d6571056e7600dc82d214bebd02e83b722367d3b81a8b0f
           imagePullPolicy: IfNotPresent
           args: ["-config", "/run/spire/agent/agent.conf"]
           env:
@@ -109,8 +94,6 @@ spec:
               port: health
             initialDelaySeconds: 5
             periodSeconds: 30
-          # The device cgroup refuses /dev/tpmrm0 to anything less than
-          # privileged, and the node is 0600 root.
           securityContext:
             privileged: true
             runAsUser: 0
@@ -141,8 +124,6 @@ spec:
         - name: config
           configMap:
             name: spire-agent
-        # The rendered agent.conf and the LDevID files. The blobs are wrapped
-        # by this TPM's SRK, so they are useless anywhere else.
         - name: agent-config
           emptyDir:
             medium: Memory
@@ -151,8 +132,6 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
-        # The SMBIOS system serial, Talos's SystemInformation serialnumber.
-        # /sys/class/dmi/id links here.
         - name: dmi
           hostPath:
             path: /sys/devices/virtual/dmi/id
@@ -160,8 +139,6 @@ spec:
         - name: bundle
           configMap:
             name: spire-bundle
-        # The agent's key and SVID survive a restart, so a new pod resumes
-        # without attesting again.
         - name: data
           hostPath:
             path: /var/lib/spire-agent
@@ -170,8 +147,6 @@ spec:
           hostPath:
             path: /run/spire/sockets
             type: DirectoryOrCreate
-        # Only the resource-managed node. Without /dev/tpm0 the agent cannot
-        # bypass the kernel's resource manager.
         - name: tpmrm0
           hostPath:
             path: /dev/tpmrm0

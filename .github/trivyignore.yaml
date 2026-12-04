@@ -1,9 +1,3 @@
-# Loaded by .github/workflows/trivy.yml through TRIVY_IGNOREFILE. Paths are
-# relative to scan-ref, and only the scheduled or dispatched scan of the
-# repository root matches these globs. A pull request scans each changed
-# directory, so a waived Dockerfile at the top of that directory is just
-# `Dockerfile` there and its finding shows in that run's summary. A bare
-# `Dockerfile` glob would waive the check for every Dockerfile.
 misconfigurations:
   - id: AVD-KSV-0024
     paths: ["**/pbx.yaml"]
@@ -14,7 +8,6 @@ misconfigurations:
   - id: AVD-KSV-0118
     paths: ["**/pbx.yaml"]
     statement: "Asterisk telephony container runs as root by design."
-  # One file only, so other hostNetwork DaemonSets still fail.
   - id: AVD-KSV-0009
     paths: ["**/iperf3/iperf3-daemonset.yaml"]
     statement: "netbench iperf3 server needs hostNetwork to benchmark per-node VLAN paths."

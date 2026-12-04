@@ -1,8 +1,3 @@
-/**
- * `destroyDatastore` tears a Datastore down and deletes its row. It refuses
- * while attached, and the adapter call comes first, so a refused teardown
- * changes nothing.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { datastores } from '../../db/schema.ts';
@@ -26,7 +21,6 @@ export type DestroyDatastoreInput = z.infer<typeof destroyDatastoreInput>;
 export interface DestroyDatastoreResult {
   readonly datastoreId: string;
   readonly name: string;
-  /** False when only the row was removed: external, or never provisioned. */
   readonly destroyed: boolean;
 }
 
@@ -52,8 +46,6 @@ export const destroyDatastore: Command<
     );
   }
 
-  // An external Datastore is someone else's database, and one with no ref was
-  // never provisioned: both lose only the row.
   const ref = datastore.provenance === 'external' ? null : datastore.ref;
   if (ref !== null) {
     const target = await datastoreSurfaceTargetOf(context.db, datastore.vessel);

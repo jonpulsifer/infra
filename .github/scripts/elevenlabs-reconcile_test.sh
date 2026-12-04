@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Runs clusters/offsite/apps/elevenlabs/reconcile.sh against the desired files
-# in git with `curl` stubbed: the stub answers each ElevenLabs endpoint from a
-# fixture directory and logs the shape of every request, never a value.
 
 set -euo pipefail
 
@@ -45,11 +42,6 @@ assert_lacks() {
 stubs="$work/stubs"
 mkdir -p "$stubs"
 
-# The URL is the last argument and the body arrives on stdin, the way
-# reconcile.sh's call() invokes curl. A PATCH updates the fixture the way the
-# API would read it back: a password becomes has_auth_credentials, and with
-# STUB_DROP_AUTH=1 the inbound trunk reads back without it, the way a rejected
-# credential does.
 cat >"$stubs/curl" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -147,9 +139,6 @@ STUB
 chmod +x "$stubs/curl"
 export PATH="$stubs:$PATH"
 
-# The live account as the fixtures start: the troll agent exists and matches
-# git, the number is bound to it with inbound credentials and has no outbound
-# trunk. Every case starts from a fresh copy.
 pristine="$work/pristine"
 mkdir -p "$pristine"
 number_id=$(jq -r .phone_number_id "$desired/phone-number.json")
@@ -159,9 +148,6 @@ jq '. + {agent_id: "agent_troll1"}' "$desired/agents/pbx-troll.json" >"$pristine
 jq '{phone_number_id, assigned_agent: {agent_id: "agent_troll1"},
      inbound_trunk: (.inbound_trunk_config + {has_auth_credentials: true, username: "in-user"}),
      outbound_trunk: null}' "$desired/phone-number.json" >"$pristine/number.json"
-# The outbound number dials out only: its trunk matches git and holds the
-# sub-account login.
-# No Speech Engine exists live until a write run creates mate's.
 jq -n '{speech_engines: [], has_more: false}' >"$pristine/engines.json"
 out_id=$(jq -r .phone_number_id "$desired/outbound-number.json")
 jq '{phone_number_id, assigned_agent: null, inbound_trunk: null,
@@ -170,8 +156,6 @@ jq '{phone_number_id, assigned_agent: null, inbound_trunk: null,
 
 export STUB_DIR="$work/live" STUB_LOG="$work/requests.log"
 
-# run_case DESIRED_DIR [VAR=value]... runs the reconciler once from fresh
-# fixtures, into $out (both streams), $status and $requests.
 run_case() {
   local dir=$1
   shift
@@ -208,8 +192,6 @@ assert_contains 'the engine is created with the write key' "$requests" 'POST /v1
 assert_contains 'the engine body carries the ws_url and the formats' "$requests" 'speech_engine.ws_url'
 assert_contains 'the engine body carries the formats' "$requests" 'asr.user_input_audio_format'
 
-# With the engine live and matching git, a write run patches nothing; a drifted
-# leaf is patched.
 engine_live="$pristine/engine-seng_live.json"
 jq '. + {speech_engine_id: "seng_live"}' "$desired/speech-engines/mate.json" >"$engine_live"
 jq -n '{speech_engines: [{speech_engine_id: "seng_live", name: "mate"}], has_more: false}' >"$pristine/engines.json"
@@ -366,8 +348,6 @@ assert_equal 'a number bound to an undeclared agent fails before any write' 1 "$
 assert_contains 'a number bound to an undeclared agent is refused' "$out" 'binds an agent that'
 assert_lacks 'a number bound to an undeclared agent sends no PATCH' "$requests" 'PATCH '
 
-# The persona leaves are edited live: a prompt or a voice that differs from
-# the file is reported and left, and never in a PATCH.
 cp "$pristine/agent-agent_troll1.json" "$work/troll.base.json"
 jq '.conversation_config.agent.prompt.prompt = "edited in the dashboard" | .conversation_config.tts.stability = 0.9' \
   "$work/troll.base.json" >"$pristine/agent-agent_troll1.json"
@@ -393,9 +373,6 @@ assert_lacks 'the agent PATCH carries no prompt text' "$patch" 'conversation_con
 assert_lacks 'the agent PATCH carries no tts leaf' "$patch" 'conversation_config.tts'
 cp "$work/troll.base.json" "$pristine/agent-agent_troll1.json"
 
-# ElevenLabs expands the mission criterion's schedule and adds evaluation
-# defaults on read. Git declares that read-back shape so a healthy job does
-# not repeatedly PATCH and fail its post-write check.
 jq '.agents += [{agent_id: "agent_mission", name: "pbx-mission"}]' \
   "$pristine/agents.json" >"$pristine/next.json"
 mv "$pristine/next.json" "$pristine/agents.json"

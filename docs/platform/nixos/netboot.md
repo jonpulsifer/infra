@@ -59,3 +59,4 @@ A failed publisher freezes the fallback at the last published image until spore'
 - [Talos boot](talos-boot.md)
 - [Change the forge EEPROM](../../runbooks/change-the-forge-eeprom.md)
 - [Lab DNS and time](../network/ingress-and-dns.md#lab-dns-and-time)
+- Decisions: [Netboot decisions](netboot/decisions.md)

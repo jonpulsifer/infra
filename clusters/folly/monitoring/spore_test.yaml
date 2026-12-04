@@ -1,14 +1,10 @@
 ---
-# promtool tests for the tsidp tripwire alerts in spore.yaml, run by `mise run k8s:check-rules`.
 rule_files:
   - spore.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # A refused /authorize over Funnel at minute 5, a refused /token (invalid_client) at minute 20,
-  # invalid_grant refusals on /token from minute 5, and a scanner hitting / over Funnel every
-  # minute throughout (path="other"); the last two do not alert.
   - interval: 1m
     input_series:
       - series: 'tsidp_refused_requests_total{instance="spore",via="funnel",path="authorize",error="other"}'
@@ -63,7 +59,6 @@ tests:
         alertname: TsidpTripwiresStale
         exp_alerts: []
 
-  # The success stamp stops moving at minute 5.
   - interval: 1m
     input_series:
       - series: 'tsidp_tripwires_last_success_timestamp_seconds{instance="spore"}'

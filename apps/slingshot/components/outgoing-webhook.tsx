@@ -39,9 +39,6 @@ import {
 } from '@/lib/request-draft';
 import type { Webhook } from '@/lib/types';
 
-// The compose-and-send form. It holds the draft; lib/request-draft converts it
-// and builds the request. Every send goes through sendOutgoingWebhookAction.
-
 interface OutgoingWebhookProps {
   projectSlug: string;
   webhookToResend?: Webhook | null;

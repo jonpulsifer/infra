@@ -38,7 +38,6 @@ describe('every manifest value is reachable', () => {
   });
 
   test('a nested key is reached by its own path', () => {
-    // Dotted paths let a Zod issue land on the input that caused it.
     expect(markup).toContain('name="dns.zones.0.name"');
     expect(markup).toContain('name="targets.0.vessel"');
   });
@@ -49,8 +48,6 @@ describe('every manifest value is reachable', () => {
   });
 
   test('the page states what saving does, and it is not a card', () => {
-    // Every top-level key has structure, so no card of plain fields exists to
-    // carry the save sentence.
     expect(
       manifestFields().every(
         (field) => field.node.kind === 'object' || field.node.kind === 'array',
@@ -66,7 +63,6 @@ describe('every manifest value is reachable', () => {
   });
 
   test('a nullable key can be said to be absent', () => {
-    // `auth.gateway` is null in the fixture, which is a stated answer, not a blank.
     expect(markup).toContain('name="auth.gateway--present"');
     expect(markup).toContain('Stated as none');
   });
@@ -124,7 +120,6 @@ describe('a refusal reads as what it is', () => {
   });
 
   test('a success names the Targets the write reconciled', () => {
-    // Writing a manifest is the one act that creates a Target nobody named.
     const markup = screen({
       outcome: { kind: 'saved', targets: ['cluster', 'cloud-cloudrun'] },
     });
@@ -134,7 +129,6 @@ describe('a refusal reads as what it is', () => {
 });
 
 describe('the whole document is this screen\u2019s', () => {
-  // The fixture plus a vessel neither installation pointer names.
   const withAppVessel = {
     ...manifest,
     vessels: [...manifest.vessels, { name: 'elsewhere', kind: 'cluster' }],
@@ -173,7 +167,6 @@ describe('a list is drawn as what its values are', () => {
   });
 
   test('a record carries its own name, not its index', () => {
-    // The name is the record's first string field with a value.
     for (const zone of manifest.dns.zones) expect(markup).toContain(zone.name);
     for (const route of manifest.build.routes) {
       expect(markup).toContain(route.name);
@@ -182,7 +175,6 @@ describe('a list is drawn as what its values are', () => {
   });
 
   test('a shut entry keeps its fields in the document', () => {
-    // Closed content stays mounted and hidden, so find-in-page still reaches it.
     expect(markup).toContain('data-[state=closed]:hidden');
     expect(markup).toContain('name="targets.0--variant"');
   });

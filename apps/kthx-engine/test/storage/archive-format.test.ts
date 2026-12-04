@@ -1,8 +1,3 @@
-/**
- * Upload archive normalization, checked against what a builder extracts. A bad
- * container has to be refused at upload, before a build is spent on it.
- */
-
 import { describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,7 +13,6 @@ import {
 import { zipOf } from '../fixtures/zip.ts';
 import { bytes, tar, tarball } from '../harness/tar.ts';
 
-/** Parses the tar independently of the module under test. */
 function tarEntries(
   gzipped: Uint8Array,
 ): { path: string; text: string; mode: number; type: string }[] {
@@ -31,8 +25,6 @@ function tarEntries(
     const header = tar.subarray(at, at + 512);
     if (header.every((byte) => byte === 0)) break;
 
-    // `tar` calls an archive corrupt on a bad header checksum, which sums the
-    // header with its own field read as spaces.
     const declared = Number.parseInt(
       decoder.decode(header.subarray(148, 156)).replace(/\0.*$/, '').trim(),
       8,
@@ -101,7 +93,6 @@ describe('normalizeArchive', () => {
     );
 
     expect(normalized.from).toBe('zip');
-    // The depot object keeps this extension, so it names the new container.
     expect(normalized.filename).toBe('deck.tar.gz');
     expect(sniffArchiveFormat(normalized.bytes)).toBe('gzip');
 
@@ -202,10 +193,6 @@ describe('normalizeArchive', () => {
   });
 });
 
-/**
- * Keyed by {@link ArchiveFormat}, so a new format fails the typecheck until it
- * has a sample.
- */
 const ACCEPTED: Record<ArchiveFormat, Uint8Array> = {
   gzip: tarball([{ name: 'index.html', bytes: bytes('hi') }]),
   zip: zipOf([{ path: 'index.html', text: 'hi' }]),
@@ -223,7 +210,6 @@ describe('the wire format of a staged bundle', () => {
       jobs: { build: { steps: { name?: string; run?: string }[] } };
     };
     const step = document.jobs.build.steps.find((s) => s.name === FETCH_STEP);
-    // The builder's half of the contract, which no type checks.
     expect(step?.run).toContain('| tar -xz');
   });
 
@@ -232,7 +218,6 @@ describe('the wire format of a staged bundle', () => {
       const normalized = normalizeArchive(`upload.${format}`, upload);
       const workspace = await mkdtemp(join(tmpdir(), 'kthx-engine-bundle-'));
       try {
-        // The real `tar` binary, because it is what a builder runs.
         const proc = Bun.spawn(['tar', '-xz', '-C', workspace], {
           stdin: normalized.bytes,
           stdout: 'pipe',
@@ -255,8 +240,6 @@ describe('the wire format of a staged bundle', () => {
 });
 
 describe('canonical gzip framing', () => {
-  // Two fetches of one commit can wrap an identical tar at different gzip
-  // levels or header mtimes, and the staged bytes are what gets digested.
   const tarBytes = tar([
     { name: 'repo-abc123/README.md', bytes: bytes('hello') },
     { name: 'repo-abc123/build.sh', bytes: bytes('#!/bin/sh\n') },
@@ -265,7 +248,6 @@ describe('canonical gzip framing', () => {
   test('two unstable wrappers of the same tar become one set of bytes', () => {
     const relaxed = Bun.gzipSync(tarBytes, { level: 1 });
     const eager = Bun.gzipSync(tarBytes, { level: 9 });
-    // A host is also free to stamp the header's mtime field (bytes 4–7).
     eager[4] = 0x5e;
     eager[5] = 0x0b;
     expect(Bun.SHA256.hash(relaxed)).not.toEqual(Bun.SHA256.hash(eager));
@@ -281,8 +263,6 @@ describe('canonical gzip framing', () => {
   });
 
   test('re-framing its own output is the identity', () => {
-    // A re-staged commit must land on the same digest, or the depot grows an
-    // object per fetch.
     const once = canonicalGzip(Bun.gzipSync(tarBytes));
     expect(canonicalGzip(once)).toEqual(once);
   });

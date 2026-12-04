@@ -8,15 +8,8 @@ import (
 	"testing"
 )
 
-// These tests pin the model to the committed files. They skip
-// what `mise run pki:verify` checks, which runs as its own job in go.yml.
-
 const repoRoot = "../../.."
 
-// Both clusters run Talos, so their cluster CAs are their secrets bundles' own, outside the FML
-// chain, and no cluster-CA file is committed under terraform/pki/certs.
-
-// A duplicate kid resolves a token against whichever entry the apiserver reads first.
 func TestJWKSPublishesNoDuplicateKid(t *testing.T) {
 	for _, cluster := range clusterName {
 		path := filepath.Join(repoRoot, "terraform", "pki", "oidc", cluster, "jwks.json")
@@ -56,8 +49,6 @@ func TestCutoverDocMatchesTheCheckedPlan(t *testing.T) {
 	}
 }
 
-// CI routing is an allow-list: a path no workflow names runs no jobs and still
-// reports green.
 func TestCertChangesRouteToThisWorkflow(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "go.yml"))
 	if err != nil {

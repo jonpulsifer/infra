@@ -1,9 +1,3 @@
-/**
- * The wiki over MCP, as a Cloudflare Pages Function: stateless streamable HTTP,
- * public and read-only, one JSON-RPC request in and one JSON response out.
- * Pages come from the pages.json that build.ts writes, in nav order.
- */
-
 export interface Doc {
   path: string;
   url: string;
@@ -45,7 +39,6 @@ const TOOLS = [
   },
 ];
 
-/** A page's links are relative to its file, so `../bosun.md#x` names `bosun`. */
 const pathOf = (q: string) =>
   q
     .replace(/[#?].*$/, "")
@@ -129,13 +122,11 @@ const json = (body: unknown) =>
     headers: { "content-type": "application/json", ...CORS },
   });
 
-/** The Pages Functions context, typed here to avoid depending on @cloudflare/workers-types. */
 type Ctx = { request: Request; env: { ASSETS: { fetch: (req: Request | URL | string) => Promise<Response> } } };
 
 export const onRequest = async (ctx: Ctx) => {
   if (ctx.request.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (ctx.request.method !== "POST")
-    // Clients probe with GET before opening an SSE stream; this endpoint has none.
     return new Response("homelab MCP: POST JSON-RPC here", { status: 405, headers: CORS });
 
   const rpc = (await ctx.request.json()) as {
@@ -162,7 +153,6 @@ export const onRequest = async (ctx: Ctx) => {
       return reply({ content: [{ type: "text", text: out.text }], ...(out.isError && { isError: true }) });
     }
     default:
-      // Notifications (no id) expect no response body.
       if (rpc.id === undefined) return new Response(null, { status: 202, headers: CORS });
       return error(`unknown method ${rpc.method}`);
   }

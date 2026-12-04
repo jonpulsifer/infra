@@ -21,7 +21,6 @@ export type PayerStats = {
 export type Stats = { count: number; total: string; payers: number };
 export type Pass = { payer: string; expires_at: string };
 
-/** Amounts are atomic units, summed with BigInt. */
 export function leaderboard(entries: Entry[], n = 10): Leader[] {
   const totals = new Map<string, { total: bigint; count: number }>();
   for (const e of entries) {
@@ -49,7 +48,6 @@ const tipName = (route: string) =>
 
 export function openLedger(databaseUrl?: string) {
   if (!databaseUrl) {
-    // ponytail: in-memory ledger, Postgres when DATABASE_URL is set
     const rows: Entry[] = [];
     const kv = new Map<string, string>();
     const passes = new Map<string, Pass>();
@@ -103,7 +101,6 @@ export function openLedger(databaseUrl?: string) {
     };
   }
   const sql = new SQL(databaseUrl);
-  // Reset on failure, or one connection error fails every later call.
   let ready: Promise<unknown> | null = null;
   const ensure = () =>
     (ready ??= tables().catch((err) => {
@@ -148,7 +145,6 @@ export function openLedger(databaseUrl?: string) {
     },
     async leaderboard(n: number): Promise<Leader[]> {
       await ensure();
-      // ponytail: full scan + JS fold, GROUP BY when rows outgrow it
       const rows: Entry[] = await sql`SELECT payer, amount FROM ledger`;
       return leaderboard(rows, n);
     },

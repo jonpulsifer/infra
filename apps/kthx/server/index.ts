@@ -1,10 +1,3 @@
-/**
- * The kthx server. It dispatches by `Host` before path: the apex and the
- * private hosts are this process's own, and on a site host it answers `/api/*`
- * and `/files/*`, which nginx forwards. nginx serves every other site path
- * from the sites bucket.
- */
-
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadDeploymentFederation } from '@repo/archive/federation-credential';
@@ -54,7 +47,6 @@ const RETIRED = 'the /_/ API is retired; use /api/ — https://kthx.dev/skill.md
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
-/** Every route caps its body below this. */
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 function asset(path: string, type: string, cacheControl: string): Response {
@@ -67,15 +59,8 @@ function asset(path: string, type: string, cacheControl: string): Response {
   });
 }
 
-/** Read once: the file does not change under a running process. */
 let landing: Promise<string> | null = null;
 
-/**
- * Tells the page what a browser cannot see: the zone (a private host's name is
- * not it), which door it is, admin rights, the tailnet login and the console's
- * address.
- * These are hints only; every route decides again from the request.
- */
 async function landingHtml(
   zone: string,
   caller: Caller,
@@ -96,10 +81,6 @@ async function landingHtml(
   );
 }
 
-/**
- * A builder fence post in `landing.html`, in any of its three comment syntaxes,
- * so one expression strips the builder's markup, rules and script.
- */
 const POST = String.raw`[/<]\*?!?-{0,2}\s*builder:%s\s*-{0,2}\*?/?>?`;
 const FENCE = new RegExp(`${POST.replace('%s', '(?:start|end)')}\n?`, 'g');
 const BUILDER = new RegExp(
@@ -110,19 +91,16 @@ const BUILDER = new RegExp(
 let cut: Promise<string> | undefined;
 let kept: Promise<string> | undefined;
 
-/** The page without the builder, for doors that cannot use it. */
 function slim(full: Promise<string>): Promise<string> {
   cut ??= full.then((text) => text.replace(BUILDER, '').replace(FENCE, ''));
   return cut;
 }
 
-/** The page with the builder, fences removed. */
 function whole(full: Promise<string>): Promise<string> {
   kept ??= full.then((text) => text.replace(FENCE, ''));
   return kept;
 }
 
-/** For a double-quoted attribute: the login comes from a request header. */
 function attribute(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -131,14 +109,9 @@ function attribute(value: string): string {
     .replaceAll('"', '&quot;');
 }
 
-/** The CLI tarball `bun add -g` installs, built into the image by `pack.ts`. */
 const TARBALL = join(import.meta.dir, '..', 'dist', 'kthx.tgz');
 const TARBALL_VERSION = join(import.meta.dir, '..', 'dist', 'version.json');
 
-/**
- * `build` is the id `pack.ts` wrote into the tarball; an installed CLI compares
- * it with one `HEAD`. The etag is the digest of the bytes served.
- */
 interface Tarball {
   readonly etag: string;
   readonly build: string | null;
@@ -195,12 +168,10 @@ async function apex(
 ): Promise<Response> {
   const segments = path.split('/');
   if (segments[1] === 'api' && segments[2] === 'sites') {
-    // The owner routes ask an ID token or a tailnet login, so every door has them.
     return (
       (await sitesApi(request, ctx, segments)) ?? refuse('NOT_FOUND', ctx.id)
     );
   }
-  // Before the `/api/*` catch-all below.
   if (segments[1] === 'api' && segments[2] === 'names') {
     if (!READ_METHODS.has(request.method)) {
       return refuse('METHOD_NOT_ALLOWED', ctx.id);
@@ -209,7 +180,6 @@ async function apex(
     if (asked === '') return refuse('NOT_FOUND', ctx.id);
     return nameStatus(ctx, asked);
   }
-  // 404 on every other door: no credential would open the builder there.
   if (segments[1] === 'api' && segments[2] === 'build') {
     if (ctx.caller.door !== 'identity') return refuse('NOT_FOUND', ctx.id);
     return buildApi(request, ctx, segments);
@@ -218,13 +188,11 @@ async function apex(
     if (!READ_METHODS.has(request.method)) {
       return refuse('METHOD_NOT_ALLOWED', ctx.id);
     }
-    // The tailnet login on the identity host, else a verified ID token.
     const login = ctx.caller.login ?? (await ctx.identity());
     return login === null
       ? refuse('UNAUTHENTICATED', ctx.id)
       : ok({ login }, ctx.id);
   }
-  // The retired v1 API, with no shim.
   if (path === '/kthx' || path.startsWith('/kthx/')) {
     return refuse('GONE', ctx.id);
   }
@@ -239,8 +207,6 @@ async function apex(
     });
   }
   if (path === '/api' && READ_METHODS.has(request.method)) {
-    // The CLI builds site addresses from this: its origin may not be the zone,
-    // and a project file must not decide where a bearer is sent.
     const url = siteUrl(ctx.config.zone, undefined, ctx.port);
     return ok({ zone: ctx.config.zone, url, docs: `${url}/skill.md` }, ctx.id);
   }
@@ -294,7 +260,6 @@ async function site(
   name: string,
   path: string,
 ): Promise<Response | undefined> {
-  // Retired on every name in the zone, claimed or not.
   if (path === '/_' || path.startsWith('/_/')) {
     return Response.json(
       { code: 'GONE', message: RETIRED },
@@ -314,7 +279,6 @@ async function site(
     path.startsWith('/api/') ||
     path === '/files' ||
     path.startsWith('/files/');
-  // nginx serves every other path; one that reaches here was misrouted.
   if (!reserved) {
     return notHere(ctx.host, ctx.config.zone, 404, ctx.id, ctx.port);
   }
@@ -338,7 +302,6 @@ async function siteApi(
   marker: Marker,
 ): Promise<Response | undefined> {
   const read = READ_METHODS.has(request.method);
-  // Cacheable, so it is served before anything that sets a cookie.
   if (path === '/api/sdk.js' && read) {
     return asset(
       SDK_PATH,
@@ -347,15 +310,11 @@ async function siteApi(
     );
   }
 
-  // Public bytes: a cookie would defeat the edge cache, and any page may fetch
-  // them anyway. Rows live in the control database, so no database is needed.
   if (path === '/files' || path.startsWith('/files/')) {
     return serveFile(request, ctx, name, path);
   }
 
   const owner = await opensSite(ctx, marker);
-  // `SameSite=Lax` cannot separate sites: the zone is not on the Public Suffix
-  // List. The `/api/ws` GET is guarded too, since a socket is a write channel.
   const guarded = request.method !== 'GET' || path === '/api/ws';
   if (guarded && !owner && !sameOrigin(request, ctx.host, ctx.port)) {
     return refuse('FORBIDDEN', ctx.id);
@@ -364,7 +323,6 @@ async function siteApi(
   const me = meOf(request, name, ctx.config.meKey, ctx.config.mePreviousKey);
   const address = ctx.caller.bucket;
   const segments = path.split('/');
-  // A site gets its database on first use, not when its marker is written.
   const database =
     path === '/api/ws' || path === '/api/mcp' || segments[2] === 'db';
   try {
@@ -418,7 +376,6 @@ async function siteApi(
   }
 
   if (path === '/api/mcp') {
-    // This endpoint opens no stream, so only `POST` carries a message.
     if (request.method !== 'POST') return refuse('METHOD_NOT_ALLOWED', ctx.id);
     if (!owner) {
       return refuse(
@@ -428,13 +385,10 @@ async function siteApi(
         ctx.id,
       );
     }
-    // Buckets are spent per tool inside, where reads stay free. No cookie:
-    // every caller here holds the owner's ID token.
     return mcpApi(request, ctx, name);
   }
 
   if (segments[2] === 'db') {
-    // A bulk `POST` is one unit; `POST …/query` is a read with a body.
     const metered =
       !READ_METHODS.has(request.method) && segments[4] !== 'query';
     const refusal = charge(ctx, name, me, owner, address, metered);
@@ -442,11 +396,8 @@ async function siteApi(
     return cookied(await dbApi(request, ctx, name, segments, owner), me);
   }
   if (segments[2] === 'ai') {
-    // GETs reach no upstream. Charging them would let a foreign page spend a
-    // site's day with a `no-cors` GET, which carries no `Origin` to guard on.
     const refusal = read ? null : charge(ctx, name, me, owner, address, true);
     if (refusal !== null) return refusal;
-    // A model can think past the server's 30 s idle timeout mid-stream.
     ctx.server?.timeout(request, AI_IDLE_SECONDS);
     return cookied(await aiApi(request, ctx, name, segments, address), me);
   }
@@ -460,10 +411,6 @@ function cookied(response: Response, me: Me): Response {
   return response;
 }
 
-/**
- * The owner skips the visitor and address buckets but never the site one, so a
- * leaked token cannot outrun the site's ceiling.
- */
 function charge(
   ctx: Ctx,
   name: string,
@@ -474,8 +421,6 @@ function charge(
 ): Response | null {
   if (!metered) return null;
   const spent = spendAll([
-    // A cookieless request skips this bucket: a fresh cookie is no fresh
-    // allowance.
     [
       writes.visitor,
       owner || me.setCookie !== null ? null : `${name}:${me.id}`,
@@ -516,7 +461,6 @@ export interface Kthx {
     request: Request,
     server?: Bun.Server<unknown>,
   ): Promise<Response | undefined>;
-  /** Closes site pools; the control connection belongs to the caller. */
   close(): Promise<void>;
 }
 
@@ -536,12 +480,8 @@ export function handler(
     const id = requestId();
     const host = hostOf(request);
     const caller = callerOf(request, server, config, host);
-    // Private hosts are outside the zone and always answer as the apex.
     const name = caller.door === 'public' ? siteOf(host, config.zone) : '';
-    // A host outside the zone learns nothing about what is behind it.
     if (name === null) return refuse('NOT_FOUND', id);
-    // The tunnel never carries private names, so one arriving through
-    // Cloudflare is misrouted.
     if (caller.door !== 'public' && request.headers.has('cf-connecting-ip')) {
       return refuse('NOT_FOUND', id);
     }
@@ -592,7 +532,6 @@ export function handler(
 }
 
 const SWEEP_MS = 24 * 60 * 60 * 1000;
-/** How soon a site's database and files go after its marker does. */
 const SITE_SWEEP_MS = 10 * 60 * 1000;
 
 export async function start(): Promise<Bun.Server<unknown>> {
@@ -602,7 +541,6 @@ export async function start(): Promise<Bun.Server<unknown>> {
   if (ran.length > 0) console.log(`migrated: ${ran.join(', ')}`);
 
   const pg = new Pg(config, sql);
-  // Before serving: every site database is cloned from the template.
   await pg.bootstrap();
 
   const depot =
@@ -626,17 +564,13 @@ export async function start(): Promise<Bun.Server<unknown>> {
 
   const server = Bun.serve({
     port: config.port,
-    // Seconds. Uploads, builds and AI calls raise it per request.
     idleTimeout: 30,
-    // Bun buffers a body before a handler sees it; its default cap is 128 MiB.
     maxRequestBodySize: MAX_BODY_BYTES,
     fetch,
     websocket,
   });
   console.log(`kthx serving ${config.zone} on :${server.port}`);
 
-  // Not awaited: after a restore or `KTHX_PG_KEY` rotation, a site that is
-  // asked for first is repaired on the way in.
   void pg
     .repairAll()
     .then((failed) => {

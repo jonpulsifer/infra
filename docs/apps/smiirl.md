@@ -52,3 +52,4 @@ Velero backs up the `smiirl-data-local` volume each night, because the pod has t
 - Source and API contract: `apps/smiirl/`
 - Manifests: `clusters/folly/apps/smiirl/`
 - Image: `ghcr.io/jonpulsifer/smiirl`
+- Decisions: [Smiirl counter decisions](smiirl/decisions.md)

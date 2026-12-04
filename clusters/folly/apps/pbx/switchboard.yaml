@@ -1,10 +1,4 @@
 ---
-# The Switchboard board (apps/switchboard with SWITCHBOARD_ROLE=board): one
-# page of the office phone's calls in progress, their IVR stage, the four
-# lines and the calls that ended since the pod started. It polls ARI's lists
-# as the user in config/ari.conf, and pbx-ari below admits it to those lists
-# alone. The page has no login: anything that reaches folly's LoadBalancer
-# pool, the LAN and the tailnet, can read caller names and numbers on it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,14 +18,9 @@ spec:
         app.kubernetes.io/name: switchboard
         app.kubernetes.io/part-of: pbx
       annotations:
-        # The password is an env var, so a rotated Secret needs a new pod.
-        # The PBX reads it once, at render, and needs a restart of its own.
         secret.reloader.stakater.com/reload: pbx-ari
     spec:
       automountServiceAccountToken: false
-      # The Service below is named switchboard, so service links would put
-      # SWITCHBOARD_SERVICE_HOST, SWITCHBOARD_PORT=tcp://… and more into the
-      # prefix the board reads its config from.
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
@@ -41,9 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: switchboard
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # full `ghcr.io/…/switchboard…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:a62dfc854249c77bd11ad60b29d86d5ff4066a86cf7ea19217d62fc5e04e9093
+          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:0ed2f1e9b8a8c26b6c2de5081d12f0e618d2ffbb572fd3835eded686ddb2a780
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -52,8 +39,6 @@ spec:
           env:
             - name: SWITCHBOARD_ROLE
               value: board
-            # Asterisk's HTTP server, through the metrics Service the base
-            # declares.
             - name: SWITCHBOARD_ARI_URL
               value: http://pbx-metrics.pbx.svc.cluster.local:8088
             - name: SWITCHBOARD_ARI_USER
@@ -63,14 +48,10 @@ spec:
                 secretKeyRef:
                   name: pbx-ari
                   key: PBX_ARI_PASSWORD
-            # The template the PBX renders, mounted below: each line's trunk,
-            # account and screen come from it, so a line added there shows up
-            # here with the same merge.
             - name: SWITCHBOARD_PJSIP_CONF
               value: /etc/switchboard/pjsip.conf
             - name: SWITCHBOARD_PORT
               value: "8080"
-            # readOnlyRootFilesystem: /tmp (below) is the only writable path.
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -81,8 +62,6 @@ spec:
             - name: pjsip
               mountPath: /etc/switchboard
               readOnly: true
-          # /healthz answers once the port opens, whether or not the PBX does:
-          # the page is how an unreachable PBX gets seen.
           readinessProbe:
             httpGet:
               path: /healthz
@@ -110,9 +89,6 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
-        # kustomize rewrites this name to the generated, hashed pbx-site, so a
-        # pjsip.conf change rolls the board with the PBX. The template holds
-        # placeholders, never a rendered password.
         - name: pjsip
           configMap:
             name: pbx-site
@@ -173,17 +149,12 @@ spec:
   hostnames:
     - "switchboard.${SECRET_DOMAIN}"
   rules:
-    # /events is a stream that stays open while the page does. Envoy's
-    # default 15 s route timeout would cut it; 0s turns that timeout off,
-    # and the stream's 15 s heartbeat keeps Envoy's idle timer from firing.
     - timeouts:
         request: 0s
       backendRefs:
         - name: switchboard
           port: 8080
 ---
-# The board takes requests from the Gateway's Envoy (the `ingress` entity)
-# and the kubelet's probes, and reaches the PBX's HTTP port and DNS alone.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -221,15 +192,6 @@ spec:
         - ports:
             - {port: "8088", protocol: TCP}
 ---
-# The other half: the PBX admits the board to its HTTP port. folly's alone;
-# the base pbx-ingress is shared with offsite, which has no board.
-#
-# By exact path, as GET, through Cilium's proxy. ARI's read-only user may GET
-# /ari/channels/{id}/variable, and ARI answers it by running the function the
-# name spells, SET() included, which can send a live call out through a trunk.
-# These are the requests apps/switchboard/src/board/ari.ts makes, and its tests
-# fail if the two lists differ. Envoy matches the whole path, query string
-# included, and answers anything else 403.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

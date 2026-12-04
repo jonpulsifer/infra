@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Packs the CLI as `dist/kthx.tgz`, served at `/cli/kthx.tgz`, bundled to one
- * file with no dependencies: `bun pm pack` rewrites `workspace:*` to `0.0.0`,
- * which no registry has.
- */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import manifest from './package.json' with { type: 'json' };
@@ -24,16 +19,12 @@ if (!built.success) {
   throw new Error('bundling the CLI failed');
 }
 
-// A content hash: the pruned build tree has no `.git`, and an unchanged bundle
-// keeps its id across rebuilds.
 const bundle = readFileSync(join(dist, 'kthx.js'));
 const build = new Bun.CryptoHasher('sha256')
   .update(bundle)
   .digest('hex')
   .slice(0, 12);
 
-// The CLI reads this file for its own build, and the server serves it as
-// `x-kthx-build`.
 writeFileSync(
   join(dist, 'version.json'),
   `${JSON.stringify(

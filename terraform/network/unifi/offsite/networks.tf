@@ -1,6 +1,5 @@
 locals {
-  lan_cidr = local.network_catalog.default.subnet
-  # UniFi expects gateway-host (.1) CIDRs for network subnets.
+  lan_cidr  = local.network_catalog.default.subnet
   node_cidr = "${cidrhost(local.topology.K8S_NODE_CIDR, 1)}/${split("/", local.topology.K8S_NODE_CIDR)[1]}"
 }
 

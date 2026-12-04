@@ -1,5 +1,3 @@
-// Onboarding is the one screen that names manifest keys, so each named key is
-// walked through the schema. Only the last step writes: each write reconciles Targets.
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Principal } from '../../src/commands/types.ts';
@@ -46,13 +44,11 @@ function screen({
 const CONTROLS = {
   installation: 'name="installation.name"',
   registry: 'name="supplyChain.registry.0"',
-  // No step asks this key, so its absence shows a step is not the whole form.
   frontend: 'name="build.zeroConfigFrontend"',
 } as const;
 
 describe('the three questions are questions this build can answer', () => {
   test('every key onboarding names resolves in the schema', () => {
-    // A step that names a key the schema dropped must fail here.
     for (const ask of ONBOARDING_ASKS) {
       if (ask.kind !== 'field') continue;
       expect(manifestFieldAt(ask.at)).not.toBeNull();
@@ -60,7 +56,6 @@ describe('the three questions are questions this build can answer', () => {
   });
 
   test('a key the schema does not have resolves to nothing', () => {
-    // Proves the walk can fail on a stale key.
     expect(manifestFieldAt(['dns', 'apexZone'])).toBeNull();
   });
 });
@@ -74,7 +69,6 @@ describe('each step asks its own question and nothing else', () => {
   });
 
   test('the second asks the cloud rather than the operator', () => {
-    // The settings screen's discovery panel, identified by its narrowing inputs.
     const markup = screen({ step: 1 });
     expect(markup).toContain('name="discovery.project"');
     expect(markup).toContain('name="discovery.kmsLocation"');
@@ -89,7 +83,6 @@ describe('each step asks its own question and nothing else', () => {
   });
 
   test('GitHub is not a question: the App identity is created, not authored', () => {
-    // The App identity lives in the `github_app` row, not the manifest.
     expect(stepAsking('github.webBaseUrl')).toBe(-1);
   });
 
@@ -114,7 +107,6 @@ describe('one write, at the end', () => {
   });
 
   test('a written document ends the wizard with the GitHub ceremony deferred', () => {
-    // The GitHub manifest flow builds its redirect URLs from the stored manifest.
     const markup = screen({
       step: 0,
       outcome: { kind: 'saved', targets: ['primary'] },
@@ -149,11 +141,8 @@ describe('a refusal is the same three things it is on the settings screen', () =
   });
 
   test('a refused value is traced to the step that can fix it', () => {
-    // `finish` navigates to the step whose control an issue belongs to.
     expect(stepAsking('installation.name')).toBe(0);
-    // Matched by prefix, so an array element maps to its array's step.
     expect(stepAsking('supplyChain.registry.0')).toBe(2);
-    // Discovery writes keys no step offers a control for.
     expect(stepAsking('secretStore.endpoint')).toBe(-1);
   });
 });
@@ -166,7 +155,6 @@ describe('the three questions are all visible while one is being answered', () =
   });
 
   test('the progress sentence is still there, and there is no fourth screen', () => {
-    // The mounted-app test looks for `Step 1 of 3`.
     expect(screen({ step: 0 })).toContain('Step 1 of 3');
     expect(ONBOARDING_ASKS).toHaveLength(3);
   });
@@ -203,8 +191,6 @@ describe('an answer is refused where it is given', () => {
   });
 
   test('the step with no form of its own still advances when pressed', () => {
-    // The discovery panel is its own form, so this step has none, and a submit
-    // button outside a form does nothing.
     const markup = screen({ step: 1 });
     expect(control(markup, 'Continue')).toContain('type="button"');
     expect(control(screen({ step: 0 }), 'Continue')).toContain('type="submit"');
@@ -221,7 +207,6 @@ describe('an answer is refused where it is given', () => {
     expect(said).toContain('Where artifacts are published');
     expect(said).not.toContain('supplyChain.registry');
 
-    // A key no step asks about is named as itself.
     expect(refusalSentence(['secretStore.endpoint'])).toContain(
       'secretStore.endpoint',
     );
@@ -256,7 +241,6 @@ describe('an unconfigured installation is shown onboarding, not the product', ()
   });
 
   test('the product is not rendered underneath it', () => {
-    // The shell's navigation marks the product.
     const unconfigured = signedIn({
       state: 'unconfigured',
       manifest: UNCONFIGURED,
@@ -287,7 +271,6 @@ describe('the way back in when there are no answers to give', () => {
 
 describe('what the wizard says by moving', () => {
   test('the finished step draws its tick rather than fading one in', () => {
-    // `pathLength` lets one keyframe draw any lucide path.
     const rail = renderToStaticMarkup(
       <StepRail
         steps={[
@@ -321,8 +304,6 @@ describe('what the wizard says by moving', () => {
   });
 
   test('one row at a time carries the name the highlight travels under', () => {
-    // `startViewTransition` moves the box that holds this name, and a second
-    // holder aborts the transition, so exactly one row may hold it.
     const rail = (current: number) =>
       renderToStaticMarkup(
         <StepRail
@@ -338,13 +319,11 @@ describe('what the wizard says by moving', () => {
       markup.split('view-transition-name').length - 1;
 
     expect(named(rail(1))).toBe(1);
-    // The name follows the current step.
     expect(rail(1)).not.toBe(rail(2));
     expect(named(rail(2))).toBe(1);
   });
 
   test('the cloud panel is a closed track before it has an answer', () => {
-    // A transition needs an element at both ends, so the empty track renders.
     const panel = renderToStaticMarkup(
       <DiscoveryPanel document={UNCONFIGURED} onChange={() => undefined} />,
     );

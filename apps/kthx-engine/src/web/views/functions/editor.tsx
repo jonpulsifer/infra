@@ -1,8 +1,3 @@
-/**
- * One Function's screen: edit, preview, deploy, watch and delete it. The
- * `ponytail:` note in the functions contract keeps it one table with no App.
- * Create and edit share the form; `existing` is `null` until the row exists.
- */
 import { useEffect, useRef, useState } from 'react';
 import type {
   FunctionDetail,
@@ -71,16 +66,10 @@ function logLine(entry: FunctionLogEntry): LogLine {
   };
 }
 
-/**
- * Until the Function answers; short, so "Live" replaces the warning soon
- * after.
- */
 const PROBE_MS = 10_000;
 
-/** Once it answers. A redeploy changes `deployedAt` and re-probes at once. */
 const PROBE_SETTLED_MS = 5 * 60_000;
 
-/** Whether a deployed Function answers yet. Mounted only beside its URL. */
 function FunctionReadiness({
   name,
   deployedAt,
@@ -134,10 +123,6 @@ function NativeSelect({
   );
 }
 
-/**
- * Values are write-only, so edits are a pending diff that Save stores: a string
- * sets a key and `null` deletes it.
- */
 function EnvironmentSection({
   envKeys,
   pending,
@@ -329,8 +314,6 @@ function FunctionEditor({
           ? null
           : 'lowercase letters, digits and hyphens, starting with a letter';
 
-  // Capped at 1.5 s: Monaco respawns an idle formatter worker from the CDN, and
-  // a format that never answers must not block Save.
   const format = () =>
     Promise.race([
       editor.current
@@ -342,8 +325,6 @@ function FunctionEditor({
 
   const save = async () => {
     if (isNew && (name === '' || nameIssue !== null)) return;
-    // A hostname the edge has not served before: the first deploy, or a move
-    // onto Workers from the other target. A redeploy keeps its certificate.
     const newHostname =
       target === 'cloudflare-workers' &&
       (row === null || row.url === null || row.target !== target);
@@ -358,7 +339,6 @@ function FunctionEditor({
         env: pendingEnv,
       });
       if (!outcome.ok) {
-        // NOT_DEPLOYABLE still writes the row, so a new function has a page.
         const saved = outcome.failure.code === 'NOT_DEPLOYABLE';
         notify({
           tone: saved ? 'warning' : 'destructive',
@@ -377,8 +357,6 @@ function FunctionEditor({
           detail: outcome.value.function.error,
         });
       } else if (newHostname) {
-        // A new Workers custom domain answers at once, but its certificate
-        // takes minutes to issue. `FunctionReadiness` says "Live" when it is.
         notify({
           tone: 'warning',
           title: 'Deployed — the edge is issuing the certificate',
@@ -460,7 +438,6 @@ function FunctionEditor({
     }
   };
 
-  // Runs once per Function: the router keys `FunctionScreen` on the name.
   useEffect(() => {
     let disposed = false;
     void loadMonaco().then((ns: MonacoNamespace) => {
@@ -752,7 +729,6 @@ export function FunctionScreen({
   return <ExistingFunctionScreen name={name} onNavigate={onNavigate} />;
 }
 
-/** Never re-reads: every change to a Function is made on this screen. */
 function ExistingFunctionScreen({
   name,
   onNavigate,

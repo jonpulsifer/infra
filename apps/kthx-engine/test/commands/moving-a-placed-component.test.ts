@@ -1,8 +1,3 @@
-/**
- * Moving a placed Component to another Target, as the workspace drives it. A
- * same-shape move redeploys the same Build, and the old pair serves until
- * retired.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -80,7 +75,6 @@ function context(): Promise<CommandContext> {
     }));
 }
 
-/** A kubernetes Target this installation's store can be reached from. */
 async function connectedTarget() {
   const vessel = await insertVessel(database().db, 'kubernetes', {
     name: `cluster-${crypto.randomUUID().slice(0, 8)}`,
@@ -98,7 +92,6 @@ async function connectedTarget() {
   return { target: target!, vesselName: vessel.name };
 }
 
-/** An App with one `service`, and the two same-shape Targets a move crosses. */
 async function fixture() {
   const db = database().db;
   const [app] = await db
@@ -165,10 +158,8 @@ describe('a same-shape move puts one digest on a second Target', () => {
     );
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
-    // Both Targets reach the same store, so no config value moves.
     expect(moved.value.carried).toEqual([]);
 
-    // The screen's press after a move names no Target and asks for no rebuild.
     const pressed = await deployApp({ name: app.name }, ctx);
     expect(pressed.ok).toBe(true);
     if (!pressed.ok) return;
@@ -190,7 +181,6 @@ describe('a same-shape move puts one digest on a second Target', () => {
     );
     expect(released.every((row) => row.buildId === build.id)).toBe(true);
 
-    // The old pair keeps serving until Unplace retires it.
     expect(await servingPairs(component.id)).toEqual(
       [from.target.id, to.target.id].sort(),
     );
@@ -213,8 +203,6 @@ describe('the pairs that still serve are what the screen hangs Unplace off', () 
     expect(first.ok).toBe(true);
     if (!first.ok) return;
 
-    // The deploy loop sets the ref after `createDeploy`; this test sets it
-    // directly.
     await database()
       .db.update(deploys)
       .set({ ref: 'apps/shop-web' })
@@ -246,7 +234,6 @@ describe('the pairs that still serve are what the screen hangs Unplace off', () 
     expect(retired.value.destroyed).toBe(true);
     expect(deployAdapter.destroyed).toEqual(['apps/shop-web']);
 
-    // Unplace leaves the placement the move wrote.
     const [row] = await database()
       .db.select({ placedTargetId: components.placedTargetId })
       .from(components)
@@ -268,7 +255,6 @@ describe('the pairs that still serve are what the screen hangs Unplace off', () 
     if (again.ok) return;
     expect(again.failure.code).toBe('NOT_FOUND');
 
-    // Orphaned, so the loops stop chasing it.
     const [orphaned] = await database()
       .db.select({ orphanedAt: deploys.orphanedAt })
       .from(deploys)

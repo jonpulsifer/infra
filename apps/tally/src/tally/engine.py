@@ -38,12 +38,12 @@ class Decisions:
 
     accept_findings: frozenset[str] = frozenset()
     dismiss_findings: frozenset[str] = frozenset()
-    account_for_file: dict[str, str] = field(default_factory=dict)  # file name -> account id
-    recategorise: dict[str, str] = field(default_factory=dict)  # transaction id -> category id
-    make_rules: frozenset[str] = frozenset()  # transaction ids whose correction becomes a rule
-    withhold_strings: frozenset[str] = frozenset()  # descriptors whose model answer is refused
-    replace_findings: frozenset[str] = frozenset()  # duplicates where the ledger row gives way
-    authoritative_files: frozenset[str] = frozenset()  # files that list every row of their span
+    account_for_file: dict[str, str] = field(default_factory=dict)
+    recategorise: dict[str, str] = field(default_factory=dict)
+    make_rules: frozenset[str] = frozenset()
+    withhold_strings: frozenset[str] = frozenset()
+    replace_findings: frozenset[str] = frozenset()
+    authoritative_files: frozenset[str] = frozenset()
 
 
 def preview(

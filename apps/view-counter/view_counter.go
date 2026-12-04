@@ -76,7 +76,6 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="{{.BadgeWidth}}" hei
 </svg>
 `
 
-// viewCounter is an HTTP Cloud Function.
 func viewCounter(w http.ResponseWriter, r *http.Request) {
 	store, err := getDefaultStore(r.Context())
 	if err != nil {

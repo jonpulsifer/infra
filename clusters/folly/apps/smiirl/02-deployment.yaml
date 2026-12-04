@@ -8,7 +8,6 @@ metadata:
     app.kubernetes.io/part-of: smiirl
 spec:
   replicas: 1
-  # Two pods would race the rename of number.json on the shared PVC.
   strategy:
     type: Recreate
   selector:
@@ -22,8 +21,6 @@ spec:
       annotations:
         backup.velero.io/backup-volumes: data
     spec:
-      # No node is tainted, so this term keeps the volume off the control-plane
-      # node's disk, which etcd shares.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -42,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: smiirl
-          image: ghcr.io/jonpulsifer/smiirl:latest@sha256:8b2092c276f27c2028a0eb4763aba98acafa14d3e94c6ce6a92197e5c94f7b03
+          image: ghcr.io/jonpulsifer/smiirl:latest@sha256:c17f522d016c570dac8579af50e083674bca039cdb601ffb790e4d49a0e86924
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -51,7 +48,6 @@ spec:
           env:
             - name: SMIIRL_DATA_DIR
               value: /data
-            # The daily step fires on this clock.
             - name: TZ
               value: Canada/Atlantic
           volumeMounts:

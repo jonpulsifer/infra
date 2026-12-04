@@ -60,8 +60,6 @@ func TestNetworkSigned(t *testing.T) {
 	}
 }
 
-// A renewal from the running node says nothing of where it is plugged in:
-// the network fields of its last intake pass stay as they are.
 func TestNetBoxRenewalLeavesTheNetworkFields(t *testing.T) {
 	f := newFakeNetBox(t)
 	nb := f.client()
@@ -91,12 +89,10 @@ func TestClientAddress(t *testing.T) {
 	for _, c := range []struct {
 		peer, real, want string
 	}{
-		// The unix socket that only nginx reaches: its header names the machine.
 		{"@", "192.0.2.5", "192.0.2.5"},
 		{"", "192.0.2.5", "192.0.2.5"},
 		{"@", "", ""},
 		{"@", "bogus", ""},
-		// A TCP peer is the address, and its header is a claim.
 		{"192.0.2.7:40000", "192.0.2.5", "192.0.2.7"},
 		{"[::ffff:192.0.2.7]:40000", "", "192.0.2.7"},
 	} {

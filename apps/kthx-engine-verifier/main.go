@@ -66,7 +66,6 @@ func runSignCommand(args []string) {
 	fs := flag.NewFlagSet("sign", flag.ExitOnError)
 	requestPath := fs.String("request-path", "", "Path to sign request JSON file (stdin if empty)")
 
-	// cosign's form (`sign --yes --key ...`) goes to the legacy signer.
 	if len(args) > 0 && args[0] != "-request-path" && args[0] != "--request-path" {
 		runSignLegacyCommand(args)
 		return
@@ -93,7 +92,6 @@ func runSignCommand(args []string) {
 }
 
 func runVerifyImageLegacyCommand(args []string) {
-	// Accepts slsa-verifier's verify-image arguments.
 	fs := flag.NewFlagSet("verify-image", flag.ExitOnError)
 	provenancePath := fs.String("provenance-path", "", "Path to provenance JSON file")
 	sourceURI := fs.String("source-uri", "", "Expected source URI")
@@ -113,7 +111,6 @@ func runVerifyImageLegacyCommand(args []string) {
 			*builderID = args[i+1]
 			i++
 		} else if args[i] == "--print-provenance" {
-			// takes no value
 		} else if args[i][0] != '-' && ref == "" {
 			ref = args[i]
 		} else {
@@ -159,13 +156,11 @@ func runVerifyImageLegacyCommand(args []string) {
 		os.Exit(1)
 	}
 
-	// Always prints the envelope on stdout, as slsa-verifier's --print-provenance does.
 	os.Stdout.Write(resp.Assessment.Envelope)
 	fmt.Println()
 }
 
 func runSignLegacyCommand(args []string) {
-	// cosign sign syntax: --yes --key <key> --tlog-upload=false --bundle <path> <ref>
 	var key, bundlePath, ref string
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--key" && i+1 < len(args) {
@@ -203,8 +198,6 @@ func runSignLegacyCommand(args []string) {
 	fmt.Println()
 }
 
-// runVerifySignatureCommand checks a recorded signature bundle against its
-// digest, pinned to the trusted signer key that Sign used.
 func runVerifySignatureCommand(args []string) {
 	fs := flag.NewFlagSet("verify-signature", flag.ExitOnError)
 	artifactDigest := fs.String("artifact-digest", "", "The digest the bundle must cover")

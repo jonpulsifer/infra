@@ -1,8 +1,3 @@
-/**
- * The routes a bosun host polls, since this process cannot dial it: claim a
- * build, heartbeat the claim, report the result. A shared bearer secret stands
- * in for a browser session; with none configured, every call is refused.
- */
 import { z } from 'zod';
 import { deadlineFrom, type Sleeper } from '../adapters/build/route.ts';
 import type { Clock } from '../commands/types.ts';
@@ -22,15 +17,11 @@ export const BOSUN_PATHS = [
   BOSUN_RESULT_PATH,
 ] as const;
 
-/** An installation Secret key read at boot, never from the manifest. */
 export const BOSUN_SECRET_VAR = engineEnvVar('KTHX_ENGINE_BOSUN_SECRET');
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
-// A claim with nothing to hand out holds the connection this long, then answers
-// 204 so the host asks again.
 const DEFAULT_POLL_TIMEOUT_MS = 25_000;
 
-/** A result's log, capped so one runaway build cannot fill the outbox table. */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 const claimBodySchema = z
@@ -54,9 +45,7 @@ const resultBodySchema = z
 export interface BosunRouteDeps {
   readonly db: Database;
   readonly clock: Clock;
-  /** `null` when this installation has no bosun secret configured. */
   readonly secret: string | null;
-  /** Injected so a test's claim long-poll takes no wall-clock time. */
   readonly pollIntervalMs?: number;
   readonly pollTimeoutMs?: number;
   readonly sleep?: Sleeper;
@@ -76,20 +65,12 @@ function refuse(status: number, code: string, message: string): Response {
   return Response.json({ ok: false, failure: { code, message } }, { status });
 }
 
-/**
- * A query parameter, because the result body is strict and a heartbeat has
- * none. Absent or empty means the host did not ask to be fenced.
- */
 function claimantFromQuery(url: URL, call: string): string | undefined {
   const claimant = url.searchParams.get('claimant')?.trim() || undefined;
   if (claimant === undefined) bosunUnfencedCalls.add(1, { call });
   return claimant;
 }
 
-/**
- * Parsed from the URL: Bun fills `.params` only on a request its router
- * matched, and tests call these handlers directly.
- */
 function idFromPath(pathname: string): string | null {
   const match =
     /^\/internal\/bosun\/requests\/([^/]+)\/(?:heartbeat|result)$/.exec(
@@ -98,7 +79,6 @@ function idFromPath(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
-/** `null` when the request may proceed; the refusal to answer with otherwise. */
 function checkAuth(request: Request, deps: BosunRouteDeps): Response | null {
   if (deps.secret === null) {
     return refuse(
@@ -132,7 +112,6 @@ async function handleClaim(
   }
   const denied = checkAuth(request, deps);
   if (denied) return denied;
-  // Any authenticated poll marks the host live, whether or not it finds work.
   recordClaimPoll(deps.clock.now());
 
   const parsed = claimBodySchema.safeParse(await readJsonBody(request));
@@ -149,7 +128,6 @@ async function handleClaim(
   });
 
   for (;;) {
-    // Expired leases come back on each pass, the only time a free lease matters.
     await outbox.reclaimExpired();
     const claimed = await outbox.claim(parsed.data.classes);
     if (claimed !== null) {

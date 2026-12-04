@@ -1,7 +1,3 @@
-/**
- * Discord as a surface. A turn in flight is one Components V2 card edited in
- * place; the last frame leaves the answer with a one-line subtext footer.
- */
 import type { API, Client } from '@discordjs/core';
 import type { WebSocketManager } from '@discordjs/ws';
 import {
@@ -9,7 +5,9 @@ import {
   type APIButtonComponentWithCustomId,
   type APIMessageTopLevelComponent,
   type APITextDisplayComponent,
+  ApplicationCommandOptionType,
   ButtonStyle,
+  ChannelType,
   ComponentType,
   GatewayDispatchEvents,
   InteractionType,
@@ -48,7 +46,6 @@ import { refusalLine, type Voice, voiceCommand } from './voice.ts';
 
 export type StopRow = APIActionRowComponent<APIButtonComponentWithCustomId>;
 
-/** A Components V2 message carries no `content`. */
 export type OutMessage =
   | { content: string }
   | { components: APIMessageTopLevelComponent[] };
@@ -60,11 +57,8 @@ export interface Discord {
     name: string,
   ): Promise<string>;
   createMessage(channelId: string, body: OutMessage): Promise<string>;
-  /** Opens the DM channel with the user, then posts there. */
   directMessage(userId: string, body: OutMessage): Promise<string>;
-  /** A thread's messages, newest first, as Discord returns them. */
   history(channelId: string, query: HistoryQuery): Promise<HistoryMessage[]>;
-  /** Who wrote the parent message that started a thread, or null if gone. */
   rootAuthor?(channelId: string, threadId: string): Promise<string | null>;
   editMessage(
     channelId: string,
@@ -76,7 +70,6 @@ export interface Discord {
   joinThread(threadId: string): Promise<void>;
   showTyping(channelId: string): Promise<void>;
   ackUpdate(interactionId: string, token: string): Promise<void>;
-  /** Answers a slash command with a line only its user sees. */
   whisperBack(
     interactionId: string,
     token: string,
@@ -84,9 +77,7 @@ export interface Discord {
   ): Promise<void>;
   react(channelId: string, messageId: string, emoji: string): Promise<void>;
   unreact(channelId: string, messageId: string, emoji: string): Promise<void>;
-  /** The bot and its application, for a session that resumed without a READY. */
   whoAmI(): Promise<Identity>;
-  /** The voice channel a member is in, or null, when the gateway has not said. */
   voiceChannelOf(guildId: string, userId: string): Promise<string | null>;
 }
 
@@ -97,12 +88,9 @@ export interface Identity {
 }
 
 export const STOP_PREFIX = 'stop:';
-/** Discord's cap on the text of one Components V2 message, all of it summed. */
 export const TEXT_CAP = 4000;
-/** Timeline entries a live card lists; older ones fold into a count. */
 export const TOOLS_SHOWN = 6;
 export const TOOL_TITLE_MAX = 90;
-/** Room kept on a live card for the status line, the tool list and Stop. */
 export const CARD_RESERVE = 1_000;
 export const CHUNK_BUDGET = TEXT_CAP - CARD_RESERVE;
 const ACCENT = 0x5865f2;
@@ -122,7 +110,6 @@ const MARK: Record<Mark, string> = {
   failed: '⚠️',
 };
 
-/** Discord's small grey text, for anything that is not an answer. */
 export function subtext(line: string): string {
   return `${SUBTEXT}${line}`;
 }
@@ -156,10 +143,6 @@ function texts(components: readonly APIMessageTopLevelComponent[]): string[] {
   });
 }
 
-/**
- * A card yields only its answer, since the rest is subtext. A plain line drops
- * its subtext mark so the notice filter's prefixes still match it.
- */
 export function spoken(message: {
   content?: string;
   components?: readonly APIMessageTopLevelComponent[];
@@ -172,7 +155,6 @@ export function spoken(message: {
 }
 
 const NO_MENTIONS = { parse: [] as never[] };
-/** Discord's own retries stay inside this; the replay must not stall a turn. */
 const HISTORY_TIMEOUT_MS = 10_000;
 
 function wire(body: OutMessage) {
@@ -293,7 +275,6 @@ interface Entry {
   state: ToolState | 'step';
 }
 
-/** One card edited in place; each full chunk is sealed as its own message. */
 export class DiscordCanvas implements Canvas {
   private sealed = 0;
   private liveId: string | null = null;
@@ -314,7 +295,6 @@ export class DiscordCanvas implements Canvas {
     await this.api.showTyping(this.threadId);
   }
 
-  /** Remembered for the next frame; the renderer's cadence does the painting. */
   async tool(call: ToolCall): Promise<void> {
     this.timeline.set(`tool:${call.id}`, {
       line: call.title,
@@ -348,7 +328,6 @@ export class DiscordCanvas implements Canvas {
     const entries = [...this.timeline.values()];
     const running = entries.some((entry) => entry.state === 'in_progress');
     const head: APITextDisplayComponent[] = [];
-    // While a tool runs, the status is its title, which the list already shows.
     if (status && !running)
       head.push(text(subtext(`${GLYPH.in_progress} ${oneLine(status)}`)));
     if (entries.length > 0) head.push(text(checklist(entries)));
@@ -377,7 +356,6 @@ export class DiscordCanvas implements Canvas {
   }
 
   private footer(outcome: Outcome, empty: boolean): string {
-    // The sandbox card is the lease, not a tool the agent called.
     const tools = [...this.timeline].filter(
       ([key, entry]) =>
         entry.state !== 'step' && key !== `tool:${SANDBOX_CARD_ID}`,
@@ -430,10 +408,6 @@ function checklist(entries: readonly Entry[]): string {
   return lines.join('\n');
 }
 
-/**
- * A message, since the typing indicator carries no words and expires after ten
- * seconds. Deleted at the end, since Discord has no empty message.
- */
 export class DiscordNotice implements Notice {
   private id: string | null = null;
 
@@ -463,7 +437,6 @@ export class DiscordNotice implements Notice {
 }
 
 export interface DiscordSurfaceOptions {
-  /** The bot user's id. */
   me: string;
   allowedUserIds: ReadonlySet<string>;
   allowedChannelIds: ReadonlySet<string>;
@@ -506,15 +479,12 @@ export function discordSurface(
     mark(message, mark) {
       return markMessage(api, message, mark);
     },
-    // A DM needs no gateway intent to send; the user's privacy settings can
-    // still refuse it.
     async whisper(_thread, userId, line) {
       await api.directMessage(userId, { content: line });
     },
   };
 }
 
-// Both reaction calls are tried; either failing throws once.
 async function markMessage(
   api: Discord,
   message: MessageRef,
@@ -540,7 +510,6 @@ export function discordThread(threadId: string, channelId = ''): ThreadRef {
   return { surface: 'discord', channelId, id: threadId };
 }
 
-/** A gateway MESSAGE_CREATE, flattened by the listener. */
 export interface DiscordMessage {
   id: string;
   guildId: string | null;
@@ -552,7 +521,6 @@ export interface DiscordMessage {
   attachments?: readonly DiscordFile[];
 }
 
-/** The fields of a Discord attachment mate describes; it never downloads one. */
 export interface DiscordFile {
   filename: string;
   content_type?: string;
@@ -576,7 +544,6 @@ export function discordInbound(
     surface: 'discord',
     id: message.id,
     channelId: message.channelId,
-    // A Discord thread is itself a channel.
     threadId: message.channelId,
     authorId: message.authorId,
     authorIsBot: message.authorIsBot,
@@ -604,11 +571,11 @@ export interface DiscordListenerOptions {
   allowedChannelIds: ReadonlySet<string>;
   clock: Clock;
   log: Log;
-  /** The voice bridge's side; without it the voice commands answer that there is none. */
   voice?: Voice;
+  voiceGuildIds?: ReadonlySet<string>;
+  ownerId?: string;
 }
 
-/** The gateway: the surface joins the threads on Ready, then its events follow. */
 export function discordListener(
   options: DiscordListenerOptions,
 ): SurfaceListener {
@@ -617,20 +584,37 @@ export function discordListener(
   let delivering = false;
   let leaving: Promise<void> | null = null;
   let me = '';
+  const voiceGuilds = new Set([guildId, ...(options.voiceGuildIds ?? [])]);
+  const ownerId =
+    options.ownerId ??
+    (options.allowedUserIds.size === 1
+      ? [...options.allowedUserIds][0]
+      : undefined);
 
   async function onVoiceCommand(
     command: 'join' | 'leave',
     userId: string,
     channelId: string,
     answer: (line: string) => Promise<void>,
+    targetGuild = guildId,
+    targetChannel?: string,
   ): Promise<void> {
+    if (userId !== ownerId || !options.allowedUserIds.has(userId)) {
+      await answer(refusalLine('not_allowed'));
+      return;
+    }
     if (!voice) {
       await answer(refusalLine('bridge_not_ready'));
       return;
     }
     const result =
       command === 'join'
-        ? await voice.join(userId, channelId)
+        ? await voice.join(
+            userId,
+            targetGuild === guildId ? channelId : null,
+            targetGuild,
+            targetChannel,
+          )
         : await voice.leave(userId);
     if (result.ok) {
       await answer(command === 'join' ? 'on my way' : 'leaving');
@@ -642,8 +626,6 @@ export function discordListener(
 
   function listen(threads: Inbox): void {
     let arrived = false;
-    // The surface joins once, on the first READY or, for a resumed session
-    // that gets none, once the API has said who the bot is.
     async function arrive(
       who: Identity,
       how: 'ready' | 'resumed',
@@ -673,18 +655,21 @@ export function discordListener(
       } catch (error) {
         log.warn('global command cleanup failed', { error: plain(error) });
       }
-      try {
-        await registerGuildCommands(
-          options.commands,
-          who.applicationId,
-          guildId,
-          log,
-        );
-      } catch (error) {
-        log.warn('guild command registration failed', {
-          error: plain(error),
-        });
-      }
+      await Promise.all(
+        [...voiceGuilds].map((id) =>
+          registerGuildCommands(
+            options.commands,
+            who.applicationId,
+            id,
+            log,
+          ).catch((error) => {
+            log.warn('guild command registration failed', {
+              guildId: id,
+              error: plain(error),
+            });
+          }),
+        ),
+      );
     }
 
     client.on(GatewayDispatchEvents.Ready, ({ data }) => {
@@ -699,8 +684,6 @@ export function discordListener(
       );
     });
 
-    // A resumed session replays dispatches, never a READY, so the bot's
-    // identity comes from the API.
     client.on(GatewayDispatchEvents.Resumed, async () => {
       if (!delivering || arrived) return;
       let who: Identity;
@@ -716,8 +699,6 @@ export function discordListener(
       await arrive(who, 'resumed');
     });
 
-    // Every READY, not only the first: a fresh identify drops the bot's voice
-    // state, and the voice side rejoins a held call.
     client.on(GatewayDispatchEvents.Ready, ({ data }) => {
       if (!delivering || !voice) return;
       void voice.onReady(data.user.id);
@@ -725,10 +706,12 @@ export function discordListener(
 
     client.on(GatewayDispatchEvents.GuildCreate, ({ data }) => {
       if (!delivering) return;
-      if (data.id !== guildId) {
+      if (!voiceGuilds.has(data.id)) {
         log.warn("ignoring a guild that is not mate's", { guildId: data.id });
         return;
       }
+      voice?.onGuildCreate(data.voice_states, data.id);
+      if (data.id !== guildId) return;
       for (const channel of data.channels) {
         if (options.allowedChannelIds.has(channel.id)) {
           log.info('allowed channel', {
@@ -742,7 +725,6 @@ export function discordListener(
           threads.adopt(discordThread(thread.id, thread.parent_id));
         }
       }
-      voice?.onGuildCreate(data.voice_states);
       log.info('guild ready', {
         guildId: data.id,
         activeThreads: data.threads.length,
@@ -826,10 +808,62 @@ export function discordListener(
       if (!delivering) return;
       if (data.type === InteractionType.ApplicationCommand) {
         const name = data.data.name;
-        if (name !== 'join' && name !== 'leave') return;
-        const userId = data.member?.user.id ?? data.user?.id ?? '';
-        void onVoiceCommand(name, userId, data.channel.id, (line) =>
-          api.whisperBack(data.id, data.token, line),
+        if (name !== 'join' && name !== 'leave' && name !== 'voice-transcript')
+          return;
+        const userId = data.member?.user.id ?? data.user?.id;
+        const answer = (line: string) =>
+          api.whisperBack(data.id, data.token, line);
+        if (
+          !data.guild_id ||
+          !voiceGuilds.has(data.guild_id) ||
+          !userId ||
+          userId !== ownerId ||
+          !options.allowedUserIds.has(userId)
+        ) {
+          void answer(refusalLine('not_allowed'));
+          return;
+        }
+        const command = data.data;
+        const args = 'options' in command ? command.options : undefined;
+        if (name === 'voice-transcript') {
+          const enabled = args?.find(
+            (arg) =>
+              arg.name === 'enabled' &&
+              arg.type === ApplicationCommandOptionType.Boolean,
+          );
+          void answer(
+            voice
+              ? voice.transcripts(
+                  enabled?.type === ApplicationCommandOptionType.Boolean
+                    ? enabled.value
+                    : undefined,
+                )
+              : refusalLine('bridge_not_ready'),
+          );
+          return;
+        }
+        const target = args?.find((arg) => arg.name === 'channel');
+        if (
+          target &&
+          (target.type !== ApplicationCommandOptionType.Channel ||
+            !(
+              'resolved' in command &&
+              command.resolved &&
+              'channels' in command.resolved
+            ) ||
+            command.resolved?.channels?.[target.value]?.type !==
+              ChannelType.GuildVoice)
+        ) {
+          void answer('Choose a voice channel in this server.');
+          return;
+        }
+        void onVoiceCommand(
+          name,
+          userId,
+          data.channel.id,
+          answer,
+          data.guild_id,
+          target?.value,
         );
         return;
       }

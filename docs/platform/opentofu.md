@@ -46,3 +46,4 @@ A comment of `atlantis apply` applies the plans, and Atlantis then merges the PR
 - [Apply an OpenTofu change](../runbooks/apply-an-opentofu-change.md)
 - [How changes ship](how-changes-ship.md)
 - [Cloud accounts](cloud.md)
+- Decisions: [OpenTofu and Atlantis decisions](opentofu/decisions.md)

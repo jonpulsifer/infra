@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// signedStatement returns the statement bytes, a base64 Ed25519 signature over
-// them, and the base64 SPKI public key that verifies it.
 func signedStatement(t *testing.T, statement map[string]interface{}) (json.RawMessage, string, string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)

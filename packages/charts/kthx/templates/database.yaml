@@ -10,7 +10,6 @@ metadata:
   labels:
     {{- include "kthx.labels" . | nindent 4 }}
   annotations:
-    # An uninstall must not take every site's data; the nightly dump is the only other copy.
     helm.sh/resource-policy: keep
 spec:
   instances: 1
@@ -24,7 +23,6 @@ spec:
         serverName: {{ . | quote }}
         {{- end }}
   {{- end }}
-  # Break-glass access for when the control role locks itself out of a site database.
   enableSuperuserAccess: true
   storage:
     {{- with .Values.database.storageClass }}
@@ -42,11 +40,9 @@ spec:
     parameters:
       {{- toYaml .Values.database.parameters | nindent 6 }}
   monitoring:
-    # CNPG's PodMonitor carries no release label; offsite's Prometheus selects every PodMonitor.
     enablePodMonitor: true
   bootstrap:
   {{- if .Values.backup.recoverFrom }}
-    # The backup carries every site database and role, so the recovery needs no post-init SQL.
     recovery:
       source: origin
       database: {{ .Values.database.name }}
@@ -67,8 +63,6 @@ spec:
       localeCType: C
       dataChecksums: true
       postInitApplicationSQL:
-        # Granted once here, not through `spec.managed.roles`: reconciling the role strips the
-        # ADMIN OPTION on site roles that site delete needs to terminate their backends.
         - ALTER ROLE {{ .Values.database.name }} CREATEDB CREATEROLE
   {{- end }}
 ---
@@ -90,25 +84,18 @@ spec:
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
-  # A missed run is skipped; the next night's dump covers it.
   startingDeadlineSeconds: 3600
   jobTemplate:
     spec:
-      # Three days to read a failed run. `failedJobsHistoryLimit` alone evicts by count,
-      # so failures from before a fix would stay forever.
       ttlSecondsAfterFinished: 259200
       backoffLimit: 2
       template:
         metadata:
-          # Not `kthx.labels`: they match the Service selector, and this pod would join the
-          # Service as a Ready endpoint that serves nothing.
           labels:
             app.kubernetes.io/name: {{ include "kthx.databaseName" . }}-backup
             app.kubernetes.io/instance: {{ .Release.Name }}
             app.kubernetes.io/managed-by: {{ .Release.Service }}
         spec:
-          # With OnFailure the Job controller deletes the retried pod when `backoffLimit` is
-          # spent, so no log survives. Never keeps each failed attempt as its own pod.
           restartPolicy: Never
           serviceAccountName: {{ include "kthx.fullname" . }}
           automountServiceAccountToken: false
@@ -117,8 +104,6 @@ spec:
           initContainers:
             - name: dump
               image: {{ .Values.database.backup.image | quote }}
-              # `--no-role-passwords` lets a non-superuser dump. Site role passwords derive
-              # from `KTHX_PG_KEY`, so none are lost.
               command:
                 - bash
                 - -c
@@ -129,8 +114,6 @@ spec:
                     secretKeyRef:
                       name: {{ include "kthx.databaseName" . }}-app
                       key: uri
-                # `pg_dumpall` does not pass the password from `-d` to its child `pg_dump`
-                # processes, which would prompt; libpq reads this instead.
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
@@ -151,8 +134,6 @@ spec:
           containers:
             - name: upload
               image: {{ .Values.database.backup.uploaderImage | quote }}
-              # gcloud ignores GOOGLE_APPLICATION_CREDENTIALS, so `auth login --cred-file` hands
-              # it the ADC document.
               command:
                 - bash
                 - -c
@@ -162,15 +143,12 @@ spec:
                   exec gcloud --quiet storage cp /dump/pg.sql.gz \
                     "gs://$KTHX_BUCKET/backups/pg/$(date -u +%F).sql.gz"
               env:
-                # objectAdmin lacks `storage.buckets.get`; if the upload 403s, also grant
-                # `roles/storage.legacyBucketReader` on the bucket.
                 - name: KTHX_BUCKET
                   value: {{ required "bucket is required: it is the depot every release archive is durable in" .Values.bucket | quote }}
                 - name: GOOGLE_APPLICATION_CREDENTIALS
                   value: {{ printf "%s/gcp-credentials.json" .Values.gcp.tokenMountPath | quote }}
                 - name: HOME
                   value: /tmp
-                # gcloud's credential store and logs; the root filesystem is read-only.
                 - name: CLOUDSDK_CONFIG
                   value: /tmp/gcloud
               volumeMounts:

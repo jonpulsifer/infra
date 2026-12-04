@@ -17,10 +17,6 @@ func encode(t *testing.T, p tpm2.Public) []byte {
 	return b
 }
 
-// The EK templates are the TCG's, and the SRK is the one SPIRE's tpm_devid
-// agent builds (pkg/agent/plugin/nodeattestor/tpmdevid/tpmutil
-// SRKTemplateHighECC at v1.15.5: go-tpm-tools' ECC SRK with an empty unique),
-// so the LDevID blobs load there.
 func TestTemplatesMatchTheirReferences(t *testing.T) {
 	spireSRK := tools.SRKTemplateECC()
 	spireSRK.ECCParameters.Point.XRaw = []byte{}

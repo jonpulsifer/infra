@@ -1,7 +1,3 @@
-/**
- * `FakeSurface` uses no Discord or Slack types, and declares `settle` but not
- * `archive` to drive both sides of an optional capability.
- */
 import type {
   SessionStatus,
   SlackApi,
@@ -33,7 +29,6 @@ export interface Frame {
 export class FakeCanvas implements Canvas {
   readonly frames: Frame[] = [];
   readonly cards: ToolCall[] = [];
-  /** What the agent said between tool calls. */
   readonly steps: string[] = [];
   working_ = 0;
   failTool: Error | null = null;
@@ -79,7 +74,6 @@ export type NoticeCall =
   | { call: 'edit'; id: string; text: string }
   | { call: 'remove'; id: string };
 
-/** Held in `posted`, as a real notice is, so the transcript replay sees it. */
 class FakeNotice implements Notice {
   constructor(
     private readonly surface: FakeSurface,
@@ -130,12 +124,9 @@ export class FakeSurface implements Surface {
     [];
   readonly askers: string[] = [];
   readonly settled: string[] = [];
-  /** Every line a notice was given, including ones since rewritten or removed. */
   readonly notices: string[] = [];
-  /** Tells a rewrite in place from a removal followed by a new post. */
   readonly noticeCalls: NoticeCall[] = [];
   failNotice: Error | null = null;
-  /** Lines only one user sees, kept apart from every thread. */
   readonly whispers: { channelId: string; userId: string; text: string }[] = [];
   failWhisper: Error | null = null;
   private serial = 0;
@@ -313,7 +304,6 @@ export class FakeSlack implements SlackApi {
     this.reactions.delete(`${channel}/${ts}/${name}`);
   }
 
-  /** mate's own reactions on one message, in the order they were added. */
   reactionsOn(channel: string, ts: string): string[] {
     const prefix = `${channel}/${ts}/`;
     return [...this.reactions]
@@ -366,7 +356,6 @@ export class FakeSlack implements SlackApi {
     return this.thread.find((message) => message.ts === ts) ?? null;
   }
 
-  /** A message pushed to `thread`, or else a stream as Slack stored it. */
   async message(
     _channel: string,
     threadTs: string,
@@ -402,23 +391,17 @@ export class FakeSlack implements SlackApi {
     });
   }
 
-  /** Every plan title sent, in order. */
   titles(): string[] {
     return this.chunks().flatMap((chunk) =>
       chunk.type === 'plan_update' ? [chunk.title] : [],
     );
   }
 
-  /**
-   * A stream's plan as Slack keeps it: the last title, and tasks merged by id
-   * with each chunk's `details` appended to the task's.
-   */
   plan(stream = 0): { title: string | null; rows: PlanRow[] } {
     const ts = this.only('start')[stream]?.ts;
     return ts ? this.planOf(ts) : { title: null, rows: [] };
   }
 
-  /** A stream as a read gives it back: its plan block, then its answer. */
   stored(ts: string): SlackMessage | null {
     if (!this.only('start').some((c) => c.ts === ts)) return null;
     const { title, rows } = this.planOf(ts);
@@ -457,7 +440,6 @@ export class FakeSlack implements SlackApi {
     return { title, rows: [...rows.values()] };
   }
 
-  /** The answer text alone. */
   streamed(ts?: string): string {
     return this.chunks(ts)
       .map((chunk) => (chunk.type === 'markdown_text' ? chunk.text : ''))
@@ -483,7 +465,6 @@ export class FakeSocket implements SocketLike {
   readonly sent: string[] = [];
   closed = false;
   pings = 0;
-  /** False plays a peer that vanished: pings go out, nothing comes back. */
   answering = true;
   private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
 

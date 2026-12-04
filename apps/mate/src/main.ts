@@ -1,3 +1,4 @@
+import { GatewayOpcodes } from 'discord-api-types/v10';
 import { systemClock } from './clock.ts';
 import {
   ConfigError,
@@ -50,8 +51,6 @@ import { webSide } from './web-api.ts';
 import { type ArchiveSource, OwnerArchive } from './web-archive.ts';
 
 const EXIT_CONFIG = 64;
-// Must exceed EXPORT_TIMEOUT_MS, or a slow collector loses the last export,
-// which carries the fatal-close count. The extra second covers shutdown.
 const FLUSH_BUDGET_MS = EXPORT_TIMEOUT_MS + 1_000;
 
 function exitOnConfigError(error: unknown): void {
@@ -72,7 +71,6 @@ function loadConfig() {
   }
 }
 
-/** The registry, or null when the web surface stays off; a bad file is a ConfigError. */
 function loadPeople(web: WebConfig): People | null {
   if (!web.peopleFile) {
     log.info('no MATE_PEOPLE_FILE; the web surface is off');
@@ -88,8 +86,6 @@ function loadPeople(web: WebConfig): People | null {
 }
 
 const { config, people } = loadConfig();
-// Before any meter is used: an instrument created ahead of the SDK stays a
-// no-op for the life of the process.
 startTelemetry(process.env, log);
 
 function exitAfterFlush(code: number): void {
@@ -117,7 +113,6 @@ if (
 const health = new Health();
 const routes = new Routes();
 routes.set('/healthz', (request) => health.fetch(request));
-// Until mate's core is built: Alertmanager retries a 503 and counts a 404 as failed.
 if (config.responderChannel) {
   routes.set(RESPONDER_PATH, () => new Response('starting', { status: 503 }));
 }
@@ -218,7 +213,6 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
         : null;
       socket = new SocketMode({
         open: () => openSocket(slack.appToken),
-        // The DOM lib types the global without ping; Bun's client has it.
         connect: (url) => new WebSocket(url) as Bun.WebSocket,
         clock: systemClock,
         log,
@@ -295,13 +289,16 @@ const archive = archivePerson
   : undefined;
 const voice = new Voice({
   guildId: config.guildId,
+  voiceGuildIds: config.voiceGuildIds,
+  transcripts: config.voiceTranscripts,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   gateway: {
     send: async (payload) => {
+      if (payload.op !== GatewayOpcodes.VoiceStateUpdate) return;
       const shards = await manager.getShardCount();
       await manager.send(
-        Number((BigInt(config.guildId) >> 22n) % BigInt(shards)),
+        Number((BigInt(payload.d.guild_id) >> 22n) % BigInt(shards)),
         payload,
       );
     },
@@ -312,14 +309,18 @@ const voice = new Voice({
     discordApi
       .createMessage(channelId, { content: subtext(line) })
       .then(() => {}),
-  voiceChannelOf: (userId) => discordApi.voiceChannelOf(config.guildId, userId),
+  voiceChannelOf: (userId, guildId) =>
+    discordApi.voiceChannelOf(guildId, userId),
   rootMessage: (channelId, content) =>
     discordApi.createMessage(channelId, { content }),
   openThread: (channelId, messageId, name) =>
     discordApi.createThread(channelId, messageId, name),
-  member: async (userId) => {
-    const found = await client.api.guilds.getMember(config.guildId, userId);
-    const roles = await guildRoles();
+  member: async (userId, guildId) => {
+    const found = await client.api.guilds.getMember(guildId, userId);
+    const roles =
+      guildId === config.guildId
+        ? await guildRoles()
+        : new Map<string, string>();
     return {
       name: found.nick ?? found.user.global_name ?? found.user.username,
       username: found.user.username,
@@ -329,7 +330,6 @@ const voice = new Voice({
     };
   },
 });
-// Role names, read once; a role renamed mid-process keeps its old name here.
 let rolesOnce: Promise<Map<string, string>> | null = null;
 function guildRoles(): Promise<Map<string, string>> {
   rolesOnce ??= client.api.guilds
@@ -352,7 +352,6 @@ const voiceSocket = voiceHandlers(voice);
 const engineSocket = speechEngineHandlers(speechEngine);
 const server = Bun.serve<SocketData>({
   port: config.port,
-  // An Alertmanager notification is kilobytes; nothing else posts here.
   maxRequestBodySize: 1_048_576,
   fetch: (request, server) => {
     const path = new URL(request.url).pathname;
@@ -399,6 +398,8 @@ const discord = discordListener({
   commands: client.api.applicationCommands,
   voice,
   guildId: config.guildId,
+  voiceGuildIds: config.voiceGuildIds,
+  ownerId: config.discordOwnerId,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   clock: systemClock,
@@ -414,8 +415,6 @@ const mate = new Mate({
   surfaces: {
     discord: {
       ...discord,
-      // Mate starts Discord once its core is built. A signal before then
-      // ends the process at once, as no turn has run yet to drain.
       start: (threads) => {
         process.on('SIGINT', () => void shutdown('SIGINT'));
         process.on('SIGTERM', () => void shutdown('SIGTERM'));

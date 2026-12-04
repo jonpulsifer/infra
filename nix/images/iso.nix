@@ -16,7 +16,6 @@
   '';
 
   users.users = {
-    # Drop the installer profile's empty passwords.
     root.initialHashedPassword = lib.mkForce null;
     nixos.initialHashedPassword = lib.mkForce null;
     jawn.extraGroups = [
@@ -32,7 +31,6 @@
   networking.hostName = "nixos-iso";
   networking.wireless.enable = true;
 
-  # The installer profile permits root SSH login.
   services.openssh.settings.PermitRootLogin = lib.mkForce "no";
 
   services.getty.autologinUser = lib.mkForce config.users.users.jawn.name;

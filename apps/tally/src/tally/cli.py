@@ -124,9 +124,6 @@ def _table(title: str, columns: Sequence[str], rows: Iterable[Sequence[object]])
     return table
 
 
-# inventory
-
-
 @dataclass
 class _Group:
     files: int = 0
@@ -268,9 +265,6 @@ def inventory(
                 ((r, e, n) for (r, e), n in sorted(inv.errors.items())),
             )
         )
-
-
-# preview
 
 
 def withheld_results(parsed: Sequence[ParsedFile], held: frozenset[str]) -> list[Result]:
@@ -518,9 +512,6 @@ def preview(
     _print_preview(result, failed, led, withheld=held, live=live)
 
 
-# push
-
-
 def _transport() -> httpx.BaseTransport | None:
     """The HTTP transport for `push`. Tests replace it with a mock."""
     return None
@@ -574,9 +565,6 @@ def push(
             store.mark_file(sha, "pushed", pid)
     console.print(Text(f"{len(send)} files pushed. Preview {pid}"))
     console.print(Text(str(url)))
-
-
-# load
 
 
 def _server(settings: config.Settings, token: str) -> httpx.Client:
@@ -771,8 +759,6 @@ def load(
         raise _fail("no server token: set TALLY_TOKEN or token_command", 2)
     overrides = _overrides(account or ())
     say = (lambda _: None) if as_json else (lambda m: err.print(Text(m, style="dim")))
-    # OCR's libraries log to stdout; with --json that stream is the report, so it is lent
-    # to stderr for the run.
     quiet = contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext()
     try:
         with quiet, _server(settings, token) as http, Store.open(settings.db_path) as store:
@@ -804,9 +790,6 @@ def load(
         _print_report(report)
     if report.discrepancies:
         raise typer.Exit(3)
-
-
-# report
 
 
 def _window(ledger: Ledger, period: Period) -> tuple[date, date] | None:
@@ -947,9 +930,6 @@ def report(
         console.print(_table(title, cols, ([r.get(c) for c in cols] for r in rows)))
 
 
-# rules
-
-
 @rules_app.command("list")
 def rules_list(ctx: typer.Context) -> None:
     """The rules and cached answers in the local store."""
@@ -1041,9 +1021,6 @@ def rules_export(
     else:
         out.write_text(text + "\n")
         console.print(Text(f"{len(body['rules'])} rules written to {out}"))
-
-
-# serve
 
 
 @app.command()

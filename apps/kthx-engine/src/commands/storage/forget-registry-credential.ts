@@ -1,14 +1,9 @@
-/**
- * `forgetRegistryCredential` deletes one registry host's held push credential.
- * It does not revoke the token at the registry, and the result says so.
- */
 import { z } from 'zod';
 import { registryHostOf } from '../../domain/artifact-name.ts';
 import { type Command, failed, ok } from '../types.ts';
 
 export const forgetRegistryCredentialInput = z
   .object({
-    /** A declared namespace or a bare host; the credential is the host's. */
     registry: z.string().trim().min(1).max(255),
   })
   .strict();
@@ -19,7 +14,6 @@ export type ForgetRegistryCredentialInput = z.infer<
 
 export interface ForgetRegistryCredentialResult {
   readonly host: string;
-  /** `false` when there was nothing held for that host. */
   readonly forgotten: boolean;
   readonly detail: string;
 }

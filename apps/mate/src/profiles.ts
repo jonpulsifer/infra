@@ -1,30 +1,17 @@
-/**
- * Profiles: what a thread may do, declared here and fixed at the thread's
- * birth. The thread's row and its sandbox's labels carry the id, so an id is
- * never renamed or removed while a row names it: a row naming an id this file
- * lacks opens nothing. `validateProfiles` runs at boot, and a bad profile is a
- * ConfigError. Code enforces every grant; the preamble only explains them.
- */
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import { ConfigError } from './config.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
-/** `interactive`: a human's thread. `automation`: a trusted trigger's, quiet-timed. `job`: a trusted trigger's, released when its turn ends. */
 export type Mode = 'interactive' | 'automation' | 'job';
-/** Turn slots and sandbox priority: automation and job profiles share one lane. */
 export const LANES = ['interactive', 'automation'] as const;
 export type Lane = (typeof LANES)[number];
 export type BaseTool = 'read' | 'write' | 'edit' | 'bash';
-/** The sandbox pod's `app.kubernetes.io/name`; a CiliumNetworkPolicy in clusters/offsite/apps/mate/ selects each (test/policy.test.ts). */
 export const NETWORKS = ['mate-sandbox', 'mate-sandbox-reader'] as const;
 export type Network = (typeof NETWORKS)[number];
 
-/** What a row from before profiles, and a sandbox with no profile label, runs as. */
 export const DEFAULT_PROFILE = 'operator';
-/** Turns of every automation and job profile running at once. */
 export const AUTOMATION_CONCURRENCY = 1;
-/** On every sandbox mate mints, and its pod. */
 export const PROFILE_LABEL = 'lolwtf.ca/profile';
 export const BASE_TOOLS: readonly BaseTool[] = [
   'read',
@@ -33,43 +20,28 @@ export const BASE_TOOLS: readonly BaseTool[] = [
   'bash',
 ];
 
-// Bridged servers whose every tool only reads; a read-only profile lists no other.
 const READ_ONLY_SERVERS: readonly string[] = ['weather'];
-// A label value.
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
-// A bridged name always starts with its server's prefix (mcp.ts), so a
-// prefix pattern never crosses servers.
 const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
-// Any case. The id ends at the end or any character outside its alphabet, and
-// one of `,:;.!?` or a dash after it is dropped ("+Investigator: check").
 const TAG =
   /^\+([a-z][a-z0-9-]{0,30})(?=$|[^a-z0-9-])[,:;.!?\u2013\u2014]?\s*/i;
 
-/** What a turn's sandbox holds. Code decides each, never the prompt. */
 export interface Grants {
-  /** The kubeconfig's ServiceAccount: MATE_SANDBOX_KUBE_SA, MATE_SANDBOX_KUBE_READER_SA, or none. */
   readonly kube: 'admin' | 'reader' | null;
-  /** The installation token, minted with github-app.ts's permissions, or none. */
   readonly github: boolean;
   readonly ssh: boolean;
-  /** The `os:reader` talosconfig for the nodes' Talos API, when MATE_TALOSCONFIG_FILE names one. */
   readonly talos: boolean;
-  /** Runs the sandbox as the kthx deployer: a service account, a projected token and a Google credential file. */
   readonly kthxSites: boolean;
-  /** Pod env for the sandbox's life: the ring token. */
   readonly switchboard: boolean;
-  /** Pod env for the sandbox's life: 1Password Connect. */
   readonly vault: boolean;
 }
 
-/** What this deployment configured for a grant to give anything: the GitHub App, 1Password Connect and each ServiceAccount. */
 export interface Configured {
   readonly github: boolean;
   readonly vault: boolean;
   readonly kube: Readonly<Record<NonNullable<Grants['kube']>, boolean>>;
 }
 
-/** The grants a sandbox holds here, so the overrides claim no access that config leaves out. */
 export function effectiveGrants(
   grants: Grants,
   configured: Configured,
@@ -83,11 +55,8 @@ export function effectiveGrants(
 }
 
 export interface Budget {
-  /** null takes MATE_TURN_MINUTES, and never more: the token lifetimes follow it. */
   readonly turnMinutes: number | null;
-  /** null takes MATE_MAX_TURNS_PER_THREAD. */
   readonly turnsPerThread: number | null;
-  /** Per UTC day in mate-db. Interactive profiles leave it null and share MATE_MAX_TURNS_PER_DAY. */
   readonly turnsPerDay: number | null;
 }
 
@@ -99,37 +68,27 @@ export interface PreambleOptions {
 export interface Profile {
   readonly id: string;
   readonly mode: Mode;
-  /** The system prompt's note on the surface and the sandbox; the persona precedes it, and the owner's rules, the overrides, AGENTS.md and the skills follow. */
   readonly preamble: (surface: string, options: PreambleOptions) => string;
-  /** `## ` sections of the owner's global AGENTS.md this profile reads; null reads all. */
   readonly ownerSections: readonly string[] | null;
-  /** Amends the owner's rules where this deployment differs, from the grants so it claims no more than code grants. */
   readonly overrides: (grants: Grants) => string;
-  /** null takes MATE_MODEL and MATE_THINKING, and their fallback. */
   readonly model: {
     readonly spec: string;
     readonly thinking: ThinkingLevel;
   } | null;
-  /** Base tool names, and bridged tool names where a trailing `*` matches a prefix. */
   readonly tools: {
     readonly base: readonly BaseTool[];
     readonly mcp: readonly string[];
-    /** mate's own `wake` tool (wakes.ts), which continues the thread later. */
     readonly wake: boolean;
-    /** mate's own `recall_*` tools (recall.ts), which read its other threads from mate-db. */
     readonly recall: boolean;
   };
   readonly grants: Grants;
   readonly sandbox: {
     readonly network: Network;
-    /** Spares are minted for the default profile, so only a profile with its pod adopts one. */
     readonly spares: boolean;
   };
   readonly budget: Budget;
 }
 
-// reply.ts posts a step past one line to the thread and keeps a shorter one on
-// the step card.
 const REPLIES =
   'Your replies post to the thread as Markdown; keep them short. Group commands into meaningful work steps; give one short line for a step rather than narrating each command. What you write between tool calls posts too, unless it is one short line, which only labels the work: report a finding when you have it, and do not repeat it at the end. Put several items, such as pull requests or hosts, in a bulleted list, one to a line, each led by its number or name.';
 
@@ -156,7 +115,6 @@ function readerSandbox({ workspace, checkoutRef }: PreambleOptions): string {
   return `Your tools run in this thread's own sandbox, a Kata microVM on the offsite cluster, with the infra repository checked out at ${workspace} at \`${checkoutRef}\`. The sandbox starts on your first tool call, which can take a minute, so answer a question that needs no files or commands without tools.`;
 }
 
-// What every read-only sandbox can and cannot do.
 const READER_BULLETS = [
   'kubectl reads the offsite and folly contexts: get, list and watch, never Secrets, exec or port-forward. The credentials exist only while a turn runs. A 401 from folly means folly does not admit this read-only identity yet; say so rather than treat it as a fault.',
   'Prometheus and Alertmanager answer GET through the API server: `kubectl --context <offsite|folly> get --raw "/api/v1/namespaces/monitoring/services/<service>:<port>/proxy/<path>"`, for `prom-stack-kube-prometheus-prometheus:9090` and `prom-stack-kube-prometheus-alertmanager:9093`. Read current pod logs with `kubectl logs`.',
@@ -277,7 +235,6 @@ const FULL: Grants = {
   switchboard: true,
   vault: true,
 };
-// No talosconfig: the mate-sandbox-reader network does not reach the nodes.
 const READER: Grants = {
   kube: 'reader',
   github: false,
@@ -288,8 +245,6 @@ const READER: Grants = {
   vault: false,
 };
 
-// The dream changes the repository alone: a token to push and open its pull
-// request, and no cluster, host, vault or phone.
 const DREAMER: Grants = {
   kube: null,
   github: true,
@@ -318,8 +273,6 @@ const operator: Profile = {
   budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
 };
 
-// The daily check: operator's powers on a trusted trigger. It takes no spare,
-// which the owner's next thread would adopt.
 const custodian: Profile = {
   ...operator,
   id: 'custodian',
@@ -335,17 +288,15 @@ const investigator: Profile = {
   preamble: investigatorPreamble,
   ownerSections: ['Protect', 'Communicate'],
   overrides: investigatorOverrides,
-  model: null,
+  model: { spec: 'opencode-go/qwen3.8-max', thinking: 'medium' },
   tools: { base: BASE_TOOLS, mcp: ['weather_*'], wake: false, recall: false },
   grants: READER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
   budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: null },
 };
 
-// The nightly dream (dreams.ts): reads the day's threads with the recall
-// tools and opens one pull request with what it learned. Its pod differs from
-// operator's, so it adopts no spare; its grants differ, so retention keeps
-// its rows.
+const household: Profile = { ...investigator, id: 'default' };
+
 const dreamer: Profile = {
   id: 'dreamer',
   mode: 'job',
@@ -359,10 +310,6 @@ const dreamer: Profile = {
   budget: { turnMinutes: 30, turnsPerThread: 5, turnsPerDay: 5 },
 };
 
-// An Alertmanager notification's thread (responder.ts): investigator's reach on
-// a trusted trigger, released when its turn ends so a storm never holds a
-// slot. An incident opens a thread per alert name, so the day's cap is what
-// bounds the spend; a group past it gets a line, and Discord has the alert.
 const responder: Profile = {
   ...investigator,
   id: 'responder',
@@ -372,17 +319,15 @@ const responder: Profile = {
 };
 
 export const PROFILES: ReadonlyMap<string, Profile> = new Map(
-  [operator, custodian, investigator, responder, dreamer].map((profile) => [
-    profile.id,
-    profile,
-  ]),
+  [operator, custodian, investigator, household, responder, dreamer].map(
+    (profile) => [profile.id, profile],
+  ),
 );
 
 export function laneOf(profile: Profile): Lane {
   return profile.mode === 'interactive' ? 'interactive' : 'automation';
 }
 
-/** Whether `profile` lists the base or bridged tool `name`. */
 export function lists(profile: Profile, name: string): boolean {
   if (name === WAKE_TOOL) return profile.tools.wake;
   if (RECALL_TOOLS.includes(name)) return profile.tools.recall;
@@ -416,7 +361,6 @@ export function sameGrants(a: Grants, b: Grants): boolean {
 
 const KUBE_REACH: Readonly<Record<string, number>> = { admin: 2, reader: 1 };
 
-/** Whether `inner` holds nothing `outer` lacks: admin ⊃ reader ⊃ none, and each true needs a true. */
 export function grantsWithin(inner: Grants, outer: Grants): boolean {
   const reach = (kube: Grants['kube']) => (kube ? (KUBE_REACH[kube] ?? 0) : 0);
   const flags = [
@@ -433,7 +377,6 @@ export function grantsWithin(inner: Grants, outer: Grants): boolean {
   );
 }
 
-/** The interactive profiles a person whose ceiling is `ceiling` may open a thread as. */
 export function withinCeiling(
   ceiling: Profile,
   profiles: ReadonlyMap<string, Profile> = PROFILES,
@@ -445,11 +388,6 @@ export function withinCeiling(
   );
 }
 
-/**
- * Profiles whose closed rows retention may delete. A deleted row is born
- * again as the default profile, with its transcript replayed, so only a
- * profile with the default's grants.
- */
 export function sweepable(
   profiles: ReadonlyMap<string, Profile> = PROFILES,
 ): string[] {
@@ -459,9 +397,7 @@ export function sweepable(
     .map((profile) => profile.id);
 }
 
-/** A leading `+<id>`: the profile a message asks for, and the rest of the text. */
 export function profileTag(text: string): { id: string; text: string } | null {
-  // NFKC folds a full-width `＋` into `+`.
   const normal = text.normalize('NFKC');
   const match = TAG.exec(normal);
   if (!match) return null;
@@ -471,18 +407,15 @@ export function profileTag(text: string): { id: string; text: string } | null {
   };
 }
 
-/** A declared `+<id>` that is not the first word: refused, never run as the default. */
 export function strayTag(text: string, ids: Iterable<string>): string | null {
   const normal = text.normalize('NFKC');
   for (const id of ids) {
-    // ids are label values ([a-z0-9-]), so they need no escaping.
     const tag = new RegExp(`(^|[^a-z0-9+])\\+${id}(?=$|[^a-z0-9-])`, 'i');
     if (tag.test(normal)) return id;
   }
   return null;
 }
 
-// Pods differ by what the manifest reads: the network and these grants.
 function samePod(a: Profile, b: Profile): boolean {
   return (
     a.sandbox.network === b.sandbox.network &&
@@ -494,7 +427,6 @@ function samePod(a: Profile, b: Profile): boolean {
   );
 }
 
-/** Throws ConfigError naming the profile. Models are checked against the catalog in `brainProfiles`. */
 export function validateProfiles(
   profiles: ReadonlyMap<string, Profile>,
   limits: { readonly turnTimeoutMs: number },
@@ -577,7 +509,6 @@ export function validateProfiles(
         grants.switchboard ||
         grants.vault
       ) {
-        // talos reads only, but this network does not reach the nodes.
         fail(
           id,
           'the mate-sandbox-reader network holds no grant but the reader identity',

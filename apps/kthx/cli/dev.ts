@@ -1,7 +1,3 @@
-/**
- * `kthx dev`: serves a directory on :4321 as the site would be served, and
- * proxies `/api/*` and `/files/*` to the live site and its real database.
- */
 import { readdirSync, statSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { join, normalize, resolve } from 'node:path';
@@ -12,32 +8,19 @@ import { included } from './files.ts';
 
 export const PORT = 4321;
 
-/** A browser refuses a `__Host-` cookie over `http://localhost`. */
 const DEV_COOKIE = 'kthx_me';
 
-/** Paths a site never serves from its bundle; the site host answers them. */
 const RESERVED = ['api', 'files', '_'];
 
 export interface Site {
   readonly name: string;
-  /**
-   * The owner's ID token, sent on owner-scoped calls only. Absent, or
-   * answering `null`, the loop is a visitor everywhere.
-   */
   readonly authorization?: (() => Promise<string | null>) | undefined;
-  /** `https://<name>.kthx.dev` */
   readonly site: string;
 }
 
-/**
- * Either end can talk first: the site can answer before Bun hands over the
- * tab's socket, and the tab can send before the upstream socket opens.
- */
 interface SocketData {
   readonly upstream: WebSocket;
-  /** Frames the tab sent before the upstream socket finished opening. */
-  readonly pending: (string | Uint8Array)[];
-  /** Frames the site sent before the tab's socket was handed over. */
+  readonly pending: (string | Uint8Array<ArrayBuffer>)[];
   readonly inbound: string[];
   tab: Bun.ServerWebSocket<SocketData> | null;
   closed: boolean;
@@ -52,9 +35,7 @@ export function dev(
 
   const server = Bun.serve<SocketData>({
     port,
-    // Loopback only: the loop sends the owner bearer to the live site.
     hostname: '127.0.0.1',
-    // Seconds. A proxied upload or model call takes as long as the site takes.
     idleTimeout: 120,
     async fetch(request, server) {
       const path = decodePath(request.url);
@@ -73,7 +54,6 @@ export function dev(
           { status: 405, headers: { 'cache-control': 'no-store' } },
         );
       }
-      // Files a deploy excludes, such as `.env`, are hidden here too.
       if (!included(path.slice(1))) {
         return notHere('localhost', 'kthx.dev', 404, 'dev');
       }
@@ -110,7 +90,6 @@ export function dev(
 const reserved = (path: string): boolean =>
   RESERVED.some((head) => path === `/${head}` || path.startsWith(`/${head}/`));
 
-/** Hop-by-hop headers, and the content encoding `fetch` has already decoded. */
 const HOP = [
   'connection',
   'keep-alive',
@@ -122,8 +101,6 @@ const HOP = [
   'content-encoding',
 ];
 
-// Only these two carry the owner's ID token; elsewhere the loop is a visitor,
-// so its rate limits match production.
 function ownerScoped(method: string, path: string): boolean {
   return (
     path === '/api/mcp' ||
@@ -143,7 +120,6 @@ async function proxy(
 
   const headers = new Headers(request.headers);
   for (const header of HOP) headers.delete(header);
-  // The server checks `Origin` against its own host.
   if (headers.has('origin')) headers.set('origin', site.site);
   const cookie = visitorCookie(headers.get('cookie'));
   if (cookie === null) headers.delete('cookie');
@@ -159,7 +135,6 @@ async function proxy(
     headers,
     body: request.body,
     redirect: 'manual',
-    // fetch requires `duplex: 'half'` for a streamed request body.
     duplex: 'half',
   } as RequestInit).catch((cause: Error) =>
     Response.json(
@@ -178,8 +153,6 @@ async function proxy(
   return new Response(answer.body, { status: answer.status, headers: out });
 }
 
-// Only the visitor cookie goes up. Cookies ignore ports, so `localhost` also
-// carries every other local server's cookies.
 function visitorCookie(header: string | null): string | null {
   const value = header
     ?.split(';')
@@ -189,13 +162,9 @@ function visitorCookie(header: string | null): string | null {
   return value === undefined || value === '' ? null : `${ME_COOKIE}=${value}`;
 }
 
-// A browser drops `__Host-` and `Secure` cookies over `http://localhost`, which
-// would mint a new visitor id on every request.
 const toLoop = (value: string): string =>
   value.replace(`${ME_COOKIE}=`, `${DEV_COOKIE}=`).replace(/;\s*Secure/gi, '');
 
-// Bun hands over the tab's socket before the site answers, so a refused upgrade
-// (a rate limit) reaches the page as an open that closes.
 function upgrade(
   request: Request,
   server: Bun.Server<SocketData>,
@@ -211,8 +180,6 @@ function upgrade(
   if (cookie !== null) headers.cookie = cookie;
 
   const upstream = new WebSocket(target, { headers } as never);
-  // Handlers attach before the upgrade, because the site can send a frame before
-  // Bun hands over the tab's socket.
   const data: SocketData = {
     upstream,
     pending: [],
@@ -246,18 +213,12 @@ function upgrade(
   );
 }
 
-/** Flushes frames the site sent while the tab's socket was being handed over. */
 function pipe(socket: Bun.ServerWebSocket<SocketData>): void {
   socket.data.tab = socket;
   for (const frame of socket.data.inbound.splice(0)) socket.send(frame);
   if (socket.data.closed) socket.close();
 }
 
-/**
- * The nginx contract: the path, then `<path>/index.html`, then the site's own
- * `404.html` with a 404. `null` is the kthx 404 page. Nothing is cached: the
- * working directory changes under the loop.
- */
 async function staticResponse(
   request: Request,
   root: string,
@@ -299,7 +260,6 @@ async function fileAt(root: string, path: string): Promise<string | null> {
   const resolved = normalize(join(root, path));
   if (resolved !== root && !resolved.startsWith(`${root}/`)) return null;
   try {
-    // `lstat`: a symlink is a miss, never a way out of the directory.
     if (!(await lstat(resolved)).isFile()) return null;
   } catch {
     return null;
@@ -307,7 +267,6 @@ async function fileAt(root: string, path: string): Promise<string | null> {
   return resolved;
 }
 
-/** A lone top-level directory is the site root, as a deploy reads it. */
 function unwrap(root: string): string {
   const entries = readdirSync(root).filter(included);
   const [only] = entries;

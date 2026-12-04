@@ -1,9 +1,4 @@
-/**
- * A TCP proxy in front of Postgres whose `freeze` stops every byte both ways
- * without closing anything, as a peer that vanishes without a reset does.
- */
 export interface StallingProxy {
-  /** `url` with its host and port pointed at the proxy. */
   readonly url: string;
   freeze(): void;
   stop(): void;

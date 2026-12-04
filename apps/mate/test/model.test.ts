@@ -14,11 +14,11 @@ import {
   createModelSetup,
   MODEL_KEY_ENV,
   profileModel,
+  webModels,
 } from '../src/model.ts';
 import { RecordingLog } from './support.ts';
 
 const SPEC = 'opencode-go/qwen3.8-max';
-/** A catalog model that takes only some thinking levels. */
 const LIMITED = 'opencode-go/glm-5.3';
 const dirs: string[] = [];
 
@@ -63,6 +63,24 @@ async function apiKey(made: ReturnType<typeof setup>) {
 }
 
 describe('createModelSetup', () => {
+  test('the catalog-selected default Sol resolves with the configured thinking level', () => {
+    const config = readBrainConfig({});
+    const made = setup({ spec: config.model, thinking: config.thinking });
+    expect(`${made.model.provider}/${made.model.id}`).toBe(config.model);
+    expect(made.thinking).toBe(config.thinking);
+  });
+
+  test('web choices include the configured fallback and only catalog models', () => {
+    const made = setup();
+    expect(webModels(made, 'opencode-go/qwen3.8-flash')).toContain(
+      'opencode-go/qwen3.8-flash',
+    );
+    expect(webModels(made, 'opencode-go/no-such-model')).not.toContain(
+      'opencode-go/no-such-model',
+    );
+    expect(webModels(made)).toContain(SPEC);
+  });
+
   test('resolves qwen3.8-max on the OpenCode Go endpoint, with nothing routed', () => {
     const made = setup();
     expect(made.model.provider).toBe('opencode-go');
@@ -72,8 +90,6 @@ describe('createModelSetup', () => {
       'https://opencode.ai/inference/go/anthropic',
     );
     expect(made.thinking).toBe('medium');
-    // `none` is the rollback: nothing routes, and a request drops another
-    // model's reasoning, as the fallback's does.
     expect(made.router).toBeNull();
     expect(made.models).not.toBe(made.direct);
     expect(made.models.getModel(CHATGPT_PROVIDER, 'gpt-6-sol')?.cost).toEqual({
@@ -149,7 +165,6 @@ describe('createModelSetup', () => {
     },
   );
 
-  // Raising MATE_THINKING must never make mate refuse to boot over the fallback.
   test("an unset fallback level is the fallback's nearest to MATE_THINKING", () => {
     const made = setup({
       spec: CODEX,

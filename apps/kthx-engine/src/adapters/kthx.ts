@@ -1,7 +1,3 @@
-/**
- * Reads kthx's engine surface: its sites, and the names the engine reserves
- * there. A call never throws; a failure is one sentence an operator reads.
- */
 import { z } from 'zod';
 import type { Fetcher, TokenProvider } from './deploy/cloud/http.ts';
 
@@ -55,21 +51,17 @@ export interface KthxSiteDetail extends KthxSite {
 }
 
 export interface KthxClient {
-  /** The control host's origin, with no trailing slash. */
   readonly origin: string;
-  /** The DNS zone kthx serves sites under, restated so no call is needed. */
   readonly zone: string;
   listSites(page: {
     after: string | null;
     limit: number;
   }): Promise<KthxRead<KthxSitePage>>;
   getSite(name: string): Promise<KthxRead<KthxSiteDetail | 'missing'>>;
-  /** `[]` when every label is now this holder's. */
   reserve(
     holder: string,
     labels: readonly string[],
   ): Promise<KthxRead<readonly KthxTaken[]>>;
-  /** `null` releases every label the holder has. */
   release(
     holder: string,
     labels: readonly string[] | null,
@@ -77,13 +69,10 @@ export interface KthxClient {
 }
 
 export interface KthxClientOptions {
-  /** The control host's origin, such as `https://kthx.example`. */
   readonly url: string;
   readonly zone: string;
-  /** The engine's audience-scoped token, read per call since it rotates. */
   readonly token: TokenProvider;
   readonly fetch?: Fetcher;
-  /** Milliseconds; tests shorten them. */
   readonly timeouts?: { readonly list: number; readonly call: number };
 }
 
@@ -91,7 +80,6 @@ const TIMEOUTS = { list: 3_000, call: 5_000 } as const;
 
 export const KTHX_BODY_LIMIT = 1024 * 1024;
 
-/** The most names kthx takes in one reserve. */
 export const RESERVE_BATCH = 32;
 
 const site = z.object({
@@ -247,8 +235,6 @@ export function kthxClient(options: KthxClientOptions): KthxClient {
       }));
     },
 
-    // A reservation is idempotent and never released by a reserve, so a batch
-    // held before a later one fails only keeps those names from a site.
     async reserve(holder, labels) {
       for (let start = 0; start < labels.length; start += RESERVE_BATCH) {
         const answer = await call(
@@ -269,7 +255,6 @@ export function kthxClient(options: KthxClientOptions): KthxClient {
     },
 
     async release(holder, labels) {
-      // An empty list would read as every label the holder has.
       if (labels !== null && labels.length === 0)
         return { ok: true, value: [] };
       const query = new URLSearchParams({ holder });
@@ -286,7 +271,6 @@ export function kthxClient(options: KthxClientOptions): KthxClient {
   };
 }
 
-/** The body as text, or `null` past `limit` bytes. */
 async function readCapped(
   response: Response,
   limit: number,

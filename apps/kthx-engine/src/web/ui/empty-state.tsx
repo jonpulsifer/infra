@@ -1,7 +1,3 @@
-/**
- * An empty view with its reason, and the way out when there is one. The reason
- * is `children`, so it can hold a link.
- */
 import type { ReactNode } from 'react';
 import { cn } from './utils.ts';
 

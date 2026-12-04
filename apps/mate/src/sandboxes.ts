@@ -1,9 +1,3 @@
-/**
- * The sandboxes behind the brain's hands: one `agents.x-k8s.io/v1beta1`
- * Sandbox per thread, found by label, adopted from a warm spare or minted on
- * a turn's first tool call, and reached through mate-hands. Every turn slides
- * `spec.shutdownTime`, so a mate that dies mid-thread cannot leak one.
- */
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 import { type Clock, systemClock } from './clock.ts';
 import type {
@@ -73,81 +67,46 @@ const PODS = '/api/v1';
 const CEPS = '/apis/cilium.io/v2';
 
 export const MINTED_BY = 'mate';
-/** `MINTED_BY_LABEL` on a reader-network sandbox, which an image from before profiles never lists. */
 export const MINTED_BY_READER = 'mate-reader';
 export const MINTED_BY_LABEL = 'lolwtf.ca/minted-by';
-/**
- * On a reader-network sandbox and its pod: `open` while the checkout clones,
- * the only time its network policy admits github.com, and `closed` before
- * the agent's first command.
- */
 export const CHECKOUT_LABEL = 'lolwtf.ca/checkout';
 const READER_NETWORK: Network = 'mate-sandbox-reader';
 export const THREAD_LABEL = 'lolwtf.ca/thread';
 export const CHANNEL_LABEL = 'lolwtf.ca/channel';
 export const SURFACE_LABEL = 'lolwtf.ca/surface';
-// Each mate serves one Discord guild, so its id names the owning mate for
-// Slack threads too, and two mates in one namespace never list each other's
-// sandboxes.
 export const GUILD_LABEL = 'lolwtf.ca/guild';
-// `true` on an unclaimed spare; adoption swaps it for the thread labels.
-// `condemned` marks one being deleted; nothing takes it.
 export const SPARE_LABEL = 'lolwtf.ca/spare';
 const SPARE = 'true';
 const CONDEMNED = 'condemned';
-// The mate-hands protocol this code speaks. A sandbox without it was minted
-// by an earlier mate, and the first boot condemns it.
 const HANDS = String(PROTOCOL_VERSION);
-// An earlier mate set this for the length of a turn; the first boot after it
-// reads it to tell the thread its turn was cut off.
 export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
 
 export const CHECKOUT_CONTAINER = 'checkout';
 export const AGENT_UID = 1337;
-// The image's user has no GECOS and no git config, so without an ident
-// `git commit` fails.
 const GIT_USER = 'clanky-bot[bot]';
-// The numeric prefix is the bot user's id; without it GitHub links the commit
-// to no account.
 const GIT_EMAIL = '332275392+clanky-bot[bot]@users.noreply.github.com';
-// The HTTPS username for an installation token, separate from the commit ident.
 const GIT_HTTPS_USER = 'x-access-token';
-// Enough recent subjects for the agent to match the repo's commit style.
 const CHECKOUT_DEPTH = 50;
-// Read by the credential helper and `images/mate-sandbox/gh`. The agent can
-// read the token too, so it names one repository and is revoked after the turn.
 const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
 const TOKEN_FILE = `${AGENT_HOME}/${TOKEN_PATH}`;
 const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
-// git asks every matching helper in config order and the first answer wins.
-// `gitEnv` sets it empty first, which clears earlier helpers for this URL.
 const CREDENTIAL_KEY = 'credential.https://github.com.helper';
-// Answers `get` only; git also calls a helper to store and erase. An empty
-// file exits 1, since git would report a blank password as a rejected one.
 const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
 
-// Only a sweep renews a spare, so this bounds what a dead mate leaves on the
-// node. Six sweeps fit, so a few failed sweeps cannot reap a healthy spare.
 export const SPARE_TTL_MS = 30 * 60_000;
 export const SPARE_SWEEP_MS = 5 * 60_000;
 const READY_TIMEOUT_MS = 300_000;
-// Allow Cilium endpoint identity regeneration to finish before failing closed.
 const CHECKOUT_CLOSE_MS = 90_000;
 const CHECKOUT_POLL_MS = 1_000;
 const REFRESH_TIMEOUT_MS = 60_000;
 const GONE_TIMEOUT_MS = 180_000;
 const WATCH_SECONDS = 60;
-// Without a pause, a watch that ends with no event re-lists as fast as the
-// apiserver answers.
 const WATCH_IDLE_MS = 1_000;
 const STDERR_LIMIT = 500;
-// CRDs reject strategic merge; a merge patch leaves sibling fields alone.
 const MERGE_PATCH = 'application/merge-patch+json';
 
-/** `labelled`: the pod says `closed`, and its Cilium endpoint does not yet. */
 type CheckoutState = 'open' | 'labelled' | 'closed';
 
-/** A reader sandbox's window did not close; `wasClosed` when its pod said `closed` before the attempt. */
 class CheckoutNotClosed extends Error {
   constructor(
     name: string,
@@ -160,7 +119,6 @@ class CheckoutNotClosed extends Error {
   }
 }
 
-/** A throttled or failing apiserver, or no answer at all, may answer the next read. */
 function passing(error: unknown): boolean {
   return (
     !(error instanceof KubeError) || error.status === 429 || error.status >= 500
@@ -176,7 +134,6 @@ interface Condition {
 
 export interface SandboxStatus {
   conditions?: Condition[];
-  /** The label selector the controller sets on the backing pod. */
   selector?: string;
   podIPs?: string[];
   nodeName?: string;
@@ -190,7 +147,6 @@ const SLACK_CHANNEL = /^[A-Z][A-Z0-9]{1,20}$/;
 const SLACK_TS = /^\d{10}\.\d{6}$/;
 const WEB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Every part is also a label value, so each surface's ids are validated first.
 export function sandboxName(thread: ThreadRef): string {
   if (thread.surface === 'discord') {
     if (!SNOWFLAKE.test(thread.id)) {
@@ -214,23 +170,23 @@ export function sandboxName(thread: ThreadRef): string {
   return `mate-slack-${thread.channelId.toLowerCase()}-${thread.id.replace('.', '-')}`;
 }
 
-/**
- * `sandboxName(thread)`, plus `-r` on the reader network. An image from
- * before profiles reuses a sandbox of its own name that names the thread, so
- * it must never find a reader sandbox under that name.
- */
 export function sandboxNameFor(thread: ThreadRef, profile: Profile): string {
   const name = sandboxName(thread);
   return profile.sandbox.network === READER_NETWORK ? `${name}-r` : name;
 }
 
-// An adopted spare keeps this name; threads find their sandbox by label.
 function spareName(): string {
   return `mate-spare-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-// Reset, since a pull would merge into a shallow history. The ref arrives as
-// "$1" so the shell never parses a branch name.
+const CHECKOUT_SCRIPT = `set -e
+workspace=$1
+shift
+marker="$workspace/.git/mate-checkout-complete"
+if [ -f "$marker" ]; then exit 0; fi
+git clone "$@" "$workspace"
+: > "$marker"`;
+
 function refreshScript(): string {
   return `set -e; cd ${WORKSPACE}; git fetch --depth 1 origin "$1"; git reset --hard FETCH_HEAD`;
 }
@@ -259,13 +215,10 @@ const CONTAINER_SECURITY = {
   seccompProfile: { type: 'RuntimeDefault' },
 };
 
-// A digest-pinned image cannot change, so a cached copy is never stale.
 function pullPolicy(image: string): string {
   return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
 }
 
-// Command-scope config, where git honours `safe.directory`: the emptyDir mount
-// root stays uid 0 under fsGroup, so git would fail on `dubious ownership`.
 export function gitEnv(github: boolean): { name: string; value: string }[] {
   const settings: [string, string][] = [
     ['safe.directory', WORKSPACE],
@@ -281,8 +234,6 @@ export function gitEnv(github: boolean): { name: string; value: string }[] {
       { name: `GIT_CONFIG_KEY_${index}`, value: key },
       { name: `GIT_CONFIG_VALUE_${index}`, value },
     ]),
-    // Without this, a failed helper leaves git prompting for a username, which
-    // blocks whenever the agent's tool gave the command a terminal.
     ...(github
       ? [
           { name: 'GIT_TERMINAL_PROMPT', value: '0' },
@@ -292,8 +243,6 @@ export function gitEnv(github: boolean): { name: string; value: string }[] {
   ];
 }
 
-// Never add `OP_SERVICE_ACCOUNT_TOKEN`: with `OP_CONNECT_HOST` also set, `op`
-// silently takes the Connect path, and the other token hangs it.
 function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
   return [
     { name: 'OP_CONNECT_HOST', value: vault.connectHost },
@@ -303,8 +252,6 @@ function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
         secretKeyRef: {
           name: vault.connectSecret,
           key: 'OP_CONNECT_TOKEN',
-          // A missing Secret would hold every sandbox in
-          // CreateContainerConfigError.
           optional: true,
         },
       },
@@ -312,8 +259,6 @@ function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
   ];
 }
 
-// The CLI's claiming host. The engine's MCP server is mate's to call, and its
-// agent token stays in mate's pod.
 function kthxEnv(kthx: KthxConfig): Record<string, unknown>[] {
   return [
     ...(kthx.origin ? [{ name: 'KTHX_ORIGIN', value: kthx.origin }] : []),
@@ -328,15 +273,12 @@ function kthxEnv(kthx: KthxConfig): Record<string, unknown>[] {
   ];
 }
 
-// The `external_account` document in the ConfigMap names this token file.
 const KTHX_GCP_DIR = '/var/run/kthx';
 const KTHX_GCP_CREDENTIALS = 'gcp-credentials.json';
 const KTHX_GCP_TOKEN = 'gcp-token';
 const KTHX_GCP_VOLUME = 'kthx-gcp';
 const KTHX_GCP_TOKEN_SECONDS = 3600;
 
-// The pod's own API token stays off. The projected token is for Google's STS
-// and is useless to the Kubernetes API, whose audience it does not carry.
 function kthxGcpVolume(gcp: KthxGcpConfig): Record<string, unknown> {
   return {
     name: KTHX_GCP_VOLUME,
@@ -360,9 +302,6 @@ function kthxGcpVolume(gcp: KthxGcpConfig): Record<string, unknown> {
   };
 }
 
-// A missing Secret would hold every sandbox in CreateContainerConfigError, so
-// each token is optional; without one a ring or a mission gets a 401, which
-// the skill reports.
 function switchboardEnv(
   switchboard: SwitchboardConfig,
 ): Record<string, unknown>[] {
@@ -383,12 +322,10 @@ function switchboardEnv(
 export interface SandboxDeclaration {
   name: string;
   namespace: string;
-  /** Applied to both the object and its pod template. */
   labels: Record<string, string>;
   config: SandboxConfig;
   image: string;
   shutdownTime: string;
-  /** Its grants decide what the pod's env holds. */
   profile: Profile;
 }
 
@@ -396,7 +333,6 @@ function defaultProfile(): Profile {
   return PROFILES.get(DEFAULT_PROFILE) as Profile;
 }
 
-/** The profile a sandbox was minted for; `undefined` for one this code does not declare. */
 function profileOfSandbox(sandbox: Sandbox): Profile | undefined {
   return PROFILES.get(
     sandbox.metadata.labels?.[PROFILE_LABEL] ?? DEFAULT_PROFILE,
@@ -406,12 +342,8 @@ function profileOfSandbox(sandbox: Sandbox): Profile | undefined {
 function baseLabels(guildId: string, profile: Profile): Record<string, string> {
   const reader = profile.sandbox.network === READER_NETWORK;
   return {
-    // A CiliumNetworkPolicy selects each network name; `mate-sandbox-baseline`
-    // default-denies a sandbox whose own policy is missing.
     'app.kubernetes.io/name': profile.sandbox.network,
     'app.kubernetes.io/part-of': 'mate',
-    // An image from before profiles lists `minted-by=mate` only, so it never
-    // sees a reader sandbox.
     [MINTED_BY_LABEL]: reader ? MINTED_BY_READER : MINTED_BY,
     [GUILD_LABEL]: guildId,
     [HANDS_LABEL]: HANDS,
@@ -436,12 +368,10 @@ export function sandboxLabels(
   return { ...baseLabels(guildId, profile), ...threadLabels(thread) };
 }
 
-// Minted for the default profile; only a profile with its pod adopts one.
 function spareLabels(guildId: string): Record<string, string> {
   return { ...baseLabels(guildId, defaultProfile()), [SPARE_LABEL]: SPARE };
 }
 
-// In a merge patch, null removes a label.
 function claimLabels(
   thread: ThreadRef,
   profile: Profile,
@@ -462,17 +392,14 @@ function condemnLabels(): Record<string, string | null> {
   };
 }
 
-/** The thread a sandbox's labels name, if they name one. */
 function threadOf(labels: Record<string, string>): ThreadRef | null {
   const id = labels[THREAD_LABEL];
   const channelId = labels[CHANNEL_LABEL];
   if (!id || !channelId || labels[SPARE_LABEL]) return null;
-  // Discord sandboxes can predate the surface label.
   const surface = (labels[SURFACE_LABEL] ?? 'discord') as SurfaceName;
   return { surface, channelId, id };
 }
 
-/** The image a sandbox's harness runs, from its pod template. */
 function harnessImage(sandbox: Sandbox): string | undefined {
   const template = sandbox.spec?.podTemplate as
     | { spec?: { containers?: { name?: string; image?: string }[] } }
@@ -488,7 +415,6 @@ function templateLabels(sandbox: Sandbox): Record<string, string> {
   return template?.metadata?.labels ?? {};
 }
 
-/** Checked, not selected on: older Discord sandboxes carry only the thread label. */
 function belongsTo(sandbox: Sandbox, thread: ThreadRef): boolean {
   const labels = sandbox.metadata.labels ?? {};
   return (
@@ -508,17 +434,12 @@ export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
     kind: 'Sandbox',
     metadata: { name, namespace, labels },
     spec: {
-      // The controller deletes the sandbox at this time, even with mate gone.
-      // Every turn slides it.
       shutdownTime,
       shutdownPolicy: 'Delete',
       podTemplate: {
         metadata: { labels },
         spec: {
           runtimeClassName: config.runtimeClass,
-          // Off the control plane, and on the labelled node when one is named.
-          // That node's taint keeps every other pod away, and the toleration
-          // admits the sandbox.
           affinity: {
             nodeAffinity: {
               requiredDuringSchedulingIgnoredDuringExecution: {
@@ -559,14 +480,11 @@ export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
           restartPolicy: 'Always',
           ...(gcp ? { serviceAccountName: gcp.serviceAccount } : {}),
           automountServiceAccountToken: false,
-          // The agent runs arbitrary commands and gets no Service addresses.
           enableServiceLinks: false,
           securityContext: {
             runAsNonRoot: true,
             runAsUser: AGENT_UID,
             runAsGroup: AGENT_UID,
-            // Makes the emptyDirs writable by the agent's group, so the
-            // checkout can clone as a non-root user.
             fsGroup: AGENT_UID,
             seccompProfile: { type: 'RuntimeDefault' },
           },
@@ -576,14 +494,16 @@ export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
               image,
               imagePullPolicy: pullPolicy(image),
               command: [
-                'git',
-                'clone',
+                '/bin/sh',
+                '-c',
+                CHECKOUT_SCRIPT,
+                'mate-checkout',
+                WORKSPACE,
                 '--depth',
                 String(CHECKOUT_DEPTH),
                 '--branch',
                 config.checkoutRef,
                 config.checkoutRepo,
-                WORKSPACE,
               ],
               env: gitEnv(false),
               volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
@@ -643,7 +563,6 @@ export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
   };
 }
 
-/** The sandbox's running pod, or `null` when it has none. */
 async function runningPod(
   kube: Kube,
   namespace: string,
@@ -669,8 +588,6 @@ async function runningPod(
   );
 }
 
-// Via `status.selector`: the controller does not set the
-// `agents.x-k8s.io/pod-name` annotation.
 export async function resolvePod(
   kube: Kube,
   namespace: string,
@@ -728,14 +645,11 @@ export function waitForPodGone(
   );
 }
 
-/** Where a sandbox keeps the checkout and the agent's home; tests move both. */
 export interface HandsLayout {
   readonly workspace: string;
   readonly home: string;
-  /** Refuses a daemon with another home; `null` skips the check. */
   readonly expectHome: string | null;
   readonly epochs?: Epochs;
-  /** How long, and how often, to wait for a closed checkout window. */
   readonly checkout?: { readonly closeMs: number; readonly pollMs: number };
 }
 
@@ -745,14 +659,8 @@ const SANDBOX_LAYOUT: HandsLayout = {
   expectHome: AGENT_HOME,
 };
 
-/**
- * The sandboxes of one guild's threads, the warm pool, and each thread's
- * hands. It holds one `ThreadHands` per open thread and caps the sandboxes
- * leased at once at `MATE_MAX_SANDBOXES`.
- */
 export class KubeHands implements Hands {
   private readonly threads = new Map<string, ThreadHandsImpl>();
-  // Labelled thread sandboxes counted at boot, before their threads open.
   private readonly standing = new Map<
     string,
     { ref: ThreadRef; name: string; profile: string }
@@ -763,8 +671,6 @@ export class KubeHands implements Hands {
   private readonly leaseDeps: LeaseDeps;
   private warming: Promise<void> | null = null;
   private again = false;
-  // Spares outlive a rollout, and nothing on one records the checkout it was
-  // built from, so the first pass discards them all.
   private inheritedSpares = true;
   private inheritedSandboxes = false;
 
@@ -837,7 +743,6 @@ export class KubeHands implements Hands {
       hooks,
       this.leaseDeps,
       profile,
-      // Another profile's sandbox is condemned on the first acquire.
       standing?.profile === profile.id ? standing.name : null,
     );
     this.threads.set(key, made);
@@ -873,10 +778,6 @@ export class KubeHands implements Hands {
     }
   }
 
-  /**
-   * A call during a pass queues one more pass, because the running one counted
-   * the pool before this call's change.
-   */
   async ensureSpares(): Promise<void> {
     if (this.warming) {
       this.again = true;
@@ -930,7 +831,6 @@ export class KubeHands implements Hands {
     return interrupted;
   }
 
-  /** Each lease's `abandon` is bounded by `ABANDON_BUDGET_MS`, and they run together. */
   async shutdown(): Promise<void> {
     const leases = [...this.threads.values()].flatMap((thread) =>
       thread.openLease ? [thread.openLease] : [],
@@ -969,13 +869,10 @@ export class KubeHands implements Hands {
       }
     }
     const want = config.spares;
-    // Pool off, the default: no apiserver calls at all.
     if (want === 0) return;
     if (this.inheritedSpares) await this.discardSpares();
     const image = await this.deps.image();
     const ready: Sandbox[] = [];
-    // Spares that could not be condemned still take room on the node, so they
-    // count against the pool.
     let stuck = 0;
     for (const spare of await this.spares()) {
       const current = harnessImage(spare) === image;
@@ -983,15 +880,12 @@ export class KubeHands implements Hands {
         ready.push(spare);
         continue;
       }
-      // Not ready, it was Ready once (`mintSpare` waits for that), so its pod
-      // was lost. Renewing either kind would keep it in the pool indefinitely.
       const why = current ? 'stopped being ready' : 'runs an older image';
       const name = spare.metadata.name;
       try {
         await this.condemn(name, spare.metadata.resourceVersion);
         log.info(`condemned a spare that ${why}`, { sandbox: name });
       } catch (error) {
-        // 409: a thread claimed it or the controller reaped it since the list.
         if (error instanceof KubeError && error.status === 409) continue;
         stuck += 1;
         log.warn(`could not condemn a spare that ${why}`, {
@@ -1000,7 +894,6 @@ export class KubeHands implements Hands {
         });
       }
     }
-    // Renew only `want`; any excess expires on its own short `shutdownTime`.
     for (const spare of ready.slice(0, want)) {
       try {
         await this.patch(spare.metadata.name, {
@@ -1008,8 +901,6 @@ export class KubeHands implements Hands {
           spec: { shutdownTime: this.spareShutdownTime() },
         });
       } catch (error) {
-        // 409: taken or reaped since the list, and neither wants a spare's
-        // TTL back.
         if (error instanceof KubeError && error.status === 409) continue;
         log.warn('could not renew a spare', {
           sandbox: spare.metadata.name,
@@ -1023,20 +914,13 @@ export class KubeHands implements Hands {
         await this.mintSpare();
         warm += 1;
       } catch (error) {
-        // Stop at the first refusal; the next sweep retries.
         log.warn('warming a spare failed', { error: plain(error) });
         break;
       }
     }
-    // Counts only spares a thread could adopt now; a pool that stopped
-    // refilling otherwise looks healthy, since threads still get answers.
     this.deps.metrics?.spares(warm, want);
   }
 
-  /**
-   * Sandboxes an earlier mate minted, which speak no protocol this one does:
-   * retried each sweep until all go.
-   */
   private async condemnInherited(sandboxes: Sandbox[]): Promise<void> {
     const { log, metrics } = this.deps;
     let all = true;
@@ -1060,7 +944,6 @@ export class KubeHands implements Hands {
     if (all) this.inheritedSandboxes = false;
   }
 
-  /** Finds, adopts or mints the thread's sandbox, and waits for it to be Ready. */
   private async acquire(
     ref: ThreadRef,
     profile: Profile,
@@ -1075,7 +958,6 @@ export class KubeHands implements Hands {
       ? await this.adopt(ref, profile, onStep)
       : null;
     if (adopted) {
-      // Refill in the background: this thread should not wait for it.
       void this.ensureSpares().catch((error) =>
         this.deps.log.warn('minting a replacement spare failed', {
           error: plain(error),
@@ -1097,8 +979,6 @@ export class KubeHands implements Hands {
       try {
         await this.closeCheckout(sandbox);
       } catch (error) {
-        // A window closed before this call stays closed, and the next
-        // acquire checks it again; only one left open is deleted.
         if (error instanceof CheckoutNotClosed && error.wasClosed) throw error;
         const name = sandbox.metadata.name;
         await this.destroy(name).catch((failure) =>
@@ -1127,7 +1007,6 @@ export class KubeHands implements Hands {
     };
   }
 
-  /** The thread's sandbox if it stands Ready; never mints. */
   private async findReady(
     ref: ThreadRef,
     profile: Profile,
@@ -1137,12 +1016,6 @@ export class KubeHands implements Hands {
     return this.handle(ref, found, 'reused', profile);
   }
 
-  /**
-   * Before the agent's first command on the reader network: labels the pod
-   * `checkout=closed`, then waits until Cilium's endpoint carries the label,
-   * so the clone's egress is gone. A read the apiserver may answer later is
-   * tried again until the deadline. Throws when either never happens.
-   */
   private async closeCheckout(sandbox: Sandbox): Promise<void> {
     const name = sandbox.metadata.name;
     const { closeMs, pollMs } = this.layout.checkout ?? {
@@ -1150,7 +1023,6 @@ export class KubeHands implements Hands {
       pollMs: CHECKOUT_POLL_MS,
     };
     const deadline = Date.now() + closeMs;
-    // Whether the pod said `closed` before this call: null until a read answers.
     let wasClosed: boolean | null = null;
     let patched = false;
     let last: unknown = null;
@@ -1188,7 +1060,6 @@ export class KubeHands implements Hands {
     }
   }
 
-  /** The running pod's label, then whether its Cilium endpoint's identity carries it. */
   private async checkoutState(sandbox: Sandbox): Promise<CheckoutState> {
     const pod = await runningPod(this.deps.kube, this.namespace, sandbox);
     if (pod?.metadata.labels?.[CHECKOUT_LABEL] !== 'closed') return 'open';
@@ -1200,7 +1071,6 @@ export class KubeHands implements Hands {
         `${CEPS}/namespaces/${this.namespace}/ciliumendpoints/${pod.metadata.name}`,
       );
     } catch (error) {
-      // Cilium has not made the endpoint yet.
       if (error instanceof KubeError && error.status === 404) return 'labelled';
       throw error;
     }
@@ -1226,7 +1096,6 @@ export class KubeHands implements Hands {
     });
   }
 
-  /** Where `handle`'s daemon runs, while its pod is still the one it was. */
   private async locate(handle: SandboxHandle): Promise<HandsTarget> {
     const name = handle.sandbox;
     let sandbox: Sandbox;
@@ -1265,7 +1134,6 @@ export class KubeHands implements Hands {
     return { sandbox: name, pod: handle.pod };
   }
 
-  /** A sandbox that died or runs no daemon mate speaks to. Never throws. */
   private async lose(name: string): Promise<void> {
     try {
       await this.condemn(name);
@@ -1287,11 +1155,6 @@ export class KubeHands implements Hands {
     );
   }
 
-  /**
-   * Preempts an idle holder for a waiting thread; true once it no longer
-   * counts. A turn that begins before the condemn keeps the sandbox, and one
-   * that begins after it waits for its slot to be taken, then for another.
-   */
   private async evict(key: string, wanted: () => boolean): Promise<boolean> {
     const { log, metrics } = this.deps;
     const inUse = () => {
@@ -1371,11 +1234,6 @@ export class KubeHands implements Hands {
     return `${this.handsSelector()},${SPARE_LABEL}=${SPARE}`;
   }
 
-  /**
-   * By label, since an adopted spare's name derives from no thread. A
-   * terminating object is skipped, because `reuse` fails on it. A sandbox
-   * minted for another profile is never handed over: it is condemned.
-   */
   private async find(
     thread: ThreadRef,
     profile: Profile,
@@ -1399,8 +1257,6 @@ export class KubeHands implements Hands {
         await this.condemn(name);
         continue;
       }
-      // A pod the controller made again after the window closed can never
-      // clone, and would hold the turn until the Ready timeout.
       if (
         profile.sandbox.network === READER_NETWORK &&
         !isReady(found) &&
@@ -1418,7 +1274,6 @@ export class KubeHands implements Hands {
     return undefined;
   }
 
-  /** Every sandbox labelled for the thread, whatever protocol it speaks. */
   private async sandboxesOf(thread: ThreadRef): Promise<Sandbox[]> {
     const list = await this.deps.kube.json<KubeList<Sandbox>>(this.path(), {
       query: {
@@ -1430,7 +1285,6 @@ export class KubeHands implements Hands {
     );
   }
 
-  /** A full TTL from now, so a long turn is not reaped mid-answer. */
   private async reuse(existing: Sandbox, onStep: OnMintStep): Promise<Sandbox> {
     const name = existing.metadata.name;
     if (existing.metadata.deletionTimestamp) {
@@ -1456,8 +1310,6 @@ export class KubeHands implements Hands {
     let response = await this.create(name, labels, profile);
     if (response.status === 409) {
       await drain(response);
-      // `find` saw nothing of ours, so the name is held by a sandbox being
-      // deleted, or one an earlier mate minted; this one gets its own.
       const holder = await kube.json<Sandbox>(this.path(name));
       if (
         !holder.metadata.deletionTimestamp &&
@@ -1501,8 +1353,6 @@ export class KubeHands implements Hands {
     try {
       return await this.waitReady(name);
     } catch (error) {
-      // `shutdownTime` is hours away, and an abandoned sandbox could still
-      // start later with nobody to talk to.
       await this.destroy(name).catch((failure) =>
         this.deps.log.warn('could not delete a sandbox that never came up', {
           sandbox: name,
@@ -1519,11 +1369,8 @@ export class KubeHands implements Hands {
     onStep: OnMintStep,
   ): Promise<Sandbox | null> {
     const { config, log } = this.deps;
-    // Pool off: skip the list, so an apiserver hiccup cannot cost a thread
-    // its answer.
     if (config.spares === 0) return null;
     const labels = claimLabels(thread, profile);
-    // A spare on an older image is the sweep's to condemn.
     const image = await this.deps.image();
     for (const spare of await this.spares()) {
       if (!isReady(spare) || harnessImage(spare) !== image) continue;
@@ -1532,14 +1379,11 @@ export class KubeHands implements Hands {
       try {
         await this.patch(name, {
           metadata: {
-            // Conditional on the listed revision: of two threads racing for
-            // one spare, the second gets a 409.
             resourceVersion: spare.metadata.resourceVersion,
             labels,
           },
           spec: {
             shutdownTime: this.shutdownTime(),
-            // The controller copies template labels onto the running pod.
             podTemplate: { metadata: { labels } },
           },
         });
@@ -1556,8 +1400,6 @@ export class KubeHands implements Hands {
       try {
         await this.refresh(spare);
       } catch (error) {
-        // The caller mints a replacement, so `condemn` strips the thread
-        // labels first. If that patch fails, the mint fails too.
         log.warn('could not bring an adopted spare up to date; minting one', {
           sandbox: name,
           error: plain(error),
@@ -1575,10 +1417,6 @@ export class KubeHands implements Hands {
     return null;
   }
 
-  /**
-   * The patch is awaited because it makes the object unreachable; the delete
-   * is not. Pass a listed `resourceVersion` to leave a moved object alone.
-   */
   private async condemn(name: string, resourceVersion?: string): Promise<void> {
     const labels = condemnLabels();
     await this.patch(name, {
@@ -1593,7 +1431,6 @@ export class KubeHands implements Hands {
     );
   }
 
-  // Before the first tool call, so the agent never sees the spare's old tree.
   private async refresh(spare: Sandbox): Promise<void> {
     const { kube, config, log } = this.deps;
     const name = spare.metadata.name;
@@ -1605,7 +1442,6 @@ export class KubeHands implements Hands {
       container: HARNESS_CONTAINER,
       command: ['/bin/sh', '-c', refreshScript(), 'mate', config.checkoutRef],
       onStderr: (text) => {
-        // Redacted as it arrives, because it ends up in a thrown Error.
         said = redactStderr(`${said}${text}`);
       },
       timeoutMs: REFRESH_TIMEOUT_MS,
@@ -1618,7 +1454,6 @@ export class KubeHands implements Hands {
     } finally {
       clearTimeout(timer);
     }
-    // No status means nobody saw the exit; the workspace may not have moved.
     if (close.status?.status !== 'Success') {
       throw new Error(
         `git said ${said.trim() || close.status?.message || close.reason}`,
@@ -1651,7 +1486,6 @@ export class KubeHands implements Hands {
         });
       }
     }
-    // Retry while any remain, or an inherited spare is renewed indefinitely.
     this.inheritedSpares = !all;
   }
 

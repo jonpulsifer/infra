@@ -14,21 +14,13 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// pcr0Seen is what a running node's quote showed for PCR 0, beside the BIOS
-// version the node reported and what NetBox holds for that version.
 type pcr0Seen struct {
-	BIOS   string
-	PCR0   string
-	OnFile string
-	// Changed is a PCR 0 that differs from the one on file for the same
-	// BIOS version: a change no BIOS update explains. It alerts and never
-	// quarantines, since firmware settings move PCR 0 too.
+	BIOS    string
+	PCR0    string
+	OnFile  string
 	Changed bool
 }
 
-// validBIOS is whether a reported BIOS version reads as one: 1 to 64
-// printable ASCII characters, spaces allowed inside. It is a claim, kept
-// only after the TPM's proof, and it becomes a JSON key in NetBox.
 func validBIOS(s string) bool {
 	if s == "" || len(s) > 64 || strings.TrimSpace(s) != s {
 		return false
@@ -41,10 +33,6 @@ func validBIOS(s string) bool {
 	return true
 }
 
-// seePCR0 compares the quoted PCR 0 with the one NetBox holds for the BIOS
-// version the node reported. known is false when nothing can be said: no
-// NetBox, a NetBox that does not answer, no pcr0_by_bios field, or no BIOS
-// version in the evidence. A NetBox failure changes no verdict.
 func (v *Verifier) seePCR0(ctx context.Context, serial string, pcrs []attest.PCR, bios string) (seen *pcr0Seen, known bool) {
 	if v.NetBox == nil || !validBIOS(bios) {
 		return nil, false
@@ -73,9 +61,6 @@ func (v *Verifier) seePCR0(ctx context.Context, serial string, pcrs []attest.PCR
 	return seen, true
 }
 
-// notePCR0 puts what the quote showed for PCR 0 on the record, and audits a
-// change the BIOS version does not explain. Unknown keeps the record's
-// previous flag: a NetBox outage neither raises nor clears the alert.
 func (v *Verifier) notePCR0(rec *Record, seen *pcr0Seen, known bool) {
 	if !known {
 		return
@@ -91,15 +76,6 @@ func (v *Verifier) notePCR0(rec *Record, seen *pcr0Seen, known bool) {
 	}
 }
 
-// check is the hourly check: a running node's quote judged by the renewal
-// policy, recorded as a pass or a quarantine, with nothing issued. The proof
-// comes first. The LAK on file must sign the quote over this session's
-// nonce, and certify with the same nonce the LDevID key on file; until both
-// verify, nothing says the request came from the machine, and a failure is
-// a refusal that records nothing, so junk, replayed or foreign evidence for
-// a public serial quarantines nobody. After the proof, an event log that
-// does not replay to the quoted PCRs, or a boot that misses the policy,
-// quarantines the machine.
 func (v *Verifier) check(ctx context.Context, s *session, req protocol.RenewEvidence) (protocol.Renewed, error) {
 	unproven := func(err error) (protocol.Renewed, error) {
 		v.countCheck(s.machine.Name, protocol.VerdictRefused)
@@ -129,10 +105,6 @@ func (v *Verifier) check(ctx context.Context, s *session, req protocol.RenewEvid
 		}
 		return protocol.Renewed{}, v.quarantine(ctx, &s.machine, s.claim, nil, err, true)
 	}
-	// The session holds the record as it stood at the start. A quarantine or
-	// another LDevID since then stands: the pass writes nothing over it. The
-	// one quarantine a pass replaces is the one the owner lifted before the
-	// session started, still unchanged.
 	if cur, ok, err := v.Store.Record(s.machine.Name); err != nil {
 		return protocol.Renewed{}, err
 	} else if ok {
@@ -150,7 +122,6 @@ func (v *Verifier) check(ctx context.Context, s *session, req protocol.RenewEvid
 	rec.noteBoot(events)
 	rec.AttestedAt, rec.CheckedAt, rec.UpdatedAt = now, now, now
 	if rec.LDevIDNotBefore.IsZero() {
-		// A check moves attested_at, which orders a record without one.
 		rec.LDevIDNotBefore = s.ldevidIssued
 	}
 	rec.check = true
@@ -160,7 +131,6 @@ func (v *Verifier) check(ctx context.Context, s *session, req protocol.RenewEvid
 		return protocol.Renewed{}, err
 	}
 	if s.devidFiles != nil {
-		// One serial has one record: one kept under an older name goes.
 		if err := v.Store.RetireOthers(rec.Serial, rec.Machine); err != nil {
 			v.Log.Warn("retire old records", "machine", rec.Machine, "err", err)
 		}
@@ -170,20 +140,11 @@ func (v *Verifier) check(ctx context.Context, s *session, req protocol.RenewEvid
 	return protocol.Renewed{Checked: true, AttestedAt: now}, nil
 }
 
-// checkCount is how many hourly checks of a machine ended in one verdict
-// since the service started, and when the newest did.
 type checkCount struct {
 	N    uint64
 	Last time.Time
 }
 
-// failInPlace records a control-plane node's failed running quote, from a
-// hourly check or a renewal, after the TPM's proof: the reason goes on the
-// record and on NetBox's attest_verdict as failed-no-quarantine, the device
-// is journaled and talos_attest_failed_no_quarantine alerts, and its status
-// and LDevID stay. Quarantining it would revoke the identity of the node
-// that serves the cluster's API. Nothing is issued, and a record that is no
-// longer a pass is left as it is.
 func (v *Verifier) failInPlace(ctx context.Context, s *session, err error, check bool) error {
 	var f *Failure
 	if !errors.As(err, &f) || f.Reason == reasonInternal || f.Reason == reasonSession {
@@ -216,7 +177,6 @@ func (v *Verifier) failInPlace(ctx context.Context, s *session, err error, check
 	return err
 }
 
-// countCheck counts a hourly check's verdict for the machine.
 func (v *Verifier) countCheck(machine, verdict string) {
 	now := v.Now()
 	v.mu.Lock()
@@ -230,7 +190,6 @@ func (v *Verifier) countCheck(machine, verdict string) {
 	v.checks[[2]string{machine, verdict}] = c
 }
 
-// Checks returns the hourly checks' counts by machine and verdict.
 func (v *Verifier) Checks() map[[2]string]checkCount {
 	v.mu.Lock()
 	defer v.mu.Unlock()

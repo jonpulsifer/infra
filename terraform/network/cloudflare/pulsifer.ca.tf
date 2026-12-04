@@ -24,8 +24,6 @@ resource "cloudflare_zone" "pulsifer_ca" {
   name = "pulsifer.ca"
 }
 
-# status is optional and not computed: unset, it plans "disabled" -> null forever.
-# Resolvers validate only after the `ds` value is published at the .ca registrar.
 resource "cloudflare_zone_dnssec" "pulsifer_ca_dnssec" {
   zone_id = cloudflare_zone.pulsifer_ca.id
   status  = "active"
@@ -81,7 +79,6 @@ resource "cloudflare_dns_record" "bbq_pulsifer_ca" {
   ttl     = 1
 }
 
-# https://bitcoin.design/guide/how-it-works/human-readable-addresses/
 resource "cloudflare_dns_record" "bitcoin" {
   zone_id = cloudflare_zone.pulsifer_ca.id
   name    = "jonathan.user._bitcoin-payment"

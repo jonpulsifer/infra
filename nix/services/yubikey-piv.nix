@@ -1,7 +1,3 @@
-# A YubiKey whose PIV applet holds a key for a service on this host, reached through pcscd and
-# ykcs11: spore's and capsule's DevID CA keys, forge's OpenBao unseal key. A setup script over ssh
-# programs the card and stores its PIV secrets in the host's SOPS file. Members of the yubikey group
-# may use the card and read its PIN.
 {
   config,
   lib,
@@ -52,7 +48,6 @@ in
     lib.mkMerge [
       {
         services.pcscd.enable = true;
-        # pcscd asks polkit before it lets a client use a reader or a card.
         security.polkit.enable = true;
         security.polkit.extraConfig = ''
           polkit.addRule(function(action, subject) {
@@ -64,7 +59,6 @@ in
           });
         '';
         services.udev.packages = [ pkgs.yubikey-personalization ];
-        # pcscd runs as its own user; the Yubico rules admit only logged-in users.
         services.udev.extraRules = ''
           SUBSYSTEM=="usb", ATTR{idVendor}=="1050", GROUP="pcscd", MODE="0660"
         '';
@@ -77,7 +71,6 @@ in
           pkgs.yubico-piv-tool
           pkgs.yubikey-manager
         ];
-        # A stable path for pkcs11-tool in the setup scripts, independent of the store path.
         environment.etc."yubikey/libykcs11.so".source = cfg.pkcs11Module;
       }
       (lib.mkIf provisioned {

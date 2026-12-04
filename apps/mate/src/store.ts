@@ -1,9 +1,3 @@
-/**
- * mate-db: pi's sessions, mate's `mate_threads`, `mate_credentials`,
- * `mate_slack_events` and `mate_web_messages`, over one pool. A store that cannot be reached leaves
- * mate up with every open refused, never in a crash loop.
- */
-
 import { migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { type Clock, systemClock } from './clock.ts';
@@ -23,24 +17,13 @@ import type {
 
 export const DB_POOL_MAX = 8;
 export const MIGRATE_RETRY_MS = 30_000;
-/** Shutdown waits this long for queries in flight, then closes the pool anyway. */
 export const CLOSE_TIMEOUT_S = 5;
-/**
- * Startup parameters on every pool connection: an orphaned transaction holds
- * a session's locks for at most 20 s, and no wait on them outlives 30 s.
- */
 export const SESSION_TIMEOUTS = {
   idle_in_transaction_session_timeout: '20s',
   lock_timeout: '30s',
   statement_timeout: '60s',
 } as const;
 
-/**
- * Everything but TLS, which `openDatabase` always adds. Bun counts
- * `idleTimeout` as silence on the socket, even while a query waits on it, so
- * it is also the client's bound on a server that stops answering: a stalled
- * commit fails after 30 s and faults its harness.
- */
 export const POOL_OPTIONS = {
   max: DB_POOL_MAX,
   idleTimeout: 30,
@@ -50,16 +33,12 @@ export const POOL_OPTIONS = {
 };
 
 export interface Database {
-  /** `null` when no URL or CA was given: the store stays down for good. */
   readonly sql: SQL | null;
-  /** True once the migrations have run. */
   up(): boolean;
-  /** Resolves when the store comes up; never rejects. */
   readonly ready: Promise<void>;
   close(): Promise<void>;
 }
 
-/** `DATABASE_URL` with its TLS mode forced to verify the server against the CA. */
 export function composeUrl(url: string): string {
   const parsed = new URL(url);
   parsed.searchParams.set('sslmode', 'verify-full');
@@ -73,11 +52,6 @@ export interface OpenDatabaseOptions {
   closeTimeoutS?: number;
 }
 
-/**
- * Opens the pool and migrates in the background, retrying until it works.
- * Nothing here throws: a missing URL or CA is an error log and a store that
- * stays down.
- */
 export async function openDatabase(
   config: Pick<BrainConfig, 'databaseUrl' | 'databaseCaFile'>,
   log: Log,
@@ -136,10 +110,6 @@ export async function openDatabase(
   };
 }
 
-/**
- * A pool error as one line. Bun rejects a server certificate that does not
- * name the URL's host with an empty message, which alone would log nothing.
- */
 export function storeError(error: unknown): string {
   const text = plain(error);
   if (text) return text;
@@ -175,8 +145,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_threads_state ON mate_threads (state, updated_at)`,
   ],
-  // `credential` is pi's Credential as JSON. The nightly dump leaves this
-  // table's rows out (database-backup.yaml).
   [
     2,
     `CREATE TABLE mate_credentials (
@@ -193,8 +161,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       created_at BIGINT NOT NULL
     )`,
   ],
-  // `profile` is written only by the INSERT in `open`, so a thread keeps the
-  // profile it was born with; NULL is a row from before profiles, the default.
   [
     4,
     `ALTER TABLE mate_threads ADD COLUMN profile TEXT COLLATE "C" NULL;
@@ -214,7 +180,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_slack_events_claimed ON mate_slack_events (claimed_at)`,
   ],
-  // One pending wake a thread (wakes.ts); `pr` NULL is a timed wake.
   [
     6,
     `CREATE TABLE mate_wakes (
@@ -229,7 +194,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       created_at BIGINT NOT NULL
     )`,
   ],
-  // The Discord gateway session a replaced pod resumes (session.ts).
   [
     7,
     `CREATE TABLE mate_gateway_session (
@@ -238,9 +202,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       updated_at TIMESTAMPTZ NOT NULL
     )`,
   ],
-  // One row per Alertmanager group the responder has seen (responder.ts);
-  // `thread_ts` NULL is a claim whose root Slack has not accepted, and
-  // `fingerprints` is a JSON array of the firing alerts the thread knows.
   [
     8,
     `CREATE TABLE mate_alert_groups (
@@ -252,9 +213,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       resolved_at BIGINT NULL
     )`,
   ],
-  // One row per nightly dream (dreams.ts): `thread_ts` NULL is a claim whose
-  // root Slack has not accepted, and [since, until) is the window of threads
-  // it read, which starts where the previous dream's ended.
   [
     9,
     `CREATE TABLE mate_dreams (
@@ -265,13 +223,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       created_at BIGINT NOT NULL
     )`,
   ],
-  // The intents the stored session identified with (session.ts). A resume
-  // keeps the old session's intents, so one identified with other intents
-  // is dropped and the pod identifies fresh.
   [10, 'ALTER TABLE mate_gateway_session ADD COLUMN intents INTEGER'],
-  // The registry person a web thread belongs to, written only by the INSERT
-  // as `profile` is; NULL is a Discord or Slack thread. A person's turns are
-  // claimed per UTC day as a profile's are.
   [
     11,
     `ALTER TABLE mate_threads ADD COLUMN person TEXT COLLATE "C" NULL;
@@ -284,10 +236,6 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       PRIMARY KEY (person, day)
     )`,
   ],
-  // The web surface's transcript (web-store.ts): the web has no history of
-  // its own the way Discord and Slack do. `thread` is the thread's key, so a
-  // row's delete, by retention or otherwise, takes its messages with it.
-  // `tools` and `steps` are JSON arrays.
   [
     12,
     `CREATE TABLE mate_web_messages (
@@ -304,9 +252,13 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_web_messages_thread ON mate_web_messages (thread, id)`,
   ],
+  [13, 'ALTER TABLE mate_threads ADD COLUMN model TEXT COLLATE "C" NULL'],
+  [
+    14,
+    'CREATE TABLE mate_instructions (person TEXT PRIMARY KEY, text TEXT NOT NULL)',
+  ],
 ];
 
-/** mate's own tables beside pi's; idempotent and safe to race. */
 export async function migrateThreads(sql: SQL): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('mate_migrations'))`;
@@ -345,12 +297,12 @@ interface Row {
   turn_started_at: string | number | null;
   turn_resumes: number | null;
   profile: string | null;
+  model: string | null;
   person: string | null;
   created_at: string | number;
   updated_at: string | number;
 }
 
-/** Bun returns a BIGINT as a string. */
 function int(value: string | number, column: string): number {
   const number = Number(value);
   if (!Number.isSafeInteger(number)) {
@@ -387,13 +339,13 @@ function toRow(row: Row): ThreadRow {
     turns: row.turns,
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
+    model: row.model,
     person: row.person,
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
   };
 }
 
-/** The columns a patch writes, by the patch's own keys. */
 function columns(patch: ThreadRowPatch): Record<string, unknown> {
   const set: Record<string, unknown> = {};
   if (patch.state !== undefined) set.state = patch.state;
@@ -452,14 +404,15 @@ export class PostgresThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string,
+    model: string | null = null,
   ): Promise<boolean> {
     const key = threadKey(ref);
     const now = this.clock.now();
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, created_at, updated_at)
+        session_id, profile, person, model, created_at, updated_at)
       VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
-        ${key}, ${profile}, ${person}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${model}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
     `;
@@ -523,7 +476,6 @@ export class PostgresThreadStore implements ThreadStore {
     limit: number,
     profiles: readonly string[],
   ): Promise<ThreadRow[]> {
-    // `IN ()` is not SQL.
     if (profiles.length === 0) return [];
     const rows: Row[] = await this.sql`
       SELECT * FROM mate_threads
@@ -552,10 +504,8 @@ export class PostgresThreadStore implements ThreadStore {
   }
 }
 
-/** The same contract in memory: mate with no database, and the thread tests. */
 export class MemoryThreadStore implements ThreadStore {
   private readonly rows = new Map<string, ThreadRow>();
-  /** Turns counted by `${profile}\n${day}`. */
   private readonly claimTurns = new Map<string, number>();
 
   constructor(private readonly clock: Clock = systemClock) {}
@@ -585,6 +535,7 @@ export class MemoryThreadStore implements ThreadStore {
           turns: 0,
           turn: null,
           profile,
+          model: null,
           person,
           createdAt: now,
           updatedAt: now,
@@ -597,6 +548,7 @@ export class MemoryThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string,
+    model: string | null = null,
   ): Promise<boolean> {
     const key = threadKey(ref);
     if (this.rows.has(key)) return false;
@@ -612,6 +564,7 @@ export class MemoryThreadStore implements ThreadStore {
       turns: 0,
       turn: null,
       profile,
+      model,
       person,
       createdAt: now,
       updatedAt: now,
@@ -688,15 +641,9 @@ export class MemoryThreadStore implements ThreadStore {
   }
 }
 
-/** Longer than the socket's replay window, so no event it answers was forgotten. */
 export const EVENT_CLAIM_KEEP_MS = 86_400_000;
 export const EVENT_PRUNE_MS = 3_600_000;
 
-/**
- * The Slack events a process has handled, by event id. A claim is atomic
- * across processes, so an event Slack redelivers after a restart, or to a
- * second replica, is answered once.
- */
 export class PostgresEventClaims {
   private prunedAt: number | null = null;
 
@@ -722,7 +669,6 @@ export class PostgresEventClaims {
   }
 }
 
-/** Postgres error classes that mean "not reachable right now". */
 const UNAVAILABLE_SQLSTATE = /^(08|57P0[123]$|53300$)/;
 const CONNECTION_CODES = new Set([
   'ECONNREFUSED',
@@ -748,11 +694,6 @@ function field(error: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/**
- * True when the store could not be reached: a connection-class SQLSTATE, or
- * Bun failing to connect or losing the connection. It reads `cause` first,
- * as pi wraps a storage error in a `HarnessFault`.
- */
 export function isStoreUnavailable(error: unknown): boolean {
   const inner =
     typeof error === 'object' && error !== null && 'cause' in error

@@ -1,19 +1,10 @@
-/**
- * The OCI read surface `static/oci.ts` uses, serving one artifact shaped as a
- * files push is: an index of one runnable child and one attestation manifest.
- */
 import type { Fetcher } from '../../../src/adapters/deploy/cloud/http.ts';
 
 export interface FakeOciRegistryOptions {
-  /** e.g. `region-docker.pkg.dev`. */
   readonly host: string;
-  /** The repository path under the host. */
   readonly repository: string;
-  /** The index digest. */
   readonly digest: string;
-  /** The first layer's bytes, normally a gzipped tar of the site. */
   readonly layer: Uint8Array;
-  /** More than 1 fabricates an image at a files address. */
   readonly layerCount?: number;
   readonly layerMediaType?: string;
 }
@@ -44,7 +35,6 @@ export class FakeOciRegistry {
     const base = `/v2/${this.options.repository}`;
 
     if (url.pathname === `${base}/manifests/${this.options.digest}`) {
-      // The attestation manifest fails a reader that does not filter it out.
       return json({
         schemaVersion: 2,
         mediaType: 'application/vnd.oci.image.index.v1+json',

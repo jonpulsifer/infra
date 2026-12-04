@@ -1,14 +1,7 @@
 name: ghcr-cleanup
 
-# GHCR never expires a version, and each build pushes several. CD pins each
-# image's newest build, and reverting a fix(cd) merge pins an older one, so
-# every build younger than the retention window survives; past it, only the
-# newest few do. GHCR answers 404 to a delete on a package GITHUB_TOKEN
-# cannot administer, and the action counts that as already deleted, so the
-# last step fails the run on any package the cleanup left over the limit.
 on:
   schedule:
-    # Sunday, away from weekday CD merges.
     - cron: "0 8 * * 0"
   workflow_dispatch:
     inputs:
@@ -40,15 +33,9 @@ jobs:
         with:
           packages: ${{ steps.packages.outputs.list }}
           token: ${{ secrets.GITHUB_TOKEN }}
-          # Every rule below applies only to versions older than this, so a
-          # pin reverted within the window still resolves.
           older-than: ${{ env.RETAIN_DAYS }} days
-          # Ten builds of headroom past the window.
           keep-n-tagged: ${{ env.RETAIN_TAGGED }}
-          # `latest` always tags the newest build, which is never deleted.
           exclude-tags: latest
-          # Platform children and attestations are untagged; the action keeps
-          # those that a kept manifest list references.
           delete-untagged: true
           delete-ghost-images: true
           delete-partial-images: true

@@ -34,7 +34,6 @@ export default function Environment({ serverEnv }: EnvironmentProps) {
   const [activeTab, setActiveTab] = useState('server');
   const [clientEnv, setClientEnv] = useState<Record<string, string>>({});
 
-  // Vercel's framework environment variables for Next.js.
   const VERCEL_ENV_VARIABLES = [
     'NEXT_PUBLIC_VERCEL_ENV',
     'NEXT_PUBLIC_VERCEL_TARGET_ENV',
@@ -57,8 +56,6 @@ export default function Environment({ serverEnv }: EnvironmentProps) {
   useEffect(() => {
     const rawClientEnv: Record<string, string> = {};
 
-    // Next.js inlines only NEXT_PUBLIC_* variables referenced by name, so
-    // process.env[key] would read nothing here.
     const envVars: Record<string, string | undefined> = {
       NEXT_PUBLIC_BASE_URL: process.env.NEXT_PUBLIC_BASE_URL,
       NEXT_PUBLIC_ENVIRONMENT_VARIABLE:

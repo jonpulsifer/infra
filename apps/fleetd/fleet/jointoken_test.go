@@ -13,15 +13,11 @@ import (
 	"time"
 )
 
-// fakeAPI is the cluster's API as the account sees it: Secrets in
-// kube-system, which it may create and delete but not update, as the API server
-// stores them, keyed by name.
 type fakeAPI struct {
 	mu      sync.Mutex
 	secrets map[string]map[string]any
 	calls   []string
 	down    bool
-	// created is the creation time a new token gets, or testNow.
 	created time.Time
 }
 
@@ -111,10 +107,6 @@ func TestJoinTokenIDIsStableAndPerNode(t *testing.T) {
 	}
 }
 
-// A mint creates the node's one token Secret in the shape the admission
-// policy admits; a second mint, here or from a fresh client as after a
-// restart, replaces it, so the node never has two live tokens and the old
-// one stops working.
 func TestMintKeepsOneTokenPerNode(t *testing.T) {
 	api := &fakeAPI{}
 	c := api.server(t)
@@ -179,9 +171,6 @@ func TestMintFailsWhenTheAPIDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A worker's render carries the token minted for it, valid for the config's
-// TTL and the grace; a control plane mints none; a failed mint renders
-// nothing; and without the cluster's API no worker renders.
 func TestWorkerRenderCarriesItsOwnToken(t *testing.T) {
 	it := newInstallTest(t, "planned", nil)
 	if code, reason := it.render(goodRequest()); code != 201 {

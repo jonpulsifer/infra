@@ -1,7 +1,3 @@
-/**
- * `disconnectTarget`: live Deploys become orphaned and keep running. It never
- * calls the adapter, so a disconnect never destroys a workload.
- */
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -23,7 +19,6 @@ export const disconnectTargetInput = z
   .object({
     vessel: z.string().trim().min(1),
     adapter: targetAdapterSchema,
-    /** False previews the Deploys a confirm would orphan; absent confirms. */
     confirm: z.boolean().optional(),
   })
   .strict();
@@ -34,7 +29,6 @@ export interface StrandedDeploy {
   readonly deployId: string;
   readonly app: string;
   readonly component: string;
-  /** `null` when the Target gave it no address. */
   readonly url: string | null;
 }
 
@@ -53,8 +47,6 @@ export const disconnectTarget: Command<
   const now = context.clock.now();
   const confirmed = input.confirm ?? true;
 
-  // The manifest names the home and control-plane vessels without a foreign
-  // key, so this guard protects them. It runs before the preview as well.
   if (isDeclaredInstallationVessel(context.manifest, input.vessel)) {
     return failed(
       'NOT_DEPLOYABLE',
@@ -75,7 +67,6 @@ export const disconnectTarget: Command<
     return failed('NOT_FOUND', `there is no ${targetLabel(input)} Target`);
   }
 
-  // Read before orphaning: afterwards the `orphanedAt` filter would match none.
   const strandable = await context.db
     .select({
       deployId: deploys.id,

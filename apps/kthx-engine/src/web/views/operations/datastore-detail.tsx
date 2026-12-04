@@ -1,7 +1,3 @@
-/**
- * One Datastore's screen: its stored facts, and the far side's object as the
- * API server holds it at load. Every act on a Datastore lives on the ledger.
- */
 import { Database } from 'lucide-react';
 import type { DatastoreDetailView } from '../../../commands/views.ts';
 import { DefinitionGrid } from '../../components/object-explorer.tsx';
@@ -20,7 +16,6 @@ const CONNECTION_VARIABLE = {
   valkey: 'REDIS_URL',
 } as const;
 
-/** Why there is no object. Only an unreadable one is a fault. */
 function absence(datastore: DatastoreDetailView): string {
   if (datastore.objectError !== undefined) {
     return `${datastore.target} could not be read: ${datastore.objectError}`;
@@ -58,7 +53,6 @@ export function DatastoreDetail({
         }
         actions={
           <>
-            {/* By id: two Apps may share a name. */}
             {datastore.appId !== null ? (
               <Button
                 variant="outline"
@@ -124,7 +118,6 @@ export function DatastoreDetail({
   );
 }
 
-/** Never re-reads: nothing on this screen changes a Datastore. */
 export function DatastoreScreen({
   datastoreId,
   onNavigate,
@@ -138,7 +131,6 @@ export function DatastoreScreen({
 
   if (read.type === 'loading') return <DetailSkeleton />;
   if (read.type === 'error') {
-    // A malformed id fails validation, and to a reader it is also not found.
     return read.failure.code === 'NOT_FOUND' ||
       read.failure.code === 'INVALID_INPUT' ? (
       <ScreenNotFound

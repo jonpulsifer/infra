@@ -1,11 +1,9 @@
 import { ConfigError } from '../config.ts';
 
 export interface BoardConfig {
-  /** Asterisk's HTTP server: scheme, host and port, with no path. */
   readonly ariUrl: string;
   readonly ariUser: string;
   readonly ariPassword: string;
-  /** The folly pjsip.conf template, which names each line's trunk. */
   readonly pjsipConf: string;
   readonly recentLimit: number;
   readonly port: number;
@@ -35,9 +33,6 @@ function integer(
   return value;
 }
 
-// The credential travels in an Authorization header, never in the URL, so a
-// URL that carries one, or a path or query that could, is refused. The
-// message never repeats the value.
 function readAriUrl(env: Env): string {
   const raw = required(env, 'SWITCHBOARD_ARI_URL');
   let url: URL;

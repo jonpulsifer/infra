@@ -1,5 +1,3 @@
-// A second Component is created beside its sibling and unplaced. Its first
-// Deploy names a Target and starts its own Build.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -49,7 +47,6 @@ const BUNDLE_DIGEST = `sha256:${'1'.repeat(64)}`;
 const BUNDLE_LOCATION = `gs://depot/${'1'.repeat(64)}.tgz`;
 const ARTIFACT_DIGEST = `sha256:${'2'.repeat(64)}`;
 
-/** Stages whatever it is handed. */
 const stager: RepositorySourceStager = {
   async stageRepository(): Promise<StagedSourceBundle> {
     return {
@@ -81,7 +78,6 @@ function context(): CommandContext {
   } as unknown as CommandContext;
 }
 
-/** A repo App with one placed `service`. */
 async function appWithOneComponent(ctx: CommandContext) {
   const name = `sibling-${crypto.randomUUID().slice(0, 8)}`;
   const [repository] = await ctx.db
@@ -102,16 +98,12 @@ async function appWithOneComponent(ctx: CommandContext) {
     ctx,
   );
   if (!app.ok) throw new Error(app.failure.message);
-  // sourceForRerun stages from the connected repository, not from the URL
-  // createApp records.
   await ctx.db
     .update(apps)
     .set({ repositoryId: repository!.id })
     .where(eq(apps.id, app.value.appId));
 
   const web = await createComponent(
-    // Parsed through the schema, so unstated `reach`, `auth` and `expose` take
-    // the command's defaults.
     createComponentInput.parse({
       appId: app.value.appId,
       name: 'web',
@@ -148,7 +140,6 @@ describe('a Component added to an App that already has one', () => {
     const ctx = context();
     const app = await appWithOneComponent(ctx);
 
-    // What the form posts for a scheduled job: no `reach`, `auth` or `expose`.
     const added = await createComponent(
       createComponentInput.parse({
         appId: app.appId,
@@ -172,9 +163,7 @@ describe('a Component added to an App that already has one', () => {
     expect(nightly?.schedule).toBe('0 3 * * *');
     expect(nightly?.reach).toBe('private');
     expect(nightly?.auth).toBe('proxy');
-    // A job does not serve, so it has no `expose`.
     expect(nightly?.expose).toBeNull();
-    // Only the first Deploy writes the placement.
     expect(nightly?.placedTargetId).toBeNull();
 
     const web = rows.find((row) => row.id === app.webId);
@@ -186,8 +175,6 @@ describe('a Component added to an App that already has one', () => {
     const ctx = context();
     const app = await appWithOneComponent(ctx);
 
-    // The Component builds its sibling's tree, so its entrypoint sets it apart.
-    // Set at creation, it is never a duplicate row.
     const added = await createComponent(
       createComponentInput.parse({
         appId: app.appId,
@@ -207,11 +194,8 @@ describe('a Component added to an App that already has one', () => {
 
     const nightly = rows.find((row) => row.id === added.value.componentId);
     expect(nightly?.command).toEqual(['node', 'job.js']);
-    // Null means the image's own. At creation `command` and `args` are
-    // independent; the edit takes both or neither.
     expect(nightly?.args).toBeNull();
 
-    // An entrypoint on one Component is not one on the App.
     expect(rows.find((row) => row.id === app.webId)?.command).toBeNull();
   });
 
@@ -228,8 +212,6 @@ describe('a Component added to an App that already has one', () => {
     );
     if (!added.ok) throw new Error(added.failure.message);
 
-    // The Target spelled as a Component's row states it, which deployApp
-    // resolves.
     const pressed = await deployApp(
       {
         name: app.appId,
@@ -240,7 +222,6 @@ describe('a Component added to an App that already has one', () => {
     );
     expect(pressed.ok).toBe(true);
     if (!pressed.ok) return;
-    // A Component with no artifact yet starts a Build and deploys nothing.
     expect(pressed.value.phase).toBe('BUILDING');
     expect(pressed.value.deployId).toBeNull();
 
@@ -248,19 +229,16 @@ describe('a Component added to an App that already has one', () => {
       .select()
       .from(builds)
       .where(eq(builds.id, pressed.value.buildId));
-    // Its own row, staged from the App's source.
     expect(started?.componentId).toBe(added.value.componentId);
     expect(started?.bundleLocation).toBe(BUNDLE_LOCATION);
     expect(started?.status).toBe('PENDING');
 
-    // A press on one Component builds that Component only.
     const siblingBuilds = await ctx.db
       .select()
       .from(builds)
       .where(eq(builds.componentId, app.webId));
     expect(siblingBuilds).toHaveLength(0);
 
-    // The first Deploy writes the placement and this Component's desired row.
     const [placed] = await ctx.db
       .select()
       .from(components)
@@ -272,8 +250,6 @@ describe('a Component added to an App that already has one', () => {
       .where(eq(componentTargetDesired.componentId, added.value.componentId));
     expect(desired?.targetId).toBe(app.target.id);
 
-    // Once the Build succeeds, the next press reads the placement back and
-    // names no Target.
     await ctx.db
       .update(builds)
       .set({

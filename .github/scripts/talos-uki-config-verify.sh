@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Checks a Talos UKI that an installed disk boots: it carries one signature
-# that verifies against the given certificate, and its default profile's
-# command line fetches the config from exactly the given talos.config URL,
-# with no OAuth, early, inline or halt_if_installed argument. imager gives the
-# UKI one more profile, sd-boot's "Reset to maintenance mode", whose command
-# line must be the default's plus the wipe, so it carries the same URL and
-# nothing else. The installer's check and the metal image's check share it.
-#
-# usage: talos-uki-config-verify.sh <signing-cert.pem> <uki.efi> <talos.config URL> <name>
-# name labels the messages. Needs objdump, openssl and sbsigntool.
 
 set -euo pipefail
 
@@ -22,8 +12,6 @@ wipe=talos.experimental.wipe=system:EPHEMERAL,STATE
 
 bash "$here/talos-uki-verify.sh" "$cert" "$uki"
 
-# Each profile has its own .cmdline section, megabytes apart, so each is read
-# at its own file offset.
 mapfile -t sections < <(objdump -h "$uki" | awk '$2 == ".cmdline" { print $3, $6 }')
 if [[ ${#sections[@]} -ne 2 ]]; then
   echo "$name: want two .cmdline sections, the default and reset-maintenance profiles, found ${#sections[@]}" >&2

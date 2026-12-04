@@ -36,14 +36,12 @@ COUNTIES = [
     "Yarmouth",
 ]
 
-# The page's own legend colours, and the hours each level allows burning.
 LEVELS = {
     "burn": {"color": "#408334", "window": "2PM-8AM"},
     "restricted": {"color": "#ffc022", "window": "7PM-8AM"},
     "no-burn": {"color": "#cb1f18", "window": "NO BURN"},
 }
 
-# fonts per scale: site name, burn window
 FONTS = {
     1: {"name": "tb-8", "small": "tom-thumb"},
     2: {"name": "terminus-16", "small": "tb-8"},
@@ -61,7 +59,6 @@ def main(config):
     ]
     sites = [s for s in sites if s[0] != "none"]
 
-    # `url` has no schema field: it exists to render against a saved page.
     rep = http.get(config.str("url", DEFAULT_URL), ttl_seconds = CACHE_TTL_SECONDS)
     if rep.status_code != 200:
         return splash("BurnSafe error %d" % rep.status_code, scale)

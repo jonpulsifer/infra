@@ -1,34 +1,3 @@
-# The Template a fleetd Workflow runs for a class whose payload is a disk image (nixos-image,
-# alpine-image, cloud-init-nocloud) instead of Talos; template.yaml, Template provision, is the one
-# for Talos. The shape is the same: wipe-disk, then install-image, next-boot and reboot, with the
-# hardwareMap keys of provision plus image_url, image_digest, image_format, payload_kind, os and
-# seed_url, which fleetd writes from the class and from FLEET_SEED_URL. Everything template.yaml
-# says about attestation, the install code, the disk checks, retirement and tink-agent's rendering
-# holds here; wipe-disk is provision's word for word, except that it pulls no installer, since an
-# image install fetches nothing before the wipe.
-#
-# install-image downloads the class's image into RAM (/worker/fleet), checks its sha256 against
-# image_digest, and refuses when it differs, with the disk wiped but nothing written. It then
-# streams the image onto the disk by image_format (raw, raw.zst, raw.gz, or tar.xz, whose first
-# member is the raw disk), moves the backup GPT to the disk's end, and rereads the partition table.
-# The seed follows payload_kind. A nixos-image or alpine-image gets fleet-seed.json at the root of
-# its EFI system partition, with the seed URL, the node's UUID and the install code; the node's
-# first boot fetches the seed itself. A cloud-init-nocloud image gets the seed now: install-image
-# fetches the tar from fleetd with the UUID and the code, refuses anything but a 200, and extracts
-# it to var/lib/cloud/seed/nocloud on the Linux root partition, which cloud-init reads on first
-# boot. So for a cloud-init class the install code is spent in HookOS, and the device turns active
-# when the install wrote the seed.
-#
-# The download is the long step: the run gets 300 s to wipe, 900 s to download and write, and 120 s
-# each to set the boot entry and reboot, 1,440 s in all under the global_timeout of 1,800 s. The
-# write destroys the wiped disk's blank state, and the mark that guards it is wipe-disk's, so a run
-# that resumes at install-image in a new boot fails with that reason, as in provision, and the
-# recovery is a new provision.
-#
-# next-boot is provision's, with one addition: an image's loader sits at the removable path, so
-# no firmware entry names it, and next-boot creates the entry "fleet <os>" for the image's EFI
-# system partition when none does. The actions run images/tink-reprovision-tools, which the
-# containers workflow's delivery pins by digest in this file as it does in template.yaml.
 ---
 apiVersion: tinkerbell.org/v1alpha1
 kind: Template
@@ -71,7 +40,7 @@ spec:
           WIPED_FILE: /tmp/fleet/wiped
         actions:
           - name: wipe-disk
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 300
             volumes:
               - /var/run/docker.sock:/var/run/docker.sock
@@ -300,7 +269,7 @@ spec:
           # install-image writes the class's disk image and its seed to the disk wipe-disk wiped. The
           # image lives in RAM, so a 1 GB download and a 3 GB write share the action's 900 s.
           - name: install-image
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 900
             volumes:
               - /worker/fleet:/tmp/fleet
@@ -524,7 +493,7 @@ spec:
           # node powers off, so its next-boot only deletes them, and a failure there is logged and does
           # not stop the power-off. A run that only attests leaves the firmware's boot order alone.
           - name: next-boot
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 120
             command:
               - /bin/sh
@@ -604,7 +573,7 @@ spec:
                 log "Boot$n ($what) is the next boot and first in BootOrder ($got_order)"
           # A retired node powers off instead, and stays off until somebody turns it on.
           - name: reboot
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 120
             volumes:
               - /var/run/docker.sock:/var/run/docker.sock
@@ -621,6 +590,6 @@ spec:
                 # Hardware state that never leaves its provision, and no attestation from the next boot.
                 docker rm -f provision-reboot >/dev/null 2>&1 || true
                 docker run -d --rm --privileged --name provision-reboot \
-                  ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28 \
+                  ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327 \
                   sh -c "sleep 10; echo s >/proc/sysrq-trigger; sleep 2; echo $key >/proc/sysrq-trigger"
                 for t in /dev/tty0 /dev/ttyS0; do echo "provision: $what in 10 seconds" >"$t" 2>/dev/null || true; done

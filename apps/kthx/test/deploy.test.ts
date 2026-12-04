@@ -1,7 +1,3 @@
-/**
- * The CLI against a fake bucket and a stub apex: what it claims, uploads,
- * deletes and asks, and what it refuses.
- */
 import {
   afterAll,
   afterEach,
@@ -42,17 +38,13 @@ const SKILL = '# kthx\n\nthe apex copy\n';
 
 const gcs = fakeGcs();
 
-/** Who the stub token endpoint says the caller is. */
 let email = ME;
-/** Names `/api/names/:name` reports as held for a built app. */
 const held = new Set<string>();
-/** Requests to the stub apex, in order. */
 const calls: { method: string; path: string; authorization: string | null }[] =
   [];
 let nukeOpens = true;
 let skillDown = false;
 
-/** An unsigned ID token: the CLI reads it, the stub server never checks it. */
 function idTokenFor(address: string): string {
   const part = (value: unknown) =>
     base64urlEncode(new TextEncoder().encode(JSON.stringify(value)));
@@ -160,7 +152,6 @@ async function capture(run: () => Promise<unknown>): Promise<string> {
   return lines.join('\n');
 }
 
-/** A terminal that answers from a script, and records what it was asked. */
 function answering(...answers: (string | null)[]): Io & { asked: string[] } {
   const asked: string[] = [];
   return {
@@ -175,7 +166,6 @@ function answering(...answers: (string | null)[]): Io & { asked: string[] } {
 
 const noTerminal: Io = { tty: false, ask: () => null };
 
-/** A site somebody already deployed, as their marker and one page. */
 function theirs(name: string, owner = THEM) {
   gcs.put(BUCKET, `${name}/index.html`, '<h1>theirs</h1>');
   gcs.put(BUCKET, `${name}/.kthx`, '{}', {
@@ -223,7 +213,6 @@ beforeEach(() => {
   skillDown = false;
   forgetCredentials();
 });
-// Commands write `kthx.json` relative to the working directory.
 afterEach(() => process.chdir(cwd));
 
 describe('deploy', () => {
@@ -248,8 +237,6 @@ describe('deploy', () => {
       `${name}/index.html`,
     ]);
 
-    // The claim is a marker written only if absent, and the deploy's last
-    // write rewrites it against the generation the claim made.
     const markers = writes(from).filter(
       (call) => call.name === `${name}/.kthx`,
     );
@@ -296,7 +283,6 @@ describe('deploy', () => {
     ]);
     expect(gcs.text(BUCKET, 'rsync-me/index.html')).toBe('<h1>two</h1>');
 
-    // Every non-HTML upload of a first deploy precedes every HTML one.
     const fresh = directory({
       'b.html': 'b',
       'a.css': 'a',
@@ -350,7 +336,6 @@ describe('deploy', () => {
     Bun.spawnSync(['rm', join(dir, 'extra.js')]);
     writeFileSync(join(dir, 'index.html'), 'mine again');
 
-    // Somebody else's deploy lands while this one uploads.
     gcs.before = (call) => {
       if (call.kind === 'write' && call.name === 'raced/index.html') {
         gcs.before = null;
@@ -484,7 +469,6 @@ describe("somebody else's site", () => {
 
   test('a claim that loses the race is somebody else’s site, not mine', async () => {
     process.chdir(directory());
-    // Their claim lands between the name check and this claim.
     gcs.before = (call) => {
       if (call.kind === 'write' && call.ifGenerationMatch === '0') {
         gcs.before = null;
@@ -530,7 +514,6 @@ describe('init', () => {
       '/api/sdk.js',
     );
     expect(gcs.get(BUCKET, `${name}/.kthx`)?.metadata['kthx-owner']).toBe(ME);
-    // A claim writes the marker and nothing else.
     expect(gcs.names(BUCKET, `${name}/`)).toEqual([`${name}/.kthx`]);
   });
 
@@ -538,7 +521,6 @@ describe('init', () => {
     const dir = directory({ 'SKILL.md': 'mine' });
     await init(dir, { name: 'kept-skill' });
     expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toBe('mine');
-    // A directory with files in it gets no starter page.
     expect(existsSync(join(dir, 'index.html'))).toBe(false);
 
     skillDown = true;
@@ -592,7 +574,6 @@ describe('ls and rm', () => {
     await rm('.', {}, answering('doomed'));
     expect(gcs.names(BUCKET, 'doomed/')).toEqual([]);
     expect(deletes(from).at(-1)).toBe('doomed/.kthx');
-    // The owner's site goes from the server too: its database and files.
     const server = calls.find(
       (call) => call.method === 'DELETE' && call.path === '/api/sites/doomed',
     );
@@ -612,7 +593,6 @@ describe('ls and rm', () => {
     expect(io.asked[0]).toContain('is owned by them@example.com');
     expect(io.asked[0]).toContain('Delete? [y/N]');
     expect(gcs.names(BUCKET, 'their-site/')).toEqual([]);
-    // Not mine, so the server is not asked to delete it for me.
     expect(calls.some((call) => call.path === '/api/sites/their-site')).toBe(
       false,
     );

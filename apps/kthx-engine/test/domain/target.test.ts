@@ -25,7 +25,6 @@ describe('a gcp-project vessel and its network fact', () => {
     const ref = deployTargetOf(SURFACE, vessel());
     expect(ref.vessel).toBe('bluenose');
     expect(ref.adapter).toBe('cloudrun');
-    // No network is a capability the Target lacks, not an unmet prerequisite.
     expect(ref.connection).not.toHaveProperty('network');
     expect(ref.connection).toHaveProperty('project', 'bluenose');
   });

@@ -1,12 +1,3 @@
-/**
- * What a voice can do: start work in a text thread, ask how it is going, and
- * read mate's other threads. Tools go to the owner's turns alone, and work
- * that changes something starts only after the task was read back and the
- * owner's next words were a yes. The tools run in mate's own
- * process and answer in a sentence; the work itself runs in the thread, with
- * its sandbox, cards and Stop button, as a typed message would.
- */
-
 import type { ToolRegistration } from '@earendil-works/pi-durable';
 import { type Static, type TSchema, Type } from 'typebox';
 import type { RecallSource } from './recall.ts';
@@ -16,43 +7,38 @@ import type { ThreadState } from './threads.ts';
 export const START_TASK_TOOL = 'start_task';
 export const TASK_STATUS_TOOL = 'task_status';
 export const CHANNEL_MEMBERS_TOOL = 'channel_members';
-/** The owner's words that confirm a read-back. */
 const YES =
   /^(yes|yeah|yep|yup|do it|go ahead|go for it|sure|confirm|confirmed|please do|ok|okay)\b/i;
 
-/** A tool the voice lane may call. `execute` answers in text for the model. */
 export interface VoiceTool<TParameters extends TSchema = TSchema> {
   readonly name: string;
   readonly description: string;
   readonly parameters: TParameters;
-  /** True for a tool that changes something, which a read-back guards. */
   readonly sideEffect: boolean;
   execute(args: Static<TParameters>): Promise<string>;
 }
 
-/** A task started from this call. */
 export interface StartedTask {
-  /** The thread key: the call's thread, which every task of the call runs in. */
   readonly key: string;
   readonly task: string;
-  readonly startedAt: number;
+  result: string | null | undefined;
 }
 
-/** What the tools need of the call and of mate. */
 export interface VoiceWork {
-  /** Posts the task in the call's thread and runs it there; resolves to the thread key. */
-  startTask(task: string): Promise<string>;
+  startTask(
+    task: string,
+    onResult: (result: string | null) => void,
+  ): Promise<string>;
   threadState(key: string): ThreadState | undefined;
   recall: RecallSource | null;
   now(): number;
-  /** Who is in the call's channel, one line each, with who is talking. */
   people(): Promise<string>;
 }
 
 export interface VoiceToolContext {
-  /** The owner's last committed words. */
   lastHeard(): string;
   started: StartedTask[];
+  settled?(task: string, result: string): void;
 }
 
 const START_PARAMETERS = Type.Object({
@@ -84,7 +70,6 @@ function clip(text: string, max = 80): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-/** The lane's tools for one call. */
 export function voiceTools(
   work: VoiceWork,
   context: VoiceToolContext,
@@ -110,26 +95,38 @@ export function voiceTools(
       const confirmed = pending;
       pending = null;
       let key: string;
+      let result: string | null | undefined;
+      let started: StartedTask | undefined;
       try {
-        key = await work.startTask(confirmed);
+        key = await work.startTask(confirmed, (answer) => {
+          result = answer;
+          if (started) started.result = answer;
+          if (answer) context.settled?.(confirmed, answer);
+        });
       } catch (error) {
         return `The thread could not be started: ${(error as Error).message}. Tell the owner to type it instead.`;
       }
-      context.started.push({ key, task: confirmed, startedAt: work.now() });
+      started = { key, task: confirmed, result };
+      context.started.push(started);
       return "Started in the call's thread. Tell the owner in a few words that it is under way and that you will say when it is done.";
     },
   };
   const status: VoiceTool<typeof STATUS_PARAMETERS> = {
     name: TASK_STATUS_TOOL,
     description:
-      'How the work started from this call is going: each task and whether it is still running or finished. Details are in its thread.',
+      'How work started from this call is going. For finished tasks, includes the actual result when available. Tell the owner the result aloud; do not direct them to the thread.',
     parameters: STATUS_PARAMETERS,
     sideEffect: false,
     execute: async () => {
       if (context.started.length === 0)
         return 'No work has been started from this call.';
       return context.started
-        .map((task) => `- "${clip(task.task)}": ${state(work, task)}`)
+        .map((task) => {
+          const progress =
+            task.result === undefined ? state(work, task) : 'finished';
+          const detail = task.result?.slice(0, 1_500);
+          return `- "${clip(task.task)}": ${progress}${detail ? ` — ${detail}` : ''}`;
+        })
         .join('\n');
     },
   };
@@ -154,7 +151,6 @@ export function voiceTools(
   return tools;
 }
 
-/** A read-only brain tool as a voice tool: its text is the answer. */
 function fromRegistration(tool: ToolRegistration): VoiceTool {
   return {
     name: tool.name,
@@ -169,23 +165,4 @@ function fromRegistration(tool: ToolRegistration): VoiceTool {
         .trim();
     },
   };
-}
-
-/** The last assistant text of a thread's transcript, for an announcement. */
-export async function lastSaid(
-  recall: RecallSource,
-  key: string,
-): Promise<string | null> {
-  const messages = await recall.messages(key);
-  if (!messages) return null;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message?.role !== 'assistant') continue;
-    const text = message.content
-      .map((part) => (part.type === 'text' ? part.text : ''))
-      .join('')
-      .trim();
-    if (text) return text;
-  }
-  return null;
 }

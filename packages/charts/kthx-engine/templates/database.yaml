@@ -14,13 +14,11 @@ metadata:
     {{- include "kthx-engine.labels" . | nindent 4 }}
   {{- if .Values.database.keepOnDelete }}
   annotations:
-    # CNPG deletes the data PVC with the Cluster, whatever the storage class reclaims.
     helm.sh/resource-policy: keep
   {{- end }}
 spec:
   instances: {{ .Values.database.instances }}
   monitoring:
-    # CNPG's PodMonitor carries no release label; offsite's Prometheus selects every PodMonitor.
     enablePodMonitor: true
   {{- if .Values.backup.endpointURL }}
   plugins:

@@ -16,7 +16,6 @@ describe('PlaybackClock', () => {
   test('chunks that arrive in time play back to back with no gap', () => {
     const clock = new PlaybackClock(0.08);
     const starts: number[] = [];
-    // Network jitter: chunks land early, late and bunched, never past due.
     for (const arrival of [0, 0.005, 0.03, 0.031, 0.032, 0.09]) {
       starts.push(clock.schedule(arrival, CHUNK));
     }
@@ -28,13 +27,12 @@ describe('PlaybackClock', () => {
   test('a chunk after the queue ran dry re-primes with the lead', () => {
     const clock = new PlaybackClock(0.08);
     clock.schedule(0, CHUNK);
-    // The queue ended at 0.1; this chunk arrives at 0.5.
     expect(clock.schedule(0.5, CHUNK)).toBeCloseTo(0.58, 9);
   });
 
   test('a chunk due inside the margin counts as late', () => {
     const clock = new PlaybackClock(0.08, 0.01);
-    clock.schedule(0, CHUNK); // queue ends at 0.1
+    clock.schedule(0, CHUNK);
     expect(clock.schedule(0.095, CHUNK)).toBeCloseTo(0.175, 9);
   });
 

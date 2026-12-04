@@ -1,7 +1,3 @@
-/**
- * The lease and the sandbox slots, through KubeHands on a fake apiserver
- * whose pods run the real daemon.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -71,18 +67,12 @@ function labelsOf(r: Rig, name: string): Record<string, string> {
   return meta?.labels ?? {};
 }
 
-/** The `writeFiles` calls each hands exec carried, oldest exec first. */
 function writesPerExec(r: Rig): number[] {
   return r.fake.handsExecs.map(
     (e) => e.stdin.filter((line) => line.includes('"writeFiles"')).length,
   );
 }
 
-/**
- * Holds what `holding` names until `open`: each mate-hands exec, or each
- * list of one thread's sandboxes whatever their protocol, as a preemption
- * makes.
- */
 class HeldKube extends Kube {
   held = 0;
   private readonly gate = Promise.withResolvers<void>();
@@ -411,7 +401,6 @@ describe('the slots', () => {
     expect((await first.env.exists('.', C)).ok).toBe(true);
     await first.lease.finish();
     first.end();
-    // A turn that has begun holds its slot before it calls a tool.
     const second = begin(aThread);
     await clock.advance(2 * PREEMPT_IDLE_MS);
     const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
@@ -526,7 +515,6 @@ describe('the slots', () => {
       kind: 'ready',
       source: 'fresh',
     });
-    // Its new slot is busy for the rest of the turn.
     const c = begin(r.hands.thread(THIRD_THREAD, new Hooks(), OPERATOR));
     const cCall = c.env.exists('.', C);
     await until(() => r.metrics.waiters === 1);
@@ -555,7 +543,6 @@ describe('the slots', () => {
   });
 });
 
-// Automation turns share the slots but never take an owner's sandbox.
 describe('the lanes', () => {
   function slots(capacity: number) {
     const clock = new FakeClock();
@@ -764,7 +751,6 @@ describe('warm', () => {
     void before.env.exec(`sleep 300 & echo $! > ${pids}; wait`, undefined, C);
     const [sleeper] = await pidsIn(pids, 1);
 
-    // mate died there: no finish, and its daemon runs on.
     const restarted = r.another();
     expect(await restarted.start()).toEqual([]);
     const hooks = new Hooks();
@@ -998,7 +984,6 @@ describe('boot and release', () => {
     expect(
       r.log.of('could not count the standing sandboxes at boot'),
     ).toHaveLength(1);
-    // The pool is off, yet the sweep still tries the condemn pass.
     await offline.ensureSpares();
     expect(
       r.log.of('could not list sandboxes an earlier mate left'),

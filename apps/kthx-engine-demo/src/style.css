@@ -1,5 +1,3 @@
-/* ── spindrift fleet command ─────────────────────────────────────────────── */
-
 :root {
   --deep: #0a1628;
   --navy: #0f1f3d;
@@ -23,8 +21,6 @@ body {
   overflow-x: hidden;
 }
 
-/* ── spray canvas ─────────────────────────────────────────────────────── */
-
 #spray {
   position: fixed;
   inset: 0;
@@ -33,8 +29,6 @@ body {
   opacity: 0.6;
 }
 
-/* ── shell ────────────────────────────────────────────────────────────── */
-
 .shell {
   position: relative;
   z-index: 1;
@@ -42,8 +36,6 @@ body {
   margin: 0 auto;
   padding: 3rem 1.5rem 2rem;
 }
-
-/* ── masthead ─────────────────────────────────────────────────────────── */
 
 .masthead {
   text-align: center;
@@ -87,8 +79,6 @@ body {
   font-weight: 300;
   letter-spacing: 0.02em;
 }
-
-/* ── build card ───────────────────────────────────────────────────────── */
 
 .build-card {
   background: var(--navy);
@@ -145,8 +135,6 @@ body {
   padding: 0.15rem 0.5rem;
   border-radius: 4px;
 }
-
-/* ── fleet ────────────────────────────────────────────────────────────── */
 
 .fleet { margin-bottom: 2rem; }
 
@@ -224,8 +212,6 @@ body {
   color: var(--muted);
 }
 
-/* ── terminal / deploy log ────────────────────────────────────────────── */
-
 .terminal {
   background: #0a101e;
   border: 1px solid rgba(109,179,201,0.15);
@@ -265,8 +251,6 @@ body {
   50%      { opacity: 0; }
 }
 
-/* ── footer ───────────────────────────────────────────────────────────── */
-
 .foot {
   text-align: center;
   margin-top: 2.5rem;
@@ -274,8 +258,6 @@ body {
   color: var(--muted);
   letter-spacing: 0.03em;
 }
-
-/* ── responsive ───────────────────────────────────────────────────────── */
 
 @media (max-width: 480px) {
   .shell { padding: 2rem 1rem 1.5rem; }
@@ -285,8 +267,6 @@ body {
   .vessels { grid-template-columns: 1fr; }
 }
 
-
-/* ── runtime / facts ─────────────────────────────────────────────────────── */
 
 .runtime, .envbook, .client {
   background: var(--navy);
@@ -358,8 +338,6 @@ body {
   word-break: break-all;
   min-width: 0;
 }
-
-/* ── environment ───────────────────────────────────────────────────────── */
 
 .section-count {
   font-family: 'JetBrains Mono', monospace;

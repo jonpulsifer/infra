@@ -1,9 +1,3 @@
-/**
- * `/api/ws`: one socket per tab. A subscription hears every `/api/db` write to
- * a collection, the writer's tab included; a room carries presence and
- * messages that never reach the database.
- */
-
 export const MAX_FRAME_BYTES = 16 * 1024;
 export const MAX_FRAME_DOC_BYTES = 16 * 1024;
 export const MAX_ROOMS = 32;
@@ -11,14 +5,12 @@ export const MAX_SUBSCRIPTIONS = 32;
 export const MAX_ROOM_MEMBERS = 256;
 export const MAX_SOCKETS_PER_VISITOR = 8;
 export const MAX_SOCKETS_PER_ADDRESS = 32;
-/** Per socket; frames over budget are dropped. */
 const FRAMES_PER_SECOND = 20;
 const MAX_ROOM_CHARS = 128;
 
 export interface SocketData {
   readonly kind: 'kthx';
   readonly site: string;
-  /** The visitor id, which a room shows the other peers. */
   readonly me: string;
   readonly address: string | null;
   readonly rooms: Set<string>;
@@ -32,11 +24,7 @@ const collectionTopic = (site: string, collection: string) =>
   `kthx:${site}:c:${collection}`;
 const roomTopic = (site: string, room: string) => `kthx:${site}:r:${room}`;
 
-// ponytail: one replica, so fan-out, presence and socket counts live in this
-// process. A second replica needs Postgres `LISTEN`/`NOTIFY`.
-/** Room topic → peer id → how many of that peer's sockets are in the room. */
 const presence = new Map<string, Map<string, number>>();
-/** `site:key` → open sockets, for the two upgrade caps. */
 const sockets = new Map<string, number>();
 
 function bump(key: string, by: number): number {
@@ -69,7 +57,6 @@ export function publishDocument(
   server?.publish(collectionTopic(site, collection), JSON.stringify(frame));
 }
 
-/** A small document rides in its frame; otherwise the etag is the signal. */
 export function framed(document: Record<string, unknown>): unknown {
   const text = JSON.stringify(document);
   return Buffer.byteLength(text) <= MAX_FRAME_DOC_BYTES ? document : undefined;
@@ -164,7 +151,6 @@ function join(socket: Socket, state: SocketData, room: string): void {
   const peers = presence.get(topic) ?? new Map<string, number>();
   presence.set(topic, peers);
   if (!state.rooms.has(room)) {
-    // A full room still admits another tab of a peer already in it.
     if (peers.size >= MAX_ROOM_MEMBERS && !peers.has(state.me)) return;
     state.rooms.add(room);
     socket.subscribe(topic);

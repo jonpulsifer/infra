@@ -5,32 +5,23 @@ creation_rules:
     key_groups:
       - age:
           - age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
-  # Bare NixOS host secrets are decrypted by sops-nix on the host itself.
-  # Keep each file scoped to its own SSH-host-derived age recipient.
-  # Shared across bosun's hosts, unlike the rest of this section: it holds
-  # bosun's own key on the Spindrift+bosun GitHub App, and every bosun host
-  # reads it directly rather than carrying a per-host copy.
   - path_regex: nix/secrets/bosun\.sops\.ya?ml
     key_groups:
       - age:
           - age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
-          # oldschool (ssh-to-age of its ed25519 host key)
           - age1apj76svz7gq7uk9w702fv589s2vcu2vfrayx0uucrkrjwl7xcqaqv6g50c
   - path_regex: nix/secrets/spore\.sops\.ya?ml
     key_groups:
       - age:
           - age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
-          # spore (ssh-to-age of its ed25519 host key)
           - age1aayks5qa9r0tf58fufzeq2e85a00vpks6xaw0n7zcgss4pws5e8smekkjy
   - path_regex: nix/secrets/forge\.sops\.ya?ml
     key_groups:
       - age:
           - age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
-          # forge (ssh-to-age of its ed25519 host key)
           - age1x2zrt0atyzhc05eg6sdq7ce06y24g5tz8keqzy658jtz9n93x92qj4h0ns
   - path_regex: nix/secrets/capsule\.sops\.ya?ml
     key_groups:
       - age:
           - age1lpfxcn6qwrgtxzymzcxqu20cppsrhmgcpma59sc8ahq9t0w67d3sj8e3e6
-          # capsule (ssh-to-age of its ed25519 host key)
           - age15utrljq4pr0tpehs3j8pyuj7lg9w7yp8hsswcsw2958qmmumz9yqqryvxz

@@ -1,11 +1,3 @@
-/**
- * ElevenLabs Speech Engine's side of mate's voice: ElevenLabs hears the
- * owner, decides when a turn ends, dials this endpoint over the tunnel, and
- * speaks what the voice lane streams back. The transcript it sends is the
- * whole context, so mate keeps no conversation state of its own here.
- *
- * Logs carry counts, never the words.
- */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { type Log, plain } from './log.ts';
@@ -15,9 +7,7 @@ export const SPEECH_ENGINE_PATH = '/speech-engine';
 export const AUTHORIZATION_HEADER = 'x-elevenlabs-speech-engine-authorization';
 const ISSUER = 'https://api.elevenlabs.io/convai/speech-engine';
 const SUBJECT = 'convai_speech_engine_upstream';
-/** Clock skew ElevenLabs allows on `exp`. */
 const LEEWAY_SECONDS = 60;
-/** What the owner hears when the lane cannot answer. */
 export const SORRY = "I can't think right now; check the thread.";
 
 const Turn = z.object({
@@ -38,14 +28,6 @@ const Upstream = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), message: z.string().optional() }),
 ]);
 
-/**
- * Streams the spoken reply to a transcript whose last turn is the owner's.
- * `conversationId` names the call on each model request, as a thread's pi
- * session id does: OpenCode Go refuses a request that names no session.
- * The stream may open with a filler, which is part of what was said;
- * `fillers: false` keeps it to the model's own words. `prompt` replaces the
- * lane's system prompt, for a call that is not the owner's Discord call.
- */
 export interface VoiceLane {
   reply(
     turns: readonly Turn[],
@@ -61,15 +43,13 @@ export interface EngineSocket {
   close(code: number, reason: string): void;
 }
 
-/** The call behind a conversation, for tools; absent, a reply has none. */
 export interface EngineCall {
+  preferences?(): Promise<string | null>;
+  command?(line: string): Promise<string | null>;
   readonly tools: readonly VoiceTool[];
   readonly heard: { value: string };
-  /** Results to tell; taken on the next turn. */
   readonly news: string[];
-  /** Each committed line of the call, for the call's thread. */
   transcript?(role: 'user' | 'agent', text: string): void;
-  /** A line about the channel, before the owner's latest words; null for nothing to say. */
   context?(): string | null;
 }
 
@@ -83,17 +63,11 @@ function base64UrlDecode(input: string): Buffer {
   return Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
-/**
- * Verifies the HS256 token ElevenLabs sends on each connection. The HMAC key
- * is the raw SHA-256 digest of the API key that owns the engine; mate holds
- * that digest as hex and never the key. Returns null when valid, else why.
- */
 export function verifySpeechEngineToken(
   value: string,
   keySha256Hex: string,
   nowMs: number,
 ): string | null {
-  // ElevenLabs sends the header as `Bearer <jwt>`.
   const token = value.trim().replace(/^bearer\s+/i, '');
   const parts = token.split('.');
   if (parts.length !== 3) return 'malformed token';
@@ -131,7 +105,6 @@ export function verifySpeechEngineToken(
   return null;
 }
 
-/** Why an upgrade is refused, or null to let it through. */
 export function refuseSpeechEngine(
   headers: Headers,
   keySha256Hex: string | null,
@@ -152,7 +125,6 @@ interface Session {
   socket: EngineSocket;
   conversationId: string | null;
   current: Run | null;
-  /** Replies finished, interrupted and failed, for the log at close. */
   replies: number;
   interrupted: number;
   failed: number;
@@ -166,7 +138,6 @@ export class SpeechEngine {
     this.lane = options.lane ?? null;
   }
 
-  /** The brain's voice lane, known once mate has built its models. */
   setLane(lane: VoiceLane | null): void {
     this.lane = lane;
   }
@@ -225,14 +196,11 @@ export class SpeechEngine {
         socket.close(1000, 'closed');
         return;
       case 'error':
-        this.options.log.warn('speech engine: error from ElevenLabs', {
-          message: message.message,
-        });
+        this.options.log.warn('speech engine: error from ElevenLabs');
         return;
     }
   }
 
-  /** `code` and `reason` are the peer's close frame, when the socket had one. */
   detach(socket: EngineSocket, code?: number, reason?: string): void {
     const session = this.sessions.get(socket);
     if (!session) return;
@@ -248,7 +216,6 @@ export class SpeechEngine {
     });
   }
 
-  /** Aborts every reply and closes every socket, for shutdown. */
   stop(): void {
     for (const session of [...this.sessions.values()]) {
       session.current?.abort.abort();
@@ -299,15 +266,25 @@ export class SpeechEngine {
       const call = this.options.call?.() ?? null;
       const last = turns.at(-1);
       if (call && last?.role === 'user') {
+        const acknowledgement = await call.command?.(last.content);
+        if (!live()) return;
+        if (acknowledgement) {
+          say(acknowledgement, false);
+          say('', true);
+          session.replies += 1;
+          return;
+        }
         call.heard.value = last.content;
         call.transcript?.('user', last.content);
       }
       let said = '';
       const tools = call?.tools ?? [];
-      // News of finished work, and a word on the channel, go in just before
-      // the owner's latest words.
       const news = call?.news.splice(0) ?? [];
-      const note = call?.context?.() ?? null;
+      const preferences = await call?.preferences?.();
+      if (!live()) return;
+      const note = [preferences, call?.context?.()]
+        .filter(Boolean)
+        .join('\n\n');
       const inserted: Turn[] = [
         ...(note ? [{ role: 'user' as const, content: note }] : []),
         ...news.map(

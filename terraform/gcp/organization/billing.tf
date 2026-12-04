@@ -3,7 +3,6 @@ data "google_billing_account" "cloudlab" {
   open         = true
 }
 
-# With no notifications rule, the API emails the billing-account admins.
 locals {
   budgets = {
     "5-bones"  = { display_name = "5 bones", units = "5" }

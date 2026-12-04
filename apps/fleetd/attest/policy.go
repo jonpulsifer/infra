@@ -14,43 +14,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Policy is what a replayed event log must show. Certificates are named by
-// the lowercase hex SHA-256 of their DER. A file under policy/ is the instance.
 type Policy struct {
-	// PCRs the quote must cover in the SHA-256 bank.
-	PCRs []int `yaml:"pcrs"`
-	// SecureBoot requires the firmware to measure SecureBoot=1 in PCR 7.
-	SecureBoot bool `yaml:"secure_boot"`
-	// PlatformKeys is the PK, exactly.
-	PlatformKeys []string `yaml:"platform_keys"`
-	// KeyExchangeKeys may hold every KEK entry, and nothing else may be one.
+	PCRs            []int    `yaml:"pcrs"`
+	SecureBoot      bool     `yaml:"secure_boot"`
+	PlatformKeys    []string `yaml:"platform_keys"`
 	KeyExchangeKeys []string `yaml:"key_exchange_keys"`
 	DB              struct {
-		// Required must all be in db.
 		Required []string `yaml:"required"`
-		// Allowed may also be in db. Nothing else may, and no image hash.
-		Allowed []string `yaml:"allowed"`
+		Allowed  []string `yaml:"allowed"`
 	} `yaml:"db"`
-	// PreSeparatorAuthorities may verify firmware drivers and option ROMs.
-	PreSeparatorAuthorities []string `yaml:"pre_separator_authorities"`
-	// Authorities may verify a boot application after the separator, and
-	// nothing else may.
-	Authorities []string `yaml:"authorities"`
-	// RequiredAuthorities must each have verified a boot application: the
-	// one that signs HookOS proves the attest ran in HookOS.
-	RequiredAuthorities []string `yaml:"required_authorities"`
-	// RenewRequiredAuthorities replaces RequiredAuthorities for a renewal
-	// from the running node, whose boot application is the Talos UKI, not
-	// HookOS. Empty requires none; Authorities still bounds them.
-	RenewRequiredAuthorities []string `yaml:"renew_required_authorities"`
-	// BootApplications, when set, lists the Authenticode SHA-256 of every
-	// boot application PCR 4 may record after the separator.
-	BootApplications []string `yaml:"boot_applications"`
-	// Names labels fingerprints in verdicts.
-	Names map[string]string `yaml:"names"`
+	PreSeparatorAuthorities  []string          `yaml:"pre_separator_authorities"`
+	Authorities              []string          `yaml:"authorities"`
+	RequiredAuthorities      []string          `yaml:"required_authorities"`
+	RenewRequiredAuthorities []string          `yaml:"renew_required_authorities"`
+	BootApplications         []string          `yaml:"boot_applications"`
+	Names                    map[string]string `yaml:"names"`
 }
 
-// LoadPolicy reads and checks a policy file.
 func LoadPolicy(path string) (*Policy, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -85,14 +65,10 @@ func (p *Policy) name(fp string) string {
 	return fp
 }
 
-// Evaluate returns every way the verified events break the policy. The
-// events must come from EventLog.Verify against quoted PCRs.
 func (p *Policy) Evaluate(events []attest.Event) []string {
 	return p.evaluate(events, p.RequiredAuthorities)
 }
 
-// EvaluateRenewal is Evaluate for a running node's boot, which
-// RenewRequiredAuthorities governs instead of RequiredAuthorities.
 func (p *Policy) EvaluateRenewal(events []attest.Event) []string {
 	return p.evaluate(events, p.RenewRequiredAuthorities)
 }
@@ -164,11 +140,6 @@ func (p *Policy) evaluate(events []attest.Event, requiredAuthorities []string) [
 	return slices.Compact(v)
 }
 
-// coverage errs unless the log accounts for every PCR the profile covers. The
-// replay passes a PCR that has no events whatever the quote says, so such a
-// PCR must still hold its initial value, all zeros: a log that omits a PCR's
-// events cannot hide a measurement. A PCR 0 that a TXT locality started at a
-// nonzero value has measurements in any real boot, so it fails here too.
 func (p *Policy) coverage(pcrs []attest.PCR, events []attest.Event) error {
 	for _, want := range p.PCRs {
 		if slices.ContainsFunc(events, func(e attest.Event) bool { return e.Index == want }) {
@@ -182,8 +153,6 @@ func (p *Policy) coverage(pcrs []attest.PCR, events []attest.Event) error {
 	return nil
 }
 
-// bootApplications returns the Authenticode digests PCR 4 records after its
-// separator: what the firmware loaded from the boot option onward.
 func bootApplications(events []attest.Event) []string {
 	var out []string
 	separated := false

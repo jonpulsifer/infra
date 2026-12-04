@@ -1,4 +1,3 @@
-/** The thread contract end to end, against a fake Discord and the stub brain. */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import {
   type BrainSession,
@@ -74,7 +73,6 @@ const config: ThreadsConfig = {
   maxConcurrent: 3,
 };
 
-/** A store whose calls a test can hold or fail. */
 class TestStore extends MemoryThreadStore {
   failList: Error | null = null;
   failOpen: Error | null = null;
@@ -85,7 +83,6 @@ class TestStore extends MemoryThreadStore {
     return super.list(filter);
   }
 
-  /** `failOpen` fails one open, then clears. */
   override async open(ref: ThreadRef, profile: string): Promise<ThreadRow> {
     if (this.gateOpen) await this.gateOpen;
     const failure = this.failOpen;
@@ -95,7 +92,6 @@ class TestStore extends MemoryThreadStore {
   }
 }
 
-/** A stub brain whose opens and forgets a test can hold, or fail for one thread. */
 class HeldBrain extends StubBrain {
   holdOpen: Promise<void> | null = null;
   holdForget: Promise<void> | null = null;
@@ -144,7 +140,6 @@ function inThread(
   content: string,
   authorId = OWNER,
 ): Inbound {
-  // Logged in the fake Discord, where the transcript replay reads it.
   discord.post(threadId, content, authorId);
   return {
     surface: 'discord',
@@ -158,7 +153,6 @@ function inThread(
   };
 }
 
-/** Takes any message that starts `chatgpt `, and answers it in the thread. */
 class RecordingCommands implements Commands {
   readonly runs: { text: string; context: CommandContext }[] = [];
 
@@ -188,7 +182,6 @@ interface BuildOptions {
   wakes?: RecordingWakes;
 }
 
-/** Answers each cancel with `pending`, and records the thread. */
 class RecordingWakes {
   readonly cancelled: ThreadRef[] = [];
   pending = true;
@@ -218,7 +211,6 @@ function build(opts: BuildOptions = {}) {
     log,
     config: { ...config, ...opts.config },
     editCadenceMs: 1_000,
-    // Scaled to the scripts below, which write a turn in a few hundred ms.
     runGraceMs: 100,
     metrics,
     commands: opts.commands,
@@ -228,7 +220,6 @@ function build(opts: BuildOptions = {}) {
   return { threads, brain, store };
 }
 
-/** A second mate over the same brain and store, as after a Deployment roll. */
 function rebuild(
   before: { brain: StubBrain; store: TestStore },
   opts: BuildOptions = {},
@@ -237,7 +228,6 @@ function rebuild(
   return build({ brain: before.brain, store: before.store, ...opts });
 }
 
-/** Streams `text` word by word after a status line. */
 const streaming =
   (text: string, status = 'running `mise run docs:check`…'): Script =>
   () => {
@@ -283,7 +273,6 @@ const daily: ThreadRef = {
   id: 'daily-root',
 };
 
-/** An automation profile, which no shipped profile is. */
 const testAuto: Profile = {
   ...(PROFILES.get('custodian') as Profile),
   id: 'test-auto',
@@ -358,7 +347,6 @@ describe('trusted starts', () => {
       turns: 1,
     });
     expect(slack.linesIn('daily-root')).toEqual([assignmentPost('check')]);
-    // The assignment is the prompt, so the replay skips it.
     expect(brain.prompts).toEqual(['check']);
     expect(slack.answerIn('daily-root')).toBe('all green ');
     expect(slack.askers).toEqual([OWNER]);
@@ -522,7 +510,6 @@ describe('trusted starts', () => {
     expect(threads.stateOf(threadKey(daily))).toBeUndefined();
     await threads.onMessage(slackIn('daily-root', 'fix 2'));
     await clock.advance(5_000);
-    // A resumed session: the report is in it, so no transcript is replayed.
     expect(brain.prompts).toEqual(['check', 'fix 2']);
     expect(metrics.startedBy).toEqual([
       { profile: 'custodian', mode: 'job' },
@@ -669,7 +656,7 @@ describe('profiles in chat', () => {
       await clock.advance(5_000);
       const threadId = discord.threads[0]!.id;
       expect(discord.contentsIn(threadId)).toEqual([
-        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator`,
+        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator, +default`,
       ]);
       expect(await store.get(key(threadId))).toBeUndefined();
       expect(brain.prompts).toEqual([]);
@@ -689,7 +676,7 @@ describe('profiles in chat', () => {
     const again = inThread(threadId, 'hello?');
     await threads.onMessage(again);
     await clock.advance(5_000);
-    const line = `${PROFILE_UNKNOWN} +nope — open one with +operator, +investigator`;
+    const line = `${PROFILE_UNKNOWN} +nope — open one with +operator, +investigator, +default`;
     expect(discord.contentsIn(threadId)).toEqual([line, line]);
     expect(discord.reactionsOn(threadId, again.id)).toEqual(['⚠️']);
     expect(await store.get(key(threadId))).toBeUndefined();
@@ -702,7 +689,6 @@ describe('profiles in chat', () => {
     const create = discord.createThread.bind(discord);
     discord.createThread = async (channelId, messageId, name) => {
       const id = await create(channelId, messageId, name);
-      // Discord's ThreadCreate, landing before openThread resolves.
       threads.adopt(ref(id));
       return id;
     };
@@ -723,7 +709,6 @@ describe('profiles in chat', () => {
     const create = discord.createThread.bind(discord);
     discord.createThread = async (channelId, messageId, name) => {
       const id = await create(channelId, messageId, name);
-      // Discord's ThreadCreate, landing before openThread resolves.
       threads.adopt(ref(id));
       return id;
     };
@@ -749,7 +734,7 @@ describe('profiles in chat', () => {
       await threads.onMessage(asked);
       await clock.advance(5_000);
       expect(discord.contentsIn('thread-old')).toEqual([
-        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator`,
+        `${PROFILE_UNKNOWN} +${id} — open one with +operator, +investigator, +default`,
       ]);
       expect(discord.reactionsOn('thread-old', asked.id)).toEqual(['⚠️']);
       expect(await store.get(key('thread-old'))).toBeUndefined();
@@ -884,7 +869,7 @@ describe('profiles in chat', () => {
     await clock.advance(5_000);
     expect(slack.linesIn('1758.1').slice(0, 2)).toEqual([
       `${PROFILE_PLACE} start the message with +investigator`,
-      `${PROFILE_UNKNOWN} +lgtm — open one with +operator, +investigator`,
+      `${PROFILE_UNKNOWN} +lgtm — open one with +operator, +investigator, +default`,
     ]);
     expect(brain.prompts).toEqual(['never mind, just fix it']);
     expect(await store.get(threadKey(thread))).toMatchObject({
@@ -1155,6 +1140,30 @@ describe('starting a thread', () => {
     ).toHaveLength(2);
   });
 
+  test('completion callbacks belong to the incoming message that ran the turn', async () => {
+    const { threads } = build({
+      script: (prompt) => [{ text: `Result for ${prompt}` }],
+    });
+    await threads.onMessage(mention('opening message'));
+    await clock.advance(5_000);
+    const thread = discord.threads[0]!.id;
+    const results: [string, string | null][] = [];
+    await threads.onMessage({
+      ...inThread(thread, 'first task'),
+      onResult: (result) => results.push(['first', result]),
+    });
+    await threads.onMessage(inThread(thread, 'unrelated typed message'));
+    await threads.onMessage({
+      ...inThread(thread, 'second task'),
+      onResult: (result) => results.push(['second', result]),
+    });
+    await clock.advance(5_000);
+    expect(results).toEqual([
+      ['first', 'Result for first task'],
+      ['second', 'Result for second task'],
+    ]);
+  });
+
   test('a reply from anyone else in a mate thread is silence', async () => {
     const { threads, brain } = build({ script: streaming('ok') });
     await threads.onMessage(mention('start'));
@@ -1294,8 +1303,6 @@ describe('streaming a reply', () => {
     expect(reply!.content).toBe('');
     expect(reply!.subtext).toEqual(['-# ⟳ running `mise run docs:check`…']);
     expect(reply!.hasStop).toBe(true);
-    // Past the second delta at 1100 ms, which makes the run the answer, and
-    // its repaint, short of the turn's end.
     await clock.advance(1_900);
     expect(reply!.content).toStartWith('alpha ');
     expect(reply!.subtext).toEqual(['-# ⟳ running `mise run docs:check`…']);
@@ -1486,7 +1493,6 @@ describe('quiet', () => {
     await threads.onMessage(mention('go'));
     await clock.advance(5_000);
     const threadId = discord.threads[0]!.id;
-    // the turn completed 200 ms in; the timer runs from then
     await clock.advance(QUIET_MS - 5_000 + 199);
     expect(threads.stateOf(key(threadId))).toBe('idle');
     await clock.advance(1);
@@ -1561,7 +1567,6 @@ describe('capacity', () => {
     expect(threads.stateOf(key(third))).toBe('waiting');
     expect(discord.contentsIn(second)).toEqual([`${TURN_WAITING} · next up`]);
     expect(discord.contentsIn(third)).toEqual([`${TURN_WAITING} · 1 ahead`]);
-    // No archive and no quiet: the first thread's turn ending frees the slot.
     await clock.advance(250);
     expect(threads.stateOf(key(first))).toBe('idle');
     expect(threads.stateOf(key(second))).toBe('turn');
@@ -1836,7 +1841,6 @@ describe('marking the message', () => {
   });
 });
 
-/** A thread whose run a dead mate left open, with its turn mark in the row. */
 async function interrupted(
   built: { brain: StubBrain; store: TestStore },
   threadId: string,
@@ -2211,7 +2215,6 @@ describe('a mate restart', () => {
     await built.threads.rehydrate();
     await settle();
     expect(discord.contentsIn('thread-old')).toEqual([RESTARTED]);
-    // A reply there needs no mention.
     await built.threads.onMessage(inThread('thread-old', 'so?'));
     await clock.advance(5_000);
     expect(built.brain.prompts).toEqual(['so?']);
@@ -2536,7 +2539,6 @@ describe('a deleted thread', () => {
   });
 });
 
-/** Runs a thread through two turns in a session the store does not hold. */
 async function preCutover(opts: BuildOptions = {}) {
   const built = build({ script: streaming('alpha'), ...opts });
   const threadId = 'thread-old';
@@ -2601,7 +2603,6 @@ describe('replaying the transcript', () => {
       prompt.lastIndexOf('you: alpha'),
     );
     expect(prompt.endsWith('second question')).toBe(true);
-    // Replay skips mate's notices and the message being answered.
     expect(prompt).not.toContain(THREAD_CLOSED);
     expect(prompt.match(/second question/g)).toHaveLength(1);
   });

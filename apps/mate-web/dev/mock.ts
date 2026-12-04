@@ -1,8 +1,3 @@
-/**
- * A stand-in for mate's web and talk ports, for `bun run dev`. It keeps
- * threads in memory, answers every message with a canned streamed turn, and
- * answers a call with a tone. MOCK_FORBIDDEN=1 serves the 403 page.
- */
 import type { ServerWebSocket } from 'bun';
 import type { Message, Thread, ToolCall } from '../src/lib/types.ts';
 
@@ -135,11 +130,17 @@ function events(room: Room, lastId: number): Response {
   });
 }
 
+let instructions = '';
+
 async function api(req: Request, url: URL): Promise<Response> {
   if (process.env.MOCK_FORBIDDEN === '1') {
     return json({ error: 'You are not on the household list.' }, 403);
   }
-  const parts = url.pathname.split('/').filter(Boolean); // api, threads, id, verb
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (url.pathname === '/api/instructions') {
+    if (req.method === 'PUT') instructions = (await req.json()).text;
+    return json({ text: instructions });
+  }
   if (url.pathname === '/api/me') return json(me);
   if (url.pathname === '/api/threads' && req.method === 'GET') {
     const threads = [...rooms.values()]
@@ -205,7 +206,6 @@ async function api(req: Request, url: URL): Promise<Response> {
   return json({ error: 'Not found.' }, 404);
 }
 
-/** One second of a 330 Hz tone as PCM s16le mono 24 kHz, in 40 ms chunks. */
 function tone(): Uint8Array[] {
   const samples = 24_000;
   const bytes = new DataView(new ArrayBuffer(samples * 2));

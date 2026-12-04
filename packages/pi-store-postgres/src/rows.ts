@@ -1,7 +1,3 @@
-/**
- * Row codecs. Bun's SQL returns bigint columns as strings, so every integer is
- * read through `int`, which refuses any value a JS number cannot hold.
- */
 import {
   type Cursor,
   type Page,
@@ -34,10 +30,6 @@ export function json(value: unknown, what: string): string {
   return text;
 }
 
-/**
- * Indexed strings are stored as their JSON text, so a lone surrogate or NUL
- * in a kind, key or request id is neither refused nor replaced by Postgres.
- */
 export function indexed(value: string): string {
   return JSON.stringify(value);
 }
@@ -63,11 +55,6 @@ export interface ScanStart {
 const isOrder = (value: unknown): value is ScanOrder =>
   value === 'ascending' || value === 'descending';
 
-/**
- * A scan's order and position. A cursor continues in the order it was made
- * with, and a query that asks for the other order is refused. A cursor without
- * an order continues in the scan's default.
- */
 export function scanStart(
   requested: ScanOrder | undefined,
   cursor: Cursor | undefined,
@@ -91,7 +78,6 @@ export function scanStart(
   return { order, after };
 }
 
-/** Turns a scan of up to `limit + 1` rows into a page and its continuation. */
 export function page<T extends { id: number }>(
   values: readonly T[],
   limit: number,

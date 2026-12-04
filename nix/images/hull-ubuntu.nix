@@ -1,23 +1,13 @@
-# The Ubuntu hull: an FHS guest with no Nix in it. Its rootfs is the ARC runner
-# image, flattened into a read-only squashfs under a tmpfs overlay. busybox init
-# runs one job as root and halts; the VM is the isolation boundary.
 {
   lib,
   pkgs,
-  # "runner" runs the ARC runner; "build" runs one image build and adds buildx.
   variant ? "runner",
 }:
 let
   isBuild = variant == "build";
-  # The NixOS hull's kernel. Its `dev` output keeps the unstripped vmlinux with
-  # the PVH entry note cloud-hypervisor needs.
   kernel = pkgs.linuxPackages.kernel;
-  # The raw `modules` output has no modules.dep, which makeModulesClosure and
-  # busybox modprobe both need.
   modulesTree = pkgs.aggregateModules [ kernel.modules ];
 
-  # The ARC runners' image from clusters/base/apps/arc/infra.yaml; bump this digest when that pin moves.
-  # A stale digest still pulls an older image.
   runnerImage = pkgs.dockerTools.pullImage {
     imageName = "ghcr.io/jonpulsifer/actions-runner";
     imageDigest = "sha256:fcc546f5fb6e4fe048e3b28f0c20f4df2077ce0e51be5e55bf89262c6aa1fecf";
@@ -26,25 +16,19 @@ let
     arch = "amd64";
   };
 
-  # Static: nothing linked against nixpkgs' glibc runs in the Ubuntu guest.
   dockerStatic = pkgs.fetchurl {
     url = "https://download.docker.com/linux/static/stable/x86_64/docker-29.6.2.tgz";
     hash = "sha256-1iBK6pIjjiRT1URciFudLl64+CkVVo7FDt+dvhKjrHQ=";
   };
 
   busybox = pkgs.pkgsStatic.busybox;
-  # dockerd shells out to iptables; the container-image rootfs has none.
   iptables = pkgs.pkgsStatic.iptables;
 
-  # The runner image lacks buildx, and pkgs.docker-buildx links nixpkgs' glibc,
-  # so the build variant installs upstream's static release.
   buildxPlugin = pkgs.fetchurl {
     url = "https://github.com/docker/buildx/releases/download/v0.30.1/buildx-v0.30.1.linux-amd64";
     hash = "sha256-w3EU/NA0Al7GjiJGV8ilqFDfRy3tPdy8p1rTp+u5cQ0=";
   };
 
-  # What stage 1 loads (see its modprobe loop); the rootfs carries the full
-  # module tree for later loads.
   modulesClosure = pkgs.makeModulesClosure {
     kernel = modulesTree;
     firmware = pkgs.emptyDirectory;
@@ -96,8 +80,6 @@ let
     ];
   };
 
-  # inittab's sysinit entry. The job waits for it, so dockerd starts in the
-  # background.
   setup = pkgs.writeScript "skiff-setup" ''
     #!/opt/bosun/busybox sh
     bb=/opt/bosun/busybox
@@ -295,8 +277,6 @@ let
     esac
   '';
 
-  # inittab's wait entry. Powering off after the runner exits ends the VMM with
-  # status 0, the launcher's completion signal.
   runnerRun = pkgs.writeScript "skiff-run" ''
     #!/opt/bosun/busybox sh
     export HOME=/home/runner
@@ -684,8 +664,6 @@ let
   manifest = {
     kernel = "vmlinux";
     initrd = "initrd";
-    # Full dmesg on the serial console costs ~0.3 s of a ~1 s boot; raise
-    # loglevel to debug a boot.
     cmdline = "console=ttyS0 panic=-1 loglevel=4";
     devices = [
       {

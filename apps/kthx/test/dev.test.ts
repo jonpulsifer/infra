@@ -1,4 +1,3 @@
-/** `kthx dev`: production's file rules locally, `/api` and `/files` proxied. */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +19,6 @@ interface Seen {
 const seen: Seen[] = [];
 let wsSearch = '';
 
-/** Stands in for the site host and records what arrived. */
 const upstream = Bun.serve<{ echo: true }>({
   port: 0,
   async fetch(request, server) {
@@ -104,11 +102,9 @@ describe('files', () => {
     const css = await fetch(url('/style.css'));
     expect(css.headers.get('content-type')).toStartWith('text/css');
     expect(css.headers.get('x-content-type-options')).toBe('nosniff');
-    // The directory changes under the browser, so nothing is cacheable.
     expect(css.headers.get('cache-control')).toBe('no-store');
     expect(css.headers.get('etag')).toBeNull();
 
-    // The site's own 404 page answers every miss, as nginx answers one.
     for (const path of ['/nope', '/favicon.ico']) {
       const lost = await fetch(url(path));
       expect(lost.status).toBe(404);
@@ -163,15 +159,10 @@ describe('the proxy', () => {
 
     const [call] = seen;
     expect(call!.host).toBe(new URL(upstream.url.origin).host);
-    // The server rejects an `Origin` that is not its own host.
     expect(call!.origin).toBe(upstream.url.origin);
-    // Only the visitor cookie: `localhost` holds every local server's cookies.
     expect(call!.cookie).toBe(`${ME_COOKIE}=abc.def`);
-    // A page is a visitor, as in production.
     expect(call!.authorization).toBeNull();
 
-    // `__Host-` and `Secure` come off: a browser drops both over http, and the
-    // visitor id would never stick.
     const cookie = answer.headers.getSetCookie()[0]!;
     expect(cookie).toStartWith('kthx_me=abc.def;');
     expect(cookie).not.toContain('Secure');
@@ -207,7 +198,6 @@ describe('the proxy', () => {
     expect(file.headers.get('content-type')).toBe('image/png');
     expect(await file.text()).toBe('PNG');
 
-    // The bundle has `_/secret.txt`, and the site host still refuses it.
     const retired = await fetch(url('/_/secret.txt'));
     expect(retired.status).toBe(410);
     expect(seen.map((call) => call.path)).toEqual([
@@ -245,7 +235,6 @@ describe('the proxy', () => {
     const deadline = Date.now() + 2000;
     while (frames.length === 0 && Date.now() < deadline) await Bun.sleep(5);
     expect(frames).toEqual(['echo:{"t":"ping"}']);
-    // The query string reaches the site, as on every `/api/*` route.
     expect(wsSearch).toBe('?room=a');
     socket.close();
   });

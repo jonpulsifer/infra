@@ -88,12 +88,10 @@ const ask = (q: string) => llm(ASK_SYSTEM, q);
 const isQ = (q: unknown): q is string =>
   typeof q === 'string' && q.length >= 1 && q.length <= 500;
 
-// These guards run before the paywall, so a bad request costs nothing.
 const bad = (c: Ctx, error: string, status: 400 | 413 | 503 = 400) =>
   c.json({ error }, status);
 const brainGuard: MiddlewareHandler<Env> = async (c, next) =>
   brainReady() ? next() : bad(c, 'no brain configured', 503);
-// The amount is USD and becomes the exact-scheme price.
 const TIP_ANY = 'GET /tip/:name/:amount';
 const tipAmountOk = (a: string) =>
   /^\d{1,5}(\.\d{1,4})?$/.test(a) && Number(a) >= 0.0001 && Number(a) <= 10000;
@@ -124,7 +122,6 @@ app.get('/roast/:address', brainGuard, (c, next) =>
     : bad(c, 'not a base or solana address'),
 );
 
-// A valid bearer pass sets the payer, which the paywall below checks.
 const tokenHash = (token: string) => sha256(`pass:${token}`);
 app.use(async (c, next) => {
   const auth = c.req.header('authorization');
@@ -155,8 +152,6 @@ if (treasury.length === 0) {
   )
     .register(BASE, new ExactEvmScheme())
     .register(SOLANA, new ExactSvmScheme())
-    // A copy of a payment that arrives between the first's verify and settle
-    // would be served, then fail to settle on the spent nonce.
     .onBeforeVerify(async ({ transportContext, paymentPayload }) => {
       const key = stashKey(transportContext, paymentPayload);
       if (payers.has(key))
@@ -204,17 +199,13 @@ if (treasury.length === 0) {
         }
       },
     )
-    // A facilitator 200 with `success: false` skips afterSettle. Without this
-    // release, every retry of the payment aborts as already in flight.
     .onSettleFailure(async ({ transportContext, paymentPayload }) => {
       payers.delete(stashKey(transportContext, paymentPayload));
     });
-  // The tunnel delivers plain http, and x402 clients refuse a quote whose
-  // resource URL is `http://`, so the resource uses the public origin.
   const origin = env.PUBLIC_ORIGIN ?? 'https://clankerbanker.ca';
   const routes: Record<string, RouteConfig> = {};
   for (const [key, [price, description]] of Object.entries(PRICES)) {
-    if (key === TIP_ANY) continue; // priced per request below
+    if (key === TIP_ANY) continue;
     const path = key.split(' ')[1] as string;
     routes[key] = {
       accepts: treasury.map((t) => ({ scheme: 'exact', price, ...t })),
@@ -224,21 +215,17 @@ if (treasury.length === 0) {
     };
   }
   const pay = paymentMiddleware(routes, x402);
-  // A pass skips the paywall except on /account, which mints passes, and on
-  // routes that cost the bank per call: a model completion or a stored value.
   const metered = (c: Ctx) =>
     c.req.path === '/account' ||
     c.req.path === '/ask' ||
     c.req.path.startsWith('/roast/') ||
     (c.req.method === 'PUT' && c.req.path.startsWith('/kv/'));
   app.use((c, next) => (c.get('payer') && !metered(c) ? next() : pay(c, next)));
-  // The tip price comes from the URL, so each path gets its own paywall.
-  // A bearer pass never skips a tip.
   const tipPay = new Map<string, MiddlewareHandler<Env>>();
   app.use('/tip/:name/:amount', (c, next) => {
     let mw = tipPay.get(c.req.path);
     if (!mw) {
-      if (tipPay.size >= 1000) tipPay.clear(); // ponytail: crude cap; LRU if it thrashes
+      if (tipPay.size >= 1000) tipPay.clear();
       mw = paymentMiddleware(
         {
           [`GET ${c.req.path}`]: {
@@ -273,8 +260,6 @@ app.get('/ping', (c) => c.json({ pong: true, at: new Date().toISOString() }));
 app.get('/fortune', (c) => fortune(c));
 app.get('/premium/fortune', (c) => fortune(c, { tier: 'premium' }));
 app.get('/oracle', (c) => c.json({ answer: pick(ORACLE) }));
-// Seeded from the payment the payer signed, so the roll is provably fair to
-// them. A pass-holder signed nothing and gets a random seed.
 app.get('/dice', (c) =>
   c.json(
     dice(
@@ -370,7 +355,6 @@ app.get('/', async (c) => {
   );
 });
 
-// MCP tools are paid per call and recorded in the ledger as route mcp:<tool>.
 let mcp: Promise<(req: Request) => Promise<Response>> | undefined;
 app.on(['GET', 'DELETE'], '/mcp', (c) => c.body(null, 405));
 app.post('/mcp', async (c) => {
@@ -421,8 +405,6 @@ app.post('/mcp', async (c) => {
 export default {
   port: Number(env.PORT ?? 3000),
   hostname: '0.0.0.0',
-  // Headroom over the largest body a route takes, a 4 KiB kv value. Bun
-  // refuses a larger body before buffering it.
   maxRequestBodySize: 64 * 1024,
   fetch: app.fetch,
 };

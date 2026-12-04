@@ -1,6 +1,5 @@
 name: "Trivy"
 on:
-  # A digest PR touches neither path, so it starts no scan.
   pull_request:
     paths:
       - '**/*.tf'
@@ -47,9 +46,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # mise installs trivy from its GitHub release. trivy-action's installer
-      # fetches from get.trivy.dev, which the runners could not resolve.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: trivy
       - name: Run Trivy config scan
@@ -87,7 +84,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: trivy
       - name: Run Trivy config scan
@@ -131,13 +128,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # Reads the pins the way CD writes them, which also covers a chart that
-      # splits `repository:` from `tag:`. A stable category per image keeps
-      # each day's upload replacing the last instead of piling up alerts. An
-      # image pinned at two digests gets a second, numbered category for as
-      # long as that lasts; its alerts, like those of an image dropped from
-      # `deploy`, stay open until that code-scanning category is deleted by
-      # hand.
       - name: Read the digests main pins
         id: pins
         run: |

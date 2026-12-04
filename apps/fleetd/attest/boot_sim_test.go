@@ -19,8 +19,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// A passed session's AK signs each of the boot's later requests, numbered,
-// and the signature verifies with the AK fleetd holds for the machine.
 func TestBootRequestsAreSignedByTheSessionsAK(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	var handed []BootSession
@@ -60,8 +58,6 @@ func TestBootRequestsAreSignedByTheSessionsAK(t *testing.T) {
 	var seqs []uint64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req protocol.BootRequest
-		// The handler runs off the test's goroutine, so it reports with
-		// Errorf and answers, and never stops the goroutine with Fatalf.
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -83,7 +79,6 @@ func TestBootRequestsAreSignedByTheSessionsAK(t *testing.T) {
 		if !ecdsa.Verify(ak, protocol.BootDigest(res.Session.Nonce, route, req.Seq, req.Report), sig.ECC.R, sig.ECC.S) {
 			t.Errorf("request %d is not signed by the session's AK", req.Seq)
 		}
-		// A request signed for another route or number does not verify.
 		if ecdsa.Verify(ak, protocol.BootDigest(res.Session.Nonce, route, req.Seq+1, req.Report), sig.ECC.R, sig.ECC.S) {
 			t.Error("the signature verifies for another sequence number")
 		}

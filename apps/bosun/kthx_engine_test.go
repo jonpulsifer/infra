@@ -14,11 +14,10 @@ import (
 	"time"
 )
 
-// fakeKthxEngine fakes the claim, heartbeat and result endpoints.
 type fakeKthxEngine struct {
 	mu sync.Mutex
 
-	claims       []*buildClaim // popped front-to-back by ClaimBuild
+	claims       []*buildClaim
 	claimErr     error
 	heartbeats   []string
 	claimants    []string
@@ -71,7 +70,6 @@ func (f *fakeKthxEngine) postedResults() []postedResult {
 	return append([]postedResult(nil), f.results...)
 }
 
-// poolBuildSource wires builds into a real warm pool, as production does.
 func poolBuildSource(p *pool, engine kthxEngineClient) *buildSource {
 	return &buildSource{
 		engine: engine,
@@ -83,7 +81,6 @@ func poolBuildSource(p *pool, engine kthxEngineClient) *buildSource {
 	}
 }
 
-// No warm pool: the result comes from the diag share of a stub skiff.
 func TestBuildSourcePostsTheResultTheGuestLeftBehind(t *testing.T) {
 	diagDir := t.TempDir()
 	resultDir := filepath.Join(diagDir, "result")
@@ -107,7 +104,7 @@ func TestBuildSourcePostsTheResultTheGuestLeftBehind(t *testing.T) {
 		b.runBuild(context.Background(), &buildClaim{ID: "build-1", Class: "skiff-test"})
 		close(done)
 	}()
-	close(s.done) // the skiff is gone; its diag share is safe to read
+	close(s.done)
 
 	select {
 	case <-done:
@@ -231,7 +228,6 @@ func TestEngineClientHeartbeatReportsALostClaim(t *testing.T) {
 	}
 }
 
-// Nothing is posted: the server would refuse a result for a lost claim.
 func TestRunBuildKillsTheSkiffWhenTheClaimIsLost(t *testing.T) {
 	ch := newFakeProc()
 	s := &skiff{build: true, paths: skiffPaths{diagDir: t.TempDir()}, ch: ch, done: make(chan struct{})}
@@ -250,7 +246,6 @@ func TestRunBuildKillsTheSkiffWhenTheClaimIsLost(t *testing.T) {
 		close(done)
 	}()
 
-	// awaitExit's part: the VMM exits under the kill, then retire closes done.
 	waited := make(chan error, 1)
 	go func() { waited <- ch.Wait() }()
 	select {
@@ -295,7 +290,6 @@ func TestEngineClientHeartbeatPostsToTheRequestID(t *testing.T) {
 	}
 }
 
-// An empty claimant sends no parameter at all.
 func TestEngineClientCarriesTheClaimantWhenThereIsOne(t *testing.T) {
 	var heartbeatQuery, resultQuery string
 	mux := http.NewServeMux()

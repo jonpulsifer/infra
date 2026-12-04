@@ -1,7 +1,3 @@
-/**
- * Contract suites run against every deploy adapter, build route and store.
- * They assert contract behaviour only, with no backend's own semantics.
- */
 import { describe, expect, test } from 'bun:test';
 import type { BuildAdapter } from '../../src/adapters/build/contract.ts';
 import type {
@@ -36,9 +32,7 @@ export function desiredState(
     app: 'conformance',
     component: 'web',
     target: 'target',
-    // Every artifact type but an image is a bundle a static backend serves.
     kind: artifactType === 'image' ? 'service' : 'website',
-    // An adapter that pulls the artifact cannot place it without an address.
     artifact: {
       type: artifactType,
       digest,
@@ -48,7 +42,6 @@ export function desiredState(
           : `${BUNDLE_DEPOT}/bundles/${digest}`,
       ],
     },
-    // Bundles deploy only to backends that serve public reach alone.
     reach: artifactType === 'image' ? 'private' : 'public',
     auth: artifactType === 'image' ? 'proxy' : 'none',
     config: [],
@@ -74,19 +67,10 @@ async function drain<Event, Verdict>(
 
 export interface EnrolledDeployAdapter {
   readonly adapter: DeployAdapter;
-  /**
-   * Placements the fake far side holds now. Revisions of one placement, such
-   * as a hosting version or a release, do not count.
-   */
   readonly placements: () => number;
-  /**
-   * The far side's evidence of the latest restart, or `null` before any.
-   * Absent for a backend whose `restart` refuses.
-   */
   readonly restartMark?: () => string | null;
 }
 
-/** `foreign` is an artifact type the adapter must refuse. */
 export function deployAdapterSuite(
   label: string,
   make: () => EnrolledDeployAdapter,
@@ -135,8 +119,6 @@ export function deployAdapterSuite(
     });
 
     test('a second apply of one DesiredState leaves one placement', async () => {
-      // Lease reclaims, crashed reconcilers and rollouts all re-apply from the
-      // top, so a sibling per apply would be another production deployment.
       const { adapter, placements } = make();
       const desired = desiredState(adapter.artifactTypes[0] as ArtifactType);
       const first = await drain(adapter.apply(target, desired));
@@ -161,7 +143,6 @@ export function deployAdapterSuite(
       );
       const ref = verdict.phase === 'LIVE' ? verdict.ref : 'absent';
       await adapter.destroy(target, ref);
-      // Destroying what is already gone succeeds.
       await adapter.destroy(target, ref);
       expect(await adapter.observe(target, ref)).toBeNull();
     });
@@ -169,11 +150,9 @@ export function deployAdapterSuite(
     test('inspect answers the whole checklist, exactly once each', async () => {
       const made = make().adapter;
       const inspection = await made.inspect(target);
-      // `deriveHealth` reads an unanswered item as unmet.
       expect(inspection.prerequisites.map((item) => item.name).sort()).toEqual(
         [...prerequisitesFor(made.adapter)].sort(),
       );
-      // An empty checklist would be trivially healthy.
       expect(inspection.prerequisites.length).toBeGreaterThan(0);
       for (const item of inspection.prerequisites) {
         expect(PREREQUISITES).toContain(item.name);
@@ -181,14 +160,12 @@ export function deployAdapterSuite(
     });
 
     test('inspect says whether the boundary carries this surface', async () => {
-      // The far side these suites stand up always answers the probe.
       const { surface } = await make().adapter.inspect(target);
       expect(surface).toEqual({ kind: 'carried' });
     });
 
     test('inspect reports observations, not judgements', async () => {
       const { discovery } = await make().adapter.inspect(target);
-      // Core draws `verifiedDeploy` and `offlineDeploy`; an adapter must not.
       expect(discovery).not.toHaveProperty('verifiedDeploy');
       expect(discovery).not.toHaveProperty('offlineDeploy');
       expect(typeof discovery.logHistorySeconds).toBe('number');
@@ -196,8 +173,6 @@ export function deployAdapterSuite(
     });
 
     test('answers both run verbs about a ref it never placed', async () => {
-      // Core does not know the backend behind a `DeployAdapter`, so an unknown
-      // ref must get a reason, never a throw.
       const { adapter } = make();
       const answers = [
         await adapter.run(target, 'never-placed'),
@@ -241,7 +216,6 @@ export function deployAdapterSuite(
         const mark = restartMark();
         expect(mark).not.toBeNull();
 
-        // Every platform here rolls only when the template changes.
         const second = await adapter.restart(target, verdict.ref);
         expect(second.kind).toBe('restarted');
         expect(restartMark()).not.toBe(mark);
@@ -276,7 +250,6 @@ export function deployAdapterSuite(
       const { verdict } = await drain(
         adapter.apply(target, desiredState(foreign)),
       );
-      // Refuse with a verdict: a thrown error carries no reason to blame.
       expect(verdict.phase).toBe('FAILED');
       if (verdict.phase === 'FAILED') expect(verdict.reason).toBe('INTERNAL');
     });
@@ -329,7 +302,6 @@ export function buildAdapterSuite(
       if (verdict.status !== 'SUCCEEDED') {
         throw new Error('adapter did not produce a green build');
       }
-      // Provenance is correlated with its source through this digest.
       expect(verdict.provenance.bundleDigest).toBe(source.bundleDigest);
       expect(verdict.artifact.type).toBe(spec.artifactType);
     });
@@ -365,8 +337,6 @@ export function storeAdapterSuite(
       const store = make();
       const first = await store.put(scope, 'TOKEN', 'one');
       const second = await store.put(scope, 'TOKEN', 'two');
-      // An unchanged reference would silently change what a pinned Deploy
-      // delivers.
       expect(second).not.toEqual(first);
     });
 
@@ -375,8 +345,6 @@ export function storeAdapterSuite(
         const store = make();
         const first = await store.put(scope, 'TOKEN', 'one');
         await store.put(scope, 'TOKEN', 'two');
-        // The runtime owns the name, so the old value has nowhere to live.
-        // `placeIntent` refuses a Deploy pinned to it.
         expect(await store.describe(first)).toBeNull();
       });
 
@@ -392,7 +360,6 @@ export function storeAdapterSuite(
         const store = make();
         const first = await store.put(scope, 'TOKEN', 'one');
         await store.put(scope, 'TOKEN', 'two');
-        // A Deploy pinned to it stays deployable.
         expect(await store.describe(first)).not.toBeNull();
       });
 
@@ -422,10 +389,6 @@ export function storeAdapterSuite(
   });
 }
 
-/**
- * Every adapter that exists, by contract. An entry that never ran a suite
- * fails {@link assertEveryAdapterEnrolled}.
- */
 export const ADAPTERS = {
   deploy: [
     'fake',
@@ -436,7 +399,6 @@ export const ADAPTERS = {
     'cloudflare-pages',
   ],
   build: ['fake', 'github-actions', 'cloud-build', 'in-cluster', 'bosun'],
-  // Each fake names the real store whose reference shape it produces.
   store: [
     'fake native, standing for gcp-secret-manager',
     'fake immutable item per version, standing for onepassword',
@@ -445,7 +407,6 @@ export const ADAPTERS = {
   ],
 } as const;
 
-/** Call after every suite is declared. */
 export function assertEveryAdapterEnrolled(): void {
   describe('every adapter is enrolled in the conformance suite', () => {
     for (const contract of ['deploy', 'build', 'store'] as const) {

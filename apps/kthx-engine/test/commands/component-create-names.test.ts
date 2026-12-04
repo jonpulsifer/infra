@@ -1,5 +1,3 @@
-// `<app>-<component>` names a Component's workload and leads its canonical
-// name, so a new Component may not take one another Component already joins to.
 import { describe, expect, test } from 'bun:test';
 import { count } from 'drizzle-orm';
 import {

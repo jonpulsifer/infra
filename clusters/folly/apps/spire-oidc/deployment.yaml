@@ -1,6 +1,4 @@
 ---
-# The SPIRE server registers spiffe://lolwtf.ca/ns/spire-oidc/sa/oidc-discovery-provider.
-# The agent serves the JWT bundle only to a registered workload.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -11,8 +9,6 @@ metadata:
     app.kubernetes.io/part-of: spire
 automountServiceAccountToken: false
 ---
-# Publishes the JWKS that checks JWT-SVIDs at https://spire.lolwtf.ca. GCP
-# reads it for the fml-pool provider `spire`.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,11 +18,8 @@ metadata:
     app.kubernetes.io/name: oidc-discovery-provider
     app.kubernetes.io/part-of: spire
   annotations:
-    # The provider reads its config only at startup.
     configmap.reloader.stakater.com/reload: oidc-discovery-provider
 spec:
-  # Two, on different TPM nodes, so one node's agent going down leaves the
-  # issuer up: GCP's workload pool and the tailnet federation fetch its keys.
   replicas: 2
   selector:
     matchLabels:
@@ -39,7 +32,6 @@ spec:
     spec:
       serviceAccountName: oidc-discovery-provider
       automountServiceAccountToken: false
-      # Only these nodes run a SPIRE agent.
       nodeSelector:
         lolwtf.ca/tpm: "true"
       affinity:
@@ -67,8 +59,6 @@ spec:
             - name: health
               containerPort: 8008
               protocol: TCP
-          # Ready once it holds a key set. No liveness probe: a restart cannot
-          # bring back an unreachable agent.
           readinessProbe:
             httpGet:
               path: /ready

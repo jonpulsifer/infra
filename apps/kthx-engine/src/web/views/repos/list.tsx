@@ -1,8 +1,3 @@
-/**
- * Connecting a GitHub repository. Connect scans it with `inspectRepository`,
- * which writes nothing; the confirm runs `connectRepository`, which detects
- * again on the branch and opens the configuration pull request.
- */
 import {
   AlertTriangle,
   Check,
@@ -49,7 +44,6 @@ type Inspection = OutputOf<'inspectRepository'>;
 type InspectedScope = Inspection['scopes'][number];
 type ConnectRepositoryInput = InputOf<'connectRepository'>;
 
-/** What the panel under one repository row is doing. */
 type Scan =
   | { readonly state: 'reading' }
   | { readonly state: 'read'; readonly inspection: Inspection }
@@ -197,10 +191,6 @@ export function RepositoryList({
   );
 }
 
-/**
- * `unauthorized` is the ordinary step before the App exists and reads idle;
- * `unavailable` means no keyring, which no screen can fix.
- */
 function connectorStanding(connector: RepositoryConnectorView): {
   readonly label: string;
   readonly tone: 'success' | 'destructive' | 'idle';
@@ -215,11 +205,6 @@ function connectorStanding(connector: RepositoryConnectorView): {
   }
 }
 
-/**
- * Creating the App is a form POST to GitHub's manifest flow, whose confirmation
- * page a person must click. The redirect reaches the setup route, which seals
- * the key.
- */
 function ConnectorCard({
   connector,
   error,
@@ -345,7 +330,6 @@ function AvailableRepositories({
   );
 }
 
-/** Opening the row starts the scan, which writes nothing until the confirm. */
 function RepositoryRow({
   option,
   open,
@@ -577,10 +561,6 @@ function DetectedScope({ scope }: { scope: InspectedScope }) {
   );
 }
 
-/**
- * Assumes github.com: `LinkedRepoView` carries no clone URL, so these links are
- * wrong for a self-hosted GitHub.
- */
 function githubUrl(fullName: string, ...path: readonly string[]): string {
   return `https://github.com/${fullName}/${path.join('/')}`;
 }
@@ -692,8 +672,6 @@ function ConnectedRepositories({
                   <span className="text-xs text-muted-foreground">
                     Deploying from
                   </span>
-                  {/* The read model carries only the subpath, so this links
-                      the directory. */}
                   {repo.appSubpaths.map((subpath) => (
                     <a
                       key={subpath}
@@ -733,10 +711,6 @@ function ErrorMessage({ message }: { message: string }) {
   );
 }
 
-/**
- * Read once: each listing spends the installation's GitHub rate limit, and it
- * changes only when a repository is granted. Refresh re-reads.
- */
 export function RepositoriesScreen({
   embedded = false,
 }: {

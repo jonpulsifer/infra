@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-// poolTempDir skips t.TempDir's cleanup check: awaitExit goroutines outlive
-// each test and may still write here while the directory is removed.
 func poolTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "bosun-pool-")
@@ -26,7 +24,6 @@ func poolTempDir(t *testing.T) string {
 	return dir
 }
 
-// testPool has a fake GitHub and launcher and one class, "skiff-test", at warm 1.
 func testPool(t *testing.T) (*pool, *fakeGitHub, *fakeLaunch) {
 	t.Helper()
 	dir := poolTempDir(t)
@@ -36,7 +33,6 @@ func testPool(t *testing.T) (*pool, *fakeGitHub, *fakeLaunch) {
 		RuntimeDir:   filepath.Join(dir, "run"),
 		LogDir:       filepath.Join(dir, "log"),
 		WorkspaceDir: filepath.Join(dir, "workspace"),
-		// drain's poll ticker panics on zero; short, so drain-path tests retry fast.
 		PollInterval: Duration(25 * time.Millisecond),
 		Classes: map[string]Class{
 			"skiff-test": {Hull: hullDir, VCPUs: 1, Memory: "512M", Warm: 1, MaxLifetime: Duration(time.Hour)},
@@ -93,7 +89,6 @@ func TestFillBootsWarmCountAndCredentialShareAlwaysPresent(t *testing.T) {
 		t.Fatalf("unexpected jitconfig generation: %v", gh.generated)
 	}
 
-	// Two virtiofsds (credential, diag), passt and cloud-hypervisor.
 	if fl.count() != 4 {
 		t.Fatalf("want 4 launches for a device-less hull, got %d", fl.count())
 	}
@@ -116,7 +111,6 @@ func TestFillBootsWarmCountAndCredentialShareAlwaysPresent(t *testing.T) {
 		}
 	}
 
-	// virtiofsd needs the diag directory to exist before the VMM starts.
 	if fi, err := os.Stat(s.paths.diagDir); err != nil || !fi.IsDir() {
 		t.Fatalf("diag dir not created: err=%v", err)
 	}
@@ -128,7 +122,7 @@ func TestEveryHelperIsReaped(t *testing.T) {
 
 	for _, call := range fl.all() {
 		if call.name == "cloud-hypervisor" {
-			continue // awaitExit owns this one
+			continue
 		}
 		waitFor(t, "helper "+call.name+" is Wait()ed", call.proc.waited.Load)
 	}
@@ -146,7 +140,7 @@ func TestPoolReplacesSkiffAfterExit(t *testing.T) {
 	if !ok {
 		t.Fatal("cloud-hypervisor was never launched")
 	}
-	chCall.proc.exit(nil) // guest ran poweroff -f
+	chCall.proc.exit(nil)
 
 	waitFor(t, "pool refills after a skiff exits", func() bool {
 		p.mu.Lock()
@@ -238,7 +232,7 @@ func TestPoolDoesNotRefillDuringShutdown(t *testing.T) {
 	p.fill(ctx)
 	chCall, _ := fl.last("cloud-hypervisor")
 
-	cancel() // shutting down before the guest exits
+	cancel()
 	chCall.proc.exit(nil)
 
 	waitFor(t, "retired skiff removed without a replacement", func() bool {
@@ -247,7 +241,7 @@ func TestPoolDoesNotRefillDuringShutdown(t *testing.T) {
 		return len(p.skiffs) == 0
 	})
 
-	time.Sleep(20 * time.Millisecond) // give a wrongly-spawned replacement a chance to appear
+	time.Sleep(20 * time.Millisecond)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.skiffs) != 0 {
@@ -260,10 +254,8 @@ func TestDrainScuttlesIdleSkiffRegistrationFirst(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.fill(ctx)
 	s := onlySkiff(t, p)
-	cancel() // SIGTERM: refills are off
+	cancel()
 
-	// Asserted at the DELETE itself: a kill-first scuttle would leave a live
-	// registration GitHub could hand a job to.
 	chCall, ok := fl.last("cloud-hypervisor")
 	if !ok {
 		t.Fatal("cloud-hypervisor was never launched")
@@ -296,20 +288,19 @@ func TestDrainScuttlesIdleSkiffRegistrationFirst(t *testing.T) {
 	}
 }
 
-// The guest's own halt counts as completed, because the job was.
 func TestDrainWaitsForBusySkiffToFinish(t *testing.T) {
 	p, gh, fl := testPool(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	p.fill(ctx)
 	s := onlySkiff(t, p)
 	gh.setStatus(s.runnerID, "online", true)
-	p.pollOnce(ctx) // bosun observes the job start
+	p.pollOnce(ctx)
 	cancel()
 
 	done := make(chan struct{})
 	go func() { p.drain(context.Background()); close(done) }()
 
-	time.Sleep(100 * time.Millisecond) // several drain ticks
+	time.Sleep(100 * time.Millisecond)
 	select {
 	case <-done:
 		t.Fatal("drain returned while a job was still running")
@@ -320,7 +311,7 @@ func TestDrainWaitsForBusySkiffToFinish(t *testing.T) {
 	if !ok {
 		t.Fatal("cloud-hypervisor was never launched")
 	}
-	chCall.proc.exit(nil) // the job finished; the guest powered off
+	chCall.proc.exit(nil)
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -342,7 +333,7 @@ func TestSpawnRefusesDuringDrain(t *testing.T) {
 	p.fill(ctx)
 	s := onlySkiff(t, p)
 	gh.setStatus(s.runnerID, "online", true)
-	p.pollOnce(ctx) // busy, so drain stays in its wait loop
+	p.pollOnce(ctx)
 	cancel()
 
 	done := make(chan struct{})
@@ -353,7 +344,7 @@ func TestSpawnRefusesDuringDrain(t *testing.T) {
 		return p.draining
 	})
 
-	p.spawn(ctx, p.runnerBerth("skiff-test")) // the racing refill
+	p.spawn(ctx, p.runnerBerth("skiff-test"))
 	gh.mu.Lock()
 	mints := len(gh.generated)
 	gh.mu.Unlock()
@@ -408,7 +399,7 @@ func TestJITConfigDeletedOnFirstOnline(t *testing.T) {
 		t.Fatalf("jitconfig should exist before online: %v", err)
 	}
 
-	p.pollOnce(ctx) // still offline
+	p.pollOnce(ctx)
 	if _, err := os.Stat(jitPath); err != nil {
 		t.Fatalf("jitconfig should still exist while offline: %v", err)
 	}
@@ -419,13 +410,12 @@ func TestJITConfigDeletedOnFirstOnline(t *testing.T) {
 		t.Fatalf("jitconfig should be deleted after first online, err=%v", err)
 	}
 
-	p.pollOnce(ctx) // still online: must not error or re-delete
+	p.pollOnce(ctx)
 	if _, err := os.Stat(jitPath); !os.IsNotExist(err) {
 		t.Fatalf("jitconfig should remain deleted, err=%v", err)
 	}
 }
 
-// Observes the replacement: reading exitCh would race awaitExit's own Wait.
 func TestWedgedIdleGuestIsKilled(t *testing.T) {
 	p, gh, _ := testPool(t)
 	ctx := context.Background()
@@ -433,11 +423,11 @@ func TestWedgedIdleGuestIsKilled(t *testing.T) {
 	first := onlySkiff(t, p)
 
 	gh.setStatus(first.runnerID, "online", false)
-	p.pollOnce(ctx) // connects, idle
+	p.pollOnce(ctx)
 
 	gh.setStatus(first.runnerID, "offline", false)
 	for i := 0; i < wedgeThreshold; i++ {
-		p.pollOnce(ctx) // wedge: offline after having been online, repeatedly
+		p.pollOnce(ctx)
 	}
 
 	waitFor(t, "wedged idle skiff is killed and replaced", func() bool {
@@ -460,19 +450,17 @@ func TestWedgeRuleSparesABusySkiff(t *testing.T) {
 	first := onlySkiff(t, p)
 
 	gh.setStatus(first.runnerID, "online", true)
-	p.pollOnce(ctx) // connects and goes busy: a job is running
+	p.pollOnce(ctx)
 
 	gh.setStatus(first.runnerID, "offline", true)
 	for i := 0; i < wedgeThreshold*3; i++ {
 		p.pollOnce(ctx)
 	}
 
-	// Assert the decision: retire runs on awaitExit's goroutine and would race a
-	// check of the pool's contents.
 	if r := first.reason(); r != "" {
 		t.Fatalf("a busy skiff was condemned after %d offline polls, reason=%q", wedgeThreshold*3, r)
 	}
-	time.Sleep(20 * time.Millisecond) // give a wrongly-scheduled retire a chance to land
+	time.Sleep(20 * time.Millisecond)
 	p.mu.Lock()
 	_, stillThere := p.skiffs[first.id]
 	p.mu.Unlock()
@@ -493,10 +481,10 @@ func TestBusySkiffIsReapedByMaxLifetime(t *testing.T) {
 	first := onlySkiff(t, p)
 
 	gh.setStatus(first.runnerID, "online", true)
-	p.pollOnce(ctx) // goes busy; the budget starts here
+	p.pollOnce(ctx)
 	time.Sleep(5 * time.Millisecond)
 
-	gh.setStatus(first.runnerID, "offline", true) // wedged, and over budget
+	gh.setStatus(first.runnerID, "offline", true)
 	p.pollOnce(ctx)
 
 	waitFor(t, "over-budget busy skiff is killed and replaced", func() bool {
@@ -521,7 +509,7 @@ func TestSweepRemovesStaleStateAndDeletesRunners(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(staleDir, "runner-id"), "42")
 	writeFile(t, filepath.Join(staleDir, "jitconfig"), "stale")
-	writeFile(t, filepath.Join(runtimeDir, "abc123.fs"), "") // stray socket file, no directory
+	writeFile(t, filepath.Join(runtimeDir, "abc123.fs"), "")
 
 	cfg := &Config{Repo: "acme/widgets", RuntimeDir: runtimeDir, LogDir: filepath.Join(dir, "log")}
 	gh := newFakeGitHub()
@@ -557,7 +545,6 @@ func TestSweepOnEmptyRuntimeDirIsANoop(t *testing.T) {
 	}
 }
 
-// Driven idle, where the wedge rule applies, so the debounce is under test.
 func TestTransientOfflineDoesNotKill(t *testing.T) {
 	p, gh, _ := testPool(t)
 	ctx := context.Background()
@@ -571,7 +558,6 @@ func TestTransientOfflineDoesNotKill(t *testing.T) {
 		gh.setStatus(first.runnerID, "offline", false)
 		p.pollOnce(ctx)
 	}
-	// one good observation resets the streak, as a reconnect would
 	gh.setStatus(first.runnerID, "online", false)
 	p.pollOnce(ctx)
 	for i := 0; i < wedgeThreshold-1; i++ {
@@ -644,9 +630,7 @@ func TestSweepKeepsPersistedSlotImagesAndDropsSlotsAboveWarm(t *testing.T) {
 		filepath.Join(p.cfg.WorkspaceDir, "skiff-test-0.img"),
 		filepath.Join(p.cfg.WorkspaceDir, "skiff-test-1.img"),
 	}
-	// Slot 2 is above the warm count, so nothing mounts it again.
 	retired := filepath.Join(p.cfg.WorkspaceDir, "skiff-test-2.img")
-	// An ephemeral image left by a cgroup kill.
 	orphan := filepath.Join(p.cfg.WorkspaceDir, "deadbeef.img")
 	for _, path := range append(append([]string{}, live...), retired, orphan) {
 		if err := ensureWorkspace(path, "1M", false); err != nil {
@@ -704,8 +688,6 @@ func TestPersistingClassGivesEachLiveSkiffItsOwnSlotAndHandsItBack(t *testing.T)
 		t.Fatal("cloud-hypervisor was never launched")
 	}
 
-	// Retire releases the slot and keeps the image. Cancel first, or the retired
-	// skiff's replacement races the claim below for the released slot.
 	cancel()
 
 	victim := skiffs[0]
@@ -775,7 +757,6 @@ func TestBuildSkiffExitPostsResultFromDiagFiles(t *testing.T) {
 	})
 	s := onlySkiff(t, p)
 
-	// Fake the guest: it drops its result into the diag share before halting.
 	resultDir := filepath.Join(s.paths.diagDir, "result")
 	if err := os.MkdirAll(resultDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -852,7 +833,7 @@ func TestBuildSkiffExitDoesNotRefillTheClass(t *testing.T) {
 		return len(p.skiffs) == 0
 	})
 
-	time.Sleep(20 * time.Millisecond) // give a wrongly-spawned replacement a chance to appear
+	time.Sleep(20 * time.Millisecond)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.skiffs) != 0 {
@@ -883,7 +864,6 @@ func TestDrainDoesNotScuttleAnInFlightBuildSkiffViaScuttleIdle(t *testing.T) {
 	}
 }
 
-// Measured from spawn, since a build skiff is busy from boot.
 func TestBuildSkiffIsReapedByMaxLifetime(t *testing.T) {
 	p, _, _ := testPool(t)
 	p.cfg.Classes["skiff-test"] = Class{
@@ -907,7 +887,6 @@ func TestBuildSkiffIsReapedByMaxLifetime(t *testing.T) {
 	}
 }
 
-// fakeClock is guarded: awaitExit reads it while the test advances it.
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -925,7 +904,6 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// At the shipped constants, feeding readings through observe as pollSkiff does.
 func TestSkiffVerdict(t *testing.T) {
 	const maxLifetime = time.Hour
 	minted := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -945,7 +923,7 @@ func TestSkiffVerdict(t *testing.T) {
 	tests := []struct {
 		name     string
 		readings []reading
-		after    time.Duration // when the verdict is taken, measured from the mint
+		after    time.Duration
 		want     string
 	}{
 		{
@@ -1008,7 +986,6 @@ func TestAZeroBudgetNeverReaps(t *testing.T) {
 	}
 }
 
-// The pool's clock lets an hour-long job pass without waiting for one.
 func TestPollSkiffReapsAtTheShippedLifetime(t *testing.T) {
 	p, gh, _ := testPool(t)
 	clock := &fakeClock{t: time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)}
@@ -1023,7 +1000,7 @@ func TestPollSkiffReapsAtTheShippedLifetime(t *testing.T) {
 	}
 
 	gh.setStatus(first.runnerID, "online", true)
-	p.pollOnce(ctx) // the job starts; the budget runs from here
+	p.pollOnce(ctx)
 
 	clock.advance(59 * time.Minute)
 	p.pollOnce(ctx)
@@ -1068,13 +1045,12 @@ func TestTopUpRecoversAClassFromAFailedReplacement(t *testing.T) {
 	if !ok {
 		t.Fatal("cloud-hypervisor was never launched")
 	}
-	chCall.proc.exit(nil) // the guest finished its job; the refill cannot mint
+	chCall.proc.exit(nil)
 
 	waitFor(t, "the failed replacement empties the class", func() bool {
 		return len(p.snapshot()) == 0
 	})
 
-	// Still down, so the class stays empty; retry frequency is the backoff test's.
 	for range 3 {
 		p.pollOnce(ctx)
 	}
@@ -1092,8 +1068,6 @@ func TestTopUpRecoversAClassFromAFailedReplacement(t *testing.T) {
 	}
 }
 
-// awaitExit's replacement window: the outgoing skiff has left the map and the
-// incoming one is not in it yet.
 func TestTopUpDoesNotBootIntoTheReplacementWindow(t *testing.T) {
 	p, _, _ := testPool(t)
 	ctx := context.Background()
@@ -1118,7 +1092,6 @@ func TestTopUpDoesNotBootIntoTheReplacementWindow(t *testing.T) {
 	}
 }
 
-// The end-to-end check that fails if the replacement reservation is dropped.
 func TestRecyclingUnderAPollLoopNeverExceedsTheWarmCount(t *testing.T) {
 	p, _, fl := testPool(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1182,10 +1155,10 @@ func TestLifetimeReaperStillFiresWhileGitHubIsUnreachable(t *testing.T) {
 	}
 
 	gh.setStatus(s.runnerID, "online", true)
-	p.pollOnce(ctx) // it goes busy while GitHub is still answering
+	p.pollOnce(ctx)
 
 	gh.fail(nil, errors.New("github is down"), nil)
-	now = now.Add(2 * time.Hour) // well past the class's one-hour budget
+	now = now.Add(2 * time.Hour)
 	p.pollOnce(ctx)
 
 	if r := s.reason(); r != exitLifetime {
@@ -1196,8 +1169,6 @@ func TestLifetimeReaperStillFiresWhileGitHubIsUnreachable(t *testing.T) {
 	}
 }
 
-// busySince is set only by observe, so after a failed read a zero one means
-// "not looked", and GitHub may have handed the runner a job meanwhile.
 func TestJITExpiryDoesNotFireOnAFailedRead(t *testing.T) {
 	p, gh, fl := testPool(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1213,7 +1184,7 @@ func TestJITExpiryDoesNotFireOnAFailedRead(t *testing.T) {
 	}
 
 	gh.setStatus(s.runnerID, "online", false)
-	p.pollOnce(ctx) // online and idle, on a reading that succeeded
+	p.pollOnce(ctx)
 
 	gh.fail(nil, errors.New("github is down"), nil)
 	now = now.Add(jitExpiry + time.Minute)
@@ -1226,7 +1197,6 @@ func TestJITExpiryDoesNotFireOnAFailedRead(t *testing.T) {
 		t.Fatal("killed a skiff GitHub may have handed a job")
 	}
 
-	// The first successful reading that says idle reaps it.
 	gh.fail(nil, nil, nil)
 	p.pollOnce(ctx)
 	if r := s.reason(); r != exitJITExpired {
@@ -1245,7 +1215,7 @@ func TestWedgeRuleDoesNotFireOnFailedReads(t *testing.T) {
 	s := onlySkiff(t, p)
 
 	gh.setStatus(s.runnerID, "online", false)
-	p.pollOnce(ctx) // everOnline: the wedge rule's precondition
+	p.pollOnce(ctx)
 
 	gh.fail(nil, errors.New("github is down"), nil)
 	for range wedgeThreshold * 3 {
@@ -1283,7 +1253,6 @@ func TestRetireKeepsTheRunnerIDWhenDeregistrationFails(t *testing.T) {
 	if _, err := os.ReadFile(filepath.Join(dir, "runner-id")); err != nil {
 		t.Fatalf("runner-id must survive a failed deregistration: %v", err)
 	}
-	// The jitconfig goes, since the registration is still live.
 	if _, err := os.Stat(filepath.Join(dir, "jitconfig")); !os.IsNotExist(err) {
 		t.Fatalf("jitconfig should be gone, err=%v", err)
 	}
@@ -1340,7 +1309,6 @@ func TestFillReportsWhatItActuallyBooted(t *testing.T) {
 	}
 }
 
-// fill has no cap, so start-up reaches the warm count in one pass.
 func TestTopUpBootsAtMostOneSkiffPerClassPerTick(t *testing.T) {
 	ctx := context.Background()
 
@@ -1373,13 +1341,11 @@ func TestARepeatedlyFailingClassBacksOff(t *testing.T) {
 		p.topUp(ctx)
 		attempts = append(attempts, gh.generateCount()-before)
 	}
-	// Tick 1 tries and arms a two-tick holdoff; tick 4 tries and arms four.
 	want := []int{1, 0, 0, 1, 0, 0, 0, 0}
 	if !slices.Equal(attempts, want) {
 		t.Fatalf("mint attempts per tick = %v, want %v", attempts, want)
 	}
 
-	// Any success clears it.
 	gh.fail(nil, nil, nil)
 	waitFor(t, "the class recovers once GitHub returns", func() bool {
 		p.topUp(ctx)
@@ -1390,7 +1356,6 @@ func TestARepeatedlyFailingClassBacksOff(t *testing.T) {
 	}
 }
 
-// widen raises the test class's warm count, which testPool pins at 1.
 func widen(p *pool, warm int) {
 	class := p.cfg.Classes["skiff-test"]
 	class.Warm = warm

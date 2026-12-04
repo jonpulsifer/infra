@@ -3,7 +3,6 @@ FROM golang:1.27-alpine AS builder
 WORKDIR /app
 COPY go.mod ./
 RUN go mod download
-# Everything, so a new source file or embedded asset needs no edit here.
 COPY . .
 RUN CGO_ENABLED=0 go build -o smiirl .
 

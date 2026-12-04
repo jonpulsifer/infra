@@ -1,7 +1,3 @@
-/**
- * A Function's environment at rest: the whole map sealed as one envelope by the
- * {@link CredentialKeyring}, under its own purpose.
- */
 import { z } from 'zod';
 import {
   CredentialDecryptError,
@@ -15,7 +11,6 @@ const envDocument = z.record(z.string(), z.string());
 
 export interface FunctionEnvSealer {
   seal(env: FunctionEnv): Promise<string>;
-  /** For a deploy or a Run, never a screen. `null` opens as an empty map. */
   open(sealed: string | null): Promise<FunctionEnv>;
 }
 
@@ -48,10 +43,6 @@ export function functionEnvSealer(
   };
 }
 
-/**
- * A string sets, `null` deletes, an absent key is kept. Sorted, so the same map
- * seals to the same plaintext whatever order the edits arrived in.
- */
 export function mergeEnv(
   current: FunctionEnv,
   changes: Readonly<Record<string, string | null>>,

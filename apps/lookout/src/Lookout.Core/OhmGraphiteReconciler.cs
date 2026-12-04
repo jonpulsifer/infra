@@ -1,10 +1,5 @@
 namespace Lookout;
 
-/// <summary>
-/// OhmGraphite from its zip, as a LocalSystem service so LibreHardwareMonitor
-/// can load its driver. The unpack restores the Graphite default config, so
-/// the declared config is rewritten whenever it differs.
-/// </summary>
 public sealed class OhmGraphiteReconciler(ISystem system) : IComponentReconciler
 {
     public string Name => "ohmgraphite";
@@ -55,7 +50,6 @@ public sealed class OhmGraphiteReconciler(ISystem system) : IComponentReconciler
             var zip = await system.DownloadFileAsync(new Uri(policy.Url), policy.Sha256, ".zip", ct);
             try
             {
-                // The service holds the exe open.
                 if (system.QueryService(Paths.OhmService) is not null)
                 {
                     await system.StopServiceAsync(Paths.OhmService, ct);
@@ -89,7 +83,6 @@ public sealed class OhmGraphiteReconciler(ISystem system) : IComponentReconciler
         await system.StopServiceAsync(Paths.OhmService, ct);
         await system.StartServiceAsync(Paths.OhmService, ct);
         actions.Add("restarted the service");
-        // The sensors enumerate before the listener opens.
         if (!await Readiness.WaitForHttpAsync(system, new Uri($"http://127.0.0.1:{policy.Port}/metrics/"), ct))
         {
             actions.Add($"port {policy.Port} did not answer within {Readiness.Wait.TotalSeconds:0}s");

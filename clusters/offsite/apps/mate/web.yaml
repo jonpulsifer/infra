@@ -1,9 +1,4 @@
 ---
-# mate-web: the household's browser app for mate (`apps/mate-web`), a static
-# bundle that nginx serves. The tailnet Ingress sends `/` here, `/api/` to
-# mate and `/talk` to mate's web port; this pod reaches neither, holds no
-# credential and reads no header. web-network-policy.yaml admits the
-# Ingress's proxy and the kubelet's probes.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,9 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate-web
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # whole `ghcr.io/…/mate-web…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/mate-web:latest@sha256:b65da5616c82e70ea3c1c56dff54006147ccc2e469f0942f7ce5245f35b0a423
+          image: ghcr.io/jonpulsifer/mate-web:latest@sha256:fc2db27966a79ac64ac1dbba2166c9baf5195dca120f9b305edad7b8e0c938d9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -65,7 +58,6 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
-          # readOnlyRootFilesystem: nginx keeps its pid and temp files here.
           volumeMounts:
             - name: tmp
               mountPath: /tmp

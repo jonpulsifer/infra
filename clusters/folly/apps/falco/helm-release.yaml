@@ -13,9 +13,6 @@ spec:
         kind: HelmRepository
         name: falco
   values:
-    # Talos 6.18 kernels expose the signal_deliver siginfo argument as a scalar,
-    # so the modern BPF probe before 0.45.1 fails the verifier. Drop the tag at
-    # a chart whose appVersion is 0.45.1 or later.
     image:
       registry: docker.io
       repository: falcosecurity/falco
@@ -79,12 +76,9 @@ spec:
             falcosidekick:
               namespace: monitoring
       config:
-        # VictoriaLogs accepts the Loki push protocol.
         loki:
           hostport: http://victoria-logs-server.monitoring.svc.cluster.local:9428
           endpoint: /insert/loki/api/v1/push
           tenant_id: "1"
-      # Its bundled redis keeps every event with no TTL or memory bound, and the
-      # loki output already stores the events.
       webui:
         enabled: false

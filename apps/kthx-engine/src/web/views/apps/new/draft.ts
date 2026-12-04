@@ -1,7 +1,3 @@
-/**
- * The browser half of the server-owned creation draft. The reducer lives in the
- * domain so commands, persistence and the browser validate one document.
- */
 export {
   type Blocker,
   blockersFor,

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# A job array: twice as many one-core tasks as the cluster has nodes, each
-# sleeping a few seconds. Watch the queue drain in two waves. Each task
-# writes to /shared, the NFS scratch every worker and the login pod mount,
-# so the output is readable here when the array ends.
 set -euo pipefail
 
 nodes=$(sinfo -h -t idle -o %D | head -1)

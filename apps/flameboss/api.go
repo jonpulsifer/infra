@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Snapshot's json tags are the /api/cook contract. A temperature is null if
-// unplugged or unread, a setting or event time until reported, a label "" until named.
 type Snapshot struct {
 	GeneratedAt    string           `json:"generated_at"`
 	CloudConnected bool             `json:"cloud_connected"`
@@ -56,7 +54,6 @@ func tenthsF(deci int) float64 {
 	return math.Round(fahrenheit(deci)*10) / 10
 }
 
-// tempF is nil for the unplugged sentinel.
 func tempF(deci int) *float64 {
 	if deci == probeUnplugged {
 		return nil
@@ -77,8 +74,6 @@ func secondsAgo(at, now time.Time) *int {
 	return &n
 }
 
-// Snapshot reads every device as of now. A cook that Collect would retire is
-// absent here too.
 func (s *State) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,8 +150,6 @@ func historySnapshot(h history) HistorySnapshot {
 	return hs
 }
 
-// cookHandler serves the snapshot. It computes the document per request, so
-// nothing between the exporter and the display may cache it.
 func cookHandler(s *State) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
-# Shared by the Talos UKI checks' tests, which source it: a failure helper, a
-# throwaway code-signing certificate, and a PE32+ writer with ukify's layout
-# of sections. Needs openssl and python3.
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
   exit 1
 }
 
-# certificate <dir> <name> writes <dir>/<name>.key and <dir>/<name>.pem, a
-# self-signed certificate with the codeSigning usage sbverify requires.
 certificate() {
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$2" \
     -addext extendedKeyUsage=codeSigning \
     -keyout "$1/$2.key" -out "$1/$2.pem" 2>/dev/null
 }
 
-# pe <out> [<name> <contents>]... writes a PE32+ image with a .text section
-# and the given sections in order, as ukify lays out a UKI with one extra
-# profile.
 pe() {
   python3 -I - "$@" <<'PY'
 import struct, sys

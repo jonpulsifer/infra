@@ -1,18 +1,10 @@
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
 import type { Log } from './log.ts';
 
-/**
- * Opens the snapshot pull requests through a GitHub App: a short-lived
- * installation token per snapshot, the Contents API to write one file on a
- * fresh branch, and auto-merge armed on the pull request. No git binary.
- */
-
 const GITHUB_API = 'https://api.github.com';
 const TIMEOUT_MS = 15_000;
 const JWT_SKEW_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 540;
-// Requested at every mint, so the token stays this narrow whatever the App
-// is granted later.
 const TOKEN_PERMISSIONS = { contents: 'write', pull_requests: 'write' };
 
 export class GithubError extends Error {
@@ -27,31 +19,26 @@ export class GithubError extends Error {
 
 export interface GithubAppOptions {
   readonly appId: string;
-  /** The PEM as GitHub hands it out. */
   readonly privateKey: string;
   readonly owner: string;
   readonly repo: string;
   readonly log: Log;
-  /** Overridden only by tests, which serve a GitHub of their own. */
   readonly apiBase?: string;
   readonly now?: () => number;
 }
 
 export interface Snapshot {
-  /** Repo-relative path of the file to write. */
   readonly path: string;
   readonly content: string;
   readonly branch: string;
   readonly title: string;
   readonly body: string;
-  /** The branch the pull request targets. */
   readonly base: string;
 }
 
 export interface SnapshotResult {
   readonly url: string;
   readonly number: number;
-  /** False when the pull request exists but auto-merge could not be armed. */
   readonly autoMerge: boolean;
 }
 
@@ -67,8 +54,6 @@ export class GithubApp {
   private slug: string | null = null;
 
   constructor(private readonly options: GithubAppOptions) {
-    // Parsed here so a bad key fails at boot. node:crypto, because WebCrypto's
-    // `importKey('pkcs8')` refuses GitHub's PKCS#1 download.
     try {
       this.key = createPrivateKey(options.privateKey);
     } catch {
@@ -82,7 +67,6 @@ export class GithubApp {
     return this.slug ? `${this.slug}[bot]` : 'unknown[bot]';
   }
 
-  /** The file's current content on `ref`, decoded, with its blob sha. */
   async readFile(
     path: string,
     ref: string,
@@ -106,11 +90,6 @@ export class GithubApp {
     };
   }
 
-  /**
-   * Writes `snapshot.content` to `snapshot.path` on a new branch cut from
-   * `base`, opens the pull request and arms auto-merge. The branch name has
-   * to be new; the caller makes it unique.
-   */
   async openSnapshot(snapshot: Snapshot): Promise<SnapshotResult> {
     const token = await this.token();
     const head = await this.call(
@@ -234,7 +213,6 @@ export class GithubApp {
     return payload.token;
   }
 
-  // Cached: it changes only on a reinstall.
   private async installation(): Promise<number> {
     if (this.installationId !== null) return this.installationId;
     const res = await this.call(`${this.repoPath}/installation`, this.jwt());
@@ -290,7 +268,6 @@ export class GithubApp {
     }
   }
 
-  // Never the body: it can echo a token, and this message reaches the log.
   private async failure(res: Response, what: string): Promise<GithubError> {
     await res.text().catch(() => '');
     return new GithubError(res.status, `${what}: HTTP ${res.status}`);

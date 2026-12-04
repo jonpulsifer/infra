@@ -1,7 +1,3 @@
-/**
- * `getFunction` answers one Function with its source. Environment values are
- * write-only, so only the key names come back.
- */
 import { z } from 'zod';
 import { type Command, failed, ok } from '../types.ts';
 import type { FunctionDetail } from '../views.ts';

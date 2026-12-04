@@ -1,7 +1,3 @@
-/**
- * The kthx dot, 32x32, for a host with no `/favicon.ico` of its own. Its own module so
- * `kthx dev` can serve it without importing the server and its database.
- */
 export const FAVICON_PATH = '/favicon.ico';
 
 export const FAVICON = {
@@ -14,5 +10,4 @@ export const FAVICON = {
   type: 'image/x-icon',
 };
 
-/** Its own hash: there is no release digest behind these bytes to etag by. */
 export const FAVICON_DIGEST = `sha256:${new Bun.CryptoHasher('sha256').update(FAVICON.bytes).digest('hex')}`;

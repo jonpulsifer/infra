@@ -1,7 +1,3 @@
-/**
- * `StubBrain`: an in-process brain for the thread tests. It runs scripts
- * instead of a model and keeps its sessions in memory.
- */
 import {
   type Brain,
   type BrainSession,
@@ -22,14 +18,10 @@ export type Step =
   | { status: string | null }
   | { tool: ToolCall }
   | { wait: number }
-  /** Holds the run until the promise settles, so a test can pause it. */
   | { until: Promise<unknown> }
   | { fail: string }
-  /** The brain's store failed under the turn. */
   | { throw: string }
-  /** A tool call leasing the sandbox, drawn as the brain draws it. */
   | { mint: SandboxSource | 'fail' }
-  /** The result carries it, as PiBrain's carries a model outage's notice. */
   | { notice: string };
 
 export type Script = (prompt: string) => Step[];
@@ -56,16 +48,13 @@ interface StoredSession {
 
 interface Run {
   readonly key: string;
-  /** Abandoned at shutdown. */
   readonly abort: AbortController;
-  /** Stopped by a human. */
   readonly stop: AbortController;
 }
 
 export interface StubOptions {
   clock?: Clock;
   script?: Script;
-  /** What a resumed run says; `[{ text: 'resumed' }]` unless given. */
   resumeScript?: Script;
   costUsd?: number;
 }
@@ -74,29 +63,19 @@ export class StubBrain implements Brain {
   private readonly clock: Clock;
   private readonly script: Script;
   private readonly resumeScript: Script;
-  /** Outlives any one engine, so a second one on the same brain is a restart. */
   private readonly sessions = new Map<string, StoredSession>();
   private readonly running = new Map<string, Run>();
   private serial = 0;
-  /** Set by `abandon`: like PiBrain, this brain runs no turn after SIGTERM. */
   private shutDown = false;
-  /** While set, every open throws `BrainUnavailable` with it. */
   openFails: string | null = null;
-  /** The next open sets the stored session aside and starts a fresh one. */
   corrupt = false;
-  /**
-   * The next prompt finds the session set aside after repeated faults, as
-   * PiBrain reports it: an error result with `reset`, and an empty session.
-   */
   setAside = false;
-  /** Every prompt text the brain was handed, replay preamble included. */
   readonly prompts: string[] = [];
   readonly resumes: { key: string; asker: string }[] = [];
   readonly discarded: string[] = [];
   readonly released: { key: string; reason: TeardownReason }[] = [];
   readonly forgotten: string[] = [];
   readonly quarantined: string[] = [];
-  /** Sandbox acquisitions, one per `mint` step. */
   leases = 0;
 
   constructor(private readonly opts: StubOptions = {}) {
@@ -105,7 +84,6 @@ export class StubBrain implements Brain {
     this.resumeScript = opts.resumeScript ?? (() => [{ text: 'resumed' }]);
   }
 
-  /** Marks a session as holding a run a dead mate left open. */
   interrupt(key: string, startedAt = this.clock.now()): void {
     this.stored(key).interrupted = {
       operationId: `op-${++this.serial}`,
@@ -113,7 +91,6 @@ export class StubBrain implements Brain {
     };
   }
 
-  /** Whether a stored session holds messages, as a restart would find it. */
   holds(key: string): boolean {
     return (this.sessions.get(key)?.messages ?? 0) > 0;
   }
@@ -185,10 +162,6 @@ export class StubBrain implements Brain {
     this.sessions.delete(key);
   }
 
-  /**
-   * Every run still going rejects with `TurnAbandoned` and stays open for a
-   * resume, and every later prompt or resume is refused the same way.
-   */
   async abandon(): Promise<void> {
     this.shutDown = true;
     for (const run of this.running.values()) {
@@ -197,7 +170,6 @@ export class StubBrain implements Brain {
     }
   }
 
-  /** A new mate over the same sessions: turns run again after `abandon`. */
   restart(): void {
     this.shutDown = false;
   }

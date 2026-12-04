@@ -1,7 +1,3 @@
-/**
- * A failed read with a retry button. It has `role="alert"` because it replaces
- * the content the reader asked for.
- */
 import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from './button.tsx';
@@ -16,11 +12,9 @@ export function ErrorState({
   className,
 }: {
   readonly title: string;
-  /** The transport or domain code, when the failure carried one. */
   readonly code?: string;
   readonly message: ReactNode;
   readonly onRetry?: () => void;
-  /** Another way out, such as a link back to the ledger. */
   readonly secondary?: ReactNode;
   readonly className?: string;
 }) {

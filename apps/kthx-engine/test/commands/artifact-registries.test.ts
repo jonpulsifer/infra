@@ -1,5 +1,3 @@
-// A registry has no push identity here, so a 401 counts as reachable. The first
-// entry is what a Target with no `reachableRegistries` pulls from.
 import { describe, expect, test } from 'bun:test';
 import { listArtifactRegistries } from '../../src/commands/storage/list-registries.ts';
 import { testRegistryReachability } from '../../src/commands/storage/test-registry.ts';
@@ -19,11 +17,8 @@ const database = withIsolatedDatabase();
 
 const NOW = new Date('2026-08-02T12:00:00.000Z');
 
-/** The fixture manifest's one registry. */
 const DECLARED = 'registry.example.test/artifacts';
 
-// Answers `GET /v2/` with one status, and records each URL asked for so the
-// Docker Hub alias shows.
 function registryAnswering(status: number) {
   const asked: string[] = [];
   const send = async (request: Request): Promise<Response> => {

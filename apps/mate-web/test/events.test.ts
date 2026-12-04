@@ -23,7 +23,6 @@ const message = (over: Partial<Message> & { id: string }): Message => ({
   ...over,
 });
 
-/** Feeds raw SSE frames through the parser and the reducer. */
 function replay(view: ThreadView, frames: [string, unknown][]): ThreadView {
   return frames.reduce((current, [type, data]) => {
     const event = parseEvent(type, JSON.stringify(data));
@@ -196,18 +195,27 @@ describe('what the runtime renders', () => {
     const live = rendered[1];
     expect(live?.role).toBe('assistant');
     expect(live?.status).toEqual({ type: 'running' });
-    expect(live?.metadata?.custom).toMatchObject({ status: 'searching' });
-    expect(live?.content).toEqual([
-      {
-        type: 'tool-call',
-        toolCallId: 't1',
-        toolName: 'search',
-        args: { state: 'in_progress' },
-        result: undefined,
-        isError: false,
-      },
-      { type: 'text', text: 'Looking' },
-    ]);
+    expect(live?.metadata?.custom).toMatchObject({
+      status: 'searching',
+      tools: [{ id: 't1', title: 'search', state: 'in_progress' }],
+    });
+    expect(live?.content).toEqual([{ type: 'text', text: 'Looking' }]);
+  });
+
+  test('completed tool calls stay in assistant metadata, not the message body', () => {
+    const rendered = toThreadMessage({
+      kind: 'message',
+      message: message({
+        id: 'a',
+        role: 'assistant',
+        text: 'Done.',
+        tools: [{ id: 't1', title: 'kubectl get nodes', state: 'complete' }],
+      }),
+    });
+    expect(rendered.content).toEqual([{ type: 'text', text: 'Done.' }]);
+    expect(rendered.metadata?.custom).toMatchObject({
+      tools: [{ id: 't1', title: 'kubectl get nodes', state: 'complete' }],
+    });
   });
 
   test('outcomes map to message status, and notices to system lines', () => {

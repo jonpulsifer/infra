@@ -1,5 +1,3 @@
-// A queued Build ends here. A running Build is stopped through its route,
-// which writes the verdict, unless its lease expired and its process is gone.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { cancelBuild } from '../../src/commands/builds/cancel.ts';
@@ -118,7 +116,6 @@ describe('cancelling a queued Build', () => {
     expect(log.map((event) => event.line ?? '').join('\n')).toContain(
       'cancelled by Jordan',
     );
-    // No reason: a cancel is neither the developer's fault nor the platform's.
     const verdict = log.find((event) => event.phase === 'FAILED')!;
     expect(verdict.reason).toBeNull();
     expect(verdict.blame).toBeNull();
@@ -151,12 +148,10 @@ describe('cancelling a running Build', () => {
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.value.status).toBe('RUNNING');
 
-    // The route gets only what the row keeps about the far side.
     expect(route.cancelled).toEqual([
       { dispatchId: build.dispatchId!, runUrl: build.runUrl },
     ]);
 
-    // The fenced write belongs to the attempt that still holds its claim.
     const row = await rowOf(build.id);
     expect(row.status).toBe('RUNNING');
     expect(row.dispatchId).toBe(build.dispatchId!);
@@ -176,7 +171,6 @@ describe('cancelling a running Build', () => {
       leasedAt: FROZEN,
       runner: 'hosted',
     });
-    // The Build succeeds between the command's read and its cancel.
     route.cancel = async () => {
       await database()
         .db.update(builds)
@@ -239,10 +233,7 @@ describe('cancelling a running Build', () => {
 
     const row = await rowOf(build.id);
     expect(row.status).toBe('FAILED');
-    // The abandoned attempt's write names a dispatch id the row no longer
-    // carries.
     expect(row.dispatchId).toBeNull();
-    // The Job may outlive the process that held the lease.
     expect(route.cancelled).toEqual([
       { dispatchId: build.dispatchId!, runUrl: null },
     ]);

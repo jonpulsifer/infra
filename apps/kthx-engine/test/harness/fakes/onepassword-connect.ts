@@ -1,7 +1,3 @@
-/**
- * The 1Password Connect API behind the real `OnePasswordStore`. It serves only
- * create, get, filtered list and delete; anything else answers 404.
- */
 import type { Fetcher } from '../../../src/adapters/store/http.ts';
 
 interface StoredSection {
@@ -22,16 +18,10 @@ interface StoredItem {
   category: string;
   createdAt: string;
   sections: StoredSection[];
-  /** What Connect returns: the category's defaults, then the caller's. */
   fields: StoredField[];
-  /** The caller's fields alone. */
   own: StoredField[];
 }
 
-/**
- * Fields Connect adds from the category template ahead of the caller's. One is
- * `CONCEALED`, so neither the first labelled nor concealed field is the caller's.
- */
 const CATEGORY_DEFAULTS: Record<string, readonly StoredField[]> = {
   API_CREDENTIAL: [
     { type: 'STRING', label: 'username' },
@@ -47,13 +37,11 @@ const CATEGORY_DEFAULTS: Record<string, readonly StoredField[]> = {
 
 export interface RecordedRequest {
   method: string;
-  /** Path and query, without the base URL. */
   path: string;
   body: unknown;
 }
 
 export interface FakeConnectOptions {
-  /** The one vault this Connect fronts. Any other answers `404`. */
   vault?: string;
   token?: string;
 }
@@ -81,7 +69,6 @@ export class FakeOnePasswordConnect {
     return this.items.size;
   }
 
-  /** The caller's first field value; the rendered item leads with defaults. */
   valueOf(itemId: string): string | null {
     return this.items.get(itemId)?.own[0]?.value ?? null;
   }
@@ -103,7 +90,6 @@ export class FakeOnePasswordConnect {
     }
 
     const segments = url.pathname.split('/').filter(Boolean);
-    // /v1/vaults/{vault}/items[/{item}]
     if (
       segments[0] !== 'v1' ||
       segments[1] !== 'vaults' ||
@@ -127,7 +113,6 @@ export class FakeOnePasswordConnect {
     return json({ message: 'method not allowed' }, 405);
   };
 
-  /** Connect has no default `vault` or `category`, so a create needs both. */
   private create(body: unknown): Response {
     const requested = body as {
       title?: string;
@@ -175,7 +160,6 @@ export class FakeOnePasswordConnect {
       : json({ message: 'no such item' }, 404);
   }
 
-  /** Connect lists overviews, which carry no fields. */
   private list(query: URLSearchParams): Response {
     const filter = query.get('filter');
     const wanted = filter?.match(/^title eq "(.*)"$/)?.[1];
@@ -193,7 +177,6 @@ export class FakeOnePasswordConnect {
   }
 }
 
-/** Drops `own`, which is this fake's bookkeeping. */
 function render(item: StoredItem) {
   const { own: _own, ...rest } = item;
   return rest;

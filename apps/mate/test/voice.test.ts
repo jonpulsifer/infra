@@ -47,6 +47,7 @@ function harness(
   const posts: { channelId: string; line: string }[] = [];
   const voice = new Voice({
     guildId: GUILD,
+    transcripts: true,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set(overrides.allowedChannels ?? [TEXT, VOICE]),
     gateway: {
@@ -189,7 +190,6 @@ describe('joining', () => {
     });
     expect(asked).toEqual([OWNER]);
     await voice.leave(OWNER);
-    // Known now: the gateway's word stands and the API is not asked again.
     await voice.onVoiceStateUpdate({
       guild_id: GUILD,
       user_id: OWNER,
@@ -402,7 +402,6 @@ describe('a mention', () => {
       final: true,
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    // A friend's line is answered too; the owner's second line sees three turns.
     expect(socket.frames.filter((f) => f.type === 'speak')).toEqual([
       { type: 'speak', text: 'heard 1', final: false },
       { type: 'speak', text: '', final: true },
@@ -423,6 +422,7 @@ describe('a mention', () => {
     const posts: [string, string][] = [];
     const threadsOpened: [string, string, string][] = [];
     const adopted: string[] = [];
+    const complete: ((result: string | null) => void)[] = [];
     const inbound: {
       threadId: string | null;
       content: string;
@@ -450,6 +450,7 @@ describe('a mention', () => {
     voice.setWork({
       threads: {
         onMessage: async (message) => {
+          if (message.onResult) complete.push(message.onResult);
           inbound.push({
             threadId: message.threadId,
             content: message.content,
@@ -492,6 +493,7 @@ describe('a mention', () => {
       ['t1', 'you: hello'],
       ['t1', 'mate: hi'],
     ]);
+    voice.transcripts(false);
     await from(socket, {
       type: 'transcript',
       speakerId: OWNER,
@@ -500,15 +502,16 @@ describe('a mention', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(threadsOpened).toHaveLength(1);
-    expect(
-      posts.some(
-        ([id, text]) => id === 't1' && text === 'voice: look up the backups',
-      ),
-    ).toBe(true);
+    expect(posts.slice(3)).toEqual([['t1', 'voice: look up the backups']]);
+    expect(socket.frames).toContainEqual({
+      type: 'speak',
+      text: 'on it',
+      final: false,
+    });
     expect(inbound).toEqual([
       { threadId: 't1', content: 'look up the backups', mentionsMe: false },
     ]);
-    voice.onThreadSettled({ surface: 'discord', channelId: TEXT, id: 't1' });
+    complete[0]?.('All backups are current.');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(socket.frames.filter((f) => f.type === 'announce')).toHaveLength(1);
     expect(log.of('voice: call thread open')).toHaveLength(1);
@@ -559,6 +562,7 @@ describe('a mention', () => {
       [TEXT, 'you: hello'],
       [TEXT, 'mate: hi'],
     ]);
+    expect(socket.frames.some((frame) => frame.type === 'speak')).toBe(true);
     expect(log.of('voice: the call keeps to its channel')).toHaveLength(1);
   });
 
@@ -622,7 +626,6 @@ describe('a mention', () => {
     expect(await peopleTool.execute({})).toBe(
       ['- the owner (Pat): @pat; Crew', '- Pat: @pat; Crew'].join('\n'),
     );
-    // Someone the gateway never listed, heard transmitting, is in the channel.
     await from(socket, { type: 'speaking', userId: BOT, speaking: true });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(await peopleTool.execute({})).toContain(

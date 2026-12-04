@@ -108,7 +108,6 @@ describe('global operation ledgers', () => {
   test('Builds stay newest-first, bounded, and tied to App identity', async () => {
     const ctx = context();
     const first = await appComponent(ctx, 'same-name');
-    // Its own Component name: two `same-name-web` workloads cannot coexist.
     const second = await appComponent(ctx, 'same-name', 'api');
 
     for (const [index, owner] of [first, second, first].entries()) {

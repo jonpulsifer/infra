@@ -1,19 +1,3 @@
-# A stored manifest as this build writes one: the two vessels this installation
-# is built on are named by the installation itself, and the four keys that
-# described the second one without saying so are its properties.
-#
-# `03` stated `cloud.homeVesselProject`, `cloud.artifactsProject`,
-# `sources.defaultBucket` and `secretStore.container` as four unrelated
-# top-level values. Nothing said they described one boundary, so nothing noticed
-# when they stopped describing the same one. `manifest-upgrade.ts` recovers the
-# home vessel by matching `cloud.homeVesselProject` against a declared vessel's
-# project — and, where the old document named a project no vessel declared,
-# takes the first cloud vessel rather than minting a boundary out of a string.
-# The control plane is the vessel of the rank-0 Target, which is where every
-# document written so far put it.
-#
-# `installation.name` differs from every declaration this suite mounts, for the
-# reason `01` gives.
 installation:
   name: stored-with-installation-vessels
   controlPlaneVessel: cluster
@@ -76,8 +60,6 @@ vessels:
     servedHosts:
       - hosting.example.test
       - run.example.test
-    # The shared services, on the one vessel that holds them. Only the vessel
-    # `installation.homeVessel` names may carry this block, and it must.
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

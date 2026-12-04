@@ -18,8 +18,6 @@ resource "google_kms_crypto_key" "signer" {
   }
 }
 
-# Not roles/cloudkms.signer: cosign and sign-and-create read the public key before
-# signing, which needs cloudkms.cryptoKeyVersions.viewPublicKey.
 resource "google_kms_crypto_key_iam_member" "signer" {
   for_each = toset(var.attester_principals)
 
@@ -28,8 +26,6 @@ resource "google_kms_crypto_key_iam_member" "signer" {
   member        = each.key
 }
 
-# cosign reads the key (cloudkms.cryptoKeys.get) for its hash, and the attestation step lists versions;
-# signerVerifier grants neither. cloudkms.viewer adds metadata reads only.
 resource "google_kms_crypto_key_iam_member" "signer_metadata" {
   for_each = toset(var.attester_principals)
 
@@ -38,8 +34,6 @@ resource "google_kms_crypto_key_iam_member" "signer_metadata" {
   member        = each.key
 }
 
-# The SIGNER_KEY probe lists key rings, which needs a project-scope grant. With a key
-# brought from another project, the caller mirrors this grant there.
 resource "google_project_iam_member" "controller_probe_viewer" {
   project = var.project
   role    = "roles/cloudkms.viewer"

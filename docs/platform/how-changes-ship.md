@@ -49,3 +49,4 @@ Auto-upgrade rebuilds a host from `main` each day. [NixOS](nixos.md#auto-upgrade
 - [Build and release](build-and-release.md)
 - [Apply an OpenTofu change](../runbooks/apply-an-opentofu-change.md)
 - [Deploy a NixOS host](../runbooks/deploy-a-nixos-host.md)
+- Decisions: [How changes ship decisions](how-changes-ship/decisions.md)

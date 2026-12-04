@@ -36,10 +36,6 @@ jobs:
       - id: changed-paths
         uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
-          # The clusters/, mise.toml, AGENTS.md, persona, skills, .dockerignore,
-          # images/mate-sandbox, terraform/pki and build workflow paths are
-          # test inputs. Keep them in step with the kthx-engine, mate and
-          # switchboard test inputs in turbo.json.
           files: |
             apps/clankerbanker/**
             apps/hub/**
@@ -112,8 +108,6 @@ jobs:
 
   validate:
     needs: detect
-    # A skipped validate satisfies the required check, so a detect that fails
-    # before it classifies runs validate rather than skipping it.
     if: ${{ !cancelled() && (needs.detect.outputs.has_changes != 'false' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     permissions:
@@ -125,8 +119,6 @@ jobs:
       TURBO_TELEMETRY_DISABLED: 1
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/spindrift
     steps:
-      # detect is not a required check, so a broken digest-only test would
-      # otherwise merge green and then run a full validate on every digest PR.
       - name: Fail when detect failed
         if: needs.detect.result == 'failure'
         run: |
@@ -138,11 +130,7 @@ jobs:
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           provider: github
-          # GitHub folds the archive path into the cache version, so a relative
-          # path lets hosted and ARC runners share entries.
           use-relative-cache-path: true
-      # A `services:` container holds every step behind its health check. Started
-      # here, Postgres boots while the setup steps run.
       - name: Start Postgres
         run: |
           docker rm -f spindrift-test-db >/dev/null 2>&1 || true
@@ -179,15 +167,12 @@ jobs:
       - name: Cache Bun store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          # Follow a relocated bun store, or this caches an empty directory.
           path: ${{ env.BUN_INSTALL_CACHE_DIR || '~/.bun/install/cache' }}
           key: bun-store-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-store-${{ runner.os }}-
-      # apps/kthx-engine and packages/charts tests run `helm template`, and apps/kthx-engine
-      # runs the "Choose the frontend" step of kthx-engine-build.yml, which calls yq.
       - name: Set up Helm and yq
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: helm yq
       - name: Install dependencies

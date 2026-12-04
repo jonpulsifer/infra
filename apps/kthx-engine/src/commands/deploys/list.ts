@@ -1,8 +1,3 @@
-/**
- * `listDeploys` lists one App's releases, newest first. A Deploy row is never
- * edited, so each row says what was live then; only `current` comes from the
- * desired row.
- */
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { elapsedSince } from '../../domain/elapsed.ts';
@@ -11,15 +6,12 @@ import { principalLabels } from '../principals.ts';
 import { type Command, type CommandContext, failed, ok } from '../types.ts';
 import type { DeployLedgerItem, DeployPhase } from '../views.ts';
 
-/** The most releases one page returns; past that is a data export. */
 export const RELEASE_PAGE = 25;
 
 export const listDeploysInput = z
   .object({
-    /** The App's id, or its name where that names exactly one App. */
     app: z.string().trim().min(1),
     limit: z.number().int().positive().max(RELEASE_PAGE).optional(),
-    /** Return Deploys older than this id. */
     before: z.number().int().positive().optional(),
   })
   .strict();
@@ -60,10 +52,6 @@ export interface ReleasePage {
   readonly nextBefore: number | null;
 }
 
-/**
- * One cursor page of releases, shared by the App and global ledgers. `null`
- * lists every Component.
- */
 export async function releasesOf(
   context: CommandContext,
   componentIds: readonly string[] | null,
@@ -100,7 +88,6 @@ export async function releasesOf(
   if (rows.length === 0) return { deploys: [], nextBefore: null };
   const page = rows.slice(0, limit);
 
-  // One read of the desired rows for the whole page, not one per release.
   const listedComponentIds = [...new Set(page.map((row) => row.componentId))];
   const desiredRows = await context.db.query.componentTargetDesired.findMany({
     where: (rowsTable) => inArray(rowsTable.componentId, listedComponentIds),
@@ -136,8 +123,6 @@ export async function releasesOf(
       current,
       configVersion: row.configVersion,
       ...(by === undefined ? {} : { requestedBy: by }),
-      // The comparison rollbackDeploy makes under the lock. Its other refusals,
-      // such as a disconnected Target, reach the operator as its sentence.
       rollbackable:
         !current &&
         here?.desiredBuildId != null &&

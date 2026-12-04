@@ -1,5 +1,3 @@
-// The attempt log stays empty for a LIVE_STATUS run, so the run link is
-// recorded on the Build, never as a log line.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
@@ -68,7 +66,6 @@ describe('the run link dispatch records', () => {
     return build!;
   }
 
-  /** The same context, routing `hosted` to a scripted stream a test names. */
   function routing(route: FakeBuildAdapter): CommandContext {
     return {
       ...ctx,
@@ -190,8 +187,6 @@ describe('the run link dispatch records', () => {
       }),
     );
     const build = await seedBuild();
-    // An earlier attempt's concluded run, left on the row when its lease
-    // lapsed.
     await ctx.db
       .update(builds)
       .set({ runUrl: 'https://vcs.example/acme/widgets/actions/runs/8' })
@@ -199,7 +194,6 @@ describe('the run link dispatch records', () => {
 
     await dispatchBuild({ buildId: build.id, route: 'hosted' }, context);
 
-    // Not this attempt's run, so cancelBuild must not get it.
     const [stored] = await ctx.db
       .select({ runUrl: builds.runUrl })
       .from(builds)

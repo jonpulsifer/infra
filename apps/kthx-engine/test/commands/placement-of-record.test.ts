@@ -1,8 +1,3 @@
-/**
- * `components.placedTargetId` is the placement of record. An intent at an old
- * pair leaves it alone, and the workspace, `deployApp` and the app list read
- * it.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
@@ -72,7 +67,6 @@ function registryOf(deployAdapter: DeployAdapter): AdapterRegistry {
   };
 }
 
-/** A real `users` row, since `setConfig`'s audit trail references it. */
 async function context(adapters: AdapterRegistry): Promise<CommandContext> {
   const [user] = await database()
     .db.insert(users)
@@ -87,7 +81,6 @@ async function context(adapters: AdapterRegistry): Promise<CommandContext> {
   };
 }
 
-/** A kubernetes Target that can reach this installation's store. */
 async function connectedTarget() {
   const vesselName = `cluster-${crypto.randomUUID()}`;
   const vessel = await insertVessel(database().db, 'kubernetes', {
@@ -106,7 +99,6 @@ async function connectedTarget() {
   return { target: target!, vesselName };
 }
 
-/** An App, a Component, and two Targets a move can cross between. */
 async function fixture() {
   const db = database().db;
   const [app] = await db
@@ -158,7 +150,6 @@ describe('an intent addressed at the old pair does not move the placement', () =
     const first = await succeededBuild(component.id, 1);
     const second = await succeededBuild(component.id, 2);
 
-    // Two releases, so a rollback at the original Target has an older Build.
     for (const build of [first, second]) {
       const deployed = await createDeploy(
         {
@@ -179,8 +170,6 @@ describe('an intent addressed at the old pair does not move the placement', () =
     expect(moved.ok).toBe(true);
     expect(await placedTargetOf(component.id)).toBe(to.target.id);
 
-    // A rollback at the old pair succeeds, since that release still serves,
-    // and bumps the pair's desired row without moving the placement.
     const rolled = await rollbackDeploy(
       {
         componentId: component.id,
@@ -197,8 +186,6 @@ describe('an intent addressed at the old pair does not move the placement', () =
     if (!workspace.ok) return;
     expect(workspace.value.workspace.targetId).toBe(to.target.id);
 
-    // A rollback locks the App's deploys. Lift the lock so the press below
-    // depends on placement alone.
     expect((await setAppLock({ appId: app.id, reason: null }, ctx)).ok).toBe(
       true,
     );
@@ -236,7 +223,6 @@ describe('an intent addressed at the old pair does not move the placement', () =
     );
     expect(moved.ok).toBe(true);
 
-    // `setConfig` at the old pair redeploys there and bumps its desired row.
     const configured = await setConfig(
       {
         componentId: component.id,
@@ -325,8 +311,6 @@ describe('a moved-but-never-deployed Component reads the same everywhere', () =>
     expect(workspace.value.workspace.targetId).toBe(to.target.id);
     expect(workspace.value.workspace.vessel).toBe(to.vesselName);
 
-    // An archive Component always has its uploaded bundle, and `deployApp`
-    // refuses without one. This Build failed, so the press stages a new one.
     await database()
       .db.insert(builds)
       .values({

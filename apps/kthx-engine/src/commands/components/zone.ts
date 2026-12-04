@@ -1,8 +1,3 @@
-/**
- * `setComponentZone`: pins the DNS zone a Component's names are minted in, or
- * clears the pin back to the first zone serving its reach. The next Deploy
- * publishes the record.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { components } from '../../db/schema.ts';
@@ -23,7 +18,6 @@ import { type Command, type CommandResult, failed, ok } from '../types.ts';
 export const setComponentZoneInput = z
   .object({
     componentId: z.uuid(),
-    /** The zone to mint in, or null for the first zone serving the reach. */
     zone: z.string().trim().min(1).nullable(),
   })
   .strict();
@@ -33,14 +27,9 @@ export type SetComponentZoneInput = z.infer<typeof setComponentZoneInput>;
 export interface SetComponentZoneResult {
   readonly componentId: string;
   readonly zone: string | null;
-  /** The names this Component's placements will answer on after this. */
   readonly hostnames: readonly string[];
 }
 
-/**
- * Why `zone` cannot be pinned on `subject`, or `null`. A name another
- * Component holds is the caller's check, since it needs the label.
- */
 export function zonePinRefusal<Output>(
   subject: ComponentNaming,
   zone: string | null,
@@ -54,8 +43,6 @@ export function zonePinRefusal<Output>(
         `It has ${zones.map((one) => one.name).join(', ')}.`,
     );
   }
-  // `zoneFor` falls through when a pin cannot serve the reach, so the pin is
-  // refused here instead of minting somewhere nobody chose.
   if (!zoneServes(zone, subject.reach, zones)) {
     const rule =
       `${zone} serves ${zoneReaches(zone, zones)}; ${holderLabel(subject)} is ${subject.reach}. ` +
@@ -110,8 +97,6 @@ const setZone: Command<SetComponentZoneInput, SetComponentZoneResult> = async (
     (placement) => placement.componentId === subject.id,
   );
 
-  // Moving out of kthx's zone releases nothing: the live routes keep the old
-  // names until the next Deploy, and only a delete releases.
   const kthx = context.adapters.kthx?.() ?? null;
   if (kthx !== null) {
     const refused = await reserveForEdit<SetComponentZoneResult>(

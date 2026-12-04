@@ -4,7 +4,6 @@ locals {
 
   vessel_topology = jsondecode(file("${path.module}/config/vessel-topology.json"))
 
-  # Declared in terraform/gcp/projects/homelab-ng/workload-identity.tf.
   fml_pool = "iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool"
 }
 
@@ -28,8 +27,6 @@ provider "google-beta" {
   impersonate_service_account = "terraform@homelab-ng.iam.gserviceaccount.com"
 }
 
-# Unused by configuration; state needs it to destroy the Private Service Access connection
-# module.network.google_service_networking_connection.private_services. Remove after that apply.
 provider "google" {
   alias                       = "bluenose_quota"
   project                     = local.project

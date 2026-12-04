@@ -10,11 +10,6 @@ resource "netbox_custom_field_choice_set" "fleet" {
 }
 
 locals {
-  # Every custom field on dcim.device. Git declares class, bmc_type,
-  # install_disk, install_disk_serial, tpm_version, amt, secure_boot_expected,
-  # expected_port and the approved EK binding (devices.tf); the owner sets
-  # desired_action; talos-attest and
-  # fleet-controller write the rest.
   custom_fields = {
     bios_version         = { type = "text", label = "BIOS version", group = "Hardware", weight = 100, description = "SMBIOS BIOS version the node reports" }
     sku                  = { type = "text", label = "SKU", group = "Hardware", weight = 110, description = "SMBIOS SKU number" }
@@ -67,10 +62,6 @@ resource "netbox_custom_field" "device" {
   choice_set_id      = can(each.value.choice_set) ? netbox_custom_field_choice_set.fleet[each.value.choice_set].id : null
 }
 
-# netbox_custom_field refuses the type datetime, so these go through the REST
-# API. Terraform creates them on a NetBox that lacks them and never updates
-# them: a change to one of these entries applies only when the field is
-# created.
 resource "restapi_object" "datetime_field" {
   for_each = { for name, f in local.custom_fields : name => f if f.type == "datetime" }
 

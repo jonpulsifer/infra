@@ -1,9 +1,3 @@
-/**
- * The real handler over a private schema in real Postgres, a private depot
- * directory and a fake sites bucket. Site databases and roles are
- * cluster-wide, so they carry a per-file prefix and are dropped when the file
- * is done.
- */
 import { afterAll, afterEach, beforeEach } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,10 +14,8 @@ import { Pg } from '../../server/pg.ts';
 import { websocket } from '../../server/realtime.ts';
 import { AUDIENCE, GCLOUD_AUDIENCE, idToken, JWKS_URL } from './identity.ts';
 
-/** The owner `site()` writes on a marker unless told otherwise. */
 export const OWNER = 'owner@example.com';
 
-/** One fake bucket server per test file; each test gets its own bucket. */
 let gcs: FakeGcs | null = null;
 
 export const ZONE = 'kthx.test';
@@ -42,14 +34,12 @@ function schemaName(): string {
   return `kthx_test_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
-/** Starts with a letter: legal as a kthx name and a Postgres identifier. */
 function prefixName(): string {
   return `t${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`;
 }
 
 let admin: SQL | null = null;
 
-/** Never closed: it lives as long as the test process. */
 function adminSession(): SQL {
   admin ??= new SQL(serverUrl(), { max: 1 });
   return admin;
@@ -76,7 +66,6 @@ async function dropPrefixed(prefix: string): Promise<void> {
 export interface Site {
   readonly name: string;
   readonly host: string;
-  /** An ID token for the owner. */
   readonly token: string;
   readonly owner: string;
 }
@@ -88,15 +77,11 @@ export interface Harness {
   readonly sites: Sites;
   readonly gcs: FakeGcs;
   readonly bucket: string;
-  /** Where the disk depot keeps `/api/files` objects. */
   readonly depotDir: string;
   readonly config: Config;
-  /** A site name only this file can claim. */
   name(label: string): string;
-  /** Writes the marker of a site, as `kthx deploy` does, and its index page. */
   site(label: string, owner?: string, deployed?: string): Promise<Site>;
   fetch(request: Request, server?: Bun.Server<unknown>): Promise<Response>;
-  /** The same server on a real port, for tests that need a socket. */
   listen(): Bun.Server<unknown>;
 }
 
@@ -120,7 +105,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
     const config: Config = {
       zone: ZONE,
       controlHost: null,
-      // With no identity host, the identity header is read nowhere.
       identityHost: null,
       identityHeader: 'tailscale-user-login',
       bucket: null,
@@ -135,8 +119,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
       pgPrefix: prefix,
       maxDbBytes: 256 * 1024 * 1024,
       maxCollections: 256,
-      // Unresolvable, so a stray upstream call fails on DNS instead of waiting
-      // out the 90 s first-byte deadline.
       aiUrl: 'http://upstream.invalid/v1',
       aiKey: 'stub',
       aiModel: 'test-model',
@@ -144,7 +126,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
       aiMaxTokens: 4096,
       aiBuildMaxTokens: 4096,
       aiBuildModel: 'test-model',
-      // Off, so a refusal under test makes one upstream call, not two.
       aiBuildFallbackModel: null,
       trustedProxies: [],
       tailnetProxies: [],
@@ -155,7 +136,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
     };
     const pg = new Pg(config, sql);
     await pg.bootstrap();
-    // No cache: a test writes a marker and asks at once.
     const sites = new Sites(
       { bucketName: bucket, auth: { token: () => 'test', endpoint: fake.url } },
       0,
@@ -192,7 +172,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
           owner,
         };
       },
-      // `undefined` only answers an upgraded socket, which needs `listen()`.
       fetch: (request, on) =>
         fetch(request, on ?? server ?? undefined) as Promise<Response>,
       listen() {
@@ -206,7 +185,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
       async close() {
         server?.stop(true);
         await fetch.close();
-        // Only the site databases this test's rows name.
         const rows = (await sql`select name from sites`) as { name: string }[];
         for (const row of rows) {
           await pg.drop(row.name).catch(() => {});
@@ -227,7 +205,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
     await finished?.close();
   });
 
-  // The template and group role outlive each test, so a claim stays cheap.
   afterAll(async () => {
     await dropPrefixed(prefix);
     gcs?.stop();
@@ -242,7 +219,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
   };
 }
 
-/** A request as it arrives from the Gateway. */
 export function ask(
   path: string,
   init: RequestInit & {

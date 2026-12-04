@@ -7,12 +7,10 @@ const json = (body: unknown, status: number, headers: HeadersInit = {}) =>
     headers: { 'Content-Type': 'application/json', ...headers },
   });
 
-// A GET never restarts the process: only the POST action does.
 export async function loader() {
   return json({ message: 'Method not allowed' }, 405, { Allow: 'POST' });
 }
 
-// Exits the process so the container runtime restarts it.
 export async function action({ request }: Route.ActionArgs) {
   const decision = authorizeExit(request);
   if (!decision.ok) {
@@ -21,7 +19,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   setTimeout(() => {
     process.exit(0);
-  }, 100); // lets the response go out first
+  }, 100);
 
   return json({ message: 'Process will exit shortly' }, 200);
 }

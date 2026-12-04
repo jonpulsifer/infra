@@ -1,4 +1,3 @@
-# Reads the Flux ConfigMaps in clusters/folly/config; edit the JSON, not this root.
 module "topology" {
   source = "../../modules/cluster-topology"
   site   = "folly"

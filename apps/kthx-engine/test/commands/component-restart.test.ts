@@ -1,5 +1,3 @@
-// A restart bounces the LIVE placement through its stored ref and writes no
-// Deploy row, only a checkpoint on the current release.
 import { describe, expect, test } from 'bun:test';
 import { getAppWorkspace } from '../../src/commands/apps/workspace.ts';
 import { createComponent } from '../../src/commands/components/create.ts';
@@ -52,8 +50,6 @@ function context(deploy: FakeDeployAdapter | null): CommandContext {
 
 type Phase = 'PENDING' | 'APPLYING' | 'WAITING' | 'LIVE' | 'FAILED';
 
-// One App with one Component, placed on a fresh Target. The workload is on the
-// fake far side too, since the adapter refuses a ref with nothing behind it.
 async function scaffold(
   ctx: CommandContext,
   backend: FakeDeployAdapter,
@@ -64,7 +60,6 @@ async function scaffold(
   return { ...pair, ...placement };
 }
 
-/** One App with one Component and nothing placed — no Target, no Deploy. */
 async function unplaced(
   ctx: CommandContext,
   options: { kind?: 'job' | 'service' } = {},
@@ -103,14 +98,12 @@ async function unplaced(
   return { appName: name, componentId: component.value.componentId };
 }
 
-/** One more (Target, Deploy) pair for a Component that already has one. */
 async function place(
   ctx: CommandContext,
   backend: FakeDeployAdapter,
   componentId: string,
   options: { phase?: Phase } = {},
 ) {
-  // A Vessel carries one Target per adapter, so each placement gets its own.
   const vessel = await insertVessel(ctx.db, 'kubernetes');
   const [target] = await ctx.db
     .insert(targets)
@@ -139,7 +132,6 @@ async function place(
   return { targetId, deployId: placed?.id as number, ref };
 }
 
-/** A green Build, because a Deploy row references one. */
 async function buildFor(
   ctx: CommandContext,
   componentId: string,
@@ -148,7 +140,6 @@ async function buildFor(
     .insert(builds)
     .values({
       componentId,
-      // One Build per commit and shape, so each placement gets its own commit.
       commit: crypto.randomUUID().slice(0, 7),
       targetShape: 'image',
       artifactType: 'image',
@@ -160,7 +151,6 @@ async function buildFor(
   return build?.id as number;
 }
 
-/** Every event on one Deploy's leg of the attempt log, oldest first. */
 async function eventsOf(ctx: CommandContext, deployId: number) {
   return ctx.db.query.attemptEvents.findMany({
     where: (events, { eq }) => eq(events.deployId, deployId),
@@ -177,17 +167,14 @@ describe('restartComponent', () => {
       backend,
     );
 
-    // No `targetId`: with one placement there is nothing to choose.
     const restarted = await restartComponent({ componentId }, ctx);
 
     expect(restarted.ok).toBe(true);
     if (!restarted.ok) return;
     expect(restarted.value.deployId).toBe(deployId);
     expect(restarted.value.detail).toContain('restart 1 of');
-    // The stored ref, handed back as is.
     expect(backend.restarted).toEqual([ref]);
 
-    // No new Deploy: the desired row did not change.
     const rows = await ctx.db.query.deploys.findMany({
       where: (d, { eq }) => eq(d.componentId, componentId),
     });
@@ -239,8 +226,6 @@ describe('restartComponent', () => {
   });
 
   test('refuses when the newest release on the Target is not LIVE', async () => {
-    // A FAILED release needs a deploy, not a restart, and a restart would only
-    // race an intent in flight.
     const backend = new FakeDeployAdapter();
     const ctx = context(backend);
     const { componentId, targetId, deployId } = await scaffold(ctx, backend, {
@@ -258,7 +243,6 @@ describe('restartComponent', () => {
   });
 
   test('two placements need a name', async () => {
-    // Mid-move a Component serves on two Targets, so a restart must name one.
     const backend = new FakeDeployAdapter();
     const ctx = context(backend);
     const { componentId } = await scaffold(ctx, backend);
@@ -293,7 +277,6 @@ describe('restartComponent', () => {
     if (refused.ok) return;
     expect(refused.failure.code).toBe('NOT_RESTARTABLE');
     expect(refused.failure.message).toBe(because);
-    // A refusal is not a checkpoint.
     expect(await eventsOf(ctx, deployId)).toEqual([]);
   });
 

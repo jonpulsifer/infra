@@ -17,8 +17,6 @@ data:
         try_files $uri $uri/ =404;
       }
     }
-  # Shell variables stay bare: Flux substitutes $-brace references before
-  # apply, so one here would reach the container empty.
   render.sh: |-
     set -eu
     kernel=$(uname -r)

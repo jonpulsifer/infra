@@ -1,11 +1,3 @@
-// flameboss exports one barbecue's cook telemetry as Prometheus metrics, and as
-// a JSON snapshot at /api/cook for the Tidbyt app.
-//
-// The controller publishes to Flame Boss's cloud MQTT brokers, not to the lab.
-// This process holds the account's MQTT credentials, follows each controller to
-// whichever server it is currently on (see Relay), and turns its `temps`
-// uplinks into series Prometheus can keep and Alertmanager can read. Nothing
-// is written back to the controller.
 package main
 
 import (
@@ -65,8 +57,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// The controller publishes about once a minute, so five minutes of quiet is
-	// several missed readings.
 	state := NewState(
 		envDuration("FLAMEBOSS_STALE_AFTER", 5*time.Minute, log),
 		envDuration("FLAMEBOSS_RETIRE_AFTER", 30*time.Minute, log),
@@ -101,8 +91,6 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
 	mux.Handle("/api/cook", cookHandler(state))
-	// Process liveness only. The barbecue is off most of the week, so cook or
-	// cloud state would keep the pod unready for days.
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))

@@ -1,7 +1,3 @@
-/**
- * The shell and the client's route table: the sign-in gate, the onboarding
- * gate, and the screen each path names.
- */
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Principal } from '../commands/types.ts';
@@ -43,9 +39,6 @@ type Gatekeeping =
     }
   | { readonly state: 'signed-in'; readonly principal: Principal };
 
-/**
- * `asking` keeps the product from flashing up before onboarding replaces it.
- */
 export type Configuration =
   | { readonly state: 'asking' }
   | { readonly state: 'unconfigured'; readonly manifest: unknown }
@@ -53,8 +46,6 @@ export type Configuration =
       readonly state: 'configured';
     };
 
-// A timeout renders the product even on an unconfigured installation, so this
-// only bounds a hang.
 const ASK_TIMEOUT_MS = 10_000;
 
 export function App() {
@@ -94,8 +85,6 @@ export function App() {
     };
   }, []);
 
-  // A transport raises this when the session expires mid-visit. The
-  // installation stays claimed and its Gateway linked.
   useEffect(() => {
     const onExpired = () =>
       setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
@@ -103,18 +92,13 @@ export function App() {
     return () => removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
-  // Asked only once signed in, so an anonymous load never draws a 401.
   useEffect(() => {
     if (gate.state !== 'signed-in') {
-      // Reset on sign-out, so the next session never inherits this answer.
       setInstallation({ state: 'asking' });
       return;
     }
     let live = true;
     let deadline: ReturnType<typeof setTimeout> | undefined;
-    // A request held by a proxy or a rolling pod hangs without rejecting. A
-    // failed or hung read shows the product, since onboarding would replace
-    // the whole app on a guess.
     Promise.race([
       command('getInstallationManifest', {}),
       new Promise<null>((resolve) => {
@@ -175,10 +159,6 @@ export function App() {
   );
 }
 
-/**
- * Onboarding replaces the whole product until the installation is configured.
- * Exported so tests exercise these branches.
- */
 export function SignedIn({
   principal,
   installation,
@@ -224,22 +204,16 @@ export function SignedIn({
   );
 }
 
-/** The Developer pages, matched whole and before an App name could claim them. */
 const DEVELOPER_TITLES: Readonly<Record<string, string>> = {
   '/cli': 'CLI',
   '/sdk': 'SDK',
   '/mcp': 'MCP',
 };
 
-/** A kthx site's name, from `/sites/<name>` only; a bare `/sites` is not one. */
 function siteNameOf(path: string): string | null {
   return path.match(/^\/sites\/(.+)$/)?.[1] ?? null;
 }
 
-/**
- * Mirrors {@link Screen} branch for branch, from the path alone, so a tab is
- * titled before any fetch returns.
- */
 export function titleOf(path: string): string {
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
@@ -250,7 +224,6 @@ export function titleOf(path: string): string {
     return pageTitle('Settings');
   if (path.startsWith('/sources')) return pageTitle('Sources');
   if (path.startsWith('/artifacts')) return pageTitle('Artifacts');
-  // The id in the path is a uuid, which no reader wants as a title.
   if (path.startsWith('/datastores')) return pageTitle('Datastores');
   if (path.startsWith('/functions')) return pageTitle('Functions');
   if (path.startsWith('/apps/new')) return pageTitle('New App');
@@ -272,10 +245,6 @@ export function titleOf(path: string): string {
   return pageTitle(appName);
 }
 
-/**
- * A screen that names one object is keyed on its id, so switching objects
- * remounts it: no state carries over, and cleanup closes the old fetch.
- */
 export function Screen({
   path,
   onNavigate,
@@ -285,7 +254,6 @@ export function Screen({
 }) {
   if (path.startsWith('/settings'))
     return <SettingsScreen path={path} onNavigate={onNavigate} />;
-  // Targets, repos and storage are all connections.
   if (
     path.startsWith('/targets') ||
     path.startsWith('/repos') ||
@@ -321,8 +289,6 @@ export function Screen({
       <FunctionsScreen onNavigate={onNavigate} />
     );
   }
-  // Keyed on the route, because the path gains the draft id once the draft
-  // starts. NewAppScreen keys each loaded draft itself.
   if (path.startsWith('/apps/new')) {
     const draftId = path.replace(/^\/apps\/new\/?/, '') || null;
     return (
@@ -349,7 +315,6 @@ export function Screen({
       <BuildsScreen onNavigate={onNavigate} />
     );
   }
-  // Sites never live under `/apps/<x>`, where any name is a built App's.
   const site = siteNameOf(path);
   if (site !== null) {
     return <SiteScreen key={site} name={site} onNavigate={onNavigate} />;
@@ -370,7 +335,6 @@ export function Screen({
       />
     );
   }
-  // Any other single segment is an App name, so every other route matches first.
   const appName = path.slice(1);
   return (
     <WorkspaceScreen key={appName} appName={appName} onNavigate={onNavigate} />

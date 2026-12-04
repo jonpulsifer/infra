@@ -1,8 +1,3 @@
-/**
- * pi-durable's Harness over this store, crashed at every commit of one turn:
- * the session reopens from Postgres alone and the turn finishes, with the
- * tool's effect at most once.
- */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { createModels } from '@earendil-works/pi-ai';
 import {
@@ -30,7 +25,6 @@ const REQUEST = 'turn-1';
 
 const CRASH_WINDOW_MS = 1_500;
 
-/** The promise's value, or undefined when it fails or outlasts the window. */
 async function within<T>(
   ms: number,
   promise: Promise<T> | undefined,
@@ -41,7 +35,6 @@ async function within<T>(
   ]);
 }
 
-/** Delegates to `inner`, and fails every commit after the first `allowed`. */
 function crashingAfter(
   inner: Storage,
   allowed: number,
@@ -71,7 +64,6 @@ function crashingAfter(
   return { storage, commits };
 }
 
-/** Asks for the note until a tool result is in the transcript, then answers. */
 async function harnessOver(storage: Storage, effects: string[]) {
   const faux = fauxProvider({ api: 'faux', tokenSize: { min: 4, max: 4 } });
   const reply = (context: { messages: readonly { role: string }[] }) =>

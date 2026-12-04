@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// A request for the other state's route never removes a session: empty
-// evidence posted for a passed session leaves it for the confirm.
 func TestTakeSessionLeavesASessionInTheOtherState(t *testing.T) {
 	v := &Verifier{Now: time.Now}
 	now := time.Now()
@@ -22,8 +20,6 @@ func TestTakeSessionLeavesASessionInTheOtherState(t *testing.T) {
 	}
 }
 
-// A new start for the same machine drops its older sessions, except a pass
-// that waits for its confirm within confirmWindow.
 func TestOpenKeepsAPassAwaitingItsConfirm(t *testing.T) {
 	now := time.Now()
 	v := &Verifier{Now: func() time.Time { return now }}

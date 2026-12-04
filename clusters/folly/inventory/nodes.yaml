@@ -1,46 +1,3 @@
-# folly's Kubernetes nodes, as git declares them. Edit this file by hand in a
-# pull request; terraform/netbox/folly applies it into NetBox. A change to this
-# file alone gets no Atlantis autoplan, so comment
-# `atlantis plan -d terraform/netbox/folly` on the pull request.
-#
-# models holds what every machine of a model shares, keyed by its NetBox device
-# type slug: name is the SMBIOS model and the device type's model, manufacturer
-# its NetBox slug, interface the NIC the device type's template names, disk the
-# install disk's kernel name, tpm the TPM spec version (only 2.0 seals disks and
-# attests), amt whether it has Intel AMT, and secure_boot the firmware state it
-# boots in. A node may set disk, tpm, amt or secure_boot to override its model.
-#
-# nodes holds one entry per node, keyed by its name: model is a key of models,
-# serial the serial on its label, class a key of ../fleet/classes.json (the
-# OS and workload it runs), switch_port the switch port its cable reaches,
-# address its IPv4 address inside K8S_NODE_CIDR in ../config/cluster-topology.json,
-# and bmc its out-of-band management (amt or none).
-#
-# disk_serial is the serial the node's install disk reports, quoted so that a
-# serial of digits stays a string. It belongs to one disk, so no model sets it
-# and no two nodes share it. Read it from the disk's label or a receiving scan,
-# and on a running node from `talosctl get disks`: an NVMe disk's serial, or
-# the last word of a SATA disk's wwid (t10.ATA <model> <serial>). The provision
-# Template wipes and installs only the disk at disk's name that reports this
-# serial, and only when no other disk reports it and it is neither removable
-# nor on USB. A node without one gets no provision, wipe or retirement.
-#
-# approved_ek_rsa2048 and approved_ek_eccp256, each optional, are the node's
-# approved EK binding: the hash of the TPM's RSA and ECC endorsement key, as
-# fleetd hashes an EK (lowercase hex SHA-256 of its DER SubjectPublicKeyInfo).
-# A planned node with a binding is admitted only when its TPM proves every
-# approved EK. One without is admitted when every EK it sends carries a
-# manufacturer certificate, and waits otherwise. A binding pins the TPM, and
-# admits one whose EK has no certificate; `mise run attest:approve <serial>`
-# prints the lines for a waiting claim, to compare with evidence of the
-# chassis. No two nodes may approve the same EK.
-#
-# Runtime facts stay out of this file: MACs, the EK hashes fleetd observes,
-# attestation results, BIOS versions, the lifecycle status and desired_action
-# live in NetBox, where the services and the owner write them.
-#
-# Keep every value a scalar on its own line, two spaces in for a key and four
-# for a field, with no flow collections or nested blocks.
 models:
   dell-optiplex-3050:
     name: OptiPlex 3050
@@ -71,7 +28,7 @@ nodes:
     model: dell-optiplex-3050
     serial: 66BT7M2
     class: controlplane
-    switch_port: 10
+    switch_port: 20
     address: 10.3.0.10
     bmc: none
     disk_serial: "MJ7BN47031060B969"
@@ -79,7 +36,7 @@ nodes:
     model: hp-elitedesk-800-g2-dm-35w
     serial: MXL6372537
     class: worker-g2
-    switch_port: 6
+    switch_port: 4
     address: 10.3.0.11
     bmc: amt
     disk_serial: "04082222U0024"
@@ -87,7 +44,7 @@ nodes:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0172Q6L
     class: worker-g5
-    switch_port: 8
+    switch_port: 18
     address: 10.3.0.12
     bmc: amt
     disk_serial: "30DF7020FGKL"
@@ -97,14 +54,15 @@ nodes:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0154VD6
     class: worker-g5
-    switch_port: 4
+    switch_port: 22
     address: 10.3.0.13
     bmc: amt
+    disk_serial: "924PGG6SQ69K"
   surge:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0443HPB
     class: debian
-    switch_port: 12
+    switch_port: 19
     address: 10.3.0.14
     bmc: amt
     disk_serial: "30LPD1AZPTLL"

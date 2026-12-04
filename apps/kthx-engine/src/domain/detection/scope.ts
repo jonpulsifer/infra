@@ -1,8 +1,3 @@
-/**
- * Resolves the one directory detection may inspect. A repo scope may not escape
- * the root, and an archive unwraps one lone top-level directory. This is string
- * work only; `diskTree` guards against symlinks.
- */
 import type { SourceTree } from './tree.ts';
 import { within } from './tree.ts';
 
@@ -11,9 +6,7 @@ export type DetectionSource =
   | { readonly kind: 'archive' };
 
 export interface ResolvedDetectionScope {
-  /** Repo-relative, `.` for the root, never relative to an archive's wrapper. */
   readonly scope: string;
-  /** The tree path prefix to read from: the scope, or an archive's lone directory. */
   readonly prefix: string;
 }
 
@@ -29,7 +22,6 @@ function repoScope(subpath: string): ResolvedDetectionScope {
   return { scope, prefix: scope };
 }
 
-/** An archive holding one file at its root has no wrapper to unwrap. */
 async function archiveScope(tree: SourceTree): Promise<ResolvedDetectionScope> {
   const paths = await tree.paths();
   if (paths.length === 0) return { scope: '.', prefix: '.' };

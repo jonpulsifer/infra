@@ -1,7 +1,4 @@
 ---
-# The store a Postgres Datastore archives to. The engine adds the barman-cloud
-# plugin and a ScheduledBackup to each Datastore when this namespace holds
-# exactly one ObjectStore, so a second store here stops new ones archiving.
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
@@ -23,9 +20,6 @@ spec:
     data:
       compression: gzip
 ---
-# The engine's Clusters carry no PodMonitor, and CNPGBackupStale reads the
-# plugin's backup timestamp from this scrape. folly's Prometheus selects on
-# the release label; offsite's selects every PodMonitor.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

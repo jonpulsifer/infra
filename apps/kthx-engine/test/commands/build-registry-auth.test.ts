@@ -1,5 +1,3 @@
-// The hosted route's workflow_dispatch inputs show in the run header, so a
-// route that cannot carry a held credential is refused before the claim.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
@@ -37,7 +35,6 @@ const BUNDLE_DIGEST =
   'sha256:3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03';
 const DEPOT_LOCATION = `https://depot.example.test/${BUNDLE_DIGEST.slice(7)}.tgz`;
 
-/** The host the fixture manifest's one registry lives on. */
 const HELD: RegistryAuth = {
   host: 'registry.example.test',
   username: 'an-owner',
@@ -99,8 +96,6 @@ describe('a build whose destination needs a stored credential', () => {
     return build!;
   }
 
-  // `selfAuthorized` omits `other`, the fixture registry's flavour, so the
-  // destination needs a stored credential.
   function withCredentials(
     held: readonly RegistryAuth[],
     carries = true,
@@ -182,14 +177,11 @@ describe('a build whose destination needs a stored credential', () => {
     );
 
     expect(result.ok).toBe(true);
-    // Asked about the destinations' hosts only, deduplicated.
     expect(asked).toEqual([[HELD.host]]);
     expect(route.built[0]?.spec.registryAuth).toEqual([HELD]);
   });
 
   test('hands over nothing when none is held', async () => {
-    // With nothing held and nothing self-authorized there is no publishable
-    // registry, which is a different refusal.
     const { context } = withCredentials([], true, [
       'artifactRegistry',
       'dockerHub',
@@ -226,8 +218,6 @@ describe('a build whose destination needs a stored credential', () => {
       .select()
       .from(builds)
       .where(eq(builds.id, build.id));
-    // The Build waits, dispatchable once a route that can carry one is
-    // admitted.
     expect(row?.status).toBe('PENDING');
     expect(row?.dispatchWaitingOn).toContain(HELD.host);
   });
@@ -252,8 +242,6 @@ describe('a build whose destination needs a stored credential', () => {
     expect(JSON.stringify(row)).not.toContain(HELD.secret);
   });
 
-  // The store always answers for `ghcr.io`, minting from the GitHub OAuth, so a
-  // host the route authorizes itself is never asked about.
   test('never asks about a host the route authorizes itself', async () => {
     const { context, asked } = withCredentials([HELD], false, [
       'artifactRegistry',
@@ -268,15 +256,11 @@ describe('a build whose destination needs a stored credential', () => {
       context,
     );
 
-    // Dispatched, though the route cannot carry one and the store holds one.
     expect(result.ok).toBe(true);
     expect(asked).toEqual([[]]);
     expect(route.built[0]?.spec.registryAuth).toEqual([]);
   });
 
-  // The run may execute in a repository whose token is not the identity that
-  // self-authorized this flavour, so a carrying route gets the stored
-  // credential.
   test('a self-authorized host still gets its stored credential when the route can carry one', async () => {
     const { context, asked } = withCredentials([HELD], true, [
       'artifactRegistry',
@@ -296,7 +280,6 @@ describe('a build whose destination needs a stored credential', () => {
     expect(route.built[0]?.spec.registryAuth).toEqual([HELD]);
   });
 
-  /** A route that self-authorizes some flavours still needs the others. */
   test('asks only about the hosts it cannot reach on its own', async () => {
     const { context, asked } = withCredentials([HELD], true, [
       'artifactRegistry',

@@ -1,7 +1,3 @@
-/**
- * The worker side of `runPreview`: import one module and call its handler once.
- * A worker isolates time, not privilege: the parent can terminate its thread.
- */
 import {
   FUNCTION_CONTRACT,
   type FunctionEnv,
@@ -13,7 +9,6 @@ import {
 interface PreviewJob {
   readonly file: string;
   readonly request: PreviewRequest;
-  /** The function's saved environment, as the handler's second argument. */
   readonly env: FunctionEnv;
 }
 
@@ -28,10 +23,6 @@ export type PreviewWorkerMessage =
     }
   | { readonly kind: 'error'; readonly message: string };
 
-/**
- * Named, not inferred: this file is typed against the DOM lib, where
- * `postMessage` is the window's three-argument one.
- */
 const worker = globalThis as unknown as {
   postMessage: (message: PreviewWorkerMessage) => void;
   onmessage: ((event: { data: PreviewJob }) => void) | null;
@@ -49,7 +40,6 @@ function render(value: unknown): string {
   }
 }
 
-// Hooked, not piped, so each line keeps its own timestamp and level.
 for (const level of LEVELS) {
   console[level] = (...args: unknown[]) => {
     worker.postMessage({
@@ -63,7 +53,6 @@ for (const level of LEVELS) {
   };
 }
 
-/** So a handler reading `request.url` sees an absolute URL. */
 const PREVIEW_ORIGIN = 'https://preview.local';
 
 async function run(job: PreviewJob): Promise<void> {

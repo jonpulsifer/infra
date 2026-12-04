@@ -1,7 +1,3 @@
-/**
- * The standing checklist a boundary is assessed against. The cloud APIs are
- * faked at HTTP, so the real discovery client and its key-purpose filter run.
- */
 import { describe, expect, test } from 'bun:test';
 import { createAdapterRegistry } from '../../src/adapters/registry.ts';
 import type { SecretStore } from '../../src/adapters/store/contract.ts';
@@ -30,10 +26,6 @@ const fixture = await fixtureManifest();
 const HOME_PROJECT = 'example-vessel';
 const SIGNER_LOCATION = 'example-region';
 
-/**
- * The fixture with the home vessel located in `project`. The fixture states no
- * location, so `null` leaves it unstated.
- */
 function installationWith(project: string | null): InstallationManifest {
   return {
     ...fixture,
@@ -68,7 +60,6 @@ interface Wiring {
   readonly manifest?: InstallationManifest;
   readonly storeReachable?: boolean;
   readonly discovery?: FakeGcpDiscoveryOptions | null;
-  /** Zones the Cloudflare account answers with; `null` wires no reader. */
   readonly zones?: readonly string[] | null;
 }
 
@@ -152,20 +143,17 @@ describe('the four the home vessel carries', () => {
   });
 
   test('a bucket that is not in the project is the row it should be', async () => {
-    // A mistyped bucket shows here, before a build fails on a signed URL.
     const checklist = await homeChecklist({
       discovery: { buckets: { [HOME_PROJECT]: ['some-other-bucket'] } },
     });
     const bucket = checklist.get('SOURCE_BUCKET')!;
     expect(bucket.met).toBe(false);
     expect(bucket.detail).toContain('example-source-bucket');
-    // Only that row: the reads are independent.
     expect(checklist.get('SIGNER_KEY')?.met).toBe(true);
     expect(checklist.get('ARTIFACTS_PROJECT')?.met).toBe(true);
   });
 
   test('a refused read is a different sentence from an absence', async () => {
-    // A `403` establishes nothing, so it must not read as an absent bucket.
     const checklist = await homeChecklist({
       discovery: { refuse: { storage: { status: 403, message: 'no' } } },
     });
@@ -176,8 +164,6 @@ describe('the four the home vessel carries', () => {
   });
 
   test('a key of the wrong purpose is not a signer', async () => {
-    // A symmetric key would pass every other check and fail at the first
-    // cosign call.
     const checklist = await homeChecklist({
       discovery: {
         keys: [
@@ -202,7 +188,6 @@ describe('the four the home vessel carries', () => {
   });
 
   test('a home vessel with no project is not looked for anyway', async () => {
-    // A probe would otherwise request `projects/undefined`.
     const checklist = await homeChecklist({
       manifest: installationWith(null),
     });
@@ -239,7 +224,6 @@ describe('one pass over the boundaries', () => {
         },
       ]);
 
-    // Every vessel gets a pass, including an app vessel that is asked nothing.
     const refreshed = await refreshAllVessels(context({ manifest }));
     expect(refreshed.map((pass) => pass.vessel)).toContain('cloud');
     expect(refreshed.map((pass) => pass.vessel)).toContain('elsewhere');
@@ -252,8 +236,6 @@ describe('one pass over the boundaries', () => {
     expect(deriveVesselHealth(home.prerequisites!, home.kind, ['home'])).toBe(
       'healthy',
     );
-    // An empty checklist with `inspectedAt` set means assessed and asked
-    // nothing, a different state from never assessed.
     expect(app.prerequisites).toEqual([]);
     expect(app.inspectedAt).toEqual(NOW);
   });
@@ -271,7 +253,6 @@ describe('one pass over the boundaries', () => {
     const home = (passes: Awaited<ReturnType<typeof refreshAllVessels>>) =>
       passes.find((pass) => pass.vessel === manifest.installation.homeVessel)!;
 
-    // The first pass has no earlier verdict to change from.
     expect(
       home(await refreshAllVessels(context({ manifest }))),
     ).not.toHaveProperty('healthChangedFrom');
@@ -284,8 +265,6 @@ describe('one pass over the boundaries', () => {
   });
 
   test('a row an operator cleared elsewhere goes green on the next pass', async () => {
-    // A remediation is applied outside this process, and the next pass sees it
-    // with no recheck act.
     const manifest = installationWith(HOME_PROJECT);
     await database()
       .db.insert(vessels)
@@ -311,7 +290,6 @@ describe('one pass over the boundaries', () => {
       deriveVesselHealth(before.prerequisites!, before.kind, ['home']),
     ).toBe('unhealthy');
 
-    // The bucket now exists in the project.
     const after = (await refreshAllVessels(context({ manifest }))).find(
       (pass) => pass.vessel === manifest.installation.homeVessel,
     )!;
@@ -324,7 +302,6 @@ describe('one pass over the boundaries', () => {
     expect(
       row.prerequisites?.find((item) => item.name === 'SOURCE_BUCKET')?.met,
     ).toBe(true);
-    // Remediation is composed on read, so the stored row carries none.
     for (const item of row.prerequisites ?? []) {
       expect(item.remediation).toBeUndefined();
     }
@@ -346,7 +323,6 @@ describe('what a boundary carries, beside whether it can be used', () => {
       workersSubdomain: 'acme',
       pagesProjects: [],
     });
-    // An account is asked nothing, so its checklist is empty.
     expect(account.prerequisites).toEqual([]);
   });
 
@@ -354,8 +330,6 @@ describe('what a boundary carries, beside whether it can be used', () => {
     await refreshAllVessels(context({ zones: ['example.test'] }));
 
     const rows = await database().db.select().from(vessels);
-    // `null` means this kind has nothing to read, unlike an account whose
-    // reads were refused.
     expect(rows.find((row) => row.kind === 'cluster')!.discovery).toBeNull();
   });
 

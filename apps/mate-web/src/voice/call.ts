@@ -9,13 +9,8 @@ export type CallHandlers = {
   onMessage: (message: TalkMessage) => void;
 };
 
-/** How long a hangup waits for the server's `ended` before it closes. */
 const HANGUP_GRACE_MS = 1000;
 
-/**
- * One browser voice call. Construct it inside the click handler that starts
- * the call: Safari only lets a user gesture start an AudioContext.
- */
 export class Call {
   private readonly context: AudioContext;
   private readonly player: Player;
@@ -26,6 +21,7 @@ export class Call {
 
   constructor(
     private readonly thread: string | null,
+    private readonly voiceProfile: string,
     private readonly handlers: CallHandlers,
   ) {
     this.context = new AudioContext({ latencyHint: 'interactive' });
@@ -56,7 +52,6 @@ export class Call {
       channelCount: 1,
       channelCountMode: 'explicit',
     });
-    // A worklet only runs while the graph pulls on it; the muted gain pulls.
     const sink = this.context.createGain();
     sink.gain.value = 0;
     source
@@ -64,7 +59,9 @@ export class Call {
       .connect(sink)
       .connect(this.context.destination);
 
-    const socket = new WebSocket(talkUrl(location, this.thread));
+    const socket = new WebSocket(
+      talkUrl(location, this.thread, this.voiceProfile),
+    );
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {

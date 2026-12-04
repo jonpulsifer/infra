@@ -17,8 +17,6 @@ module "tunnel_folly" {
   name       = "folly"
   config = {
     ingress = [
-      # SPIRE's OIDC discovery documents, which GCP reads to check JWT-SVIDs.
-      # Public and read-only. Cloudflare's certificate is the one GCP sees.
       {
         hostname = "spire.${cloudflare_zone.lolwtf_ca.name}"
         path     = "^/(\\.well-known/openid-configuration|keys)$"
@@ -42,9 +40,6 @@ module "tunnel_offsite" {
         hostname = "tf.${cloudflare_zone.lolwtf_ca.name}"
         service  = "http://atlantis.atlantis"
       },
-      # ElevenLabs Speech Engine dials mate's brain here over a WebSocket;
-      # mate verifies its JWT. The zone's one custom firewall ruleset is not
-      # this root's, so no edge allow-list yet.
       {
         hostname = "voice.${cloudflare_zone.lolwtf_ca.name}"
         path     = "^/speech-engine$"
@@ -75,8 +70,6 @@ resource "cloudflare_dns_record" "offsite_lolwtf_ca" {
   ttl     = 1
 }
 
-# offsite's nodes, by hostname. folly's are next to their DHCP reservations in
-# terraform/network/unifi/folly/k8s.tf, from the same topology key.
 resource "cloudflare_dns_record" "offsite_nodes" {
   for_each = jsondecode(local.topology.offsite.NODE_ADDRESSES)
 
@@ -88,8 +81,6 @@ resource "cloudflare_dns_record" "offsite_nodes" {
   ttl     = 1
 }
 
-# Both records exist, made by hand before this root declared them. The first
-# apply adopts them; a later PR removes these blocks.
 import {
   to = cloudflare_dns_record.offsite_nodes["retrofit"]
   id = "6db37c857d0c3631bea427fab3301e89/38c602ba200d92710d0b8d86cf84654f"

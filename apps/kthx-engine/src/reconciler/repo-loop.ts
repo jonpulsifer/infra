@@ -1,8 +1,3 @@
-/**
- * Reconciles each repository's default branch into `authoritative_commit`: the
- * correctness path behind the webhook. Lost access freezes the repository row
- * and never touches a Deploy.
- */
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Clock } from '../commands/types.ts';
 import type { Database } from '../db/client.ts';
@@ -30,12 +25,9 @@ export interface RepoLoopContext {
   readonly db: Database;
   readonly clock: Clock;
   readonly host: RepositoryReader;
-  /** Injected for tests of the push-lag wait; unset is a real timer. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
-// A delivery can arrive before its ref is readable. One wait and one re-read;
-// a second miss costs what a dropped delivery does, the next poll.
 export const PUSH_LAG_RETRY_MS = 1500;
 
 export type ScopeOutcome =
@@ -44,13 +36,11 @@ export type ScopeOutcome =
       readonly appId: string;
       readonly outcome: 'adopted';
       readonly proposal: DetectionProposal;
-      /** Whether the file differs from the previously adopted commit's. */
       readonly changed: boolean;
     }
   | {
       readonly scope: string;
       readonly appId: string;
-      /** No kthx file at this scope; detection still applies. */
       readonly outcome: 'absent';
     }
   | {
@@ -64,18 +54,14 @@ export type RepositoryReconciliation =
   | {
       readonly repositoryId: string;
       readonly fullName: string;
-      /** The branch has not moved, or another pass adopted the commit first. */
       readonly outcome: 'unchanged';
       readonly commit: string;
     }
   | {
       readonly repositoryId: string;
       readonly fullName: string;
-      /** The branch moved and this pass did not claim it (`adopt: false`). */
       readonly outcome: 'behind';
-      /** The observed head, which does not govern yet. */
       readonly commit: string;
-      /** The commit that still governs. */
       readonly adopted: string | null;
     }
   | {
@@ -89,7 +75,6 @@ export type RepositoryReconciliation =
   | {
       readonly repositoryId: string;
       readonly fullName: string;
-      /** Reached but not adopted: a scope's file did not parse. */
       readonly outcome: 'rejected';
       readonly commit: string;
       readonly scopes: readonly ScopeOutcome[];
@@ -103,12 +88,10 @@ export type RepositoryReconciliation =
   | {
       readonly repositoryId: string;
       readonly fullName: string;
-      /** Unreachable, or refused for a reason other than access. */
       readonly outcome: 'unavailable';
       readonly detail: string;
     };
 
-/** Writes only the repository row: a freeze never reaches what is deployed. */
 async function freeze(
   context: RepoLoopContext,
   repository: Pick<Repository, 'id' | 'fullName'>,
@@ -150,14 +133,9 @@ async function thaw(
 }
 
 export interface ReconcileOptions {
-  /**
-   * `false` for a caller that will not dispatch: it reports `behind` and leaves
-   * `authoritative_commit` alone, since an undispatched claim cancels that push.
-   */
   readonly adopt?: boolean;
 }
 
-/** Never throws for a far-side fault, so one repository cannot stop a pass. */
 export async function reconcileRepository(
   context: RepoLoopContext,
   stored: Repository,
@@ -170,8 +148,6 @@ export async function reconcileRepository(
   let fullName: string;
   let defaultBranch: string;
   let head: string;
-  // Asked every pass: a config PR closed unmerged never moves the branch, so
-  // nothing else here would notice it.
   let configPullRequestClosed = false;
   try {
     const facts = await context.host.repository(ref, stored.fullName);
@@ -197,15 +173,11 @@ export async function reconcileRepository(
     };
   }
 
-  // The host still answers the old name, but deliveries arrive under the new
-  // one, so the row follows the name the host answered with.
   let repository = stored;
   if (fullName !== stored.fullName) {
     try {
       repository = await followRename(context, stored, fullName);
     } catch (cause) {
-      // Another row already holds the new name (`full_name` is unique). Keep
-      // working under the stored name; merging the rows is an operator's call.
       logWarn('repository renamed; not followed', {
         'kthx.engine.repository': stored.fullName,
         'kthx.engine.repository.renamed': fullName,
@@ -215,8 +187,6 @@ export async function reconcileRepository(
     }
   }
 
-  // Reaching the repository proves access came back, even when the delivery
-  // saying so was missed.
   const thawed = repository.access === 'frozen';
   if (thawed) await thaw(context, repository.id);
 
@@ -268,7 +238,6 @@ export async function reconcileRepository(
   const previous = repository.authoritativeCommit;
   const outcomes: ScopeOutcome[] = [];
   for (const app of scoped) {
-    // A `null` subpath is the repository root.
     const scope = app.subpath ?? '.';
     let declaration: Declaration | null;
     try {
@@ -311,9 +280,6 @@ export async function reconcileRepository(
 
     let changed = true;
     if (previous !== null) {
-      // Compared with the adopted commit's file, resolved at that commit: a
-      // force-push, revert or merge moves the branch without saying what a
-      // scope's file now says, and a rename alone changes nothing.
       const before = await readScopeFile(
         context,
         ref,
@@ -334,8 +300,6 @@ export async function reconcileRepository(
   }
 
   if (outcomes.some((outcome) => outcome.outcome === 'invalid')) {
-    // One bad scope rejects the whole commit. The previous commit still
-    // governs, and the next pass retries this one.
     await context.db
       .update(repositories)
       .set({
@@ -362,13 +326,10 @@ export async function reconcileRepository(
       authoritativeCommit: head,
       reconciledAt: now,
       updatedAt: now,
-      // Adopting a file is how the config PR's merge shows up here.
       ...(adopted || configPullRequestClosed
         ? { configPullRequest: null }
         : {}),
     })
-    // Compare-and-swap on the commit read, so the webhook and the poll loop
-    // cannot both adopt it and dispatch it twice.
     .where(
       and(
         eq(repositories.id, repository.id),
@@ -380,7 +341,6 @@ export async function reconcileRepository(
     .returning({ id: repositories.id });
 
   if (claimed === undefined) {
-    // Another pass adopted this commit first and is dispatching it.
     return {
       repositoryId: repository.id,
       fullName: repository.fullName,
@@ -389,8 +349,6 @@ export async function reconcileRepository(
     };
   }
 
-  // The caller must dispatch this pass. A crash before it leaves the commit
-  // adopted and never deployed.
   return {
     repositoryId: repository.id,
     fullName: repository.fullName,
@@ -401,14 +359,6 @@ export async function reconcileRepository(
   };
 }
 
-/**
- * `apps.source_repo_url` is rewritten by substitution, so a URL typed some
- * other way is left alone.
- *
- * ponytail: no far-side repository id is stored, so a new repository created
- * under a vacated name is indistinguishable from the renamed one; storing
- * `repository.id` from the push payload is the upgrade.
- */
 async function followRename(
   context: RepoLoopContext,
   stored: Repository,
@@ -446,13 +396,10 @@ async function readScopeFile(
     );
     return declaration?.document ?? null;
   } catch {
-    // A collected commit or rewritten history reads as changed, never as a
-    // failed pass.
     return null;
   }
 }
 
-/** Includes frozen repositories: only a read can observe recovery. */
 export async function reconcileAllRepositories(
   context: RepoLoopContext,
 ): Promise<readonly RepositoryReconciliation[]> {
@@ -460,16 +407,11 @@ export async function reconcileAllRepositories(
 
   const passes: RepositoryReconciliation[] = [];
   for (const repository of connected) {
-    // Sequential: the host's rate limit is shared across the fleet.
     passes.push(await reconcileRepository(context, repository));
   }
   return passes;
 }
 
-/**
- * Takes an already verified delivery. Every branch does what the periodic pass
- * would, or nothing, so a lost delivery costs only latency.
- */
 export async function applyWebhookDelivery(
   context: RepoLoopContext,
   delivery: WebhookDelivery,
@@ -477,7 +419,6 @@ export async function applyWebhookDelivery(
   if (delivery.kind === 'ignored') return [];
 
   if (delivery.kind === 'push') {
-    // Only the default branch is authoritative.
     if (delivery.ref !== `refs/heads/${delivery.defaultBranch}`) return [];
     const [repository] = await context.db
       .select()
@@ -487,8 +428,6 @@ export async function applyWebhookDelivery(
     const first = await reconcileRepository(context, repository);
     if (!lagging(first, delivery.head)) return [first];
 
-    // The API lags its own push notifications. Retry once, and return both
-    // passes: the first may have adopted a commit the dispatcher must see.
     await (context.sleep ?? sleep)(PUSH_LAG_RETRY_MS);
     const [fresh] = await context.db
       .select()
@@ -512,8 +451,6 @@ export async function applyWebhookDelivery(
     return frozen;
   }
 
-  // Restored access is not taken on the delivery's word: only a pass that
-  // reads the repository clears the freeze.
   const passes: RepositoryReconciliation[] = [];
   for (const repository of affected) {
     passes.push(await reconcileRepository(context, repository));
@@ -521,8 +458,6 @@ export async function applyWebhookDelivery(
   return passes;
 }
 
-// Only a pass that read a head can lag. A `rejected` commit failed to parse,
-// which is not lag.
 function lagging(pass: RepositoryReconciliation, head: string): boolean {
   return (
     (pass.outcome === 'unchanged' ||
@@ -532,7 +467,6 @@ function lagging(pass: RepositoryReconciliation, head: string): boolean {
   );
 }
 
-/** Empty `names` means every repository in the installation. */
 async function repositoriesOf(
   context: RepoLoopContext,
   installationId: string,
@@ -551,7 +485,6 @@ async function repositoriesOf(
 export interface RepoLoopOptions {
   readonly intervalMs: number;
   readonly signal?: AbortSignal;
-  /** Awaited before sleeping, so shutdown never races the dispatch write. */
   readonly onPass?: (
     passes: readonly RepositoryReconciliation[],
   ) => void | Promise<void>;

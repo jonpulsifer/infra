@@ -1,7 +1,5 @@
 //go:build cgo
 
-// What a request that proved nothing may do (nothing), from the
-// verification pass on the fleet work: these stay green.
 package attest
 
 import (
@@ -19,9 +17,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// junkStart posts a Start for claim, with a fresh software RSA key as an
-// EK with no certificate when withEK is set: what anyone on the network
-// can send for any serial.
 func junkStart(t *testing.T, h *harness, claim protocol.Machine, withEK bool) (int, string) {
 	t.Helper()
 	req := protocol.StartRequest{Machine: claim}
@@ -41,8 +36,6 @@ func junkStart(t *testing.T, h *harness, claim protocol.Machine, withEK bool) (i
 	return resp.StatusCode, buf.String()
 }
 
-// A junk EK for a pinned machine, sent without the pinned ECC EK, is
-// refused: it never writes a pending claim over the pass.
 func TestJunkStartNeverOverwritesAnAttestedRecord(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	if _, err := h.run(simSerial, simMAC); err != nil {
@@ -65,7 +58,6 @@ func TestJunkStartNeverOverwritesAnAttestedRecord(t *testing.T) {
 	}
 }
 
-// Certificates and blobs swapped as pairs are not a DevID.
 func TestRoleSwappedDevIDIsRefused(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	if _, err := h.run(simSerial, simMAC); err != nil {
@@ -79,21 +71,18 @@ func TestRoleSwappedDevIDIsRefused(t *testing.T) {
 	if _, err := h.v.VerifyDevID(sw, "testbox", simSerial); err == nil {
 		t.Fatal("a role-swapped DevID passed")
 	}
-	// A certificate past its validity is not one either.
 	h.v.Now = func() time.Time { return time.Now().Add(400 * 24 * time.Hour) }
 	if _, err := h.v.VerifyDevID(real, "testbox", simSerial); err == nil {
 		t.Fatal("an expired DevID passed")
 	}
 }
 
-// Junk Starts create nothing in NetBox and write no record.
 func TestJunkStartsSpendNothing(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
 	for i := 0; i < 10; i++ {
 		c := simClaim
 		c.Serial, c.Hostname, c.MAC = fmt.Sprintf("JUNK-%d", i), "", "02:00:00:00:99:99"
-		// With an EK the claim waits for the owner; without one it is refused. Neither writes a record.
 		want := `"verdict":"refused"`
 		if i%2 == 0 {
 			want = `"verdict":"pending-approval"`
@@ -111,8 +100,6 @@ func TestJunkStartsSpendNothing(t *testing.T) {
 	if pendings, _ := h.v.Store.Pendings(); len(pendings) != 5 {
 		t.Fatalf("%d claims wait; the five with an EK should", len(pendings))
 	}
-	// A real machine still gets through: its claim waits, and once its node
-	// entry and binding are in NetBox it passes.
 	r := refusal(t, func() error { _, err := h.run(simSerial, simMAC); return err }())
 	if r.Verdict.Verdict != protocol.VerdictPending {
 		t.Fatalf("legit first intake: %+v", r.Verdict)
@@ -126,8 +113,6 @@ func TestJunkStartsSpendNothing(t *testing.T) {
 	}
 }
 
-// A claimed hostname equal to another machine's name touches nothing: the
-// claim waits under its own serial, and the machine's record stands.
 func TestClaimedHostnameNeverOverwritesARecord(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -159,7 +144,6 @@ func TestClaimedHostnameNeverOverwritesARecord(t *testing.T) {
 	if f.count() != 1 {
 		t.Fatalf("the claim created a device: %d devices", f.count())
 	}
-	// A serial that is not printable ASCII is 400 before any lookup.
 	c.Serial = "sér/ial"
 	if code, _ := junkStart(t, h, c, true); code != http.StatusBadRequest {
 		t.Fatalf("a non-ASCII serial answered %d", code)

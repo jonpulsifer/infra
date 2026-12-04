@@ -1,8 +1,3 @@
-/**
- * CRC-32C (Castagnoli), the checksum Cloud Storage reports for every object,
- * so a client can tell an unchanged file without downloading it.
- */
-
 const POLYNOMIAL = 0x82f63b78;
 
 const TABLE = (() => {
@@ -25,7 +20,6 @@ export function crc32cValue(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** Base64 of the big-endian value: the spelling of an object's `crc32c`. */
 export function crc32c(bytes: Uint8Array): string {
   const value = crc32cValue(bytes);
   return btoa(

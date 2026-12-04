@@ -144,7 +144,7 @@ func TestLoadHullMissingFile(t *testing.T) {
 func TestReadBuildResult(t *testing.T) {
 	tests := []struct {
 		name       string
-		status     string // written to result/status; "" writes no file at all
+		status     string
 		exitReason string
 		wantStatus string
 		wantDetail string
@@ -193,7 +193,6 @@ func TestReadBuildResult(t *testing.T) {
 			if got.Detail != tt.wantDetail {
 				t.Errorf("detail = %q, want %q", got.Detail, tt.wantDetail)
 			}
-			// The log comes back whatever the status, even with no status file.
 			if got.Log != "build output\n" {
 				t.Errorf("log = %q, want the guest's build.log", got.Log)
 			}

@@ -1,9 +1,3 @@
-# Kea DHCPv4 on spore for folly's Kubernetes network. The UDM relays the network's DHCP to spore's
-# bootstrap address (terraform/network/unifi/folly/k8s.tf), and Kea answers through it: the netboot
-# pool K8S_DHCP_CIDR, and the signed iPXE's name for PXE firmware, which dnsmasq serves over TFTP
-# (./talos-boot.nix). Kea opens a UDP socket, which answers relayed traffic only, so a machine on
-# the bootstrap VLAN itself gets nothing from it. Smee's proxy offer is off while Kea is on
-# (./tinkerbell.nix). fleetd (./fleetd.nix) owns the reservations file Kea includes.
 {
   config,
   lib,
@@ -20,22 +14,13 @@ let
   iface = "bootstrap";
   address = lab.bootstrap.hosts.spore;
   stateDir = "/var/lib/kea";
-  # A JSON array of host reservations. fleetd (./fleetd.nix), in group kea, rewrites it in this
-  # group-writable, setgid directory and asks Kea to reload over the control socket; an empty array
-  # is seeded so Kea starts before fleetd has written one.
   fleetDir = "${stateDir}/fleet";
   reservationsFile = "${fleetDir}/reservations.json";
-  # Kea 3 accepts a control socket only under its socket directory, /run/kea. The unit's umask
-  # gives the socket kea:kea 0770, and the tmpfiles rule below owns the directory: systemd's
-  # dynamic-user release left it nobody's when the unit moved to its static user, and the
-  # RuntimeDirectory migration keeps that ownership, so without the rule no other user connects.
   runDir = "/run/kea";
   socket = "${runDir}/kea-dhcp4.socket";
   metricsDir = "/var/lib/prometheus-node-exporter-text-files";
-  # Under dnsmasq's TFTP root (./talos-boot.nix), the name UniFi's boot option carries today.
   ipxe = "talos/${site}/ipxe-amd64-secureboot.efi";
 
-  # The pool as k8s.tf takes it from K8S_DHCP_CIDR: the first host to the last host but one.
   ipToInt = ip: lib.foldl (acc: octet: acc * 256 + lib.toInt octet) 0 (lib.splitString "." ip);
   intToIp =
     n:
@@ -57,7 +42,6 @@ let
   dhcp4 = {
     interfaces-config = {
       interfaces = [ "${iface}/${address}" ];
-      # UDP sockets take relayed traffic only: no broadcast from a machine on the VLAN is heard.
       dhcp-socket-type = "udp";
       service-sockets-require-all = true;
       service-sockets-max-retries = 20;
@@ -76,16 +60,10 @@ let
       lfc-interval = 3600;
     };
     authoritative = true;
-    # One day, as the UDM leases today.
     valid-lifetime = 86400;
-    # A reservation is a node's or an AMT's declared address, never one from the pool.
     reservations-out-of-pool = true;
     host-reservation-identifiers = [ "hw-address" ];
-    # One NIC sends several client identifiers across a boot: PXE firmware and HookOS the MAC,
-    # an installed NixOS a DUID, an AMT none. A lease is per MAC, so the installed OS renews the
-    # reserved address instead of losing it to the boot's lease and taking a pool address.
     match-client-id = false;
-    # The same unconditional offer UniFi makes: PXE firmware fetches the signed iPXE from spore.
     next-server = address;
     boot-file-name = ipxe;
     option-data = [
@@ -121,8 +99,6 @@ let
       }
     ];
   };
-  # Kea's preprocessor splices the reservations file in where the placeholder stands, so a reload
-  # picks up fleetd's latest write without a rebuild.
   configFile = pkgs.writeText "kea-dhcp4.conf" (
     lib.replaceStrings [ ''"@RESERVATIONS@"'' ] [ ''<?include "${reservationsFile}"?>'' ] (
       builtins.toJSON { Dhcp4 = dhcp4; }
@@ -157,10 +133,6 @@ in
       inherit configFile;
     };
 
-    # A static user in place of the module's DynamicUser, so /var/lib/kea and /run/kea are plain
-    # directories that fleetd, in group kea, reaches for the reservations file and the control
-    # socket. With DynamicUser they are symlinks into /var/lib/private and /run/private, which only
-    # root traverses.
     users.users.kea = {
       isSystemUser = true;
       group = "kea";
@@ -168,8 +140,6 @@ in
     };
     users.groups.kea = { };
 
-    # The relay's requests arrive on the VLAN from the gateway. ./talos-boot.nix's chain admits
-    # what this interface declares.
     networking.firewall.interfaces.${iface}.allowedUDPPorts = [ 67 ];
 
     systemd.tmpfiles.rules = [
@@ -184,7 +154,6 @@ in
       after = [ "sys-subsystem-net-devices-${iface}.device" ];
       serviceConfig = {
         DynamicUser = lib.mkForce false;
-        # The control socket takes the umask, so group kea (fleetd) can connect to it.
         UMask = lib.mkForce "0007";
         RuntimeDirectoryMode = "0750";
         NoNewPrivileges = true;
@@ -215,8 +184,6 @@ in
       };
     };
 
-    # Whether Kea answers, and how many acknowledgements it has sent. The cluster cannot reach the
-    # bootstrap VLAN, so node-exporter carries them, as ./talos-boot.nix's check does.
     systemd.services.kea-check = {
       description = "Export whether Kea answers on spore's control socket";
       path = with pkgs; [

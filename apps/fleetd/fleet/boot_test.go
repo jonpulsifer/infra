@@ -21,7 +21,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// fakeAK stands in for a session's TPM-resident AK.
 type fakeAK struct {
 	key   *ecdsa.PrivateKey
 	nonce []byte
@@ -46,7 +45,6 @@ func (a *fakeAK) session(t *testing.T, id, node string) BootSession {
 	return BootSession{ID: id, Node: node, AK: der, Nonce: a.nonce}
 }
 
-// sign makes the next request on the route as fleet-boot's TPM would.
 func (a *fakeAK) sign(t *testing.T, route string, report *protocol.BootReport) protocol.BootRequest {
 	t.Helper()
 	a.seq++
@@ -82,10 +80,6 @@ func reportPath(session string) string {
 	return strings.Replace(protocol.PathBootReport, "{session}", session, 1)
 }
 
-// Under the boot executor a provision keeps its run as an attempt, not a
-// Workflow on Tinkerbell's API, and fleet-boot takes it over the session
-// the machine attested with: the run's inputs, then each step's report,
-// until the reboot ends it.
 func TestBootExecutorRunsAProvision(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "provision", nil)}, Ifaces: riptideIfaces()}
 	kube := &fakeKube{}
@@ -112,7 +106,6 @@ func TestBootExecutorRunsAProvision(t *testing.T) {
 	ak := newAK(t)
 	b := &BootServer{Attempts: attempts, Config: r.Config, Device: r.Device}
 	h := b.Handler()
-	// Before the attestation hands the session over, no run holds it.
 	if code := post(t, h, runPath("s1"), ak.sign(t, protocol.PathBootRun, nil), nil); code != http.StatusNotFound {
 		t.Fatalf("an unbound session got %d", code)
 	}
@@ -136,19 +129,16 @@ func TestBootExecutorRunsAProvision(t *testing.T) {
 	if err != nil || !Succeeded(wf.State()) {
 		t.Fatalf("the attempt is %q (%v)", wf.State(), err)
 	}
-	// The run's end drops the session, so its later requests find no run.
 	rep := &protocol.BootReport{Run: name, Step: protocol.StepReboot, Phase: protocol.PhaseStarted}
 	if code := post(t, h, reportPath("s1"), ak.sign(t, protocol.PathBootReport, rep), nil); code != http.StatusNotFound {
 		t.Errorf("a report after the end got %d", code)
 	}
-	// A restart of fleetd reads the same record.
 	again := &Attempts{File: attempts.File}
 	if o, err := again.Get(context.Background(), name); err != nil || !Succeeded(o.State()) {
 		t.Errorf("after a restart %v %v", o, err)
 	}
 }
 
-// Only the session's AK, at a number above the last one taken, moves a run.
 func TestBootRequestsNeedTheSessionsAK(t *testing.T) {
 	attempts := &Attempts{File: filepath.Join(t.TempDir(), "a.json")}
 	ctx := context.Background()
@@ -165,7 +155,6 @@ func TestBootRequestsNeedTheSessionsAK(t *testing.T) {
 	if code := post(t, h, runPath("s1"), other.sign(t, protocol.PathBootRun, nil), nil); code != http.StatusForbidden {
 		t.Errorf("another key got %d", code)
 	}
-	// A run request signed for the report route does not verify.
 	req := ak.sign(t, protocol.PathBootReport, nil)
 	if code := post(t, h, runPath("s1"), req, nil); code != http.StatusForbidden {
 		t.Errorf("a signature for another route got %d", code)
@@ -183,8 +172,6 @@ func TestBootRequestsNeedTheSessionsAK(t *testing.T) {
 	}
 }
 
-// A failed step ends the attempt FAILED with the step and fleet-boot's
-// reason, which the Reconciler journals as it does a Workflow's.
 func TestBootFailureEndsTheAttempt(t *testing.T) {
 	attempts := &Attempts{File: filepath.Join(t.TempDir(), "a.json")}
 	ctx := context.Background()
@@ -211,8 +198,6 @@ func TestBootFailureEndsTheAttempt(t *testing.T) {
 	}
 }
 
-// A run that started never resumes in a new boot: a second attestation
-// fails it, as a Template's run fails in a new boot.
 func TestBootRunDoesNotResumeInANewBoot(t *testing.T) {
 	attempts := &Attempts{File: filepath.Join(t.TempDir(), "a.json")}
 	ctx := context.Background()
@@ -230,8 +215,6 @@ func TestBootRunDoesNotResumeInANewBoot(t *testing.T) {
 	}
 }
 
-// The attempts store behaves as the Workflow API does for what the
-// Reconciler asks of it.
 func TestAttemptsActAsWorkflows(t *testing.T) {
 	attempts := &Attempts{File: filepath.Join(t.TempDir(), "a.json")}
 	ctx := context.Background()
@@ -263,7 +246,6 @@ func TestAttemptsActAsWorkflows(t *testing.T) {
 		t.Errorf("deleted: %v", err)
 	}
 
-	// An overdue run's annotation ends it as the controller would.
 	ak := newAK(t)
 	b := &BootServer{Attempts: attempts, Device: func(context.Context, string) (Device, error) { return Device{Name: "shale"}, nil }}
 	b.BindBoot(ctx, ak.session(t, "s9", "shale"))
@@ -280,8 +262,6 @@ func TestAttemptsActAsWorkflows(t *testing.T) {
 	}
 }
 
-// A Talos class that pins its metal image installs it under the boot
-// executor, which Tinkerbell's Template ignores.
 func TestBootRunCarriesTheTalosImage(t *testing.T) {
 	c := Config{Classes: classes.Table{"worker-g5": {
 		OS: "talos", PayloadKind: classes.PayloadTalosConfig,

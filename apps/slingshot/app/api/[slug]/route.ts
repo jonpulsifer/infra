@@ -8,8 +8,6 @@ import type { Webhook } from '@/lib/types';
 
 const MAX_BODY_SIZE = 5 * 1024 * 1024;
 
-// Webhook ingestion for /api/{slug}: any method, rate limited per project.
-
 function rateLimitHeaders(result: {
   limit: number;
   remaining: number;
@@ -61,7 +59,6 @@ async function handleWebhook(request: NextRequest, slug: string) {
     }
     body = text || null;
   } catch {
-    // An empty or unreadable body is not an error for a capture tool.
     body = null;
   }
 

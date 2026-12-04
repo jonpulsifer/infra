@@ -14,14 +14,10 @@ import (
 
 var slsaVersionRegex = regexp.MustCompile(`(?i)slsa[^/]*/v(\d+(?:\.\d+)?)`)
 
-// builderIDAliases lists builder IDs that name one builder. Attestations under
-// a legacy ID stay valid forever, so an entry is never removed.
 var builderIDAliases = [][]string{
 	{"https://kthx.dev/builders/in-cluster", "https://spindrift.dev/builders/in-cluster"},
 }
 
-// builderIDMatches reports whether got names the expected builder, under its
-// own ID or an alias of it.
 func builderIDMatches(expected, got string) bool {
 	if got == expected {
 		return true
@@ -34,7 +30,6 @@ func builderIDMatches(expected, got string) bool {
 	return false
 }
 
-// Verify checks req.Provenance against req.Expectations.
 func Verify(req VerificationRequest, now func() time.Time) VerificationResponse {
 	if now == nil {
 		now = time.Now
@@ -99,7 +94,6 @@ func Verify(req VerificationRequest, now func() time.Time) VerificationResponse 
 		}
 	}
 
-	// With a builder key set, an unsigned, re-signed or modified statement is rejected.
 	if req.Expectations.BuilderPublicKey != "" {
 		var sig []byte
 		if req.Provenance.Signature != "" {
@@ -159,7 +153,6 @@ func Verify(req VerificationRequest, now func() time.Time) VerificationResponse 
 		}
 	}
 
-	// A statement that names a subject must name this artifact.
 	if subjectDigest := extractSubjectDigest(stmt); subjectDigest != "" {
 		if subjectDigest != req.Artifact.Digest {
 			return VerificationResponse{
@@ -274,8 +267,6 @@ func extractSLSAVersion(stmt map[string]interface{}) string {
 	return "1.2"
 }
 
-// extractSubjectDigest returns the first subject's sha256 digest as
-// "sha256:<hex>", or "" when there is none.
 func extractSubjectDigest(stmt map[string]interface{}) string {
 	subjects, _ := stmt["subject"].([]interface{})
 	if len(subjects) == 0 {

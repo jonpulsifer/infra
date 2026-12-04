@@ -21,59 +21,31 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// RenewConfig is one renewal's inputs.
 type RenewConfig struct {
-	// BaseURL is the attest service's DevID listener, which serves the
-	// LDevID lookup and the renewal routes.
-	BaseURL string
-	HTTP    *http.Client
-	Serial  string
-	// EventLog is the running boot's TCG event log.
-	EventLog []byte
-	// Roots are the issuing DevID CAs. A renewed certificate must chain to
-	// one of them, since the routes are plain HTTP.
-	Roots *x509.CertPool
-	// RenewBefore is how long before the LDevID's expiry a renewal is due.
+	BaseURL     string
+	HTTP        *http.Client
+	Serial      string
+	EventLog    []byte
+	Roots       *x509.CertPool
 	RenewBefore time.Duration
-	// Check runs the hourly check when no renewal is due: the same evidence
-	// on the same routes, judged by the same policy, and no new certificate.
-	Check bool
-	// BIOS is the SMBIOS BIOS version, under which the service records PCR 0.
-	BIOS string
-	// PCRs to quote in the SHA-256 bank.
-	PCRs []int
-	Now  func() time.Time
-	Logf func(format string, args ...any)
+	Check       bool
+	BIOS        string
+	PCRs        []int
+	Now         func() time.Time
+	Logf        func(format string, args ...any)
 }
 
-// RenewResult is what a renewal leaves.
 type RenewResult struct {
-	// Renewed is false when no renewal was due.
-	Renewed bool
-	// Checked is whether the hourly check ran and passed instead, and
-	// AttestedAt the pass the service recorded.
+	Renewed    bool
 	Checked    bool
 	AttestedAt time.Time
-	// NotAfter is the expiry of the LDevID now in NV.
-	NotAfter time.Time
+	NotAfter   time.Time
 }
 
-// ErrNoLDevID means the TPM holds neither an LDevID nor a LAK certificate in
-// NV, so the node has nothing to renew until an intake stores them.
 var ErrNoLDevID = errors.New("no LDevID or LAK certificate in NV")
 
-// ErrCheckUnsupported means the service did not open the hourly check it was
-// asked for, as one that predates it does. No evidence went to it, since it
-// would have issued new certificates instead.
 var ErrCheckUnsupported = errors.New("the attest service does not serve the hourly check")
 
-// Renew asks the service to certify the node's LDevID key again when the
-// LDevID in NV expires within cfg.RenewBefore, or is gone while the LAK is
-// there. It signs the boot evidence with the LAK, whose blobs, like the
-// LDevID's, it reads from the service's LDevID lookup and loads under the SRK,
-// checks the answer against cfg.Roots, and stores the new certificates in NV.
-// With cfg.Check, a run with no renewal due sends the same evidence as the
-// hourly check, and NV is left alone.
 func Renew(ctx context.Context, rw io.ReadWriter, cfg RenewConfig) (*RenewResult, error) {
 	logf := cfg.Logf
 	if logf == nil {
@@ -177,9 +149,6 @@ func Renew(ctx context.Context, rw io.ReadWriter, cfg RenewConfig) (*RenewResult
 		}
 	}
 
-	// The LAK goes first. A failed write of either leaves the old LDevID, or
-	// none, in NV, so the next run finds the renewal still due and the LAK
-	// still there to sign it.
 	if nextLAK != nil {
 		if err := writeNV(rw, protocol.NVLAKCert, nextLAK.Raw); err != nil {
 			return nil, fmt.Errorf("store the LAK at NV %#x: %w", protocol.NVLAKCert, err)
@@ -193,9 +162,6 @@ func Renew(ctx context.Context, rw io.ReadWriter, cfg RenewConfig) (*RenewResult
 	return &RenewResult{Renewed: true, NotAfter: next.NotAfter}, nil
 }
 
-// renewEvidence loads the LAK and the LDevID key from their blobs, quotes the
-// PCRs with the LAK and certifies the LDevID key with it, both qualified by
-// the nonce.
 func renewEvidence(rw io.ReadWriter, devid protocol.DevID, nonce []byte, pcrs []int) (protocol.RenewEvidence, error) {
 	var out protocol.RenewEvidence
 	srk, _, err := tpm2.CreatePrimary(rw, tpm2.HandleOwner, tpm2.PCRSelection{}, "", "", SRKTemplate)
@@ -239,9 +205,6 @@ func renewEvidence(rw io.ReadWriter, devid protocol.DevID, nonce []byte, pcrs []
 	return out, nil
 }
 
-// readNVCert reads the DER certificate at an NV index. It answers nil when
-// the index is not defined, or holds no certificate, as an interrupted write
-// leaves it; any other TPM error is an error.
 func readNVCert(rw io.ReadWriter, index uint32, logf func(string, ...any)) (*x509.Certificate, error) {
 	if _, err := tpm2.NVReadPublic(rw, tpmutil.Handle(index)); err != nil {
 		var he tpm2.HandleError
@@ -262,7 +225,6 @@ func readNVCert(rw io.ReadWriter, index uint32, logf func(string, ...any)) (*x50
 	return cert, nil
 }
 
-// blobKey is the public key of a TPMT_PUBLIC blob.
 func blobKey(blob []byte) (crypto.PublicKey, error) {
 	pub, err := tpm2.DecodePublic(blob)
 	if err != nil {
@@ -277,9 +239,6 @@ func sameKey(a, b crypto.PublicKey) bool {
 	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
-// verifyLeaf parses the first certificate of a PEM chain and checks that it
-// chains to roots, is valid at now, certifies want, and names this machine
-// and serial.
 func verifyLeaf(chain string, want crypto.PublicKey, machine, serial string, roots *x509.CertPool, now time.Time) (*x509.Certificate, error) {
 	block, _ := pem.Decode([]byte(chain))
 	if block == nil || block.Type != "CERTIFICATE" {

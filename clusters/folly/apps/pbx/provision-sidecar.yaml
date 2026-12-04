@@ -1,7 +1,4 @@
 ---
-# The provisioning server, patched into the shared Deployment because only
-# folly has a handset to provision. darkhttpd ships in the same image as
-# Asterisk, so this costs a container and no CI.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,8 +10,6 @@ spec:
       containers:
         - name: provision
           image: ghcr.io/jonpulsifer/asterisk:22.11.0-da9e575f
-          # Read-only, no directory listing, and bound above 1024 so it needs
-          # no capability the restricted profile would refuse.
           command:
             - /bin/darkhttpd
             - /srv/provision

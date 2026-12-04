@@ -62,9 +62,6 @@ func main() {
 			logger.Info("Shutting down due to signal")
 			return
 		case <-ticker.C:
-			// A failed tick is not fatal. The address is resolved again from
-			// scratch on the next one, and exiting here would turn a single
-			// DNS timeout into a service restart.
 			if err := u.Refresh(ctx); err != nil {
 				logger.Error("Update failed", "error", err.Error())
 			}
@@ -72,8 +69,6 @@ func main() {
 	}
 }
 
-// config is everything ddnsd needs, resolved once before anything talks to the
-// network.
 type config struct {
 	fqdn     string
 	zone     string
@@ -83,10 +78,6 @@ type config struct {
 	interval time.Duration
 }
 
-// parseConfig resolves flags, environment and the token file into a config. It
-// touches the filesystem for -token-file and the OS hostname when no name is
-// given; everything else is a pure read of args and getenv. It returns errors
-// rather than exiting, so main is the only place that ends the process.
 func parseConfig(args []string, getenv func(string) string) (config, error) {
 	interval := 5 * time.Minute
 	if v := getenv("DDNSD_INTERVAL"); v != "" {
@@ -154,10 +145,6 @@ func parseConfig(args []string, getenv func(string) string) (config, error) {
 	return cfg, nil
 }
 
-// recordName resolves the configured name to the fully-qualified name
-// Cloudflare stores the record under. The apex is the zone itself: looking up
-// "@.example.com" matches nothing, so a record configured with @ would never be
-// found and ddnsd would create a duplicate on every pass.
 func recordName(name, zone string) string {
 	normalize := func(s string) string {
 		return strings.Trim(strings.ToLower(strings.TrimSpace(s)), ".")
@@ -173,10 +160,6 @@ func recordName(name, zone string) string {
 	}
 }
 
-// updater reconciles one A record with the address this host appears to come
-// from. Everything fixed for the process lifetime — the zone ID included — is
-// resolved once, at construction, so a misconfigured zone fails at startup
-// rather than on some tick hours later.
 type updater struct {
 	api     *cloudflare.Client
 	resolve func(context.Context) (string, error)
@@ -210,10 +193,6 @@ func newUpdater(ctx context.Context, api *cloudflare.Client, cfg config, logger 
 	}, nil
 }
 
-// Refresh resolves the current public address and reconciles the record with
-// it. The lookup happens on every pass: an address read once at startup goes
-// stale the moment the ISP hands out a new lease, which is the one thing a
-// dynamic DNS client exists to notice.
 func (u *updater) Refresh(ctx context.Context) error {
 	ip, err := u.resolve(ctx)
 	if err != nil {
@@ -288,8 +267,6 @@ func (u *updater) reconcile(ctx context.Context, ip string, logger *slog.Logger)
 	return nil
 }
 
-// resolveIP asks Cloudflare's whoami service which address this host appears to
-// come from.
 func resolveIP(ctx context.Context) (string, error) {
 	m := dnsclient.NewMsg("whoami.cloudflare.", dnsclient.TypeTXT, dnsclient.ClassCHAOS)
 

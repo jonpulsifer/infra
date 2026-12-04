@@ -1,8 +1,3 @@
-/**
- * The landing screen: a verdict, what is serving, counts, Apps and Targets, and
- * the newest Builds and Deploys. A count from a paged read carries a `+` and is
- * scoped to the page, because this screen has no fleet total.
- */
 import { Radio } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -41,15 +36,10 @@ function appTone(phase: AppListItem['phase']): MetricTone {
   return 'warning';
 }
 
-/** A `+` marks a count that is only the newest page. */
 function pageCount(loaded: number, hasMore: boolean): string {
   return hasMore ? `${loaded}+` : String(loaded);
 }
 
-/**
- * The headline over the counts. Branch order is priority: a failed App outranks
- * a Target needing attention, which outranks work in flight.
- */
 export function verdict(counts: {
   apps: number;
   failedApps: number;
@@ -113,7 +103,6 @@ export function Overview({
   readonly builds: readonly BuildListItem[];
   readonly deploys: readonly DeployLedgerItem[];
   readonly targets: readonly TargetListItem[];
-  /** Whether the Build and Deploy reads left a next page: it adds the `+`. */
   readonly buildsHasMore?: boolean;
   readonly deploysHasMore?: boolean;
   readonly onNavigate: (path: string) => void;
@@ -375,10 +364,6 @@ export function Overview({
   );
 }
 
-/**
- * One row per desired release. The address links only when `urlLive`: after a
- * failure the previous release stays exposed, so `url` may serve another one.
- */
 function Serving({
   serving,
   appById,
@@ -645,7 +630,6 @@ function StandingState({
   );
 }
 
-/** Holds the tile strip's height, so the feed does not jump when it loads. */
 function OverviewSkeleton() {
   return (
     <Page>
@@ -664,10 +648,6 @@ function OverviewSkeleton() {
   );
 }
 
-/**
- * One read for all four, so the counts are the same age. Nothing here pages;
- * `nextBefore` only says whether a count covers the whole ledger.
- */
 export function OverviewScreen({
   onNavigate,
 }: {

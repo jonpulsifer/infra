@@ -24,7 +24,6 @@ spec:
     keepHistory: false
   values:
     kind: Deployment
-    # The chart requests 500m; a pass every 30m peaks near 3m and 34Mi. Its limits stay.
     resources:
       requests:
         cpu: 25m
@@ -198,12 +197,8 @@ spec:
                 - RemoveDuplicates
                 - RemovePodsViolatingTopologySpreadConstraint
                 - LowNodeUtilization
-        # A node shutdown leaves its Deployment pods Succeeded or Failed after
-        # the ReplicaSet has replaced them. PodLifeTime is already configured
-        # above, so these records are cleared in a profile of their own.
         - name: finished-pods
           pluginConfig:
-            # A finished pod holds no running storage or critical service.
             - name: DefaultEvictor
               args:
                 podProtections:

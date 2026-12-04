@@ -19,30 +19,18 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/netbox/netboxtest"
 )
 
-// fakeNetBox is the shared in-memory NetBox.
 type fakeNetBox = netboxtest.Fake
 
-// fakeKube stores objects by path and filters lists by label selector.
 type fakeKube struct {
 	mu      sync.Mutex
 	objects map[string]Object
-	// racing replaces an object just before its delete, as a write that lands
-	// between fleetd's read and its delete.
-	racing map[string]Object
-	// created runs after each create, as a write another party makes while
-	// fleetd starts a run.
+	racing  map[string]Object
 	created func()
 	log     []string
-	// bmc is what Rufio makes of a Job fleetd creates: "" completes it at
-	// once, "refuse" fails its first Task as a BMC that answers 500 does, and
-	// "down" leaves it running.
-	bmc string
-	// power is the status.powerState Rufio reports for a Machine fleetd applies;
-	// "" leaves the status as it stands.
-	power string
+	bmc     string
+	power   string
 }
 
-// runJob plays Rufio for a Job fleetd created. The caller holds mu.
 func (f *fakeKube) runJob(path string, job Object) {
 	switch f.bmc {
 	case "down":
@@ -92,8 +80,6 @@ func (f *fakeKube) handler() http.Handler {
 			old, exists := f.objects[r.URL.Path]
 			switch ct := r.Header.Get("Content-Type"); ct {
 			case "application/apply-patch+yaml":
-				// Annotations another field manager wrote outlive an apply
-				// that does not set them.
 				if exists {
 					kept, _ := old.metadata()["annotations"].(map[string]any)
 					applied, _ := o.metadata()["annotations"].(map[string]any)
@@ -168,7 +154,6 @@ func (f *fakeKube) handler() http.Handler {
 					items = append(items, o)
 				}
 			}
-			// group/version/namespaces/<ns>/<plural> is a list; one more segment names an object.
 			if len(items) == 0 && strings.Count(strings.TrimPrefix(r.URL.Path, "/apis/"), "/") > 4 {
 				http.NotFound(w, r)
 				return
@@ -226,8 +211,6 @@ func (f *fakeKube) setState(name, state string) {
 	o.metadata()["resourceVersion"] = bumped(o)
 }
 
-// bumped is the resourceVersion an object takes on a write, as the API
-// server gives every write a new one.
 func bumped(o Object) string {
 	rv, _ := strconv.Atoi(o.ResourceVersion())
 	return strconv.Itoa(rv + 1)
@@ -356,8 +339,6 @@ func machineHost(m Object) any {
 	return m["spec"].(map[string]any)["connection"].(map[string]any)["host"]
 }
 
-// A planned AMT device's Machine dials its own declared address, so a
-// provision powers it on through AMT, and the run pins nothing.
 func TestPlannedAMTDeviceIsPoweredAtItsDeclaredAddress(t *testing.T) {
 	swellMachine := strings.Replace(mPath, "riptide", "swell", 1)
 	swellHardware := strings.Replace(hwPath, "riptide", "swell", 1)
@@ -387,8 +368,6 @@ func TestPlannedAMTDeviceIsPoweredAtItsDeclaredAddress(t *testing.T) {
 	}
 }
 
-// A planned device with no address yet has nothing for Rufio to dial: it
-// boots by hand until NetBox gives it one.
 func TestPlannedDeviceWithoutAnAddressBootsByHand(t *testing.T) {
 	d := device("swell", "planned", "provision", nil)
 	d["primary_ip4"] = nil
@@ -431,7 +410,6 @@ func TestPlannedDeviceWithOOBIPGetsItsMachine(t *testing.T) {
 	}
 }
 
-// fakeCluster records the cordons fleetd sends to the cluster's API.
 type fakeCluster struct {
 	mu      sync.Mutex
 	patches []string
@@ -470,8 +448,6 @@ func (f *fakeCluster) server(t *testing.T) *Cluster {
 	return &Cluster{Server: s.URL, Token: "sa-token", Client: s.Client()}
 }
 
-// A quarantined node is cordoned on every pass; a control plane's failed
-// check, a pass and an unknown node are not.
 func TestQuarantinedNodeIsCordoned(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{
 		device("riptide", "active", "none", map[string]any{"attest_verdict": "quarantined: pcr: PCR 7 differs"}),
@@ -507,8 +483,6 @@ func TestQuarantinedNodeIsCordoned(t *testing.T) {
 	}
 }
 
-// A control plane is never cordoned, even with a quarantined verdict: by
-// the controlplane class, or by a class the class inputs render as one.
 func TestControlPlaneIsNeverCordoned(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{
 		device("optiplex", "active", "none", map[string]any{"attest_verdict": "quarantined: pcr", "class": "controlplane"}),
@@ -647,7 +621,6 @@ func TestProvisionStartsOneWorkflow(t *testing.T) {
 		t.Errorf("journals %v", nb.Journals)
 	}
 
-	// The webhook rings on fleetd's own write. NetBox now shows the reset field.
 	nb.Set("desired_action", "none")
 	nb.Set("last_workflow", wfName)
 	nb.Set("status", "planned")
@@ -662,8 +635,6 @@ func TestProvisionStartsOneWorkflow(t *testing.T) {
 		t.Fatalf("%v after two passes", n)
 	}
 
-	// The owner asks for another action mid-run: no second run, and the
-	// request waits, set, for the run to end.
 	nb.Set("desired_action", "attest")
 	if err := r.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -675,8 +646,6 @@ func TestProvisionStartsOneWorkflow(t *testing.T) {
 		t.Errorf("a waiting request was written: %v", nb.Patches)
 	}
 
-	// The run finishes; the first pass after it deletes the finished run and
-	// starts the waiting request.
 	nb.Set("status", "active")
 	kube.setState(wfName, "SUCCESS")
 	if err := r.Reconcile(context.Background()); err != nil {
@@ -719,8 +688,6 @@ func handSetAllowPXE(kube *fakeKube, v bool) {
 	iface["netboot"].(map[string]any)["allowPXE"] = v
 }
 
-// fleetd is the only writer of the netboot flags: they follow the
-// device's unfinished Workflow, and every pass overwrites a hand-set value.
 func TestHardwareNetbootFlagsFollowTheWorkflow(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "none", nil)}, Ifaces: riptideIfaces()}
 	kube := &fakeKube{}
@@ -792,9 +759,6 @@ func (f *fakeKube) creates() int {
 	return n
 }
 
-// The Workflow is the request's record. While NetBox refuses the write that
-// names a run, every pass, a restart's included, adopts the run and tries the
-// write again, before and after the run ends; no pass starts a second one.
 func TestFailedNetBoxWriteStartsNoSecondWorkflow(t *testing.T) {
 	for _, end := range []string{"STATE_SUCCESS", "STATE_FAILED", ""} {
 		name := strings.TrimPrefix(end, "STATE_")
@@ -852,8 +816,6 @@ func TestFailedNetBoxWriteStartsNoSecondWorkflow(t *testing.T) {
 			if got := nb.JournalWith("its record was late, and it is " + state); len(got) != 1 {
 				t.Errorf("journals %v", nb.Journals)
 			}
-			// A run that ended already did its work; one still going moves the
-			// device as its start would have.
 			if _, moved := p["status"]; moved != (end == "") {
 				t.Errorf("status in the recovery patch %v", p)
 			}
@@ -861,8 +823,6 @@ func TestFailedNetBoxWriteStartsNoSecondWorkflow(t *testing.T) {
 	}
 }
 
-// A retirement whose write failed is adopted the same way, and once NetBox
-// names it, its success takes the device offline.
 func TestFailedNetBoxWriteRetiresOnce(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "decommissioning", "none", nil)}, Ifaces: riptideIfaces(), FailPatch: true, Apply: true}
 	kube := &fakeKube{power: "off"}
@@ -925,7 +885,6 @@ func TestRetirement(t *testing.T) {
 	old := testNow.Add(-2 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	d := device("riptide", "decommissioning", "none", map[string]any{"last_workflow": "wipe-riptide-1"})
 	nb := &fakeNetBox{Devices: []map[string]any{d}, Ifaces: riptideIfaces()}
-	// An earlier owner-asked wipe succeeded within the TTL. It is no retirement.
 	kube := &fakeKube{power: "off", objects: map[string]Object{wfBase + "wipe-riptide-1": workflowObject("wipe-riptide-1", "riptide", "wipe", old, "SUCCESS")}}
 	r, done := newTest(t, nb, kube)
 	defer done()
@@ -938,7 +897,6 @@ func TestRetirement(t *testing.T) {
 		return nil
 	}
 
-	// First pass: a retire run starts, status stays, the finished wipe is deleted.
 	if err := r.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -955,7 +913,6 @@ func TestRetirement(t *testing.T) {
 		t.Errorf("status changed on the retire start: %v", nb.Patches[0])
 	}
 
-	// Second pass: the run goes; nothing happens.
 	nb.Set("last_workflow", wfName)
 	kube.setState(wfName, "RUNNING")
 	if err := r.Reconcile(context.Background()); err != nil {
@@ -965,7 +922,6 @@ func TestRetirement(t *testing.T) {
 		t.Fatalf("patched during the run: %v", nb.Patches)
 	}
 
-	// Third pass: success → offline, objects gone.
 	kube.setState(wfName, "SUCCESS")
 	if err := r.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1084,7 +1040,6 @@ func TestWebhookSignature(t *testing.T) {
 	default:
 		t.Error("the good signature queued no reconcile")
 	}
-	// A second good call with the channel full is still accepted.
 	trigger <- "x"
 	req := httptest.NewRequest(http.MethodPost, "/webhook", strings.NewReader(body))
 	req.Header.Set("X-Hook-Signature", sign("s3"))
@@ -1098,8 +1053,6 @@ func TestWebhookSignature(t *testing.T) {
 	}
 }
 
-// The control plane the Talos root bootstraps etcd on is never provisioned or
-// wiped: the run is refused once in its journal, and desired_action stays.
 func TestBootstrapControlPlaneIsNeverWiped(t *testing.T) {
 	for _, action := range []string{"provision", "wipe"} {
 		t.Run(action, func(t *testing.T) {
@@ -1131,8 +1084,6 @@ func TestBootstrapControlPlaneIsNeverWiped(t *testing.T) {
 	}
 }
 
-// A run that wipes waits for the install disk's serial, which the Template
-// checks before it writes; an attest touches no disk and runs without one.
 func TestARunThatWipesWaitsForTheDiskSerial(t *testing.T) {
 	for _, c := range []struct {
 		status, action string
@@ -1201,8 +1152,6 @@ func overdueWorkflow(name, stop, state, action string) Object {
 	return agedWorkflow(name, 0, stop, state, action)
 }
 
-// agedWorkflow is a provision Workflow created age before testNow, at
-// resourceVersion 1.
 func agedWorkflow(name string, age time.Duration, stop, state, action string) Object {
 	wf := workflowObject(name, "riptide", "provision", testNow.Add(-age).UTC().Format(time.RFC3339), state)
 	wf.metadata()["resourceVersion"] = "1"
@@ -1220,11 +1169,6 @@ func agedWorkflow(name string, age time.Duration, stop, state, action string) Ob
 	return wf
 }
 
-// A Workflow more than a pass past its deadline is annotated so that
-// Tinkerbell's controller ends it. One with no usable deadline is deleted once
-// its creation plus its global timeout is more than a pass past. Each is
-// journaled once. A run inside its window, a finished one, a run whose
-// deadline is still ahead however old it is, are left alone.
 func TestOverdueWorkflowsAreNudged(t *testing.T) {
 	at := func(d time.Duration) string { return testNow.Add(d).UTC().Format(time.RFC3339) }
 	past := TemplateGlobalTimeout + 2*time.Minute
@@ -1298,9 +1242,6 @@ func TestOverdueWorkflowsAreNudged(t *testing.T) {
 	}
 }
 
-// A run cut off before its first report is ended once, netboot goes off, no
-// code is rendered for it, and the owner's next request starts a new run
-// instead of adopting the old one.
 func TestWorkflowWithoutDeadlineEndsAndANewRunStarts(t *testing.T) {
 	const old = "provision-riptide-1"
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "planned", "none", map[string]any{"last_workflow": old})}, Ifaces: riptideIfaces()}
@@ -1356,9 +1297,6 @@ func endedWorkflow(name, action, state, failed, failedState, message string) Obj
 	return wf
 }
 
-// A provision or wipe that ends FAILED or TIMEOUT is journaled once, naming
-// the action and the Workflow's message. A run that succeeded, a run still
-// going and a retirement (which journals its own failure) are not.
 func TestFailedRunIsJournaledOnce(t *testing.T) {
 	nb := &fakeNetBox{Devices: []map[string]any{device("riptide", "active", "none", nil)}, Ifaces: riptideIfaces()}
 	kube := &fakeKube{objects: map[string]Object{
@@ -1426,8 +1364,6 @@ func TestFailedRunIsJournaledOnce(t *testing.T) {
 	}
 }
 
-// A retirement without a deadline is left to decommissioning: deleting it
-// would only start another at once.
 func TestRetirementWithoutDeadlineIsLeftAlone(t *testing.T) {
 	const name = "retire-riptide-1"
 	wf := agedWorkflow(name, TemplateGlobalTimeout+2*time.Minute, "", "STATE_PENDING", "")
@@ -1447,9 +1383,6 @@ func TestRetirementWithoutDeadlineIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A first report that lands between fleetd's read and its delete gives the
-// Workflow its deadline and a new resourceVersion, so the delete's
-// precondition fails and the run goes on.
 func TestEndingSparesAWorkflowThatJustReported(t *testing.T) {
 	past := TemplateGlobalTimeout + 2*time.Minute
 	reported := agedWorkflow("racing", past, testNow.Add(20*time.Minute).UTC().Format(time.RFC3339), "STATE_RUNNING", "install")

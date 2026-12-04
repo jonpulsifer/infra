@@ -1,6 +1,6 @@
 resource "unifi_wan" "internet_1" {
   name               = "Internet 1"
-  enabled            = false
+  enabled            = true
   type               = "dhcp"
   type_v6            = "disabled"
   setting_preference = "manual"
@@ -16,9 +16,6 @@ resource "unifi_wan" "internet_1" {
     weight = 50
   }
 
-  # Provider 0.60 reads dns.ipv6 back as unknown and then PUTs a payload
-  # this controller rejects (api.err.InvalidPayload), so the block stays
-  # out of the diff.
   lifecycle {
     ignore_changes = [dns.ipv6]
   }
@@ -26,7 +23,7 @@ resource "unifi_wan" "internet_1" {
 
 resource "unifi_wan" "internet_2" {
   name               = "Internet 2"
-  enabled            = false
+  enabled            = true
   type               = "dhcp"
   type_v6            = "disabled"
   setting_preference = "auto"

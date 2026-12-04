@@ -108,31 +108,30 @@ func u16(v int) []byte { return binary.BigEndian.AppendUint16(nil, uint16(v)) }
 
 func sized(b []byte) []byte { return append(u16(len(b)), b...) }
 
-// tpmtPublic encodes a key the way the TPM returns it from TPM2_Create.
 func tpmtPublic(t *testing.T, key crypto.PublicKey, attrs uint32) []byte {
 	t.Helper()
 	var b []byte
 	head := func(typ int) {
 		b = append(b, u16(typ)...)
-		b = append(b, u16(0x000b)...) // nameAlg SHA-256
+		b = append(b, u16(0x000b)...)
 		b = binary.BigEndian.AppendUint32(b, attrs)
-		b = append(b, sized(nil)...)   // authPolicy
-		b = append(b, u16(algNull)...) // symmetric
+		b = append(b, sized(nil)...)
+		b = append(b, u16(algNull)...)
 	}
 	switch k := key.(type) {
 	case *rsa.PublicKey:
 		head(algRSA)
-		b = append(b, u16(0x0014)...) // RSASSA
+		b = append(b, u16(0x0014)...)
 		b = append(b, u16(0x000b)...)
 		b = append(b, u16(k.N.BitLen())...)
 		b = binary.BigEndian.AppendUint32(b, 0)
 		b = append(b, sized(k.N.Bytes())...)
 	case *ecdsa.PublicKey:
 		head(algECC)
-		b = append(b, u16(0x0018)...) // ECDSA
+		b = append(b, u16(0x0018)...)
 		b = append(b, u16(0x000b)...)
 		b = append(b, u16(curveP256)...)
-		b = append(b, u16(algNull)...) // kdf
+		b = append(b, u16(algNull)...)
 		point, err := k.Bytes()
 		if err != nil {
 			t.Fatal(err)
@@ -251,9 +250,8 @@ func TestLDevIDRendersTheDevIDAttestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name string
-		key  crypto.PublicKey
-		// TPM2B prefixes the size, as tpm2_create writes it; SPIRE wants it bare.
+		name     string
+		key      crypto.PublicKey
 		prefixed bool
 	}{
 		{"rsa", &rsaPriv.PublicKey, false},

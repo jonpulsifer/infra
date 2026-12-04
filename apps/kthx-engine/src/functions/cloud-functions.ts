@@ -1,8 +1,3 @@
-/**
- * Deploys a function to Cloud Run functions (gen2): the author's module, the
- * Functions Framework shim and a manifest, zipped and staged by digest.
- */
-
 import type { Fetcher, TokenProvider } from '../adapters/deploy/cloud/http.ts';
 import { CloudHttp } from '../adapters/deploy/cloud/http.ts';
 import {
@@ -26,17 +21,14 @@ const DEFAULT_RUN_ENDPOINT = 'https://run.googleapis.com';
 const DEFAULT_STORAGE_ENDPOINT = 'https://storage.googleapis.com';
 const DEFAULT_LOGS_ENDPOINT = 'https://logging.googleapis.com';
 
-/** The runtime the shim is written against. */
 const RUNTIME = 'nodejs22';
 
 const OPERATION_POLL_MS = 3_000;
 
-/** A gen2 deploy is a container build, so it takes minutes. */
 const OPERATION_TIMEOUT_MS = 10 * 60 * 1_000;
 
 const LOG_POLL_MS = 2_000;
 
-/** How far back the first log read looks, so a tail opens with context. */
 const LOG_LOOKBACK_MS = 60_000;
 
 export interface CloudRunFunctionsOptions {
@@ -106,10 +98,7 @@ export class CloudRunFunctions implements FunctionDeployer {
       },
       serviceConfig: {
         ingressSettings: 'ALLOW_ALL',
-        // Plain env: anyone who can read the project reads it. Sent even when
-        // empty, or a PATCH under this mask keeps a removed variable.
         environmentVariables: env,
-        // ponytail: no min instances; add one here when a function needs it.
         maxInstanceCount: 2,
         availableMemory: '256Mi',
         timeoutSeconds: 60,
@@ -120,8 +109,6 @@ export class CloudRunFunctions implements FunctionDeployer {
       labels: { 'kthx-engine-function': name },
     };
 
-    // Create and update are separate verbs; a create on an existing function is
-    // `ALREADY_EXISTS`.
     const functions = this.http(
       this.options.functionsEndpoint ?? DEFAULT_FUNCTIONS_ENDPOINT,
     );
@@ -174,8 +161,6 @@ export class CloudRunFunctions implements FunctionDeployer {
 
   async remove(name: string): Promise<void> {
     const id = workloadName(name);
-    // Not waited on: the function is gone from the API once the delete is
-    // accepted.
     const deleted = await this.http(
       this.options.functionsEndpoint ?? DEFAULT_FUNCTIONS_ENDPOINT,
     ).json({
@@ -187,7 +172,6 @@ export class CloudRunFunctions implements FunctionDeployer {
     throw new FunctionDeployError(`removing ${id} failed: ${deleted.message}`);
   }
 
-  /** Polls: the Logging REST API has no streaming read. */
   async *tail(
     name: string,
     signal: AbortSignal,
@@ -217,7 +201,6 @@ export class CloudRunFunctions implements FunctionDeployer {
         for (const entry of page.value.entries ?? []) {
           const record = cloudLogRecord(entry);
           if (record === null) continue;
-          // The `>=` filter returns the cursor's own entry on every poll.
           if (
             after !== null &&
             (record.at < after.at ||
@@ -296,10 +279,6 @@ export class CloudRunFunctions implements FunctionDeployer {
     return operation;
   }
 
-  /**
-   * Public through the Service's own `invokerIamDisabled`, since org policy can
-   * forbid an `allUsers` binding.
-   */
   private async open(id: string): Promise<void> {
     const opened = await this.http(
       this.options.runEndpoint ?? DEFAULT_RUN_ENDPOINT,

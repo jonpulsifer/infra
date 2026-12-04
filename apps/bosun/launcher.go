@@ -5,8 +5,6 @@ import (
 	"os/exec"
 )
 
-// launcher starts a child process. Output goes to *os.File: virtiofsd's forked
-// worker inherits stdio and outlives it, so a pipe would block Wait forever.
 type launcher interface {
 	Start(name string, args []string, stdout, stderr *os.File) (proc, error)
 }

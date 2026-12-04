@@ -1,8 +1,3 @@
-/**
- * Sets or removes a job Component's cron schedule. `null` removes it and is
- * required, so a removal is stated, never implied. A running release keeps its
- * schedule until the next Deploy.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { components } from '../../db/schema.ts';
@@ -13,7 +8,6 @@ import { cronExpression } from './create.ts';
 export const setComponentScheduleInput = z
   .object({
     componentId: z.uuid(),
-    /** `null` leaves the job unscheduled. */
     schedule: cronExpression.nullable(),
   })
   .strict();
@@ -25,10 +19,6 @@ export type SetComponentScheduleInput = z.infer<
 export interface SetComponentScheduleResult {
   readonly componentId: string;
   readonly schedule: string | null;
-  /**
-   * Every Target a Deploy has reached, sorted, whether or not its live release
-   * already has this schedule.
-   */
   readonly pendingRelease: readonly string[];
 }
 
@@ -73,8 +63,6 @@ export const setComponentSchedule: Command<
   return ok({
     componentId: updated!.id,
     schedule: updated!.schedule,
-    // A null `desiredDeployId` is a pair whose first attempt was vetoed, so
-    // nothing runs there.
     pendingRelease: placed
       .filter((desired) => desired.desiredDeployId !== null)
       .map(({ target }) => targetRowLabel(target))

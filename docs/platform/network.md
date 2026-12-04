@@ -45,3 +45,4 @@ The network connects two sites, folly (home) and offsite (remote). Each site has
 ## Related
 
 - [Inspect the UniFi network](../runbooks/inspect-the-unifi-network.md)
+- Decisions: [Network decisions](network/decisions.md)

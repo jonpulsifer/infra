@@ -91,8 +91,6 @@ export function SectionHead({
   );
 }
 
-// Inspector pieces --------------------------------------------------------
-
 export function InspectorHead({
   kicker,
   title,
@@ -193,10 +191,6 @@ export function KV({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
   );
 }
 
-/**
- * A month-by-month table with an inline bar: the inspector's chart. Values are
- * signed (the inspector's convention); bars and the average read the size.
- */
 export function MonthLadder({
   rows,
   inPeriod,

@@ -1,10 +1,3 @@
-// Package jcs canonicalizes JSON per RFC 8785 (JCS).
-//
-// The ceremony transcript is signed, and a signature is over bytes, so the
-// encoding has to be byte-stable forever. JSON needs a canonicalisation rule to
-// be signable at all; CBOR has a deterministic profile but there is no
-// encoding/cbor in the Go standard library, and a transcript meant to be read
-// by strangers should not need a decoder they have to install.
 package jcs
 
 import (
@@ -17,8 +10,6 @@ import (
 	"unicode/utf16"
 )
 
-// Canonical rewrites a JSON document into its canonical form. It rejects the
-// duplicate keys encoding/json resolves last-wins, so no two readers disagree.
 func Canonical(raw []byte) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -26,7 +17,6 @@ func Canonical(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Trailing data would be a second document sharing the first one's signature.
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("jcs: trailing data after the top-level value")
 	}
@@ -37,8 +27,6 @@ func Canonical(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Marshal canonicalises encoding/json's output. json.Marshal already refuses
-// NaN and Infinity, as RFC 8785 requires.
 func Marshal(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -47,8 +35,6 @@ func Marshal(v any) ([]byte, error) {
 	return Canonical(raw)
 }
 
-// RFC 8785 sorts keys by UTF-16 code units, an order that differs from UTF-8
-// bytes above the basic multilingual plane.
 type member struct {
 	key   string
 	units []uint16
@@ -183,8 +169,6 @@ func write(w *bytes.Buffer, v any) error {
 	return nil
 }
 
-// RFC 8785 adopts JSON.stringify's escaping: these, \u00xx for other C0
-// controls, and literal UTF-8 for the rest, U+007F and "/" included.
 var escapes = map[byte]string{
 	'"':  `\"`,
 	'\\': `\\`,

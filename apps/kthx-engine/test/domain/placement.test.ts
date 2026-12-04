@@ -31,7 +31,6 @@ const ARTIFACT_TYPES = {
   'cloudflare-pages': ['files'],
 } as const satisfies Record<TargetAdapter, readonly ArtifactType[]>;
 
-/** One Target, capable of everything except what a test says otherwise. */
 function target(
   overrides: {
     id?: string;
@@ -62,7 +61,6 @@ function target(
       {
         adapter,
         artifactTypes: ARTIFACT_TYPES[adapter],
-        // A test that says nothing about reach gets what the adapter serves.
         reaches: overrides.reaches ?? ASSERTED_REACHES_BY_ADAPTER[adapter],
         authReaches: overrides.authReaches ?? ['none', 'private', 'public'],
         deployPath: DEPLOY_PATH,
@@ -96,7 +94,6 @@ describe('the suggestion follows rank', () => {
         target({ id: 'second', vessel: 'cloud', adapter: 'cloudrun', rank: 5 }),
         target({ id: 'first', vessel: 'cluster', rank: 1 }),
       ],
-      // A reach both serve, so neither Target is filtered out.
       requirements({ reach: 'none', auth: 'none' }),
     );
     expect(placement.suggested?.target.id).toBe('first');
@@ -115,7 +112,6 @@ describe('the suggestion follows rank', () => {
   });
 
   test('a website suggests the metal cluster over the public CDN', () => {
-    // The default reach is private, which the public-only static Target lacks.
     const placement = resolvePlacement(
       [
         target({ id: 'cluster', rank: 0 }),
@@ -206,7 +202,6 @@ describe('exposure filters Targets and selects artifact shape', () => {
 
 describe('moving between placements', () => {
   test('a shape the destination has no rendering of forces a rebuild', () => {
-    // A Build's key includes its target shape.
     expect(takesShape('website', 'image', target({ adapter: 'static' }))).toBe(
       false,
     );
@@ -228,7 +223,6 @@ describe('moving between placements', () => {
   });
 
   test('a Target with no adapter keeps taking what it always took', () => {
-    // An empty accept list leaves only artifactTypeFor's answer.
     const bare = {
       capabilities: { artifactTypes: [] as readonly ArtifactType[] },
     };
@@ -297,7 +291,6 @@ describe('registry reachability at Place', () => {
   });
 
   test('a Target reaching any one of them is a candidate', () => {
-    // Any, not all: an artifact is pulled from one registry.
     expect(
       exclusionsFor(
         target({ discovery: { reachableRegistries: ['ghcr.io'] } }),
@@ -309,7 +302,6 @@ describe('registry reachability at Place', () => {
   });
 
   test('a Target declaring host/namespace is a candidate for that same registry', () => {
-    // Both this and artifactAddress match through pullableFrom.
     expect(
       exclusionsFor(
         target({ discovery: { reachableRegistries: ['ghcr.io/jonpulsifer'] } }),
@@ -328,7 +320,6 @@ describe('registry reachability at Place', () => {
   });
 
   test('a static Target is not asked the question', () => {
-    // A website there is files from the depot, so no image is pulled.
     expect(
       exclusionsFor(
         target({ adapter: 'static', discovery: { reachableRegistries: [] } }),
@@ -397,7 +388,6 @@ describe('the rest of the derived requirements', () => {
 
 describe('§9: a Private website takes the server-image rendering', () => {
   test('the whole resolution routes it away from static hosting', () => {
-    // Static hosting leaves an unauthenticated origin, so it is public only.
     const placement = resolvePlacement(
       [
         target({ id: 'cdn', vessel: 'hosting', adapter: 'static', rank: 0 }),
@@ -435,7 +425,6 @@ describe('§9: a Private website takes the server-image rendering', () => {
 
 describe('§10: the reach rule does not bind a website', () => {
   test('a Target that reaches no store still holds a website', () => {
-    // A website's config is build arguments; nothing reads a store at runtime.
     const cdn = target({
       adapter: 'static',
       discovery: { reachableSecretStores: [] },
@@ -460,7 +449,6 @@ describe('§10: the reach rule does not bind a website', () => {
 
 describe('§3: a kind an adapter does not render is refused at Place', () => {
   test('a job is a candidate on the cloud runtime', () => {
-    // A job reaches none because nothing routes to one.
     const cloud = target({ adapter: 'cloudrun' });
     expect(
       exclusionsFor(
@@ -471,7 +459,6 @@ describe('§3: a kind an adapter does not render is refused at Place', () => {
   });
 
   test('both backends that render a job also fire one', () => {
-    // A cluster fires the chart's CronJob; Cloud Run uses Cloud Scheduler.
     const scheduled = requirements({
       kind: 'job',
       reach: 'none',
@@ -487,7 +474,6 @@ describe('§3: a kind an adapter does not render is refused at Place', () => {
   });
 
   test('a schedule nothing fires is still refused at Place, and only a schedule', () => {
-    // Every adapter that renders a job fires one, so this Target is hand-built.
     const capable = target({ adapter: 'kubernetes' });
     const cadenceless: PlacementTarget = {
       ...capable,
@@ -502,8 +488,6 @@ describe('§3: a kind an adapter does not render is refused at Place', () => {
 
     expect(exclusionsFor(cadenceless, scheduled)).toEqual(['NO_SCHEDULER']);
     expect(exclusionsFor(cadenceless, unscheduled)).toEqual([]);
-    // NO_SCHEDULER's sentence grants that the Target runs a job, so it never
-    // joins KIND_UNSUPPORTED. Static is public only, hence REACH_UNSUPPORTED.
     expect(exclusionsFor(target({ adapter: 'static' }), scheduled)).toEqual([
       'KIND_UNSUPPORTED',
       'REACH_UNSUPPORTED',
@@ -551,7 +535,6 @@ describe('§9: reach and auth join as two independent facts', () => {
   });
 
   test('the unroutable cell is refused before it can be placed', () => {
-    // Validation refuses this cell first; auth needs a route to attach to.
     expect(
       exclusionsFor(offsite(), requirements({ reach: 'none', auth: 'proxy' })),
     ).toContain('AUTH_UNSUPPORTED');
@@ -588,7 +571,6 @@ describe('§3: a Target is refused on each fact it asserts', () => {
   });
 
   test('a gateway it never named', () => {
-    // Without one, parentRefs name an empty Gateway and nothing answers.
     expect(
       exclusionsFor(
         target({ routesAttachTo: false }),

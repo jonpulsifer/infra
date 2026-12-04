@@ -1,7 +1,3 @@
-/**
- * mate's ChatGPT sign-in: the owner's `chatgpt` commands, the device-code
- * login they start, and the keeper that refreshes the token outside turns.
- */
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import {
   type Api,
@@ -28,11 +24,9 @@ import type { Command, CommandContext, Commands } from './threads.ts';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** Tokens last ten days; the keeper rotates one with less than this left. */
 export const REFRESH_MARGIN_MS = 2 * DAY_MS;
 export const CHECK_MS = 6 * 3_600_000;
 export const RETRY_MS = 15 * MINUTE_MS;
-/** pi's device code lives 15 minutes; this bounds the whole sign-in. */
 export const LOGIN_TIMEOUT_MS = 16 * MINUTE_MS;
 export const PROOF_TIMEOUT_MS = 60_000;
 export const PAUSE_DEFAULT_MINUTES = 60;
@@ -48,7 +42,6 @@ export type ChatgptCommand =
 const COMMAND =
   /^chatgpt (login|status|logout|resume|pause(?: (\d{1,5})m?)?)$/i;
 
-/** The whole message, mention stripped, or null for a prompt. */
 export function parseChatgptCommand(text: string): ChatgptCommand | null {
   const match = COMMAND.exec(text.trim().replace(/\s+/g, ' '));
   const verb = match?.[1]?.split(' ')[0]?.toLowerCase();
@@ -71,7 +64,6 @@ export type SignIn =
       readonly state: 'refused';
       readonly expires: number;
       readonly at: number;
-      /** OpenAI refused the refresh, or chatgpt.com a token fresh from one. */
       readonly by: 'refresh' | 'chatgpt';
     };
 
@@ -83,7 +75,6 @@ export type CheckResult =
   | 'transient'
   | 'store';
 
-/** What the keeper reads the sign-in from; `CredentialChange` never carries a token. */
 export interface WatchedCredentials {
   read(
     providerId: string,
@@ -97,28 +88,18 @@ export interface ChatgptKeeperOptions {
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics?: Pick<Instruments, 'chatgpt'>;
-  /** Told of every sign-in and refusal; asks for a rotation when chatgpt.com refuses the token. */
   readonly router?: Pick<
     ModelRouter,
     'credentialChanged' | 'authBroken' | 'onTokenRefused'
   > | null;
 }
 
-/**
- * Refreshes the token at boot and every six hours once under two days are
- * left, with no abort signal, so a Stop in a turn cannot cut off a rotation.
- */
 export class ChatgptKeeper {
   private signIn: SignIn = { state: 'unknown' };
   private timer: Handle | null = null;
   private running: Promise<CheckResult> | null = null;
   private stopped = false;
-  /** Credentials the store has written, which a rotation always adds to. */
   private writes = 0;
-  /**
-   * When chatgpt.com refused the token, while the rotation that replaces it
-   * is owed: a failure on the way retries it forced, not as a check.
-   */
   private refusedAt: number | null = null;
 
   constructor(private readonly options: ChatgptKeeperOptions) {
@@ -163,12 +144,7 @@ export class ChatgptKeeper {
     return this.running;
   }
 
-  /**
-   * One rotation now, whatever is left: for a token the backend refuses. It
-   * stays owed until one gets through, OpenAI refuses it, or a sign-in lands.
-   */
   async forceRefresh(): Promise<CheckResult> {
-    // A check that has just rotated has replaced the refused token already.
     if ((await this.running) === 'refreshed') return 'refreshed';
     this.refusedAt ??= this.options.clock.now();
     return this.check();
@@ -202,7 +178,6 @@ export class ChatgptKeeper {
     }
     const { expires } = stored;
     const known = this.signIn;
-    // A refused refresh token stays refused; only a new sign-in replaces it.
     if (known.state === 'refused' && known.expires === expires) {
       return 'refused';
     }
@@ -218,8 +193,6 @@ export class ChatgptKeeper {
       });
       if (!auth) return 'none';
     } catch (error) {
-      // A forced rotation of a new token saves, then pi finds the next token
-      // lasts no longer than the old one did and throws.
       if (this.writes !== writes && this.signIn.state === 'good') {
         return this.refreshed();
       }
@@ -239,7 +212,6 @@ export class ChatgptKeeper {
     return this.refreshed();
   }
 
-  /** A fresh token refused too: the account or mate's client is refused, and no rotation mends that. */
   private refusedByChatgpt(): void {
     const known = this.signIn;
     if (known.state !== 'good') return;
@@ -286,7 +258,6 @@ function gauge(signIn: SignIn, refusedAt: number | null): ChatgptSignIn | null {
     case 'unknown':
       return null;
     case 'good':
-      // A token chatgpt.com refused stopped working then, whatever its expiry.
       return {
         signedIn: true,
         expiresAt: Math.min(signIn.expires, refusedAt ?? signIn.expires),
@@ -305,7 +276,6 @@ type LoginFailure =
   | { kind: 'device-refused'; status: number }
   | { kind: 'failed'; why: string };
 
-/** Fixed classes: pi's device and token errors can quote the whole token response. */
 export function loginFailure(error: unknown): LoginFailure {
   if (error instanceof ModelsError && error.code === 'auth') {
     return {
@@ -347,13 +317,10 @@ export function loginFailure(error: unknown): LoginFailure {
 }
 
 class SignInExpired extends Error {}
-/** A logout ended the sign-in, and says so itself. */
 class SignInCancelled extends Error {}
-/** mate is shutting down, and no process polls the code after it. */
 class SignInInterrupted extends Error {}
 class NotWhispered extends Error {}
 
-/** A surface error's class and code, which name the refusal without quoting the request. */
 function refusal(error: unknown): Record<string, unknown> {
   if (!(error instanceof Error)) return { error: 'unknown' };
   const code = (error as { code?: unknown }).code;
@@ -366,7 +333,6 @@ function refusal(error: unknown): Record<string, unknown> {
 interface Pending {
   readonly abort: AbortController;
   until: number;
-  /** Settles once the sign-in has ended and a failure is said. */
   readonly ended: Promise<void>;
 }
 
@@ -375,26 +341,20 @@ type Proof =
   | { readonly ok: false; readonly why: string; readonly at: number };
 
 export interface ChatgptAccountOptions {
-  /** Straight to ChatGPT: the router must not send the test request elsewhere. */
   readonly models: Pick<Models, 'login' | 'logout' | 'completeSimple'>;
   readonly keeper: ChatgptKeeper;
-  /** Read before a sign-in starts, since pi saves it only after the code is entered. */
   readonly credentials: Pick<WatchedCredentials, 'read'>;
-  /** Where a sign-in's test request goes; null when pi lists no ChatGPT model. */
   readonly model: Model<Api> | null;
-  /** What turns answer with: MATE_MODEL at MATE_THINKING. */
   readonly lane: {
     readonly model: Model<Api>;
     readonly thinking: ThinkingLevel;
   };
-  /** Null while turns never use ChatGPT, so nothing routes or pauses. */
   readonly router: Pick<ModelRouter, 'pause' | 'resume' | 'status'> | null;
   readonly clock: Clock;
   readonly log: Log;
   readonly loginTimeoutMs?: number;
 }
 
-/** The `chatgpt` commands. Only the allowlist reaches them. */
 export class ChatgptAccount implements Commands {
   private pending: Pending | null = null;
   private proof: Proof | null = null;
@@ -407,7 +367,6 @@ export class ChatgptAccount implements Commands {
     return { run: (context) => this.run(command, context) };
   }
 
-  /** When a pause ends, or null while ChatGPT is not paused. */
   paused(): number | null {
     const now = this.options.router?.status().now;
     return now?.route === 'fallback' && now.reason === 'paused'
@@ -415,7 +374,6 @@ export class ChatgptAccount implements Commands {
       : null;
   }
 
-  /** On shutdown: ends a sign-in waiting for its code, once its thread is told. */
   async stop(): Promise<void> {
     const pending = this.pending;
     if (!pending) return;
@@ -575,7 +533,6 @@ export class ChatgptAccount implements Commands {
     }
   }
 
-  /** One request over SSE, which proves egress to chatgpt.com and the plan. */
   private async prove(): Promise<Proof> {
     const { clock, log, model, models } = this.options;
     const startedAt = clock.now();
@@ -695,7 +652,6 @@ export class ChatgptAccount implements Commands {
     );
   }
 
-  /** Why a pause or a resume has nothing to act on. */
   private unrouted(verb: 'pause' | 'resume'): string {
     return this.usesChatgpt()
       ? `MATE_FALLBACK_MODEL is none, so nothing answers in ChatGPT's place and there is nothing to ${verb}.`
@@ -706,7 +662,6 @@ export class ChatgptAccount implements Commands {
     return this.options.lane.model.provider === CHATGPT_PROVIDER;
   }
 
-  /** What answers in ChatGPT's place, or null for nothing. */
   private fallback(): string | null {
     const fallback = this.options.router?.status().fallback;
     return fallback ? spec(fallback.model) : null;
@@ -770,7 +725,6 @@ function signInLine(signIn: SignIn, now: number): string {
   }
 }
 
-/** Which model answers now, and why, for `chatgpt status`. */
 function routeLines(
   route: RouterStatus,
   thinking: ThinkingLevel,

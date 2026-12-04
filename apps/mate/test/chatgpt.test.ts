@@ -1,7 +1,3 @@
-/**
- * The ChatGPT sign-in through pi's own device flow, refresh and Codex request.
- * A fake fetch plays OpenAI, and any other host fails the test.
- */
 import {
   afterEach,
   beforeEach,
@@ -71,7 +67,6 @@ interface Call {
   authorization?: string;
 }
 
-/** OpenAI's auth and Codex endpoints, as pi calls them. */
 class FakeOpenAI {
   readonly calls: Call[] = [];
   readonly hosts = new Set<string>();
@@ -79,7 +74,6 @@ class FakeOpenAI {
   exchange: Outcome = 'ok';
   refresh: Outcome = 'ok';
   codex: Outcome = 'ok';
-  /** While set, a device poll waits on it; its value is the poll's answer. */
   pollGate: Promise<'complete' | 'pending'> | null = null;
   private issued = 0;
 
@@ -175,7 +169,6 @@ class FakeOpenAI {
   }
 }
 
-/** A Codex answer over SSE, the shape pi parses. */
 function pong(): Response {
   const events = [
     { type: 'response.created', response: { id: 'resp_1' } },
@@ -250,7 +243,6 @@ beforeEach(async () => {
   });
 });
 
-/** mate's model setup, keeper and commands over the one store. */
 function wire(spec: string, fallbackSpec: string | null): void {
   keeper?.stop();
   setup = createModelSetup({
@@ -303,10 +295,8 @@ function command(text: string, on: Surface = surface): Promise<void> {
   return parsed.run({ surface: on, thread: ref, authorId: OWNER });
 }
 
-/** Everything mate said in the thread. */
 const said = () => discord.contentsIn(THREAD);
 
-/** Nothing a thread, a log or a metric holds carries a token or the code. */
 function expectNothingSecret(): void {
   const seen = JSON.stringify([said(), log.entries, metrics.chatgptStates]);
   expect(seen).not.toContain('SECRET');
@@ -332,7 +322,6 @@ async function until(check: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
-/** Moves mate's clock on, and pi's `Date.now()` with it. */
 async function later(ms: number): Promise<void> {
   setSystemTime(new Date(clock.now() + ms));
   await clock.advance(ms);
@@ -501,7 +490,6 @@ describe('signing in', () => {
     expect(said().at(-1)).toStartWith(CHATGPT.signedIn);
   });
 
-  // pi polls to its own 15-minute deadline on Date.now(), before mate's backstop.
   test("a code that outlives pi's own poll deadline is said to have expired", async () => {
     let answer = (_answer: 'pending') => {};
     openai.pollGate = new Promise((resolve) => {
@@ -650,7 +638,6 @@ describe('the keeper', () => {
       });
       expect(await keeper.check()).toBe('refused');
       expect(openai.of('/oauth/token')).toHaveLength(1);
-      // The access token may still work, but the owner's kill switch looks like this.
       expect(setup.router?.status().now).toMatchObject({
         route: 'fallback',
         reason: 'auth',
@@ -709,7 +696,6 @@ describe('the keeper', () => {
       refresh: 'rt_SECRET_1',
     });
 
-    // A token refused again right after its rotation is not the token's fault.
     await ask();
     await settle();
     expect(openai.of('/oauth/token')).toHaveLength(1);
@@ -732,8 +718,6 @@ describe('the keeper', () => {
     openai.codex = 401;
     await ask();
     await until(() => setup.router?.status().now.route === 'primary');
-    // The save routes to ChatGPT before the forced rotation returns; a check
-    // made while it runs joins it and answers its `refreshed`.
     await keeper.check();
     await ask();
     await until(() => keeper.state().state === 'refused');
@@ -750,8 +734,6 @@ describe('the keeper', () => {
     expect(said().at(-1)).toMatch(
       /^ℹ️ ChatGPT: signed out, because chatgpt\.com refused a fresh token too, at \d\d:\d\d UTC\. Say `chatgpt login` to sign in again\. .*Now: fallback since \d\d:\d\d UTC \(mate's ChatGPT sign-in stopped working, HTTP 401\), until a sign-in\./,
     );
-    // A check overlapping the just-refused rotation can return that rotation's
-    // result; the invariant is that the account stays refused, with no retry.
     await keeper.check();
     expect(keeper.state().state).toBe('refused');
     expect(openai.of('/oauth/token')).toHaveLength(1);
@@ -783,7 +765,6 @@ describe('the keeper', () => {
       await until(() => rotations() === 1);
       await settle();
       expect(setup.router?.status().now).toMatchObject({ reason: 'auth' });
-      // A refused token works no longer, so MateChatGPTTokenNotRefreshing counts from here.
       expect(metrics.chatgptStates.at(-1)).toEqual({
         signedIn: true,
         expiresAt: clock.now(),
@@ -838,7 +819,6 @@ describe('the keeper', () => {
     });
   });
 
-  // pi throws after a forced rotation whose new token lasts no longer than the old.
   test('a forced refresh of a token signed in a moment ago rotates it once and says so', async () => {
     await signIn(10);
     expect(await keeper.forceRefresh()).toBe('refreshed');

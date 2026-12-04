@@ -22,8 +22,6 @@ patches:
       - op: replace
         path: /spec/maxHistory
         value: 2
-  # chart.spec.interval only exists on HelmRepository-backed HelmReleases;
-  # OCIRepository-backed ones (chartRef) are labeled to skip it.
   - target:
       group: helm.toolkit.fluxcd.io
       version: v2

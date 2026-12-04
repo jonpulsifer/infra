@@ -1,7 +1,3 @@
-# /home lives on its own VHDX, so the distro can be replaced without losing home. WSL forgets an attached
-# disk at every shutdown, so a unit attaches it on each boot before /home mounts. WSL starts shells without
-# waiting for systemd, so a user's zsh waits for /home and exits if it never mounts, rather than working in
-# the empty /home on the root disk. Root still gets a shell to repair it.
 {
   config,
   lib,
@@ -74,7 +70,6 @@ in
 
     systemd.services.wsl-home-disk = {
       description = "Attach the home VHDX";
-      # The WSL interop handler that runs wsl.exe is registered again by systemd-binfmt.
       after = [ "systemd-binfmt.service" ];
       before = [ "home.mount" ];
       requiredBy = [ "home.mount" ];

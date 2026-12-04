@@ -1,6 +1,4 @@
 ---
-# The intervals, history and upgrade policy are set here because the apps
-# overlays' HelmRelease patches do not reach clusters/base/platform.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

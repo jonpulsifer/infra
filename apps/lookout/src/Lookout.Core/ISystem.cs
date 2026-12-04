@@ -1,9 +1,5 @@
 namespace Lookout;
 
-/// <summary>
-/// Everything the reconcilers do to the machine goes through here, so Core
-/// compiles and tests anywhere and the agent supplies the Windows half.
-/// </summary>
 public interface ISystem
 {
     string ProgramFiles { get; }
@@ -19,7 +15,6 @@ public interface ISystem
     string TempFile(string extension);
     void ExtractZip(string zipPath, string destination);
 
-    /// <summary>The file's ProductVersion resource, or null when the file is missing or has none.</summary>
     string? FileProductVersion(string path);
 
     ServiceInfo? QueryService(string name);
@@ -27,15 +22,12 @@ public interface ISystem
     Task StartServiceAsync(string name, CancellationToken ct);
     bool ProcessRunning(string imageName);
 
-    /// <summary>Runs a program with a raw command line and waits for it.</summary>
     Task<ProcessResult> RunAsync(string file, string arguments, CancellationToken ct);
 
-    /// <summary>Starts a program and does not wait: the agent's own upgrade stops the agent.</summary>
     void StartDetached(string file, string arguments);
 
     Task<string> DownloadTextAsync(Uri url, CancellationToken ct);
 
-    /// <summary>Downloads to a temp file and verifies the SHA256 before returning its path.</summary>
     Task<string> DownloadFileAsync(Uri url, string sha256, string extension, CancellationToken ct);
 
     Task<bool> HttpOkAsync(Uri url, CancellationToken ct);
@@ -43,15 +35,8 @@ public interface ISystem
     Task DelayAsync(TimeSpan delay, CancellationToken ct);
 }
 
-/// <summary>Version strings as installers report them.</summary>
 public static class Versions
 {
-    /// <summary>
-    /// True when the installed version is the declared one. A product's
-    /// ProductVersion may carry a v prefix, as windows_exporter's v0.31.8
-    /// does, or build metadata after a plus, as OhmGraphite's 0.38.0+fb18a89
-    /// does. The policy declares neither.
-    /// </summary>
     public static bool Matches(string? installed, string declared)
         => installed is not null && Core(installed) == declared;
 
@@ -63,13 +48,11 @@ public static class Versions
     }
 }
 
-/// <summary>A port that a freshly started service takes a moment to open.</summary>
 public static class Readiness
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan Step = TimeSpan.FromSeconds(2);
 
-    /// <summary>Polls the URL until it answers or the wait runs out. Returns whether it answered.</summary>
     public static async Task<bool> WaitForHttpAsync(ISystem system, Uri url, CancellationToken ct)
     {
         var deadline = system.Now + Wait;

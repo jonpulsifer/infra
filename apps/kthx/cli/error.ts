@@ -1,4 +1,3 @@
-/** A failure the CLI prints as `CODE: message` and exits 1 on. */
 export class KthxError extends Error {
   constructor(
     readonly code: string,
@@ -9,7 +8,6 @@ export class KthxError extends Error {
   }
 }
 
-/** A body other than `{code, message}`, such as a proxy's HTML, is `HTTP_<status>`. */
 export async function refusal(response: Response): Promise<KthxError> {
   const body = (await response.json().catch(() => ({}))) as {
     code?: unknown;

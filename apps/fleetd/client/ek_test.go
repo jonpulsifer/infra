@@ -20,9 +20,6 @@ func profile(t *testing.T, alg string) ekProfile {
 	return p
 }
 
-// The templates the client shipped with before EK discovery read NV, as
-// marshaled TPMT_PUBLICs. The SRK, AK and LDevID ones decide which blobs load
-// after an upgrade; the EK ones are what a TPM without NV templates uses.
 var shippedTemplates = map[string]string{
 	"srk":    "0023000b00030472000000060080004300100003001000000000",
 	"ak":     "0023000b00050472000000100018000b0003001000000000",

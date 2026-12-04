@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { Message } from '@earendil-works/pi-ai';
 import type { RecallSource } from '../src/recall.ts';
 import type { ThreadState } from '../src/threads.ts';
 import {
-  lastSaid,
   START_TASK_TOOL,
   TASK_STATUS_TOOL,
   type VoiceToolContext,
@@ -13,6 +11,7 @@ import {
 function harness(options: { recall?: RecallSource | null } = {}) {
   const started: string[] = [];
   const states = new Map<string, ThreadState>();
+  const results: ((result: string | null) => void)[] = [];
   let heard = '';
   const context: VoiceToolContext = {
     lastHeard: () => heard,
@@ -20,7 +19,8 @@ function harness(options: { recall?: RecallSource | null } = {}) {
   };
   const tools = voiceTools(
     {
-      startTask: async (task) => {
+      startTask: async (task, result) => {
+        results.push(result);
         started.push(task);
         const key = `k${started.length}`;
         states.set(key, 'turn');
@@ -43,6 +43,7 @@ function harness(options: { recall?: RecallSource | null } = {}) {
     tool,
     started,
     states,
+    results,
     context,
     say: (words: string) => {
       heard = words;
@@ -66,10 +67,8 @@ describe('the voice tools', () => {
     h.say('yes please');
     const second = await start.execute({ task: 'rotate the token' });
     expect(second).toContain('Started');
-    // The task read back is the one that runs, not the second call's wording.
     expect(h.started).toEqual(['rotate the mate token']);
     expect(h.context.started.map((t) => t.key)).toEqual(['k1']);
-    // The next start needs its own read-back.
     expect(await start.execute({ task: 'another' })).toContain(
       'Not started yet',
     );
@@ -85,7 +84,6 @@ describe('the voice tools', () => {
       }),
     ).toContain('Started');
     expect(h.started).toEqual(['see whether the backups ran']);
-    // A task that changes something still waits for the yes.
     expect(
       await start.execute({ task: 'rotate the key', readOnly: false }),
     ).toContain('Not started yet');
@@ -132,6 +130,20 @@ describe('the voice tools', () => {
     expect(await status.execute({})).toBe('- "check the backups": finished');
   });
 
+  test('task_status uses each task’s own result even when another turn is running', async () => {
+    const h = harness();
+    await h
+      .tool(START_TASK_TOOL)
+      .execute({ task: 'check Halifax weather', readOnly: true });
+    expect(await h.tool(TASK_STATUS_TOOL).execute({})).toContain(
+      'still running',
+    );
+    h.results[0]?.('Halifax is 2°C, gusting to 55 km/h.');
+    expect(await h.tool(TASK_STATUS_TOOL).execute({})).toBe(
+      '- "check Halifax weather": finished — Halifax is 2°C, gusting to 55 km/h.',
+    );
+  });
+
   test('recall tools come along when mate has a store, answering in text', async () => {
     const recall: RecallSource = {
       threads: async () => [
@@ -159,34 +171,5 @@ describe('the voice tools', () => {
     });
     expect(list).toContain('fix the fence');
     expect(h.tool('recall_threads').sideEffect).toBe(false);
-  });
-
-  test('lastSaid is the last assistant text of a thread', async () => {
-    const messages: Message[] = [
-      { role: 'user', content: 'do it', timestamp: 1 },
-      {
-        role: 'assistant',
-        content: [{ type: 'text', text: 'Done: the fence is up.' }],
-        api: 'openai-completions',
-        provider: 'opencode-go',
-        model: 'm',
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: 'stop',
-        timestamp: 2,
-      } as unknown as Message,
-    ];
-    const recall: RecallSource = {
-      threads: async () => [],
-      messages: async (key) => (key === 'k' ? messages : null),
-    };
-    expect(await lastSaid(recall, 'k')).toBe('Done: the fence is up.');
-    expect(await lastSaid(recall, 'other')).toBeNull();
   });
 });

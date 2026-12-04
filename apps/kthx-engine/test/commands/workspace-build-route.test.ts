@@ -1,8 +1,3 @@
-/**
- * The build routes the App workspace offers, each judged against the placed
- * Target's minimum level. The fixture ranks `hosted` (L2), `managed` (L3),
- * `local` (L1).
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { setAppBuildRoute } from '../../src/commands/apps/build-route.ts';
@@ -50,7 +45,6 @@ function context(): CommandContext {
   };
 }
 
-/** One App, one `service` Component, placed on a Target of its own. */
 async function placedApp(
   ctx: CommandContext,
   minBuildLevel: number | null,
@@ -96,7 +90,7 @@ async function placedApp(
 describe('the workspace read on build routes', () => {
   test('offers every configured route, judged against the placed Target’s minimum level', async () => {
     const ctx = context();
-    const app = await placedApp(ctx, null); // unset, so the default L2 applies
+    const app = await placedApp(ctx, null);
 
     const result = await getAppWorkspace({ name: app.appName }, ctx);
 
@@ -144,8 +138,6 @@ describe('the workspace read on build routes', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.workspace.buildRoute).toBe('managed');
-    // The read passes no App id to `buildRouteFor`, so the App's choice does
-    // not narrow what it can switch to.
     expect(
       result.value.workspace.buildRouteOptions.map((option) => option.name),
     ).toEqual(['hosted', 'managed', 'local']);

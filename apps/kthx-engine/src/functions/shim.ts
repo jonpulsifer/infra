@@ -1,16 +1,5 @@
-/**
- * Adapts the Functions Framework's Express to a `fetch` handler, so both
- * surfaces run the same source. A string: it only runs inside the archive.
- *
- * ponytail: `env` is all of `process.env`, the runtime's variables included.
- */
-
 export const SHIM_ENTRY_POINT = 'fn';
 
-/**
- * Interpolated into the shim so the package's import scanner does not read it
- * as an undeclared dependency.
- */
 const FRAMEWORK = '@google-cloud/functions-framework';
 
 const FRAMEWORK_RANGE = '^5';
@@ -41,10 +30,6 @@ ff.http('${SHIM_ENTRY_POINT}', async (req, res) => {
 });
 `;
 
-/**
- * `type: module` because the author writes ESM; read as CommonJS, every
- * function fails on its first import.
- */
 export function packageJson(id: string): string {
   return `${JSON.stringify(
     {

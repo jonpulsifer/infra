@@ -1,7 +1,3 @@
-/**
- * Creates a Component. The schema, not the handler, refuses a field from another
- * kind, such as `schedule` on a service.
- */
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { apps, components } from '../../db/schema.ts';
@@ -13,7 +9,6 @@ import { newComponentRefusal, withNamingLock } from '../apps/names.ts';
 import { type Command, failed, ok } from '../types.ts';
 import { argv } from './command.ts';
 
-/** A DNS label, because the name appears in canonical hostnames. */
 const componentName = z
   .string()
   .trim()
@@ -24,7 +19,6 @@ const componentName = z
     'must be lowercase letters, digits and hyphens',
   );
 
-/** Checked for shape only: the platform's cron evaluates it, never core. */
 export const cronExpression = z
   .string()
   .trim()
@@ -38,7 +32,6 @@ const common = {
   name: componentName,
   reach: z.enum(['none', 'private', 'public']).default('private'),
   auth: z.enum(['none', 'proxy']).default('proxy'),
-  /** Optional, unlike the edit: a new Component has no entrypoint to half-change. */
   command: argv.nullable().optional(),
   args: argv.nullable().optional(),
 };
@@ -49,7 +42,6 @@ export const createComponentInput = z
       .object({
         ...common,
         kind: z.literal('service'),
-        /** False for a queue worker. */
         expose: z.boolean().default(true),
       })
       .strict(),
@@ -63,15 +55,10 @@ export const createComponentInput = z
       .object({
         ...common,
         kind: z.literal('job'),
-        /** Absent means unscheduled, which renders as a suspended CronJob. */
         schedule: cronExpression.optional(),
       })
       .strict(),
   ])
-  /**
-   * A proxy filter needs a route to sit on. `setComponentReach` applies the same
-   * {@link authHasARoute} rule.
-   */
   .refine(authHasARoute, { error: AUTH_NEEDS_A_ROUTE, path: ['auth'] });
 
 export type CreateComponentInput = z.infer<typeof createComponentInput>;
@@ -139,10 +126,6 @@ const create: Command<CreateComponentInput, CreateComponentResult> = async (
   });
 };
 
-/**
- * A website always exposes. A job is `null`: it does not serve, and `false`
- * would mean it chose not to.
- */
 function exposeFor(input: CreateComponentInput): boolean | null {
   switch (input.kind) {
     case 'service':

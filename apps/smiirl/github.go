@@ -9,15 +9,12 @@ import (
 	"time"
 )
 
-// A var so tests can point it at a stub.
 var githubAPI = "https://api.github.com"
 
-// GitHub allows ten unauthenticated searches a minute, far above this rate.
 var githubEvery = 5 * time.Minute
 
 var githubClient = &http.Client{Timeout: 10 * time.Second}
 
-// Both searches work unauthenticated, so no token is sent.
 func githubCount(user, what string) (int, error) {
 	path, q := "/search/commits", "author:"+user
 	if what == "prs" {
@@ -27,7 +24,6 @@ func githubCount(user, what string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// GitHub rejects a request with no User-Agent.
 	req.Header.Set("User-Agent", "smiirl (github.com/jonpulsifer/infra)")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := githubClient.Do(req)

@@ -44,8 +44,6 @@ import { serif } from './ui';
 const AXIS_W = 44;
 const X_BAND = 18;
 
-// Small charts for the inspector ---------------------------------------------------
-
 export function Sparkline({
   values,
   width,
@@ -264,8 +262,6 @@ export function SeriesChart({
   );
 }
 
-// Scales ----------------------------------------------------------------------
-
 function niceTicks(min: number, max: number, count = 4) {
   const span = max - min || Math.abs(max) || 1;
   const raw = span / count;
@@ -350,11 +346,6 @@ function Grid({
   );
 }
 
-/**
- * The one Tab stop of a chart whose marks are pointer targets only. It takes
- * no pointer events; focus hands the reader its lead subject, then h and l
- * step and Enter pins (the reader owns those keys).
- */
 function FocusStop({
   width,
   height,
@@ -392,7 +383,6 @@ function FocusStop({
   );
 }
 
-/** Says what the inspector now shows, for a screen reader. */
 function Announce({ text }: { text: string }) {
   return (
     <span className="sr-only" aria-live="polite">
@@ -400,8 +390,6 @@ function Announce({ text }: { text: string }) {
     </span>
   );
 }
-
-// I. Net worth: diverging stack, total line, right-edge labels ---------------
 
 export function NetWorthStack({
   points,
@@ -675,8 +663,6 @@ export function NetWorthStack({
   );
 }
 
-// II. Where the money went -----------------------------------------------------
-
 type N = SankeyNode<FlowNode, FlowLink>;
 type L = SankeyLink<FlowNode, FlowLink>;
 
@@ -702,7 +688,6 @@ export function SankeyFlow({
   income: number;
   pal: Palette;
   active: Subject | null;
-  /** What focus shows first. */
   lead: Subject | null;
   onHover: (s: Subject | null) => void;
   onPick: (s: Subject) => void;
@@ -934,8 +919,6 @@ function announceNode(nodes: N[], active: Subject | null) {
   const n = nodes.find((x) => sameSubject(nodeSubject(x.id), active));
   return n ? `${n.name}, ${magnitude(n.value ?? 0, false)}` : '';
 }
-
-// V. Cash flow: paired columns, net as a line on the same axis -----------------
 
 export type FlowRow = {
   month: string;

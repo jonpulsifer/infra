@@ -23,7 +23,6 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden transcript fixture")
 
-// apps/fml-attest's tests verify this same file, so writer and reader cannot drift.
 const goldenPath = "../testdata/transcript.example.json"
 
 func TestChain(t *testing.T) {
@@ -52,8 +51,6 @@ func TestChain(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	// Each prev is the previous entry's digest, and each entry's bytes hash to
-	// the head returned when it was appended.
 	prev := genesis
 	for i, e := range doc.Entries {
 		var got struct {
@@ -75,7 +72,6 @@ func TestChain(t *testing.T) {
 }
 
 func TestShardCheckIsStable(t *testing.T) {
-	// Pinned, so a change to the tag or the construction fails here.
 	const wantZero = "650073a5dfe8c506fb77fa5f970ee7074a85d60b5b4bff9094c7de5955babca3"
 	if got := ShardCheck(make([]byte, 32)); got != wantZero {
 		t.Fatalf("ShardCheck(zero32) = %s, want %s", got, wantZero)
@@ -91,8 +87,6 @@ func TestBytesRefusesAnEmptyTranscript(t *testing.T) {
 	}
 }
 
-// Regenerate with `go test ./transcript -update`. The fixture uses SPEC.md's
-// vector A, so a reader can check every key in it by hand.
 func TestGoldenTranscript(t *testing.T) {
 	got, err := buildRehearsal(t)
 	if err != nil {
@@ -115,7 +109,6 @@ func TestGoldenTranscript(t *testing.T) {
 	}
 }
 
-// SPEC.md's vector A, verbatim.
 const (
 	vecMaster       = "0000000000000000000000000000000000000000000000000000000000000000"
 	vecInfraSecret  = "4f48ab1c12e7fb032b6293447491ce8e7811f0f198dbc6246bbeef5e235b6d37"
@@ -175,8 +168,6 @@ func buildRehearsal(t *testing.T) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Fixture bytes carry no entropy, so the fixture claims none and, per the
-	// witness floor, publishes no witness digest.
 	kernel := entropy.Source{Label: "kernel-csprng", Bytes: bytes.Repeat([]byte{0x5a}, 32)}
 	if _, err := tr.Append(StepEntropy, Entropy{
 		Mix: "fml-entropy-mix-v1",
@@ -197,8 +188,6 @@ func buildRehearsal(t *testing.T) ([]byte, error) {
 		return nil, err
 	}
 
-	// Derive the identifier, never transcribe it: a wrong one makes a correct
-	// plate fail its check.
 	for _, s := range []struct {
 		secret            string
 		bytes             string
@@ -276,8 +265,6 @@ func buildRehearsal(t *testing.T) ([]byte, error) {
 	return tr.Bytes()
 }
 
-// mintCA uses the ceremony's own deterministic profile, so the fixture holds the
-// certificates a real ceremony mints.
 func mintCA(t *testing.T, seedHex, cn string, parent *x509.Certificate, parentSeedHex string) []byte {
 	t.Helper()
 	key := ed25519.NewKeyFromSeed(mustHex(t, seedHex))

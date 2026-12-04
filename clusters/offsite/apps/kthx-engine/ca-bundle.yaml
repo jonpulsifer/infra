@@ -1,16 +1,10 @@
 ---
-# The one file NODE_EXTRA_CA_CERTS names, so every CA a Target presents is in
-# this key. Written by the Talos secrets bundle runbook
-# (docs/runbooks/make-a-talos-secrets-bundle.md); do not hand-edit.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: kthx-engine-ca-bundle
   namespace: kthx-engine
 data:
-  # offsite's and folly's pins, clusters/<site>/config/kubernetes-ca.pem:
-  # no apiserver sends intermediates, and the runtime trusts only a path to a
-  # self-signed root.
   ca.crt: |
     -----BEGIN CERTIFICATE-----
     MIIBijCCATCgAwIBAgIRALD5GywylacTrhbwbKxEXQkwCgYIKoZIzj0EAwIwFTET

@@ -1,7 +1,3 @@
-/**
- * Reconnecting browser clients for the WebSocket streams. Paths and message
- * types come from `./stream-path.ts`, since `streams.ts` pulls in the database.
- */
 import { readSession } from './auth-client.ts';
 import { markReconnecting, markSettled } from './connection-status.ts';
 import { reportSessionExpired } from './session-events.ts';
@@ -26,13 +22,10 @@ export type SocketFactory = (url: string) => BrowserSocket;
 interface SubscribeOptions {
   readonly createSocket?: SocketFactory;
   readonly retryMs?: number;
-  /** The default treats a network failure as signed in and keeps retrying. */
   readonly checkSession?: () => Promise<boolean>;
 }
 
-/** The consecutive drop at which a reconnect first checks the session. */
 const CONSECUTIVE_DROPS_BEFORE_SESSION_CHECK = 3;
-/** Caps the backoff, so a long outage settles into a slow poll. */
 const MAX_RETRY_MS = 8_000;
 
 const browserSocket: SocketFactory = (url) =>
@@ -50,7 +43,6 @@ function backoff(attempt: number, base: number): number {
   return Math.min(base * 2 ** (attempt - 1), MAX_RETRY_MS);
 }
 
-/** `attempt` counts drops from 1 since the last healthy message. */
 function scheduleReconnect(params: {
   readonly id: symbol;
   readonly options: SubscribeOptions;
@@ -60,15 +52,12 @@ function scheduleReconnect(params: {
   readonly setRetry: (handle: ReturnType<typeof setTimeout>) => void;
 }): void {
   const { id, options, attempt, reconnect, giveUp, setRetry } = params;
-  // The banner waits for a second drop: one that reconnects inside its backoff
-  // is a blip.
   if (attempt > 1) markReconnecting(id);
   const delay = backoff(attempt, options.retryMs ?? 500);
   if (attempt < CONSECUTIVE_DROPS_BEFORE_SESSION_CHECK) {
     setRetry(setTimeout(reconnect, delay));
     return;
   }
-  // A failed handshake exposes no status, so a 401 shows only in the session.
   const checkSession = options.checkSession ?? stillSignedIn;
   setRetry(
     setTimeout(() => {
@@ -149,7 +138,6 @@ export function subscribeRuntime(
   input: {
     readonly componentId: string;
     readonly targetId: string;
-    /** A job run to stream in place of the live tail. */
     readonly execution?: string;
   },
   onMessage: (message: RuntimeStreamMessage) => void,
@@ -174,14 +162,11 @@ export function subscribeRuntime(
     socket = createSocket(streamUrl(`${RUNTIME_STREAM_PATH}?${query}`));
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data) as RuntimeStreamMessage;
-      // Only output proves the socket healthy: the server closes after the
-      // other kinds, and resetting on those would reconnect at full speed.
       if (message.kind === 'stream') {
         cursor = message.cursor;
         attempts = 0;
         markSettled(id);
       }
-      // Nothing runs on that Target. The screen's own re-read notices a change.
       if (message.kind === 'none') {
         stopped = true;
         markSettled(id);
@@ -217,7 +202,6 @@ export function subscribeRuntime(
   };
 }
 
-/** No cursor: a reconnect reopens the tail from now, skipping the drop. */
 export function subscribeFunctionLog(
   input: { readonly name: string },
   onMessage: (message: FunctionLogStreamMessage) => void,

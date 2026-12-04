@@ -1,12 +1,9 @@
 ---
-# Read-only discovery for the readiness checklist and for connecting a cluster.
-# Left unbound, the probe returns empty lists and the operator types each field.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: kthx-engine-target-discovery
 rules:
-  # `list` lets the connect screen offer any namespace, not only kthx-apps.
   - apiGroups:
       - ""
     resources:
@@ -21,7 +18,6 @@ rules:
     verbs:
       - get
       - list
-  # Both kinds, since an installation's `charts.app` may name either.
   - apiGroups:
       - source.toolkit.fluxcd.io
     resources:
@@ -29,7 +25,6 @@ rules:
       - ocirepositories
     verbs:
       - list
-  # Feeds `platform.gateway` and `platform.dns.privateAddress`.
   - apiGroups:
       - gateway.networking.k8s.io
     resources:
@@ -43,8 +38,6 @@ rules:
     verbs:
       - create
 ---
-# Cluster-wide because each App has its own namespace. It grants no `secrets`,
-# and the datastore rules stay a namespaced Role below.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -61,8 +54,6 @@ rules:
       - list
       - patch
       - watch
-  # RBAC cannot scope these verbs to runtime App names, so `sweepApp` deletes
-  # only namespaces whose `app.kubernetes.io/managed-by` label is `kthx-engine` or `spindrift`.
   - apiGroups:
       - ""
     resources:
@@ -86,7 +77,6 @@ rules:
       - pods/log
     verbs:
       - get
-  # Release verdicts read only the workloads and routes of placed Components.
   - apiGroups:
       - apps
     resources:
@@ -106,8 +96,6 @@ rules:
       - externalsecrets
     verbs:
       - list
-  # Runs start from a CronJob's `jobTemplate`, and the CronJob prunes its Jobs.
-  # Reads go by label selector, so `list` without `get`.
   - apiGroups:
       - batch
     resources:
@@ -122,7 +110,6 @@ rules:
     verbs:
       - create
 ---
-# `CHART_SOURCE` for the OCI form, scoped to its one object.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -138,8 +125,6 @@ rules:
     verbs:
       - get
 ---
-# DNSEndpoints for vanity names of Targets with no cluster, such as Vercel.
-# Bound only where an installation runs, so other Targets carry no binding.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -156,8 +141,6 @@ rules:
       - get
       - patch
 ---
-# Datastores live only in `kthx-datastores`. An apply that creates needs
-# `create` beside `patch`; reads use stored names, so no `list` or `watch`.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -174,8 +157,6 @@ rules:
       - delete
       - get
       - patch
-  # Finds the one store in backup/ that a Postgres Datastore archives to. The
-  # engine never writes it.
   - apiGroups:
       - barmancloud.cnpg.io
     resources:
@@ -191,15 +172,12 @@ rules:
       - delete
       - get
       - patch
-  # Confirms the Valkey operator's `valkey-<name>` Service before reporting LIVE.
-  # No `secrets`: ESO or the kubelet reads `<cluster>-app` for the App.
   - apiGroups:
       - ""
     resources:
       - services
     verbs:
       - get
-  # Shows the admission refusal under an operator that still reports progress.
   - apiGroups:
       - ""
     resources:
@@ -207,8 +185,6 @@ rules:
     verbs:
       - get
       - list
-  # Per-Datastore allow rules. This can also touch the Flux-owned floor in
-  # networkpolicy.yaml, which Flux restores on its next reconcile.
   - apiGroups:
       - networking.k8s.io
     resources:
@@ -219,7 +195,6 @@ rules:
       - get
       - patch
 ---
-# `CHART_SOURCE` for the repository form, when `charts.app` names a path.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

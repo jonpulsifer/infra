@@ -1,7 +1,3 @@
-/**
- * HandsEnv and HandsLink against the real daemon on pipes: pi's
- * ExecutionEnv semantics, and what happens when the daemon stops answering.
- */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,7 +53,6 @@ afterEach(cleanUp);
 
 const C = BACKGROUND_CONTEXT;
 
-/** The lease a turn would give: the link's client, or why there is none. */
 class LinkLease implements LeaseAccess {
   gate: Promise<void> | null = null;
   failure: LeaseFailure | null = null;
@@ -145,7 +140,6 @@ function aborting(): { context: Context; abort: () => void } {
   };
 }
 
-/** A result with the run's root path swapped out and the clock readings dropped. */
 function shape(result: unknown, root: string): unknown {
   const swap = (value: unknown): unknown => {
     if (typeof value === 'string') return value.replaceAll(root, '<root>');
@@ -167,12 +161,10 @@ function shape(result: unknown, root: string): unknown {
   return swap(result);
 }
 
-/** What a tail-keeping reader holds: the last 2000 lines, as the daemon's view drops the final newline. */
 function tailOf(text: string): string {
   return text.replace(/\n$/, '').split('\n').slice(-2000).join('\n');
 }
 
-/** One script, run the same way against any env rooted at `root`. */
 async function script(env: ExecutionEnv, root: string): Promise<unknown[]> {
   const out: unknown[] = [];
   const note = (label: string, result: unknown) =>
@@ -268,8 +260,6 @@ async function script(env: ExecutionEnv, root: string): Promise<unknown[]> {
     note('dir reader', dir);
   }
   note('exec argv', await exec(['printf', '%s|', "it's", 'a b', '$HOME']));
-  // stdout and stderr are separate pipes; either may arrive first. Compare
-  // their content without assuming a cross-pipe order.
   const mixed = await exec('echo hi; echo err >&2; exit 3');
   note('exec', { ...mixed, text: mixed.text.split('\n').sort().join('\n') });
   note(
@@ -293,7 +283,6 @@ async function script(env: ExecutionEnv, root: string): Promise<unknown[]> {
 
 describe('HandsEnv', () => {
   test('answers a script as pi’s NodeExecutionEnv does', async () => {
-    // Roots of one length, so byte counts of printed paths agree.
     const local = tempDir('local');
     const expected = await script(new NodeExecutionEnv({ cwd: local }), local);
     const { env, cwd } = setup({ cwd: tempDir('hands') });
@@ -545,7 +534,6 @@ describe('HandsLink', () => {
     expect(found.ok && found.value).toBe(true);
     expect(epochs()).toEqual([expect.any(Number), ahead + 1]);
     expect(metrics.connects.map((c) => c.result)).toEqual(['superseded', 'ok']);
-    // The newer daemon kills the one it took over from.
     await until(() => !alive(owner.proc.pid));
   });
 
@@ -718,7 +706,6 @@ describe('a pi harness on the hands', () => {
   });
 });
 
-/** A stream that answers `hello` as `hello` says and ignores everything else. */
 function scripted(hello: Partial<Hello>): ExecStream {
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -746,7 +733,6 @@ function scripted(hello: Partial<Hello>): ExecStream {
   };
 }
 
-/** An exec whose binary is missing: it fails before it says anything. */
 function failing(): ExecStream {
   return {
     stdout: new ReadableStream<Uint8Array>({

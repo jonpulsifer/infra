@@ -11,14 +11,11 @@ import (
 	"unicode/utf16"
 )
 
-// Partition type GUIDs the steps look for.
 const (
 	TypeESP       = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 	TypeLinuxRoot = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
 )
 
-// Partition is one used entry of a GUID partition table. Number counts from
-// 1 in table order, as the kernel numbers partitions.
 type Partition struct {
 	Number      int
 	Type        string
@@ -27,7 +24,6 @@ type Partition struct {
 	Name        string
 }
 
-// GPT is the primary partition table of a disk.
 type GPT struct {
 	SectorSize   int
 	AlternateLBA uint64
@@ -35,15 +31,11 @@ type GPT struct {
 	Partitions   []Partition
 }
 
-// guid renders a GPT GUID, whose first three fields are little-endian, as
-// lower-case text.
 func guid(b []byte) string {
 	return fmt.Sprintf("%08x-%04x-%04x-%x-%x",
 		binary.LittleEndian.Uint32(b[0:4]), binary.LittleEndian.Uint16(b[4:6]), binary.LittleEndian.Uint16(b[6:8]), b[8:10], b[10:16])
 }
 
-// ReadGPT reads the primary GPT of a disk with the sector size, checking the
-// header's and the entries' CRC32.
 func ReadGPT(r io.ReaderAt, sectorSize int) (GPT, error) {
 	if sectorSize < 512 {
 		return GPT{}, fmt.Errorf("sector size %d", sectorSize)
@@ -104,7 +96,6 @@ func ReadGPT(r io.ReaderAt, sectorSize int) (GPT, error) {
 	return g, nil
 }
 
-// OfType is the first partition whose type GUID is t.
 func (g GPT) OfType(t string) (Partition, bool) {
 	for _, p := range g.Partitions {
 		if strings.EqualFold(p.Type, t) {
@@ -114,7 +105,6 @@ func (g GPT) OfType(t string) (Partition, bool) {
 	return Partition{}, false
 }
 
-// Named is the first partition with the GPT name.
 func (g GPT) Named(name string) (Partition, bool) {
 	for _, p := range g.Partitions {
 		if p.Name == name {
@@ -124,13 +114,10 @@ func (g GPT) Named(name string) (Partition, bool) {
 	return Partition{}, false
 }
 
-// Bytes is the partition's offset and length on the disk.
 func (p Partition) Bytes(sectorSize int) (offset, length int64) {
 	return int64(p.First) * int64(sectorSize), int64(p.Last-p.First+1) * int64(sectorSize)
 }
 
-// BackupAtEnd says whether the backup header sits on the disk's last
-// sector, which a disk image written to a larger disk leaves short of.
 func (g GPT) BackupAtEnd(diskBytes int64) bool {
 	return int64(g.AlternateLBA+1)*int64(g.SectorSize) == diskBytes
 }

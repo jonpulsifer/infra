@@ -1,7 +1,4 @@
 ---
-# The slinky.slurm.net CRDs: Controller, NodeSet, LoginSet, RestApi,
-# Accounting and Token. Their own release, so an operator upgrade cannot
-# drop them.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

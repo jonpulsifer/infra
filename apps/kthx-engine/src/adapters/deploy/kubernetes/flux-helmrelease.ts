@@ -1,4 +1,3 @@
-/** The Flux delivery flavour: a `HelmRelease` applied through the API. */
 import type { FailureReason } from '../contract.ts';
 import type { KubernetesObject } from './api.ts';
 import type { DeliveryStatus } from './status.ts';
@@ -28,29 +27,16 @@ export function chartSourceKind(
 }
 
 export interface HelmReleaseSpec {
-  /** One per Component and Target, so a re-deploy is an upgrade. */
   name: string;
-  /** Where the `HelmRelease` object lives. */
   namespace: string;
-  /** The namespace the release's workloads run in. */
   targetNamespace: string;
-  /** The installation manifest's App chart reference. */
   chart: string;
-  /** Its kind follows from `chart`. */
   sourceRef: { name: string; namespace: string };
   labels: Record<string, string>;
   values: Record<string, unknown>;
-  /** Bounds each Helm action, the release and its remediation alike. */
   timeout?: string;
 }
 
-/**
- * `retries: 0` because core owns reconciliation: controller retries would put
- * attempts nobody asked for on the timeline. The last failure is still
- * remediated, or a failed release would start serving once its cause cleared,
- * long after its verdict said otherwise: an upgrade rolls back to the release
- * that served, and an install is uninstalled.
- */
 export function helmRelease(spec: HelmReleaseSpec): KubernetesObject {
   const source = chartSourceKind(spec.chart);
   const sourceRef = {
@@ -70,11 +56,7 @@ export function helmRelease(spec: HelmReleaseSpec): KubernetesObject {
       interval: '10m',
       releaseName: spec.name,
       targetNamespace: spec.targetNamespace,
-      // No `install.createNamespace`: it takes no labels, so the adapter
-      // creates the namespace.
       storageNamespace: spec.targetNamespace,
-      // Flux refuses both forms at once, and `chart.spec.sourceRef` cannot name
-      // an `OCIRepository`. On a switch, server-side apply prunes the old form.
       ...(source === OCI_REPOSITORY
         ? { chartRef: sourceRef }
         : {
@@ -116,10 +98,6 @@ function condition(object: KubernetesObject, type: string): Condition | null {
   return conditions(object).find((entry) => entry.type === type) ?? null;
 }
 
-/**
- * Only reasons decidable from the `HelmRelease` alone. `InstallFailed` needs
- * pods to tell a crash loop from a failed pull, so it is absent.
- */
 const REASONS: Record<string, FailureReason> = {
   ArtifactFailed: 'ARTIFACT_UNAVAILABLE',
   ChartPullFailed: 'ARTIFACT_UNAVAILABLE',
@@ -138,8 +116,6 @@ export function helmReleaseStatus(object: KubernetesObject): DeliveryStatus {
     object.status as { observedGeneration?: number } | undefined
   )?.observedGeneration;
 
-  // Flux has not observed this generation, and its stale `Ready` would show
-  // a broken re-deploy green before anything was tried.
   if (ready === null || (generation !== undefined && observed !== generation)) {
     return { phase: 'APPLYING', detail: ready?.message };
   }

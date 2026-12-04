@@ -1,14 +1,10 @@
 ---
-# A wedged Gateway controller leaves every condition True; only generation
-# against observedGeneration shows it. Each cluster's kube-prometheus.yaml loads this.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: kube-state-metrics-gateway-api
   namespace: monitoring
 data:
-  # The chart passes this key by name. kube-state-metrics reads it only at
-  # startup, so an edit needs a pod restart.
   config.yaml: |
     spec:
       resources:
@@ -75,9 +71,6 @@ spec:
   groups:
     - name: gateway-api
       rules:
-        # `unless` catches a route never given status, the subtraction a lagging
-        # one. `>` binds tighter than `unless` and `or`. The arms return different
-        # values, so annotations must not template `$value`.
         - alert: HTTPRouteNotReconciled
           expr: |
             kube_customresource_httproute_generation
@@ -88,7 +81,6 @@ spec:
               - on (namespace, name) group_left ()
             min by (namespace, name) (kube_customresource_httproute_observed_generation)
               > 0
-          # Cilium programs a healthy route in seconds.
           for: 10m
           labels:
             severity: warning
@@ -113,8 +105,6 @@ spec:
             message: "Gateway {{ $labels.namespace }}/{{ $labels.name }} has not been reconciled by its controller"
             description: "The Gateway's listeners, addresses or TLS config have moved past what the controller last programmed, while its Programmed condition still reports the older generation as True. Same first check as HTTPRouteNotReconciled: the leader cilium-operator."
 
-        # The deadman for both families, which can vanish separately. `absent()`
-        # carries no labels, so the alert cannot name the missing family.
         - alert: GatewayAPIMetricsMissing
           expr: absent(kube_customresource_httproute_generation) or absent(kube_customresource_gateway_generation)
           for: 15m

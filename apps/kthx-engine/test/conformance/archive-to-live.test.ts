@@ -1,8 +1,3 @@
-/**
- * Upload, build, deploy and observe on a clean database, asserting the rows
- * each step writes. Only the cloud, the builder and the cluster are fakes.
- */
-
 import { describe, expect, test } from 'bun:test';
 import { gzipSync } from 'node:zlib';
 import { asc, eq } from 'drizzle-orm';
@@ -54,15 +49,10 @@ const baseManifest = await fixtureManifest();
 
 const FROZEN = new Date('2026-08-03T12:00:00.000Z');
 
-/** Gzip bytes are enough: the upload boundary never opens the tar. */
 const ARCHIVE = new Uint8Array(
   gzipSync(new TextEncoder().encode('a tarball, as far as the boundary reads')),
 );
 
-/**
- * STS answers `access_token` and `generateAccessToken` answers `accessToken`.
- * Answering both keys everywhere would hide a wrong pairing.
- */
 function fakeCloud(): {
   fetch: (request: Request) => Promise<Response>;
   readonly writes: string[];
@@ -102,7 +92,6 @@ async function installation(options: { sourceCommit?: string } = {}) {
     displayName: operator!.displayName,
   };
 
-  // Capable and healthy, so no placement exclusion rule applies.
   const offsiteVessel = await insertVessel(db, 'kubernetes', {
     name: 'offsite',
   });
@@ -142,8 +131,6 @@ async function installation(options: { sourceCommit?: string } = {}) {
     store: () => null,
     repository: () => null,
     source: () => ({
-      // The same depot and address shape as an upload, so dispatch signs both
-      // the same way.
       async stageRepository(input) {
         return {
           digest: `sha256:${'b'.repeat(64)}`,
@@ -226,7 +213,6 @@ async function upload(
   };
 }
 
-/** Edits go through `saveCreationDraft` so its guard and revalidation run. */
 async function createThroughDraft(
   context: CommandContext,
   edit: (draft: Awaited<ReturnType<typeof startCreationDraft>>) => unknown,
@@ -275,7 +261,6 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
       `sha256:${new Bun.CryptoHasher('sha256').update(ARCHIVE).digest('hex')}`,
     );
     expect(staged.body.value.size).toBe(ARCHIVE.byteLength);
-    // An `upload://` handle would mean the pod's own disk.
     expect(staged.body.value.location).toBe(
       `gs://example-source-bucket/${bundleDigest.slice('sha256:'.length)}.tgz`,
     );
@@ -284,7 +269,6 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
 
     const created = await createThroughDraft(context, (started) => {
       if (!started.ok) throw new Error('unreachable');
-      // Keeping the suggested Target deploys where placement chose.
       expect(started.value.draft.targetId).toBe(target.id);
       expect(started.value.draft.source).toMatchObject({ repo: '' });
       return {
@@ -322,8 +306,6 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
 
     expect(await runBuildPass(context)).toBe(1);
 
-    // The runner cannot fetch a `gs://` address, so dispatch hands it a signed
-    // HTTPS URL.
     expect(builder.built).toHaveLength(1);
     expect(builder.built[0]?.source.bundleDigest).toBe(bundleDigest);
     expect(builder.built[0]?.source.origin.type).toBe('archive');
@@ -349,11 +331,9 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
     const deployed = await deployApp({ name: created.appId }, context);
     expect(deployed.ok).toBe(true);
     if (!deployed.ok) return;
-    // The Build has an artifact, so deploying must not start a second Build.
     expect(deployed.value.phase).toBe('PENDING');
     expect(deployed.value.buildId).toBe(created.buildId);
     expect(deployed.value.deployId).not.toBeNull();
-    // Admission re-verifies the recorded signature before writing the intent.
     expect(supplyChain.signatureChecks.admissions).toHaveLength(1);
     expect(supplyChain.signatureChecks.admissions[0]?.artifactDigest).toBe(
       artifactDigest,
@@ -371,11 +351,9 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
       {
         deployId: deployed.value.deployId!,
         phase: 'LIVE',
-        // Core mints the canonical name for a cluster Target.
         url: 'https://depot-web.apps.example.test',
       },
     ]);
-    // The loop slows its cadence when nothing is unsettled.
     expect(pass.unsettled).toEqual([]);
 
     const [live] = await db
@@ -390,7 +368,6 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
     expect(live?.reason).toBeNull();
     expect(live?.driftedAt).toBeNull();
 
-    // A later deploy check-and-sets against this row.
     const [desired] = await db
       .select()
       .from(componentTargetDesired)
@@ -413,10 +390,8 @@ describe('Ticket 10 — an archive reaches a live HTTPS App on a clean database'
         driftDetail: null,
       },
     ]);
-    // Observing reports drift and never places anything.
     expect(cluster.applied).toHaveLength(1);
 
-    // One attempt-scoped log carries both the build and the deploy events.
     const events = await db
       .select()
       .from(attemptEvents)

@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// Done must stay reachable, or the guards are vacuously safe.
 func TestGuardedCutoverHasNoSafeOrderingThatBreaks(t *testing.T) {
 	p := Params{Guarded: true}
 	bad, done, visited := Search(p, 10)
@@ -54,8 +53,6 @@ func TestUnguardedCutoverIsReachablyBroken(t *testing.T) {
 	}
 }
 
-// sops-nix compares decrypted plaintext and the keys are unchanged, so a
-// rebuild restarts neither cfssl nor kube-controller-manager.
 func TestRebuildAloneLeavesCfsslAndKCMStale(t *testing.T) {
 	plan := []string{
 		"ceremony: mint anchors (pathLen 2 / 1)",
@@ -87,8 +84,6 @@ func TestRebuildAloneLeavesCfsslAndKCMStale(t *testing.T) {
 	}
 }
 
-// Keeping the cluster CA key lets Go clients verify under both anchor
-// generations. Rotating it breaks the plan: caFile and cfssl move at different times.
 func TestRotatingTheClusterCAKeyReintroducesTheWindow(t *testing.T) {
 	p := Params{Guarded: true, RotateClusterCAKey: true}
 	if _, err := Replay(p, RunbookPlan); err == nil {
@@ -103,8 +98,6 @@ func TestRotatingTheClusterCAKeyReintroducesTheWindow(t *testing.T) {
 	t.Logf("shortest trace to a lockout:\n%s", bad[0])
 }
 
-// post-rotate.sh for one cluster rewrites the shared anchors but only that
-// cluster's CA and chain. Only pki:verify notices, so the merge waits on it.
 func TestPostRotateForOneClusterLeavesTheTreeIncoherent(t *testing.T) {
 	plan := []string{
 		"ceremony: mint anchors (pathLen 2 / 1)",
@@ -127,8 +120,6 @@ func TestPostRotateForOneClusterLeavesTheTreeIncoherent(t *testing.T) {
 	}
 }
 
-// Go anchors on the published cluster CA, so kubectl, Flux and Prometheus stay
-// green on pathLen:0 anchors. Only full-path validators and pki:verify refuse them.
 func TestPathLenZeroAnchorsAreCaughtOnlyByVerify(t *testing.T) {
 	prefix := []string{
 		"ceremony: mint anchors (pathLen 0 — the Go zero value)",

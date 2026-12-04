@@ -28,10 +28,6 @@ import {
 } from './project-store';
 import type { Webhook } from './types';
 
-// slingshot/{slug} holds a project and its counters, its webhooks subcollection
-// the buffer, and slingshot/_meta the global counters. The feed etag is
-// webhooksUpdatedAt and the stats etag _meta.updatedAt, both in ms.
-
 const META_DOC_ID = '_meta';
 
 interface ProjectDoc extends DocumentData {
@@ -142,8 +138,6 @@ export class FirestoreProjectStore implements ProjectStore {
 
     const removedCount = asNumber((snap.data() as ProjectDoc).webhookCount, 0);
 
-    // Deleting a document leaves its subcollection behind, so the batch deletes
-    // each webhook too.
     const webhooks = await this.webhooksRef(slug).get();
     const batch = this.db.batch();
     for (const doc of webhooks.docs) {
@@ -164,10 +158,8 @@ export class FirestoreProjectStore implements ProjectStore {
     const metaRef = this.metaRef();
 
     await this.db.runTransaction(async (tx) => {
-      // Firestore transactions require every read before any write.
       const projectSnap = await tx.get(projectRef);
       const metaSnap = await tx.get(metaRef);
-      // Older than the newest MAX - 1, so the buffer holds MAX after the append.
       const overflow = await tx.get(
         webhooksRef
           .orderBy('timestamp', 'desc')
@@ -178,8 +170,6 @@ export class FirestoreProjectStore implements ProjectStore {
       const now = Date.now();
       const projectData = (projectSnap.data() || {}) as ProjectDoc;
       const currentCount = asNumber(projectData.webhookCount, 0);
-      // Capped to match the retained documents, so _meta.totalWebhooks stays
-      // the sum of the project counts.
       const nextCount = Math.min(currentCount + 1, MAX_WEBHOOKS);
       const countDelta = nextCount - currentCount;
 
@@ -374,8 +364,6 @@ export class FirestoreProjectStore implements ProjectStore {
       : null;
   }
 
-  // Best effort: a credentials failure here must not fail the delete or clear
-  // that called it.
   private async adjustGlobalTotals({
     webhookDelta = 0,
     projectDelta = 0,

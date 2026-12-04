@@ -1,13 +1,3 @@
-/**
- * The voice lane: the model calls behind one spoken turn, with the call's
- * transcript as the whole context. The model may call the call's tools; each
- * round of calls runs in mate's own process and the answers go back for the
- * next round, a few rounds at most, all within one time budget. Text the
- * model says before a tool call is spoken while the tool runs. A turn that
- * stays silent too long opens with a filler, and a tool round the model
- * starts without a word opens with an acknowledgement, so the caller hears
- * that mate heard.
- */
 import {
   type Api,
   type AssistantMessage,
@@ -27,14 +17,11 @@ import type { VoiceTool } from './voice-tools.ts';
 
 export const VOICE_PROMPT = `You are mate, speaking aloud in a Discord voice call with the owner of this homelab. Your words are read out by a text-to-speech voice in the owner's own voice.
 Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
-You have a few tools. Say a few words before calling one, and keep the answer short after it. When the owner asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to a text thread through start_task: the first call records the task, you read it back and ask for a yes, and after the owner says yes you call start_task again. When the owner is not alone in the channel, start_task refuses; say so and move on. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn. Others in the channel may talk to you: their lines come as "Name: words", so answer them by name. Only the owner can ask you for work or a lookup; if someone else asks, say the owner has to ask, and do not call a tool for them.`;
+You have a few tools. Say a few words before calling one, and keep the answer short after it. When the owner asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to a text thread through start_task: the first call records the task, you read it back and ask for a yes, and after the owner says yes you call start_task again. When the owner is not alone in the channel, start_task refuses; say so and move on. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn. When a task finishes or the owner asks how it went, tell them the actual result from the task or task_status aloud, including useful numbers such as temperature and wind for weather. Do not tell them to check the thread unless the result is unavailable. Others in the channel may talk to you: their lines come as "Name: words", so answer them by name. Only the owner can ask you for work or a lookup; if someone else asks, say the owner has to ask, and do not call a tool for them.`;
 
-/** Rounds of tool calls in one spoken turn. */
 export const TOOL_ROUNDS = 3;
 
-/** Said when the model is slow to start; flat, never eager. */
 export const FILLERS = ['Hmm.', 'Let me think.', 'One sec.', 'Right.'];
-/** Said when a tool round starts before the model has said a word. */
 export const TOOL_ACK = 'On it.';
 export const FILLER_MS = 1_200;
 const LATE = Symbol('late');
@@ -43,9 +30,7 @@ export interface ModelVoiceLaneOptions {
   models: Pick<Models, 'streamSimple'>;
   model: Model<Api>;
   thinking: ThinkingLevel;
-  /** The whole reply, first token included, tool rounds included. */
   timeoutMs: number;
-  /** Silence before the first word that earns a filler; 0 for none. */
   fillerMs?: number;
   log: Log;
 }
@@ -59,7 +44,6 @@ const NO_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-/** The transcript as pi messages: what was heard, and what mate said. */
 function messages(turns: readonly Turn[], model: Model<Api>): Message[] {
   const now = Date.now();
   return turns.map((turn, index): Message => {
@@ -85,7 +69,6 @@ function messages(turns: readonly Turn[], model: Model<Api>): Message[] {
   });
 }
 
-/** `next`'s value, or `LATE` once `ms` pass first. */
 async function within<T>(
   next: Promise<T>,
   ms: number,
@@ -141,7 +124,6 @@ export function modelVoiceLane(options: ModelVoiceLaneOptions): VoiceLane {
       let first: number | null = null;
       let calls = 0;
       const fillers = say.fillers ?? true;
-      // Anything said yet: the model's words, a filler or the acknowledgement.
       let heard = false;
       let filler = false;
       let ack = false;
@@ -205,7 +187,6 @@ export function modelVoiceLane(options: ModelVoiceLaneOptions): VoiceLane {
           }
         }
         if (pending.length === 0) break;
-        // The whole assistant message, tool calls included, for the next round.
         history.push(await stream.result());
         for (const call of pending) {
           if (signal.aborted) return;

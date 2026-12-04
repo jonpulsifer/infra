@@ -11,16 +11,11 @@ cameras:
     mac: d4:9c:dd:90:48:82
     dev-id: 2051
 
-# Adopted UniFi switches that bootstrap.tf imports by MAC.
 switches:
   USW 24 PoE:
     mac: 74:ac:b9:1a:fb:f2
     model: USL24P
 
-# Adopted UniFi access points that aps.tf imports by MAC. `roles` lists the AP
-# groups the AP belongs to; a WLAN is assigned to a group, never to an AP.
-# `where` is the AP's place on the property. The Beacon HD named Wart is
-# offline and is not declared.
 aps:
   Lab:
     mac: 70:a7:41:9e:e2:95
@@ -48,8 +43,6 @@ aps:
     roles: [people, things]
     band_steering: prefer_5g
     outdoor_mode: "on"
-    # Garden coverage. A 40 MHz cell on a quiet block is plenty for a phone
-    # outside and halves the footprint; min RSSI sends it home at the door.
     radios:
       - name: ra0
         radio: ng
@@ -77,12 +70,6 @@ aps:
     roles: [things]
     band_steering: "off"
     outdoor_mode: "off"
-    # The 5 GHz radio is off because it has never had a client here. The 2.4 GHz
-    # radio keeps auto power and a floor no client can fall below: the Tempest
-    # hub lives on it and a real floor drops it before it reports a signal, and
-    # it has no nearer 2.4 GHz radio until the Express 7's is enabled. The
-    # provider does not write min_rssi_enabled: false, so the floor stays
-    # enabled at the controller's default.
     radios:
       - name: ra0
         radio: ng
@@ -192,7 +179,6 @@ desktops:
   caldigit ts4:
     mac: 64:4b:f0:37:15:69
     ip: 4
-  # On `future`, so `ip` is an octet of FUTURE_CIDR.
   atomic:
     mac: a8:a1:59:42:16:1c
     dev-id: 2663
@@ -216,7 +202,6 @@ desktops:
   tinytower:
     mac: 78:24:af:3c:a4:67
     dev-id: 2663
-  # On `future`, so `ip` is an octet of FUTURE_CIDR.
   tallboy:
     mac: cc:28:aa:b2:50:a9
     network: future
@@ -332,7 +317,6 @@ iot:
   Tidbyt Office:
     mac: cc:db:a7:1e:14:88
 
-# `ip` is an octet of local.fml_cidr (Management); voip.tf reserves it.
 voip:
   cathy:
     mac: ec:e1:a9:cc:ee:fc

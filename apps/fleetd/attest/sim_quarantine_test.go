@@ -1,7 +1,5 @@
 //go:build cgo
 
-// A quarantine whose NetBox write failed still withdraws the identity, and
-// an unattended HookOS boot never quarantines.
 package attest
 
 import (
@@ -14,8 +12,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// NetBox mode with the quarantine's write failed: the service's own
-// quarantine beats NetBox's stale pass.
 func TestQuarantineStandsWhenItsNetBoxWriteFailed(t *testing.T) {
 	f := newFakeNetBox(t)
 	h := newHarness(t, harnessOpts{inventory: emptyInventory, netbox: f})
@@ -41,8 +37,6 @@ func TestQuarantineStandsWhenItsNetBoxWriteFailed(t *testing.T) {
 	}
 }
 
-// activeTestbox is a node that passed and runs: active in NetBox, with its
-// pins, so a later HookOS boot is an intake that may quarantine it.
 func activeTestbox(t *testing.T) (*harness, *fakeNetBox) {
 	t.Helper()
 	f := newFakeNetBox(t)
@@ -60,11 +54,6 @@ func activeTestbox(t *testing.T) (*harness, *fakeNetBox) {
 	return h, f
 }
 
-// A worker that falls back to PXE, after a BIOS reset or a disk fault, boots
-// HookOS while no run expects it. Its failed attestation is refused and
-// records nothing: the node keeps its verdict and its LDevID, the device's
-// journal says why, and the reason is counted for the owner's alert. A
-// lookup that fails counts as unexpected.
 func TestUnattendedHookOSBootNeverQuarantines(t *testing.T) {
 	for name, expected := range map[string]func(context.Context, string) (bool, error){
 		"not expected":   func(context.Context, string) (bool, error) { return false, nil },
@@ -96,8 +85,6 @@ func TestUnattendedHookOSBootNeverQuarantines(t *testing.T) {
 	}
 }
 
-// A boot a run expects, such as a provision's, still quarantines a failed
-// attestation after the TPM's proof.
 func TestExpectedHookOSBootStillQuarantines(t *testing.T) {
 	h, f := activeTestbox(t)
 	h.v.Expected = func(context.Context, string) (bool, error) { return true, nil }

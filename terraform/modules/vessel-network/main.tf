@@ -1,6 +1,3 @@
-# A vessel's private network for Cloud SQL and Memorystore over Private Service Connect.
-# One service connection policy per service class lets its producer create endpoints in the subnet.
-
 resource "google_compute_network" "vessel" {
   project                 = var.project
   name                    = var.name
@@ -16,7 +13,6 @@ resource "google_compute_subnetwork" "vessel" {
   private_ip_google_access = true
 }
 
-# A policy covers one project, network, region and service class.
 resource "google_network_connectivity_service_connection_policy" "cloudsql" {
   project       = var.project
   name          = "${var.name}-cloudsql"
@@ -29,8 +25,6 @@ resource "google_network_connectivity_service_connection_policy" "cloudsql" {
   }
 }
 
-# gcp-memorystore is Valkey's class; gcp-memorystore-redis is Redis Cluster's.
-# Valkey supports no custom service instance scopes.
 resource "google_network_connectivity_service_connection_policy" "memorystore" {
   project       = var.project
   name          = "${var.name}-memorystore"

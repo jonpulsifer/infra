@@ -48,3 +48,4 @@ No alerts watch clankerbanker. `GET /healthz` returns `ok`.
 - Zone: `terraform/network/cloudflare/clankerbanker.ca.tf`
 - Tunnel rules: `terraform/network/cloudflare/kthx-engine.tf`
 - Gateway listener: `clusters/offsite/apps/kthx-engine/gateway.yaml`
+- Decisions: [clankerbanker decisions](clankerbanker/decisions.md)

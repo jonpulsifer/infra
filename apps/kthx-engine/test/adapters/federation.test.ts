@@ -1,7 +1,3 @@
-/**
- * Reaching a cloud Target with no stored credential: the projected token is
- * exchanged through STS, and only the exchanged token reaches a cloud API.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   FederationError,
@@ -82,8 +78,6 @@ describe('§13: nothing stored, so every token is minted', () => {
     const token = await provider();
 
     expect(token).toBe('federated-1');
-    // Every cloud API refuses the projected token, which is minted for this
-    // cluster's own API server.
     const exchange = requests[0];
     expect(exchange?.url).toBe(TOKEN_URL);
     expect(exchange?.body.subjectToken).toContain('projected-for-');
@@ -92,7 +86,6 @@ describe('§13: nothing stored, so every token is minted', () => {
   });
 
   test('the projected token is re-read on every exchange, never captured', async () => {
-    // The kubelet rotates the projected token file.
     let at = 0;
     const { provider, projectedReads } = federation({
       expiresIn: 1,
@@ -147,7 +140,6 @@ describe('caching, and giving up the last minute of a token', () => {
     expect(await provider()).toBe('federated-1');
     now = 20_000;
     expect(await provider()).toBe('federated-1');
-    // 90s lifetime, 60s skew: past 30s the cached token is no longer offered.
     now = 40_000;
     expect(await provider()).toBe('federated-2');
     expect(requests).toHaveLength(2);
@@ -162,7 +154,6 @@ describe('failing loudly rather than deploying with nothing', () => {
 
   test('an empty projected token is a refusal, not an empty bearer', async () => {
     const { provider } = federation({ projected: async () => '   ' });
-    // An empty token would go out as `Bearer ` and fail as the Target's fault.
     expect(provider()).rejects.toThrow(FederationError);
   });
 });

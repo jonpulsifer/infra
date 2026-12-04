@@ -1,5 +1,3 @@
-// A `gs://` bundle needs a Google credential to fetch, so dispatch hands the
-// route a signed URL instead.
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { dispatchBuild } from '../../src/commands/builds/dispatch.ts';
@@ -34,7 +32,6 @@ const BUNDLE_DIGEST =
 const DEPOT_LOCATION =
   'gs://bluenose-spindrift-source/3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03.tgz';
 
-/** A cloud that answers the token exchange and signs, and records nothing else. */
 function fakeCloud() {
   return async (request: Request): Promise<Response> => {
     if (request.url.includes(':signBlob')) {
@@ -166,7 +163,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('an archive source is resolved the same way a repository one is', async () => {
-    // Both source kinds stage one bundle and read the same column.
     const context = withFederation(signable);
     const build = await seedBuild(DEPOT_LOCATION, 'archive');
 
@@ -182,8 +178,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('the signed URL never lands on the operator-visible attempt log', async () => {
-    // The signed URL is a short-lived bearer capability; the log records the
-    // object.
     const context = withFederation(signable);
     const build = await seedBuild(DEPOT_LOCATION);
     await dispatchBuild({ buildId: build.id, route: 'hosted' }, context);
@@ -209,7 +203,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('refuses a pre-depot handle instead of handing it to curl', async () => {
-    // `upload://` names the web pod's own disk and is not a URL curl can fetch.
     const context = withFederation(signable);
     const build = await seedBuild(`upload://${BUNDLE_DIGEST.slice(7)}`);
 
@@ -221,7 +214,6 @@ describe('the bundle location a route is dispatched with', () => {
     if (!result.ok) {
       expect(result.failure.code).toBe('NOT_BUILDABLE');
       expect(result.failure.message).toContain('upload://');
-      // The App, and what makes it buildable again.
       expect(result.failure.message).toContain('app-repo-');
       expect(result.failure.message).toContain('deploy');
     }
@@ -229,8 +221,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('the refusal lands where the operator is already looking', async () => {
-    // runBuildPass drops refusals and the location never becomes fetchable, so
-    // the refusal is logged and the Build closed out.
     const context = withFederation(signable);
     const build = await seedBuild('upload://3f5cbbc2ced9');
 
@@ -245,7 +235,6 @@ describe('the bundle location a route is dispatched with', () => {
     );
     const terminal = events.find((event) => event.eventType === 'status');
     expect(terminal?.phase).toBe('FAILED');
-    // The platform held the location, so the developer is not to blame.
     expect(terminal?.reason).toBe('ARTIFACT_UNAVAILABLE');
     expect(terminal?.blame).toBe('platform');
 
@@ -257,8 +246,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('a federation gap leaves the Build for the next tick', async () => {
-    // Nothing is wrong with the row, so once federation is configured a later
-    // tick dispatches it.
     const context = withFederation(null);
     const build = await seedBuild(DEPOT_LOCATION);
 
@@ -272,8 +259,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('tells an archive App to upload again rather than to redeploy', async () => {
-    // Only a repo bundle can be staged again from the repository; an archive
-    // has to be uploaded again.
     const context = withFederation(signable);
     const build = await seedBuild('upload://3f5cbbc2', 'archive');
 
@@ -291,8 +276,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('refuses a location wearing no scheme at all', async () => {
-    // Nothing stages a bundle without a scheme; only a hand-written row has
-    // one.
     const context = withFederation(signable);
     const build = await seedBuild('bundles/site.zip');
 
@@ -306,8 +289,6 @@ describe('the bundle location a route is dispatched with', () => {
   });
 
   test('refuses rather than dispatching a location no route could resolve', async () => {
-    // Dispatching anyway would end at curl on the runner, blamed on the
-    // developer.
     const context = withFederation(null);
     const build = await seedBuild(DEPOT_LOCATION);
 

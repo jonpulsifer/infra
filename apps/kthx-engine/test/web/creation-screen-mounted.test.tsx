@@ -1,6 +1,3 @@
-// `/apps/new` rewrites its path to `/apps/new/<id>` once the draft exists. A
-// screen keyed on that id would remount and re-read everything, so this mounts
-// the route table, which writes the key.
 import {
   afterAll,
   beforeAll,
@@ -96,7 +93,6 @@ beforeEach(() => {
   refuseOnce = new Set();
 });
 
-// The hash router's navigation is modelled as a re-render.
 function mount(initial: string) {
   const container = dom.document.createElement('div');
   let root!: Root;
@@ -127,7 +123,6 @@ describe('a draft becoming addressable', () => {
     await screen.settle();
 
     expect(screen.path()).toBe(`/apps/new/${DRAFT_ID}`);
-    // A remount would repeat each of these reads.
     expect(count('startCreationDraft')).toBe(1);
     expect(count('getCreationDraft')).toBe(0);
     expect(count('listTargets')).toBe(1);

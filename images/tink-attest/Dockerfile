@@ -1,10 +1,4 @@
-# apps/fleetd's tink-attest client, which the tpm-reattest DaemonSet runs on each TPM node to renew
-# the LDevID and send the daily check (clusters/folly/apps/spire/tpm-reattest.yaml), and tpm2-tools
-# to inspect the TPM. The context is the repository root (build.json). The containers workflow's
-# delivery pins the image by digest in the DaemonSet. HookOS runs the same client from the agent
-# image (images/tink-agent-autoid).
 FROM docker.io/library/golang:1.27-alpine AS build
-# go.mod replaces pkcs11signer with ../../packages/pkcs11signer, so the tree keeps its layout.
 WORKDIR /src/apps/fleetd
 COPY packages/pkcs11signer/ /src/packages/pkcs11signer/
 COPY apps/fleetd/go.mod apps/fleetd/go.sum ./

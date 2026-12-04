@@ -1,6 +1,3 @@
-# Signed Raspberry Pi native boot as static files. A oneshot per target signs boot.img and publishes
-# it atomically, keeping each squashfs under its digest. The EEPROM checks the signature and the
-# initrd checks the squashfs digest pinned in its command line. x86 PXE stays in ./pxe-netboot.nix.
 {
   config,
   lib,
@@ -61,7 +58,6 @@ let
           name = "= ${target.httpPath}boot.sig";
           value = readOnlyLocation "${stateDir}/${id}/boot.sig";
         }
-        # The fixed squashfs path, for signed images that do not pin a digest URL.
         {
           name = "= ${target.httpPath}nix-store.squashfs";
           value = readOnlyLocation "${stateDir}/${id}/nix-store.squashfs";
@@ -114,7 +110,6 @@ in
           wantedBy = [ "multi-user.target" ];
           before = [ "nginx.service" ];
           restartTriggers = [ target.package ];
-          # rpi-eeprom-digest runs openssl, xxd, grep and awk.
           path = with pkgs; [
             coreutils
             gawk
@@ -211,8 +206,6 @@ in
       ) cfg.nativeBootTargets)
       // {
         nginx = {
-          # A failed publisher costs native-boot recovery, but it must not keep
-          # the independent x86 PXE HTTP tree offline.
           wants = publisherUnits;
           after = publisherUnits;
         };

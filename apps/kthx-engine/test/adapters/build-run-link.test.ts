@@ -1,7 +1,3 @@
-/**
- * A `LIVE_STATUS` run has no log text until it ends, so the route reports the
- * run's own page, where that text is being written.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   BuildEvent,

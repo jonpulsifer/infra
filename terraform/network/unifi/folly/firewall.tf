@@ -31,8 +31,6 @@ resource "unifi_firewall_zone" "lab" {
   ]
 }
 
-# A custom zone blocks every other zone by default except External and Gateway,
-# so the bootstrap policies at the end close those two.
 resource "unifi_firewall_zone" "bootstrap" {
   name = "Bootstrap"
 
@@ -47,8 +45,6 @@ resource "unifi_firewall_group" "teleport_cidr" {
   members = ["192.168.2.0/24"]
 }
 
-# Source zone comes from the ingress interface and Lab -> Vpn ends in a DROP, so every source CIDR matters.
-# As destinations, LB and pod CIDRs are in no zone and fall through to -> WAN, which accepts.
 locals {
   folly_k8s_cidrs = [
     local.topology.K8S_NODE_CIDR,
@@ -305,7 +301,6 @@ resource "unifi_firewall_policy" "prometheus_windows_exporters" {
   }
 }
 
-# OhmGraphite sensors listen on their own port, outside windows_exporter's.
 resource "unifi_firewall_policy" "prometheus_windows_sensors" {
   name                 = "Allow Prometheus Windows Sensors"
   action               = "ALLOW"
@@ -353,8 +348,6 @@ resource "unifi_firewall_policy" "nest_k8s_to_folly_k8s" {
   }
 }
 
-# Rowbutt's offsite sandboxes reach the Anchor network hosts through capsule. The route is OFFSITE-OUT
-# in bgp-folly.conf; this is the only Vpn -> Anchor network opening, so keep it to one port.
 resource "unifi_firewall_policy" "nest_k8s_to_capsule_ssh" {
   name                 = "Allow Nest k8s to Capsule SSH"
   action               = "ALLOW"
@@ -380,7 +373,6 @@ resource "unifi_firewall_policy" "nest_k8s_to_capsule_ssh" {
   }
 }
 
-# Atlantis on offsite reaches NetBox's API on capsule's nginx. Same sources and zones as the ssh policy.
 resource "unifi_firewall_policy" "nest_k8s_to_capsule_netbox" {
   name                 = "Allow Nest k8s to Capsule NetBox"
   action               = "ALLOW"
@@ -500,8 +492,6 @@ resource "unifi_firewall_policy" "teleport_cidr_to_lab" {
   }
 }
 
-# Replies from folly LB VIPs to the offsite LAN are Lab-zone traffic, dropped on Lab -> Vpn
-# without this. Only the LB range, so folly pods and nodes cannot initiate into that LAN.
 resource "unifi_firewall_policy" "folly_lb_to_nest_lan" {
   name                 = "Allow Folly LB VIPs to Nest LAN"
   action               = "ALLOW"
@@ -526,8 +516,6 @@ resource "unifi_firewall_policy" "folly_lb_to_nest_lan" {
   }
 }
 
-# Lab -> Internal has no general allow. REGISTER replies come from the LB VIP and INVITEs
-# are SNAT'd to a node, so the source is folly_k8s_cidrs; ANY ports cover SIP and RTP.
 resource "unifi_firewall_policy" "folly_pbx_to_handset" {
   name                 = "Allow Folly PBX to Office Handset"
   action               = "ALLOW"
@@ -552,12 +540,6 @@ resource "unifi_firewall_policy" "folly_pbx_to_handset" {
   }
 }
 
-# The gateway relays the Kubernetes network's DHCP to Kea on spore (k8s.tf),
-# and Kea answers the relay at the network's router address, on the bootstrap
-# VLAN. That answer is Bootstrap-to-Gateway traffic, and the gateway's input
-# chain for the pair has no rule for established flows ahead of the block
-# below, so without this policy every offer dies at the gateway and no machine
-# on a node port gets an address.
 resource "unifi_firewall_policy" "bootstrap_dhcp_reply" {
   name                 = "Allow Boot DHCP Replies to Gateway"
   action               = "ALLOW"
@@ -583,14 +565,6 @@ resource "unifi_firewall_policy" "bootstrap_dhcp_reply" {
   }
 }
 
-# The bootstrap network holds only spore's boot address.
-# From there it reaches the anchors on its own subnet, which the switch carries
-# and the gateway never filters, and the internet; nothing else on the LAN or
-# in the cluster's VIP range.
-#
-# The controller appends a new policy at the end of its zone pair and the
-# provider cannot reorder, so this block is recreated whenever the DHCP reply
-# policy above changes, which lands it behind that policy.
 resource "unifi_firewall_policy" "bootstrap_block_gateway" {
   name                 = "Block Bootstrap to Gateway"
   action               = "BLOCK"
@@ -619,8 +593,6 @@ resource "unifi_firewall_policy" "bootstrap_block_gateway" {
   }
 }
 
-# Every other cluster VIP. The rest of External, the internet, stays open by the
-# zone's default.
 resource "unifi_firewall_policy" "bootstrap_block_lb" {
   name                 = "Block Bootstrap to Cluster VIPs"
   action               = "BLOCK"
@@ -644,20 +616,6 @@ resource "unifi_firewall_policy" "bootstrap_block_lb" {
   }
 }
 
-# A node netboots and runs its Tinkerbell Workflows on the Kubernetes network,
-# so Lab reaches spore's boot services on its bootstrap address. TCP: 80 for
-# nginx's UKI and HookOS, 443 for fleetd's enroll.lolwtf.ca and 42113 for the
-# Tink server that HookOS's agent polls. UDP: 69 for the signed iPXE over
-# TFTP, 123 for chrony, and 514 for HookOS's syslog, which rsyslog on spore
-# receives. Smee is off (nix/services/tinkerbell.nix), so its script port
-# 7080 is not here; add it back with Smee. A machine's first DHCP needs no
-# rule: the gateway relays the broadcast onto the bootstrap VLAN itself
-# (k8s.tf). 67 is for a lease's renewal, which a client such as a node's AMT
-# sends unicast to Kea at half the lease; without it the client waits for its
-# broadcast rebind through the relay. Lab and Bootstrap are custom zones, so
-# the controller creates each reply rule. A reply rule matches only these
-# ports, so dnsmasq sends TFTP data from port 69 too (tftp-single-port in
-# nix/services/talos-boot.nix).
 resource "unifi_firewall_policy" "kubernetes_to_boot" {
   for_each = {
     tcp = "80,443,42113"

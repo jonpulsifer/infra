@@ -1,8 +1,3 @@
-/**
- * One turn's news as the surfaces draw it: pi's events and the lease's become
- * `Update`s. Tool calls go out both as cards and as the status line; each
- * surface shows the one it can.
- */
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import type { EntryRecord } from '@earendil-works/pi-durable';
 
@@ -57,12 +52,10 @@ import type { PromptSink, Update } from './sandbox.ts';
 import type { ToolCall } from './surface.ts';
 
 export const THINKING = 'thinking…';
-/** A lease quicker than this never shows its card. */
 export const CARD_DELAY_MS = 1_000;
 export const COMMAND_TITLE_MAX = 80;
 
 const PATH_TOOLS: ReadonlySet<string> = new Set(['read', 'write', 'edit']);
-/** Steps that always take seconds, so their card is drawn at once. */
 const SLOW_STEPS: ReadonlySet<MintStep> = new Set([
   'creating',
   'booting',
@@ -90,15 +83,10 @@ function relative(path: string): string {
     : path;
 }
 
-/**
- * What a card calls a tool call: pi gives no title, and its arguments can
- * carry a secret into a public thread, so every title is redacted.
- */
 export function toolTitle(name: string, args: unknown): string {
   let title = name;
   if (name === 'bash') {
     const command = field(args, 'command');
-    // Redacted before the cut: a cut secret is too short to match the shape.
     title = `$ ${command === null ? '…' : firstLine(redact(command))}`;
   } else if (PATH_TOOLS.has(name)) {
     const path = field(args, 'path');
@@ -109,10 +97,6 @@ export function toolTitle(name: string, args: unknown): string {
   return oneLine(redact(title));
 }
 
-/**
- * The `sandbox` card: drawn at once when the lease has to wait, mint or
- * adopt, and otherwise only when it takes longer than `CARD_DELAY_MS`.
- */
 export class SandboxCard {
   private title: string | null = null;
   private shown = false;
@@ -151,7 +135,6 @@ export class SandboxCard {
     }
   }
 
-  /** At the turn's end: a card not yet drawn never will be. */
   end(): void {
     this.disarm();
   }
@@ -203,7 +186,6 @@ function assistant(message: Message | undefined): AssistantMessage | null {
 
 export class TurnTranslator {
   private readonly tools = new Map<string, ToolCall>();
-  /** Titles of calls a resumed run made before the restart, by call id. */
   private readonly seeded = new Map<string, string>();
   private readonly card: SandboxCard;
   private readonly startedAt: number;
@@ -211,13 +193,10 @@ export class TurnTranslator {
   private thinking = false;
   private sawText = false;
   private retrying: string | null = null;
-  /** Says why the fallback answers, until it streams text or calls a tool. */
   private routing: string | null = null;
   private readonly routes = new Set<Route>();
   private fallbackRefused = false;
-  /** The text already sent of the assistant message now open. */
   private shown = '';
-  /** SIGTERM: the card is left as it was, so nothing more is drawn. */
   private stopped = false;
   firstTokenMs: number | null = null;
   costUsd = 0;
@@ -226,25 +205,21 @@ export class TurnTranslator {
     private readonly sink: PromptSink,
     private readonly clock: Clock,
     private readonly metrics: Pick<Instruments, 'toolEnded'>,
-    /** pi's retries of one model request, for the status line. */
     private readonly maxRetries = 0,
   ) {
     this.startedAt = clock.now();
     this.card = new SandboxCard((call) => this.tool(call), clock);
   }
 
-  /** Which models answered the turn's requests, or null before any. */
   get route(): Route | 'mixed' | null {
     if (this.routes.size > 1) return 'mixed';
     return [...this.routes][0] ?? null;
   }
 
-  /** Some request of the turn went to the fallback. */
   get fellBack(): boolean {
     return this.fallbackRefused;
   }
 
-  /** A request of this turn's session was routed; sync and never throws. */
   routed(event: RouteEvent): void {
     this.routes.add(event.route);
     if (event.route === 'fallback' && event.reason) this.fallbackRefused = true;
@@ -263,10 +238,6 @@ export class TurnTranslator {
     this.card.event(event);
   }
 
-  /**
-   * A call made before a restart: pi's recovery can end it without starting
-   * it again, and its end carries no arguments. Nothing is drawn until then.
-   */
   seed(id: string, name: string, args: unknown): void {
     const title = toolTitle(name, args);
     this.seeded.set(id, title);
@@ -276,7 +247,6 @@ export class TurnTranslator {
     }
   }
 
-  /** Sync and never throws: pi awaits its listeners. */
   event(event: TurnEvent): void {
     switch (event.type) {
       case 'message_start': {
@@ -314,7 +284,6 @@ export class TurnTranslator {
       case 'tool_execution_end': {
         const known = this.tools.get(event.toolCallId);
         const result = event.entry?.model?.[0];
-        // No entry: the tool task faulted before it wrote a result.
         const isError =
           event.result?.isError ??
           (result?.role !== 'toolResult' || result.isError);
@@ -341,7 +310,6 @@ export class TurnTranslator {
     }
   }
 
-  /** The turn is over: clears the status line and any card timer. */
   end(): void {
     this.card.end();
     this.retrying = null;
@@ -350,7 +318,6 @@ export class TurnTranslator {
     this.setStatus(null);
   }
 
-  /** The turn was abandoned: nothing more reaches the card. */
   stop(): void {
     this.stopped = true;
     this.card.end();
@@ -384,11 +351,6 @@ export class TurnTranslator {
     }
   }
 
-  /**
-   * pi commits a partial at most every 100 ms, so a short answer arrives
-   * whole here. A partial a restart cut off ends `aborted` with nothing
-   * shown: its text went to the card of the process that streamed it.
-   */
   private ended(message: AssistantMessage | null): void {
     if (!message) return;
     this.rememberCalls(message);
@@ -405,7 +367,6 @@ export class TurnTranslator {
     }
   }
 
-  /** Sends what `message` says beyond the text already sent. */
   private rest(message: AssistantMessage): void {
     const text = spokenText(message);
     if (text.startsWith(this.shown)) this.say(text.slice(this.shown.length));

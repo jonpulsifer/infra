@@ -36,9 +36,6 @@ type tinkWorkflow struct {
 	} `yaml:"tasks"`
 }
 
-// renderTemplate renders the provision Template as Tinkerbell's workflow
-// controller does: Go templates over the Hardware and the hardwareMap, with
-// missingkey=error.
 func renderTemplate(t *testing.T, hardwareMap map[string]any) tinkWorkflow {
 	t.Helper()
 	raw, err := os.ReadFile(templatePath)
@@ -98,8 +95,6 @@ func TestTemplateRendersTheInstall(t *testing.T) {
 	if env["INSTALL"] != "true" || env["INSTALLER_IMAGE"] != "ghcr.io/jonpulsifer/talos-installer-folly:v1.14.4" || env["DISK"] != "/dev/nvme0n1" || env["DISK_SERIAL"] != "30DF7020FGKL" {
 		t.Fatalf("environment %v", env)
 	}
-	// The agent's entrypoint attests at boot and writes the install code
-	// under HookOS's /worker, which the install action mounts.
 	for _, name := range []string{"wipe-disk", "install"} {
 		if !contains(actions[name].Volumes, "/worker/fleet:/tmp/fleet") {
 			t.Errorf("%s does not mount /worker/fleet: %v", name, actions[name].Volumes)
@@ -122,14 +117,11 @@ func TestTemplateRendersAWorkflowWithoutInstallKeys(t *testing.T) {
 	delete(old, "attest")
 	delete(old, "install_disk_serial")
 	env := renderTemplate(t, old).Tasks[0].Environment
-	// A Workflow without the attest key fails closed: it attests.
 	if env["INSTALL"] != "false" || env["INSTALLER_IMAGE"] != "" || env["ATTEST"] != "true" || env["DISK_SERIAL"] != "" {
 		t.Fatalf("a Workflow without install keys: %v", env)
 	}
 }
 
-// fleetd ends a Workflow that has no deadline by the Template's global
-// timeout when the Workflow's status carries none.
 func TestTemplateGlobalTimeoutIsFleetdsFallback(t *testing.T) {
 	got := time.Duration(renderTemplate(t, provisionMap(t)).GlobalTimeout) * time.Second
 	if got != TemplateGlobalTimeout {
@@ -146,9 +138,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// TestInstallActionScript runs the install action's shell with a docker
-// that records its arguments. The script's /tmp/fleet and console devices are
-// pointed into a temp dir, so the test needs no hardware paths.
 func TestInstallActionScript(t *testing.T) {
 	wf := renderTemplate(t, provisionMap(t))
 	var script string
@@ -208,7 +197,6 @@ func TestInstallActionScript(t *testing.T) {
 	if !strings.HasSuffix(args, want) || !strings.Contains(args, "type=efivarfs") {
 		t.Fatalf("docker ran with:\n%s", args)
 	}
-	// The other disk took the name: nothing is installed.
 	disk = filepath.Join(dev, "nvme1n1")
 	if out, err := run("true", testCode); err == nil || !strings.Contains(out, "nothing installed") {
 		t.Fatalf("the install went to the disk that took the name: %v %s", err, out)
@@ -222,8 +210,6 @@ func TestInstallActionScript(t *testing.T) {
 	if args, err := run("false", testCode); err != nil || args != "" {
 		t.Fatalf("a run without install: %v %q", err, args)
 	}
-	// A run that resumed at install in a new boot finds no mark of this
-	// boot's wipe: it names that reason and runs no installer.
 	os.Remove(wipedFile)
 	for _, code := range []string{testCode, ""} {
 		out, err := run("true", code)
@@ -239,8 +225,6 @@ func TestInstallActionScript(t *testing.T) {
 	}
 }
 
-// wipe-disk marks its wipe for install only once the disk reads blank, in
-// the per-boot /worker/fleet that both actions mount.
 func TestWipeMarksTheWipeLast(t *testing.T) {
 	wf := renderTemplate(t, provisionMap(t))
 	if wf.Tasks[0].Environment["WIPED_FILE"] != "/tmp/fleet/wiped" {
@@ -254,10 +238,6 @@ func TestWipeMarksTheWipeLast(t *testing.T) {
 	}
 }
 
-// TestWipeWaitsForTheBootsPass runs the wipe action's shell: a run that
-// attests wipes nothing until the boot passed, and a run that installs
-// nothing without the install code. A disk that is no block device stops
-// the script just after the gates, so the test needs no disk.
 func TestWipeWaitsForTheBootsPass(t *testing.T) {
 	wf := renderTemplate(t, provisionMap(t))
 	var script string
@@ -277,7 +257,6 @@ func TestWipeWaitsForTheBootsPass(t *testing.T) {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A docker whose daemon holds no containers, or one installer it cannot remove.
 	stub := "#!/bin/sh\nif [ \"$1\" = ps ] && [ -e \"" + dir + "/stuck\" ]; then echo abc123; fi\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
@@ -308,7 +287,6 @@ func TestWipeWaitsForTheBootsPass(t *testing.T) {
 		{"true", "true", "true", []string{attested, code}, "is not a block device"},
 		{"true", "true", "false", []string{attested}, "is not a block device"},
 		{"false", "true", "false", nil, "is not a block device"},
-		// An attest run fails when the boot's attestation did.
 		{"true", "false", "false", nil, "did not pass attestation"},
 		{"true", "false", "false", []string{attested}, "nothing wiped this run"},
 		{"false", "false", "false", nil, "nothing wiped this run"},
@@ -317,7 +295,6 @@ func TestWipeWaitsForTheBootsPass(t *testing.T) {
 			t.Errorf("attest %s wipe %s install %s with %v: %q, want %q", c.attest, c.wipe, c.install, c.files, out, c.want)
 		}
 	}
-	// An installer that survives its removal stops the wipe.
 	if err := os.WriteFile(filepath.Join(dir, "stuck"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -326,17 +303,11 @@ func TestWipeWaitsForTheBootsPass(t *testing.T) {
 	}
 }
 
-// fakeDisk is one disk of a fake /sys/block: its kernel name, the sysfs file
-// that reports its serial and that file's bytes, and whether it is removable
-// or hangs off USB.
 type fakeDisk struct {
 	name, file, serial string
 	removable, usb     bool
 }
 
-// withFakeDisks points a script's disk check at a fake /sys/block under dir,
-// and at regular files in a fake /dev for block devices, so the test never
-// touches a real disk. It returns the script and the fake /dev.
 func withFakeDisks(t *testing.T, script, dir string, disks ...fakeDisk) (string, string) {
 	t.Helper()
 	dev, block := filepath.Join(dir, "dev"), filepath.Join(dir, "sys", "block")
@@ -388,8 +359,6 @@ func actionScripts(t *testing.T) map[string]string {
 	return scripts
 }
 
-// Each action is its own container, so wipe-disk and install each carry the
-// disk check; the two copies must not drift.
 func TestTheDiskCheckIsTheSameInWipeAndInstall(t *testing.T) {
 	scripts := actionScripts(t)
 	wipe, install := diskCheck.FindString(scripts["wipe-disk"]), diskCheck.FindString(scripts["install"])
@@ -403,10 +372,6 @@ func TestTheDiskCheckIsTheSameInWipeAndInstall(t *testing.T) {
 	}
 }
 
-// The disk check passes only the disk at the declared kernel name that
-// reports the declared serial, which no other disk reports, and which is
-// neither removable nor on USB: the cases of a swapped slot, a missing disk
-// whose name another disk takes, and a USB stick at sda.
 func TestTheDiskCheckFindsTheDeclaredDisk(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -452,7 +417,6 @@ func TestTheDiskCheckFindsTheDeclaredDisk(t *testing.T) {
 			}
 		})
 	}
-	// A partition is no whole disk.
 	dir := t.TempDir()
 	s, dev := withFakeDisks(t, script, dir, nvme("nvme0n1", "30DF7020FGKL"))
 	if err := os.WriteFile(filepath.Join(dev, "nvme0n1p1"), nil, 0o644); err != nil {
@@ -478,9 +442,6 @@ func TestInstallRunsTheInstallerWithoutPulling(t *testing.T) {
 	}
 }
 
-// TestWipeFetchesTheInstallerFirst runs wipe-disk against a docker whose pull
-// fails: a run that installs refuses to wipe, and a run that does not install
-// pulls nothing.
 func TestWipeFetchesTheInstallerFirst(t *testing.T) {
 	wf := renderTemplate(t, provisionMap(t))
 	script := actionScripts(t)["wipe-disk"]
@@ -529,9 +490,6 @@ func TestWipeFetchesTheInstallerFirst(t *testing.T) {
 	}
 }
 
-// The installer writes EFI variables after the wipe, so wipe-disk proves the
-// variable store takes a write before it touches the disk, and refuses with
-// the disk untouched when it does not.
 func TestWipeProbesTheEFIStoreBeforeWiping(t *testing.T) {
 	script := actionScripts(t)["wipe-disk"]
 	probe := strings.Index(script, "refuses to store EFI variables")
@@ -571,8 +529,6 @@ func TestWipeProbesTheEFIStoreBeforeWiping(t *testing.T) {
 	}
 }
 
-// The Talos installer leaves efivarfs read-only, so next-boot remounts it,
-// sets BootOrder and BootNext, and fails the run unless both read back.
 func TestNextBootSetsAndVerifiesTheBootEntry(t *testing.T) {
 	script := actionScripts(t)["next-boot"]
 	for _, want := range []string{
@@ -591,8 +547,6 @@ func TestNextBootSetsAndVerifiesTheBootEntry(t *testing.T) {
 	}
 }
 
-// fakeEFI is a disk's GPT for a fake sgdisk and a firmware's boot entries for
-// a fake efibootmgr, which records deletions, BootOrder and BootNext.
 type fakeEFI struct {
 	table   string
 	parts   map[string]string
@@ -634,7 +588,6 @@ var talosDisk = fakeEFI{
 	},
 }
 
-// Ubuntu's cloud image puts its ESP at 15 and names it nothing.
 var ubuntuDisk = fakeEFI{
 	table: "Disk /dev/nvme0n1: 16777216 sectors, 8.0 GiB\nNumber  Start (sector)    End (sector)  Size       Code  Name\n" +
 		"   1         2099200        16777182   7.0 GiB     8300  \n  14            2048           10239   4.0 MiB     EF02  \n  15           10240          227327   106.0 MiB   EF00  \n  16          227328         2097152   913.0 MiB   EA00  \n",
@@ -652,8 +605,6 @@ type nextBootResult struct {
 	err              error
 }
 
-// runNextBoot runs next-boot's shell against a mount that does nothing and
-// fake sgdisk and efibootmgr tools.
 func runNextBoot(t *testing.T, install, wipe, retire string, efi fakeEFI) nextBootResult {
 	t.Helper()
 	wf := renderTemplate(t, provisionMap(t))
@@ -699,8 +650,6 @@ case "$*" in
   *) exit 2 ;;
 esac
 `, 0o755)
-	// Some sh wrappers put setuid wrappers such as mount ahead of PATH, and
-	// functions win over both.
 	cmd := exec.Command(sh, "-c", "mount() { :; }\nmountpoint() { :; }\n"+script)
 	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
 	for k, v := range wf.Tasks[0].Environment {
@@ -723,10 +672,6 @@ esac
 	return r
 }
 
-// next-boot keeps the one fleet OS entry on this install's EFI system
-// partition, found by its type, and deletes every other entry a fleet OS
-// made: after an OS change, a retirement or a wipe, none of another disk's or
-// an erased one's stays. Entries no fleet OS made stay.
 func TestNextBootKeepsOnlyThisInstallsFleetEntry(t *testing.T) {
 	if got := renderTemplate(t, provisionMap(t)).Tasks[0].Environment["FLEET_OS_ENTRIES"]; got != "Talos Linux UKI|Ubuntu" {
 		t.Fatalf("FLEET_OS_ENTRIES %q", got)
@@ -763,20 +708,17 @@ func TestNextBootKeepsOnlyThisInstallsFleetEntry(t *testing.T) {
 			}
 		})
 	}
-	// An install whose ESP no entry names fails before it deletes anything.
 	disk := talosDisk
 	disk.entries, disk.order = []string{pxeEntry, talosEntry("0009", otherESP), ubuntuEntry("0008", ubuntuESP)}, "0003,0008,0009"
 	if r := runNextBoot(t, "true", "true", "false", disk); r.err == nil || !strings.Contains(r.out, "no boot entry names") || len(r.deleted) != 0 {
 		t.Errorf("an install without its entry: %v %q, deleted %v", r.err, r.out, r.deleted)
 	}
-	// A disk with no EFI system partition fails the install.
 	disk = ubuntuDisk
 	disk.parts = map[string]string{"1": ubuntuDisk.parts["1"], "14": ubuntuDisk.parts["14"], "15": ubuntuDisk.parts["16"], "16": ubuntuDisk.parts["16"]}
 	disk.entries, disk.order = mixed, order
 	if r := runNextBoot(t, "true", "true", "false", disk); r.err == nil || !strings.Contains(r.out, "has no EFI system partition; the run fails") {
 		t.Errorf("a disk without an ESP: %v %q", r.err, r.out)
 	}
-	// A refused deletion fails an install, and a retirement still powers off.
 	disk = talosDisk
 	disk.entries, disk.order, disk.failOn = mixed, order, "0008"
 	if r := runNextBoot(t, "true", "true", "false", disk); r.err == nil || !strings.Contains(r.out, "the stale entry Boot0008 cannot be deleted") || r.next != "" {

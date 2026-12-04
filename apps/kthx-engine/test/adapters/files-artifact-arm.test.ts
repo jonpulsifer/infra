@@ -1,8 +1,3 @@
-/**
- * Runs the hosted route's files arm as the workflow ships it. `static/oci.ts`
- * reads the artifact as one gzipped tar layer, which holds only for
- * `FROM scratch` plus `COPY . /`.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   mkdir,
@@ -86,7 +81,6 @@ describe('the files arm of “Choose the frontend”', () => {
       artifactType: 'files',
       scopeFiles: {
         'index.html': '<!doctype html>',
-        // The artifact type wins over a Dockerfile in the scope.
         Dockerfile: 'FROM nginx',
       },
     });
@@ -114,7 +108,6 @@ describe('the files arm of “Choose the frontend”', () => {
       expect(outputs.file).toBe(
         join(workspace, 'bundle', 'site', 'Dockerfile'),
       );
-      // Written on both paths, since each exports one directory as one layer.
       const scratch = await readFile(outputs.scratchfile as string, 'utf8');
       expect(scratch).toBe('FROM scratch\nCOPY . /\n');
     } finally {
@@ -144,7 +137,6 @@ describe('the files arm of “Choose the frontend”', () => {
     try {
       expect(outputs.vercelscope).toBe(join(workspace, 'bundle', 'site'));
       expect(outputs.vercelframework).toBe('nextjs');
-      // BuildKit builds nothing here until `Build and push` exports the tree.
       expect(outputs.context).toBeUndefined();
       const scratch = await readFile(outputs.scratchfile as string, 'utf8');
       expect(scratch).toBe('FROM scratch\nCOPY . /\n');
@@ -154,7 +146,6 @@ describe('the files arm of “Choose the frontend”', () => {
   });
 
   test('the platform’s build output refuses to run without a framework', async () => {
-    // Core refuses this dispatch, so only a malformed spec reaches the step.
     await expect(
       runArm({
         artifactType: 'vercel-output',
@@ -179,11 +170,6 @@ describe('the files arm of “Choose the frontend”', () => {
   });
 });
 
-/**
- * A framework serves one function under two routes by symlinking one bundle at
- * the other, and `bundle.ts` admits regular files only. The step records each
- * link in a manifest the deploy adapter recreates it from.
- */
 describe('“Build with the platform’s own builder”', () => {
   const STEP = "Build with the platform's own builder";
 
@@ -207,19 +193,15 @@ describe('“Build with the platform’s own builder”', () => {
       await mkdir(bin, { recursive: true });
       await writeFile(join(scope, 'package.json'), '{}');
 
-      // Named by a function's filePathMap, and outside `.vercel/output`.
       await mkdir(join(scope, 'node_modules', 'dep'), { recursive: true });
       await writeFile(join(scope, 'node_modules', 'dep', 'index.js'), 'dep');
 
-      // Next aliases an external package as a symlink to a directory. The CLI
-      // uploads the map entry without entering it, so a real directory is lost.
       await mkdir(join(scope, '.next', 'node_modules'), { recursive: true });
       await symlink(
         '../../node_modules/dep',
         join(scope, '.next', 'node_modules', 'dep-a1b2c3'),
       );
 
-      // Stands in for the platform's builder.
       await writeFile(
         join(bin, 'npx'),
         [
@@ -268,8 +250,6 @@ describe('“Build with the platform’s own builder”', () => {
       const links =
         await Bun.$`find ${outputs.context as string} -type l`.text();
       expect(links.trim()).toBe('');
-      // A dereference would pass the check above but ship the function twice,
-      // and a plain drop would lose the route.
       expect(
         await readFile(
           join(
@@ -318,7 +298,6 @@ describe('“Build with the platform’s own builder”', () => {
         ).exists(),
       ).toBe(false);
 
-      // The platform resolves a filePathMap from the deployment root.
       expect(
         await readFile(
           join(outputs.context as string, 'node_modules/dep/index.js'),
@@ -334,7 +313,6 @@ describe('“Build with the platform’s own builder”', () => {
         ).exists(),
       ).toBe(false);
 
-      // Without a framework, the builder treats the project as plain files.
       const link = JSON.parse(
         await readFile(join(scope, '.vercel/project.json'), 'utf8'),
       ) as { settings: { framework: string } };

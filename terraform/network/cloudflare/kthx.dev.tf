@@ -1,8 +1,3 @@
-# Quick static sites: the apex is the landing page and each `<name>.kthx.dev` is a site.
-# At the registrar, by hand: set NS to the name_servers output, then publish ds_record.
-
-# always_online is off: the Internet Archive has never crawled these names.
-# browser_cache_ttl 0 respects origin headers; the 4h default overrides max-age.
 locals {
   kthx_dev_zone_settings = {
     always_online            = "off"
@@ -33,7 +28,6 @@ resource "cloudflare_zone" "kthx_dev" {
   }
   name = "kthx.dev"
 
-  # Adopted zone: a destroy would take records this root never managed.
   lifecycle {
     prevent_destroy = true
   }
@@ -51,8 +45,6 @@ resource "cloudflare_zone_setting" "kthx_dev" {
   value      = each.value
 }
 
-# The apex and wildcard records are kthx_apex and kthx_sites_wildcard in
-# kthx-engine.tf. www only redirects to the apex.
 resource "cloudflare_dns_record" "www_kthx_dev" {
   zone_id = cloudflare_zone.kthx_dev.id
   comment = "terraform managed"
@@ -63,8 +55,6 @@ resource "cloudflare_dns_record" "www_kthx_dev" {
   ttl     = 1
 }
 
-# Cloudflare never caches HTML by default. Rules stack and the last match wins
-# per setting, so the bypass rule goes last and must exempt the SDK.
 resource "cloudflare_ruleset" "kthx_dev_cache" {
   zone_id     = cloudflare_zone.kthx_dev.id
   name        = "cache"
@@ -92,8 +82,6 @@ resource "cloudflare_ruleset" "kthx_dev_cache" {
         }
       }
     },
-    # Bare /api is spelled out: starts_with "/api" also matches "/apifoo".
-    # /kthx/ is the retired v1 API path; the server answers it with 410.
     {
       description = "the data plane and the API are never cached; the SDK is not data"
       expression  = "((http.request.uri.path eq \"/api\" or starts_with(http.request.uri.path, \"/api/\")) and http.request.uri.path ne \"/api/sdk.js\") or starts_with(http.request.uri.path, \"/files/\") or (starts_with(http.request.uri.path, \"/_/\") and http.request.uri.path ne \"/_/sdk.js\") or (http.host eq \"kthx.dev\" and starts_with(http.request.uri.path, \"/kthx/\"))"

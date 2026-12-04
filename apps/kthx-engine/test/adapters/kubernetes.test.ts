@@ -1,8 +1,3 @@
-/**
- * The Kubernetes deploy adapter against a fake cluster API. It applies one
- * delivery object with inline values in the flavour the Target declares, takes
- * phases from the controller, and reads pods and events once on red.
- */
 import { describe, expect, test } from 'bun:test';
 import type {
   DeployEvent,
@@ -30,7 +25,6 @@ import {
 } from '../harness/fakes/kubernetes-api.ts';
 
 const CHART = 'example/spindrift-app';
-/** The same chart as an OCI artifact, the other spelling of `charts.app`. */
 const OCI_CHART = 'oci://registry.example.test/charts/spindrift-app';
 
 const FLUX: KubernetesDelivery = {
@@ -48,7 +42,6 @@ const ARGO: KubernetesDelivery = {
   server: 'https://kubernetes.default.svc',
 };
 
-/** An Argo Target whose repository names the registry of {@link OCI_CHART}. */
 const ARGO_OCI: KubernetesDelivery = {
   flavour: 'argo-application',
   namespace: 'delivery',
@@ -63,10 +56,6 @@ const SYNCED = () => ({
   sync: { status: 'Synced' },
 });
 
-/**
- * Everything an Argo Target's checklist needs but the chart. There is no Flux
- * source object, since Argo fetches the repository itself.
- */
 const ARGO_CLUSTER: FakeKubernetesOptions = {
   objects: {
     'namespaces//apps': {
@@ -74,7 +63,6 @@ const ARGO_CLUSTER: FakeKubernetesOptions = {
       kind: 'Namespace',
       metadata: {
         name: 'apps',
-        // Every App namespace copies these labels.
         labels: {
           'pod-security.kubernetes.io/enforce': 'restricted',
           'pod-security.kubernetes.io/audit': 'restricted',
@@ -95,7 +83,6 @@ const ARGO_CLUSTER: FakeKubernetesOptions = {
   },
 };
 
-/** A cluster that serves everything the checklist looks for. */
 const SERVED = {
   'helm.toolkit.fluxcd.io/v2': ['HelmRelease'],
   'argoproj.io/v1alpha1': ['Application'],
@@ -186,7 +173,6 @@ function desiredState(overrides: Partial<DesiredState> = {}): DesiredState {
 
 function adapterFor(
   options: FakeKubernetesOptions = {},
-  /** The source kind follows how the chart is named. */
   chart: string = CHART,
 ): {
   adapter: KubernetesDeployAdapter;
@@ -236,10 +222,6 @@ async function drain(
   return { events, verdict: step.value };
 }
 
-/**
- * The chart's `spindrift-app.selectorLabels`, which the adapter's
- * `labelSelector` names; a pod without them is invisible to it.
- */
 const POD_LABELS = {
   'app.kubernetes.io/name': 'web',
   'app.kubernetes.io/part-of': 'blog',
@@ -268,7 +250,6 @@ function podNotReady(): FakeObject {
   };
 }
 
-/** Progress forever, on a clock that reaches the deadline. */
 function stalling(lists: FakeKubernetesOptions['lists']): {
   adapter: KubernetesDeployAdapter;
   cluster: FakeKubernetes;
@@ -296,7 +277,6 @@ function stalling(lists: FakeKubernetesOptions['lists']): {
   return { adapter, cluster };
 }
 
-/** A `HelmRelease` that failed without saying why. */
 const INSTALL_FAILED: StatusScript = () => ({
   observedGeneration: 1,
   conditions: [
@@ -320,14 +300,12 @@ describe('the delivery object', () => {
     expect(applied?.kind).toBe('HelmRelease');
 
     const spec = applied?.spec as any;
-    // Flux merges `valuesFrom` and then overwrites it with inline values.
     expect(spec.values.app.image).toBe(
       'registry.example.test/blog/web@sha256:feed',
     );
     expect(spec.valuesFrom).toBeUndefined();
     expect(cluster.all('configmaps')).toEqual([]);
 
-    // Only a HelmChart built from a GitRepository source can carry a path.
     expect(spec.chart.spec.chart).toBe(CHART);
     expect(spec.chart.spec.sourceRef).toEqual({
       kind: 'GitRepository',
@@ -335,7 +313,6 @@ describe('the delivery object', () => {
       namespace: 'delivery',
     });
     expect(spec.chartRef).toBeUndefined();
-    // Core owns retries, so the controller makes none.
     expect(spec.install.remediation.retries).toBe(0);
   });
 
@@ -344,8 +321,6 @@ describe('the delivery object', () => {
     await drain(adapter.apply(target(), desiredState()));
     const spec = cluster.get('helmreleases/delivery/blog-web')?.spec as any;
 
-    // A failed upgrade rolls back to the release that served, and a failed
-    // install is uninstalled, rather than waiting for its cause to clear.
     expect(spec.upgrade.remediation).toEqual({
       retries: 0,
       remediateLastFailure: true,
@@ -355,14 +330,10 @@ describe('the delivery object', () => {
       retries: 0,
       remediateLastFailure: true,
     });
-    // The action and its remediation each take up to `timeout`, and both fit
-    // inside the adapter's ten-minute deadline.
     expect(spec.timeout).toBe('240s');
   });
 
   test('an oci:// chart is delivered as a chartRef at the Target’s OCIRepository', async () => {
-    // Flux refuses `chart` beside `chartRef`, and `chart.spec.sourceRef` does
-    // not accept an `OCIRepository`, so the whole reference moves.
     const { adapter, cluster } = adapterFor({}, OCI_CHART);
     const { verdict } = await drain(adapter.apply(target(), desiredState()));
 
@@ -387,12 +358,10 @@ describe('the delivery object', () => {
     const writes = cluster.requests.filter(
       (request) => request.method === 'PATCH',
     );
-    // Applies converge, so a second deploy does not trip on its namespace.
     expect(writes.map((write) => write.contentType)).toEqual([
       'application/apply-patch+yaml',
       'application/apply-patch+yaml',
     ]);
-    // Namespace first, or the release is written into a missing namespace.
     expect(writes.map((write) => write.path)).toEqual([
       '/api/v1/namespaces/app-blog',
       '/apis/helm.toolkit.fluxcd.io/v2/namespaces/delivery/helmreleases/blog-web',
@@ -403,8 +372,6 @@ describe('the delivery object', () => {
     const { adapter, cluster } = adapterFor();
     await drain(adapter.apply(target(), desiredState()));
 
-    // Copied from the Target's declared namespace, so an operator's change
-    // reaches every App.
     const namespace = cluster.get('namespaces//app-blog');
     expect(namespace?.metadata.labels).toMatchObject({
       'pod-security.kubernetes.io/enforce': 'restricted',
@@ -414,8 +381,6 @@ describe('the delivery object', () => {
   });
 
   test('a vessel declaring no admission policy gets no App namespace', async () => {
-    // A namespace without Pod Security labels would admit pods this vessel
-    // refuses.
     const { adapter, cluster } = adapterFor({ namespaceLabels: {} });
     const { verdict } = await drain(adapter.apply(target(), desiredState()));
 
@@ -439,14 +404,10 @@ describe('the delivery object', () => {
     expect(spec.source.repoURL).toBe('https://git.example.test/infra');
     expect(spec.source.path).toBe(CHART);
     expect(spec.source.chart).toBeUndefined();
-    // Argo creates the namespace with labels; Flux's `createNamespace` takes no
-    // metadata, so on Flux the adapter applies the Namespace itself.
     expect(spec.syncPolicy.syncOptions).toEqual(['CreateNamespace=true']);
     expect(spec.syncPolicy.managedNamespaceMetadata.labels).toMatchObject({
       'pod-security.kubernetes.io/enforce': 'restricted',
     });
-    // No tracking annotation, or a sync could delete the namespace and every
-    // workload in it.
     expect(
       spec.syncPolicy.managedNamespaceMetadata.annotations,
     ).toBeUndefined();
@@ -458,8 +419,6 @@ describe('the delivery object', () => {
   });
 
   test('an oci:// chart is an Argo chart reference, never a path', async () => {
-    // Argo takes an OCI chart as the registry in `repoURL` and the name in
-    // `chart`, without `oci://`, and refuses a `path` beside a `chart`.
     const { adapter, cluster } = adapterFor({ status: SYNCED }, OCI_CHART);
     const { verdict } = await drain(
       adapter.apply(target({ delivery: ARGO_OCI }), desiredState()),
@@ -495,7 +454,6 @@ describe('the delivery object', () => {
 
     const values = renderedValues(cluster);
     expect(values.platform.runtimeClassName).toBe('gvisor');
-    // Core's `resources` replaces the operator's; other shared keys survive.
     expect(values.shared.resources).toEqual({
       requests: { cpu: '250m', memory: '256Mi' },
     });
@@ -531,7 +489,6 @@ describe('the delivery object', () => {
 
 describe('sweeping the App away', () => {
   test('it deletes the namespace it made, and only that', async () => {
-    // A ref names a placement, so `destroy` never reaches the App's namespace.
     const { adapter, cluster } = adapterFor();
     await drain(adapter.apply(target(), desiredState()));
     expect(cluster.get('namespaces//app-blog')).toBeDefined();
@@ -542,7 +499,6 @@ describe('sweeping the App away', () => {
   });
 
   test('sweeping what is already gone succeeds', async () => {
-    // `namespaceLabels: {}` is this fake's "the namespace is not there".
     const { adapter } = adapterFor({ namespaceLabels: {} });
     await adapter.sweepApp(target(), 'never-deployed');
   });
@@ -565,8 +521,6 @@ describe('sweeping the App away', () => {
   });
 
   test('it refuses a namespace it did not make', async () => {
-    // The fake answers every namespace read with the operator's declared one,
-    // which has no `managed-by` label.
     const { adapter, cluster } = adapterFor();
 
     await expect(adapter.sweepApp(target(), 'blog')).rejects.toThrow(
@@ -610,8 +564,6 @@ describe('phases come from the controller', () => {
   });
 
   test("the controller's own sentence reaches the timeline, once each", async () => {
-    // A Helm upgrade says several things within one phase, and those are the
-    // only progress a reader sees before the verdict.
     const said = ['pulling chart', 'pulling chart', 'running upgrade'];
     const { adapter } = adapterFor({
       status: (reads) => {
@@ -645,7 +597,6 @@ describe('phases come from the controller', () => {
     const lines = events
       .filter((event) => event.type === 'log')
       .map((event) => (event.type === 'log' ? event.line : ''));
-    // The terminal sentence travels on the verdict, not the log.
     expect(lines).toEqual([
       'applied HelmRelease/delivery/blog-web',
       'pulling chart',
@@ -656,8 +607,6 @@ describe('phases come from the controller', () => {
   test('a LIVE verdict carries no url — the cluster gives no name of its own', async () => {
     const { adapter } = adapterFor();
     const { verdict } = await drain(adapter.apply(target(), desiredState()));
-    // Core mints the name where the platform gives none, so a url here would
-    // be a second naming authority.
     expect(verdict).toEqual({
       phase: 'LIVE',
       ref: 'flux-helmrelease:delivery/blog-web',
@@ -665,7 +614,6 @@ describe('phases come from the controller', () => {
   });
 
   test('a stale status is not read as a verdict', async () => {
-    // The object still carries the last generation's Ready=True.
     let observed = 0;
     const { adapter } = adapterFor({
       status: (reads) => {
@@ -725,7 +673,6 @@ describe('phases come from the controller', () => {
 
     const { verdict } = await drain(adapter.apply(target(), desiredState()));
     if (verdict.phase !== 'FAILED') throw new Error('expected a failure');
-    // A stalled rollout backing off its image pull is ARTIFACT_UNAVAILABLE too.
     expect(verdict.reason).toBe('ARTIFACT_UNAVAILABLE');
     expect(blameFor(verdict.reason)).toBe('platform');
   });
@@ -743,8 +690,6 @@ describe('phases come from the controller', () => {
 
     const { verdict } = await drain(adapter.apply(target(), desiredState()));
     if (verdict.phase !== 'FAILED') throw new Error('expected a failure');
-    // Under a failure verdict an empty namespace is REJECTED; under a deadline
-    // it may be a chart still resolving, so it blames nobody.
     expect(verdict.reason).toBe('TIMEOUT');
     expect(blameFor(verdict.reason)).toBeNull();
   });
@@ -764,7 +709,6 @@ describe('phases come from the controller', () => {
   });
 });
 
-/** An adapter on a clock that each poll advances, so a deadline is reached. */
 function clocked(
   cluster: FakeKubernetes,
   fetch: Fetcher = cluster.fetch,
@@ -785,7 +729,6 @@ function clocked(
   });
 }
 
-/** Answers every read of the delivery object with `failure` while `failing`. */
 function failingReads(
   cluster: FakeKubernetes,
   failing: (reads: number) => boolean,
@@ -884,7 +827,6 @@ const ROUTED = (generation = 1) => [
   ]),
 ];
 
-/** The chart's route, as the gateway controller has written its status. */
 function httpRoute(
   parents: Record<string, unknown>[] | undefined,
   generation = 1,
@@ -951,7 +893,6 @@ describe('an exposed Component is LIVE only once its route is', () => {
       'WAITING',
       'FAILED',
     ]);
-    // A stall is not a verdict, so the timeline names no reason until one.
     expect(
       statuses.find((event) => event.phase === 'WAITING')?.reason,
     ).toBeUndefined();
@@ -1035,7 +976,6 @@ describe('the read on red', () => {
     expect(blameFor(verdict.reason)).toBe('platform');
     expect(verdict.detail).toBe('Back-off pulling image');
 
-    // One read of pods, not a watch.
     expect(
       cluster.pathsOf('GET').filter((path) => path.endsWith('/pods')),
     ).toHaveLength(1);
@@ -1075,7 +1015,6 @@ describe('the read on red', () => {
     if (verdict.phase !== 'FAILED') throw new Error('expected a failure');
     expect(verdict.reason).toBe('REJECTED');
     expect(verdict.detail).toBe('admission webhook denied the request');
-    // Cluster events expire in about an hour, so core stores the raw payload.
     expect(verdict.debug).toBeDefined();
   });
 
@@ -1305,8 +1244,7 @@ describe('config the platform never delivered', () => {
 });
 
 describe('a release Flux remediated', () => {
-  /** Flux reports nothing until the rollback is done, then the stall. */
-  const ROLLED_BACK: StatusScript = (reads) =>
+  const rolledBackStatus: StatusScript = (reads) =>
     reads < 30
       ? {
           observedGeneration: 0,
@@ -1335,7 +1273,7 @@ describe('a release Flux remediated', () => {
   test('is diagnosed from what its pods showed before the rollback took them', async () => {
     const cluster = new FakeKubernetes({
       servedKinds: SERVED,
-      status: ROLLED_BACK,
+      status: rolledBackStatus,
       lists: { events: [] },
     });
     cluster.place(
@@ -1351,7 +1289,6 @@ describe('a release Flux remediated', () => {
       timeoutMs: 120_000,
       sleep: async () => {
         clock += 1_000;
-        // The rollback scales this Deploy's pods away before Flux says so.
         if (clock === 28_000) cluster.remove('pods/apps/blog-web-abc');
       },
       now: () => clock,
@@ -1386,8 +1323,6 @@ describe('a write that never landed', () => {
   });
 
   test('an apply the API server 404s is a failure, blamed on the platform', async () => {
-    // An apply into a deleted namespace or without its CRD answers `404`, and
-    // nothing missing here is the developer's object.
     const { adapter, cluster } = adapterFor({
       refuse: { status: 404, body: 'namespaces "apps" not found' },
     });
@@ -1419,7 +1354,6 @@ describe('observe is the authority on what is running', () => {
   });
 
   test('a workload nobody placed through Spindrift is still observable', async () => {
-    // Drift detection needs `observe` to read the cluster, not core's memory.
     const { adapter, cluster } = adapterFor();
     cluster.place('helmreleases/delivery/other-web', {
       apiVersion: 'helm.toolkit.fluxcd.io/v2',
@@ -1460,8 +1394,6 @@ describe('observe is the authority on what is running', () => {
   }
 
   test('a ready HelmRelease over a crash-looping workload is FAILED, with the read on red', async () => {
-    // The HelmRelease never reconciles again after a successful install, so
-    // its `Ready=True` outlives the pods; the Deployment's condition does not.
     const { adapter } = adapterFor({
       lists: {
         deployments: [deployment('False')],
@@ -1476,9 +1408,7 @@ describe('observe is the authority on what is running', () => {
     expect(observed?.phase).toBe('FAILED');
     expect(observed?.reason).toBe('STARTUP_FAILED');
     expect(observed?.detail).toBe('back-off restarting failed container');
-    // Still the object's digest, so core's drift comparison stays correct.
     expect(observed?.artifactDigest).toBe('sha256:feed');
-    // The cluster will not keep what the read saw, so the verdict carries it.
     expect(observed?.debug).toMatchObject({
       workload: [{ type: 'Available', status: 'False' }],
       diagnosis: { pods: [{ kind: 'Pod' }] },
@@ -1515,7 +1445,6 @@ describe('observe is the authority on what is running', () => {
 
     const observed = await adapter.observe(target(), verdict.ref);
     expect(observed?.phase).toBe('LIVE');
-    // The delivery object and the Deployment; nothing was red, so no pods.
     const reads = cluster.pathsOf('GET').slice(before);
     expect(reads).toHaveLength(2);
     expect(reads.some((path) => path.endsWith('/pods'))).toBe(false);
@@ -1579,7 +1508,6 @@ describe('the checklist', () => {
   });
 
   test('a Target without the chart source is unhealthy, and says so', async () => {
-    // The chart is pinned per Target, so its source object is a prerequisite.
     const { adapter } = adapterFor({
       objects: {
         'namespaces//apps': {
@@ -1607,7 +1535,6 @@ describe('the checklist', () => {
   });
 
   test('the kind the checklist reads follows the installation’s chart reference', async () => {
-    // A GitRepository of the right name must not satisfy an OCI installation.
     const gitOnly = {
       objects: {
         'gitrepositories/delivery/charts': {
@@ -1660,8 +1587,6 @@ describe('the checklist', () => {
   });
 
   test('a source object serving another artifact is named, not deployed to', async () => {
-    // `chartRef` names only the source object, so a Component pulls whatever
-    // that object's `url` says.
     const { adapter } = adapterFor(
       {
         objects: {
@@ -1710,7 +1635,6 @@ describe('the checklist', () => {
   });
 
   test('an Argo Target on a cluster that serves no Application says which operator is missing', async () => {
-    // The checklist asks the API server what it serves, per flavour.
     const { adapter } = adapterFor(
       {
         servedKinds: { 'helm.toolkit.fluxcd.io/v2': ['HelmRelease'] },
@@ -1731,8 +1655,6 @@ describe('the checklist', () => {
   });
 
   test('an Argo Target pointed at another registry is not this chart’s source', async () => {
-    // The Application pairs the Target's repository with this installation's
-    // chart name, so a Target naming another registry pulls a different chart.
     const { adapter } = adapterFor(ARGO_CLUSTER, OCI_CHART);
 
     const { prerequisites } = await adapter.inspect(target({ delivery: ARGO }));
@@ -1745,7 +1667,6 @@ describe('the checklist', () => {
   });
 
   test('an Argo Target naming the registry this installation is served from is met', async () => {
-    // A path lives in the Application, so it has nothing to disagree with.
     const artifact = adapterFor(ARGO_CLUSTER, OCI_CHART);
     expect(
       (
@@ -1772,8 +1693,6 @@ describe('the checklist', () => {
   });
 
   test('chart-contract skew is read off the cluster, not off the connection', async () => {
-    // Helm ignores unknown values silently, so skew shows only in the contract
-    // the chart records on what it rendered.
     const { adapter } = adapterFor({
       lists: { pods: [podRenderedUnder('2')] },
     });
@@ -1797,7 +1716,6 @@ describe('the checklist', () => {
       )?.met,
     ).toBe(true);
 
-    // A foreign pod has no contract annotation, so it stays out of the verdict.
     const foreign = adapterFor({
       lists: {
         pods: [{ apiVersion: 'v1', kind: 'Pod', metadata: { name: 'other' } }],
@@ -1835,8 +1753,6 @@ describe('the checklist', () => {
   });
 
   test('a pod list this identity may not read is not a green contract check', async () => {
-    // A refused read must not stand in as an empty list, which would make
-    // "every rendered pod agrees" vacuously true.
     const { adapter } = adapterFor({ forbidden: ['pods'] });
 
     const contract = await contractCheck(adapter);
@@ -1845,7 +1761,6 @@ describe('the checklist', () => {
   });
 
   test('a rolling update is not skew, and a finished pod does not outlive its render', async () => {
-    // Mid-rollout, only the newest pod says what the release now renders.
     const rolling = adapterFor({
       lists: {
         pods: [
@@ -1862,7 +1777,6 @@ describe('the checklist', () => {
     });
     expect((await contractCheck(rolling.adapter))?.met).toBe(true);
 
-    // A finished job pod belongs to a render that is over.
     const finished = adapterFor({
       lists: {
         pods: [
@@ -1895,14 +1809,11 @@ describe('discovery reports observations, never judgements', () => {
     const { discovery } = await adapter.inspect(target());
     expect(discovery.arch).toEqual(['amd64', 'arm64']);
     expect(discovery.gpu).toBe(true);
-    // The largest single workload: one node's allocatable, never the sum.
     expect(discovery.resourceCeiling).toEqual({ cpu: '8', memory: '32768Mi' });
     expect(discovery.persistence).toBe(true);
   });
 
   test('an audit-mode policy engine is reported as auditing, not as verified', async () => {
-    // Core decides what enforcing means, so no adapter answers
-    // `verifiedDeploy`.
     const { adapter } = adapterFor({
       lists: {
         clusterpolicies: [
@@ -1947,7 +1858,6 @@ describe('discovery reports observations, never judgements', () => {
         logHistorySeconds: 3_600,
       }),
     );
-    // Neither can be discovered from inside the cluster.
     expect(discovery.servedHosts).toEqual(['registry.example.test']);
     expect(discovery.logHistorySeconds).toBe(3_600);
     expect(discovery).not.toHaveProperty('offlineDeploy');
@@ -2142,10 +2052,6 @@ describe('runtime log tail', () => {
   });
 });
 
-/**
- * Through `KubernetesApi` directly: `list` returns `null` for a kind the
- * cluster does not serve and `[]` for a served kind holding nothing.
- */
 describe('what the API answers about a kind', () => {
   const apiFor = (options: FakeKubernetesOptions = {}) => {
     const cluster = new FakeKubernetes({ servedKinds: SERVED, ...options });
@@ -2198,13 +2104,11 @@ describe('what the API answers about a kind', () => {
         'app.kubernetes.io/name=web,app.kubernetes.io/part-of=blog',
       ),
     ).toHaveLength(1);
-    // Only the chart's two `selectorLabels` keys select its pods.
     expect(await listWith('app.kubernetes.io/instance=blog-web')).toEqual([]);
   });
 
   test('deleting what is already gone succeeds, on a cluster that says 404', async () => {
     const { api, cluster } = apiFor();
-    // The fake answers `404`, and the client still returns normally.
     await api.delete({
       apiVersion: 'helm.toolkit.fluxcd.io/v2',
       plural: 'helmreleases',
@@ -2263,10 +2167,6 @@ describe('a write is an apply only if it says so', () => {
   });
 });
 
-/**
- * The probe reads a cluster from its address alone. A cluster whose RBAC has
- * not merged yet refuses some reads, and each refusal empties only its list.
- */
 describe('probing a cluster before it is a Target', () => {
   const gateway = (
     namespace: string,
@@ -2344,8 +2244,6 @@ describe('probing a cluster before it is a Target', () => {
   });
 
   test('the sources offered are the kind this installation’s chart needs', async () => {
-    // A GitRepository offered to an OCI installation would make a Target that
-    // cannot deploy.
     const lists = {
       gitrepositories: [source('delivery', 'charts')],
       ocirepositories: [
@@ -2366,8 +2264,6 @@ describe('probing a cluster before it is a Target', () => {
   });
 
   test('a gateway with only a hostname offers no address to publish', async () => {
-    // `platform.dns.privateAddress` is published as an A record, so a hostname
-    // cannot fill it.
     const probe = await probed({
       lists: {
         gateways: [
@@ -2420,10 +2316,6 @@ function node(arch: string, allocatable: Record<string, string>): FakeObject {
   };
 }
 
-/**
- * The chart renders every job as a CronJob, suspended when unscheduled, so a
- * run is a Job built from its `jobTemplate` and owned by it.
- */
 describe('a job is run, and its runs are read', () => {
   const RUN_AT = Date.UTC(2026, 7, 4, 12, 0, 0);
   const JOB_LABELS = {
@@ -2432,10 +2324,6 @@ describe('a job is run, and its runs are read', () => {
   };
   const REF = 'flux-helmrelease:delivery/blog-nightly';
 
-  /**
-   * Runs are found through `targetNamespace`, which some releases set to a
-   * shared namespace instead of the App's own.
-   */
   const release: FakeObject = {
     apiVersion: 'helm.toolkit.fluxcd.io/v2',
     kind: 'HelmRelease',
@@ -2492,8 +2380,6 @@ describe('a job is run, and its runs are read', () => {
         'cronjobs/apps/blog-nightly': cronJob,
         ...objects,
       },
-      // The default script would write a ready HelmRelease's status onto every
-      // Job read.
       status: () => null,
     });
   }
@@ -2522,7 +2408,6 @@ describe('a job is run, and its runs are read', () => {
     expect(created?.metadata.annotations).toEqual({
       'cronjob.kubernetes.io/instantiate': 'manual',
     });
-    // Owned, so the CronJob's history limits prune it like any other run.
     expect(created?.metadata.ownerReferences).toEqual([
       {
         apiVersion: 'batch/v1',
@@ -2535,8 +2420,6 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test("puts this run's parameters on the container after the template's own, and their names on the Job", async () => {
-    // Appended, since the kubelet takes a duplicated name's last entry. Only
-    // the names go on the Job, as the annotation the timeline reads.
     const template = {
       metadata: { labels: JOB_LABELS },
       spec: {
@@ -2587,7 +2470,6 @@ describe('a job is run, and its runs are read', () => {
       'cronjob.kubernetes.io/instantiate': 'manual',
       'kthx.dev/run-with': 'SNAPSHOT, SINCE',
     });
-    // The next scheduled fire must not inherit this run's parameters.
     expect(far.get('cronjobs/apps/blog-nightly')?.spec).toEqual(spec);
   });
 
@@ -2628,8 +2510,6 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test('a create the API server 404s is a fault, not a started run', async () => {
-    // Creating a Job answers `404` when the namespace is gone or `batch/v1` is
-    // not served, and nothing is stored.
     const far = cluster();
     const adapter = new KubernetesDeployAdapter({
       chart: CHART,
@@ -2642,7 +2522,6 @@ describe('a job is run, and its runs are read', () => {
       now: () => RUN_AT,
     });
 
-    // Awaited, or the next assertion runs before `run` issues its `POST`.
     await expect(adapter.run(target(), REF)).rejects.toThrow(/404/);
     expect(far.all('jobs')).toHaveLength(0);
   });
@@ -2701,7 +2580,6 @@ describe('a job is run, and its runs are read', () => {
       }),
       'jobs/apps/blog-nightly-3': ranJob('blog-nightly-3', {
         startTime: '2026-08-03T00:00:00Z',
-        // `SuccessCriteriaMet` is the controller narrating, not a verdict.
         conditions: [{ type: 'SuccessCriteriaMet', status: 'True' }],
       }),
     });
@@ -2721,10 +2599,7 @@ describe('a job is run, and its runs are read', () => {
   });
 
   test('a list the API server 404s is a fault, not a job that never ran', async () => {
-    // A `404` here means the namespace is gone or `batch/v1` is not served,
-    // which must not read as an empty history.
     const far = new FakeKubernetes({
-      // `CronJob` served and `Job` not, so only the `list jobs` call fails.
       servedKinds: { ...SERVED, 'batch/v1': ['CronJob'] },
       objects: {
         'helmreleases/delivery/blog-nightly': release,
@@ -2799,13 +2674,11 @@ describe('a job is run, and its runs are read', () => {
 
     expect(page.kind).toBe('stream');
     if (page.kind !== 'stream') return;
-    // The cluster filters, so only the named run's pod comes back.
     expect(page.entries.map((entry) => entry.line)).toEqual([
       'from blog-nightly-2-xyz',
     ]);
   });
 
-  /** A pod of one run, labelled the way the Job controller labels one. */
   function runPod(name: string, run: string): FakeObject {
     return {
       apiVersion: 'v1',
@@ -2855,7 +2728,6 @@ describe('restart', () => {
     return new FakeKubernetes({
       servedKinds: SERVED,
       objects: { 'helmreleases/delivery/blog-web': release, ...objects },
-      // The default script would write a ready status onto every read.
       status: () => null,
     });
   }
@@ -2890,13 +2762,11 @@ describe('restart', () => {
     const values = renderedValues(far) as RenderedValues & {
       shared: { podAnnotations?: Record<string, string> };
     };
-    // The stamp added to the operator's map, never the map replaced.
     expect(values.shared.podAnnotations).toEqual({
       'example.com/owner': 'ops',
       [RESTART_STAMP]: STAMPED,
     });
     expect(values.shared.resources).toEqual({ requests: { cpu: '250m' } });
-    // The same digest, so `observe` reads no drift.
     expect(values.app.artifactDigest).toBe('sha256:feed');
   });
 
@@ -2909,13 +2779,10 @@ describe('restart', () => {
     );
     expect(patch?.contentType).toBe('application/apply-patch+yaml');
     const body = patch?.body as FakeObject;
-    // A deploy written between the read and this write must 409, not be
-    // reverted.
     expect(body.metadata.resourceVersion).toBe('12');
     expect(body.metadata.labels).toEqual({
       'app.kubernetes.io/managed-by': 'spindrift',
     });
-    // Nothing the API server owns is sent to be claimed.
     expect(body).not.toHaveProperty('status');
   });
 
@@ -2926,7 +2793,6 @@ describe('restart', () => {
       token: far.token,
       fetch: async (request) => {
         const response = await far.fetch(request);
-        // The concurrent deploy: the object moves on after this read served.
         if (request.method === 'GET') {
           far.place('helmreleases/delivery/blog-web', {
             ...release,

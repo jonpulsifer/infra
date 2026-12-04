@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-/** One DNS label, the only shape a kthx site name takes. */
 export const siteName = z
   .string()
   .min(1)

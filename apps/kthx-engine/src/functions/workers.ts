@@ -1,11 +1,3 @@
-/**
- * Deploys a function to Cloudflare Workers on a custom domain, not a route: the
- * platform then owns the hostname's record and certificate, so nothing here
- * writes DNS.
- *
- * ponytail: no per-function compatibility flags; add them to the metadata part
- * when a function needs one.
- */
 import { CLOUDFLARE_API_ROOT } from '../adapters/cloudflare.ts';
 import type { Fetcher, TokenProvider } from '../adapters/deploy/cloud/http.ts';
 import { servableZone } from '../domain/vessel.ts';
@@ -18,31 +10,18 @@ import {
   workloadName,
 } from './contract.ts';
 
-/**
- * Pinned: a date that moved with the clock would change a deployed function's
- * behaviour on a redeploy nobody asked for.
- */
 const COMPATIBILITY_DATE = '2026-08-01';
 
-/** The label between the function's name and the zone: `<name>.fn.<zone>`. */
 const DEFAULT_SUBDOMAIN = 'fn';
 
 const TAIL_PROTOCOL = 'trace-v1';
 
-/**
- * Doubles while the far side keeps closing and resets once a line arrives, so
- * a session that dies on arrival is not re-minted in a hot loop.
- */
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 
 export interface WorkersFunctionsOptions {
   readonly token: TokenProvider;
   readonly accountId: string;
-  /**
-   * In declaration order. `dns.zones` names no provider, so the account's own
-   * zone listing picks which one hostnames are minted in.
-   */
   readonly zoneNames: readonly string[];
   readonly subdomain?: string;
   readonly endpoint?: string;
@@ -57,7 +36,6 @@ interface Envelope<Result> {
   readonly result?: Result;
 }
 
-/** Every field is optional: the platform may omit any of them. */
 interface TailFrame {
   readonly event?: {
     readonly request?: { readonly method?: string; readonly url?: string };
@@ -102,7 +80,6 @@ export class WorkersFunctions implements FunctionDeployer {
     const zone = await this.resolveZone();
     const hostname = await this.hostname(name);
 
-    // A module Worker is its files plus a metadata part naming the entry.
     const body = new FormData();
     body.set(
       'metadata',
@@ -138,7 +115,6 @@ export class WorkersFunctions implements FunctionDeployer {
       { body },
     );
 
-    // Idempotent: the same hostname on the same script is the same domain.
     await this.call(
       'PUT',
       `/accounts/${this.options.accountId}/workers/domains`,
@@ -152,8 +128,6 @@ export class WorkersFunctions implements FunctionDeployer {
       },
     );
 
-    // Secrets outlive an upload that omits them, so removed ones are deleted by
-    // name. Listed after the upload, so a secret it just set is never deleted.
     const secrets = await this.call<readonly { readonly name?: string }[]>(
       'GET',
       `/accounts/${this.options.accountId}/workers/scripts/${script}/secrets`,
@@ -172,7 +146,6 @@ export class WorkersFunctions implements FunctionDeployer {
   async remove(name: string): Promise<void> {
     const script = workloadName(name);
     const account = this.options.accountId;
-    // Domain first: one that outlives its script keeps serving a 404.
     const domains = await this.attempt<readonly { readonly id?: string }[]>(
       'GET',
       `/accounts/${account}/workers/domains`,
@@ -196,7 +169,6 @@ export class WorkersFunctions implements FunctionDeployer {
     );
   }
 
-  /** Tail sessions expire, so a new one opens whenever the socket closes. */
   async *tail(
     name: string,
     signal: AbortSignal,
@@ -228,7 +200,6 @@ export class WorkersFunctions implements FunctionDeployer {
       } finally {
         socket.close();
         if (session.id !== undefined) {
-          // Best effort: a session left behind expires on its own.
           await this.attempt(
             'DELETE',
             `/accounts/${account}/workers/scripts/${script}/tails/${session.id}`,
@@ -241,7 +212,6 @@ export class WorkersFunctions implements FunctionDeployer {
     }
   }
 
-  /** Read once: a zone added to the account is picked up on restart. */
   private async resolveZone(): Promise<{
     readonly name: string;
     readonly id: string;
@@ -283,7 +253,6 @@ export class WorkersFunctions implements FunctionDeployer {
     return attempt.result;
   }
 
-  /** As `call`, but a `404` means already gone. */
   private async gone(
     method: string,
     path: string,
@@ -310,8 +279,6 @@ export class WorkersFunctions implements FunctionDeployer {
       Accept: 'application/json',
       Authorization: `Bearer ${await this.options.token()}`,
     };
-    // JSON only: for FormData, `Request` writes the header with its multipart
-    // boundary, and one set here would make the body unparseable.
     if (options.json !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
@@ -363,10 +330,6 @@ interface RequestOptions {
   readonly json?: unknown;
 }
 
-/**
- * A queue, because the socket keeps delivering while the consumer awaits the
- * previous line, and dropping those leaves holes in a busy function's logs.
- */
 async function* frames(
   socket: WebSocket,
   signal: AbortSignal,
@@ -429,7 +392,6 @@ function entriesOf(frame: TailFrame): FunctionLogEntry[] {
     });
   }
 
-  // Last, so the request's own lines read above the verdict on them.
   const request = frame.event?.request;
   if (request !== undefined) {
     entries.push({

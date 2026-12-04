@@ -34,13 +34,8 @@ spec:
     extraArgs:
       provider: github
       github-user: jonpulsifer
-      # `github-user` makes the provider list the caller's orgs, which GitHub
-      # refuses without `read:org`; the callback then answers 500.
       scope: user:email read:org
-      # No `reverse-proxy`: alone it trusts X-Forwarded-* from every caller, and
-      # the gateway hop has no stable source IP, and the pod CIDR would trust every pod.
       redirect-url: https://oauth2.${SECRET_DOMAIN}/oauth2/callback
-      # Also the only gate on `?rd=`, so a caller may return to any host in the zone.
       whitelist-domain: .${SECRET_DOMAIN}
       cookie-domain: .${SECRET_DOMAIN}
       cookie-httponly: "true"
@@ -51,8 +46,6 @@ spec:
       ping-path: ""
       ready-path: ""
 
-    # ExternalAuth cannot add a header to its check, so this nginx sets
-    # X-Auth-Request-Redirect from Host; without it sign-in returns to oauth2.*.
     extraContainers:
       - name: authz-shim
         image: docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
@@ -89,7 +82,6 @@ spec:
       - name: authz-shim
         configMap:
           name: oauth2-proxy-authz
-      # nginx's pid file and temp paths; the root filesystem is read-only.
       - name: authz-tmp
         emptyDir: {}
 
@@ -99,8 +91,6 @@ spec:
         metadata:
           name: oauth2-proxy-authz
         data:
-          # Flux substitutes only the braced form, so nginx's `$var` arrives intact.
-          # proxy_set_header replaces, so a browser cannot supply its own redirect.
           nginx.conf: |
             worker_processes 1;
             pid /tmp/nginx.pid;
@@ -131,8 +121,6 @@ spec:
                 }
               }
             }
-      # The filter's backendRef; `service.portNumber` is one port. Only checks
-      # come here: the injected origin on /oauth2/start would point at the proxy.
       - apiVersion: v1
         kind: Service
         metadata:

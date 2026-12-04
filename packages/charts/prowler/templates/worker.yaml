@@ -13,7 +13,6 @@ metadata:
     {{- include "prowler.labels" $ | nindent 4 }}
 spec:
   {{- if eq $component "beat" }}
-  # A second scheduler would fire every periodic task twice.
   replicas: 1
   {{- else }}
   replicas: {{ $spec.replicas }}

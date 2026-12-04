@@ -76,8 +76,6 @@ class ScotiaChequing:
         closing = search(_CLOSING, first, f"{NAME}: closing balance")
         start, end = _day(opening), _day(closing)
         found = search(_ACCOUNT, first, f"{NAME}: account number")
-        # Transit and account number are twelve digits; a later layout prints one more
-        # digit in front, and the same account must resolve to the same hint.
         account = re.sub(r"\D", "", found[1])[-ACCOUNT_DIGITS:]
         product = search(_SUMMARY, first, f"{NAME}: account summary")["product"]
         kind = AccountKind.savings if "sav" in product.lower() else AccountKind.chequing

@@ -1,7 +1,3 @@
-/**
- * Where a route can publish. `buildctl` exports every reference in one
- * operation, so a registry the route cannot authorize fails the whole export.
- */
 import { describe, expect, test } from 'bun:test';
 import { CloudBuildRoute } from '../../src/adapters/build/cloud-build.ts';
 import { GitHubActionsBuildRoute } from '../../src/adapters/build/github-actions.ts';
@@ -34,7 +30,6 @@ describe('the registries a route can publish to', () => {
     ).toEqual([AR]);
   });
 
-  /** Its run logs into GHCR and federates to the artifact registry. */
   test('the hosted route publishes to both, as it always did', () => {
     const route = new GitHubActionsBuildRoute({
       name: 'hosted',

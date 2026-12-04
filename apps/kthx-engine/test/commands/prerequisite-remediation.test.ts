@@ -1,7 +1,3 @@
-/**
- * `openPrerequisiteRemediation` opens an unmet checklist row as a pull request
- * against a fake GitHub API, and writes nothing else: the row stays unmet.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { listTargets } from '../../src/commands/targets/list.ts';
@@ -27,7 +23,6 @@ const NOW = new Date('2026-08-07T09:00:00.000Z');
 
 const INFRASTRUCTURE = manifest.github.infrastructureRepository!;
 
-/** The contents `terraform/projects/cloud/services.tf` starts with. */
 const EXISTING = `resource "google_project_service" "existing" {
   project = "example-vessel"
   service = "storage.googleapis.com"
@@ -44,8 +39,6 @@ function host(fake: FakeGitHub): GitHubApp {
 }
 
 function context(fake: FakeGitHub | null): CommandContext {
-  // Every adapter but the repository host throws: a remediation enables no
-  // service and mutates no boundary.
   const adapters: AdapterRegistry = {
     deploy: () => {
       throw new Error('a remediation reached a deploy adapter');
@@ -70,7 +63,6 @@ function context(fake: FakeGitHub | null): CommandContext {
   };
 }
 
-/** The infrastructure repository, with the destination file already in it. */
 function repository(files: Record<string, string> = {}): FakeGitHub {
   const fake = new FakeGitHub({ fullName: INFRASTRUCTURE });
   fake.commitFiles(fake.defaultBranch, {
@@ -80,10 +72,6 @@ function repository(files: Record<string, string> = {}): FakeGitHub {
   return fake;
 }
 
-/**
- * The home vessel, unhealthy, with one Cloud Run Target. Only the home vessel
- * has a source bucket and a declared Terraform root in the fixture.
- */
 async function seedBoundary(
   options: {
     readonly vessel?: string;
@@ -92,7 +80,6 @@ async function seedBoundary(
       readonly met: boolean;
       readonly assessed?: boolean;
     }[];
-    /** Adds the vessel's static Target beside Cloud Run. */
     readonly alsoStatic?: boolean;
   } = {},
 ) {
@@ -174,7 +161,6 @@ describe('opening the change on a surface', () => {
     expect(result.value.createdFile).toBe(false);
 
     const written = fake.filesAt(fake.head(result.value.branch)!);
-    // One pull request is one prerequisite's change.
     expect(Object.keys(written)).toEqual([
       'terraform/projects/cloud/services.tf',
     ]);
@@ -244,8 +230,6 @@ describe('opening the change on a surface', () => {
     const [pull] = fake.pulls;
     expect(pull).toBeDefined();
     expect(pull!.base).toBe(fake.defaultBranch);
-    // Applying the change clears the row, and the loop notices; a merge alone
-    // does not.
     expect(pull!.body).toContain('applying it is');
     expect(pull!.body).toContain('goes green on its own');
     expect(pull!.body).toContain('terraform/projects/cloud/services.tf');
@@ -301,8 +285,6 @@ describe('opening the change on the boundary itself', () => {
 
 describe('two surfaces of one boundary', () => {
   test('each opens its own branch, and neither overwrites the other', async () => {
-    // `PREREQUISITES_BY_ADAPTER` puts `PLATFORM_API` on both cloud Targets. On
-    // a shared branch, the second open would force-push over the first.
     await seedBoundary({ alsoStatic: true });
     const fake = repository();
 
@@ -358,7 +340,6 @@ describe('two surfaces of one boundary', () => {
     );
 
     const [pull] = fake.pulls;
-    // Two pull requests on one vessel would otherwise share a title.
     expect(pull!.title).toContain('static');
     expect(pull!.body).toContain('static');
   });
@@ -366,8 +347,6 @@ describe('two surfaces of one boundary', () => {
 
 describe('a destination that already owns the change', () => {
   test('a file declaring the same resource is refused, not appended to', async () => {
-    // Appending would duplicate a resource address, which fails to parse and
-    // breaks the plan for every change against that root.
     const vessel = await seedBoundary();
     const fake = repository({
       'terraform/projects/cloud/storage.tf': `resource "google_storage_bucket" "spindrift_source" {
@@ -386,7 +365,6 @@ describe('a destination that already owns the change', () => {
     expect(result.failure.code).toBe('NOT_DEPLOYABLE');
     expect(result.failure.message).toContain('already declares this change');
     expect(fake.pulls).toHaveLength(0);
-    // Refused before the branch is created.
     expect(
       fake.head(`${REMEDIATION_BRANCH_PREFIX}/${vessel.name}-source-bucket`),
     ).toBeUndefined();
@@ -395,7 +373,6 @@ describe('a destination that already owns the change', () => {
   test.each(['kthx_engine_source', 'spindrift_source'])(
     'a file declaring the resource as %s is refused, whatever it names',
     async (label) => {
-      // The label an earlier engine wrote still owns the address.
       const vessel = await seedBoundary();
       const fake = repository({
         'terraform/projects/cloud/storage.tf': `resource "google_storage_bucket" "${label}" {
@@ -419,7 +396,6 @@ describe('a destination that already owns the change', () => {
   );
 
   test('a file owning the same fact under another label is refused too', async () => {
-    // This parses, but two resources managing one API enablement drift apart.
     await seedBoundary();
     const fake = repository({
       'terraform/projects/cloud/services.tf': `resource "google_project_service" "service" {
@@ -447,8 +423,6 @@ describe('a destination that already owns the change', () => {
   });
 
   test('opening the same row twice adds it once', async () => {
-    // Merged but not applied: the row is still unmet, and the base branch
-    // already carries the stanza.
     await seedBoundary();
     const fake = repository();
     const first = await openPrerequisiteRemediation(
@@ -484,8 +458,6 @@ describe('a destination that already owns the change', () => {
 
 describe('a row nothing established', () => {
   test('an unassessed row carries the reason instead of a stanza', async () => {
-    // A probe stopped by a disabled API leaves later rows unassessed, and a
-    // grant generated for one would be a guess.
     const db = database().db;
     const [vessel] = await db
       .insert(vessels)
@@ -532,7 +504,6 @@ describe('a row nothing established', () => {
     const rows = new Map(
       listed.value.targets[0]!.prerequisites.map((row) => [row.name, row]),
     );
-    // The observed row still gets its change.
     expect(rows.get('PLATFORM_API')?.remediation?.kind).toBe('generated');
     const federation = rows.get('OIDC_FEDERATION')?.remediation;
     expect(federation?.kind).toBe('none');
@@ -594,14 +565,10 @@ describe('what the checklist carries onto a screen', () => {
     expect(bucket?.kind).toBe('generated');
     if (bucket?.kind !== 'generated') return;
     expect(bucket.terraform).toContain('google_storage_bucket');
-    // API enablement belongs to a Target's row, so the vessel's row never
-    // carries it.
     expect(bucket.terraform).not.toContain('googleapis.com');
   });
 
   test('nothing about a remediation is stored on the row it explains', async () => {
-    // Derived at read time, since a stored stanza goes stale when a root or
-    // Target changes.
     const vessel = await seedBoundary();
     await listTargets({}, context(null));
     const [row] = await database()
@@ -650,7 +617,6 @@ describe('what it refuses, and why', () => {
   });
 
   test('a boundary with no declared root opens nothing', async () => {
-    // Creating a root would guess its backend, provider and version pin.
     const vessel = await seedBoundary({ vessel: 'elsewhere' });
     const fake = repository();
 

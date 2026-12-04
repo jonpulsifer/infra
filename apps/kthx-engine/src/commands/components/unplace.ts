@@ -1,7 +1,3 @@
-/**
- * Stops one Component@Target placement: destroys its workload, then retracts the
- * rows. A destroy that throws leaves every row as it was, for a retry.
- */
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -32,7 +28,6 @@ export type UnplaceComponentInput = z.infer<typeof unplaceComponentInput>;
 export interface UnplaceComponentResult {
   readonly componentId: string;
   readonly targetId: string;
-  /** `false` when the pair had no live ref, so no adapter call was made. */
   readonly destroyed: boolean;
 }
 
@@ -55,7 +50,6 @@ export const unplaceComponent: Command<
     .from(apps)
     .where(eq(apps.id, component.appId));
 
-  // With its vessel, because part of a Target's label lives there.
   const target = await context.db.query.targets.findFirst({
     where: (targets, { eq }) => eq(targets.id, input.targetId),
     with: { vessel: true },
@@ -80,8 +74,6 @@ export const unplaceComponent: Command<
     );
   }
 
-  // The newest non-orphaned Deploy's ref: a failed attempt keeps the ref it had.
-  // Orphaned rows belong to an earlier disconnect or unplace.
   const [live] = await context.db
     .select({ ref: deploys.ref, vessel: vessels })
     .from(deploys)
@@ -115,8 +107,6 @@ export const unplaceComponent: Command<
         `this installation has no ${target.adapter} adapter`,
       );
     }
-    // Caught before any row is touched, so a failed destroy leaves the placement
-    // in place for a retry.
     try {
       await adapter.destroy(deployTargetOf(target, live.vessel), ref);
     } catch (cause) {
@@ -126,25 +116,18 @@ export const unplaceComponent: Command<
       );
     }
 
-    // `withdraw` is idempotent, so it runs after every destroy, even where no
-    // record was published. Best effort: the workload is already gone.
     try {
       await context.adapters
         .dns?.()
         ?.withdraw(dnsHandleFor(app!.name, component.name));
-    } catch {
-      // Converges the next time this handle is published or withdrawn.
-    }
+    } catch {}
   }
 
   const now = context.clock.now();
   await context.db.transaction(async (tx) => {
-    // Nothing references this row, so it goes first; the Deploys stay as history.
     await tx
       .delete(componentTargetDesired)
       .where(eq(componentTargetDesired.id, desired.id));
-    // Clears only when this pair is the placement of record. Retiring an old pair
-    // after a move leaves the Component where it now is.
     await tx
       .update(components)
       .set({ placedTargetId: null, updatedAt: now })

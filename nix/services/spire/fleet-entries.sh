@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# The fleetd entry applier. spire-server-fleet-entries in nix/services/spire-server.nix runs it as
-# root on the SPIRE server's socket. It registers the nodes in $NODES_FILE as `fleet-*` entries,
-# withdraws and bans the nodes that leave the file, and bans the agents of the retired nodes the
-# file revokes. docs/platform/identity.md has the design.
 set -euo pipefail
 
 : "${SPIRE_SERVER:?}" "${SPIRE_SOCKET:?}" "${NODES_FILE:?}" "${TRUST_DOMAIN:?}" "${WORKLOADS:?}"
@@ -12,7 +8,6 @@ srv() { "$SPIRE_SERVER" "$@" -socketPath "$SPIRE_SOCKET"; }
 file=$NODES_FILE
 server=spiffe://$TRUST_DOMAIN/spire/server
 nodePrefix=spiffe://$TRUST_DOMAIN/node/
-# The key of an entry from `entry show -output json`: "<parent> <spiffe id> <sorted selectors>".
 defs='
   def sid: "spiffe://\(.trust_domain)\(.path)";
   def sels: [.selectors[]? | "\(.type):\(.value)"];
@@ -30,8 +25,6 @@ srv healthcheck
   exit 0
 }
 
-# A file that is not exactly this shape changes nothing. No name or EK hash is both registered and
-# revoked.
 jq -e '
   def hexes($re): type == "array" and all(.[]; type == "string" and test($re));
   def node($keys): type == "object" and keys == $keys
@@ -47,7 +40,6 @@ jq -e '
   exit 1
 }
 
-# Every entry the file asks for, one JSON object a line.
 desired=$(jq -c --arg server "$server" --arg domain "$TRUST_DOMAIN" --argjson workloads "$WORKLOADS" '
   .nodes[] | . as $n | "spiffe://\($domain)/node/\($n.name)" as $id
   | ([["tpm_devid:subject:cn:\($n.name)"]] + [$n.ek_hashes[] | ["tpm:pub_hash:\(.)"]]
@@ -61,8 +53,6 @@ agents=$(srv agent list -output json)
 others=$(jq -r "$defs"' .entries[]? | select(.id | startswith("fleet-") | not) | ekey' <<<"$shown")
 existing=$(jq -r '.entries[]? | select(.id | startswith("fleet-")) | .id' <<<"$shown")
 
-# A desired entry that a `git-` entry or one made by hand already issues is skipped, since SPIRE
-# rejects the duplicate.
 wanted=()
 create=()
 while read -r line; do
@@ -74,18 +64,6 @@ while read -r line; do
   grep -qxF "$id" <<<"$existing" || create+=("$(jq -c --arg id "$id" '. + {id: $id}' <<<"$line")")
 done <<<"$desired"
 
-# The plan, before anything changes.
-#
-# A node alias that goes names the selector of its agent, and the agent is banned unless some entry
-# still carries that selector, so it cannot attest again with an unexpired LDevID. A withdrawn node
-# is one that holds a fleet- alias and is absent from the file.
-#
-# A revoked node's agents are banned on sight: by the fingerprint of its LDevID, by its EK hash, and
-# by its name as an LDevID's CN, which covers every LDevID issued to it.
-#
-# SPIRE has no unban, so a banned agent of a registered node, which a quarantine lifted or a
-# re-provision brings back, is evicted: its record goes, and it attests again. An EK agent's ID is
-# its EK hash, so it needs this; a re-provisioned node's new LDevID is a new agent ID.
 plan=$(jq -n --argjson shown "$shown" --argjson agents "$agents" --slurpfile f "$file" \
   --argjson wanted "$(printf '%s\n' "${wanted[@]}" | jq -R . | jq -sc 'map(select(. != ""))')" \
   --argjson created "$(printf '%s\n' "${create[@]}" | jq -sc .)" \
@@ -118,9 +96,6 @@ plan=$(jq -n --argjson shown "$shown" --argjson agents "$agents" --slurpfile f "
       unban: [$agents[] | select(.banned and any(.sels[]; IN($listed[])) and ((revokes(.) // null) == null)) | .id] | unique
     }')
 
-# At most MAX_WITHDRAWALS nodes are withdrawn, or have an agent banned, in one run, so a bulk edit in
-# NetBox cannot take out the fleet. A run over the cap changes nothing and fails, unless the owner's
-# override file names all but MAX_WITHDRAWALS of those nodes; the run then removes the file.
 mapfile -t taken < <(jq -r '.withdrawn + .banned | unique | .[]' <<<"$plan")
 override=false
 if [ "${#taken[@]}" -gt "$MAX_WITHDRAWALS" ]; then
@@ -144,8 +119,6 @@ for line in "${create[@]}"; do
     -parentID "$(jq -r .parent <<<"$line")" "${args[@]}"
 done
 
-# Bans go before the deletes: a run that fails between them leaves the entries, and the next run
-# plans the same bans again.
 for agent in $(jq -r '.ban[]' <<<"$plan"); do
   srv agent ban -spiffeID "$agent"
 done

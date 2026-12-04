@@ -14,7 +14,6 @@ const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
 
 describe('rotorFrame: the rotor and tail as a pure function of the tick', () => {
   test('every tick keeps the rotor 23 characters and each tail cell 3', () => {
-    // More than one lap of the tape, so the wraparound runs.
     for (let tick = 0; tick < 50; tick++) {
       const frame = rotorFrame(tick);
       expect(frame.rotor.length).toBe(ROTOR_WIDTH);

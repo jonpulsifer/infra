@@ -1,7 +1,4 @@
 ---
-# Serves every quick site: nginx over a read-only gcsfuse mount of the sites
-# bucket, where a site is the folder `<name>/` and `<name>/.kthx` is its
-# ownership marker. `/api` and `/files` go to the kthx server.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,17 +17,12 @@ spec:
     spec:
       serviceAccountName: kthx-sites
       automountServiceAccountToken: false
-      # Without the unmount on stop, a deletion leaves the mount on the node's
-      # volume path and the kubelet retries the teardown forever.
       terminationGracePeriodSeconds: 30
-      # /dev/fuse and the privileged mount were measured on this node.
       nodeSelector:
         kubernetes.io/hostname: oldschool
       containers:
         - name: gcsfuse
-          # CD rewrites this digest (`.github/containers.json`) by matching the
-          # full `ghcr.io/…/gcsfuse…@sha256:` string, so keep it one literal.
-          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:01aee5b013be3ce2f035db6de94543a48a0167678fd5990ebede78c6dd757cdc
+          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:aa84353de295b02ace901499e082d4b0123150ac2e1b37db929038f7fa7eb633
           env:
             - name: BUCKET
               value: bluenose-kthx-sites

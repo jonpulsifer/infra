@@ -1,6 +1,3 @@
-# BuildKit reads this file in place of the root .dockerignore when it builds
-# Dockerfile from the repo root. turbo prune needs every workspace manifest and
-# the root lockfile; the Python stages need the project files under apps/tally.
 *
 !apps
 !packages

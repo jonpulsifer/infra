@@ -4,10 +4,6 @@ import { elapsedSince } from '../../domain/elapsed.ts';
 import { type Command, type CommandContext, ok } from '../types.ts';
 import type { AppListItem, DeployPhase } from '../views.ts';
 
-/**
- * Phase severity, worst first. A row shows its worst Component's phase, and
- * in-flight phases rank the least progressed first.
- */
 const SEVERITY = {
   FAILED: 0,
   PENDING: 1,
@@ -24,7 +20,6 @@ export const listApps: Command<
   { apps: readonly AppListItem[] }
 > = async (_input, context) => ok({ apps: await appListItems(context) });
 
-/** Every built App, newest first, as the list rows present it. */
 export async function appListItems(
   context: CommandContext,
 ): Promise<AppListItem[]> {
@@ -38,12 +33,10 @@ export async function appListItems(
             orderBy: (deploys, { desc }) => [desc(deploys.createdAt)],
             limit: 1,
             with: {
-              // The vessel comes from the placed Target; the App has none.
               target: { with: { vessel: true } },
               build: true,
             },
           },
-          // Tells a placed but never-deployed Component from an unplaced one.
           placedTarget: { with: { vessel: true } },
         },
       },
@@ -70,8 +63,6 @@ export async function appListItems(
       }
     }
 
-    // Every fact on the row comes from the worst Component. A faulty release
-    // ranks as FAILED although its phase stays `LIVE`.
     const ranked = app.components.map((component) => ({
       component,
       deploy: component.deploys[0],
@@ -103,15 +94,12 @@ export async function appListItems(
       target:
         target?.adapter ??
         (placed == null ? 'none' : `${placed.adapter} (awaiting first deploy)`),
-      // Never a vanity label, which can be `@` instead of a host.
       url: deploy?.url ?? '',
       urlLive: deploy?.phase === 'LIVE' && !worst?.faulty,
       faulty: worst?.faulty ?? false,
       componentCount: app.components.length,
       failing: ranked.filter((row) => row.phase === 'FAILED' || row.faulty)
         .length,
-      // Only where a release exists, so an undeployed App is not dated by this
-      // query.
       ...(deploy === undefined
         ? {}
         : {
@@ -121,8 +109,6 @@ export async function appListItems(
             at: deploy.createdAt.toISOString(),
             deployId: deploy.id,
           }),
-      // From the Build; `configVersion` is a config hash that only looks like
-      // an artifact digest.
       artifact: artifactSummary(deploy?.build),
     } satisfies AppListItem;
   });

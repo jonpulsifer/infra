@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Read-only queries of the UniFi console's legacy Network API, plus root SSH to
-# the gateway. Signs in as the `terraform` user with credentials from 1Password.
 set -euo pipefail
 
 HOST="${UNIFI_HOST:-https://unifi.fml.pulsifer.ca}"
@@ -17,7 +15,6 @@ need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
 need curl; need jq
 
 login() {
-  # Reuse a cached session if the cookie jar is < 50 min old (token TTL is ~2h).
   if [[ -f "$JAR" && -f "$CSRF_FILE" ]]; then
     local age; age=$(( $(date +%s) - $(stat -c %Y "$JAR" 2>/dev/null || echo 0) ))
     [[ $age -lt 3000 ]] && return 0
@@ -49,7 +46,6 @@ udm_ssh() {
   command -v op >/dev/null 2>&1 || die "op not found; needed for SSH password"
   local pass; pass=$(op item get "$OP_SSH_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
     || die "could not read UDM SSH password from op"
-  # The UDM requires keyboard-interactive auth.
   local ssh_cmd="sshpass -e ssh -o PasswordAuthentication=yes -o ChallengeResponseAuthentication=yes \
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 root@$SSH_HOST"
   if command -v sshpass >/dev/null 2>&1; then

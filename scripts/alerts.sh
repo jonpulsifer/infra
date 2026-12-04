@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Lists every cluster's Alertmanager alerts through the kube-apiserver service
-# proxy. `mise run alerts [filter]` keeps rows that match the filter with grep -i.
-# Each clusters/<site>/ directory name is also its kubectl context.
 set -euo pipefail
 
 readonly PROXY=/api/v1/namespaces/monitoring/services/prom-stack-kube-prometheus-alertmanager:9093/proxy/api/v2/alerts

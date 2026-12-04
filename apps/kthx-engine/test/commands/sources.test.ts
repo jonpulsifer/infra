@@ -1,7 +1,3 @@
-/**
- * Listing staged Sources. A row is one bundle digest, `supplied` means a
- * SUCCEEDED Build with no runner, and `retention` follows the source kind.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { listSources } from '../../src/commands/sources/list.ts';
 import type {
@@ -38,7 +34,6 @@ async function context(): Promise<CommandContext> {
   };
 }
 
-/** One Build, on an App and Component reused by name. */
 async function seed(
   ctx: CommandContext,
   input: {
@@ -49,7 +44,6 @@ async function seed(
     runner?: string | null;
     status?: 'PENDING' | 'SUCCEEDED';
     artifactType?: 'image' | 'files';
-    /** A second shape over the same bytes, which must not be a second Source. */
     targetShape?: 'image' | 'files' | 'vercel-output';
     commit?: string;
     repoUrl?: string;

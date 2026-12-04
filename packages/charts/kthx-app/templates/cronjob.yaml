@@ -13,9 +13,7 @@ metadata:
   annotations:
     {{- include "kthx-app.contractAnnotations" . | nindent 4 }}
 spec:
-  # The CronJob exists even unscheduled, so a manual run has something to trigger.
   suspend: {{ not .Values.app.schedule }}
-  # 31 February never occurs, so an unscheduled job cannot fire even if un-suspended.
   schedule: {{ default "0 0 31 2 *" .Values.app.schedule | quote }}
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 10

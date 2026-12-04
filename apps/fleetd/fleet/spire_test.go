@@ -21,9 +21,6 @@ var (
 	fpC   = strings.Repeat("3", 40)
 )
 
-// A machine is revoked while its device is decommissioning, or absent from
-// the live devices because it is offline or deleted; its LDevID until its
-// notAfter. A held, failed or quarantined node is withdrawn, not revoked.
 func TestSpireNodesRevokeRetiredMachines(t *testing.T) {
 	devices := []Device{
 		{Name: "riptide", Status: "active", Verdict: "attested", EKHash: hashA},
@@ -38,7 +35,6 @@ func TestSpireNodesRevokeRetiredMachines(t *testing.T) {
 		{Machine: "swell", Fingerprint: fpC, NotAfter: soon},
 		{Machine: "tide", Fingerprint: fpC, NotAfter: soon},
 		{Machine: "shale", Fingerprint: fpC, NotAfter: past, EKHashes: []string{hashC}},
-		// The TPM riptide registers moved from this name, so its EK stays.
 		{Machine: "riptide-old", Fingerprint: fpA, NotAfter: soon, EKHashes: []string{hashA}},
 	}, testNow)
 	want := []RevokedNode{
@@ -189,8 +185,6 @@ func TestSpireNodesFileLeftAloneForEmptyNetBox(t *testing.T) {
 	}
 }
 
-// An ECC pin fleetd cleared, null in NetBox after a pass against an
-// RSA-only binding, leaves the RSA EK alone registered.
 func TestSpireNodesDropAClearedPin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spire-nodes.json")
 	reconcileSpire(t, path, spireDevice("riptide", "active", "attested", map[string]any{"ek_hash": hashB, "ek_hash_ecc": nil}))

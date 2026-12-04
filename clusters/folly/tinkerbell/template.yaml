@@ -1,44 +1,3 @@
-# The one Template every fleetd Workflow runs in HookOS. Its hardwareMap says what the run does:
-# attest, wipe, retire and install (each true/false) and installer_image. HookOS attests on every
-# boot, before tink-agent waits for work (images/tink-agent-autoid), so no action attests: an
-# intake pass's confirm is where fleetd starts the provision and answers the install code. A run
-# with attest true fails unless this boot passed, which the entrypoint marks in
-# /worker/fleet/attested, before it wipes anything; a Workflow without the key attests. A run that
-# installs wipes nothing without the install code. With fleetd's
-# installs on, a provision of a worker class wipes, installs Talos and boots the disk; a provision
-# fleetd does not install (installs off, a control plane, a TPM 1.2 node) wipes, and the node boots
-# the network into HookOS (the iPXE default item) until a Workflow runs; an attest only netboots
-# HookOS, which attests; a wipe wipes and netboots into HookOS; a retirement wipes, erases the whole
-# disk and powers the node off. Nothing in git starts a run: fleetd on spore (apps/fleetd) creates a Workflow when a
-# NetBox device's desired_action is set or an intake pass admits it, and netboot goes off when the
-# run succeeds, so Smee has no script for the MAC on the next boot.
-#
-# The Hardware's disk is a kernel name, which follows probe order: a swapped slot, a missing disk
-# or a USB stick can take it. So wipe-disk and install first check that the disk at that name
-# reports install_disk_serial, the serial the nodes file declares, that no other disk reports it,
-# and that it is neither removable nor on USB, and refuse with nothing written otherwise. The
-# serials come from sysfs, which needs no udev. The installer still gets the kernel name, since it
-# appends partition numbers to its --disk.
-#
-# A run that installs fetches the installer image in wipe-disk, before it wipes, and refuses to wipe
-# when the pull fails: HookOS's image cache is RAM, so every provision pulls it, and a registry
-# fault after the wipe would leave a blank disk. install then runs it with --pull never, and only in
-# the boot whose wipe-disk wiped. A run that resumes at install in a new boot, as after a power loss,
-# fails with that reason: the new boot's cache lacks the installer, and the installer refuses the
-# partly written disk, so the recovery is a new provision. The pull's time is wipe-disk's: wipe-disk
-# 900 s, install 600 s, next-boot and reboot 120 s each, 1,740 s in all under the global_timeout of
-# 1,800 s.
-#
-# The actions run images/tink-reprovision-tools, which the containers workflow's delivery pins by
-# digest. An all-zero digest means the image has not been delivered yet and the run cannot pull it.
-#
-# tink-agent passes an action's command to Docker as the container's arguments and keeps the
-# image's entrypoint, and it substitutes nothing at run time: the Template is rendered once, from
-# the Hardware and the hardwareMap, when the Workflow starts. The install code exists only after
-# the boot's attestation, as /worker/fleet/install_code on HookOS, so the install action is a shell
-# in tink-reprovision-tools that reads it and runs the installer image through HookOS's Docker.
-# Each action gets a fresh /sys, so an action that needs efivarfs mounts it for itself; the
-# installer, which has no shell, gets it as a volume of the local driver.
 ---
 apiVersion: tinkerbell.org/v1alpha1
 kind: Template
@@ -74,7 +33,7 @@ spec:
           WIPED_FILE: /tmp/fleet/wiped
         actions:
           - name: wipe-disk
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 900
             volumes:
               - /var/run/docker.sock:/var/run/docker.sock
@@ -330,7 +289,7 @@ spec:
           # config from /talos/config by it and creates STATE itself. The installer reads stdin to
           # EOF, and a container docker runs without -i has none.
           - name: install
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 600
             volumes:
               - /var/run/docker.sock:/var/run/docker.sock
@@ -428,7 +387,7 @@ spec:
           # node powers off, so its next-boot only deletes them, and a failure there is logged and does
           # not stop the power-off. A run that only attests leaves the firmware's boot order alone.
           - name: next-boot
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 120
             command:
               - /bin/sh
@@ -501,7 +460,7 @@ spec:
                 log "Boot$n ($what) is the next boot and first in BootOrder ($got_order)"
           # A retired node powers off instead, and stays off until somebody turns it on.
           - name: reboot
-            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28
+            image: ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327
             timeout: 120
             volumes:
               - /var/run/docker.sock:/var/run/docker.sock
@@ -518,6 +477,6 @@ spec:
                 # Hardware state that never leaves its provision, and no attestation from the next boot.
                 docker rm -f provision-reboot >/dev/null 2>&1 || true
                 docker run -d --rm --privileged --name provision-reboot \
-                  ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:aa5bccb036d0dc79054adc5cf3972476c701c3c0e9dae2fb37bce29583042b28 \
+                  ghcr.io/jonpulsifer/tink-reprovision-tools@sha256:bb624470740f5f3e09e1102704ff0ddce29a6649b31d96c91f463c67c8317327 \
                   sh -c "sleep 10; echo s >/proc/sysrq-trigger; sleep 2; echo $key >/proc/sysrq-trigger"
                 for t in /dev/tty0 /dev/ttyS0; do echo "provision: $what in 10 seconds" >"$t" 2>/dev/null || true; done

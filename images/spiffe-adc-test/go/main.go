@@ -1,7 +1,3 @@
-// go-upload writes one object with cloud.google.com/go/storage and
-// Application Default Credentials. Nothing here names a credential: the
-// library reads GOOGLE_APPLICATION_CREDENTIALS and runs the executable the
-// document names for its subject token.
 package main
 
 import (
@@ -26,7 +22,6 @@ func main() {
 	name := fmt.Sprintf("uploads/%s-%s-go.txt", time.Now().UTC().Format("20060102T150405Z"), node)
 	w := client.Bucket(bucket).Object(name).NewWriter(ctx)
 	w.ContentType = "text/plain"
-	// One request: the grant allows object create and nothing else.
 	w.ChunkSize = 0
 	fmt.Fprintf(w, "Uploaded by Go cloud.google.com/go/storage from %s through spiffe-adc with no key file and no sidecar.\n", node)
 	if err := w.Close(); err != nil {

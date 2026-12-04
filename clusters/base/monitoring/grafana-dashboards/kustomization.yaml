@@ -1,6 +1,4 @@
 ---
-# Dashboards for both clusters' Grafana. The name differs from folly's
-# `dashboards` so the two generators cannot collide in the monitoring namespace.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: monitoring

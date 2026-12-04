@@ -64,7 +64,6 @@ func TestLoadChecksTheImageFields(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A Talos class carries its metal image beside its installer.
 	talos := `{"c": {"os": "talos", "workload": "general", "template": "provision", "policy_profile": "talos", "payload_kind": "talos-machineconfig", "installer_image": "ghcr.io/x/y@` + testImageDigest + `"` + all + `}}`
 	if err := load(t, talos); err != nil {
 		t.Errorf("a Talos class with an image: %v", err)

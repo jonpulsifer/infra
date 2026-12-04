@@ -40,7 +40,6 @@ const database = withIsolatedDatabase();
 const builder = new FakeBuildAdapter({ name: 'hosted' });
 const stagedRepositories: string[] = [];
 const supplyChain = new SupplyChainHarness();
-/** What the stager learned of the commit beyond its sha. */
 const HEADLINE: CommitHeadline = {
   message: 'feat(web): stop the header wrapping',
   author: 'octocat',
@@ -145,8 +144,6 @@ async function seedCapabilities(
   return { repository: repository!, target: target! };
 }
 
-// Picks the repository through draftReducer, as the browser does, so the App
-// name comes off the repository and the directory resets to the root.
 function pickRepository(draft: Draft, fullName = 'example/app'): Draft {
   return draftReducer(draft, {
     type: 'repo',
@@ -155,8 +152,6 @@ function pickRepository(draft: Draft, fullName = 'example/app'): Draft {
   });
 }
 
-// Starts a draft and saves it with a repository. Returns the saved view, whose
-// revision a completion has to carry.
 async function startWithRepository(ctx: CommandContext) {
   const started = await startCreationDraft({}, ctx);
   if (!started.ok) throw new Error(started.failure.message);
@@ -200,8 +195,6 @@ describe('creation drafts', () => {
   });
 
   test('the draft it opens on names no repository, and blocks until one does', async () => {
-    // Nothing preselects a repository, so preflight refuses until the operator
-    // picks one.
     await seedCapabilities();
     const started = await startCreationDraft({}, await context());
     expect(started.ok).toBe(true);
@@ -237,8 +230,6 @@ describe('creation drafts', () => {
   });
 
   test('a draft written before a key was retired is still editable', async () => {
-    // The save schema is strict and the browser sends back what it was given,
-    // so the read drops a retired key.
     await seedCapabilities();
     const ctx = await context();
     const started = await startCreationDraft({}, ctx);
@@ -474,8 +465,6 @@ describe('creation drafts', () => {
   });
 
   test('the first Build of a repository App keeps the headline the stager fetched', async () => {
-    // The wizard stages through its own path, not deployApp's, so it must carry
-    // the headline too.
     await seedCapabilities();
     const ctx = await context();
     const started = await startWithRepository(ctx);
@@ -518,7 +507,6 @@ describe('creation drafts', () => {
       buildLevel: base.buildLevel,
       provenanceBuilderId: base.provenanceBuilderId,
       carriesHeldSecret: base.carriesHeldSecret,
-      // Every flavour, as in FakeBuildAdapter's default.
       selfAuthorizedRegistries: [
         'artifactRegistry',
         'dockerHub',
@@ -823,7 +811,6 @@ describe('creation drafts', () => {
       buildLevel: 2 as const,
       provenanceBuilderId: 'https://builders.example.test/crashing',
       carriesHeldSecret: true,
-      // Every flavour, as in FakeBuildAdapter's default.
       selfAuthorizedRegistries: [
         'artifactRegistry',
         'dockerHub',

@@ -1,8 +1,3 @@
-/**
- * The kind a project's declared dependencies imply, answered at connect time.
- * The build command is left to the zero-config builder, and foreign build
- * config such as `next.config.js` is never evaluated.
- */
 import type { ComponentKind } from '../desired-state.ts';
 import type {
   InferredComponentKind,
@@ -12,24 +7,14 @@ import type {
 } from './ladder.ts';
 import { exists, type SourceTree } from './tree.ts';
 
-/**
- * A null `outputDirectory` means the preset renders a server, so it places as an
- * image and never as static files.
- */
 interface Preset {
-  /** Shown on the connect screen. */
   readonly label: string;
   readonly dependency: string;
   readonly kind: InferredComponentKind;
   readonly outputDirectory: string | null;
-  /**
-   * The `@vercel/frameworks` slug. `vercel build` does not detect one, and with
-   * none it serves an SSR app's sources, so an unknown project must refuse.
-   */
   readonly vercelFramework: string;
 }
 
-/** Most specific first, because the first match wins: a SvelteKit app also depends on `vite`. */
 const PRESETS: readonly Preset[] = [
   {
     label: 'Next.js',
@@ -56,7 +41,6 @@ const PRESETS: readonly Preset[] = [
     label: 'SvelteKit',
     dependency: '@sveltejs/kit',
     kind: 'website',
-    // The unsuffixed slug is SvelteKit v0.
     vercelFramework: 'sveltekit-1',
     outputDirectory: null,
   },
@@ -64,7 +48,6 @@ const PRESETS: readonly Preset[] = [
     label: 'Docusaurus',
     dependency: '@docusaurus/core',
     kind: 'website',
-    // The unsuffixed slug is Docusaurus v1.
     vercelFramework: 'docusaurus-2',
     outputDirectory: 'build',
   },
@@ -119,17 +102,14 @@ const PRESETS: readonly Preset[] = [
   },
 ];
 
-/** Exported so the literal scanner allowlists these package names. */
 export const PRESET_DEPENDENCIES: readonly string[] = PRESETS.map(
   (preset) => preset.dependency,
 );
 
-/** Exported so the literal scanner allowlists these slugs. */
 export const PRESET_VERCEL_FRAMEWORKS: readonly string[] = PRESETS.map(
   (preset) => preset.vercelFramework,
 );
 
-/** Null is a refusal: a Vercel build with no framework serves sources and no functions. */
 export function vercelFrameworkOf(packageJson: string): string | null {
   let manifest: PackageManifest;
   try {
@@ -144,7 +124,6 @@ export function vercelFrameworkOf(packageJson: string): string | null {
   );
 }
 
-/** A manifest file whose mere existence names a long-running process. */
 const SERVICE_MANIFESTS: readonly {
   readonly file: string;
   readonly label: string;
@@ -173,7 +152,6 @@ function declaredDependencies(manifest: PackageManifest): ReadonlySet<string> {
   ]);
 }
 
-/** Every kind stays listed with the reason it was not chosen, so a developer can correct it. */
 function kindOptions(
   chosen: InferredComponentKind,
   because: string,
@@ -194,10 +172,6 @@ function joinPath(scope: string, file: string): string {
   return scope === '.' ? file : `${scope}/${file}`;
 }
 
-/**
- * Asked last, because a Vite app also has a root `index.html`. A null output
- * directory ships the scope as it stands, with no builder.
- */
 async function planStaticFiles(
   tree: SourceTree,
   scope: string,
@@ -226,10 +200,6 @@ async function readPackageManifest(
   }
 }
 
-/**
- * A framework, then a language manifest, then a start script, then static files.
- * Unknown is an answer, never a fallback to `service`.
- */
 export async function planFromDeclarations(
   tree: SourceTree,
   scope: string,

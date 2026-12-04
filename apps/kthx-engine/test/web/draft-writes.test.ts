@@ -1,11 +1,8 @@
-// Draft writes coalesce a burst of edits into one save and never overlap: the
-// draft is revision-guarded, so an overlapping save would be refused as stale.
 import { describe, expect, test } from 'bun:test';
 import { draftWrites } from '../../src/web/views/apps/new/writes.ts';
 
 const tick = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-// A save that records what it was handed and finishes when released.
 function recorder() {
   const saved: string[] = [];
   const gates: (() => void)[] = [];
@@ -38,7 +35,6 @@ describe('a burst of edits', () => {
   });
 
   test('reports one stretch of writing rather than one per edit', async () => {
-    // The Deploy button reads this, so `true` waits until a save leaves.
     const writing: boolean[] = [];
     const writes = draftWrites<string>({
       save: async () => {},
@@ -54,7 +50,6 @@ describe('a burst of edits', () => {
   });
 
   test('the flush Deploy makes sends what is still scheduled', async () => {
-    // Otherwise Deploy inside the debounce window completes the draft before the last edit.
     const saved: string[] = [];
     const writes = draftWrites<string>({
       save: async (draft) => {
@@ -101,7 +96,6 @@ describe('two saves', () => {
     await tick(15);
     expect(recorded.saved).toEqual(['first']);
 
-    // Nothing leaves until the first save answers with the revision the second needs.
     writes.edit('second');
     await tick(15);
     expect(recorded.saved).toEqual(['first']);
@@ -115,8 +109,6 @@ describe('two saves', () => {
   });
 
   test('one refused as stale takes the edits behind it with it', async () => {
-    // Recovery replaces the draft on screen with the server's. An edit made
-    // against the lost version would otherwise save at the recovered revision.
     const recorded = recorder();
     const writes = draftWrites<string>({
       save: recorded.save,
@@ -136,7 +128,6 @@ describe('two saves', () => {
 
     expect(recorded.saved).toEqual(['local-a']);
 
-    // Only pending edits are dropped.
     writes.edit('recovered-and-edited');
     await tick(15);
     recorded.release();
@@ -145,7 +136,6 @@ describe('two saves', () => {
   });
 
   test('a save that throws does not wedge every save after it', async () => {
-    // A rejected link would otherwise reject every save chained after it.
     const saved: string[] = [];
     const writes = draftWrites<string>({
       save: async (draft) => {

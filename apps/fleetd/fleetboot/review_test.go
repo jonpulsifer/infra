@@ -18,8 +18,6 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// The download's budget is the memory the kernel says is available, less a
-// quarter and the write's headroom, within the tmpfs's free space.
 func TestMemoryBudget(t *testing.T) {
 	info := []byte("MemTotal:       16384000 kB\nMemFree:         1000000 kB\nMemAvailable:    8388608 kB\n")
 	got, err := MemoryBudget(info, 1<<40)
@@ -40,8 +38,6 @@ func TestMemoryBudget(t *testing.T) {
 	}
 }
 
-// Only blkid's "nothing found" proves the wipe; a blkid that cannot run
-// fails it.
 func TestWipeNeedsBlkidsAnswer(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.run["blkid"] = func([]string) ([]byte, error) {
@@ -58,8 +54,6 @@ func TestWipeNeedsBlkidsAnswer(t *testing.T) {
 	}
 }
 
-// A refused run reports its wipe started and failed, so fleetd records why
-// it stopped; a failure fleetd does not take is part of the error.
 func TestPreflightRefusalIsReported(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	run := imageRun()
@@ -81,8 +75,6 @@ func TestPreflightRefusalIsReported(t *testing.T) {
 	}
 }
 
-// An efivarfs that stays read-only is named as such, apart from a firmware
-// that refuses the probe's write, and nothing is wiped.
 func TestReadOnlyEFIVarsWipesNothing(t *testing.T) {
 	m := newMachine(t, 16<<20)
 	m.remountErr = errors.New("mount: permission denied")
@@ -98,9 +90,6 @@ func TestReadOnlyEFIVarsWipesNothing(t *testing.T) {
 	}
 }
 
-// A wipe gets the image Template's 300 s and a retirement's the provision
-// Template's 900 s, and a run's steps fit the Templates' 1,800 s global
-// timeout, which fleetd's run deadline is.
 func TestStepTimeouts(t *testing.T) {
 	e := &Executor{}
 	if e.timeout(protocol.StepWipe, protocol.BootRun{}) != 300*time.Second || e.timeout(protocol.StepWipe, protocol.BootRun{Retire: true}) != 900*time.Second {
@@ -126,7 +115,6 @@ func TestMountpointIn(t *testing.T) {
 	}
 }
 
-// xzTar packs files, in order, into a tar.xz.
 func xzTar(t *testing.T, files ...[]byte) []byte {
 	t.Helper()
 	if _, err := exec.LookPath("xz"); err != nil {
@@ -150,8 +138,6 @@ func xzTar(t *testing.T, files ...[]byte) []byte {
 	return out
 }
 
-// A tar.xz is unpacked once: its one member goes to the disk, and a second
-// header fails the install.
 func TestTarXZImage(t *testing.T) {
 	img := makeGPT(t, 8192, []testPart{{TypeESP, espGUID, 2048, 4095, "ESP"}})
 	for name, c := range map[string]struct {

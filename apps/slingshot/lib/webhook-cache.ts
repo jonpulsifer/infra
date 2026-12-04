@@ -1,11 +1,8 @@
-// Each project's webhook list in localStorage, shown before the first fetch
-// returns.
-
 import type { Webhook } from './types';
 
 const CACHE_PREFIX = 'slingshot_webhooks_';
 const CACHE_MAX_AGE = 30 * 60 * 1000;
-const CACHE_STALE_AGE = 5 * 60 * 1000; // older entries show while refetching
+const CACHE_STALE_AGE = 5 * 60 * 1000;
 
 interface CachedWebhooks {
   webhooks: Webhook[];
@@ -14,7 +11,6 @@ interface CachedWebhooks {
   timestamp: number;
 }
 
-// null on the server, or when the entry is missing, expired or unreadable.
 export function getCachedWebhooksEntry(
   projectSlug: string,
 ): (CachedWebhooks & { stale: boolean }) | null {

@@ -56,12 +56,10 @@ const connectedManifest = {
     {
       name: 'cloud',
       kind: 'gcp-project',
-      // The optional network, so the round-trip below covers it.
       location: {
         project: 'example-vessel',
         network: { name: 'example-network', region: 'example-region' },
       },
-      // Only the home vessel may carry `shared`, so take the fixture's.
       shared: fixtureManifest.vessels.find(
         (vessel) => vessel.name === fixtureManifest.installation.homeVessel,
       )?.shared,
@@ -98,7 +96,6 @@ const connectedManifest = {
   ],
 } satisfies AuthoredManifest;
 
-/** Writes the document as a fresh installation's seed, then boots from it. */
 async function bootFrom(
   document: AuthoredManifest | string,
 ): Promise<InstallationManifest> {
@@ -209,14 +206,11 @@ describe('the stored installation manifest', () => {
       },
     ]);
 
-    // Boundary facts are stored once per vessel, and both cloud Targets share
-    // one.
     const vesselRows = await database().db.query.vessels.findMany({
       orderBy: (vessels, { asc }) => [asc(vessels.name)],
     });
     expect(
       vesselRows
-        // Skip the harness's per-kind fixture vessels.
         .filter((vessel) => !vessel.name.startsWith('fixture-'))
         .map(({ name, kind, location }) => ({ name, kind, location })),
     ).toEqual([
@@ -259,8 +253,6 @@ describe('the stored installation manifest', () => {
       ),
     } satisfies AuthoredManifest;
 
-    // Written through writeStoredManifest, since a boot writes the row back
-    // without reconciling the changed connection.
     await writeStoredManifest(database().db, changed);
 
     const cluster = (
@@ -272,7 +264,6 @@ describe('the stored installation manifest', () => {
           and(eq(vessels.name, 'cluster'), eq(targets.adapter, 'kubernetes')),
         )
     )[0]?.targets;
-    // The address lives on the vessel, and its Target is still reassessed.
     const clusterVessel = await database().db.query.vessels.findFirst({
       where: (vessels, { eq }) => eq(vessels.name, 'cluster'),
     });
@@ -288,11 +279,8 @@ describe('the stored installation manifest', () => {
   test('a boot leaves an operator’s Target connection alone, and says where it diverges', async () => {
     await bootFrom(JSON.stringify(connectedManifest));
 
-    // What `connectTarget` writes: the row only, while the manifest keeps the
-    // old value.
     const corrected = {
       adapter: 'kubernetes' as const,
-      // No `apiServer`: the cluster's address belongs to its vessel.
       namespace: 'apps',
       delivery: {
         flavour: 'flux-helmrelease' as const,
@@ -310,8 +298,6 @@ describe('the stored installation manifest', () => {
       .set({ connection: corrected, health: 'healthy' })
       .where(eq(targets.id, await targetIdOf('cluster')));
 
-    // A restart: `loadStoredManifest` writes the stored document back on every
-    // boot.
     await loadStoredManifest(database().db);
 
     const cluster = (
@@ -324,11 +310,8 @@ describe('the stored installation manifest', () => {
         )
     )[0]?.targets;
     expect(cluster?.connection).toEqual(corrected);
-    // A boot declares nothing, so the assessment stands.
     expect(cluster?.health).toBe('healthy');
 
-    // Submitting the document in Settings would revert the row, so the
-    // divergence is reported.
     expect(
       targetConnectionDivergence(
         connectedManifest.targets[0],
@@ -338,8 +321,6 @@ describe('the stored installation manifest', () => {
   });
 
   test('a Target the manifest declares no connection for never diverges', async () => {
-    // A seed may leave the connection to the product, so the row has nothing to
-    // diverge from.
     await bootFrom(fixtureText);
     await database()
       .db.update(targets)
@@ -468,7 +449,6 @@ describe('the stored installation manifest', () => {
     const booted = await bootFrom(fixtureText);
     expect(zoneFor('private', booted.dns.zones)).toBe('apps.example.test');
 
-    // A row no upgrade can read fails the boot.
     await database()
       .db.update(installation)
       .set({
@@ -490,7 +470,6 @@ describe('the stored installation manifest', () => {
           and(eq(vessels.name, 'cluster'), eq(targets.adapter, 'kubernetes')),
         )
     )[0]?.targets;
-    // No declared reach, so the row asserts none.
     expect(seeded?.reaches).toBeNull();
 
     const [cluster, ...rest] = connectedManifest.targets;
@@ -519,7 +498,6 @@ describe('the stored installation manifest', () => {
     expect(declared?.reaches).toEqual(['none', 'private', 'public']);
     expect(declared?.authReaches).toEqual(['private']);
 
-    // A boot declares nothing, so it keeps a reach the operator set on the row.
     await database()
       .db.update(targets)
       .set({ reaches: ['none'] })
@@ -599,7 +577,6 @@ describe('the stored installation manifest', () => {
 
   test('seeds default placeholder manifest when the database is empty and no bootstrap exists', async () => {
     const loaded = await loadStoredManifest(database().db);
-    // The placeholder, plus the deployment facts an empty environment resolves.
     expect(loaded).toEqual({
       ...DEFAULT_PLACEHOLDER_MANIFEST,
       cloud: { federation: null },
@@ -614,8 +591,6 @@ describe('the stored installation manifest', () => {
   });
 
   test('a row restating a fact the deployment declares is refused', async () => {
-    // The schema is strict, so a key the deployment owns is refused from
-    // storage too.
     await database().client`
       INSERT INTO installation (manifest)
       VALUES (${JSON.stringify({
@@ -636,7 +611,6 @@ describe('naming where two documents disagree', () => {
   });
 
   test('names the dotted paths that differ, and only those', () => {
-    // Only a gateway nested in one Target's connection differs.
     const withGateway = (name: string, namespace: string) => ({
       ...connectedManifest,
       targets: connectedManifest.targets.map((target) =>
@@ -681,8 +655,6 @@ describe('naming where two documents disagree', () => {
 
     const paths = diffManifestPaths(connectedManifest, stored);
     expect(paths).toEqual(['vessels.0.location.apiServer']);
-    // Paths only, so a credential in a future connection field never reaches a
-    // log line.
     const rendered = JSON.stringify(paths);
     expect(rendered).not.toContain('cluster.example.test');
     expect(rendered).not.toContain('replacement.example.test');

@@ -1,7 +1,3 @@
-/**
- * Reads a connected Cloudflare account: its name, zones, Workers subdomain and
- * Pages projects. Every call is a `GET`, and each listing fails on its own.
- */
 import type {
   CloudflareAccountDiscovery,
   CloudflareZone,
@@ -15,21 +11,16 @@ import {
 import type { CloudFailure } from './deploy/cloud/verdict.ts';
 import { type Envelope, unwrap } from './deploy/pages/assets.ts';
 
-/** One API root serves every account. */
 export const CLOUDFLARE_API_ROOT = 'https://api.cloudflare.com/client/v4';
 
-/** Zones per listing; only the first page is read. */
 const PAGE_SIZE = '50';
 
 export interface CloudflareAccountOptions {
-  /** Mints the account credential per call, never a stored one. */
   readonly token: TokenProvider;
-  /** Defaults to {@link CLOUDFLARE_API_ROOT}. */
   readonly endpoint?: string;
   readonly fetch?: Fetcher;
 }
 
-/** What the vessel loop and the connect act both reach the account through. */
 export interface CloudflareAccounts {
   read(
     account: string,
@@ -49,7 +40,6 @@ export function cloudflareAccounts(
   };
 }
 
-/** Every field may be absent from the API's answer. */
 interface ZoneRow {
   readonly id?: string;
   readonly name?: string;
@@ -60,7 +50,6 @@ interface ProjectRow {
   readonly name?: string;
 }
 
-/** Never throws: a refused listing becomes a sentence in `unreadable`. */
 export async function readCloudflareAccount(
   account: string,
   options: CloudflareAccountOptions,
@@ -77,7 +66,6 @@ export async function readCloudflareAccount(
       method: 'GET',
       path: scope,
     }),
-    // Scoped to the account: a token for two accounts would list the other's zones.
     http.json<Envelope<readonly ZoneRow[]>>({
       method: 'GET',
       path: '/zones',
@@ -87,8 +75,6 @@ export async function readCloudflareAccount(
       method: 'GET',
       path: `${scope}/workers/subdomain`,
     }),
-    // The endpoint refuses `page` and `per_page` (error 8000024) despite
-    // documenting them, so only the default page is read.
     http.json<Envelope<readonly ProjectRow[]>>({
       method: 'GET',
       path: `${scope}/pages/projects`,
@@ -109,7 +95,6 @@ export async function readCloudflareAccount(
     return value(outcome.value);
   };
 
-  // The name is optional: a token without account-read scope still reads zones.
   const namedOutcome = unwrap(named);
   const accountName =
     namedOutcome.ok && typeof namedOutcome.value?.name === 'string'
@@ -136,7 +121,6 @@ export async function readCloudflareAccount(
     : { ...discovery, unreadable };
 }
 
-/** Zones with both a name and an id; downstream addresses a zone by both. */
 function zonesOf(listed: readonly ZoneRow[] | undefined): CloudflareZone[] {
   return (listed ?? [])
     .filter(
@@ -150,16 +134,11 @@ function zonesOf(listed: readonly ZoneRow[] | undefined): CloudflareZone[] {
     }));
 }
 
-/** One refusal as the operator reads it, with the status where there was one. */
 function sentenceOf(failure: CloudFailure): string {
   if (failure.kind !== 'status') return failure.message;
   return `${failure.status}: ${envelopeErrors(failure.body) ?? failure.message}`;
 }
 
-/**
- * The messages in Cloudflare's `{ errors: [{ code, message }] }` envelope, or
- * `null` to fall back to `CloudHttp`'s generic reading.
- */
 function envelopeErrors(body: string): string | null {
   let parsed: unknown;
   try {

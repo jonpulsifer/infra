@@ -1,4 +1,3 @@
-/** The talk port's JSON text frames. */
 export type TalkMessage =
   | { type: 'ready'; thread: string }
   | { type: 'heard'; text: string; final: boolean }
@@ -40,13 +39,16 @@ export function parseTalk(data: string): TalkMessage | null {
 export function talkUrl(
   location: { protocol: string; host: string },
   thread: string | null,
+  voiceProfile = '',
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  const query = thread ? `?thread=${encodeURIComponent(thread)}` : '';
-  return `${scheme}://${location.host}/talk${query}`;
+  const query = [];
+  if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
+  if (voiceProfile)
+    query.push(`voiceProfile=${encodeURIComponent(voiceProfile)}`);
+  return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
 }
 
-/** What the call panel shows of the conversation. */
 export type Transcript = {
   heard: string;
   heardFinal: boolean;
@@ -66,7 +68,6 @@ export function transcribe(
   switch (message.type) {
     case 'heard':
       return { ...current, heard: message.text, heardFinal: message.final };
-    // Each `saying` is the whole reply so far, like SSE `live`.
     case 'saying':
       return { ...current, saying: message.text };
     case 'hush':

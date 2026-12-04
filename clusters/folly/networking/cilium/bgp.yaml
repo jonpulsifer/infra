@@ -46,7 +46,6 @@ spec:
     - advertisementType: CiliumPodIPPool
       selector:
         matchExpressions:
-          # Selects every pool: nothing is labelled bgp=lol.
           - { key: bgp, operator: NotIn, values: [lol] }
 ---
 apiVersion: cilium.io/v2alpha1
@@ -63,5 +62,4 @@ spec:
           - LoadBalancerIP
       selector:
         matchExpressions:
-          # Selects every Service: nothing is labelled bgp=lol.
           - { key: bgp, operator: NotIn, values: [lol] }

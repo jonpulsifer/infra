@@ -1,4 +1,3 @@
-// This app never runs the shim, so these check that another runtime can.
 import { describe, expect, test } from 'bun:test';
 import { packageJson, SHIM } from '../../src/functions/shim.ts';
 

@@ -1,11 +1,7 @@
-/**
- * The web surface's HTTP API, on a port of its own. Only this port believes
- * `Tailscale-User-Login`, and only from a peer in MATE_WEB_TRUSTED_PROXIES:
- * the tailnet Ingress's proxy, which overwrites any copy a client sends.
- */
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -17,11 +13,16 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
-import type { VoiceLane } from './speech-engine.ts';
+import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
+import {
+  isVoiceProfile,
+  VOICE_PROFILES,
+  type VoiceProfile,
+} from './voice-profiles.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
 import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
@@ -35,14 +36,11 @@ export const PAGE_MAX = 200;
 export const TEXT_MAX = 32_000;
 export const ATTACHMENT_MAX_BYTES = 256 * 1024;
 export const ATTACHMENTS_MAX = 4;
-// Four attachments, the text and the JSON around them.
 const BODY_MAX = 2 * 1024 * 1024;
-// Longer than the ping, so an event stream outlives the idle timer.
 const IDLE_TIMEOUT_S = 60;
 const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
 
-/** What the engine gives the web surface: `Threads`, as the API sees it. */
 export interface WebThreads {
   add(surface: Surface): Promise<void>;
   onMessage(message: Inbound): Promise<void>;
@@ -54,8 +52,10 @@ export interface WebCore {
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
-  /** True while ChatGPT is out of reach and the fallback model answers. */
+  readonly instructions?: PersonalInstructions;
   fallback(): boolean;
+  readonly models?: readonly string[];
+  readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
 }
 
@@ -72,7 +72,6 @@ export interface WebApiDeps extends WebCore {
   readonly archive?: WebArchive;
 }
 
-/** Whether a web thread has a turn opening, queued or running, so its event bus must stay. */
 export function busy(
   threads: Pick<WebThreads, 'stateOf'>,
   id: string,
@@ -85,6 +84,7 @@ export type ThreadView = {
   id: string;
   title: string;
   profile: string;
+  model?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   updatedAt: string;
   source?: 'slack' | 'discord';
@@ -101,7 +101,10 @@ const Post = z.strictObject({
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
 });
 
-const Create = Post.extend({ profile: z.string().optional() });
+const Create = Post.extend({
+  profile: z.string().optional(),
+  model: z.string().optional(),
+});
 
 type PostBody = z.infer<typeof Post>;
 
@@ -148,7 +151,6 @@ function viewState(
   }
 }
 
-/** A run of backticks longer than any inside `text`, so the block cannot end early. */
 function fence(text: string): string {
   const longest = Math.max(
     0,
@@ -157,7 +159,6 @@ function fence(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** The message as the agent reads it: the text, then each attachment fenced under its name. */
 export function withFiles(body: PostBody): string {
   const blocks = (body.attachments ?? []).map((file) => {
     const marks = fence(file.text);
@@ -178,8 +179,6 @@ function checkFiles(body: PostBody): void {
   if (!withFiles(body)) throw new Refusal(400, 'the message is empty');
 }
 
-// ponytail: CIDRs are IPv4 only and an IPv6 entry must match exactly, as in
-// kthx; widen when the pod network goes dual-stack.
 export function trustedPeer(peer: string, trusted: readonly string[]): boolean {
   const address = peer.startsWith('::ffff:') ? peer.slice(7) : peer;
   return trusted.some((entry) => {
@@ -213,14 +212,6 @@ function frame(event: WebEvent): string {
   return `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
-/**
- * The tailnet login is ambient: the proxy adds it to whatever the person's
- * browser sends, so a page on any other site could post to mate as them. A
- * browser names the page's origin on every non-GET request and every
- * WebSocket upgrade, and no page can forge it, so those must come from mate's
- * own origin. Tailscale terminates HTTPS and forwards HTTP to mate; only
- * loopback development serves the browser over HTTP directly.
- */
 export function fromMate(request: Request): boolean {
   const url = new URL(request.url);
   const expected =
@@ -242,7 +233,6 @@ export class WebApi {
     this.profiles = deps.profiles ?? PROFILES;
   }
 
-  /** Takes no more messages; reads and event streams still answer. */
   stop(): void {
     this.stopped = true;
   }
@@ -259,6 +249,26 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/instructions') {
+        const store = this.deps.instructions?.store;
+        if (!store) return failed(503, STORE_DOWN);
+        if (method === 'GET') return json({ text: await store.read(who.id) });
+        if (method === 'PUT') {
+          if (this.stopped) return failed(503, 'mate is restarting');
+          const body: unknown = await request.json().catch(() => null);
+          const text =
+            typeof body === 'object' &&
+            body !== null &&
+            'text' in body &&
+            typeof body.text === 'string'
+              ? body.text.trim()
+              : null;
+          if (text === null || text.length > INSTRUCTIONS_MAX)
+            return failed(400, `Enter up to ${INSTRUCTIONS_MAX} characters.`);
+          await store.write(who.id, text);
+          return json({ text });
+        }
+      }
       if (pathname === '/api/threads') {
         if (method === 'GET') return await this.list(who);
         if (method === 'POST') return await this.create(who, request);
@@ -329,14 +339,33 @@ export class WebApi {
 
   private async me(person: PersonEntry): Promise<Response> {
     const { rows, clock } = this.deps;
+    const defaultVoice = this.deps.defaultVoice?.() === true;
     return json({
       person: {
         id: person.id,
         name: person.name,
         profile: person.profile,
-        voice: person.voiceId !== null || this.deps.defaultVoice?.() === true,
+        voice: person.voiceId !== null || defaultVoice,
       },
+      ...(defaultVoice
+        ? {
+            voiceProfiles: Object.entries(VOICE_PROFILES).map(
+              ([id, { label }]) => ({ id, label }),
+            ),
+          }
+        : {}),
       profiles: profilesFor(person, this.profiles),
+      models: this.deps.models ?? [],
+      ...(this.deps.modelFor
+        ? {
+            profileModels: Object.fromEntries(
+              profilesFor(person, this.profiles).map((id) => [
+                id,
+                this.deps.modelFor?.(id) ?? '',
+              ]),
+            ),
+          }
+        : {}),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
       dailyTurns: person.dailyTurns,
       fallback: this.deps.fallback(),
@@ -397,6 +426,7 @@ export class WebApi {
       id: row.ref.id,
       title: title(first),
       profile: row.profile,
+      model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
@@ -420,7 +450,6 @@ export class WebApi {
     return parsed.data;
   }
 
-  /** The profile a new thread runs as, or the line that refuses the one asked for. */
   private choose(
     person: PersonEntry,
     asked: string | null,
@@ -464,7 +493,10 @@ export class WebApi {
     );
     const id = crypto.randomUUID();
     const ref = webRef(id);
-    await this.deps.rows.create(ref, profile, person.id);
+    if (body.model && !(this.deps.models ?? []).includes(body.model)) {
+      throw new Refusal(400, 'this model is not available');
+    }
+    await this.deps.rows.create(ref, profile, person.id, body.model);
     const content = withFiles(body);
     const message = await this.deps.surface.store(id, {
       role: 'user',
@@ -516,11 +548,15 @@ export class WebApi {
     });
   }
 
-  /** Authenticate a call exactly as an API request, then bind it to its owner's thread. */
   async call(
     request: Request,
     server: Bun.Server<unknown>,
-    upgrade: (person: PersonEntry, thread: string) => Response | undefined,
+    upgrade: (
+      person: PersonEntry,
+      thread: string,
+      voiceProfile: VoiceProfile | null,
+      history: readonly Turn[],
+    ) => Response | undefined,
   ): Promise<Response | undefined> {
     const who = this.identify(request, server);
     if (who instanceof Response) return who;
@@ -532,7 +568,11 @@ export class WebApi {
       return failed(426, 'a call needs a WebSocket upgrade');
     if (!fromMate(request)) return failed(403, 'a call must come from mate');
     try {
-      const raw = new URL(request.url).searchParams.get('thread');
+      const params = new URL(request.url).searchParams;
+      const voiceProfile = params.get('voiceProfile');
+      if (voiceProfile !== null && !isVoiceProfile(voiceProfile))
+        return failed(400, 'invalid voice profile');
+      const raw = params.get('thread');
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
         return failed(400, 'invalid thread');
       let thread = raw;
@@ -541,7 +581,21 @@ export class WebApi {
         thread = crypto.randomUUID();
         await this.deps.rows.create(webRef(thread), who.profile, who.id);
       }
-      return upgrade(who, thread);
+      const history: Turn[] = raw
+        ? (await this.deps.messages.page(thread, { limit: 30 }))
+            .reverse()
+            .filter(
+              (line) =>
+                line.text.trim() &&
+                line.role !== 'notice' &&
+                (line.role !== 'user' || line.author === who.id),
+            )
+            .map((line) => ({
+              role: line.role === 'user' ? 'user' : 'agent',
+              content: line.text.slice(0, 1_500),
+            }))
+        : [];
+      return upgrade(who, thread, voiceProfile, history);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -552,7 +606,6 @@ export class WebApi {
     }
   }
 
-  /** A direct archive read rechecks the platform root, even when the row was listed earlier. */
   private async ownedArchive(
     person: PersonEntry,
     key: string,
@@ -567,7 +620,6 @@ export class WebApi {
     return row;
   }
 
-  /** The person's own web thread, or a 404 that says nothing of anyone else's. */
   private async owned(person: PersonEntry, id: string): Promise<ThreadRow> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
     if (!row || row.person !== person.id) {
@@ -667,7 +719,6 @@ export class WebApi {
 }
 
 export interface WebListener extends SurfaceListener {
-  /** The port it listens on once started. */
   readonly port: number | null;
 }
 
@@ -681,12 +732,10 @@ export interface WebSideOptions {
   readonly archive?: WebArchive;
 }
 
-/** The web surface before the engine exists: the registry, and how to open it on the engine. */
 export interface WebSide {
   readonly people: People;
   open(core: WebCore): WebListener;
   setLane(lane: VoiceLane | null): void;
-  onThreadSettled(ref: { surface: string; id: string }): void;
 }
 
 export function webSide(options: WebSideOptions): WebSide {
@@ -698,10 +747,6 @@ export function webSide(options: WebSideOptions): WebSide {
     setLane(next) {
       lane = next;
       active?.setLane(next);
-    },
-    onThreadSettled(ref) {
-      if (ref.surface === 'web')
-        active?.onThreadSettled(threadKey(webRef(ref.id)));
     },
     open(core) {
       const surface = new WebSurface({
@@ -715,8 +760,9 @@ export function webSide(options: WebSideOptions): WebSide {
         config: options.voice ?? null,
         clock,
         log,
+        ...(core.instructions ? { instructions: core.instructions } : {}),
         work: (person, thread) => ({
-          startTask: async (task) => {
+          startTask: async (task, onResult) => {
             const message = await surface.store(thread, {
               role: 'user',
               author: person.id,
@@ -730,6 +776,7 @@ export function webSide(options: WebSideOptions): WebSide {
               authorId: person.id,
               authorIsBot: false,
               content: task,
+              onResult,
               mentionsMe: false,
             });
             return threadKey(webRef(thread));
@@ -751,13 +798,6 @@ export function webSide(options: WebSideOptions): WebSide {
                 error: plain(error),
               }),
             );
-        },
-        lastLine: async (key) => {
-          const id = key.slice('web:'.length);
-          const page = await core.messages.page(id, { limit: 20 });
-          return (
-            page.find((message) => message.role === 'assistant')?.text ?? null
-          );
         },
       });
       const api = new WebApi({
@@ -787,8 +827,18 @@ export function webSide(options: WebSideOptions): WebSide {
             fetch: (request, served) =>
               new URL(request.url).pathname === TALK_PATH
                 ? handlers.available()
-                  ? api.call(request, served, (person, thread) =>
-                      handlers.upgrade(request, served, person, thread),
+                  ? api.call(
+                      request,
+                      served,
+                      (person, thread, voiceProfile, history) =>
+                        handlers.upgrade(
+                          request,
+                          served,
+                          person,
+                          thread,
+                          voiceProfile,
+                          history,
+                        ),
                     )
                   : Response.json(
                       { error: 'Voice calls are off.' },

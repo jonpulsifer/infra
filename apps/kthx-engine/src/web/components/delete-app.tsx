@@ -1,8 +1,3 @@
-/**
- * Deleting an App in two calls: a review that writes nothing, then the
- * confirmed delete. Both go by id, because App names are not unique. After the
- * delete, the dialog stays open only to name what outlived it.
- */
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -33,10 +28,8 @@ export type AppDeletion =
       readonly name: string;
       readonly effects: DeleteAppEffects;
     }
-  /** Deleted, with something left to remove by hand. */
   | {
       readonly kind: 'aftermath';
-      /** So `dismiss` can report the App by id. */
       readonly id: string;
       readonly name: string;
       readonly retainedWorkloads: readonly string[];
@@ -50,30 +43,21 @@ export type AppDeletion =
 
 export interface AppDeletionControls {
   readonly state: AppDeletion;
-  /** Writes nothing. */
   review(app: AppIdentity): void;
-  /** A no-op outside `confirming`. */
   confirm(): void;
-  /** Back out, or acknowledge the aftermath. */
   dismiss(): void;
 }
 
-/**
- * `onDeleted` fires once per delete, after any aftermath is dismissed. It gets
- * the id, since a list that dropped rows by name would drop every namesake.
- */
 export function useAppDeletion(
   onDeleted: (app: AppIdentity) => void,
 ): AppDeletionControls {
   const [state, setState] = useState<AppDeletion>({ kind: 'idle' });
 
-  // A ref keeps the callbacks below stable when the parent passes a new closure.
   const deleted = useRef(onDeleted);
   deleted.current = onDeleted;
 
   const review = useCallback(({ id, name }: AppIdentity) => {
     setState({ kind: 'reviewing', id, name });
-    // `deleteApp` accepts an id in its `name` field.
     command('deleteApp', { name: id, confirm: false })
       .then((result) => {
         if (!result.ok) {
@@ -138,7 +122,6 @@ export function useAppDeletion(
 
   const dismiss = useCallback(() => {
     setState((current) => {
-      // The App is already gone, so dismissing the aftermath still reports it.
       if (current.kind === 'aftermath')
         deleted.current({ id: current.id, name: current.name });
       return { kind: 'idle' };
@@ -148,7 +131,6 @@ export function useAppDeletion(
   return { state, review, confirm, dismiss };
 }
 
-/** Takes the id as well as the name, since two rows can share a name. */
 export function DeleteAppButton({
   appId,
   name,
@@ -158,7 +140,6 @@ export function DeleteAppButton({
   appId: string;
   name: string;
   deletion: AppDeletionControls;
-  /** Show the word beside the icon. */
   label?: boolean;
 }) {
   return (
@@ -169,7 +150,6 @@ export function DeleteAppButton({
       title={`Delete ${name}`}
       className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
       onClick={(event) => {
-        // The list row around this button navigates on click.
         event.stopPropagation();
         deletion.review({ id: appId, name });
       }}
@@ -180,7 +160,6 @@ export function DeleteAppButton({
   );
 }
 
-/** A native `<dialog>`, which contains focus and handles Escape. */
 export function DeleteAppDialog({
   deletion,
 }: {
@@ -205,7 +184,6 @@ export function DeleteAppDialog({
         'bg-card p-0 text-foreground backdrop:bg-black/50'
       }
       onCancel={(event) => {
-        // Escape mid-delete would close the panel before the result arrives.
         if (state.kind === 'deleting') event.preventDefault();
         else dismiss();
       }}
@@ -340,8 +318,6 @@ function Stranded({ stranded }: { stranded: readonly StrandedWorkload[] }) {
           </li>
         ))}
       </ul>
-      {/* A static hosting site id is global, so tearing the site down spends it
-          for good. */}
       {spent.length > 0 ? (
         <p className="mt-2 text-sm text-destructive">
           {spent.length === 1

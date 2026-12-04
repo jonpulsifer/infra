@@ -1,4 +1,3 @@
-/** What a turn's events look like on a surface: text, status and cards. */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
@@ -71,7 +70,6 @@ const ended = (message: Record<string, unknown>) =>
 const toolStart = (id: string, toolName: string, args: unknown) =>
   event({ type: 'tool_execution_start', toolCallId: id, toolName, args });
 
-/** `isError` null is a tool task that faulted before it wrote a result. */
 const toolEnd = (
   id: string,
   toolName: string,

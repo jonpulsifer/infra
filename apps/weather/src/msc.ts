@@ -1,8 +1,3 @@
-/**
- * The Meteorological Service of Canada's OGC API at api.weather.gc.ca. Each
- * function trims a GeoJSON collection to the fields a person asks about, in
- * English, with the unit in the key.
- */
 import { bbox, distanceKm, type Point } from './geo.ts';
 import type { Upstream } from './upstream.ts';
 
@@ -12,8 +7,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-// GeoJSON as the API sends it. Properties stay loose: each collection has its
-// own, and a missing one reads as undefined.
 type Props = Record<string, unknown>;
 interface Feature {
   id?: string;
@@ -24,7 +17,6 @@ interface Collection {
   features?: Feature[];
 }
 
-/** A bilingual `{en, fr}` field, or a plain value, read in English. */
 function en(value: unknown): unknown {
   if (value && typeof value === 'object' && 'en' in value) {
     return (value as { en: unknown }).en;
@@ -59,7 +51,6 @@ function point(feature: Feature): Point | undefined {
     : undefined;
 }
 
-/** Drops undefined fields, so a tool result carries only what was reported. */
 function compact<T extends object>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, v]) => v !== undefined),
@@ -79,7 +70,6 @@ function items(
     .then((c) => c.features ?? []);
 }
 
-/** Widens the box until something answers; a small box keeps payloads small. */
 async function nearest(
   upstream: Upstream,
   collection: string,
@@ -110,8 +100,6 @@ async function nearest(
   }
   return null;
 }
-
-// ---- City pages: the forecast a person sees on weather.gc.ca ---------------
 
 export interface CityRef {
   id: string;
@@ -169,7 +157,6 @@ export interface CityWeather {
   current?: {
     observedAt?: string;
     station?: string;
-    /** The station's transport code, as SWOB names it without the C. */
     stationCode?: string;
     temperatureC?: number;
     dewpointC?: number;
@@ -238,8 +225,6 @@ export async function cityWeather(
       windDirection: str(at(cc, 'wind', 'direction', 'value')),
       pressureKPa: num(at(cc, 'pressure', 'value')),
       pressureTendency: str(at(cc, 'pressure', 'tendency')),
-      // The feed carries a stale index in warm or cold weather; MSC reports
-      // wind chill at 0 °C and below and humidex at 20 °C and above.
       windChill:
         temperatureC !== undefined && temperatureC <= 0
           ? num(at(cc, 'windChill', 'value'))
@@ -300,8 +285,6 @@ export async function cityWeather(
   });
 }
 
-// ---- SWOB: the latest reading of an observing station -----------------------
-
 export interface StationRef {
   id: string;
   name: string;
@@ -311,14 +294,11 @@ export interface StationRef {
   distanceKm: number;
 }
 
-/** Since `hours` ago, floored so the URL, and so the cache key, holds still. */
 function since(hours: number, stepMs: number): string {
   const t = Date.now() - hours * HOUR;
   return `${new Date(t - (t % stepMs)).toISOString()}/..`;
 }
 
-// NAV CANADA reports name the ICAO id; MSC's own name the transport code,
-// which is the ICAO id without its C. Partner stations have neither.
 function reportStation(f: Feature): string | undefined {
   const icao = str(f.properties['icao_stn_id-value']);
   if (icao) return icao.toUpperCase();
@@ -326,7 +306,6 @@ function reportStation(f: Feature): string | undefined {
   return tc ? `C${tc.toUpperCase()}` : undefined;
 }
 
-/** A station by its SWOB id (CZDB, CYHZ), the one a city page reads. */
 export async function stationById(
   upstream: Upstream,
   id: string,
@@ -338,7 +317,6 @@ export async function stationById(
     { iata_id: id, limit: 5 },
     DAY,
   );
-  // One station can list twice, automatic and manual; the automatic one reports.
   const f =
     features.find((x) => str(x.properties.auto_man) === 'AUTO') ?? features[0];
   const p = f && point(f);
@@ -353,10 +331,6 @@ export async function stationById(
   });
 }
 
-/**
- * The nearest station that has reported in the last two hours. SWOB stations
- * include retired ones, so a fresh report is the only proof of life.
- */
 export async function nearestStation(
   upstream: Upstream,
   where: Point,
@@ -416,9 +390,6 @@ export interface StationReading {
   low24hC?: number;
 }
 
-// Minute reports and hourly or NAV CANADA reports name the same measurement
-// over different windows; the first one present wins. MSC flags a suspect
-// value with a negative `-qa`, and such a value is left out.
 const pick = (p: Props, ...keys: string[]) => {
   for (const key of keys) {
     const v = num(p[key]);
@@ -446,7 +417,6 @@ export async function latestReading(
   const reports = features.filter((f) => reportStation(f) === station.id);
   const latest = reports[0];
   if (!latest) return null;
-  // A minute report carries no 24 h extremes; the latest hourly one does.
   const hourly = reports.find(
     (f) => num(f.properties.max_air_temp_pst24hrs) !== undefined,
   );
@@ -485,8 +455,6 @@ export async function latestReading(
   });
 }
 
-// ---- Alerts -----------------------------------------------------------------
-
 export interface Alert {
   name: string;
   type?: string;
@@ -501,10 +469,6 @@ export interface Alert {
   text?: string;
 }
 
-/**
- * The alerts whose area covers the point. A 0.02° box stands in for
- * containment; an alert drawn a kilometre away is still worth reading.
- */
 export async function alertsAt(
   upstream: Upstream,
   where: Point,
@@ -541,8 +505,6 @@ export async function alertsAt(
   return alerts;
 }
 
-// ---- Air quality ------------------------------------------------------------
-
 export interface AirQuality {
   location: string;
   distanceKm: number;
@@ -568,7 +530,6 @@ export async function airQuality(
     ? await items(
         upstream,
         'aqhi-forecasts-realtime',
-        // `datetime` filters nothing here; the newest publication comes first.
         {
           location_id: locationId,
           sortby: '-publication_datetime',
@@ -603,8 +564,6 @@ export async function airQuality(
       'AQHI 1-3 low risk, 4-6 moderate, 7-10 high, above 10 very high health risk',
   };
 }
-
-// ---- Climate ----------------------------------------------------------------
 
 export interface ClimateDay {
   date: string;
@@ -675,10 +634,6 @@ const record = (p: Props | undefined, key: string) => {
     : compact({ value, year: p && num(p[`${key}_YR`]) });
 };
 
-/**
- * The long-term climate extremes for one calendar day. The API ignores a
- * WXO_CITY_CODE filter, so the box finds the area and the code confirms it.
- */
 export async function recordsFor(
   upstream: Upstream,
   city: CityRef,
@@ -734,7 +689,6 @@ export interface Normals {
   values: Record<string, number>;
 }
 
-// The monthly normals worth quoting, by NORMAL_ID.
 const NORMAL_ELEMENTS: Record<number, string> = {
   1: 'meanDailyC',
   5: 'meanDailyHighC',
@@ -783,8 +737,6 @@ export async function normalsFor(
     values,
   });
 }
-
-// ---- Hurricanes -------------------------------------------------------------
 
 export interface Storm {
   name: string;
@@ -847,8 +799,6 @@ export async function activeStorms(upstream: Upstream): Promise<Storm[]> {
     });
   });
 }
-
-// ---- Marine -----------------------------------------------------------------
 
 export interface MarineForecast {
   area: string;

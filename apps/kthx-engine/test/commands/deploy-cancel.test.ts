@@ -1,5 +1,3 @@
-// An unclaimed intent is failed here and the pointer moved back, an in-flight
-// attempt is only asked, and a verdict cannot be cancelled.
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { cancelDeploy } from '../../src/commands/deploys/cancel.ts';
@@ -32,7 +30,6 @@ const manifest = await fixtureManifest();
 const FROZEN = new Date('2026-08-23T00:00:00.000Z');
 const clock: Clock = { now: () => FROZEN };
 
-/** Nothing here reaches an adapter: cancelling is rows and log lines. */
 const adapters = {
   deploy: () => null,
   build: () => null,
@@ -55,7 +52,6 @@ function context(): CommandContext {
   };
 }
 
-/** One Component@Target with a desired row, and a way to add intents to it. */
 async function pair() {
   const db = database().db;
   const [app] = await db
@@ -79,7 +75,6 @@ async function pair() {
     .returning();
 
   let seed = 0;
-  /** A new Build and an intent naming it, with the pointer moved onto it. */
   const intent = async (phase: Deploy['phase'], attemptId?: string) => {
     seed += 1;
     const [build] = await db
@@ -157,7 +152,6 @@ describe('cancelling a Deploy', () => {
       cancelRequestedAt: FROZEN,
       cancelRequestedBy: 'Jordan',
     });
-    // Nothing was desired before this intent, so nothing is desired now.
     expect(await pointer()).toEqual({
       desiredBuildId: null,
       desiredDeployId: null,
@@ -187,7 +181,6 @@ describe('cancelling a Deploy', () => {
     expect((await cancelDeploy({ id: first.id }, context())).ok).toBe(true);
     const second = await intent('PENDING');
 
-    // Back past the already-failed intent to the release desired before both.
     expect((await cancelDeploy({ id: second.id }, context())).ok).toBe(true);
     expect(await pointer()).toEqual({
       desiredBuildId: landed.buildId,
@@ -214,8 +207,6 @@ describe('cancelling a Deploy', () => {
     const applying = await intent('APPLYING', crypto.randomUUID());
     const queued = await intent('PENDING');
 
-    // The deploy loop applies the earlier intent regardless, so it is what
-    // will serve.
     expect((await cancelDeploy({ id: queued.id }, context())).ok).toBe(true);
     expect(await pointer()).toEqual({
       desiredBuildId: applying.buildId,
@@ -268,9 +259,6 @@ describe('cancelling a Deploy', () => {
     expect(result.failure.message).toContain('nothing to cancel');
   });
 
-  // Another session holds the desired row while the claim commits. Without the
-  // cancel's FOR UPDATE it would read the phase early and misreport the
-  // attempt.
   test('a claim that lands while the cancel waits on the desired row is what the cancel reads', async () => {
     const { intent, pointer, componentId, targetId } = await pair();
     const deploy = await intent('PENDING');
@@ -287,7 +275,6 @@ describe('cancelling a Deploy', () => {
         [componentId, targetId],
       );
       await held;
-      // What `claimNextDeploy` writes under this lock.
       await tx.unsafe(
         "update deploys set phase = 'APPLYING', attempt_id = $1, updated_at = now() where id = $2",
         [attemptId, deploy.id],
@@ -308,7 +295,6 @@ describe('cancelling a Deploy', () => {
     release();
     await holding;
 
-    // The claim came first, so the attempt it minted will honour the request.
     expect(await contending).toMatchObject({
       ok: true,
       value: { deployId: deploy.id, phase: 'APPLYING' },

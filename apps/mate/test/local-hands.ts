@@ -1,8 +1,3 @@
-/**
- * Hands over a local directory: pi's `NodeExecutionEnv` stands in for the
- * sandbox, and each turn's lease is scripted. It records what the brain asked
- * of it, in order, so a test can tell a chat-only turn from a tool turn.
- */
 import type { Context } from '@earendil-works/chord/context';
 import {
   type ExecutionEnv,
@@ -24,21 +19,15 @@ import type {
 import type { Profile } from '../src/profiles.ts';
 import { type ThreadRef, threadKey } from '../src/surface.ts';
 
-/** Methods that answer without a sandbox. */
 const LOCAL = new Set(['cwd', 'absolutePath', 'joinPath', 'cleanup']);
 
 export interface LocalHandsOptions {
-  /** The directory every thread's env works in. */
   readonly root: string;
-  /** What a lease reports on its first call in a turn. */
   readonly events?: readonly LeaseEvent[];
-  /** Holds a call until the promise settles, when it returns one. */
   readonly hold?: (method: string, args: unknown[]) => Promise<void> | null;
-  /** A held call stays held through an abort, as a hung sandbox would. */
   readonly holdPastAbort?: boolean;
 }
 
-/** False when `context` aborts first, as a real call to the sandbox ends on abort. */
 async function heldUntilAbort(
   held: Promise<void>,
   context: Context,
@@ -59,11 +48,9 @@ async function heldUntilAbort(
 }
 
 export class LocalHands implements Hands {
-  /** In order: `acquire`, `exec-aborted`, `finish`, `abandon`, `warm`, `release:<reason>`. */
   readonly log: string[] = [];
   readonly calls: { method: string; path: string | null }[] = [];
   readonly released: { key: string; reason: TeardownReason }[] = [];
-  /** Each `thread` call's profile id, in order. */
   readonly profiles: { key: string; profile: string }[] = [];
   private readonly threads = new Map<string, LocalThreadHands>();
 
@@ -90,7 +77,6 @@ export class LocalHands implements Hands {
     return made;
   }
 
-  /** The hands of a thread, as the brain holds them. */
   of(key: string): LocalThreadHands | undefined {
     return this.threads.get(key);
   }
@@ -136,7 +122,6 @@ export class LocalThreadHands implements ThreadHands {
     return this.lease;
   }
 
-  /** Every call but the local ones takes the lease first, as the real hands do. */
   private facade(node: NodeExecutionEnv): ExecutionEnv {
     return new Proxy(node, {
       get: (target, property, receiver) => {
@@ -188,7 +173,6 @@ export class LocalLease implements TurnLease {
     private readonly options: TurnLeaseOptions,
   ) {}
 
-  /** `null` once the sandbox is ready, else why there is none. */
   client(): Promise<string | null> {
     if (this.over) return Promise.resolve('the lease is over');
     this.acquired ??= this.acquire();

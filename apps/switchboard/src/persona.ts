@@ -1,10 +1,5 @@
 import type { ConversationTurn } from './elevenlabs.ts';
 
-/**
- * The persona leaves of an agent: the character, which is edited live and
- * snapshotted into git. The list mirrors `persona` in
- * clusters/offsite/apps/elevenlabs/reconcile.sh, which leaves these alone.
- */
 export const PERSONA_AGENT_KEYS = [
   'first_message',
   'max_conversation_duration_message',
@@ -42,7 +37,6 @@ export interface PersonaTts {
   readonly suggested_audio_tags?: readonly AudioTag[];
 }
 
-/** The flat shape the persona routes read and accept. */
 export interface Persona {
   readonly first_message?: string;
   readonly max_conversation_duration_message?: string;
@@ -58,7 +52,6 @@ function obj(value: unknown): Json {
     : {};
 }
 
-/** The persona leaves of a live agent, as the API returned it. */
 export function pickPersona(agent: unknown): Persona {
   const config = obj(obj(agent).conversation_config);
   const a = obj(config.agent);
@@ -124,11 +117,6 @@ function tags(value: unknown): readonly AudioTag[] | Error {
   return out;
 }
 
-/**
- * A persona patch from a request body: only persona keys, each the right
- * shape, and at least one of them. Any other key refuses the whole body,
- * so a tool or a limit can never ride in on this route.
- */
 export function validatePersona(body: unknown): Validation {
   const b = obj(body);
   const persona: Record<string, unknown> = {};
@@ -220,7 +208,6 @@ export function validatePersona(body: unknown): Validation {
   return { ok: true, persona: persona as Persona };
 }
 
-/** The ElevenLabs PATCH body for a persona: the leaves in their nested places. */
 export function toAgentPatch(persona: Persona): Json {
   const agent: Record<string, unknown> = {};
   for (const key of PERSONA_AGENT_KEYS) {
@@ -233,10 +220,6 @@ export function toAgentPatch(persona: Persona): Json {
   return { conversation_config: config };
 }
 
-/**
- * The desired JSON of an agent with its persona leaves set to `persona`:
- * what the snapshot commits. Everything else in the file is untouched.
- */
 export function applyPersona(file: unknown, persona: Persona): Json {
   const out = structuredClone(obj(file));
   const config = obj(out.conversation_config);
@@ -253,7 +236,6 @@ export function applyPersona(file: unknown, persona: Persona): Json {
   return out;
 }
 
-/** The audio tags the agent wrote into its turns, in order, for a rehearsal report. */
 export function tagsUsed(transcript: readonly ConversationTurn[]): string[] {
   const used: string[] = [];
   for (const turn of transcript) {
@@ -265,7 +247,6 @@ export function tagsUsed(transcript: readonly ConversationTurn[]): string[] {
   return used;
 }
 
-/** Two-space JSON with a trailing newline, the way the files in git are written. */
 export function renderAgentFile(file: Json): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }

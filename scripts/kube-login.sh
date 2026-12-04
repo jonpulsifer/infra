@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# kube-login.sh <folly|offsite> [--provider google|tailscale]
-#
-# Adds the site's cluster, a user that signs in at Google, or at tsidp on the
-# tailnet with --provider tailscale, through kubelogin and the context <site> to
-# ~/.kube/config (or $KUBECONFIG), and selects the context, the way
-# `gcloud container clusters get-credentials` does for GKE. The user is
-# <provider>@<site>, and the other provider's user for the site goes, so no stale
-# client secret stays behind. The server and port come from the site's
-# cluster-topology.json, the CA from clusters/<site>/config/kubernetes-ca.crt,
-# the provider's client ID from clusters/base/config/kube-login.json, and the
-# client secret from the 1Password reference that file names, read at write time
-# and kept only in the kubeconfig, which the script leaves at mode 0600. Google's
-# issuer is in the file; tsidp's is its hostname on the tailnet that
-# terraform/network/tailscale/fleet.tf.json names.
-#
-# The first kubectl call opens a browser at the provider; kubelogin keeps the
-# tokens under ~/.kube/cache/oidc-login and refreshes them without a new
-# sign-in.
 set -euo pipefail
 
 usage() {
@@ -72,10 +54,6 @@ if [ -z "$client_id" ]; then
 fi
 secret=$(op read "$(jq -er ".providers.$provider.secret" "$login")")
 
-# One extra param at most: kubelogin hashes its token-cache key with gob, and the extra
-# params are a map, so two or more make the key random and most calls miss the cache.
-# prompt=consent is the one Google needs for a refresh token on every sign-in; the
-# hosted domain is enforced by the API server, not asked of Google. tsidp needs none.
 case "$provider" in
   google)
     other=tailscale

@@ -42,7 +42,6 @@ spec:
             - containerPort: {{ .Values.port }}
               protocol: TCP
           env:
-            # readOnlyRootFilesystem: /tmp (below) is the only writable path
             - name: TMPDIR
               value: /tmp
             - name: HOME

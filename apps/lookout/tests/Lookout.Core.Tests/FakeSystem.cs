@@ -1,6 +1,5 @@
 namespace Lookout.Tests;
 
-/// <summary>An in-memory Windows: files, services, processes and the commands the reconcilers run.</summary>
 public sealed class FakeSystem : ISystem
 {
     public string ProgramFiles => @"C:\Program Files";
@@ -19,7 +18,6 @@ public sealed class FakeSystem : ISystem
     public List<string> Commands { get; } = new();
     public List<string> Detached { get; } = new();
     public List<string> Extracted { get; } = new();
-    /// <summary>A test hook. Returning null falls through to the built-in behaviour.</summary>
     public Func<string, string, ProcessResult?>? OnRun { get; set; }
     public int MsiExit { get; set; }
 
@@ -106,13 +104,11 @@ public sealed class FakeSystem : ISystem
         return Task.FromResult(path);
     }
 
-    /// <summary>A test hook on every probe. Returning null falls through to OkUrls.</summary>
     public Func<string, bool?>? OnProbe { get; set; }
 
     public Task<bool> HttpOkAsync(Uri url, CancellationToken ct)
         => Task.FromResult(OnProbe?.Invoke(url.ToString()) ?? OkUrls.Contains(url.ToString()));
 
-    /// <summary>Advances the clock instead of sleeping.</summary>
     public Task DelayAsync(TimeSpan delay, CancellationToken ct)
     {
         Now += delay;
@@ -147,7 +143,6 @@ public static class Fixtures
 {
     public static string PolicyJson => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "policy.json"));
 
-    /// <summary>The committed policy with no agent entry, as a desktop sees it between rollouts.</summary>
     public static string PolicyJsonWithoutAgent
     {
         get

@@ -15,8 +15,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "this" {
   config     = var.config
 }
 
-# No record for a wildcard rule: a wildcard CNAME answers for names nothing serves.
-# Path-scoped rules can share a hostname, so toset keeps one record per name.
 resource "cloudflare_dns_record" "cf" {
   for_each = toset([for ingress in var.config.ingress : ingress.hostname if ingress.hostname != null && !startswith(ingress.hostname, "*.") && ingress.publish_record])
   zone_id  = var.zone_id

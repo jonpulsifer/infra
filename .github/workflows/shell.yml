@@ -1,8 +1,5 @@
 name: shell
 
-# Runs the mise shell checks. CI routing is an allow-list, so a script path
-# missing from the filter below is never checked in CI.
-
 on:
   push:
     branches: [main]
@@ -30,14 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
-          # Only the linters: all of [tools] would pull kubectl, tofu and gcloud
-          # into a lint job.
           install_args: shfmt shellcheck
       - name: Format and lint
-        # mise run would install every other tool in [tools]; gcloud's vfox
-        # plugin fails to install on mise 2026.10.21.
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run check

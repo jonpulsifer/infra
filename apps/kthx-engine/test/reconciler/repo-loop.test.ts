@@ -1,7 +1,3 @@
-/**
- * The repository loop over real Postgres. It adopts only from the default
- * branch, and lost access freezes the repository with every Deploy intact.
- */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import {
@@ -77,7 +73,6 @@ async function context(fake: FakeGitHub): Promise<RepoLoopContext> {
   return { db: database().db, clock, host: host(fake) };
 }
 
-/** One connected repository with one App scoped into it. */
 async function connect(
   fake: FakeGitHub,
   subpath: string | null = 'services/api',
@@ -104,7 +99,6 @@ async function connect(
   return { repository: repository!, app: app! };
 }
 
-/** A LIVE Deploy for the access tests to leave intact. */
 async function liveDeploy(appId: string) {
   const db = database().db;
   const [component] = await db
@@ -168,7 +162,6 @@ describe('adopting the default branch', () => {
         proposal: {
           ...proposal,
           source: 'kthx-file',
-          // The workspace shows this as where the Component's kind came from.
           reason: 'services/api/spindrift.yaml asserts this scope is a service',
           kinds: [
             {
@@ -178,7 +171,6 @@ describe('adopting the default branch', () => {
             },
           ],
         },
-        // First adoption: there is no earlier commit to have differed from.
         changed: true,
       },
     ]);
@@ -223,7 +215,6 @@ describe('adopting the default branch', () => {
     const loop = await context(fake);
     await reconcileRepository(loop, repository);
 
-    // A commit that moves the branch without touching the scope's file.
     fake.commitFiles('main', {
       'services/api/spindrift.yaml': DECLARATION_YAML,
       'README.md': 'second',
@@ -318,21 +309,14 @@ describe('adopting the default branch', () => {
     expect(pass.outcome === 'rejected' && pass.scopes[0]).toMatchObject({
       outcome: 'invalid',
     });
-    // A commit's configuration lands whole or not at all, so the previous
-    // commit still governs.
     expect((await reload(repository.id)).authoritativeCommit).toBe(adopted);
   });
 });
 
-/** Every file-contents read the client made; `adopt: false` skips them. */
 function scopeFileReads(fake: FakeGitHub) {
   return fake.requests.filter((request) => request.path.includes('/contents/'));
 }
 
-/**
- * A repository that adopted `commit`, with all three columns a refresh owns
- * visibly stale.
- */
 async function alreadyAdopted(fake: FakeGitHub, commit: string) {
   const { repository } = await connect(fake);
   await database()
@@ -363,15 +347,12 @@ describe('a pass that is not going to dispatch', () => {
       adopt: false,
     });
 
-    // `behind`: a commit is waiting, which a screen can show.
     expect(read).toMatchObject({ outcome: 'behind', commit: pushed, adopted });
     const row = await reload(repository.id);
     expect(row.authoritativeCommit).toBe(adopted);
     expect(row.defaultBranch).toBe('main');
     expect(row.reconciledAt).toEqual(NOW);
 
-    // The push is still there to claim. Nothing dispatches a `behind`, so a
-    // read that advanced the cursor would lose it.
     const claim = await reconcileRepository(loop, await reload(repository.id));
     expect(claim).toMatchObject({ outcome: 'adopted', commit: pushed });
     expect((await reload(repository.id)).authoritativeCommit).toBe(pushed);
@@ -393,11 +374,8 @@ describe('a pass that is not going to dispatch', () => {
       adopt: false,
     });
 
-    // Scope file reads are most of what a listing costs, and a pass that will
-    // not adopt has no use for them.
     expect(scopeFileReads(fake)).toEqual([]);
 
-    // The adopting pass does read the scope, so the fixture is not bare.
     await reconcileRepository(loop, await reload(repository.id));
     expect(
       scopeFileReads(fake).map((request) => request.path.split('?')[0]),
@@ -419,16 +397,12 @@ describe('claiming a transition exactly once', () => {
       'services/api/spindrift.yaml': DECLARATION_YAML,
       'README.md': 'pushed',
     });
-    // The webhook and poll passes each read the row before the branch, so the
-    // loser holds this stale row. Passing it twice replays that race.
     const observed = await reload(repository.id);
 
     const winner = await reconcileRepository(loop, observed);
     const loser = await reconcileRepository(loop, observed);
 
     expect(winner).toMatchObject({ outcome: 'adopted', commit: pushed });
-    // A second `adopted` would add a second Build, and its `commit#<millis>`
-    // key keeps the unique index from collapsing it.
     expect(loser).toMatchObject({ outcome: 'unchanged', commit: pushed });
     expect((await reload(repository.id)).authoritativeCommit).toBe(pushed);
   });
@@ -438,7 +412,6 @@ describe('claiming a transition exactly once', () => {
     const first = fake.commitFiles('main', {
       'services/api/spindrift.yaml': DECLARATION_YAML,
     });
-    // With nothing adopted yet, the compare-and-swap matches a null column.
     const { repository } = await connect(fake);
     const loop = await context(fake);
     expect(repository.authoritativeCommit).toBeNull();
@@ -448,7 +421,6 @@ describe('claiming a transition exactly once', () => {
     expect(pass).toMatchObject({ outcome: 'adopted', commit: first });
     expect((await reload(repository.id)).authoritativeCommit).toBe(first);
 
-    // A concurrent pass holding the same pre-adoption row loses the swap.
     const loser = await reconcileRepository(loop, repository);
     expect(loser).toMatchObject({ outcome: 'unchanged', commit: first });
   });
@@ -480,8 +452,6 @@ describe('an unmerged configuration pull request', () => {
       repository,
     );
 
-    // Only the PR branch has the scope file, so the default branch adopts the
-    // scope as absent.
     expect(pass.outcome).toBe('adopted');
     expect(pass.outcome === 'adopted' && pass.scopes[0]?.outcome).toBe(
       'absent',
@@ -498,7 +468,6 @@ describe('an unmerged configuration pull request', () => {
     const loop = await context(fake);
     await reconcileRepository(loop, repository);
 
-    // A merge moves the default branch, the only authoritative act.
     const merged = fake.commitFiles('main', {
       'README.md': 'unconnected',
       'services/api/spindrift.yaml': DECLARATION_YAML,
@@ -512,17 +481,11 @@ describe('an unmerged configuration pull request', () => {
   });
 });
 
-/**
- * Each pass checks a recorded configuration pull request, so one closed
- * unmerged is cleared even though the branch never moves.
- */
 describe('a closed configuration pull request', () => {
-  /** A connected repository past its first reconcile, with an open PR on it. */
   async function withOpenPullRequest(fake: FakeGitHub) {
     fake.commitFiles('main', { 'README.md': 'unconnected' });
     const { repository } = await connect(fake);
     const loop = await context(fake);
-    // After the first adoption the branch does not move again.
     await reconcileRepository(loop, repository);
 
     const github = await host(fake);
@@ -553,7 +516,6 @@ describe('a closed configuration pull request', () => {
 
     const pass = await reconcileRepository(loop, await reload(repository.id));
 
-    // The branch never moved, so only the pull request check clears it.
     expect(pass.outcome).toBe('unchanged');
     expect((await reload(repository.id)).configPullRequest).toBeNull();
   });
@@ -571,7 +533,6 @@ describe('a closed configuration pull request', () => {
   test('tolerates a deleted pull request as closed', async () => {
     const fake = new FakeGitHub();
     const { loop, repository } = await withOpenPullRequest(fake);
-    // The fake has no delete; an unknown number answers the same `404`.
     fake.pulls.length = 0;
 
     const pass = await reconcileRepository(loop, await reload(repository.id));
@@ -611,9 +572,7 @@ describe('losing access', () => {
     expect(row.access).toBe('frozen');
     expect(row.frozenReason).toBe('kthx can no longer read this repository');
     expect(row.frozenAt).toEqual(NOW);
-    // Source-driven changes stop; nothing that is running is touched.
     expect(await snapshot()).toEqual(before);
-    // The last known-good configuration still governs.
     expect(row.authoritativeCommit).not.toBeNull();
   });
 
@@ -661,7 +620,6 @@ describe('losing access', () => {
     fake.accessLost = false;
     const passes = await reconcileAllRepositories(loop);
 
-    // Skipping frozen repositories would make a freeze permanent.
     expect(passes).toHaveLength(1);
     expect((await reload(repository.id)).access).toBe('active');
   });
@@ -705,7 +663,6 @@ describe('a verified webhook delivery', () => {
 
     expect(passes).toEqual([]);
     expect((await reload(repository.id)).authoritativeCommit).toBeNull();
-    // No call at all: the default branch cannot have moved.
     expect(fake.requests).toEqual([]);
   });
 
@@ -753,7 +710,6 @@ describe('a verified webhook delivery', () => {
     fake.accessLost = true;
     await reconcileRepository(loop, repository);
 
-    // The delivery says access is back while the far side still refuses.
     const passes = await applyWebhookDelivery(loop, {
       kind: 'accessRestored',
       installationId: fake.installationId,
@@ -775,10 +731,6 @@ describe('a verified webhook delivery', () => {
   });
 });
 
-/**
- * The host keeps answering a renamed repository's old name while deliveries
- * arrive under the new one, so the poll follows the rename.
- */
 describe('a renamed repository', () => {
   test('the poll follows the rename, and a delivery under the new name then matches', async () => {
     const fake = new FakeGitHub();
@@ -802,8 +754,6 @@ describe('a renamed repository', () => {
       head: pushed,
     };
 
-    // Until the poll looks, the delivery matches no row, and the poll adopts
-    // the same commit.
     expect(await applyWebhookDelivery(loop, delivery)).toEqual([]);
 
     const [poll] = await reconcileAllRepositories(loop);
@@ -813,7 +763,6 @@ describe('a renamed repository', () => {
       fullName: 'example/renamed',
     });
     expect((await reload(repository.id)).fullName).toBe('example/renamed');
-    // The App's own source URL names the repository too, and screens read it.
     const [renamedApp] = await database()
       .db.select({ url: apps.sourceRepoUrl })
       .from(apps)
@@ -842,7 +791,6 @@ describe('a renamed repository', () => {
     fake.rename('example/renamed');
     const pass = await reconcileRepository(loop, await reload(repository.id));
 
-    // An `unchanged` pass still follows the rename.
     expect(pass).toMatchObject({
       outcome: 'unchanged',
       fullName: 'example/renamed',
@@ -854,7 +802,6 @@ describe('a renamed repository', () => {
     const fake = new FakeGitHub();
     fake.commitFiles('main', { 'README.md': 'hello' });
     const { repository } = await connect(fake);
-    // The new name, connected before this poll looked.
     await database().db.insert(repositories).values({
       fullName: 'example/renamed',
       installationId: fake.installationId,
@@ -866,8 +813,6 @@ describe('a renamed repository', () => {
     fake.rename('example/renamed');
     const passes = await reconcileAllRepositories(loop);
 
-    // `full_name` is unique, so the rename cannot land; the pass keeps the
-    // stored name and the other passes still run.
     expect(passes).toHaveLength(2);
     expect(
       passes.find((pass) => pass.repositoryId === repository.id),
@@ -876,19 +821,13 @@ describe('a renamed repository', () => {
   });
 });
 
-/** Every default-branch ref read the client made, one per pass. */
 function refReads(fake: FakeGitHub) {
   return fake.requests.filter((request) =>
     request.path.endsWith('/git/ref/heads/main'),
   );
 }
 
-/**
- * A push delivery can arrive before its ref is readable, so a pass that misses
- * the delivered commit waits once and re-reads once.
- */
 describe('a push the API has not caught up to', () => {
-  /** A repository at `adopted` whose ref does not show `pushed` yet. */
   async function lagged(fake: FakeGitHub) {
     const adopted = fake.commitFiles('main', {
       'services/api/spindrift.yaml': DECLARATION_YAML,
@@ -913,7 +852,6 @@ describe('a push the API has not caught up to', () => {
         defaultBranch: 'main',
         head: pushed,
       },
-      /** Records each wait, during which the far side catches up. */
       loop: (catchUp: () => void): RepoLoopContext => ({
         db: database().db,
         clock,
@@ -937,7 +875,6 @@ describe('a push the API has not caught up to', () => {
 
     expect(waits).toEqual([PUSH_LAG_RETRY_MS]);
     expect(refReads(fake)).toHaveLength(2);
-    // Both passes are returned, so a first pass that adopted something is kept.
     expect(passes.map((pass) => pass.outcome)).toEqual([
       'unchanged',
       'adopted',
@@ -1006,7 +943,6 @@ describe('a push the API has not caught up to', () => {
       delivery,
     );
 
-    // Retrying into a rate limit would only spend more of the quota.
     expect(waits).toEqual([]);
     expect(passes.map((pass) => pass.outcome)).toEqual(['unavailable']);
   });

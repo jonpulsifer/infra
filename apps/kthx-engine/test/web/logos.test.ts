@@ -1,5 +1,3 @@
-// Importing the logo barrel is most of the test: a renamed or deleted SVG
-// fails at module load.
 import { expect, test } from 'bun:test';
 import { type LogoName, logos } from '../../src/web/client/logos/index.ts';
 

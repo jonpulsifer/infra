@@ -29,8 +29,6 @@ describe('§9: one label under the zone, both layers', () => {
     expect(
       componentCanonical({ app: 'shop', component: 'web', zone: ZONE }),
     ).toBe('shop-web.apps.example.test');
-    // A wildcard certificate covers one label, and leading with the App sorts
-    // its Components together in a zone listing.
     expect(isLabel('shop-web')).toBe(true);
   });
 
@@ -44,7 +42,6 @@ describe('§9: one label under the zone, both layers', () => {
   });
 
   test('the apex is the one vanity name with no label at all', () => {
-    // An empty label would read as no vanity name, so the apex is spelled @.
     expect(vanity(APEX, VANITY_ZONE)).toBe(VANITY_ZONE);
     expect(isVanityLabel(APEX)).toBe(true);
     expect(isVanityLabel('shop')).toBe(true);
@@ -53,7 +50,6 @@ describe('§9: one label under the zone, both layers', () => {
   });
 
   test('and it is recognisable as one afterwards, from the name alone', () => {
-    // Screens and the deploy log hold the resolved name, not the chosen label.
     const zones = [
       { name: VANITY_ZONE, reaches: ['public'] },
       { name: 'other.example.test', reaches: ['public'] },
@@ -156,8 +152,6 @@ describe('§9: core mints a name only where the platform gives none', () => {
   });
 
   test('the backends that name their own workloads get none from core', () => {
-    // A second address would leave the App with two URLs and no answer about
-    // which is real.
     for (const adapter of ['cloudrun', 'static'] as const) {
       expect(coreMintsCanonical(adapter)).toBe(false);
       const hostname = hostnameFor({
@@ -187,7 +181,6 @@ describe('§9: core mints a name only where the platform gives none', () => {
   });
 
   test('a minted name carries the vanity name too, on the same Target', () => {
-    // A minted name is never www or the apex, which a cluster App wants too.
     const hostname = hostnameFor({
       app: 'shop',
       component: 'web',
@@ -283,7 +276,6 @@ describe('§9: the vanity layer, and what it costs', () => {
         vanityLabel: 'shop',
       });
       expect(hostname.vanity).toBe(shared);
-      // The platform's own name arrives from the deploy adapter.
       expect(hostname.canonical).toBe('');
     }
   });

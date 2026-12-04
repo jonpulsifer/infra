@@ -1,8 +1,3 @@
-/**
- * The in-cluster build route: runs the shared BuildKit program as a Job on a
- * cluster this process reaches. It is SLSA L1, so a Target requiring L2 refuses it.
- */
-
 import type { Toleration } from '../../config/build-route-schemas.ts';
 import type { RegistryFlavour } from '../../domain/artifact-name.ts';
 import {
@@ -38,33 +33,21 @@ import {
 export interface InClusterRouteOptions extends PollingOptions {
   readonly name: string;
   readonly api: KubernetesApi;
-  /** Where the Job runs. The route never creates the namespace. */
   readonly namespace: string;
-  /** A rootless BuildKit image, which the pod security context in `job` requires. */
   readonly image: string;
   readonly zeroConfigFrontend: string;
-  /**
-   * The Job's service account. The registry trusts its projected token, so this
-   * process holds no registry credential.
-   */
   readonly serviceAccount: string;
-  /** Labels the build node must carry; absent lets the scheduler choose. */
   readonly nodeSelector?: Readonly<Record<string, string>>;
-  /** Taints the Job tolerates; absent keeps it off every tainted node. */
   readonly tolerations?: readonly Toleration[];
   readonly id?: () => string;
 }
 
-/** How long a finished Job and its pod log remain; the attempt log keeps the copy. */
 export const JOB_TTL_SECONDS = 3600;
 
-/** The label a build Job carries so its pod can be found. */
 export const JOB_LABEL = 'kthx.dev/build';
 
-/** How a Job ended: a verdict, the cluster's deadline, or a delete. */
 type JobOutcome = 'succeeded' | 'failed' | 'deadline' | 'gone';
 
-/** One name from one token, so `build` and `cancel` cannot disagree on it. */
 function jobNameFor(id: string): string {
   return `kthx-build-${id}`;
 }
@@ -74,9 +57,7 @@ export class InClusterBuildRoute implements BuildAdapter {
   readonly logFidelity: LogFidelity = 'LIVE_TEXT';
   readonly buildLevel: BuildLevel = 1;
   readonly provenanceBuilderId = 'https://kthx.dev/builders/in-cluster';
-  /** Secrets ride the Job's container environment; see the ponytail on `job`. */
   readonly carriesHeldSecret = true;
-  /** The service account reaches one vendor's registries through workload identity. */
   readonly selfAuthorizedRegistries: readonly RegistryFlavour[] = [
     'artifactRegistry',
   ];
@@ -94,7 +75,6 @@ export class InClusterBuildRoute implements BuildAdapter {
     const logs = { backend: this.name, fidelity: this.logFidelity } as const;
     const { api, namespace } = this.options;
 
-    // Named by the dispatch id so `cancel` can address the Job from the Build row.
     const id =
       dispatchId ??
       (this.options.id ?? (() => crypto.randomUUID().slice(0, 8)))();
@@ -136,7 +116,6 @@ export class InClusterBuildRoute implements BuildAdapter {
 
     for (;;) {
       log = (await this.readLog(name)) ?? log;
-      // Only new lines: the API serves the full log on every read.
       const lines = log.split('\n');
       for (const line of lines.slice(delivered)) {
         if (line.trim() === '') continue;
@@ -148,8 +127,6 @@ export class InClusterBuildRoute implements BuildAdapter {
       if (outcome !== null) break;
 
       if (budget.expired()) {
-        // `activeDeadlineSeconds` carries the same budget, so the cluster usually
-        // ends the Job first; deleting it here frees the node when it did not.
         yield {
           type: 'log',
           at: now(),
@@ -166,7 +143,6 @@ export class InClusterBuildRoute implements BuildAdapter {
       await budget.tick();
     }
 
-    // One last read: what the pod wrote after the previous poll says why it failed.
     log = (await this.readLog(name)) ?? log;
     for (const line of log.split('\n').slice(delivered)) {
       if (line.trim() === '') continue;
@@ -179,7 +155,6 @@ export class InClusterBuildRoute implements BuildAdapter {
       });
     }
     if (outcome !== 'succeeded') {
-      // Ended by the cluster's deadline or a delete. `TIMEOUT` blames nobody.
       const ending =
         outcome === 'deadline'
           ? `Job ${name} was ended by the cluster for exceeding its deadline`
@@ -203,20 +178,14 @@ export class InClusterBuildRoute implements BuildAdapter {
       spec,
       logs,
       level: this.buildLevel,
-      // L1 provenance: what ran and where.
       report: { ...report, statement: { job: name, namespace } },
     });
   }
 
-  /** Delete the Job named by the dispatch id, and the pod under it. */
   cancel(handle: BuildHandle): Promise<void> {
     return this.kill(jobNameFor(handle.dispatchId));
   }
 
-  /**
-   * ponytail: secrets ride plain container env, readable with `get jobs` in the
-   * build namespace until the TTL. Upgrade path: a Job-owned Secret as a volume.
-   */
   private job(
     name: string,
     program: string,
@@ -241,9 +210,7 @@ export class InClusterBuildRoute implements BuildAdapter {
         labels: { [JOB_LABEL]: name },
       },
       spec: {
-        // Retries are core's call; a retried Job would push a second artifact.
         backoffLimit: 0,
-        // The cluster enforces the build budget even when this process is gone.
         activeDeadlineSeconds: Math.ceil(
           (this.options.timeoutMs ?? DEFAULT_BUILD_TIMEOUT_MS) / 1000,
         ),
@@ -259,10 +226,6 @@ export class InClusterBuildRoute implements BuildAdapter {
             ...(this.options.tolerations === undefined
               ? {}
               : { tolerations: this.options.tolerations }),
-            // The strictest context BuildKit runs under, admissible at Pod Security
-            // `baseline`, so `image` must be a rootless BuildKit.
-            // ponytail: `RuntimeDefault` seccomp, since `baseline` forbids `Unconfined`.
-            // If `unshare` fails, lower the namespace's level and use `Unconfined`.
             securityContext: {
               runAsNonRoot: true,
               runAsUser: 1000,
@@ -278,7 +241,6 @@ export class InClusterBuildRoute implements BuildAdapter {
                   allowPrivilegeEscalation: false,
                   capabilities: { drop: ['ALL'] },
                 },
-                // Omitted when nothing is held, leaving no trace on the Job.
                 ...(env.length === 0 ? {} : { env }),
               },
             ],
@@ -288,7 +250,6 @@ export class InClusterBuildRoute implements BuildAdapter {
     };
   }
 
-  /** Whether the Job is over, and how. `null` while it is still going. */
   private async outcome(name: string): Promise<JobOutcome | null> {
     const job = await this.options.api.get({
       apiVersion: 'batch/v1',
@@ -296,7 +257,6 @@ export class InClusterBuildRoute implements BuildAdapter {
       namespace: this.options.namespace,
       name,
     });
-    // Deleted mid-build, by `cancel` or an operator.
     if (job === null) return 'gone';
 
     const status = (job.status ?? {}) as {
@@ -305,8 +265,6 @@ export class InClusterBuildRoute implements BuildAdapter {
       conditions?: readonly { type: string; status: string; reason?: string }[];
     };
     if ((status.succeeded ?? 0) > 0) return 'succeeded';
-    // Before the failed count: the controller deletes the pod it ends, so a
-    // Job past its deadline may carry the condition and no failed pod at all.
     if (
       (status.conditions ?? []).some(
         (condition) =>
@@ -321,7 +279,6 @@ export class InClusterBuildRoute implements BuildAdapter {
     return null;
   }
 
-  /** Background propagation, or the pod keeps building under a deleted Job. */
   private kill(name: string): Promise<void> {
     return this.options.api.delete(
       {
@@ -334,7 +291,6 @@ export class InClusterBuildRoute implements BuildAdapter {
     );
   }
 
-  /** The build pod's log, or `null` while there is no pod or no output yet. */
   private async readLog(name: string): Promise<string | null> {
     const podsLabelled = (label: string) =>
       this.options.api.list(

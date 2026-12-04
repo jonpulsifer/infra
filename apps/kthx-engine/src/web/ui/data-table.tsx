@@ -1,7 +1,3 @@
-/**
- * Rows of facts as a sortable table. Sorting runs in the browser, over the page
- * of rows the screen already holds.
- */
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import {
   Fragment,
@@ -20,18 +16,15 @@ export interface Column<T> {
   readonly cell: (row: T) => ReactNode;
   readonly align?: 'start' | 'end';
   readonly mono?: boolean;
-  /** Takes effect only with {@link Column.sortValue}. */
   readonly sortable?: boolean;
   readonly sortValue?: (row: T) => string | number;
   readonly width?: string;
 }
 
-/** Rows that open in place, each behind a disclosure in a leading cell. */
 export interface RowExpansion<T> {
   readonly expandedKey: string | null;
   readonly onToggle: (row: T) => void;
   readonly render: (row: T) => ReactNode;
-  /** The disclosure's accessible name. */
   readonly label: (row: T) => string;
 }
 
@@ -40,7 +33,6 @@ export interface Sort {
   readonly direction: 'asc' | 'desc';
 }
 
-/** Ascending, descending, then unsorted, which restores the server's order. */
 export function nextSort(current: Sort | null, id: string): Sort | null {
   if (current?.id !== id) return { id, direction: 'asc' };
   if (current.direction === 'asc') return { id, direction: 'desc' };
@@ -57,7 +49,6 @@ export function sortRows<T>(
   const value = column?.sortValue;
   if (!value) return rows;
   const sign = sort.direction === 'asc' ? 1 : -1;
-  // Copied, since sorting in place would reorder the caller's rows.
   return [...rows].sort((left, right) => {
     const a = value(left);
     const b = value(right);
@@ -84,7 +75,6 @@ export function rowKeyboard({
 }): (event: RowKeyEvent) => void {
   return (event) => {
     if (count === 0) return;
-    // Clamped at both ends, since wrapping would lose the reader's place.
     const move = (next: number) => {
       event.preventDefault();
       onActive(Math.min(count - 1, Math.max(0, next)));
@@ -125,11 +115,8 @@ export function DataTable<T>({
   readonly selectedKey?: string;
   readonly onRowSelect?: (row: T) => void;
   readonly empty?: ReactNode;
-  /** For screen readers only; the page heading serves sighted readers. */
   readonly caption?: string;
-  /** An order other than the server's, shown as the active header sort. */
   readonly initialSort?: Sort;
-  /** Replaces `onRowSelect`: a row toggles its detail instead of selecting. */
   readonly expansion?: RowExpansion<T>;
 }) {
   const [sort, setSort] = useState<Sort | null>(initialSort ?? null);
@@ -138,7 +125,6 @@ export function DataTable<T>({
   const toggles = useRef<(HTMLButtonElement | null)[]>([]);
   const detailId = useId();
   const expandable = expansion !== undefined;
-  // Set only by the key handler, so focus never moves on mount or on a poll.
   const moved = useRef(false);
 
   const ordered = useMemo(
@@ -149,7 +135,6 @@ export function DataTable<T>({
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
-    // Detail rows sit between table rows, so the disclosures are counted.
     const node = expandable
       ? toggles.current[active]
       : body.current?.children[active];
@@ -166,7 +151,6 @@ export function DataTable<T>({
       moved.current = true;
       setActive(next);
     },
-    // A disclosure is a button, which answers Enter and Space itself.
     onActivate:
       onRowSelect && !expandable
         ? (index) => {
@@ -209,8 +193,6 @@ export function DataTable<T>({
                   key={column.id}
                   scope="col"
                   style={column.width ? { width: column.width } : undefined}
-                  // Unset on inactive columns: `none` makes screen readers
-                  // announce every header as sortable.
                   aria-sort={
                     activeSort
                       ? activeSort.direction === 'asc'
@@ -261,8 +243,6 @@ export function DataTable<T>({
                 <Fragment key={key}>
                   <tr
                     onClick={(event) => {
-                      // A control in the row, the disclosure among them, answers
-                      // its own click.
                       const target = event.target as Element;
                       if (target.closest('a, button, input')) return;
                       toggle();
@@ -304,7 +284,6 @@ export function DataTable<T>({
                         colSpan={columns.length + 1}
                         className="bg-inspector p-5 sm:p-6"
                       >
-                        {/* Zero width, so the detail never widens the table. */}
                         <div className="w-0 min-w-full">
                           {expansion.render(row)}
                         </div>
@@ -318,7 +297,6 @@ export function DataTable<T>({
             return (
               <tr
                 key={key}
-                // A `<tr>` outside a grid has no selected state.
                 aria-current={selected ? 'true' : undefined}
                 tabIndex={selectable ? (index === active ? 0 : -1) : undefined}
                 onFocus={selectable ? () => setActive(index) : undefined}

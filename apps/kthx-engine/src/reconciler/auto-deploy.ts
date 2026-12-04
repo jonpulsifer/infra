@@ -1,9 +1,3 @@
-/**
- * Deploys each opted-in App (`apps.autoDeploy`) at the commit its repository
- * just adopted, through {@link deployApp}. Every Component builds from its
- * App's scope, so a push deploys each placed Component to its own Target. The
- * webhook route and the poll loop both call it with the same passes.
- */
 import type { Attributes } from '@opentelemetry/api';
 import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { type DeployAppResult, deployApp } from '../commands/apps/deploy.ts';
@@ -31,7 +25,6 @@ export interface AutoDeployContext {
   readonly manifest: InstallationManifest;
 }
 
-/** `deployApp`'s answer, or `fault` when it threw. */
 export type AutoDeployAttempt = {
   readonly appId: string;
   readonly componentId: string;
@@ -50,12 +43,6 @@ export interface PlacedComponent {
   readonly placedTargetId: string;
 }
 
-/**
- * Names the Component and its Target, which `deployApp` needs once an App has
- * several Components. A move since the placement was read is refused. A
- * refusal or a fault is logged here and returned, never thrown, so the caller
- * goes on to the next Component.
- */
 export async function deployComponentAt(
   context: AutoDeployContext,
   appId: string,
@@ -89,8 +76,6 @@ export async function deployComponentAt(
       },
     );
     if (!result.ok) {
-      // Logged: the push callers discard the return value, and a refused push
-      // has no Build row to carry the reason.
       logWarn('a push was adopted and its deploy was refused', {
         ...facts,
         'kthx.engine.refusal.code': result.failure.code,
@@ -99,8 +84,6 @@ export async function deployComponentAt(
     }
     return { ...attempt, result };
   } catch (cause) {
-    // The adopted commit is never dispatched again, so a throw here would
-    // strand every Component after this one until the next push.
     logError('a push was adopted and its deploy failed', cause, facts);
     return {
       ...attempt,
@@ -109,7 +92,6 @@ export async function deployComponentAt(
   }
 }
 
-/** Each opted-in App's placed Components, oldest first. */
 async function placedComponentsOf(
   db: Database,
   appIds: readonly string[],
@@ -141,10 +123,6 @@ async function placedComponentsOf(
   return placed;
 }
 
-/**
- * The repository's governing commit and the App's lock, as they stand now.
- * `undefined` when the App is no longer in that repository.
- */
 export async function currentStateOf(
   db: Database,
   repositoryId: string,
@@ -166,8 +144,6 @@ export async function dispatchAutoDeploys(
   context: AutoDeployContext,
   passes: readonly RepositoryReconciliation[],
 ): Promise<readonly AutoDeployAttempt[]> {
-  // Only an adopted pass carries a new commit, and its scopes all name real
-  // Apps: one invalid scope refuses the whole commit.
   const adopted = passes.filter((pass) => pass.outcome === 'adopted');
   const appIds = adopted.flatMap((pass) =>
     pass.scopes.map((scope) => scope.appId),
@@ -184,7 +160,6 @@ export async function dispatchAutoDeploys(
   );
   if (optedIn.size === 0) return [];
 
-  // An unplaced Component has no Target for a push to deploy it to.
   const placed = await placedComponentsOf(context.db, [...optedIn.keys()]);
 
   const attempts: AutoDeployAttempt[] = [];
@@ -193,14 +168,9 @@ export async function dispatchAutoDeploys(
       const app = optedIn.get(scope.appId);
       if (app === undefined) continue;
       for (const component of placed.get(app.id) ?? []) {
-        // Read before each Component, because staging one can take long
-        // enough for the webhook to adopt a newer commit. Deploying the
-        // overtaken one would be a rollback.
         const now = await currentStateOf(context.db, pass.repositoryId, app.id);
         if (now === undefined) continue scopes;
         if (now.commit !== pass.commit) break scopes;
-        // Skipped before anything builds, so a lock spends no CI minutes on a
-        // deploy it would refuse.
         if (now.lockReason !== null) {
           logWarn('a push was adopted and its App is locked', {
             'kthx.engine.app.id': app.id,

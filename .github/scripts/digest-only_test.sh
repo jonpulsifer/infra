@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests digest-only.sh against commits in a scratch repository whose
-# .github/containers.json is a fixture.
 
 set -euo pipefail
 
@@ -67,7 +65,6 @@ git add -A
 git commit -qm base
 base=$(git rev-parse HEAD)
 
-# Commits one change on top of base and prints the new commit.
 change() {
   git checkout -q --detach "$base"
   "$@"
@@ -105,8 +102,6 @@ expect 'a docs change runs' 1 "$head" docs/notes.md
 head=$(change sed -i '/image: /d' deploy/mate.yaml)
 expect 'a deleted pin line runs' 1 "$head" deploy/mate.yaml
 
-# Accepted: the pattern reads any first-party name, so a retarget to another
-# first-party image counts as a digest move.
 head=$(change sed -i "s|jonpulsifer/mate:latest@$old|jonpulsifer/mate-voice:latest@$new|" deploy/mate.yaml)
 expect 'a pin swapped to another first-party image skips' 0 "$head" deploy/mate.yaml
 

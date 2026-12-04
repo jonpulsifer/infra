@@ -11,7 +11,6 @@ resource "cloudflare_list" "github_webhook_addresses" {
   name        = "github_webhook_ips"
   kind        = "ip"
   description = "GitHub webhook addresses"
-  # https://api.github.com/meta
   items = [
     {
       ip = "192.30.252.0/22"

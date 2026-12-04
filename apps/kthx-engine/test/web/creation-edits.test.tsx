@@ -1,5 +1,3 @@
-// Draft edits and the server's draft must not drift apart. The DOM shim has no
-// event system, so each case is tested as a decision or through a mounted effect.
 import {
   afterAll,
   beforeAll,
@@ -72,7 +70,6 @@ describe('Deploy after a save that failed', () => {
   });
 
   test('flushes the pending write before deciding', async () => {
-    // The last edit may still be waiting in the debounce timer.
     await deployDraft(steps(null));
 
     expect(held.flushed).toBe(1);
@@ -90,8 +87,6 @@ describe('Deploy after a save that failed', () => {
   });
 
   test('a stale revision is the press to recover from, not one to report', async () => {
-    // With the last edit already saved the flush sends nothing, so completing is
-    // the first request to carry the superseded revision.
     const outcome = await deployDraft({
       flush: async () => {},
       unsaved: () => null,
@@ -108,7 +103,6 @@ describe('Deploy after a save that failed', () => {
   });
 
   test('a completion that never answered says the App may exist', async () => {
-    // `command` throws when the server did not answer, so the App may exist.
     const outcome = await deployDraft({
       flush: async () => {},
       unsaved: () => null,
@@ -128,12 +122,10 @@ describe('Deploy after a save that failed', () => {
   });
 });
 
-// What `inspectRepository` answers with.
 let scopes: readonly InspectedScope[] = [];
 let refuse = new Map<string, TransportFailure>();
 let called: string[] = [];
 let saved: Draft[] = [];
-// What `getCreationDraft` answers a resync with.
 let stored: Draft = INITIAL_DRAFT;
 
 let dom: DomShim;
@@ -240,7 +232,6 @@ async function mount(draft: Draft) {
   await act(async () => {});
   return {
     text: () => container.textContent,
-    // Lets the trailing debounce fire and its save land.
     settleWrites: () =>
       act(async () => {
         await new Promise((done) => setTimeout(done, WRITE_DELAY + 60));
@@ -268,7 +259,6 @@ const detected = (
 
 describe('an edit the server refused as stale', () => {
   test('re-reads the draft and says another tab won', async () => {
-    // Without a re-read, every later save would carry the same stale revision.
     scopes = [detected('apps/only')];
     stored = { ...repoDraft, appName: 'renamed-elsewhere' };
     refuse.set('saveCreationDraft', {
@@ -286,8 +276,6 @@ describe('an edit the server refused as stale', () => {
     expect(screen.text()).toContain('renamed-elsewhere');
     expect(screen.text()).toContain('This draft was edited somewhere else');
     expect(screen.text()).toContain('STALE_EDIT');
-    // Nothing from this tab reached the server, so the screen shows the other
-    // tab's draft, not a merge.
     expect(saved).toEqual([]);
 
     screen.unmount();
@@ -296,7 +284,6 @@ describe('an edit the server refused as stale', () => {
 
 describe('a repository nothing could be read from', () => {
   test('blocks Deploy rather than staying deployable on a stale claim', async () => {
-    // Until the repository is read, Source holds only the draft's opening guess.
     refuse.set('inspectRepository', {
       code: 'NOT_FOUND',
       message: 'no repository example/almanac is available to this operator',
@@ -311,7 +298,6 @@ describe('a repository nothing could be read from', () => {
   });
 
   test('a repository that was read and holds nothing buildable does not', async () => {
-    // This one was read, so the operator can still name a directory and pick a kind.
     scopes = [{ scope: '.', outcome: 'unsupported', detail: 'just prose.' }];
 
     const screen = await mount(repoDraft);
@@ -324,7 +310,6 @@ describe('a repository nothing could be read from', () => {
   });
 });
 
-// The Deploy blocker above derives from this sentence.
 describe('the sentence a read left', () => {
   const unread: DetectionTrouble = {
     kind: 'unread',
@@ -333,8 +318,6 @@ describe('the sentence a read left', () => {
   };
 
   test('survives an edit that cannot have made the repository readable', () => {
-    // Neither edit reads anything: the directory field re-reads on blur, and the
-    // tile is the same source again.
     const typed = draftReducer(repoDraft, {
       type: 'subpath',
       subpath: 'apps/a',
@@ -365,7 +348,6 @@ describe('the sentence a read left', () => {
   });
 
   test('one about a directory goes when the directory does', () => {
-    // This one was read and is about `docs`, so changing the directory clears it.
     const about: DetectionTrouble = {
       kind: 'unsupported',
       repo: 'example/almanac',

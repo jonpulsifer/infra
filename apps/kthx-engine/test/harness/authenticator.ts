@@ -1,8 +1,3 @@
-/**
- * A software passkey and the browser in front of it: a P-256 keypair that emits
- * the fields `src/auth/webauthn.ts` expects from a client. Signatures are DER,
- * as a real authenticator sends them, where WebCrypto signs raw `r || s`.
- */
 import { type Bytes, base64urlEncode, ES256 } from '../../src/auth/webauthn.ts';
 
 export interface RegistrationResponse {
@@ -22,12 +17,10 @@ export interface AssertionResponse {
 
 export interface Authenticator {
   readonly credentialId: string;
-  /** Enrol against a challenge, as `navigator.credentials.create()` would. */
   register(
     challenge: string,
     options?: CeremonyOptions,
   ): Promise<RegistrationResponse>;
-  /** Sign in against a challenge, as `navigator.credentials.get()` would. */
   assert(
     challenge: string,
     options?: CeremonyOptions,
@@ -38,9 +31,7 @@ export interface CeremonyOptions {
   readonly rpId?: string;
   readonly origin?: string;
   readonly signCount?: number;
-  /** `false` clears the user-present flag. */
   readonly userPresent?: boolean;
-  /** `false` clears the user-verified flag. */
   readonly userVerified?: boolean;
 }
 
@@ -49,7 +40,6 @@ export interface AuthenticatorOptions {
   readonly origin: string;
 }
 
-/** `r || s` as the DER `SEQUENCE` an authenticator emits. */
 function derEncode(raw: Uint8Array): Bytes {
   const half = raw.length / 2;
   const integer = (bytes: Uint8Array): number[] => {

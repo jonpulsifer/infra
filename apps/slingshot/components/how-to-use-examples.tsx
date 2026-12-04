@@ -81,11 +81,9 @@ export function HowToUseExamples({
 
   return (
     <div className="space-y-4">
-      {/* Try it now Card */}
       <Card className="border-2 border-primary/30 bg-gradient-to-br from-primary/10 via-primary/5 to-background shadow-lg">
         <CardContent className="pt-6 pb-6">
           <div className="space-y-6">
-            {/* Header */}
             <div className="space-y-2">
               <h3 className="text-2xl font-bold text-foreground flex items-center gap-2">
                 <Send className="h-6 w-6 text-primary" />
@@ -97,7 +95,6 @@ export function HowToUseExamples({
               </p>
             </div>
 
-            {/* Controls */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
               <div className="flex items-center gap-3 flex-wrap">
                 <Label
@@ -142,7 +139,6 @@ export function HowToUseExamples({
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div className="flex items-center gap-3 pt-2 flex-wrap">
               <Button
                 onClick={handleSend}

@@ -1,7 +1,3 @@
-/**
- * Replaces a Component@Target's whole config from a bulk paste. The default call
- * only reviews. The diff is over keys, because core cannot read stored values.
- */
 import { z } from 'zod';
 import { VARIABLE_NAME } from '../../domain/config.ts';
 import { type Command, failed, ok } from '../types.ts';
@@ -16,7 +12,6 @@ export const replaceConfigInput = z
   .object({
     componentId: z.uuid(),
     targetId: z.uuid(),
-    /** The whole configuration, not a patch. An empty array clears every variable. */
     entries: z.array(
       z
         .object({
@@ -27,10 +22,6 @@ export const replaceConfigInput = z
         })
         .strict(),
     ),
-    /**
-     * False, the default, reviews and writes nothing. The confirming call
-     * recomputes the diff from the rows as they are then.
-     */
     confirm: z.boolean().default(false),
   })
   .strict();
@@ -39,7 +30,6 @@ export type ReplaceConfigInput = z.infer<typeof replaceConfigInput>;
 
 export interface ConfigDiff {
   readonly added: readonly string[];
-  /** Rewritten regardless, because core cannot compare values it cannot read. */
   readonly rewritten: readonly string[];
   readonly removed: readonly string[];
 }

@@ -39,7 +39,6 @@ in
     ]
   );
 
-  # dnssec = false is required for tailscale to work
   services.resolved = {
     enable = true;
     settings.Resolve.DNSSEC = "false";
@@ -52,8 +51,6 @@ in
     {
       enable = true;
       extraUpFlags = lib.optionals (tags != [ ]) [ "--advertise-tags=${tagsString}" ];
-      # Cluster LAN and LB ranges route through UniFi over BGP. An accepted tailnet route would
-      # hairpin LB VIP traffic away from the UDM.
       extraSetFlags = [ "--accept-routes=false" ];
     };
 
@@ -63,7 +60,6 @@ in
   };
 
   systemd.services.tailscale-transport-layer-offloads = {
-    # https://tailscale.com/kb/1320/performance-best-practices#ethtool-configuration
     enable = config.services.tailscale.enable;
     description = "Linux optimizations for subnet routers and exit nodes";
     after = [ "network-online.target" ];

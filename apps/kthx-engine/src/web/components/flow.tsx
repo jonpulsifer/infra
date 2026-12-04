@@ -1,7 +1,3 @@
-/**
- * A d2 diagram behind a disclosure, collapsed by default. Each `.svg` is
- * committed beside its `.d2` source; `mise run docs:diagrams` regenerates them.
- */
 import { ChevronRight } from 'lucide-react';
 import {
   Collapsible,
@@ -15,7 +11,6 @@ export function Flow({
   alt,
 }: {
   readonly src: string;
-  /** The closed disclosure's text, phrased as a question. */
   readonly label: string;
   readonly alt: string;
 }) {
@@ -29,10 +24,6 @@ export function Flow({
         {label}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        {/* Natural size in its own scroller, since a scaled diagram's labels
-            are unreadable. */}
-        {/* The SVG follows `prefers-color-scheme`, since the app's `data-theme`
-            never reaches inside an `<img>`, so the surface follows it too. */}
         <div className="overflow-x-auto border-t border-border bg-white p-4 [@media(prefers-color-scheme:dark)]:bg-[#1e1e2e]">
           {/* biome-ignore lint/performance/noImgElement: no framework image component here — same as ui/logo.tsx */}
           <img src={src} alt={alt} className="max-w-none" />

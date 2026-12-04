@@ -1,8 +1,3 @@
-/**
- * Placement filters connected Targets by requirements derived from the App,
- * suggests the first candidate by rank, and lists every non-candidate with why.
- * A human breaks ties; nothing scores, packs or balances.
- */
 import type {
   InstallationManifest,
   TargetAdapter,
@@ -22,13 +17,8 @@ import {
   type Resources,
 } from './desired-state.ts';
 
-/**
- * Detection reports no platform, so every workload is assumed to need this one
- * and no Target is excluded for an architecture nothing established.
- */
 export const DEFAULT_PLATFORM: Platform = { os: 'linux', arch: 'amd64' };
 
-/** Why a Target is not a candidate: a closed set, so the UI can key on it. */
 export const EXCLUSIONS = [
   'UNHEALTHY',
   'KIND_UNSUPPORTED',
@@ -52,28 +42,19 @@ export type Exclusion = (typeof EXCLUSIONS)[number];
 
 export interface PlacementTarget {
   readonly id: string;
-  /** The vessel this Target is a surface on; half of what names it. */
   readonly vessel: string;
   readonly adapter: TargetAdapter;
-  /** Lower is considered first. */
   readonly rank: number;
   readonly healthy: boolean;
   readonly capabilities: TargetCapabilities;
-  /**
-   * On a cluster, whether the operator named a gateway in `chartValues`. Always
-   * true on a backend that routes its own workloads.
-   */
   readonly routesAttachTo: boolean;
-  /** Absent means nothing has reported the quota full. */
   readonly quotaExhausted?: boolean;
 }
 
-/** Derived from the App; a developer never writes a requirement. */
 export interface DerivedRequirements {
   readonly kind: ComponentKind;
   readonly reach: Reach;
   readonly auth: Auth;
-  /** Absent means unscheduled; present needs a Target that can fire it. */
   readonly schedule?: string;
   readonly platform: Platform;
   readonly resources: Resources;
@@ -81,17 +62,12 @@ export interface DerivedRequirements {
   readonly persistence: boolean;
   readonly datastores: readonly RequiredDatastore[];
   readonly secretStore: TargetCapabilities['reachableSecretStores'][number];
-  /**
-   * Where every artifact is pushed. Checked before a Build dispatches, so a Target
-   * that can pull from none is a non-candidate, never a failed revision.
-   */
   readonly registries: readonly string[];
 }
 
 export interface RequiredDatastore {
   readonly name: string;
   readonly engine: 'postgres' | 'valkey';
-  /** The one Target a cluster-local Datastore pins its App to; `null` otherwise. */
   readonly clusterLocalTargetId: string | null;
 }
 
@@ -103,21 +79,15 @@ export interface Candidate {
 export interface NonCandidate {
   readonly target: PlacementTarget;
   readonly reasons: readonly Exclusion[];
-  /** One sentence per reason. */
   readonly detail: readonly string[];
 }
 
-/** `suggested` is `null` when nothing fits; `nonCandidates` say why. */
 export interface Placement {
   readonly suggested: Candidate | null;
   readonly candidates: readonly Candidate[];
   readonly nonCandidates: readonly NonCandidate[];
 }
 
-/**
- * The `targets` columns {@link placementTargetOf} reads, typed structurally so
- * this domain module never imports the schema.
- */
 interface RankedTargetRow {
   id: string;
   vessel: { name: string };
@@ -127,10 +97,6 @@ interface RankedTargetRow {
   discovery: TargetDiscovery | null;
   reaches: readonly Reach[] | null;
   authReaches: readonly Reach[] | null;
-  /**
-   * `adapter` keeps this from being a weak type, which flavours without
-   * `chartValues` would fail. {@link capabilitiesOfRow} reads `serviceAccount`.
-   */
   connection: {
     readonly adapter: TargetAdapter;
     readonly chartValues?: Record<string, unknown>;
@@ -166,17 +132,11 @@ function routesAttachTo(target: RankedTargetRow): boolean {
   );
 }
 
-/**
- * The shape a fresh Build for this placement produces. Whether an existing
- * artifact can be placed here is {@link takesShape}.
- */
 export function artifactTypeFor(
   kind: ComponentKind,
   target: { readonly capabilities: Pick<TargetCapabilities, 'artifactTypes'> },
 ): ArtifactType {
   if (kind !== 'website') return 'image';
-  // The edge platform's format first: it runs functions, so the site keeps SSR,
-  // ISR and API routes.
   if (target.capabilities.artifactTypes.includes('vercel-output')) {
     return 'vercel-output';
   }
@@ -186,10 +146,6 @@ export function artifactTypeFor(
   return 'image';
 }
 
-/**
- * The deploy path refuses with the same sentences, so a developer reads one
- * explanation at placement and at deploy.
- */
 export function sentence(
   reason: Exclusion,
   requirements: Pick<DerivedRequirements, 'kind' | 'reach' | 'platform'>,
@@ -242,7 +198,6 @@ function unreachable(value: never): never {
   throw new Error(`unhandled exclusion: ${String(value)}`);
 }
 
-/** `null` for a missing or unparseable quantity, which {@link fits} reads as fitting. */
 function quantity(value: string | undefined): number | null {
   if (value === undefined) return null;
   const match = value.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]*)$/);
@@ -264,7 +219,6 @@ function quantity(value: string | undefined): number | null {
   return Number(match[1]) * unit;
 }
 
-/** Does `asked` fit under `ceiling`? Unknown on either side means yes. */
 function fits(asked: string | undefined, ceiling: string | undefined): boolean {
   const wanted = quantity(asked);
   const limit = quantity(ceiling);
@@ -272,10 +226,6 @@ function fits(asked: string | undefined, ceiling: string | undefined): boolean {
   return wanted <= limit;
 }
 
-/**
- * The only exclusions the deploy path re-asks, so reach and auth hold at deploy.
- * Deploy skips the rest, so a rollback to an unhealthy Target still works.
- */
 export function reachExclusions(
   can: Pick<TargetCapabilities, 'reaches' | 'authReaches'>,
   requirements: Pick<DerivedRequirements, 'reach' | 'auth'>,
@@ -306,8 +256,6 @@ export function exclusionsFor(
 
   reasons.push(...reachExclusions(can, requirements));
 
-  // Running a job and firing it on a schedule are separate facts. Gated on the
-  // kind so this never sits beside a contradicting KIND_UNSUPPORTED.
   if (
     requirements.schedule !== undefined &&
     can.kinds.includes(requirements.kind) &&
@@ -316,8 +264,6 @@ export function exclusionsFor(
     reasons.push('NO_SCHEDULER');
   }
 
-  // Otherwise the route's `parentRefs` names an empty Gateway and the Deploy
-  // goes green with a URL that answers nothing.
   if (requirements.reach !== 'none' && !target.routesAttachTo) {
     reasons.push('NO_GATEWAY');
   }
@@ -348,8 +294,6 @@ export function exclusionsFor(
     if (!engine) reasons.push('DATASTORE_ENGINE_MISSING');
   }
 
-  // A website's config is all build arguments (`isBuildTimeConfig`), so it
-  // reaches no store. The two must agree.
   if (
     requirements.kind !== 'website' &&
     !can.reachableSecretStores.includes(requirements.secretStore)
@@ -357,8 +301,6 @@ export function exclusionsFor(
     reasons.push('STORE_UNREACHABLE');
   }
 
-  // Images only: other artifacts come from the depot. An empty
-  // `reachableRegistries` declares no restriction.
   if (
     artifactTypeFor(requirements.kind, target) === 'image' &&
     can.reachableRegistries.length > 0 &&
@@ -405,10 +347,6 @@ export function resolvePlacement(
   };
 }
 
-/**
- * The one shape gate deploy admission and build dispatch share. The equality arm
- * keeps a Target whose adapter is not shipped (an empty accept list) on `image`.
- */
 export function takesShape(
   kind: ComponentKind,
   shape: ArtifactType,

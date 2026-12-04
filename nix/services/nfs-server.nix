@@ -1,5 +1,3 @@
-# The /nfs/data filesystem on spore, and its export to the Lab future network. dataDevice defaults to a GPT partlabel;
-# spore overrides it with the filesystem label its first-boot partitioner writes.
 {
   config,
   lib,
@@ -30,7 +28,6 @@ in
       "d /nfs/data 0755 root root -"
     ];
 
-    # The mount is nofail, so requiredBy makes a missing data disk fail NFS instead of exporting an empty root dir.
     systemd.services.nfs-data-directories = {
       description = "Require the data filesystem to be mounted before NFS starts";
       unitConfig.RequiresMountsFor = [ "/nfs/data" ];
@@ -52,7 +49,6 @@ in
 
     services.nfs.server = {
       enable = true;
-      # Fixed ports so the auxiliary RPC services can be pinned in the firewall.
       lockdPort = 4001;
       mountdPort = 4002;
       statdPort = 4000;
@@ -63,11 +59,11 @@ in
 
     networking.firewall = {
       allowedTCPPorts = [
-        111 # rpcbind
-        2049 # nfsd
-        4000 # rpc.statd
-        4001 # lockd/nlockmgr
-        4002 # rpc.mountd
+        111
+        2049
+        4000
+        4001
+        4002
       ];
       allowedUDPPorts = [
         111

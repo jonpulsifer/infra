@@ -295,9 +295,6 @@ class RecategoriseOut(Wire):
     moved: int
 
 
-# Inputs.
-
-
 class DecisionsIn(Wire):
     accept_findings: frozenset[str] = frozenset()
     dismiss_findings: frozenset[str] = frozenset()

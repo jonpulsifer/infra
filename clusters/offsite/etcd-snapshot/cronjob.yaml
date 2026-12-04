@@ -1,9 +1,4 @@
 ---
-# Snapshots the control plane's etcd through the Talos API and copies it to
-# Garage as etcd/<cluster>/<UTC>.db, keeping 14 days. The talosctl image has
-# no shell, so the snapshot is an init container and rclone the main one,
-# sharing an emptyDir. BackupJobStale and BackupJobFailed watch the
-# lolwtf.ca/backup label, and EtcdSnapshotMissing watches that it exists.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -18,7 +13,6 @@ spec:
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
-  # A missed run is skipped; the next day's snapshot is as good.
   startingDeadlineSeconds: 3600
   jobTemplate:
     spec:
@@ -30,10 +24,7 @@ spec:
             app.kubernetes.io/name: etcd-snapshot
             app.kubernetes.io/part-of: backups
         spec:
-          # OnFailure deletes the retried pod when `backoffLimit` is spent, so no
-          # log survives. Never keeps each failed attempt.
           restartPolicy: Never
-          # The Talos API only; no Kubernetes API.
           automountServiceAccountToken: false
           securityContext:
             runAsNonRoot: true
@@ -44,10 +35,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: snapshot
-              # The Talos version in clusters/offsite/talos/talos.tf.
               image: ghcr.io/siderolabs/talosctl:v1.14.2@sha256:b655ae1c73789c4789fcf6fbd61c8f45400ed4b3bd9892a26092fcd4d8d95d86
-              # The talosconfig's endpoint is the talos.default Service, which
-              # forwards to the control plane named here.
               args: ["--nodes", "${API_SERVER_IP}", "etcd", "snapshot", "/snapshot/etcd.db"]
               env:
                 - name: TALOSCONFIG
@@ -89,7 +77,6 @@ spec:
                   value: ${GARAGE_S3_ENDPOINT}
                 - name: RCLONE_CONFIG_GARAGE_REGION
                   value: garage
-                # Garage's layout creates the bucket; rclone must not try.
                 - name: RCLONE_CONFIG_GARAGE_NO_CHECK_BUCKET
                   value: "true"
                 - name: RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID
@@ -126,8 +113,6 @@ spec:
                 secretName: etcd-snapshot-talos
             - name: snapshot
               emptyDir:
-                # A snapshot is about the size of the etcd database, which the
-                # 8 GiB ETCD volume bounds.
                 sizeLimit: 8Gi
             - name: tmp
               emptyDir: {}

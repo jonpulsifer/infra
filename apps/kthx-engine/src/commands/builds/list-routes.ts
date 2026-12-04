@@ -1,7 +1,3 @@
-/**
- * Lists every configured build route for Settings. A `bosun` route adds its
- * outbox depth and last claim poll, to tell an unserved pool from a quiet one.
- */
 import { z } from 'zod';
 import type { BuildLevel } from '../../adapters/build/contract.ts';
 import { buildRouteProfiles } from '../../adapters/registry.ts';
@@ -14,11 +10,9 @@ export const listBuildRoutesInput = z.object({}).strict();
 export type ListBuildRoutesInput = z.infer<typeof listBuildRoutesInput>;
 
 export interface BosunPoolHealthView {
-  /** `null` until this process answers an authenticated claim poll. */
   readonly lastClaimPollAgo: string | null;
   readonly pending: number;
   readonly claimed: number;
-  /** `null` when nothing is `PENDING`. */
   readonly oldestPendingAgo: string | null;
 }
 
@@ -26,7 +20,6 @@ export interface BuildRouteView {
   readonly name: string;
   readonly adapter: string;
   readonly level: BuildLevel;
-  /** Null except on a `bosun` route: every other route is dialed, not polled. */
   readonly bosun: BosunPoolHealthView | null;
 }
 

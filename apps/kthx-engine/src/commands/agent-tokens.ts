@@ -1,13 +1,4 @@
-/**
- * Agent tokens: the credential an MCP client presents at `/mcp`. Only a human
- * principal may mint one, so a passkey sign-in precedes every token. The token
- * is shown once; the session row stores only its SHA-256.
- *
- * ponytail: no label column, so tokens are told apart by their mint date. Add
- * one when an operator has enough of them to care which machine is which.
- */
 import { z } from 'zod';
-// Aliased: a command's export name must equal its registry name.
 import {
   listAgentTokens as agentTokenRows,
   openAgentToken,
@@ -19,7 +10,6 @@ export const mintAgentTokenInput = z.object({});
 export type MintAgentTokenInput = z.infer<typeof mintAgentTokenInput>;
 
 export interface MintedAgentToken {
-  /** The bearer value, returned only by this call. */
   readonly token: string;
   readonly expiresAt: string;
 }
@@ -44,16 +34,11 @@ export const mintAgentToken: Command<
 export const listAgentTokensInput = z.object({});
 export type ListAgentTokensInput = z.infer<typeof listAgentTokensInput>;
 
-/** No token material, because none is stored. */
 export interface AgentTokenListItem {
   readonly id: string;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly expired: boolean;
-  /**
-   * The last use at `/mcp`; all three are `null` for an unused token. The IP
-   * and agent come from the caller's own headers, so they are unverified.
-   */
   readonly lastUsedAt: string | null;
   readonly lastUsedIp: string | null;
   readonly lastUsedAgent: string | null;

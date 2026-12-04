@@ -22,17 +22,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: true # Fetch Hugo themes (true OR recursive)
-          fetch-depth: 0 # Fetch all history for .GitInfo and .Lastmod
+          submodules: true
+          fetch-depth: 0
 
-      # hugo, tailwind, pandoc and typst are pinned in the app's mise.toml; the CV fonts come from the flake's nixpkgs.
       - uses: NixOS/nix-installer-action@525a109640dd0e2661aece85cabc342927c86c4e # main
         with:
           extra-conf: |
             experimental-features = nix-command flakes
             accept-flake-config = true
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           working_directory: apps/pulsifer.ca
 

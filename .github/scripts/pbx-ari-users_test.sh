@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Tests pbx-ari-users.awk against `ari show users` text written the way
-# Asterisk 22 prints it. AWK picks the interpreter, so CI can run it under
-# mawk as well as gawk.
 
 set -euo pipefail
 
 reader="$(cd "$(dirname "$0")" && pwd)/pbx-ari-users.awk"
 awk_bin=${AWK:-awk}
 
-# The header and rule, then one "r/o?|name" row per argument.
 users() {
   local row
   printf 'r/o?  Username\n----  --------\n'

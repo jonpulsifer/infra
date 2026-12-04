@@ -1,8 +1,3 @@
-/**
- * `POST /api/build`: which door has it, what is not trusted about an answer,
- * and what it costs. The claims are about timing, so the stubs are slow and
- * {@link arriving} reads a body while it streams.
- */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { LANDING_PATH } from '@repo/kthx/assets';
 import { utcDay } from '../../server/ai.ts';
@@ -36,10 +31,8 @@ interface Seen {
 let asked: Seen[] = [];
 let answers: ((request: Request) => Response | Promise<Response>)[] = [];
 
-/** Records what it was asked and answers with the next of `answers`. */
 const upstream = Bun.serve({
   port: 0,
-  // Bun's default would cut a forty-second think before the server under test.
   idleTimeout: 255,
   async fetch(request) {
     const body = (await request.json()) as {
@@ -69,7 +62,6 @@ afterAll(() => {
 const kthx = withServer({
   controlHost: CONTROL,
   identityHost: IDENTITY,
-  // Loopback too: the real-socket test arrives over it and must be vouched for.
   tailnetProxies: ['10.42.0.0/16', '127.0.0.1', '::1'],
   aiUrl: `http://127.0.0.1:${upstream.port}/v1`,
   aiKey: 'operator-key',
@@ -86,7 +78,6 @@ beforeEach(() => {
   answers = [];
 });
 
-/** One SSE frame per piece of text, then usage, then `[DONE]`. */
 function frames(pieces: readonly string[], tokens = 900): string {
   return [
     ...pieces.map(
@@ -104,10 +95,6 @@ function writes(pieces: readonly string[], tokens = 900): Response {
   });
 }
 
-/**
- * Quiet before the first content byte and again mid-body: Bun's idle timer
- * treats the two differently, and the route must survive both.
- */
 function writesSlowly(
   before: number,
   gap: number,
@@ -117,7 +104,6 @@ function writesSlowly(
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      // Reasoning first, as the real base streams it.
       controller.enqueue(
         encoder.encode(
           `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'mm' } }] })}\n\n`,
@@ -139,10 +125,6 @@ function writesSlowly(
   });
 }
 
-/**
- * The enqueue after the sleep may hit a stream the server already cancelled;
- * unguarded, it would fail the run from inside this stub.
- */
 function thinksFor(
   ms: number,
   first: string,
@@ -151,8 +133,6 @@ function thinksFor(
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      // The real base sends headers within a second and streams
-      // `reasoning_content` until the first content delta.
       controller.enqueue(
         encoder.encode(
           `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'mm' } }] })}\n\n`,
@@ -167,9 +147,7 @@ function thinksFor(
         );
         controller.enqueue(encoder.encode(frames(rest)));
         controller.close();
-      } catch {
-        // The server hung up, as the test intends.
-      }
+      } catch {}
     },
   });
   return new Response(body, {
@@ -177,7 +155,6 @@ function thinksFor(
   });
 }
 
-/** A model that reasons for its whole ceiling and writes nothing at all. */
 function thinksOnly(): Response {
   return new Response(
     [
@@ -223,10 +200,6 @@ function post(body: unknown, login: string | null = DAD) {
   });
 }
 
-/**
- * Each frame with the millisecond it arrived: a body sent all at once and one
- * that streams are the same array once read to the end.
- */
 async function* arriving(
   response: Response,
 ): AsyncGenerator<{ frame: Record<string, unknown>; at: number }> {
@@ -263,7 +236,6 @@ const done = (all: Record<string, unknown>[]) =>
 const failed = (all: Record<string, unknown>[]) =>
   all.find((frame) => frame.t === 'error') ?? null;
 
-/** Sleeps first: the route does not await `bill` and `refundRequest`. */
 async function spent(
   login = DAD,
 ): Promise<{ requests: number; tokens: number }> {
@@ -278,7 +250,6 @@ async function spent(
   };
 }
 
-/** A marker owned by `login`, and nothing in the folder yet. */
 async function claimAs(login: string, label: string): Promise<string> {
   const name = kthx().name(label);
   kthx().gcs.put(kthx().bucket, `${name}/.kthx`, '{}', {
@@ -291,7 +262,6 @@ async function claimAs(login: string, label: string): Promise<string> {
   return name;
 }
 
-/** As `kthx deploy` leaves the folder: these files and no others. */
 async function publish(
   _login: string,
   name: string,
@@ -357,14 +327,12 @@ describe('a page', () => {
     ];
     const all = await read(await post({ ask: 'A page for my woodworking.' }));
 
-    // Open before any model is asked, naming the one it waits on.
     expect(all[0]).toEqual({ t: 'accepted' });
     expect(all[1]).toMatchObject({ t: 'thinking', model: 'writer' });
     expect(all.find((frame) => frame.t === 'start')).toEqual({
       t: 'start',
       model: 'writer',
     });
-    // The page can say how much has been written.
     expect(all.some((frame) => frame.t === 'writing')).toBe(true);
     const last = done(all);
     expect(last).toMatchObject({
@@ -376,7 +344,6 @@ describe('a page', () => {
       url: `https://dartmouth-boards.${ZONE}`,
     });
 
-    // The build model and ceiling, whatever the caller sent.
     expect(asked[0]).toMatchObject({
       model: 'writer',
       maxTokens: 16000,
@@ -385,7 +352,6 @@ describe('a page', () => {
     expect(asked[0]?.session).toMatch(/^kthx-build-[0-9a-f]{32}$/);
     expect(asked[0]?.messages[0]?.role).toBe('system');
 
-    // The row exists before anything is claimed: no site was made here.
     const id = last?.build as string;
     const kept = await ontailnet(`/api/build/${id}`, DAD);
     expect(kept.status).toBe(200);
@@ -429,7 +395,6 @@ describe('a page', () => {
   });
 
   test('never offers this person their own address as somebody else’s', async () => {
-    // The same description proposes the same name, so it must read as his.
     const live = await claimAs(DAD, 'his-site');
     await publish(DAD, live, [{ path: 'index.html', bytes: bytes(PAGE) }]);
     answers = [() => writes([`<!-- kthx-name: ${live} -->\n${PAGE}`])];
@@ -550,7 +515,6 @@ describe('the upstream', () => {
     const all = await read(await post({ ask: 'a lawn care page' }));
 
     expect(all[0]).toEqual({ t: 'accepted' });
-    // The change of model in `thinking` is the only sign of the fallback.
     expect(
       all.filter((frame) => frame.t === 'thinking').map((frame) => frame.model),
     ).toEqual(['writer', 'second-writer']);
@@ -562,13 +526,10 @@ describe('the upstream', () => {
       'writer',
       'second-writer',
     ]);
-    // The deployment's fault is given back; only the page is billed tokens.
     expect(await spent()).toEqual({ requests: 1, tokens: 900 });
   });
 
   test('treats a model that only reasons as one that never answered', async () => {
-    // Some models spend the whole ceiling reasoning and write nothing: nothing
-    // is published, but the reasoning is charged.
     answers = [() => thinksOnly(), () => thinksOnly()];
     const answer = await post({ ask: 'a page' });
     expect(answer.status).toBe(200);
@@ -580,8 +541,6 @@ describe('the upstream', () => {
   });
 
   test('bills nothing for a deployment fault, and hands the attempts back', async () => {
-    // A key with no credit answers 401 to everything, which must neither bill
-    // the ceiling nor close the day.
     answers = [
       () => new Response('no credit', { status: 401 }),
       () => new Response('down', { status: 503 }),
@@ -593,8 +552,6 @@ describe('the upstream', () => {
   });
 
   test('hands the attempts back for a base URL this deployment got wrong', async () => {
-    // The whole URL comes from `KTHX_AI_URL`, so a 404 is the operator's (this
-    // upstream answers a wrong path with 404); a 429 is the plan's concurrency.
     for (const status of [404, 429]) {
       await kthx().sql`delete from build_usage where login = ${DAD}`;
       answers = [
@@ -610,7 +567,6 @@ describe('the upstream', () => {
   });
 
   test('bills nothing for an upstream that answers with no stream at all', async () => {
-    // The billing floor is for a body opened and left silent; none was opened.
     answers = [
       () => new Response(null, { status: 200 }),
       () => new Response(null, { status: 200 }),
@@ -622,8 +578,6 @@ describe('the upstream', () => {
   });
 
   test('keeps the attempt when the refusal is about the body', async () => {
-    // A refusal the caller's material earned stays spent: the day is the only
-    // ceiling on outbound calls.
     answers = [
       () => new Response('context length', { status: 400 }),
       () => new Response('context length', { status: 400 }),
@@ -634,8 +588,6 @@ describe('the upstream', () => {
   });
 
   test('gives the slot back when the control database does not answer', async () => {
-    // The in-flight slot is taken before the day is read, so a Postgres error
-    // there must still release it.
     await kthx().sql`alter table build_usage rename to build_usage_gone`;
     const broken = await post({ ask: 'a page' });
     expect(broken.status).toBe(500);
@@ -662,8 +614,6 @@ describe('the upstream', () => {
 
 describe('the silence before a model writes', () => {
   test('is answered at once, and spoken through', async () => {
-    // Quiet for 20 s, twice Bun's default idle timeout. A browser abandons a
-    // silent `fetch`, so bytes must reach the client throughout.
     answers = [
       () => thinksFor(20_000, '<!-- kthx-name: patient -->\n', [PAGE]),
     ];
@@ -681,7 +631,6 @@ describe('the silence before a model writes', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/x-ndjson');
 
-    // `fetch` resolves on headers, so the frames are timed as they arrive.
     const all: Record<string, unknown>[] = [];
     const at: number[] = [];
     for await (const landed of arriving(response)) {
@@ -690,28 +639,22 @@ describe('the silence before a model writes', () => {
       if (landed.frame.t === 'done' || landed.frame.t === 'error') break;
     }
 
-    // Before the shape checks, so a failure here reads as the wait it is.
     expect(at[0]).toBeLessThan(5_000);
     expect(all[0]).toEqual({ t: 'accepted' });
     const thinking = all.filter((frame) => frame.t === 'thinking');
-    // One a second through the silence, each naming the busy model.
     expect(thinking.length).toBeGreaterThanOrEqual(10);
     expect(thinking.every((frame) => frame.model === 'writer')).toBe(true);
     expect(thinking.at(-1)?.ms).toBeGreaterThan(9_000);
-    // The last arrived while the model was still silent, not in a final burst.
     const last = all.reduce(
       (found, frame, index) => (frame.t === 'thinking' ? index : found),
       -1,
     );
     expect(at[last]).toBeGreaterThan(15_000);
-    // Not strictly less: a heartbeat and the first byte can share a tick.
     expect(at[last]).toBeLessThanOrEqual(at.at(-1) ?? 0);
     expect(done(all)).toMatchObject({ name: 'patient', document: PAGE });
   }, 60_000);
 
   test('ends in a frame, never in a status, however it ends', async () => {
-    // Once the body streams there is no status left to refuse with, so both
-    // models refusing still answers 200.
     answers = [
       () => new Response('down', { status: 503 }),
       () => new Response('down', { status: 503 }),
@@ -725,12 +668,10 @@ describe('the silence before a model writes', () => {
     expect(
       all.filter((frame) => frame.t === 'thinking').map((frame) => frame.model),
     ).toEqual(['writer', 'second-writer']);
-    // No model wrote a word, so no `start`; the last frame carries the code.
     expect(all.some((frame) => frame.t === 'start')).toBe(false);
     expect(done(all)).toBeNull();
     expect(all.at(-1)).toMatchObject({ t: 'error', code: 'AI_UPSTREAM' });
     expect(all.at(-1)?.message).toBeString();
-    // A deployment fault costs the caller nothing.
     expect(await spent()).toEqual({ requests: 0, tokens: 0 });
   });
 });
@@ -746,10 +687,8 @@ describe('a change', () => {
       await read(await post({ ask: 'make the heading green', site: name })),
     );
 
-    // The model gets the live document; its proposed name is discarded.
     expect(asked[0]?.messages[1]?.content).toContain(PAGE);
     expect(last).toMatchObject({ site: name, name, document: changed });
-    // A refine has no name to offer, so there is no availability to read.
     expect(last?.available).toBeNull();
   });
 
@@ -778,8 +717,6 @@ describe('a change', () => {
   });
 
   test('is refused when the page it would send back is too big to answer', async () => {
-    // The answer's 512 KiB cap applies on the way in too, or one press could
-    // read a 32 MiB release and post it once per model.
     const name = await claimAs(DAD, 'toobig');
     const huge = `<!doctype html><html><body>${'x'.repeat(600 * 1024)}</body></html>`;
     await publish(DAD, name, [{ path: 'index.html', bytes: bytes(huge) }]);
@@ -790,7 +727,6 @@ describe('a change', () => {
   });
 
   test('is refused on a site that was not written here', async () => {
-    // Two files means assets, which one published document would strand.
     const name = await claimAs(DAD, 'handmade');
     await publish(DAD, name, [
       { path: 'index.html', bytes: bytes(PAGE) },
@@ -804,8 +740,6 @@ describe('a change', () => {
 
 describe('the connection', () => {
   test('outlives a model that thinks for forty seconds', async () => {
-    // Bun's idle timeout is 10 s here and 30 s in production. Timed, not
-    // mocked: a fake `server.timeout` would pass with seconds or milliseconds.
     answers = [
       () =>
         writesSlowly(20_000, 20_000, '<!-- kthx-name: patient -->\n', [PAGE]),
@@ -830,8 +764,6 @@ describe('the connection', () => {
 
 describe('a caller who has gone away', () => {
   test('does not pay for the fallback model', async () => {
-    // A closed socket must stop the fallback from a paid generation. Real
-    // socket: the claim is about `request.signal`.
     answers = [
       () => thinksFor(3000, '<!-- kthx-name: nobody -->\n', [PAGE]),
       () => writes([PAGE]),
@@ -854,7 +786,6 @@ describe('a caller who has gone away', () => {
     await Bun.sleep(500);
 
     expect(asked.map((seen) => seen.model)).toEqual(['writer']);
-    // A partial document is no page, so no draft is kept.
     const [row] = (await kthx().sql`
       select count(*)::int as drafts from builds
     `) as { drafts: number }[];
@@ -863,7 +794,6 @@ describe('a caller who has gone away', () => {
 });
 
 describe('a base that is not there', () => {
-  // RFC 5737 space routes nowhere, so a connect hangs as a wrong hostname does.
   const dead = withServer({
     identityHost: IDENTITY,
     tailnetProxies: [PROXY],
@@ -876,7 +806,6 @@ describe('a base that is not there', () => {
   });
 
   test('says so in seconds, not in minutes', async () => {
-    // Reaching the base runs on `HEADERS_MS`, not the thinking model's clock.
     const began = Date.now();
     const response = await dead().fetch(
       ask('/api/build', {
@@ -891,12 +820,10 @@ describe('a base that is not there', () => {
       }),
       peer(PROXY),
     );
-    // Still a frame on a 200: the socket is never what fails.
     expect(response.status).toBe(200);
     const frames = await read(response);
     expect(frames.at(-1)).toMatchObject({ t: 'error', code: 'AI_UPSTREAM' });
 
-    // Two models, each on the short clock.
     const took = Date.now() - began;
     expect(took).toBeLessThan(2 * HEADERS_MS + 20_000);
   }, 120_000);
@@ -920,8 +847,6 @@ describe('the page every door serves', () => {
   });
 
   test('is one page, and the builder is on no door but that one', async () => {
-    // The gate stays in the sheet, the other doors lack the attribute, and
-    // they keep their own deck.
     const page = await Bun.file(LANDING_PATH).text();
     expect(page).toContain('#builder{display:none;');
     expect(page).toContain('html[data-identity] #builder{display:block}');
@@ -929,12 +854,10 @@ describe('the page every door serves', () => {
       const html = await (
         await kthx().fetch(ask('/', { host }), peer(PROXY))
       ).text();
-      // The tag only: the sheet names the attribute in the gate itself.
       const tag = /<html[^>]*>/.exec(html)?.[0] ?? '';
       expect(html).toContain('kthx.dev</title>');
       expect(tag).toContain(`data-zone="${ZONE}"`);
       expect(tag).not.toContain('data-identity');
-      // No console is configured here, so no door links to one.
       expect(tag).not.toContain('data-console');
       expect(html).toContain('id="every"');
       expect(html).toContain('gcloud auth application-default login');
@@ -944,8 +867,6 @@ describe('the page every door serves', () => {
   });
 
   test('does not send the builder to a door that cannot use it', async () => {
-    // Hiding it with a selector would still ship its markup and script to
-    // every anonymous visitor.
     const onDoor = async (host: string) =>
       await (await kthx().fetch(ask('/', { host }), peer(PROXY))).text();
 
@@ -962,14 +883,12 @@ describe('the page every door serves', () => {
       }
       expect(html).not.toContain('builder:start');
       expect(tailnet).not.toContain('builder:start');
-      // A cut: much smaller, and still a whole page.
       expect(html.length).toBeLessThan(tailnet.length - 30_000);
       expect(html.trimEnd().endsWith('</html>')).toBe(true);
     }
   });
 });
 
-/** The page's `api` helper, against this server. */
 function apiAs(login: string) {
   return async (
     method: string,
@@ -1010,7 +929,6 @@ type Publish = (
   document: string,
 ) => Promise<{ name: string; url: string }>;
 
-/** The page's own publish step, lifted out and run against this server. */
 async function pagePublish(api: ReturnType<typeof apiAs>): Promise<Publish> {
   const html = await Bun.file(LANDING_PATH).text();
   const from = html.indexOf('/* ---- publishing');
@@ -1091,7 +1009,6 @@ describe('the page, when publishing is refused', () => {
   });
 });
 
-/** Just enough of a document for these screens; this file has no DOM. */
 interface Node {
   textContent: string;
   value: string;
@@ -1144,11 +1061,9 @@ describe('every refusal this page can meet has a sentence', () => {
     GOOD: Set<string>;
     BEFORE_CHANGING: Record<string, string>;
     sentence: (err: unknown, also?: Record<string, string>) => string;
-    /** Renders into a stub box and returns its class and text. */
     render: (err: unknown) => { className: string; text: string };
   }
 
-  /** The page's copy table, lookup and message box, lifted out. */
   async function pageSays(): Promise<Says> {
     const html = await Bun.file(LANDING_PATH).text();
     const from = html.indexOf('const SAYS = {');
@@ -1178,7 +1093,6 @@ describe('every refusal this page can meet has a sentence', () => {
 
   test('covers every code the routes it calls can refuse with', async () => {
     const { SAYS } = await pageSays();
-    // Every code the routes this page calls can answer with.
     for (const code of [
       'AI_BUDGET',
       'AI_UPSTREAM',
@@ -1204,7 +1118,6 @@ describe('every refusal this page can meet has a sentence', () => {
 
   test('never shows the browser its own English, or the server its own', async () => {
     const { SAYS, sentence } = await pageSays();
-    // A dropped connection on a phone: no code, and a message never shown.
     expect(sentence(new TypeError('Load failed'))).toBe(SAYS.UNKNOWN);
     expect(sentence({ code: 'SITE_FULL', message: 'this site is full' })).toBe(
       SAYS.UNKNOWN,
@@ -1217,7 +1130,6 @@ describe('every refusal this page can meet has a sentence', () => {
 
   test('does not say good news in the colour kept for bad', async () => {
     const { SAYS, render } = await pageSays();
-    // Reassurances, so never the red box kept for failures.
     for (const code of ['PICKED_UP', 'TYPED_BACK']) {
       expect(SAYS[code]).toBeString();
       const shown = render({ code });
@@ -1231,18 +1143,12 @@ describe('every refusal this page can meet has a sentence', () => {
 
   test('does not send him round a circle no smaller change gets out of', async () => {
     const { BEFORE_CHANGING, sentence } = await pageSays();
-    // The serving page is too big before any model is asked, so a smaller
-    // change cannot help.
     const said = sentence({ code: 'TOO_LARGE', status: 413 }, BEFORE_CHANGING);
     expect(said).not.toMatch(/came back|smaller change/i);
     expect(said).toBeString();
   });
 });
 
-/**
- * A span of the page's script between two markers. The deck shares the page,
- * so each marker must be one only the builder has.
- */
 async function slice(from: string, to: string): Promise<string> {
   const html = await Bun.file(LANDING_PATH).text();
   const start = html.indexOf(from);
@@ -1276,21 +1182,17 @@ describe('an address of his own, on the screens that offer it', () => {
       site: null,
       document: PAGE,
     };
-    // Nobody's: the ordinary case.
     expect(propose({ ...frame, available: true, yours: null })).toMatchObject({
       taken: false,
     });
     expect(said.at(-1)).toEqual({ code: null, lead: expect.any(String) });
 
-    // His, with a website on it: publishing replaces it, and the screen says
-    // so, but it is not refused and not someone else's.
     expect(
       propose({ ...frame, available: false, yours: 'live' }),
     ).toMatchObject({ taken: false, yours: 'live' });
     expect(said.at(-1)?.code).toBe('YOURS');
     expect(said.at(-1)?.lead).toContain('already your website');
 
-    // A change to his own site says nothing about replacing it.
     expect(
       propose({
         ...frame,
@@ -1301,7 +1203,6 @@ describe('an address of his own, on the screens that offer it', () => {
     ).toMatchObject({ taken: false, changing: true });
     expect(said.at(-1)?.code).toBeNull();
 
-    // Somebody else's: the only case that is taken.
     expect(propose({ ...frame, available: false, yours: null })).toMatchObject({
       taken: true,
     });
@@ -1379,8 +1280,6 @@ describe('an address of his own, on the screens that offer it', () => {
   });
 
   test('leaves the name screen with something he can press', async () => {
-    // Opened on a name that is not free, the green button starts disabled, so
-    // the other must stay live.
     const src = await slice('function startNaming(', 'function nameVerdict(');
     const page = screen();
     const startNaming = new Function(
@@ -1426,8 +1325,6 @@ describe('an address of his own, on the screens that offer it', () => {
       async () => answers.shift() ?? {},
     ) as () => void;
 
-    // A website of his is usable: publishing replaces it, and the sentence
-    // says so.
     answers.push({ available: false, why: 'TAKEN', yours: 'live' });
     paintName();
     await Bun.sleep(400);
@@ -1444,7 +1341,6 @@ describe('an address of his own, on the screens that offer it', () => {
 });
 
 describe('the wait, now that the server talks through it', () => {
-  /** The wait screen and the frame reader, lifted together. */
   async function walk(frames: string[]): Promise<{
     done: Record<string, unknown> | null;
     refused: string | null;
@@ -1464,8 +1360,6 @@ describe('the wait, now that the server talks through it', () => {
     let at = 0;
     const reader = {
       async read(): Promise<{ done: boolean; value?: Uint8Array }> {
-        // One read late: the screen as it stood after the previous frame, which
-        // is what a person sees.
         if (at > 0) {
           screens.push({
             say: said['#b-say'] ?? '',
@@ -1502,7 +1396,6 @@ describe('the wait, now that the server talks through it', () => {
   }
 
   test('counts the server’s clock rather than this phone’s', async () => {
-    // A throttled background tab cannot count, so `ms` is the server's.
     const { screens } = await walk([
       '{"t":"accepted"}',
       '{"t":"thinking","model":"writer","ms":0}',
@@ -1514,7 +1407,6 @@ describe('the wait, now that the server talks through it', () => {
   });
 
   test('says the fallback happened, which nothing else says', async () => {
-    // A change of model between `thinking` frames is the only fallback signal.
     const { screens } = await walk([
       '{"t":"accepted"}',
       '{"t":"thinking","model":"writer","ms":0}',
@@ -1538,7 +1430,6 @@ describe('the wait, now that the server talks through it', () => {
   });
 
   test('reads a refusal that arrives as a frame as a refusal', async () => {
-    // Upstream refusals arrive only as frames in a 200.
     const { done, refused } = await walk([
       '{"t":"accepted"}',
       '{"t":"thinking","model":"writer","ms":0}',
@@ -1562,7 +1453,6 @@ describe('what an answer is read as', () => {
     );
     expect(documentIn('no page here')).toBe('NO_DOCUMENT');
     expect(documentIn('<!doctype html><html>')).toBe('NO_DOCUMENT');
-    // Refused whole: half a document is a broken page that looks published.
     const huge = `<!doctype html><html>${'x'.repeat(600 * 1024)}</html>`;
     expect(documentIn(huge)).toBe('TOO_LARGE');
   });
@@ -1585,7 +1475,6 @@ describe('what an answer is read as', () => {
     );
     expect(long.length).toBeLessThanOrEqual(40);
     expect(long).toBe('a-page-for-my-woodworking-i-make-cutting');
-    // A sentence with nothing nameable still produces a name.
     expect(slugOf('!!!')).toMatch(/^site-[0-9a-f]{8}$/);
     expect(slugOf('admin')).toMatch(/^site-[0-9a-f]{8}$/);
   });
@@ -1614,7 +1503,6 @@ describe('the config', () => {
     const read = readConfig(env);
     expect(read.aiBuildModel).toBe('chat-model');
     expect(read.aiBuildFallbackModel).toBeNull();
-    // The build ceiling defaults to the public one.
     expect(read.aiBuildMaxTokens).toBe(read.aiMaxTokens);
   });
 });

@@ -1,5 +1,5 @@
-/** The web surface end to end: its port, its API, its event stream and its caps, over the thread engine and the stub brain. */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { MemoryThreadStore } from '../src/store.ts';
@@ -36,6 +36,8 @@ function registry(joProfile = 'operator'): People {
         logins: [JO],
         profile: joProfile,
         voiceId: 'voice-jo',
+        discordId: '123456789012345678',
+        slackId: 'UJO',
         dailyTurns: 50,
       },
       {
@@ -58,6 +60,7 @@ interface Rig {
   readonly rows: MemoryThreadStore;
   readonly messages: MemoryWebStore;
   readonly metrics: RecordingInstruments;
+  readonly instructions: PersonalInstructions;
   fallback: boolean;
   call(
     path: string,
@@ -91,12 +94,25 @@ interface RigOptions {
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
   archive?: WebArchive;
+  models?: string[];
+  modelFor?: (profile: string) => string;
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
   const people = opts.people ?? registry();
   const log = new RecordingLog();
   const metrics = new RecordingInstruments();
+  const prefs = new Map<string, string>();
+  const instructions = new PersonalInstructions(
+    {
+      read: async (person) => prefs.get(person) ?? '',
+      write: async (person, text) => {
+        prefs.set(person, text);
+      },
+    },
+    people,
+    log,
+  );
   const brain = new StubBrain({
     clock,
     script: opts.script ?? ((prompt) => [{ text: `heard: ${prompt}` }]),
@@ -133,6 +149,9 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     rows,
     messages,
     fallback: () => state.fallback,
+    instructions,
+    models: opts.models,
+    modelFor: opts.modelFor,
     surface,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -149,6 +168,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const url = `http://127.0.0.1:${server.port}`;
   const built: Rig = {
     url,
+    instructions,
     surface,
     threads,
     brain,
@@ -187,7 +207,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   return built;
 }
 
-/** Opens a thread as `login` and lets its first turn finish. */
 async function opened(
   r: Rig,
   text: string,
@@ -219,7 +238,6 @@ interface Sse {
   data: unknown;
 }
 
-/** Reads server-sent events until `count` have arrived, skipping comments. */
 async function readEvents(res: Response, count: number): Promise<Sse[]> {
   const reader = res.body?.getReader();
   if (!reader) throw new Error('no body');
@@ -288,11 +306,61 @@ describe('the trust rule', () => {
   });
 });
 
+describe('personal instructions', () => {
+  test('shares updates across linked identities while isolating household members', async () => {
+    const r = await rig();
+    const path = '/api/instructions';
+    expect(await (await r.call(path)).json()).toEqual({ text: '' });
+    const saved = await r.call(path, {
+      method: 'PUT',
+      body: { text: 'Use Atlantic time.' },
+    });
+    expect(saved.status).toBe(200);
+    expect(
+      await r.instructions.context('discord', '123456789012345678'),
+    ).toContain('Use Atlantic time.');
+    expect(
+      await r.instructions.command(
+        'discord',
+        '123456789012345678',
+        'Mate, instructions set, lead with the outcome.',
+      ),
+    ).toBe('Instructions saved.');
+    expect(await (await r.call(path)).json()).toEqual({
+      text: 'lead with the outcome.',
+    });
+    expect(await (await r.call(path, { login: KID })).json()).toEqual({
+      text: '',
+    });
+    expect(
+      (
+        await r.call(path, {
+          method: 'PUT',
+          body: { text: 'No' },
+          origin: 'https://elsewhere.example',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await r.call(path, { method: 'PUT', body: { text: 'x'.repeat(2001) } }))
+        .status,
+    ).toBe(400);
+    expect(
+      await r.instructions.command('slack', 'UJO', 'instructions clear.'),
+    ).toBe('Instructions cleared.');
+    expect(await (await r.call(path)).json()).toEqual({ text: '' });
+  });
+});
+
 describe('GET /api/me', () => {
   test('offers the configured fallback voice to a person without a voice id', async () => {
     const r = await rig({ defaultVoice: true });
     const me = await (await r.call('/api/me', { login: KID })).json();
     expect(me.person.voice).toBe(true);
+    expect(me.voiceProfiles).toEqual([
+      { id: 'village-quebecer', label: 'Village Quebecer' },
+      { id: 'newfoundlander', label: 'Newfoundlander' },
+    ]);
   });
 
   test('names the person, the profiles under their ceiling, and their day', async () => {
@@ -302,7 +370,8 @@ describe('GET /api/me', () => {
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
       person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
-      profiles: ['operator', 'investigator'],
+      profiles: ['operator', 'investigator', 'default'],
+      models: [],
       turnsToday: 1,
       dailyTurns: 50,
       fallback: true,
@@ -310,7 +379,7 @@ describe('GET /api/me', () => {
     const kid = await (await r.call('/api/me', { login: KID })).json();
     expect(kid).toMatchObject({
       person: { id: 'kid', profile: 'investigator', voice: false },
-      profiles: ['investigator'],
+      profiles: ['investigator', 'default'],
       turnsToday: 0,
       fallback: true,
     });
@@ -318,6 +387,50 @@ describe('GET /api/me', () => {
 });
 
 describe('threads', () => {
+  test('shows each profile default and the chosen model on its thread', async () => {
+    const r = await rig({
+      models: ['openai-codex/gpt-6-sol'],
+      modelFor: (profile) =>
+        profile === 'operator'
+          ? 'openai-codex/gpt-6.2-sol'
+          : 'opencode-go/qwen3.8-max',
+    });
+    const me = await (await r.call('/api/me')).json();
+    expect(me.profileModels).toMatchObject({
+      operator: 'openai-codex/gpt-6.2-sol',
+      default: 'opencode-go/qwen3.8-max',
+    });
+    const first = await opened(r, 'hello');
+    const selected = await r.call('/api/threads', {
+      body: { text: 'another', model: 'openai-codex/gpt-6-sol' },
+    });
+    expect((await selected.json()).thread.model).toBe('openai-codex/gpt-6-sol');
+    const threads = (await (await r.call('/api/threads')).json()).threads;
+    expect(
+      threads.find((thread: { id: string }) => thread.id === first.id).model,
+    ).toBe('openai-codex/gpt-6.2-sol');
+  });
+
+  test('a selected model is fixed at birth and unavailable models are refused', async () => {
+    const r = await rig({ models: ['opencode-go/gpt-6-luna'] });
+    const res = await r.call('/api/threads', {
+      body: { text: 'hello', model: 'opencode-go/gpt-6-luna' },
+    });
+    expect(res.status).toBe(201);
+    const { thread } = (await res.json()) as {
+      thread: { id: string; model: string };
+    };
+    expect(thread.model).toBe('opencode-go/gpt-6-luna');
+    expect((await r.rows.get(threadKey(webRef(thread.id))))?.model).toBe(
+      thread.model,
+    );
+    const bad = await r.call('/api/threads', {
+      body: { text: 'hello', model: 'unlisted/expensive' },
+    });
+    expect(bad.status).toBe(400);
+    expect(r.brain.prompts).toEqual(['hello']);
+  });
+
   test('a new thread queues its first message as a turn, and stores the answer', async () => {
     const r = await rig();
     const thread = await opened(r, 'check the nodes\nthen report');
@@ -368,6 +481,31 @@ describe('threads', () => {
     expect(r.metrics.webMessages.map((m) => m.kind)).toEqual([
       'thread',
       'reply',
+    ]);
+  });
+
+  test('a reply reopens a quiet web thread without changing its model', async () => {
+    const model = 'opencode-go/gpt-6-luna';
+    const r = await rig({ models: [model] });
+    const created = await r.call('/api/threads', {
+      body: { text: 'one', model },
+    });
+    const { thread } = await created.json();
+    await settle();
+    await clock.advance(30 * 60_000 + 1);
+    const list = async () =>
+      (await (await r.call('/api/threads')).json()).threads;
+    expect(await list()).toMatchObject([
+      { id: thread.id, state: 'closed', model },
+    ]);
+    const reply = await r.call(`/api/threads/${thread.id}/messages`, {
+      body: { text: 'two' },
+    });
+    expect(reply.status).toBe(202);
+    await settle();
+    expect(r.brain.prompts).toEqual(['one', 'two']);
+    expect(await list()).toMatchObject([
+      { id: thread.id, state: 'idle', model },
     ]);
   });
 
@@ -556,7 +694,6 @@ describe('the daily cap', () => {
     expect(r.metrics.personCaps).toEqual(['kid']);
     const me = await (await r.call('/api/me', { login: KID })).json();
     expect(me).toMatchObject({ turnsToday: 1, dailyTurns: 1 });
-    // Another person's day is their own.
     await opened(r, 'jo too');
     expect(r.brain.prompts).toEqual(['one', 'jo too']);
   });
@@ -849,18 +986,70 @@ describe('browser calls', () => {
     const server = {
       requestIP: () => ({ address: '127.0.0.1' }),
     } as unknown as Bun.Server<unknown>;
-    const upgrade = (_person: unknown, thread: string) =>
-      Response.json({ thread });
-    const request = (thread: string, origin = r.url, login = JO) =>
-      new Request(`${r.url}/talk${thread ? `?thread=${thread}` : ''}`, {
+    const upgrade = (
+      _person: unknown,
+      thread: string,
+      voiceProfile: string | null,
+    ) => Response.json({ thread, voiceProfile });
+    const request = (
+      thread: string,
+      origin = r.url,
+      login = JO,
+      voiceProfile?: string,
+    ) => {
+      const url = new URL('/talk', r.url);
+      if (thread) url.searchParams.set('thread', thread);
+      if (voiceProfile !== undefined)
+        url.searchParams.set('voiceProfile', voiceProfile);
+      return new Request(url, {
         headers: { [LOGIN_HEADER]: login, origin, upgrade: 'websocket' },
       });
-    const created = await api.call(request(''), server, upgrade);
+    };
+    const bad = await api.call(
+      request('', r.url, JO, 'constructor'),
+      server,
+      upgrade,
+    );
+    expect(bad?.status).toBe(400);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+    const created = await api.call(
+      request('', r.url, JO, 'newfoundlander'),
+      server,
+      upgrade,
+    );
     if (!created) throw new Error('call did not answer');
     expect(created.status).toBe(200);
-    const id = ((await created.json()) as { thread: string }).thread;
+    const { thread: id, voiceProfile } = (await created.json()) as {
+      thread: string;
+      voiceProfile: string;
+    };
+    expect(voiceProfile).toBe('newfoundlander');
     expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
-    expect((await api.call(request(id), server, upgrade))?.status).toBe(200);
+    await r.messages.add(id, {
+      role: 'user',
+      author: 'jo',
+      text: 'Check the backups.',
+    });
+    await r.messages.add(id, {
+      role: 'assistant',
+      author: 'mate',
+      text: 'The backups are current.',
+    });
+    const defaultCall = await api.call(
+      request(id),
+      server,
+      (_who, thread, profile, history) =>
+        Response.json({ thread, voiceProfile: profile, history }),
+    );
+    expect(defaultCall?.status).toBe(200);
+    expect(await defaultCall?.json()).toEqual({
+      thread: id,
+      voiceProfile: null,
+      history: [
+        { role: 'user', content: 'Check the backups.' },
+        { role: 'agent', content: 'The backups are current.' },
+      ],
+    });
     const proxied = (origin: string) =>
       new Request(`http://mate.example:8081/talk?thread=${id}`, {
         headers: { [LOGIN_HEADER]: JO, origin, upgrade: 'websocket' },

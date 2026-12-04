@@ -26,6 +26,8 @@ Every folly node port carries the Kubernetes network untagged. It carries no tag
 - Each [inventory](../../reference/inventory.md) node's `switch_port`.
 - `free_node_ports`, where a new machine can connect.
 
+Each switch port in that file names a port profile, which holds its networks: `Kubernetes node` for a node port, `Anchor` for capsule's and forge's, `Anchor + bootstrap` for spore's, and `All` for a port in `default_ports`. To move a machine, change its port number: its `switch_port` in the inventory, or its entry in `anchor_ports`. Put the port it leaves in `free_node_ports` or `default_ports`.
+
 Talos holds the node's static address. The switch needs no MAC declaration, and the gateway needs no DHCP reservation.
 
 Quarantine cordons the node and restricts its identity. It does not move the node to another VLAN. [Identity](../identity.md) explains credential withdrawal and expiry.
@@ -65,7 +67,7 @@ Reply rules match only those ports. dnsmasq therefore sends TFTP data from port 
 - The gateway does not filter tunnel traffic to folly VIPs and pods, because the `Vpn` chain to the WAN accepts it. To restrict it, write a Cilium network policy.
 - Intel AMT shares each AMT node's NIC and address, so no zone separates it from the Kubernetes VLAN. The cluster-wide Cilium policy `deny-pod-egress-to-amt` stops every pod on both clusters from reaching AMT's ports (TCP 16992–16995, 623 and 664) on any address. Host-network pods are not Cilium endpoints, so the policy does not cover them.
 - A reinstall changes nothing on the network: the node netboots on the Kubernetes network.
-- A `port_override` block replaces its port's whole override, and removing one does not reset the port.
+- A `port_override` block replaces its port's whole override, and removing one does not reset the port. Name a port that a machine leaves in `default_ports`, or it keeps its old profile.
 - Apply a node's static address in `clusters/folly/talos` before a change that takes its address out of the Kubernetes network's DHCP, or the node can change address at its next lease renewal.
 
 ## Where it lives
@@ -84,3 +86,4 @@ Reply rules match only those ports. dnsmasq therefore sends TFTP data from port 
 
 - [Network](../network.md)
 - [Inspect the UniFi network](../../runbooks/inspect-the-unifi-network.md)
+- Decisions: [Routing and firewall decisions](routing-and-firewall/decisions.md)

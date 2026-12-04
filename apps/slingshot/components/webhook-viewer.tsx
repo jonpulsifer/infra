@@ -16,9 +16,6 @@ import { WebhookDetail } from './webhook-detail';
 import { WebhookDiffModal } from './webhook-diff-modal';
 import { WebhookList } from './webhook-list';
 
-// Renders a feed and holds only presentation state. The list, the selection
-// and the polling belong to useWebhookFeed.
-
 const methodBadge = (method: string) => {
   const colors: Record<string, string> = {
     GET: 'bg-blue-500/15 text-blue-400',

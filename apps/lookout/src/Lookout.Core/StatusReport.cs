@@ -5,15 +5,11 @@ namespace Lookout;
 
 public enum Overall
 {
-    /// <summary>Every component is current and answering.</summary>
     Healthy,
-    /// <summary>Something drifted, a sync failed, or a reboot is pending. Nothing is down.</summary>
     Attention,
-    /// <summary>A component is not answering.</summary>
     Down,
 }
 
-/// <summary>What the agent knows after its last pass. Written to status.json and served on the pipe.</summary>
 public sealed record StatusReport(
     string AgentVersion,
     string Host,
@@ -56,7 +52,6 @@ public sealed record StatusReport(
     }
 }
 
-/// <summary>Renders the agent's own metrics for windows_exporter's textfile collector.</summary>
 public static class Textfile
 {
     public static string Render(StatusReport status)
@@ -64,7 +59,6 @@ public static class Textfile
         var sb = new StringBuilder();
         void Family(string name, string help, params (string Labels, double Value)[] samples)
         {
-            // One HELP and TYPE per metric name: the text parser rejects a second pair.
             sb.Append("# HELP ").Append(name).Append(' ').Append(help).Append('\n');
             sb.Append("# TYPE ").Append(name).Append(" gauge\n");
             foreach (var (labels, value) in samples)

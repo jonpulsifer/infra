@@ -1,7 +1,3 @@
-/**
- * `/api/ws` collection frames and rooms, over a real `Bun.serve`: a bare
- * `fetch` cannot upgrade, and the socket caps are counted in `open` and `close`.
- */
 import { describe, expect, test } from 'bun:test';
 import { MAX_SOCKETS_PER_VISITOR } from '../../server/realtime.ts';
 import { ask, withServer } from '../harness/server.ts';
@@ -22,17 +18,12 @@ async function claimed(label: string): Promise<Site> {
 
 async function open(site: Site, cookie?: string) {
   const server = kthx().listen();
-  const socket = new WebSocket(
-    `ws://${server.url.host}/api/ws`,
-    // Bun's WebSocket takes request headers, so `host` stands in for the one a
-    // Gateway sets.
-    {
-      headers: {
-        host: site.host,
-        ...(cookie === undefined ? {} : { cookie }),
-      },
-    } as unknown as string[],
-  );
+  const socket = new WebSocket(`ws://${server.url.host}/api/ws`, {
+    headers: {
+      host: site.host,
+      ...(cookie === undefined ? {} : { cookie }),
+    },
+  } as unknown as string[]);
   const frames: Record<string, unknown>[] = [];
   socket.onmessage = (event) => frames.push(JSON.parse(String(event.data)));
   await new Promise((resolve, reject) => {
@@ -42,7 +33,6 @@ async function open(site: Site, cookie?: string) {
   return { socket, frames };
 }
 
-/** Fan-out is asynchronous, so poll up to 3 s for `count` frames. */
 async function delivered(frames: unknown[], count: number): Promise<void> {
   const deadline = Date.now() + 3000;
   while (frames.length < count && Date.now() < deadline) await Bun.sleep(5);
@@ -64,8 +54,6 @@ describe('collection frames', () => {
     const site = await claimed('feed');
     const tab = await open(site);
     tab.socket.send(JSON.stringify({ t: 'sub', collection: 'notes' }));
-    // The write goes over a separate connection, so give `sub` time to arrive
-    // first.
     await Bun.sleep(50);
 
     const created = (await (
@@ -88,7 +76,6 @@ describe('collection frames', () => {
       id: 'x',
       etag: created.etag,
     });
-    // A document up to MAX_FRAME_DOC_BYTES rides in the frame.
     expect((tab.frames[0] as { doc: { n: number } }).doc.n).toBe(1);
     expect((tab.frames[1] as { doc: { n: number } }).doc.n).toBe(2);
     expect(tab.frames[2]).toEqual({
@@ -116,8 +103,6 @@ describe('collection frames', () => {
 
   test('one visitor gets eight sockets and no more', async () => {
     const site = await claimed('sockets');
-    // Without a shared cookie, each upgrade mints a new visitor with its own
-    // allowance.
     const first = await kthx().fetch(ask('/api/me', { host: site.host }));
     const cookie = (first.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
 
@@ -155,7 +140,6 @@ describe('rooms', () => {
     b.socket.close();
     await delivered(a.frames, 4);
 
-    // With no cookie, each socket is given a new visitor id on upgrade.
     const [A] = (a.frames[0] as { peers: string[] }).peers;
     const B = (a.frames[1] as { peer: string }).peer;
     expect(A).toMatch(/^[0-9a-f-]{36}$/);

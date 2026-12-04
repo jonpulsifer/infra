@@ -81,8 +81,6 @@ export function initTelemetry(component = 'web'): NodeSDK | null {
     console.error('[Telemetry] Failed to initialize OpenTelemetry SDK:', error);
   }
 
-  // A SIGTERM listener replaces the default exit and `Bun.serve` holds the loop
-  // open, so exit once flushed or the pod waits out its whole grace period.
   process.on('SIGTERM', async () => {
     if (sdkInstance) {
       try {
@@ -100,10 +98,6 @@ export function initTelemetry(component = 'web'): NodeSDK | null {
 
 export const tracer: Tracer = trace.getTracer('kthx-engine');
 
-/**
- * The metrics API has no proxy provider, so an instrument minted before the SDK
- * starts stays a no-op. Each one re-mints when the global provider changes.
- */
 function lazily<T>(mint: (meter: Meter) => T): () => T {
   let mintedFrom: MeterProvider | undefined;
   let instrument!: T;
@@ -172,7 +166,6 @@ export const reconcilerErrorCounter: Counter = counter(
   },
 );
 
-/** Wall time of one build or deploy attempt, labelled `kind` and `outcome`. */
 export const reconcilerAttemptDuration: Histogram = histogram(
   'reconciler_attempt_duration_seconds',
   {
@@ -194,10 +187,6 @@ export const reconcilerQueueDepth: Gauge = gauge('reconciler_queue_depth', {
   description: 'Rows still awaiting reconciliation at the end of one pass',
 });
 
-/**
- * Labelled `outcome`: `dispatched`, `waiting` (refused, retried on backoff),
- * `closed` (refused for good) or `lost` (another replica won the claim).
- */
 export const reconcilerDispatchAttempts: Counter = counter(
   'reconciler_dispatch_attempts_total',
   {
@@ -205,10 +194,6 @@ export const reconcilerDispatchAttempts: Counter = counter(
   },
 );
 
-/**
- * Labelled `call`. Once it stays at zero across every host, the outbox can
- * require a claimant without refusing anyone.
- */
 export const bosunUnfencedCalls: Counter = counter(
   'bosun_unfenced_calls_total',
   {
@@ -216,7 +201,6 @@ export const bosunUnfencedCalls: Counter = counter(
   },
 );
 
-/** As of the deploy loop's last pass that observed drift. */
 export const reconcilerDriftedDeploys: Gauge = gauge(
   'reconciler_drifted_deploys',
   {
@@ -227,10 +211,6 @@ export const reconcilerDriftedDeploys: Gauge = gauge(
 
 const logger = logs.getLogger('kthx-engine');
 
-/**
- * The OTLP copy is best-effort: `console` already has the line. A failure goes
- * to stderr, never back through `logger`, which could loop.
- */
 function emitSafely(record: Parameters<typeof logger.emit>[0]): void {
   try {
     logger.emit(record);

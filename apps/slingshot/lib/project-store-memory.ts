@@ -16,9 +16,6 @@ import {
 } from './project-store';
 import type { Webhook } from './types';
 
-// A ProjectStore for tests, matching the Firestore adapter's cap, counters and
-// etags.
-
 interface MemoryProject {
   slug: string;
   createdAt: number;
@@ -29,7 +26,6 @@ interface MemoryProject {
 }
 
 export interface InMemoryProjectStoreOptions {
-  /** Seed slugs, created at t=0. */
   projects?: string[];
   now?: () => number;
 }

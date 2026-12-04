@@ -1,10 +1,5 @@
 name: pbx
 
-# Boots each site's rendered Asterisk config with no route off the runner and
-# checks PJSIP, 911 routing and what a caller can reach (mise run pbx:check).
-# CI routing is an allow-list, so a PBX path missing from the filter below
-# merges unchecked.
-
 on:
   push:
     branches: [main]
@@ -43,12 +38,9 @@ jobs:
           name: jonpulsifer
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
           skipPush: true
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: kubectl yq
-      # Ubuntu's AppArmor profile denies unprivileged user namespaces, and the
-      # check boots Asterisk inside one so that nothing it sends leaves the
-      # runner. Without this it refuses to boot.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

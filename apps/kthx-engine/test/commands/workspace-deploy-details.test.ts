@@ -51,8 +51,6 @@ const noAdapters: AdapterRegistry = {
   },
   repository: () => null,
   supplyChain: () => supplyChainHarness,
-  // Build creation stages a repo Component's first bundle, so deploys need a
-  // depot.
   source: () => ({
     stageRepository: async () => ({
       digest: `sha256:${'d'.repeat(64)}`,
@@ -72,7 +70,6 @@ function context(clock: Clock = frozenClock): CommandContext {
   };
 }
 
-/** One App, one Component, one placed Target. */
 async function scaffold(
   ctx: CommandContext,
   options: {
@@ -140,8 +137,6 @@ async function scaffold(
     appId: app.value.appId,
     componentId: component.value.componentId,
     target: target!,
-    // `targetValues` puts the Target on the harness's shared vessel for its
-    // kind.
     label: targetLabel({
       vessel: defaultVesselName(fixtureVesselKind(adapter)),
       adapter,
@@ -151,7 +146,6 @@ async function scaffold(
 
 describe('getBuildDetail command', () => {
   test('projects a Build with no Deploy as an attempt with a null id', async () => {
-    // A Deploy press with nothing deployable writes a Build and no Deploy.
     const ctx = context();
     const { componentId, appName, label } = await scaffold(ctx, {
       prefix: 'queued',
@@ -178,10 +172,8 @@ describe('getBuildDetail command', () => {
     expect(deployId).toBeNull();
     expect(attempt.buildId).toBe(build!.id);
     expect(attempt.app).toBe(appName);
-    // Before any intent, the desired row names the Target.
     expect(attempt.target).toBe(label);
     expect(attempt.headline).toContain('Building on hosted runner');
-    // No intent means nothing was placed and nothing can be rolled back to.
     expect(attempt.resources).toEqual([]);
     expect(attempt.rollbackable).toBe(false);
   });
@@ -221,8 +213,6 @@ describe('getBuildDetail command', () => {
   });
 
   test('an uploaded artifact has a source and no build', async () => {
-    // `uploadArchive` records finished output with a null runner, since nothing
-    // built it.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, {
       prefix: 'extracted',
@@ -272,8 +262,6 @@ describe('getBuildDetail command', () => {
 
 describe('listDeploys command', () => {
   test('lists releases newest first and marks the current one', async () => {
-    // `current` comes from the desired row, since a superseded Deploy is still
-    // LIVE.
     const ctx = context();
     const { appName, componentId, target } = await scaffold(ctx, {
       prefix: 'releases',
@@ -307,7 +295,6 @@ describe('listDeploys command', () => {
       written.push({ build: build!, deploy: deploy! });
     }
 
-    // Desire the middle release, as a rollback would.
     const desired = written[1]!;
     await ctx.db
       .update(componentTargetDesired)
@@ -336,8 +323,6 @@ describe('listDeploys command', () => {
   });
 
   test('offers rollback only for a release older than what is desired', async () => {
-    // Rollback refuses a Build that is not older, so the list offers it only
-    // on older releases.
     const ctx = context();
     const { appName, componentId, target } = await scaffold(ctx, {
       prefix: 'rollbackable',
@@ -455,7 +440,6 @@ describe('getAppWorkspace command', () => {
       buildId: build!.id,
       phase: 'LIVE',
     });
-    // Seeding the Deploy directly skips the intent that writes the placement.
     await database()
       .db.update(components)
       .set({ placedTargetId: target!.id })
@@ -467,7 +451,6 @@ describe('getAppWorkspace command', () => {
 
     const { workspace } = result.value;
     expect(workspace.app).toBe(appName);
-    // The vessel comes from the placed Target.
     expect(workspace.vessel).toBe(defaultVesselName('cluster'));
     expect(workspace.components.length).toBe(1);
     expect(workspace.components[0]?.name).toBe('web');
@@ -522,7 +505,6 @@ describe('getAppWorkspace command', () => {
       buildId: build!.id,
       phase: 'LIVE',
     });
-    // Seeding the Deploy directly skips the intent that writes the placement.
     await database()
       .db.update(components)
       .set({ placedTargetId: target!.id })
@@ -607,8 +589,6 @@ describe('getAppWorkspace command', () => {
 
 describe('the workspace as a way into the system', () => {
   test('carries ten checkpoints, which is what a whole sequence needs', async () => {
-    // Ten fits a build, deploy and failure sequence. The view renders what it
-    // is handed, so this query is the only bound.
     const ctx = context();
     const { appName, appId, componentId } = await scaffold(ctx, {
       prefix: 'decade',
@@ -626,7 +606,6 @@ describe('the workspace as a way into the system', () => {
       })
       .returning();
 
-    // Twelve, so ten is a bound.
     await ctx.db.insert(attemptEvents).values(
       Array.from({ length: 12 }, () => ({
         appId,
@@ -645,8 +624,6 @@ describe('the workspace as a way into the system', () => {
   });
 
   test('one build’s step transitions do not evict every other checkpoint', async () => {
-    // The Actions poller writes an event per job, step and state; one with a
-    // `resource` is a step, which belongs on the Build and Deploy screens.
     const ctx = context();
     const { appName, appId, componentId, target } = await scaffold(ctx, {
       prefix: 'stepstorm',
@@ -709,14 +686,11 @@ describe('the workspace as a way into the system', () => {
       `Deploy ${deploy!.id} live`,
       `Build ${build!.id} succeeded`,
     ]);
-    // A succeeded Build is `ok`, like a LIVE Deploy.
     expect(activity.every((entry) => entry.status === 'ok')).toBe(true);
     expect(activity.some((entry) => entry.detail.includes('step'))).toBe(false);
   });
 
   test('carries status checkpoints only, each with an attempt to open', async () => {
-    // `attempt_events` ties every row to one attempt, so each entry links
-    // somewhere.
     const ctx = context();
     const { appName, appId, componentId, target } = await scaffold(ctx, {
       prefix: 'navigable',
@@ -793,8 +767,6 @@ describe('the workspace as a way into the system', () => {
     if (!result.ok) return;
 
     const { workspace } = result.value;
-    // Status checkpoints only: log lines belong on the attempt screen each
-    // entry links to.
     expect(workspace.activity.length).toBe(4);
     expect(workspace.activity.map((entry) => entry.title)).toEqual([
       `Deploy ${deploy!.id} live`,
@@ -804,15 +776,12 @@ describe('the workspace as a way into the system', () => {
     ]);
     for (const entry of workspace.activity) {
       expect(entry.deployId ?? entry.buildId).not.toBeNull();
-      // The stage says whether a red row is the image or its placement.
       expect(entry.kind).toBe(entry.deployId === null ? 'build' : 'deploy');
       expect(entry.when).not.toBe('recently');
     }
   });
 
   test('states the first Build while it is still the whole attempt', async () => {
-    // A new App has a running Build and no Deploy or checkpoint, so the
-    // timeline falls back to the Build itself.
     const ctx = context();
     const { appName, componentId } = await scaffold(ctx, { prefix: 'fresh' });
 
@@ -881,7 +850,6 @@ describe('the workspace as a way into the system', () => {
     if (!result.ok) return;
 
     const { workspace } = result.value;
-    // `phase` stays the platform's verdict; `faulty` drives the hero.
     expect(workspace).toMatchObject({
       phase: 'LIVE',
       faulty: true,
@@ -901,8 +869,6 @@ describe('the workspace as a way into the system', () => {
 
 describe('getDeployDetail command', () => {
   test('carries the source, the pinned config, and whether it is current', async () => {
-    // A Deploy row is never edited, so its Build, source and pinned config
-    // reproduce it on rollback.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, { prefix: 'atomic' });
 
@@ -945,13 +911,11 @@ describe('getDeployDetail command', () => {
       expect(view.source.commit).toBe('f7a9b2c');
       expect(view.source.repo).toContain('acme/thing');
     }
-    // A repo App builds, so there is a build to show.
     expect(view.build).not.toBeNull();
     expect(view.build?.runner).toBe('hosted runner');
     expect(view.configVersion).toBe(`sha256:${'7'.repeat(64)}`);
     expect(view.artifactDigest).toBe(`sha256:${'d'.repeat(64)}`);
     expect(view.current).toBe(true);
-    // Nothing to roll back to: this release is what is desired.
     expect(view.rollbackable).toBe(false);
     expect(view.previousDeployId).toBeNull();
   });
@@ -1173,8 +1137,6 @@ describe('getDeployDetail command', () => {
     expect(deploy.diagnosis?.reason).toBe('BUILD_FAILED');
     expect(deploy.diagnosis?.blame).toBe('developer');
     expect(deploy.diagnosis?.detail).toContain('Type error');
-    // With no `log` event, the deploy-log card falls back to the recorded
-    // payload.
     expect(deploy.diagnosis?.evidence).toBe('{"exitCode":1}');
     expect(deploy.deployLog).toEqual([
       { text: '{"exitCode":1}', tone: 'error' },
@@ -1182,8 +1144,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('a failed deploy that recorded nothing shows nothing', async () => {
-    // Core decides an INTERNAL failure without reaching a platform, so `debug`
-    // stays null and there is no evidence to show.
     const ctx = context();
     const { componentId, appId, target } = await scaffold(ctx, {
       prefix: 'silent',
@@ -1211,11 +1171,9 @@ describe('getDeployDetail command', () => {
         reason: 'INTERNAL',
         blame: 'platform',
         detail: 'the artifact carries no address to pull it by',
-        // `debug` stays unset, as on a real INTERNAL failure.
       })
       .returning();
 
-    // Status rows only, so the deploy log is empty before the fallback runs.
     await ctx.db.insert(attemptEvents).values([
       {
         appId,
@@ -1250,13 +1208,10 @@ describe('getDeployDetail command', () => {
     );
     expect(deploy.diagnosis?.evidence).toBeNull();
 
-    // `null` makes the deploy-log card render its own notice.
     expect(deploy.deployLog).toBeNull();
   });
 
   test('blames the deploy, not the build, when the build produced an image', async () => {
-    // Supply-chain admission can fail a Build that pushed an image, while the
-    // Deploy fails for its own reason.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, {
       prefix: 'misblamed',
@@ -1297,7 +1252,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('still says Build failed when nothing after the build spoke', async () => {
-    // A Deploy with no reason of its own defers to the Build.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, { prefix: 'redbuild' });
 
@@ -1332,8 +1286,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('folds a step’s events into one checkpoint with a duration', async () => {
-    // A route reports RUNNING, then a verdict, under one step name. Folding by
-    // name gives each step one line and a duration.
     const ctx = context();
     const { componentId, appId, target } = await scaffold(ctx, {
       prefix: 'folded',
@@ -1391,8 +1343,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('a finished build leaves no checkpoint in progress', async () => {
-    // A name folded from log lines alone starts `running` and no log line
-    // changes it, so a finished run must resolve it.
     const ctx = context();
     const { componentId, appId, target } = await scaffold(ctx, {
       prefix: 'orphan',
@@ -1430,7 +1380,6 @@ describe('getDeployDetail command', () => {
     };
 
     await ctx.db.insert(attemptEvents).values([
-      // The one real step, with status events.
       {
         ...attempt,
         resource: 'build / build / Complete job',
@@ -1445,8 +1394,6 @@ describe('getDeployDetail command', () => {
         phase: 'SUCCEEDED',
         createdAt: new Date(FROZEN.getTime() + 2000),
       },
-      // Three names that never get a status event. `build / build` is the
-      // runner's job, with two path segments where the step above has three.
       {
         ...attempt,
         resource: 'dispatch',
@@ -1477,7 +1424,6 @@ describe('getDeployDetail command', () => {
     const steps = result.value.deploy.build?.steps ?? [];
     expect(steps.length).toBe(4);
     expect(steps.filter((step) => step.status === 'running')).toEqual([]);
-    // A log-only name keeps its last line as detail.
     expect(steps).toContainEqual({
       name: 'build / build',
       status: 'done',
@@ -1491,9 +1437,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('a step the runner never closed out takes the run’s verdict, and a log-only name does not', async () => {
-    // A step left RUNNING was in flight when the build ended, so it takes the
-    // build's verdict. A log-only name was never a step and has none to
-    // inherit.
     const ctx = context();
     const { componentId, appId, target } = await scaffold(ctx, {
       prefix: 'killed',
@@ -1556,8 +1499,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('names the platform behind the route a build ran on', async () => {
-    // A route name is the installation's own word. The platform comes from the
-    // manifest's route table, which the browser does not have.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, { prefix: 'platform' });
 
@@ -1570,8 +1511,6 @@ describe('getDeployDetail command', () => {
         artifactType: 'image',
         status: 'SUCCEEDED',
         artifactDigest: `sha256:${'c'.repeat(64)}`,
-        // The fixture's `cloud-build` route, which a hard-coded
-        // `github-actions` would miss.
         runner: 'managed',
       })
       .returning();
@@ -1596,7 +1535,6 @@ describe('getDeployDetail command', () => {
   });
 
   test('names no platform for a route this installation no longer has', async () => {
-    // A retired route's Builds stay readable, with no platform to name.
     const ctx = context();
     const { componentId, target } = await scaffold(ctx, { prefix: 'retired' });
 
@@ -1716,8 +1654,6 @@ describe('deployApp command', () => {
   });
 
   test('surfaces the refusal and writes nothing when the Target is disconnected', async () => {
-    // The button goes through `createDeploy`, so a refusal is reported and
-    // never answered with a Build.
     const ctx = context();
     const appName = `refused-${crypto.randomUUID().slice(0, 8)}`;
     const createdApp = await createApp(
@@ -1805,7 +1741,6 @@ describe('deployApp command', () => {
   });
 
   test('refuses a name two Apps answer to rather than deploying an arbitrary one', async () => {
-    // `apps` has no unique constraint on `name`.
     const ctx = context();
     const appName = `twinned-${crypto.randomUUID().slice(0, 8)}`;
     const first = await createApp(
@@ -1836,7 +1771,6 @@ describe('deployApp command', () => {
     expect(result.failure.message).toContain(first.value.appId);
     expect(result.failure.message).toContain(second.value.appId);
 
-    // The id resolves the ambiguity the name cannot.
     const byId = await deployApp({ name: first.value.appId }, ctx);
     expect(byId.ok).toBe(false);
     if (byId.ok) return;
@@ -1892,8 +1826,6 @@ describe('deployApp command', () => {
       targetShape: 'image',
       artifactType: 'image',
       status: 'FAILED',
-      // Durable, so the rerun inherits it: this App has no repository to stage
-      // from.
       bundleDigest: `sha256:${'e'.repeat(64)}`,
       bundleLocation: `gs://depot.example.test/${'e'.repeat(64)}.tgz`,
     });
@@ -1902,8 +1834,6 @@ describe('deployApp command', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    // An intent naming a PENDING Build names no artifact and fails
-    // `checkDeployable`.
     expect(result.value.deployId).toBeNull();
     expect(result.value.phase).toBe('BUILDING');
     expect(result.value.buildId).toBeGreaterThan(0);

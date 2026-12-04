@@ -1,4 +1,3 @@
-/** Preview server for dist/ — `bun run dev`. Serves /mcp through functions/mcp.ts, as Cloudflare Pages does. */
 import { join } from "node:path";
 import { onRequest } from "./functions/mcp";
 

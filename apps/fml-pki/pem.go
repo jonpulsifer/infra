@@ -13,7 +13,6 @@ import (
 	"os"
 )
 
-// "-" reads stdin, so the rotation scripts can pipe PEM from Terraform output.
 func readBytes(path string) ([]byte, error) {
 	if path == "-" {
 		return io.ReadAll(os.Stdin)
@@ -21,7 +20,6 @@ func readBytes(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// readCert loads exactly one certificate: a bundle where an anchor belongs is an error.
 func readCert(path string) (*x509.Certificate, error) {
 	raw, err := readBytes(path)
 	if err != nil {
@@ -56,7 +54,6 @@ func parseCert(raw []byte, path string) (*x509.Certificate, error) {
 	return found, nil
 }
 
-// readCerts keeps file order, leaf-most first, which chain walks depend on.
 func readCerts(path string) ([]*x509.Certificate, error) {
 	raw, err := readBytes(path)
 	if err != nil {
@@ -84,8 +81,6 @@ func readCerts(path string) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
-// readPrivateKey accepts PKCS#8, PKCS#1 and SEC1, covering the Ed25519 anchors
-// and the RSA cluster material.
 func readPrivateKey(path string) (crypto.Signer, error) {
 	raw, err := readBytes(path)
 	if err != nil {
@@ -123,7 +118,6 @@ func parseKey(raw []byte, path string) (crypto.Signer, error) {
 	return signer, nil
 }
 
-// readPublicKey reads a PEM public key, or the public key of a PEM certificate.
 func readPublicKey(path string) (crypto.PublicKey, error) {
 	raw, err := readBytes(path)
 	if err != nil {
@@ -155,8 +149,6 @@ func writePEM(path, blockType string, der []byte, perm os.FileMode) error {
 	return os.WriteFile(path, encoded, perm)
 }
 
-// kube-apiserver derives a ServiceAccount token's kid from the same hash, so it
-// is the JWKS kid and the check that a key matches its certificate.
 func spkiSHA256(pub crypto.PublicKey) ([32]byte, error) {
 	der, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {

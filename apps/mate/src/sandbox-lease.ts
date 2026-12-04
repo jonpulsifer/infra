@@ -1,7 +1,3 @@
-/**
- * The lease: a turn's sandbox, acquired on its first tool call and given back
- * when the turn ends, and the slots that cap how many sandboxes are leased.
- */
 import type { Clock, Handle } from './clock.ts';
 import {
   type Credentials,
@@ -36,9 +32,7 @@ import { type Log, plain } from './log.ts';
 import { LANES, type Lane, laneOf, type Profile } from './profiles.ts';
 import type { ThreadRef } from './surface.ts';
 
-/** How long a holder sits idle before a waiting thread may take its sandbox. */
 export const PREEMPT_IDLE_MS = 300_000;
-/** A turn gets a second sandbox after losing one, and no third. */
 export const MAX_ACQUIRES_PER_TURN = 2;
 
 export interface SandboxHandle extends HandsTarget {
@@ -68,20 +62,9 @@ export interface SlotsOptions {
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics?: HandsInstruments;
-  /**
-   * Takes an idle holder's sandbox away; true once it no longer counts. It
-   * gives up, false, once `wanted` is false: the waiter it was for has left.
-   */
   evict(key: string, wanted: () => boolean): Promise<boolean>;
 }
 
-/**
- * The cap on leased sandboxes, `MATE_MAX_SANDBOXES`. A thread holds a slot
- * from its first acquisition until its sandbox is gone. A holder is busy
- * while a turn or a mint uses it; an idle one can be preempted by a waiting
- * thread once it has sat idle for `PREEMPT_IDLE_MS`. Both lanes share the
- * slots, and interactive waiters queue ahead of automation ones.
- */
 export class SandboxSlots {
   private readonly holders = new Map<string, Holder>();
   private readonly waiters: Waiter[] = [];
@@ -97,12 +80,6 @@ export class SandboxSlots {
     return this.holders.has(key);
   }
 
-  /**
-   * Resolves once `key` holds a slot: at once when it already does or one is
-   * free. Otherwise it queues, first come first served within its lane, behind
-   * every interactive waiter, and reports its place. A slot being taken from
-   * `key` is waited out first, since its sandbox may be going.
-   */
   take(
     key: string,
     options: {
@@ -152,13 +129,11 @@ export class SandboxSlots {
     });
   }
 
-  /** A sandbox already standing counts, whatever the cap: at boot, or found in place. */
   register(key: string, lane: Lane = 'interactive'): void {
     if (this.holders.has(key)) return;
     this.hold(key, lane);
   }
 
-  /** Busy until the returned function runs; `null` when `key` holds no slot. */
   use(key: string): (() => void) | null {
     const holder = this.holders.get(key);
     if (!holder) return null;
@@ -174,7 +149,6 @@ export class SandboxSlots {
     };
   }
 
-  /** The slot's sandbox is gone. */
   release(key: string): void {
     if (!this.holders.delete(key)) return;
     this.pump();
@@ -213,10 +187,6 @@ export class SandboxSlots {
     this.report();
   }
 
-  /**
-   * Evicts the least recently used idle holder, or wakes when one qualifies.
-   * An automation waiter never takes an interactive thread's sandbox.
-   */
   private preempt(): void {
     const now = this.opts.clock.now();
     const head = this.waiters[0];
@@ -224,7 +194,6 @@ export class SandboxSlots {
     let soonest = Number.POSITIVE_INFINITY;
     for (const entry of this.holders) {
       const [, holder] = entry;
-      // Before `soonest`: a holder never chosen must arm no timer, or it spins.
       if (head?.lane === 'automation' && holder.lane === 'interactive') {
         continue;
       }
@@ -234,7 +203,6 @@ export class SandboxSlots {
       if (!victim || holder.lastUsed < victim[1].lastUsed) victim = entry;
     }
     if (!victim) {
-      // Every holder is busy: the first to go idle wakes the queue.
       if (Number.isFinite(soonest)) {
         this.timer = this.opts.clock.after(soonest - now, () => {
           this.timer = null;
@@ -245,7 +213,6 @@ export class SandboxSlots {
     }
     const [key, holder] = victim;
     holder.evicting = true;
-    // The queue's head now, which may not be the waiter this began for.
     const wanted = () => {
       const next = this.waiters[0];
       return (
@@ -268,7 +235,6 @@ export class SandboxSlots {
         if (evicted) {
           if (this.holders.get(key) === holder) this.holders.delete(key);
         } else if (wanted()) {
-          // Not again until it has sat idle for another window.
           holder.lastUsed = this.opts.clock.now();
         }
         this.pump();
@@ -293,41 +259,28 @@ export class SandboxSlots {
   }
 }
 
-/** What a lease asks of the cluster; `KubeHands` provides it. */
 export interface LeaseDeps {
   readonly log: Log;
   readonly clock: Clock;
   readonly metrics?: HandsInstruments;
   readonly slots: SandboxSlots;
   readonly credentials: Credentials;
-  /** Where the daemon runs and what `HandsEnv` resolves paths against. */
   readonly workspace: string;
   readonly home: string;
-  /** Finds, adopts or mints the thread's sandbox for `profile`, Ready. */
   acquire(
     ref: ThreadRef,
     profile: Profile,
     onStep: OnMintStep,
   ): Promise<SandboxHandle>;
-  /** The thread's sandbox when one stands Ready for `profile`; never mints. */
   find(ref: ThreadRef, profile: Profile): Promise<SandboxHandle | null>;
-  /** A link to `handle`'s pod; its open fails `SandboxGone` once that pod is not there. */
   link(handle: SandboxHandle): HandsLink;
   slide(name: string): Promise<void>;
-  /** A sandbox that died or that mate cannot speak to: out of every thread's reach. Never throws. */
   lose(name: string): Promise<void>;
-  /** A sandbox that became Ready for a thread already put away. Never throws. */
   discard(name: string): Promise<void>;
 }
 
-/**
- * A thread's hands for its life in this process: the env pi's tools call, the
- * sandbox the thread holds, and the acquisition, which outlives a turn that
- * stopped waiting for it.
- */
 export class ThreadHandsImpl implements ThreadHands {
   readonly env: HandsEnv;
-  /** The sandbox the thread holds, by name, until it is lost or released. */
   holding: string | null;
   released = false;
   private acquiring: Promise<SandboxHandle> | null = null;
@@ -338,7 +291,6 @@ export class ThreadHandsImpl implements ThreadHands {
     readonly key: string,
     public hooks: ThreadHandsHooks,
     private readonly deps: LeaseDeps,
-    /** Fixed for the thread's life: its sandbox is minted for this profile. */
     readonly profile: Profile,
     holding: string | null = null,
   ) {
@@ -369,7 +321,6 @@ export class ThreadHandsImpl implements ThreadHands {
     return lease;
   }
 
-  /** The lease's terminal work is done; the next turn may begin. */
   ended(lease: TurnLeaseImpl): void {
     if (this.lease === lease) this.lease = null;
   }
@@ -381,13 +332,11 @@ export class ThreadHandsImpl implements ThreadHands {
     return this.acquiring;
   }
 
-  /** A sandbox found standing, as before a resume. */
   found(handle: SandboxHandle): void {
     this.holding = handle.sandbox;
     this.tell((hooks) => hooks.onSandbox(handle.sandbox));
   }
 
-  /** The sandbox died or was taken away; its work went with it. */
   gone(name: string): void {
     if (this.holding === name) this.holding = null;
   }
@@ -432,11 +381,6 @@ type State =
 
 const TURN_OVER = 'the turn is over';
 
-/**
- * One turn's hold on its thread's sandbox. The first call acquires, connects
- * and stamps, once, for every call that arrives meanwhile; each caller can
- * stop waiting on its own signal without cancelling the acquisition.
- */
 export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   private state: State = 'idle';
   private closed = false;
@@ -453,7 +397,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   private terminal: Promise<TurnLeaseSummary> | null = null;
   private busy: (() => void) | null;
   private readonly creds: TurnCredentials;
-  /** Aborted by `finish` or `abandon`: the turn no longer waits for a slot. */
   private readonly over = new AbortController();
 
   constructor(
@@ -502,7 +445,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
       this.link = deps.link(found);
       await this.link.get();
     } catch (error) {
-      // The turn ended first, and sealed the link.
       if (this.closed) return;
       deps.log.warn('could not reconnect to the sandbox before a resume', {
         thread: thread.key,
@@ -531,11 +473,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     );
   }
 
-  /**
-   * Nothing new starts: no slot wait, connect, mint or stamp. A connect
-   * already under way closes what it opens, and a token minted later is
-   * revoked as it lands.
-   */
   private close(): void {
     this.closed = true;
     this.link?.seal();
@@ -543,7 +480,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     this.over.abort(new Error(TURN_OVER));
   }
 
-  /** The slot `thread` holds now, whichever it held when the turn began. */
   private markBusy(): void {
     const was = this.busy;
     this.busy = this.deps.slots.use(this.thread.key);
@@ -593,7 +529,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     }
   }
 
-  /** `null` once the turn has a Ready sandbox and a link to it. */
   private async acquire(): Promise<LeaseFailure | null> {
     const { deps, thread } = this;
     if (this.acquisitions >= MAX_ACQUIRES_PER_TURN) {
@@ -629,7 +564,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
       mintMs: deps.clock.now() - started,
     };
     if (this.closed) {
-      // Stopped while it started; the thread keeps it, unconnected.
       deps.metrics?.minted('ok', minted);
       return new LeaseFailure(TURN_OVER);
     }
@@ -654,7 +588,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return this.fail(message);
   }
 
-  /** The sandbox died, or runs no daemon mate speaks to: the next call starts another. */
   private lose(error: unknown): LeaseFailure {
     const { deps, thread } = this;
     const target = this.target as SandboxHandle;
@@ -690,7 +623,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return new LeaseFailure(message);
   }
 
-  /** Once per pod per turn, before any call on it is admitted. */
   private async stamp(target: SandboxHandle, client: HandsClient) {
     const pod = `${target.sandbox}/${target.pod}`;
     if (this.stampedPod === pod) return;
@@ -726,7 +658,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
 
   private async giveUp(): Promise<TurnLeaseSummary> {
     const { deps } = this;
-    // First, within the budget; a mint still running revokes its own.
     await this.creds.revoke();
     if (this.stamping) {
       await within(deps.clock, this.stamping, ABANDON_BUDGET_MS);
@@ -747,7 +678,6 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     deps.metrics?.turnSandbox(summary.source);
     this.busy?.();
     this.busy = null;
-    // A slot with no sandbox behind it goes to whoever waits for one.
     if (!thread.holding && !thread.busy) deps.slots.release(thread.key);
     thread.ended(this);
     return summary;
@@ -801,7 +731,6 @@ function raceAborts<T>(
   });
 }
 
-/** Resolves once `promise` settles either way; rejects once `signal` aborts. */
 function settledOrAborted(
   promise: Promise<unknown>,
   signal: AbortSignal | undefined,
@@ -817,7 +746,6 @@ function settledOrAborted(
   });
 }
 
-/** Waits for `promise`, but no longer than `ms`. */
 async function within(
   clock: Clock,
   promise: Promise<unknown>,

@@ -1,6 +1,3 @@
-// Package pkcs11signer is a crypto.Signer whose private key stays on a PKCS#11 token, such as
-// a YubiKey PIV slot through ykcs11. It finds the key whose public half matches a CA
-// certificate, and opens the token again once when a signature fails.
 package pkcs11signer
 
 import (
@@ -18,7 +15,6 @@ import (
 	"github.com/eclipse-keypont/crypto11"
 )
 
-// The environment contract of FromEnv.
 const (
 	EnvModule  = "ATTEST_CA_PKCS11_MODULE"
 	EnvToken   = "ATTEST_CA_PKCS11_TOKEN"
@@ -26,7 +22,6 @@ const (
 	EnvCert    = "ATTEST_CA_CERT"
 )
 
-// Config names the module, the token by its label, the user PIN and the certificate whose key signs.
 type Config struct {
 	Module string
 	Token  string
@@ -34,7 +29,6 @@ type Config struct {
 	Cert   *x509.Certificate
 }
 
-// Signer signs with the token key that matches Config.Cert. It is safe for concurrent use.
 type Signer struct {
 	cfg Config
 
@@ -45,13 +39,10 @@ type Signer struct {
 	closed bool
 }
 
-// Configured reports whether the environment selects a PKCS#11 CA key.
 func Configured() bool {
 	return os.Getenv(EnvModule) != ""
 }
 
-// ConfigFromEnv reads the module path, token label, PIN file and CA certificate file. The first
-// certificate in the file is the CA's, so a chain file that starts with it also serves.
 func ConfigFromEnv() (Config, error) {
 	var missing []string
 	get := func(name string) string {
@@ -76,7 +67,6 @@ func ConfigFromEnv() (Config, error) {
 	return Config{Module: module, Token: token, PIN: strings.TrimSpace(string(pin)), Cert: cert}, nil
 }
 
-// FromEnv opens the signer that ConfigFromEnv describes.
 func FromEnv() (*Signer, error) {
 	cfg, err := ConfigFromEnv()
 	if err != nil {
@@ -85,7 +75,6 @@ func FromEnv() (*Signer, error) {
 	return Open(cfg)
 }
 
-// ReadCert returns the first certificate in a PEM file.
 func ReadCert(path string) (*x509.Certificate, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -103,7 +92,6 @@ func ReadCert(path string) (*x509.Certificate, error) {
 	}
 }
 
-// Open logs in to the token and finds the key pair whose public key is Config.Cert's.
 func Open(cfg Config) (*Signer, error) {
 	if cfg.Module == "" || cfg.Token == "" || cfg.Cert == nil {
 		return nil, errors.New("pkcs11signer: Module, Token and Cert are required")
@@ -122,10 +110,9 @@ func Open(cfg Config) (*Signer, error) {
 
 func (s *Signer) connect() (*crypto11.Context, crypto.Signer, error) {
 	ctx, err := crypto11.Configure(&crypto11.Config{
-		Path:       s.cfg.Module,
-		TokenLabel: s.cfg.Token,
-		Pin:        s.cfg.PIN,
-		// A smart card answers one command at a time, so a larger pool only queues.
+		Path:        s.cfg.Module,
+		TokenLabel:  s.cfg.Token,
+		Pin:         s.cfg.PIN,
 		MaxSessions: 2,
 	})
 	if err != nil {
@@ -156,14 +143,10 @@ func findKey(ctx *crypto11.Context, cert *x509.Certificate) (crypto.Signer, erro
 	return nil, fmt.Errorf("no key pair matches the public key of %s", cert.Subject)
 }
 
-// Certificate is the CA certificate whose key signs.
 func (s *Signer) Certificate() *x509.Certificate { return s.cfg.Cert }
 
-// Public is the CA certificate's public key.
 func (s *Signer) Public() crypto.PublicKey { return s.cfg.Cert.PublicKey }
 
-// Sign signs on the token. A failed signature opens the token again and retries once, because
-// a YubiKey under PIN policy ONCE forgets its login when another client resets the card.
 func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
 	s.mu.RLock()
 	key, gen, closed := s.key, s.gen, s.closed
@@ -193,8 +176,6 @@ func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]
 
 var errClosed = errors.New("pkcs11signer: closed")
 
-// reopen replaces the context unless another caller already replaced generation gen. A failed
-// reopen leaves no key, and the next Sign tries again.
 func (s *Signer) reopen(gen uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,7 +198,6 @@ func (s *Signer) reopen(gen uint64) error {
 	return nil
 }
 
-// Close logs out and releases the module. The Signer cannot sign afterwards.
 func (s *Signer) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

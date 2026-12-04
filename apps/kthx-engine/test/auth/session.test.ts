@@ -1,7 +1,3 @@
-/**
- * Sessions and passkey sign-in. A session lasts a day and is opaque: its row
- * holds a hash, so a leaked database holds no presentable session.
- */
 import { describe, expect, test } from 'bun:test';
 import {
   beginEnrolment,
@@ -76,7 +72,6 @@ async function enrolled(clock: { now: () => Date }): Promise<{
   return { deps, authenticator, token: completed.value.token };
 }
 
-/** A request carrying `token` as the session cookie. */
 function requestWith(token: string | null): Request {
   return new Request(RELYING_PARTY.origin, {
     headers: token === null ? {} : { cookie: `${SESSION_COOKIE}=${token}` },
@@ -141,7 +136,6 @@ describe('a session is opaque', () => {
 
 describe('the cookie it travels in', () => {
   test('is a __Host- cookie no sibling host can set', () => {
-    // The prefix holds only with `Secure`, `Path=/` and no `Domain`.
     expect(SESSION_COOKIE).toBe('__Host-kthx_session');
     expect(sessionCookie('a-token')).toBe(
       '__Host-kthx_session=a-token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400',
@@ -149,7 +143,6 @@ describe('the cookie it travels in', () => {
   });
 
   test('clearing expires the cookie rather than blanking it', () => {
-    // A browser keeps a blank cookie and forgets only an expired one.
     expect(clearedSessionCookies()).toEqual([
       '__Host-kthx_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
     ]);
@@ -169,7 +162,6 @@ describe('the former cookie name', () => {
 
 describe('signing out', () => {
   test('ends the session rather than only clearing the browser', async () => {
-    // Clearing the cookie alone would leave a row a stolen token still matches.
     const clock = movableClock();
     const { deps, token } = await enrolled(clock);
 
@@ -183,7 +175,6 @@ describe('signing out', () => {
     const clock = movableClock();
     const { deps } = await enrolled(clock);
     await closeSession(requestWith(null), deps);
-    // The enrolment's session is untouched.
     expect(await deps.db.select().from(sessions)).toHaveLength(1);
   });
 });
@@ -238,8 +229,6 @@ describe('signing in with the enrolled passkey', () => {
 
     const forged = await impostor.assert(begun.value.challenge);
     const completed = await completeSignIn(deps, {
-      // The enrolled credential's id with another key's signature, as an
-      // attacker who read the database would send.
       ...forged,
       credentialId: authenticator.credentialId,
     });
@@ -304,7 +293,6 @@ describe('expired challenges', () => {
     const begun = await beginSignIn(deps);
     if (!begun.ok) return;
 
-    // An hour is past the challenge lifetime.
     clock.advance(60 * 60 * 1000);
     const completed = await completeSignIn(deps, {
       ...(await authenticator.assert(begun.value.challenge)),

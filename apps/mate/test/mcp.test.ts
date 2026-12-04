@@ -1,8 +1,3 @@
-/**
- * The kthx MCP bridge against a stateless streamable-HTTP double of the
- * engine's endpoint. Fetches are real; only the timer that reconnects and
- * lists again runs on a FakeClock.
- */
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   BACKGROUND_CONTEXT,
@@ -129,7 +124,6 @@ function text(result: Pick<ToolExecutionResult, 'output'>) {
     .join('');
 }
 
-// The MCP tool a bridged tool calls, seen by the server.
 async function target(server: FakeMcp, bridged: BridgedTool): Promise<string> {
   const before = server.calls('tools/call').length;
   await run(bridged, {});
@@ -147,14 +141,12 @@ async function targets(
   return found;
 }
 
-// Lets the timer list again, and waits for that listing to land.
 async function relist(r: Rig): Promise<void> {
   const ups = r.metrics.up.length;
   await r.clock.advance(MCP_RETRY_MS);
   await eventually(() => r.metrics.up.length > ups, 'the relisting');
 }
 
-// Answers once `release` is called, as a deploy that takes a while does.
 function slowly(server: FakeMcp, name: string): () => void {
   let release = () => {};
   server.handlers.set(

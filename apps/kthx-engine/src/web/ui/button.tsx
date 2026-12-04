@@ -1,7 +1,3 @@
-/**
- * The shadcn button. `asChild` merges its props onto the child through `Slot`,
- * so a link styled as a button stays an `<a>`.
- */
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
@@ -22,8 +18,6 @@ const button = cva(
         outline:
           'border border-border bg-card text-subtle hover:border-primary hover:text-foreground',
         ghost: 'text-subtle hover:bg-secondary hover:text-foreground',
-        // Soft fill at rest: the destructive and accent colours are too close
-        // in luminance to tell apart as solid fills.
         destructive:
           'border border-destructive bg-destructive-soft text-destructive hover:bg-destructive hover:text-background',
         link: 'text-accent-foreground underline-offset-4 hover:underline',

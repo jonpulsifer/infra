@@ -1,8 +1,3 @@
-/**
- * Stages archive bytes, content-addressed, to the source depot bucket. With no
- * depot configured they go to local disk under an `upload://` handle, which no
- * builder can fetch.
- */
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,7 +12,6 @@ import type { BundleRetention } from '../domain/source-bundle.ts';
 export interface StagedArchive {
   readonly digest: string;
   readonly location: string;
-  /** Where the bytes were written on local disk, or `null` for a depot. */
   readonly filepath: string | null;
   readonly filename: string;
   readonly size: number;
@@ -28,15 +22,10 @@ export interface SourceDepot {
   readonly federation: FederationOptions;
 }
 
-/** Bucket override for an operator running the process outside its chart. */
 export const ARTIFACTS_BUCKET_VAR = engineEnvVar(
   'KTHX_ENGINE_ARTIFACTS_BUCKET',
 );
 
-/**
- * `null` with no bucket or no federation. No per-request override: a caller may
- * not choose the bucket; `useSourceBucket` changes it.
- */
 export function sourceDepotFor(
   manifest:
     | Pick<InstallationManifest, 'installation' | 'vessels' | 'cloud'>
@@ -51,17 +40,12 @@ export function sourceDepotFor(
   return { bucket, federation };
 }
 
-/**
- * Dispatch exchanges `gs://` for a signed URL, and `http(s)://` is fetched as
- * is. Anything else, `upload://` above all, names one process's local disk.
- */
 const FETCHABLE_SCHEMES: ReadonlySet<string> = new Set([
   'gs:',
   'https:',
   'http:',
 ]);
 
-/** Build creation and dispatch share this, so they agree on what fetches. */
 export function isFetchableBundleLocation(
   location: string | null | undefined,
 ): boolean {
@@ -83,20 +67,14 @@ export function digestOfBytes(bytes: Uint8Array): string {
   return `sha256:${hash}`;
 }
 
-/** Content-addressed: the same bytes always write the same object. */
 export function depotObjectName(filename: string, digest: string): string {
   const hex = digest.replace('sha256:', '');
   const ext = filename.includes('.') ? filename.split('.').pop() : 'zip';
   return `${hex}.${ext}`;
 }
 
-/**
- * The bucket's lifecycle rule expires objects under this prefix. Re-staging a
- * commit overwrites its object and resets the age, so a bundle in use survives.
- */
 export const EPHEMERAL_PREFIX = 'ephemeral/';
 
-/** The depot may expire it, so a later Build restages it, never inherits. */
 export function isEphemeralBundleLocation(
   location: string | null | undefined,
 ): boolean {
@@ -116,7 +94,6 @@ export async function stageArchiveBytes(
   if (depot !== undefined && depot !== null) {
     const stored = await uploadToGcsBucket({
       bucketName: depot.bucket,
-      // Local disk skips the prefix: `readStagedArchive` scans one flat dir.
       objectName:
         (retention === 'ephemeral' ? EPHEMERAL_PREFIX : '') + objectName,
       bytes,
@@ -145,7 +122,6 @@ export async function stageArchiveBytes(
   };
 }
 
-/** Local disk only; a depot bundle is never read back through this process. */
 export async function readStagedArchive(
   digestOrHex: string,
 ): Promise<Uint8Array | null> {

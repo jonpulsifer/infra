@@ -1,6 +1,3 @@
-// Package client drives one attestation against fleetd from the
-// machine being attested. Every key it makes is transient; the TPM keeps
-// nothing but, when asked, the two certificates in NV.
 package client
 
 import (
@@ -22,26 +19,17 @@ import (
 	"github.com/jonpulsifer/infra/apps/fleetd/protocol"
 )
 
-// Config is one run's inputs.
 type Config struct {
-	// BaseURL is the service, such as http://10.9.0.14/attest.
 	BaseURL  string
 	HTTP     *http.Client
 	Machine  protocol.Machine
 	EventLog []byte
-	// StoreNV writes the LDevID and LAK certificates to NV.
-	StoreNV bool
-	// PCRs to quote in the SHA-256 bank.
-	PCRs []int
-	// Network, when set, gives the facts that go with the evidence, signed
-	// by the session's AK. It may block: the TPM work runs before it.
-	Network func() *protocol.Network
-	Logf    func(format string, args ...any)
+	StoreNV  bool
+	PCRs     []int
+	Network  func() *protocol.Network
+	Logf     func(format string, args ...any)
 }
 
-// Result is what a pass leaves. InstallCode is the confirm's install code,
-// empty when the service gave none; it is a secret and is never logged.
-// Session is the session that passed, for the boot's later requests.
 type Result struct {
 	Verdict     protocol.Verdict
 	NVIndexes   []uint32
@@ -49,7 +37,6 @@ type Result struct {
 	Session     *Session
 }
 
-// RefusedError is the service's refusal.
 type RefusedError struct {
 	Status  int
 	Verdict protocol.Verdict
@@ -59,7 +46,6 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("refused (%d): %s %s: %s", e.Status, e.Verdict.Verdict, e.Verdict.Reason, strings.Join(e.Verdict.Detail, "; "))
 }
 
-// Run attests the machine whose TPM rw reaches.
 func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err error) {
 	logf := cfg.Logf
 	if logf == nil {
@@ -68,9 +54,6 @@ func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err er
 	if len(cfg.PCRs) == 0 {
 		cfg.PCRs = []int{0, 1, 2, 3, 4, 5, 6, 7}
 	}
-	// A TPM holds three transient objects at a time, so nothing stays loaded
-	// that the next step does not need: EKs and the SRK are recreated, which
-	// yields the same keys.
 	var handles []tpmutil.Handle
 	flush := func(h tpmutil.Handle) {
 		_ = tpm2.FlushContext(rw, h)
@@ -182,7 +165,6 @@ func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err er
 	if err != nil {
 		return nil, fmt.Errorf("certify LDevID key: %w", err)
 	}
-	// The AK and an EK are all the confirm needs loaded.
 	flush(ld)
 	evidence.LDevID = protocol.Certified{Public: ldPub, Attestation: certAttest, Signature: certSig}
 	evidence.LDevIDBlobs = protocol.Blobs{Public: ldPub, Private: ldPriv}
@@ -216,8 +198,6 @@ func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err er
 		}
 		logf("certificates stored at NV %#x and %#x", protocol.NVLDevIDCert, protocol.NVLAKCert)
 	}
-	// The AK's signature, not the transport, is what lets this machine, and
-	// no one who saw the session, confirm it.
 	rawConfirmSig, err := akSign(rw, ak, scheme, append(append([]byte{}, started.Nonce...), protocol.ConfirmLabel...))
 	if err != nil {
 		return res, fmt.Errorf("sign the confirm: %w", err)
@@ -230,7 +210,6 @@ func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err er
 	if len(confirmed.InstallCodeCredential) == 0 {
 		return res, nil
 	}
-	// The install code comes wrapped to this TPM; only the AK here opens it.
 	i := indexOf(eks, confirmed.InstallCodeEKHash)
 	if i < 0 {
 		return res, fmt.Errorf("the install code is wrapped to an EK this TPM did not send: %s", confirmed.InstallCodeEKHash)
@@ -244,9 +223,6 @@ func Run(ctx context.Context, rw io.ReadWriter, cfg Config) (res *Result, err er
 	return res, nil
 }
 
-// akSign has the restricted AK sign SHA-256 of data. TPM2_Hash's ticket
-// vouches that data is no TPM-generated structure, without which a
-// restricted key signs nothing.
 func akSign(rw io.ReadWriter, ak tpmutil.Handle, scheme tpm2.SigScheme, data []byte) ([]byte, error) {
 	digest, ticket, err := tpm2.Hash(rw, tpm2.AlgSHA256, data, tpm2.HandleOwner)
 	if err != nil {
@@ -268,8 +244,6 @@ func indexOf(eks []*EK, hash string) int {
 	return -1
 }
 
-// activate recreates the EK from the template discovery resolved and has it
-// release the credential's secret to the AK.
 func activate(rw io.ReadWriter, ak tpmutil.Handle, e *EK, c protocol.Challenge) ([]byte, error) {
 	if len(c.Credential) < 2 || len(c.Secret) < 2 {
 		return nil, errors.New("malformed challenge")
@@ -295,7 +269,6 @@ func activate(rw io.ReadWriter, ak tpmutil.Handle, e *EK, c protocol.Challenge) 
 
 func readPCRs(rw io.ReadWriter, pcrs []int) (map[int][]byte, error) {
 	out := map[int][]byte{}
-	// TPM2_PCR_Read answers at most 8 digests at a time.
 	for i := 0; i < len(pcrs); i += 8 {
 		chunk := pcrs[i:min(i+8, len(pcrs))]
 		got, err := tpm2.ReadPCRs(rw, tpm2.PCRSelection{Hash: tpm2.AlgSHA256, PCRs: chunk})
@@ -322,7 +295,6 @@ func readNV(rw io.ReadWriter, index tpmutil.Handle) ([]byte, error) {
 	return b, nil
 }
 
-// trimDER drops the padding some TPMs leave after the certificate in NV.
 func trimDER(b []byte) []byte {
 	if len(b) < 4 || b[0] != 0x30 {
 		return b
@@ -351,7 +323,6 @@ func hashHex(der []byte) string {
 
 const nvChunk = 512
 
-// writeNV replaces an owner-written NV index with data.
 func writeNV(rw io.ReadWriter, index uint32, data []byte) error {
 	h := tpmutil.Handle(index)
 	if _, err := tpm2.NVReadPublic(rw, h); err == nil {

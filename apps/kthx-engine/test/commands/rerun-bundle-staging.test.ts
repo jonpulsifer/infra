@@ -1,8 +1,3 @@
-/**
- * The source bundle a rerun's Build is created with. A stale `upload://` handle
- * copied forward fails at fetch, so a rerun stages or inherits a durable
- * bundle.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
@@ -35,7 +30,6 @@ const database = withIsolatedDatabase();
 const manifest = await fixtureManifest();
 
 const COMMIT = 'be796d65be796d65be796d65be796d65be796d65';
-/** The default branch's head after the seeded Build. */
 const MOVED = 'c0ffee11c0ffee11c0ffee11c0ffee11c0ffee11';
 const STALE_HANDLE =
   'upload://3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03';
@@ -46,7 +40,6 @@ const FRESH_DIGEST =
 const FRESH_LOCATION =
   'gs://bluenose-spindrift-source/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1.tgz';
 
-/** Records what it was asked to stage; fetches nothing. */
 class FakeSourceStager implements RepositorySourceStager {
   readonly staged: Array<{ repository: string; commit: string }> = [];
   constructor(private readonly failure: Error | null = null) {}
@@ -76,17 +69,12 @@ describe('the bundle a rerun stages', () => {
     } as CommandContext;
   }
 
-  /**
-   * An App whose only Build failed carrying `location`, placed on a Target.
-   * `status` and `artifactDigest` override the failed Build's defaults.
-   */
   async function seedFailedBuild(options: {
     location: string | null;
     sourceKind?: 'repo' | 'archive';
     connectRepository?: boolean;
     status?: 'FAILED' | 'SUCCEEDED';
     artifactDigest?: string;
-    /** `false` seeds a Component that has never built at all. */
     previousBuild?: boolean;
   }) {
     const name = `rerun-${crypto.randomUUID().slice(0, 8)}`;
@@ -206,7 +194,6 @@ describe('the bundle a rerun stages', () => {
     expect(rerun!.bundleDigest).toBe(FRESH_DIGEST);
     expect(rerun!.id).not.toBe(seeded.build!.id);
 
-    // The row's rerun suffix keeps it unique and never reaches staging.
     expect(stager.staged).toEqual([
       { repository: `jonpulsifer/${seeded.app.name}`, commit: COMMIT },
     ]);
@@ -228,13 +215,10 @@ describe('the bundle a rerun stages', () => {
       .from(builds)
       .where(eq(builds.id, result.value.buildId));
     expect(rerun!.bundleLocation).toBe(DURABLE_LOCATION);
-    // The depot object is immutable and content-addressed.
     expect(stager.staged).toHaveLength(0);
   });
 
   test('an ephemeral bundle is staged again rather than inherited', async () => {
-    // The depot may expire anything under `ephemeral/`. Restaging a commit
-    // writes the same object and resets its lifecycle clock.
     const seeded = await seedFailedBuild({
       location:
         'gs://bluenose-spindrift-source/ephemeral/3f5cbbc2ced964573220535fc887677dcb768b9d56b4931c415db44402440b03.tgz',
@@ -256,8 +240,6 @@ describe('the bundle a rerun stages', () => {
   });
 
   test('a durable bundle is left behind once the repository has moved past it', async () => {
-    // `authoritative_commit` moves on every default-branch push, and a rerun
-    // builds that commit.
     const seeded = await seedFailedBuild({
       location: DURABLE_LOCATION,
       connectRepository: true,
@@ -305,8 +287,6 @@ describe('the bundle a rerun stages', () => {
   });
 
   test('an archive Component with no bundle of its own is refused at the press', async () => {
-    // Archive bytes live per Component, so one added beside a sibling has none.
-    // The refusal names the two acts that would give it an artifact.
     const seeded = await seedFailedBuild({
       location: null,
       sourceKind: 'archive',
@@ -390,12 +370,10 @@ describe('the bundle a rerun stages', () => {
       .from(builds)
       .where(eq(builds.id, result.value.buildId));
     expect(row?.bundleLocation).toBe(FRESH_LOCATION);
-    // The App's declared subpath wins over the predecessor's placeholder.
     expect(row?.bundleSubpath).toBe('apps/kthx-engine');
   });
 
   test("a Component's first Build stages the App's source and subpath", async () => {
-    // A subpath of '.' would build the monorepo root instead of the App.
     const seeded = await seedFailedBuild({
       location: null,
       connectRepository: true,
@@ -437,7 +415,6 @@ describe('the bundle a rerun stages', () => {
       expect(result.ok).toBe(true);
       if (!result.ok) return;
 
-      // A Build started, so there is no Deploy to navigate to.
       expect(result.value.phase).toBe('BUILDING');
       expect(result.value.deployId).toBeNull();
       expect(result.value.buildId).not.toBe(seeded.build!.id);
@@ -450,7 +427,6 @@ describe('the bundle a rerun stages', () => {
 
       const rerun = rows.find((row) => row.id === result.value.buildId);
       expect(rerun?.status).toBe('PENDING');
-      // A durable bundle is inherited, as on the failed-Build path.
       expect(rerun?.bundleLocation).toBe(DURABLE_LOCATION);
       expect(stager.staged).toHaveLength(0);
 
@@ -462,8 +438,6 @@ describe('the bundle a rerun stages', () => {
     test('is the only thing that reaches it — the button still deploys', async () => {
       const seeded = await seedSucceeded();
 
-      // Without `rebuild` the deploy branch runs, and refuses because the
-      // Target is not connected.
       const result = await deployApp({ name: seeded.app.name }, ctx);
       expect(result.ok).toBe(false);
 

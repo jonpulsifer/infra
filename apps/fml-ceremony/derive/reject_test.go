@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// SPEC.md's versioning-and-length vector.
 func TestVectorD(t *testing.T) {
 	master := mustHex(t, strings.Repeat("00", 32))
 
@@ -49,8 +48,6 @@ func TestVectorD(t *testing.T) {
 	if got := hex.EncodeToString(long); got != want {
 		t.Fatalf("L=64 okm = %s", got)
 	}
-	// RFC 5869 does not bind L into the expansion input, so a leaf declared at
-	// two lengths gets prefix-related keys.
 	if !strings.HasPrefix(hex.EncodeToString(long), "08b07ea669f9329cae8cb7728d0904273a34c88de605c5e67116d42c1b4fb13c") {
 		t.Fatal("L=32 is no longer a prefix of L=64")
 	}
@@ -104,7 +101,6 @@ func TestBranchAndLeafShape(t *testing.T) {
 	if err := CheckLeafPath("fml/wallet/v1", "fml/infra/v1/pki/root/v1"); err == nil {
 		t.Error("a leaf outside its branch was accepted")
 	}
-	// The prefix must end on a component boundary.
 	if err := CheckLeafPath("fml/infra/v1", "fml/infra/v11/pki/root/v1"); err == nil {
 		t.Error("a sibling branch was accepted as a descendant")
 	}
@@ -121,8 +117,6 @@ func TestSeedLengthRejection(t *testing.T) {
 	}
 }
 
-// The library derives from a constant master, which vector A needs. The
-// ceremony refuses one, because it means entropy collection failed.
 func TestCeremonyMasterSplit(t *testing.T) {
 	for _, seed := range [][]byte{make([]byte, 32), mustHex(t, strings.Repeat("ff", 32))} {
 		if _, err := Branch(seed, "fml/infra/v1"); err != nil {
@@ -141,9 +135,9 @@ func TestTreeMembership(t *testing.T) {
 	for _, p := range []string{
 		"fml/kms/v1/root/v1",
 		"fml/ssh/v1/ca/v1",
-		"fml/infra/v1/pki/root/v2",   // well-formed, undeclared: no implicit "latest"
-		"fml/infra/v1/pki/router/v1", // undeclared sibling
-		"fml/infra/v2/pki/root/v1",   // undeclared branch version
+		"fml/infra/v1/pki/root/v2",
+		"fml/infra/v1/pki/router/v1",
+		"fml/infra/v2/pki/root/v1",
 	} {
 		if _, err := Declared(p); err == nil {
 			t.Errorf("Declared(%q) accepted an unmintable path", p)
@@ -161,7 +155,6 @@ func TestTreeMembership(t *testing.T) {
 			t.Errorf("declared leaf %q does not descend from %q: %v", d.Path, d.Branch, err)
 		}
 	}
-	// A leaf off an unminted branch has no share set and dies with the master.
 	minted := map[string]bool{}
 	for _, b := range MintedBranches {
 		minted[b] = true
@@ -191,8 +184,6 @@ func TestBech32Rejection(t *testing.T) {
 			t.Errorf("%s: accepted %q", name, s)
 		}
 	}
-	// Append a character that sets padding bits, then re-checksum so the padding
-	// is the only fault.
 	lower := strings.ToLower(good)
 	sep := strings.LastIndexByte(lower, '1')
 	body := lower[sep+1 : len(lower)-6]
@@ -200,7 +191,7 @@ func TestBech32Rejection(t *testing.T) {
 	for i := 0; i < len(body); i++ {
 		values = append(values, byte(strings.IndexByte(charset, body[i])))
 	}
-	values = append(values, byte(strings.IndexByte(charset, 'p'))) // 0b00001, a set bit in the padding
+	values = append(values, byte(strings.IndexByte(charset, 'p')))
 	hrp := lower[:sep]
 	polymod := bech32Polymod(append(append(hrpExpand(hrp), values...), 0, 0, 0, 0, 0, 0)) ^ 1
 	var sb strings.Builder

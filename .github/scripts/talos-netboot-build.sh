@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Builds and signs folly's netboot images: iPXE with the Talos UKI key, and the
-# generic HookOS UKI and the two fleet-boot UKIs with the HookOS key. Nix
-# builds iPXE, HookOS and the NixOS fleet-boot unsigned, from
-# nix/images/ipxe-folly.nix, nix/images/hookos-folly.nix and
-# nix/images/fleet-boot.nix. The Alpine fleet-boot's kernel and initramfs come
-# from the image netboot.json pins by digest (images/fleet-boot-alpine), packed
-# here into one UKI with the words every fleet-boot image shares; an all-zero
-# digest is no image yet, and the build skips it.
-#
-# usage: talos-netboot-build.sh <uki key> <uki cert> <hookos key> <hookos cert> <out dir> <netboot.json>
-# Run from the repository root. nix, crane and sbsigntool on PATH.
 
 set -euo pipefail
 
@@ -31,7 +20,6 @@ sbsign --key "$hookos_key" --cert "$hookos_cert" \
 sbsign --key "$hookos_key" --cert "$hookos_cert" \
   --output "$out/fleet-boot-amd64-secureboot-uki.efi" "$fleetboot/fleet-boot.efi"
 
-# alpine_uki packs the pinned Alpine image's /boot into an unsigned UKI at $1.
 alpine_uki() {
   local image tmp ukify cmdline
   image=$(jq -r '.fleet_boot_alpine_image // empty' "$pins")
@@ -52,7 +40,6 @@ alpine_uki() {
       return 1
     }
   done
-  # The flake's own nixpkgs, so the stub is the one fleet-boot.nix packs with.
   ukify=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#systemdUkify.out')
   cmdline=$(nix eval --raw .#fleet-boot.bootCmdline)
   "$ukify/bin/ukify" build \

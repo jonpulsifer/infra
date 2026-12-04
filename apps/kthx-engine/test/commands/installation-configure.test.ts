@@ -9,7 +9,6 @@ import { withIsolatedDatabase } from '../harness/db.ts';
 import { authoredFixture, fixtureManifest } from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
-// The document an operator writes; `resolved` is what a context carries.
 const manifest = await authoredFixture();
 const resolved = await fixtureManifest();
 
@@ -109,8 +108,6 @@ describe('configuring an installation', () => {
 
   test('refuses header authentication this deployment cannot enforce', async () => {
     await seed();
-    // Boot refuses `auth.gateway` without the deployment's attestation, so
-    // storing it here would fail the web process at its next restart.
     const result = await configureInstallation(
       {
         manifest: {
@@ -160,7 +157,6 @@ describe('configuring an installation', () => {
   test('refuses every principal that did not arrive as a human', async () => {
     await seed();
     const before = await storedManifest();
-    // An agent could name a header it sends itself and be treated as a human.
     const gateway = {
       adapterKey: 'front-door',
       issuer: 'https://issuer.example.test',
@@ -188,8 +184,6 @@ describe('configuring an installation', () => {
 
   test('refuses a store whose adapter has no address to assume', async () => {
     await seed();
-    // Connect is self-hosted, so there is no default endpoint. The store
-    // constructor throws only on the next command, after the write.
     const result = await configureInstallation(
       { manifest: { ...manifest, secretStore: { adapter: 'onepassword' } } },
       context(),
@@ -204,7 +198,6 @@ describe('configuring an installation', () => {
 
   test('restores a document handed over as text', async () => {
     await seed();
-    // The export downloads JSON, which the YAML parser reads.
     const restored = {
       ...manifest,
       installation: { ...manifest.installation, name: 'restored' },

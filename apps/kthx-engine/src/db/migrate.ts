@@ -1,4 +1,3 @@
-/** Applies the committed migrations in `db/migrations/` to a database. */
 import { join } from 'node:path';
 import type { SQL } from 'bun';
 import { migrate as runMigrations } from 'drizzle-orm/bun-sql/migrator';

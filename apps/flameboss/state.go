@@ -10,31 +10,26 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// The controller's sentinel for an unplugged probe; converted, it reads -5866 F.
 const probeUnplugged = -32767
 
-// Every temperature on the wire is decidegrees Celsius. Rounding to the
-// hundredth drops float noise such as 267.08000000000004.
 func fahrenheit(deci int) float64 {
 	return math.Round((float64(deci)*9/50+32)*100) / 100
 }
 
-// How close the pit must come to set, in F, before the cook counts as settled.
 const pitAtTarget = 5
 
 type cook struct {
 	cookID     int
-	startedAt  time.Time // first telemetry seen for this cookID
-	dataAt     time.Time // device's own timestamp on the last telemetry
-	receivedAt time.Time // when this process last heard from the device
+	startedAt  time.Time
+	dataAt     time.Time
+	receivedAt time.Time
 	pitDeci    int
 	setDeci    int
 	probesDeci [3]int
-	blower     int // 0-10000
+	blower     int
 	reachedSet bool
 	pitPlugged bool
 
-	// Controller events, which reset with each new cook.
 	lidOpen       bool
 	meatTriggered [3]bool
 	pitAlarmAt    time.Time
@@ -49,27 +44,20 @@ type device struct {
 	online bool
 	cook   *cook
 
-	// Settings as the controller last published them. Empty or nil means not
-	// yet reported, and exports no series.
-	labels      [3]string // meat probes 1-3; the pit's own label is not used
-	meatAlarm   [3]*bool  // an alarm configured on the probe, whatever its temperature
+	labels      [3]string
+	meatAlarm   [3]*bool
 	pitAlarm    *bool
 	supplyDeciV *int
-	// Per message name, so an uplink the exporter does not model still shows
-	// up. send/data carries alarm and lid messages only when they change.
-	messages map[string]uint64
+	messages    map[string]uint64
 }
 
-// State is written by MQTT callbacks, which paho may run concurrently, and
-// read by scrapes.
 type State struct {
 	mu sync.Mutex
 
 	devices map[int]*device
-	servers map[string]bool   // server FQDN -> connected
-	reconn  map[string]uint64 // server FQDN -> reconnects
+	servers map[string]bool
+	reconn  map[string]uint64
 
-	// Quiet past stale clears cook_active; quiet past retire drops the cook.
 	stale  time.Duration
 	retire time.Duration
 
@@ -96,8 +84,6 @@ func (s *State) dev(id int) *device {
 	return d
 }
 
-// SetBrokerConnected records a connection's state. A server this process never dialed
-// has no series, since a 0 would alert on a server this account's devices never use.
 func (s *State) SetBrokerConnected(server string, up bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -113,8 +99,6 @@ func (s *State) ForgetServer(server string) {
 	delete(s.servers, server)
 }
 
-// SeeDevice records the control plane's report that a device is online on
-// server, the only sign of a controller before it publishes.
 func (s *State) SeeDevice(id int, server string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,8 +119,6 @@ func (s *State) CountMessage(id int, name string) {
 	s.dev(id).messages[name]++
 }
 
-// Temps applies a temps uplink. A new cookID starts a new cook, so the settled
-// flag, start time and history never carry over.
 func (s *State) Temps(id int, m Temps) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -170,7 +152,6 @@ func (s *State) Temps(id int, m Temps) {
 	c.history.record(now.Sub(c.startedAt), c.reading())
 }
 
-// reading is the cook's current temperatures as a history bucket.
 func (c *cook) reading() bucket {
 	b := bucket{pitSeries: probeUnplugged, setSeries: c.setDeci}
 	if c.pitPlugged {
@@ -180,9 +161,6 @@ func (c *cook) reading() bucket {
 	return b
 }
 
-// liveCook returns the device's cook, or nil once it has been quiet past retire,
-// dropping it. Collect and Snapshot both read through here so that the series
-// and the document retire a cook together.
 func (s *State) liveCook(d *device, now time.Time) *cook {
 	if d.cook != nil && now.Sub(d.cook.receivedAt) > s.retire {
 		d.cook = nil
@@ -194,7 +172,6 @@ func (s *State) active(c *cook, now time.Time) bool {
 	return now.Sub(c.receivedAt) <= s.stale
 }
 
-// Labels records probe names. values[0] is the pit; 1-3 are the meat probes.
 func (s *State) Labels(id int, values []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -207,8 +184,6 @@ func (s *State) Labels(id int, values []string) {
 	}
 }
 
-// MeatAlarm records whether a done alarm is set: any action but `off`. Its temperature
-// waits for a payload that confirms its scale; the spec's temps example was wrong.
 func (s *State) MeatAlarm(id, sensor int, action string) {
 	if sensor < 1 || sensor > 3 {
 		return
@@ -225,15 +200,12 @@ func (s *State) PitAlarm(id int, enabled bool) {
 	s.dev(id).pitAlarm = &enabled
 }
 
-// SupplyVoltage records the DC input in decivolts, sent on every 0.1 V change.
 func (s *State) SupplyVoltage(id, deciV int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dev(id).supplyDeciV = &deciV
 }
 
-// cookEvent drops an event that arrives before any temps, such as a lid opened
-// on an idle controller.
 func (s *State) cookEvent(id int, f func(c *cook)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -393,7 +365,6 @@ func (s *State) Collect(ch chan<- prometheus.Metric) {
 			gauge(descSupply, float64(*d.supplyDeciV)/10, dev)
 		}
 
-		// Dropping a retired cook's series resolves the silence alert.
 		c := s.liveCook(d, now)
 		if c == nil {
 			continue

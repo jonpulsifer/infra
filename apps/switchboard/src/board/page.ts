@@ -1,6 +1,3 @@
-// The page, self-contained: no build step, no CDN, and nothing fetched but
-// /events. Caller names come from the carrier, so the script writes every
-// value with textContent and never as HTML.
 export const PAGE = `<!doctype html>
 <html lang="en">
 <head>

@@ -108,7 +108,6 @@ class FakeSocket {
   }
 }
 
-/** A lane that speaks its script one word at a time, waiting on a gate between words. */
 function scriptedLane(words: string[], gate?: () => Promise<void>) {
   const heard: Turn[][] = [];
   const conversations: string[] = [];

@@ -64,3 +64,4 @@ To roll out a new Lookout, raise `Version` in `apps/lookout/Directory.Build.prop
 - Tests and build: `mise run lookout:test`; the MSI builds and releases in `.github/workflows/lookout.yml`
 - Releases: `lookout-v<version>` on the repository's releases page
 - Grafana: the Windows Desktops dashboard, `clusters/folly/monitoring/grafana-dashboards/windows.json`
+- Decisions: [Lookout decisions](lookout/decisions.md)

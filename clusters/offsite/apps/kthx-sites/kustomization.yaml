@@ -9,7 +9,6 @@ resources:
   - deployment.yaml
   - httproute.yaml
   - networkpolicy.yaml
-# The generated name carries a hash, so a config change rolls the pod.
 configMapGenerator:
   - name: kthx-sites-nginx
     files:

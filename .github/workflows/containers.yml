@@ -1,7 +1,5 @@
 name: containers
 on:
-  # No image watches a path under clusters/, so a change there, such as a
-  # digest pull request and its merge, has nothing to build.
   push:
     branches:
       - main
@@ -12,8 +10,6 @@ on:
       - main
     paths-ignore:
       - "clusters/**"
-  # A push builds only what it changed, so a build that never finishes is never
-  # retried. The schedule rebuilds each image pinned behind main.
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
@@ -24,8 +20,6 @@ on:
         required: false
         default: ""
 
-# A cancelled run's images are never rebuilt by a later push. queue: max keeps
-# pending runs, which cancel-in-progress does not, and the two cannot combine.
 concurrency:
   group: containers-${{ github.ref }}
   queue: max
@@ -44,22 +38,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The stale-image pass needs full history. A push or pull request
-          # needs its base joined to the head, because `turbo ls --affected`
-          # diffs from their merge base: a push's base is the head's parent,
-          # and a pull request's is the merge commit's first parent. Quoted,
-          # because GitHub expressions treat 0 as false and `cond && 0 || 2`
-          # is always 2.
           fetch-depth: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '2' }}
 
-      # image-affected.sh runs turbo through bunx, at the version package.json
-      # pins, when a root lockfile change reaches a workspace image.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
 
-      # One of these two runs: a push or pull request builds what it changed,
-      # and a schedule or dispatch builds what is stale or what the operator named.
       - id: changed
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
@@ -105,10 +89,8 @@ jobs:
           fi
           echo "images=$images" >>"$GITHUB_OUTPUT"
 
-      # detect-containers.sh compares this workflow's build job on a push to
-      # main with yq.
       - if: github.event_name == 'push'
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
           install_args: yq
 
@@ -120,9 +102,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash .github/scripts/detect-containers.sh
 
-      # cd-guard's suites read only these files: this workflow, whose record and
-      # delivery steps cd-digest-step_test.sh runs, the scripts under test and the
-      # allowlist. A dispatch runs them on demand.
       - id: guard
         env:
           CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
@@ -142,10 +121,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         with:
-          # cd-digest-step_test.sh reads this workflow with yq, so it is not
-          # left to the runner image.
           install_args: yq
       - run: bash .github/scripts/cd-digest-update_test.sh
       - run: bash .github/scripts/cd-digest-step_test.sh
@@ -156,10 +133,7 @@ jobs:
   build:
     needs: detect
     if: needs.detect.outputs.has_changes == 'true'
-    # Hosted: an image build outgrows the lab runners' disk, and hosted runners
-    # are free for a public repository.
     runs-on: ubuntu-latest
-    # Delivery is the deliver job's, so a build writes nothing to the repository.
     permissions:
       contents: read
       id-token: write
@@ -172,7 +146,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Per-image needs come from each app's build.json through the matrix.
       - name: Authenticate build to Google Cloud
         if: matrix.gcp-credentials != ''
         id: gcp_auth
@@ -187,7 +160,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Login to GitHub Container Registry
-        # Pull requests build without pushing, and a fork has no registry creds.
         if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -195,8 +167,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Name the image
-        # The build is pushed under its name and each alias; the digest is the
-        # same under every name. Delivery uses the first name.
         id: names
         env:
           OWNER: ${{ github.repository_owner }}
@@ -224,8 +194,6 @@ jobs:
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          # The publishing events are listed, so a new trigger cannot push by
-          # default. Only main publishes.
           push: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -233,8 +201,6 @@ jobs:
           platforms: ${{ matrix.platforms }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Scoped per image and ref, so pull request caches never reach main's
-          # builds and images never share a cache.
           cache-from: |
             type=gha,scope=${{ matrix.image }}-${{ github.ref_name }}
             type=gha,scope=${{ matrix.image }}-${{ github.event_name }}
@@ -245,8 +211,6 @@ jobs:
           secret-files: ${{ matrix.gcp-credentials != '' && format('gcp_credentials={0}', steps.gcp_auth.outputs.credentials_file_path) || '' }}
           sbom: true
           provenance: true
-      # Delivery runs once per run, in the deliver job, so each leg hands it a
-      # record of what it pushed instead of opening its own pull request.
       - name: Record the build for delivery
         if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
@@ -272,14 +236,11 @@ jobs:
           name: cd-${{ matrix.image }}
           path: ${{ runner.temp }}/cd/${{ matrix.image }}.json
           if-no-files-found: error
-          # A rerun of this leg uploads the same name again.
           overwrite: true
           retention-days: 1
 
   deliver:
     needs: build
-    # A leg that failed recorded nothing, so the legs that pushed still deliver.
-    # A cancelled or skipped build has nothing to hand on.
     if: >-
       always() && (needs.build.result == 'success' || needs.build.result == 'failure')
       && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -292,11 +253,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Git sends a persisted GITHUB_TOKEN header ahead of any credential in
-          # the remote URL, so the delivery step would push as
-          # github-actions[bot] however it sets the URL. That identity's push to
-          # an open pull request holds every check at action_required, and
-          # --auto never merges it.
           persist-credentials: false
       - name: Download the build records
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -304,8 +260,6 @@ jobs:
           pattern: cd-*
           merge-multiple: true
           path: ${{ runner.temp }}/cd
-      # A pull request opened with GITHUB_TOKEN gets no checks, so --auto never
-      # merges it. Gated on a variable because step conditions cannot read secrets.
       - name: Mint a continuous-delivery App token
         id: cd-app-token
         if: vars.CD_APP_ID != ''

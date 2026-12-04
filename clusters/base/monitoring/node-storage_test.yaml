@@ -1,13 +1,10 @@
 ---
-# promtool tests for node-storage-rules.yaml, run by `mise run k8s:check-rules`.
-# rule_files names the rendered PrometheusRule; kustomization.yaml omits this file.
 rule_files:
   - node-storage.yaml
 
 evaluation_interval: 1m
 
 tests:
-  # riptide has its data volume, shale lost it, and spore is not a node.
   - interval: 1m
     input_series:
       - series: 'kube_node_info{node="riptide",job="kube-state-metrics"}'

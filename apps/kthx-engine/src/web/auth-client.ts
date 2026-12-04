@@ -1,9 +1,3 @@
-/**
- * The browser side of enrolment and sign-in, and the only caller of
- * `navigator.credentials`. It sends the SPKI key and bare authenticator data,
- * so the server needs no CBOR decoder.
- */
-
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
 import type {
   AddPasskeyChallenge,
@@ -30,7 +24,6 @@ async function callAuth<Value>(
   init: RequestInit,
 ): Promise<AuthClientResult<Value>> {
   const response = await fetch(`${AUTH_PATH_PREFIX}/${act}`, {
-    // The session is a cookie. Stated so nobody widens it to `include`.
     credentials: 'same-origin',
     ...init,
   });
@@ -55,9 +48,7 @@ function postAuth<Value>(
 
 export interface SessionState {
   readonly principal: Principal | null;
-  /** Whether anybody has enrolled here. */
   readonly claimed: boolean;
-  /** Whether passkey sign-in is needed before this Gateway can be linked. */
   readonly gatewayUnlinked: boolean;
 }
 
@@ -68,7 +59,6 @@ export async function readSession(): Promise<SessionState> {
     : { principal: null, claimed: false, gatewayUnlinked: false };
 }
 
-/** Raised when the operator dismisses the passkey prompt, or has no key. */
 export class CeremonyAbandonedError extends Error {
   override readonly name = 'CeremonyAbandonedError';
 }
@@ -157,7 +147,6 @@ async function assertPasskey(
   };
 }
 
-/** Enrol a passkey against the token from the installation Secret. */
 export async function enrol(
   token: string,
 ): Promise<AuthClientResult<{ principal: Principal }>> {
@@ -230,7 +219,6 @@ export async function addPasskey(): Promise<AuthClientResult<unknown>> {
   return postAuth('passkeys/add/complete', await createPasskey(begun.value));
 }
 
-/** The server refuses to remove the last account root. */
 export async function removePasskey(
   credentialId: string,
 ): Promise<AuthClientResult<unknown>> {
@@ -243,7 +231,6 @@ export async function removePasskey(
     : fresh;
 }
 
-/** Link the identity asserted by the trusted Gateway on this request. */
 export async function linkGateway(): Promise<AuthClientResult<unknown>> {
   const fresh = await freshAssertion();
   return fresh.ok ? postAuth('gateway/link', fresh.value) : fresh;

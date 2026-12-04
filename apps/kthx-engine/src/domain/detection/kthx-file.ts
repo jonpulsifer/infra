@@ -1,19 +1,10 @@
-/**
- * Finds and parses a scope's kthx file. Once it exists the file is the source
- * of truth, so malformed or unknown input stops reconciliation.
- */
 import { z } from 'zod';
 import type { DetectionProposal } from './ladder.ts';
 
-/**
- * The names a scope's declaration may have, first match wins. New scopes are
- * written as the first; the second is read forever.
- */
 export const DECLARATION_FILES = ['kthx.yaml', 'spindrift.yaml'] as const;
 
 export const DECLARATION_FILE = DECLARATION_FILES[0];
 
-/** `.` is the repository root. */
 export function declarationPath(
   scope: string,
   file: string = DECLARATION_FILE,
@@ -22,12 +13,10 @@ export function declarationPath(
 }
 
 export interface Declaration {
-  /** Repo-relative. */
   readonly path: string;
   readonly document: string;
 }
 
-/** A read that throws stops the search, so the caller decides what it means. */
 export async function readDeclaration(
   scope: string,
   read: (path: string) => Promise<string | null>,

@@ -1,8 +1,3 @@
-/**
- * Renders docs/ (Markdown with YAML frontmatter, ordered by docs/nav.yaml) to a
- * static site in dist/, with search.json, graph.json and the pages.json that
- * functions/mcp.ts serves. `--check` validates without writing dist/.
- */
 import { existsSync, statSync } from "node:fs";
 import { cp, rm } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
@@ -21,7 +16,6 @@ export interface Options {
   docs: string;
   out: string;
   repo: string;
-  /** Directories merged and served at /assets/. */
   assets: string[];
   check?: boolean;
 }
@@ -30,7 +24,6 @@ export const defaults = (): Options => ({
   docs: join(ROOT, "docs"),
   out: join(import.meta.dir, "dist"),
   repo: ROOT,
-  // The kthx image build prunes to its own package, so its diagrams live there.
   assets: [
     join(ROOT, "docs", "assets"),
     join(ROOT, "apps", "kthx-engine", "src", "web", "client", "diagrams"),
@@ -101,7 +94,6 @@ const decode = (s: string) => {
 };
 const list = (v: unknown): unknown[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
-/** github-slugger: lowercase, drop punctuation, spaces to hyphens. */
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -332,23 +324,18 @@ function render(p: Page, ctx: Ctx): void {
       strikethrough: (c) => `<del>${c}</del>`,
       codespan: (c) => `<code>${c}</code>`,
       link: (c, { href, title }) => {
-        // Autolinked www. and email addresses arrive without a scheme.
         if (c === esc(href) && /^www\./.test(href)) href = `https://${href}`;
         else if (c === esc(href) && /^[^\s/:]+@[^\s/:]+\.[a-z]+$/i.test(href)) href = `mailto:${href}`;
         const url = resolve(href, p, ctx, false);
         const ext = /^https?:/.test(url) ? ' rel="noopener"' : "";
-        // Anchors cannot nest, so a linked image drops its own fig anchor.
         const inner = c.replace(/<a class="fig" href="[^"]*">(<img [^>]*>)<\/a>/g, "$1");
         return `<a href="${esc(url)}"${title ? ` title="${esc(title)}"` : ""}${ext}>${inner}</a>`;
       },
       image: (c, { src, title }) => {
         const url = esc(resolve(src, p, ctx, true));
-        // Linked to itself: a diagram shrunk to the column loses its labels.
         return `<a class="fig" href="${url}"><img src="${url}" alt="${c.replace(/<[^>]*>/g, "")}"${title ? ` title="${esc(title)}"` : ""} loading="lazy"></a>`;
       },
     },
-    // With no html callback, raw HTML reaches `text` and is escaped. Spans stay
-    // on because <https://…> autolinks are parsed as HTML spans.
     { noHtmlBlocks: true, autolinks: true },
   );
   if (/\[\[[^\]\n]+\]\]/.test(body.replace(/<code>[\s\S]*?<\/code>/g, "")))
@@ -519,7 +506,6 @@ async function emit(ctx: Ctx): Promise<void> {
   ]);
 }
 
-/** Every URL the site answers: pages, their heading anchors, assets and generated files. */
 function served(ctx: Ctx): string[] {
   const urls = ["/404.html", "/graph/", "/graph.json", "/search.json", "/pages.json", "/style.css", "/client.js"];
   for (const p of ctx.order)
@@ -530,7 +516,6 @@ function served(ctx: Ctx): string[] {
   return [...new Set(urls)].sort();
 }
 
-/** Writes nothing when `check` is set or any problem comes back in `errors`. */
 export async function build(o: Options): Promise<{ pages: Page[]; errors: string[]; urls: string[] }> {
   const errors: string[] = [];
   const fail = (file: string, msg: string) => errors.push(`${relative(o.repo, join(o.docs, file))}: ${msg}`);
@@ -565,7 +550,6 @@ export async function build(o: Options): Promise<{ pages: Page[]; errors: string
 if (import.meta.main) {
   const o = { ...defaults(), check: process.argv.includes("--check") };
   const { pages, errors, urls } = await build(o);
-  // --manifest=FILE lists every served URL, one per line, for docs-contract.sh.
   const manifest = process.argv.find((a) => a.startsWith("--manifest="))?.slice("--manifest=".length);
   if (manifest) await Bun.write(manifest, `${urls.join("\n")}\n`);
   if (errors.length) {

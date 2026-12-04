@@ -1,7 +1,3 @@
-// Renders the runtime, environment and client panels from the facts serve.ts
-// injects as window.__SPINDRIFT_RUNTIME__, or from the URL host when there is no server.
-
-// A platform with no logo here renders UNKNOWN_MARK.
 const LOGOS = {
   'firebase-app-hosting': 'logos/firebase.svg',
   'firebase-hosting': 'logos/firebase.svg',
@@ -44,7 +40,6 @@ function platform() {
   return { id: 'unknown', name: location.host || 'unknown', by: 'hostname' };
 }
 
-/** Fills the panel's `data-rt-*` elements. */
 function renderRuntime(panel) {
   const plat = platform();
   const logo = LOGOS[plat.id] ?? null;
@@ -178,7 +173,6 @@ function escapeHtml(value) {
   );
 }
 
-/** Formats `ms` as `1h 04m 03s`. */
 function humanUptime(ms) {
   const s = Math.floor(ms / 1000) % 60;
   const m = Math.floor(ms / 60000) % 60;
@@ -187,5 +181,4 @@ function humanUptime(ms) {
   return `${h}h ${dd(m)}m ${dd(s)}s`;
 }
 
-// client.js is a separate classic script, so the renderers go on a global.
 window.SpinRuntime = { renderRuntime, renderEnv, renderClient };

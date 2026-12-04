@@ -22,7 +22,6 @@ data "google_storage_bucket_objects" "files" {
 }
 
 locals {
-  # Build names sort oldest first, so the newest image is the last name.
   nixos_image_object = reverse(sort([
     for o in data.google_storage_bucket_objects.files.bucket_objects : o.name
   ]))[0]
@@ -70,8 +69,6 @@ resource "google_compute_instance" "oldboy" {
     scopes = ["cloud-platform"]
   }
 
-  # The NixOS bootloader is not signed with a key in GCE's UEFI db. With Secure Boot on,
-  # the firmware loops on "BdsDxe: failed to load Boot0001 ... Security Violation".
   shielded_instance_config {
     enable_secure_boot          = false
     enable_vtpm                 = true

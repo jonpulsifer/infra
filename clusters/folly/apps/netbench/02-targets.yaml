@@ -7,8 +7,6 @@ metadata:
     app.kubernetes.io/name: netbench
     app.kubernetes.io/part-of: netbench
 data:
-  # The browser sends a target name, and netbench resolves it only through
-  # this list.
   targets.json: |-
     [
       { "name": "optiplex",   "host": "optiplex.lolwtf.ca",   "port": 5201, "category": "node",          "description": "folly k8s node (DaemonSet)" },

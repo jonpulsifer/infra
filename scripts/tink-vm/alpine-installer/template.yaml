@@ -1,10 +1,3 @@
-# Spike, not applied anywhere: the provision Template for a class whose OS is Alpine. It differs
-# from clusters/folly/tinkerbell/template.yaml in two actions. install runs INSTALLER_IMAGE, an
-# image that is the OS (./Dockerfile): its entrypoint writes the Alpine root, the signed UKI and the
-# node's payload to the disk and adds an Alpine boot entry. next-boot prefers that entry. Where the
-# Talos install reads an install code the attest step wrote, this one reads a payload tarball the
-# attest step would fetch with the node's LDevID (decision 1); in the spike it is put there by hand.
-# set-clock, attest, wipe-disk and reboot are the provision Template's, unchanged.
 ---
 apiVersion: tinkerbell.org/v1alpha1
 kind: Template

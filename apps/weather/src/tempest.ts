@@ -1,8 +1,3 @@
-/**
- * The family's WeatherFlow Tempest stations. Each token reaches the stations
- * of one account; the token never leaves this module, so no URL or error that
- * carries it is returned.
- */
 import { distanceKm, localTime, type Point } from './geo.ts';
 import type { Upstream } from './upstream.ts';
 
@@ -11,7 +6,6 @@ export const WEATHERFLOW_API = 'https://swd.weatherflow.com/swd/rest';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-// A hub (HB) reports no weather.
 const WEATHER_DEVICES = new Set(['ST', 'AR', 'SK']);
 const UNITS =
   'units_temp=c&units_wind=kph&units_pressure=mb&units_precip=mm&units_distance=km';
@@ -109,7 +103,6 @@ export class Tempest {
     return this.tokens.length > 0;
   }
 
-  /** A token that fails is skipped, so one bad account hides only its own. */
   async stations(): Promise<TempestStation[]> {
     const found = new Map<number, TempestStation>();
     await Promise.all(
@@ -215,14 +208,12 @@ export class Tempest {
     );
   }
 
-  /** Raw device rows over the window, merged across an AIR and a SKY. */
   async samples(
     station: TempestStation,
     hours: number,
     now = Date.now(),
   ): Promise<Sample[]> {
     const token = this.token(station);
-    // Floored to the cache TTL, so repeat questions reuse one fetch.
     const end = Math.floor(now / 1000 / 300) * 300;
     const start = end - hours * 3600;
     const rows = await Promise.all(
@@ -246,7 +237,6 @@ export class Tempest {
   }
 }
 
-/** One device row; wind in m/s as the device reports it. */
 export interface Sample {
   t: number;
   tempC?: number;
@@ -262,8 +252,6 @@ export interface Sample {
 
 type Layout = Partial<Record<Exclude<keyof Sample, 't'>, number>>;
 
-// Field positions of WeatherFlow's device observation rows. `rainMm` covers
-// one report interval, so summing it gives the window's rain.
 const LAYOUTS: Record<string, Layout> = {
   obs_st: {
     windMs: 2,
@@ -330,10 +318,6 @@ const sum = (xs: number[]) =>
       )
     : undefined;
 
-/**
- * Hourly buckets up to two days, daily beyond, labelled in the station's zone.
- * Local midnight comes from the label, so a DST change keeps days whole.
- */
 export function summarize(
   samples: readonly Sample[],
   zone: string,

@@ -45,3 +45,4 @@ The rules watch the pit, the meat probes, the controller's alarms and the export
 - Alerts: `clusters/folly/monitoring/flameboss-rules.yaml`, tested by `clusters/folly/monitoring/flameboss_test.yaml`
 - Dashboard: `clusters/folly/monitoring/grafana-dashboards/flameboss.json`
 - Image: `ghcr.io/jonpulsifer/flameboss`
+- Decisions: [Flame Boss exporter decisions](flameboss/decisions.md)

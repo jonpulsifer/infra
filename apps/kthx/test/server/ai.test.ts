@@ -1,7 +1,3 @@
-/**
- * `/api/ai` against a stub upstream, since much of what the route promises is
- * about the request it sends: headers, query string and `include_usage`.
- */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import {
   MAX_AI_BODY_BYTES,
@@ -24,7 +20,6 @@ let seen: Seen | null = null;
 let reply: (request: Request) => Response | Promise<Response> = () =>
   Response.json({});
 
-/** Records what it was sent and answers with `reply`. */
 const upstream = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -96,7 +91,6 @@ function session(): string | undefined {
   return seen?.headers['x-opencode-session'];
 }
 
-/** Polls: tokens are billed after the answer is sent. */
 async function spent(
   site: Site,
 ): Promise<{ requests: number; tokens: number }> {
@@ -115,7 +109,6 @@ async function spent(
   throw new Error('no tokens were ever billed');
 }
 
-/** Polls: the refund, like the bill, is written after the answer is sent. */
 async function counted(
   site: Site,
   want: number,
@@ -135,7 +128,6 @@ async function counted(
   throw new Error(`the day never settled at ${want} requests`);
 }
 
-/** Captures `console.error` while `run` runs. */
 async function complaints(run: () => Promise<void>): Promise<string[]> {
   const lines: string[] = [];
   const complain = console.error;
@@ -212,11 +204,8 @@ describe('the passthrough', () => {
       { headers: { 'x-opencode-session': 'someone-elses-session' } },
     );
     const mine = session();
-    // The Go base answers 400 MissingSessionID without one, and a page that
-    // chose it could file its calls under another site's.
     expect(mine).toMatch(/^kthx-[0-9a-f]{32}$/);
 
-    // Stable per site: routing metadata that changes every call groups nothing.
     await chat(site, { messages: [] });
     expect(session()).toBe(mine as string);
     const other = await claimed('ai-session-other');
@@ -300,7 +289,6 @@ describe('the passthrough', () => {
     const response = await chat(site, { messages: [] });
     expect(response.status).toBe(400);
     expect((await response.json()).error.message).toBe('no such model');
-    // No completion, so no tokens; the request spent at dispatch stays spent.
     expect(await counted(site, 1)).toEqual({ requests: 1, tokens: 0 });
     await Bun.sleep(50);
     expect(await counted(site, 1)).toEqual({ requests: 1, tokens: 0 });
@@ -321,13 +309,10 @@ describe('the passthrough', () => {
     reply = () => Response.json({ error: 'boom' }, { status: 500 });
     const lines = await complaints(async () => {
       const response = await chat(site, { messages: [] });
-      // Not relayed: a 5xx gives a page nothing to act on.
       expect(response.status).toBe(502);
       expect((await response.json()).code).toBe('AI_UPSTREAM');
-      // Refunded: the deployment's fault, not the body's.
       expect(await counted(site, 0)).toEqual({ requests: 0, tokens: 0 });
     });
-    // A header the upstream wanted and did not get leaves no other signal.
     expect(lines.some((line) => line.includes('upstream 500'))).toBe(true);
   });
 
@@ -335,7 +320,6 @@ describe('the passthrough', () => {
     const site = await claimed('ai-no-refund');
     await (await chat(site, { messages: [] })).json();
     expect(await spent(site)).toEqual({ requests: 1, tokens: 42 });
-    // A refund would be written after the answer, so wait for a late one.
     await Bun.sleep(50);
     expect(await counted(site, 1)).toEqual({ requests: 1, tokens: 42 });
   });
@@ -353,8 +337,6 @@ describe('the allow-list of paths', () => {
       'test-model',
       'other-model',
     ]);
-    // A `no-cors` GET carries no `Origin`, so a metered model list would let a
-    // foreign page spend a site's day.
     expect(seen).toBeNull();
     const rows = (await kthx().sql`
       select requests from ai_usage where site = ${site.name}
@@ -364,8 +346,6 @@ describe('the allow-list of paths', () => {
 
   test("embeddings are this server's own 404, and cost nothing", async () => {
     const site = await claimed('ai-embed');
-    // Neither upstream base has the endpoint (both answer `404 text/html`), so
-    // forwarding would only spend the site's billing floor.
     for (const path of ['/api/ai/embeddings', '/api/ai/v1/embeddings']) {
       const response = await kthx().fetch(
         ask(path, {
@@ -530,7 +510,6 @@ describe('concurrency', () => {
     const waiting = Array.from({ length: MAX_AI_IN_FLIGHT_SITE }, () =>
       chat(site, { messages: [] }),
     );
-    // They hold their slots while the upstream sits on the answer.
     await Bun.sleep(100);
     const refused = await chat(site, { messages: [] });
     expect(refused.status).toBe(429);
@@ -542,7 +521,6 @@ describe('concurrency', () => {
       expect(call.status).toBe(200);
       await call.text();
     }
-    // The slot returns with the answer, before the client reads the body.
     const after = await chat(site, { messages: [] });
     expect(after.status).toBe(200);
     await after.text();
@@ -558,8 +536,6 @@ describe('the model configuration', () => {
   };
 
   test('a default model outside its own allow-list refuses to boot', () => {
-    // A body with no model gets this one before the list check, so a typo
-    // would answer every such call 400 INVALID_MODEL.
     expect(() =>
       readConfig({
         ...env,
@@ -574,7 +550,6 @@ describe('the model configuration', () => {
         KTHX_AI_MODELS: 'mimo-v2.5-pro,kimi-k2.7-code',
       }).aiModel,
     ).toBe('mimo-v2.5-pro');
-    // An empty list allows every model the upstream has.
     expect(readConfig({ ...env, KTHX_AI_MODEL: 'anything' }).aiModels).toEqual(
       [],
     );
@@ -584,8 +559,6 @@ describe('the model configuration', () => {
     expect(
       readConfig({ ...env, KTHX_AI_MAX_TOKENS: '4096' }).aiBuildMaxTokens,
     ).toBe(4096);
-    // A build writes a whole document; the public ceiling, which is also the
-    // floor a silent answer is billed, stays put.
     expect(
       readConfig({
         ...env,

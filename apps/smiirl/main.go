@@ -1,6 +1,3 @@
-// smiirl stands in for api.smiirl.com so a Smiirl flip counter (firmware
-// smiirl-2.0.7-1) runs without Smiirl's cloud. It serves the firmware's HTTP
-// routes, a JSON API and a web page that sets what the five drums show.
 package main
 
 import (
@@ -20,7 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-	_ "time/tzdata" // the distroless image ships no zoneinfo
+	_ "time/tzdata"
 )
 
 //go:embed index.html
@@ -35,65 +32,55 @@ var iconSVG []byte
 //go:embed sw.js
 var serviceWorkerJS []byte
 
-// 12 s leaves round-trip headroom under Envoy's 15 s default route timeout,
-// which applies when the HTTPRoute's own timeout is ignored.
 var pollTimeout = 12 * time.Second
 
-// The least gap between two different values sent to the device. A value
-// that arrives mid-turn leaves the drums out of step with the firmware.
 var flapSettle = 10 * time.Second
 
 const (
-	maxNumber  = 99999 // the counter has five drums
-	blankCells = "aaaa0"
-	defaultAt  = "08:00"
-	maxCatchUp = 366 // daily steps applied at once after downtime
-	dayFormat  = "2006-01-02"
-	// The shape the page's datetime-local input sends.
+	maxNumber    = 99999
+	blankCells   = "aaaa0"
+	defaultAt    = "08:00"
+	maxCatchUp   = 366
+	dayFormat    = "2006-01-02"
 	minFormat    = "2006-01-02T15:04"
-	maxCountdown = 99*60 + 59 // minutes the drums hold as HHbMM
-	defaultEvery = 5          // minutes a cycle holds each mode
+	maxCountdown = 99*60 + 59
+	defaultEvery = 5
 	maxEvery     = 1440
-	maxTick      = 60 // minutes between changes of a time-shaped mode
+	maxTick      = 60
 )
 
-// "cycle" stays last, because cyclable is every mode before it.
 var modes = []string{"number", "clock", "days", "date", "countdown", "countup", "github", "robocalls", "cycle"}
 
 var cyclable = modes[:len(modes)-1]
 
 var (
-	macRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
-	hexRe = regexp.MustCompile(`^[0-9a-f]+$`)
-	// One character per drum: a digit, 'a' for the blank flap or 'b' for the striped one.
+	macRe    = regexp.MustCompile(`^[0-9a-f]{12}$`)
+	hexRe    = regexp.MustCompile(`^[0-9a-f]+$`)
 	cellsRe  = regexp.MustCompile(`^[0-9ab]{5}$`)
 	numberRe = regexp.MustCompile(`^a*(0|[1-9][0-9]*)$`)
 	atRe     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	// GitHub's login rule: alphanumerics and inner hyphens, at most 39 characters.
-	userRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
+	userRe   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 )
 
 type daily struct {
 	Step int    `json:"step"`
 	At   string `json:"at"`
-	Last string `json:"last"` // date of the last boundary applied
+	Last string `json:"last"`
 }
 
 type cycle struct {
 	Modes []string `json:"modes"`
-	Every int      `json:"every"` // minutes each mode holds the drums
+	Every int      `json:"every"`
 }
 
 type github struct {
-	User string `json:"user"`
-	What string `json:"what"` // commits or prs
-	// Count and At persist so a restart shows the last count during the first fetch.
+	User  string    `json:"user"`
+	What  string    `json:"what"`
 	Count int       `json:"count"`
 	At    time.Time `json:"at"`
 	Err   string    `json:"-"`
 }
 
-// robocalls needs no per-instance setting, so it holds only the last count VictoriaLogs gave.
 type robocalls struct {
 	Count int       `json:"count"`
 	At    time.Time `json:"at"`
@@ -109,7 +96,7 @@ type persisted struct {
 	Clock12     bool      `json:"clock12,omitempty"`
 	CountdownAt string    `json:"countdownAt,omitempty"`
 	CountupAt   string    `json:"countupAt,omitempty"`
-	Tick        int       `json:"tick"` // minutes between changes of a time-shaped mode
+	Tick        int       `json:"tick"`
 	Cycle       cycle     `json:"cycle"`
 	GitHub      github    `json:"github"`
 	Robocalls   robocalls `json:"robocalls"`
@@ -133,8 +120,6 @@ func (p persisted) shows(m string) bool {
 	return false
 }
 
-// Turns follow the wall clock, so no timer is needed and a restart resumes
-// the rotation at the same member.
 func (p persisted) cycleMode(now time.Time) string {
 	turn := now.Unix() / int64(p.Cycle.Every*60)
 	return p.Cycle.Modes[int(turn%int64(len(p.Cycle.Modes)))]
@@ -158,18 +143,18 @@ type server struct {
 	mu         sync.Mutex
 	persisted  persisted
 	lastPoll   time.Time
-	lastSent   string // one device per server, so one value is enough
+	lastSent   string
 	lastSentAt time.Time
 	devHost    string
 	lastStatus json.RawMessage
-	changed    chan struct{} // closed and replaced to wake held polls
+	changed    chan struct{}
 }
 
 func newServer(dataDir string, loc *time.Location) (*server, error) {
 	s := &server{devHost: envOr("SMIIRL_DEVICE_HOST", "api.smiirl.com"), path: filepath.Join(dataDir, "number.json"), loc: loc, now: time.Now, changed: make(chan struct{})}
 	var file struct {
 		persisted
-		Number *int `json:"number"` // a file may hold a bare number instead of cells
+		Number *int `json:"number"`
 	}
 	b, err := os.ReadFile(s.path)
 	switch {
@@ -224,8 +209,6 @@ func newServer(dataDir string, loc *time.Location) (*server, error) {
 	return s, nil
 }
 
-// HHbMM, where 'b' is the striped flap. The 12-hour form blanks a leading
-// zero, and no flap can show am or pm.
 func clockCells(now time.Time, loc *time.Location, twelve bool) string {
 	if !twelve {
 		return now.In(loc).Format("15b04")
@@ -240,7 +223,6 @@ func daysCells(now time.Time, loc *time.Location, date string) (int, string, err
 		return 0, "", err
 	}
 	y, m, d := now.In(loc).Date()
-	// Both ends are UTC midnights, so a DST change never yields a 23-hour day.
 	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	days := int(target.Sub(today) / (24 * time.Hour))
 	switch {
@@ -266,13 +248,10 @@ func spanCells(now time.Time, loc *time.Location, at string, up bool, tick int) 
 	return fmt.Sprintf("%02db%02d", mins/60, mins%60), mins, nil
 }
 
-// Each change turns a drum a full revolution, so fewer changes mean less wear.
-// Truncate aligns with local time only where the zone offset is whole hours.
 func ticked(now time.Time, tick int) time.Time {
 	return now.Truncate(time.Duration(tick) * time.Minute)
 }
 
-// Caller holds s.mu.
 func (s *server) showing(now time.Time) string {
 	if s.persisted.Mode == "cycle" {
 		return s.persisted.cycleMode(now)
@@ -280,12 +259,10 @@ func (s *server) showing(now time.Time) string {
 	return s.persisted.Mode
 }
 
-// Caller holds s.mu.
 func (s *server) display(now time.Time) string {
 	return s.cells(s.showing(now), now)
 }
 
-// Caller holds s.mu.
 func (s *server) cells(m string, now time.Time) string {
 	p := s.persisted
 	switch m {
@@ -317,7 +294,6 @@ func (s *server) cells(m string, now time.Time) string {
 	return p.Cells
 }
 
-// Caller holds s.mu.
 func (s *server) modeView(now time.Time) map[string]any {
 	p := s.persisted
 	var days, label any
@@ -366,7 +342,6 @@ func clamp(n int) int {
 	return max(0, min(n, maxNumber))
 }
 
-// Blank flaps pad n on the left, as the counter shows short numbers.
 func numberToCells(n int) string {
 	d := strconv.Itoa(n)
 	return strings.Repeat("a", 5-len(d)) + d
@@ -387,8 +362,6 @@ func numberOrNil(cells string) any {
 	return nil
 }
 
-// The cloud sends a plain number as an int and anything with blank or striped
-// flaps as the cells string.
 func deviceValue(cells string) any {
 	if n, ok := cellsNumber(cells); ok {
 		return n
@@ -468,7 +441,6 @@ func (s *server) handler() http.Handler {
 		fmt.Fprintln(w, "ok")
 	})
 	mux.HandleFunc("GET /number", func(w http.ResponseWriter, _ *http.Request) {
-		// The firmware's internet check after it joins Wi-Fi. The cloud answers 1.
 		writeJSON(w, http.StatusOK, map[string]int{"number": 1})
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -479,8 +451,6 @@ func (s *server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
 	})
-	// On the device hostname, unknown paths and /api/ answer 200 {"api":"front"}
-	// as the cloud does, so the writable API is not reachable there.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.deviceHost(r) {
 			if _, pattern := mux.Handler(r); pattern == "" || strings.HasPrefix(r.URL.Path, "/api/") {
@@ -530,7 +500,6 @@ func (s *server) handleRecover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Any hex token satisfies the key check on the routes that follow.
 	writeJSON(w, http.StatusOK, map[string]any{"result": true, "recovery": true, "id": mac, "token": "0123456789ab"})
 }
 
@@ -573,7 +542,6 @@ func (s *server) handleNumber(w http.ResponseWriter, r *http.Request) {
 
 	if !stale {
 		deadline := time.After(pollTimeout)
-		// Timed modes change the display without a commit, so the hold rechecks.
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 	hold:
@@ -614,7 +582,7 @@ func (s *server) handleNumber(w http.ResponseWriter, r *http.Request) {
 		s.lastSentAt = time.Now()
 	}
 	s.lastSent = cells
-	s.lastPoll = s.now() // the page treats a later lastPoll as "the counter got it"
+	s.lastPoll = s.now()
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"number": deviceValue(cells)})
 }
@@ -642,21 +610,17 @@ func (s *server) handleState(w http.ResponseWriter, _ *http.Request) {
 		"lastPoll":   lastPoll,
 		"lastStatus": lastStatus,
 		"online":     s.now().Sub(s.lastPoll) < time.Minute,
-		// What the device last received. It differs from display while a
-		// change waits out flapSettle.
 		"lastSent":   s.lastSent,
 		"lastSentAt": lastSentAt,
 	}
 	writeJSON(w, http.StatusOK, v)
 }
 
-// Caller holds s.mu.
 func (s *server) dailyView() map[string]any {
 	d := s.persisted.Daily
 	var next any
 	if d.Step != 0 {
 		n := passed(s.now(), s.loc, d.At).AddDate(0, 0, 1)
-		// A day already in Last never fires again, even after at moves later.
 		if n.Format(dayFormat) <= d.Last {
 			l, _ := time.ParseInLocation(dayFormat, d.Last, s.loc)
 			hm, _ := time.Parse("15:04", d.At)
@@ -717,8 +681,6 @@ func (s *server) handleDaily(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	p := s.persisted
-	// Last starts at the boundary just passed, so the first step is at the next
-	// one. max keeps a day that fired from firing again when at moves later.
 	p.Daily = daily{Step: *body.Step, At: *body.At, Last: max(p.Daily.Last, passed(s.now(), s.loc, *body.At).Format(dayFormat))}
 	err := s.commit(p)
 	view := s.dailyView()
@@ -827,7 +789,7 @@ func (s *server) handleMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Mode == "github" {
-		go s.refreshGitHub() // the drums do not wait for the next tick
+		go s.refreshGitHub()
 	}
 	if body.Mode == "robocalls" {
 		go s.refreshRobocalls()
@@ -854,11 +816,11 @@ func (s *server) refreshGitHub() {
 	defer s.mu.Unlock()
 	q := s.persisted
 	if q.GitHub.User != p.GitHub.User || q.GitHub.What != p.GitHub.What {
-		return // the settings changed during the fetch
+		return
 	}
 	if err != nil {
 		log.Printf("github: %v", err)
-		s.persisted.GitHub.Err = err.Error() // not persisted, so nothing to save
+		s.persisted.GitHub.Err = err.Error()
 		return
 	}
 	q.GitHub.Count, q.GitHub.At, q.GitHub.Err = n, s.now(), ""
@@ -884,7 +846,7 @@ func (s *server) refreshRobocalls() {
 	q := s.persisted
 	if err != nil {
 		log.Printf("robocalls: %v", err)
-		s.persisted.Robocalls.Err = err.Error() // not persisted, so nothing to save
+		s.persisted.Robocalls.Err = err.Error()
 		return
 	}
 	q.Robocalls.Count, q.Robocalls.At, q.Robocalls.Err = n, s.now(), ""
@@ -904,8 +866,6 @@ func (s *server) set(cells string) error {
 	return s.commit(p)
 }
 
-// Caller holds s.mu. Held polls wake on any change to the display, so a new
-// setting needs no code here.
 func (s *server) commit(p persisted) error {
 	prev := s.persisted
 	moved := p.Cells != prev.Cells
@@ -926,7 +886,6 @@ func (s *server) commit(p persisted) error {
 	return nil
 }
 
-// Caller holds s.mu. The temp file shares the directory so the rename is atomic.
 func (s *server) save() error {
 	b, err := json.Marshal(s.persisted)
 	if err != nil {
@@ -951,8 +910,6 @@ func (s *server) save() error {
 	return os.Rename(tmp.Name(), s.path)
 }
 
-// The firmware's internet check compares the reply literally, so this matches
-// the cloud: no trailing newline, an explicit Content-Length, the same Content-Type.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -965,8 +922,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Write(b)
 }
 
-// The files change with each image, so they carry no Cache-Control. The
-// service worker caches them.
 func asset(contentType string, body []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", contentType)

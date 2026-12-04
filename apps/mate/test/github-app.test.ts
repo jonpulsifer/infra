@@ -1,7 +1,3 @@
-/**
- * The GitHub App credential. A real `Bun.serve` stands in for GitHub, so the
- * assertions read the JWT and the mint body as GitHub would.
- */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import type { Server } from 'bun';
@@ -14,15 +10,12 @@ import {
 import { FakeClock, RecordingLog } from './support.ts';
 
 const HOUR_MS = 60 * 60_000;
-/** The default turn cap; the reuse floor adds five minutes to it. */
 const TURN_TIMEOUT_MS = 45 * 60_000;
 
-/** Generated once: a 2048-bit keygen is slow. */
 let privateKey = '';
 let publicKey = '';
 
 beforeAll(() => {
-  // PKCS#1: the shape GitHub's key download has, and WebCrypto refuses.
   const pair = generateKeyPairSync('rsa', {
     modulusLength: 2048,
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
@@ -42,16 +35,12 @@ interface Call {
 class FakeGitHub {
   readonly calls: Call[] = [];
   private readonly server: Server<never>;
-  /** The ids discovery hands out, in order; the last one repeats. */
   installationIds = [42];
-  /** Installations whose mint answers 404, as an uninstalled App does. */
   readonly gone = new Set<number>();
   slug = 'clanky-bot';
   minted = 0;
   revoked: string[] = [];
-  /** Never answers. */
   hang = false;
-  /** Refuses everything with this status and a body, as a revoked App does. */
   denyWith: number | null = null;
 
   constructor(private readonly clock: FakeClock) {
@@ -184,12 +173,10 @@ describe('the App JWT', () => {
       expect(jwt.header.alg).toBe('RS256');
       expect(jwt.header.typ).toBe('JWT');
       const now = Math.floor(clock.now() / 1000);
-      // GitHub refuses a JWT issued in its future or living past ten minutes.
       expect(jwt.claims.iat).toBe(now - 60);
       expect(jwt.claims.exp).toBe(now + 540);
       expect(jwt.claims.exp).toBeLessThan(now + 600);
       expect(jwt.claims.iss).toBe('5027196');
-      // A key that loaded but signed wrongly passes every check above.
       const verifier = createVerify('RSA-SHA256');
       verifier.update(jwt.signed);
       expect(verifier.verify(publicKey, jwt.signature, 'base64url')).toBe(true);
@@ -227,7 +214,6 @@ describe('a mint', () => {
       const [call] = github.of('/app/installations/42/access_tokens');
       expect(call?.method).toBe('POST');
       const body = JSON.parse(call?.body ?? '{}');
-      // Scoped at the mint, so widening the installation never widens a sandbox's token.
       expect(body).toEqual({
         repositories: ['infra'],
         permissions: {
@@ -332,7 +318,6 @@ describe('a revoke', () => {
     try {
       const token = await app.token();
       await app.revoke(token.token);
-      // Authenticated with the token itself: nothing else can revoke one.
       expect(github.revoked).toEqual([token.token]);
       expect((await app.token()).token).not.toBe(token.token);
       expect(github.minted).toBe(2);
@@ -347,7 +332,6 @@ describe('every call', () => {
     const { app, github } = build({ timeoutMs: 100 });
     try {
       github.hang = true;
-      // Bun's fetch has no default deadline, so an unbounded call hangs the turn.
       await expect(app.token()).rejects.toMatchObject({
         name: 'GithubAppError',
         status: 0,
@@ -364,7 +348,6 @@ describe('every call', () => {
       const failure = await app.token().catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(GithubAppError);
       expect((failure as GithubAppError).status).toBe(401);
-      // Keep the request id for support; drop the body, which could echo a token.
       expect((failure as GithubAppError).message).toContain('ABCD:1234');
       expect((failure as GithubAppError).message).not.toContain(
         'Bad credentials',
@@ -389,7 +372,6 @@ describe('the log', () => {
     }
   });
 
-  // The caller logs readiness, so a line from here would duplicate it.
   test('a preflight reports its answer and says nothing itself', async () => {
     const { app, github, log } = build();
     try {

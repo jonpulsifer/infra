@@ -1,7 +1,3 @@
-/**
- * The thread contract through a surface the state machine knows nothing
- * about, then two surfaces behind one Threads sharing mate's caps.
- */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import {
   RESUMING,
@@ -134,7 +130,6 @@ describe('a thread on a surface that is not Discord', () => {
     expect(threads.stateOf(key(start.id))).toBe('idle');
     expect(surface.answerIn(start.id)).toBe('hello there ');
     expect(surface.canvases.get(start.id)?.outcome).toBe('done');
-    // The turn names who it answers, which a streaming surface needs.
     expect(surface.askers).toEqual([OWNER]);
   });
 
@@ -175,11 +170,9 @@ describe('a thread on a surface that is not Discord', () => {
     const after = build({ brain: before.brain, store: before.store });
     await after.threads.rehydrate();
     await clock.advance(5_000);
-    // A thread-level working sign outlives the process, so it is settled.
     expect(surface.settled).toEqual([start.id]);
     expect(surface.linesIn(start.id)).toContain(RESUMING);
     expect(surface.answerIn(start.id)).toBe('resumed');
-    // The resumed turn answers the person who asked.
     expect(surface.askers).toEqual([OWNER, OWNER]);
   });
 
@@ -211,7 +204,6 @@ describe('a thread on a surface that is not Discord', () => {
     const start = mention('start');
     await threads.onMessage(start);
     await clock.advance(5_000);
-    // Without the bot flag, mate's own message in an owned thread would loop.
     await threads.onMessage({
       ...inThread(start.id, 'ok ', ME),
       authorIsBot: false,
@@ -350,7 +342,6 @@ describe('the sandbox a thread is named after', () => {
   });
 
   test('the thread and channel it is labelled with survive a round trip', () => {
-    // A label value is up to 63 of [A-Za-z0-9._-], alphanumeric at both ends.
     const label = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
     expect('1758300000.000100').toMatch(label);
     expect(CHANNEL).toMatch(label);
@@ -406,8 +397,6 @@ describe('two surfaces, one mate', () => {
     await clock.advance(5_000);
     const discordThreadId = discord.threads[0]?.id ?? '';
 
-    // After a restart surfaces arrive one at a time, and a Discord that never
-    // connects must not block Slack's threads.
     const after = build({
       brain: before.brain,
       store: before.store,

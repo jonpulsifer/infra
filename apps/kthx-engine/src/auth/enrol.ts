@@ -1,8 +1,3 @@
-/**
- * First-run enrolment: a passkey enrolled against the token the installation
- * shipped with. Each token is spent once; a new token replaces every passkey.
- */
-
 import { equalText } from '@repo/archive/bytes';
 import { eq } from 'drizzle-orm';
 import { credentials, enrolments, sessions, users } from '../db/schema.ts';
@@ -16,23 +11,18 @@ import {
 import { type AuthDeps, type AuthResult, authFailed, authOk } from './types.ts';
 import { SUPPORTED_ALGORITHMS, verifyRegistration } from './webauthn.ts';
 
-/** Every operator gets this name: enrolment has no name field. */
 const OPERATOR_NAME = 'Operator';
 
 export interface EnrolmentDeps extends AuthDeps {
-  /** `null` when the Secret has no token, which makes enrolment impossible. */
   readonly enrolmentToken: string | null;
 }
 
-/** What the browser needs to run `navigator.credentials.create()`. */
 export interface EnrolmentChallenge {
   readonly challenge: string;
   readonly rpId: string;
   readonly rpName: string;
   readonly userName: string;
-  /** The COSE algorithms sign-in can verify. */
   readonly algorithms: readonly number[];
-  /** Discoverable, so sign-in needs no username. */
   readonly residentKey: 'required';
 }
 
@@ -41,7 +31,6 @@ async function checkToken(
   presented: string,
 ): Promise<{ ok: true; hash: string } | AuthResult<never>> {
   const shipped = deps.enrolmentToken;
-  // Not `===`: an early-exit compare leaks the token's prefix through timing.
   if (shipped === null || shipped === '' || !equalText(shipped, presented)) {
     return authFailed(
       'TOKEN_INVALID',
@@ -65,10 +54,6 @@ async function checkToken(
   return { ok: true, hash };
 }
 
-/**
- * Checks the token so a wrong one fails before the passkey prompt. The security
- * check is the one {@link completeEnrolment} repeats next to the write.
- */
 export async function beginEnrolment(
   deps: EnrolmentDeps,
   input: { readonly token: string },
@@ -89,17 +74,12 @@ export async function beginEnrolment(
 export interface EnrolmentResponse {
   readonly token: string;
   readonly credentialId: string;
-  /** SPKI from `getPublicKey()`, base64url. */
   readonly publicKey: string;
   readonly algorithm: number;
   readonly authenticatorData: string;
   readonly clientDataJSON: string;
 }
 
-/**
- * Spends the challenge first, then re-checks the token, then writes in one
- * transaction so a spent token always has a passkey behind it.
- */
 export async function completeEnrolment(
   deps: EnrolmentDeps,
   response: EnrolmentResponse,
@@ -138,7 +118,6 @@ export async function completeEnrolment(
       response.algorithm as (typeof SUPPORTED_ALGORITHMS)[number],
     )
   ) {
-    // A browser can ignore the offered list; sign-in could not verify the key.
     return authFailed(
       'CEREMONY_REFUSED',
       'that passkey uses an algorithm this installation cannot verify',
@@ -149,8 +128,6 @@ export async function completeEnrolment(
   const now = deps.clock.now();
 
   const user = await deps.db.transaction(async (tx) => {
-    // An unspent token is a rotated one: recovery replaces every passkey and
-    // session but keeps the one operator account.
     await tx.delete(sessions);
     await tx.delete(credentials);
 
@@ -173,8 +150,6 @@ export async function completeEnrolment(
       createdAt: now,
     });
 
-    // Last: the unique index on `token_hash` lets exactly one of two racing
-    // enrolments commit.
     await tx.insert(enrolments).values({
       tokenHash: token.hash,
       userId: operator.id,

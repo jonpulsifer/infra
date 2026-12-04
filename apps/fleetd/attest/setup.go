@@ -23,8 +23,6 @@ func env(key, def string) string {
 	return def
 }
 
-// loadCA signs with the PKCS#11 token key when ATTEST_CA_PKCS11_MODULE is set, and with the
-// software key in ATTEST_CA_KEY otherwise.
 func loadCA(chainPath string, validity time.Duration) (*CA, error) {
 	if pkcs11Configured() {
 		return loadPKCS11CA(chainPath, validity)
@@ -36,13 +34,8 @@ func loadCA(chainPath string, validity time.Duration) (*CA, error) {
 	return LoadCA(keyPath, chainPath, validity)
 }
 
-// FromEnv builds the verifier and its handlers from the ATTEST_* environment
-// that README.md lists. The caller sets the Verifier's Installer and serves
-// the handlers.
 func FromEnv(log *slog.Logger) (*Server, error) {
 	site := env("ATTEST_SITE", "folly")
-	// A year: the running node renews from 30 days out, and a machine
-	// that stops renewing loses its identity, which is the revocation.
 	validity, err := time.ParseDuration(env("ATTEST_CERT_VALIDITY", "8760h"))
 	if err != nil {
 		return nil, fmt.Errorf("ATTEST_CERT_VALIDITY: %w", err)
@@ -52,8 +45,6 @@ func FromEnv(log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	ca.Site = site
-	// The bundle holds every issuing CA of the site: an LDevID another CA
-	// issued verifies, and renews from this one.
 	if bundle := os.Getenv("ATTEST_CA_BUNDLE"); bundle != "" {
 		issuers, err := readChain(bundle)
 		if err != nil {
@@ -135,8 +126,6 @@ func FromEnv(log *slog.Logger) (*Server, error) {
 	return &Server{V: v, Log: log, Approvers: approvers}, nil
 }
 
-// RunBackfill writes the passes NetBox lacks at once and then every
-// interval, until ctx ends, so NetBox's empty verdict never hides one.
 func (v *Verifier) RunBackfill(ctx context.Context, interval time.Duration) {
 	v.BackfillNetBox(ctx)
 	t := time.NewTicker(interval)
@@ -151,7 +140,6 @@ func (v *Verifier) RunBackfill(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Listen opens a TCP address, or a unix socket given as unix:<path> with mode.
 func Listen(addr string, mode fs.FileMode) (net.Listener, error) {
 	path, ok := strings.CutPrefix(addr, "unix:")
 	if !ok {

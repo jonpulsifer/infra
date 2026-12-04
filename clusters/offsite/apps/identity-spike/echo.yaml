@@ -1,6 +1,4 @@
 ---
-# No JS template literals in the script: Flux envsubst reads them as variables,
-# and one it cannot resolve fails the whole `apps` Kustomization.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
