@@ -21,14 +21,14 @@ refuses all of them.
 
 ## Code
 
-| Path | Holds |
-| --- | --- |
-| `app/api/[slug]/` | Webhook capture |
-| `app/[slug]/` | The project page |
-| `lib/project-store.ts` | The storage interface. `lib/project-store-firestore.ts` implements it for production and `lib/project-store-memory.ts` for the tests. |
-| `hooks/use-webhook-feed.ts` | The client feed: the localStorage cache, the 2-second poll and the selection |
-| `lib/slug.ts` | The slug rules and the reserved names. Every caller uses it. |
-| `lib/outgoing-webhook-sender.ts` | The SSRF checks on replay: the domain allowlist, and the resolved address of the request and of each redirect |
+| Path                             | Holds                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/api/[slug]/`                | Webhook capture                                                                                                                       |
+| `app/[slug]/`                    | The project page                                                                                                                      |
+| `lib/project-store.ts`           | The storage interface. `lib/project-store-firestore.ts` implements it for production and `lib/project-store-memory.ts` for the tests. |
+| `hooks/use-webhook-feed.ts`      | The client feed: the localStorage cache, the 2-second poll and the selection                                                          |
+| `lib/slug.ts`                    | The slug rules and the reserved names. Every caller uses it.                                                                          |
+| `lib/outgoing-webhook-sender.ts` | The SSRF checks on replay: the domain allowlist, and the resolved address of the request and of each redirect                         |
 
 One Firestore transaction appends a webhook, removes the oldest past 100, and
 updates the counters. `webhooksUpdatedAt` on a project is the feed etag, and a
