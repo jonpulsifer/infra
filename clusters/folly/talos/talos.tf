@@ -15,7 +15,7 @@ terraform {
     }
     netbox = {
       source  = "e-breuninger/netbox"
-      version = "~> 6.0"
+      version = "~> 5.8"
     }
   }
 }

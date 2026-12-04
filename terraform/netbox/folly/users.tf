@@ -5,15 +5,15 @@ resource "random_password" "netbox_user" {
 }
 
 resource "netbox_user" "terraform" {
-  username = "terraform"
-  password = random_password.netbox_user["terraform"].result
-  active   = true
+  username  = "terraform"
+  password  = random_password.netbox_user["terraform"].result
+  is_active = true
 }
 
 resource "netbox_user" "fleetd" {
-  username = "fleetd"
-  password = random_password.netbox_user["fleetd"].result
-  active   = true
+  username  = "fleetd"
+  password  = random_password.netbox_user["fleetd"].result
+  is_active = true
 }
 
 resource "netbox_permission" "terraform_manage" {
@@ -44,7 +44,7 @@ resource "netbox_permission" "terraform_manage" {
     "users.objectpermission",
     "users.user",
   ]
-  users = [tonumber(netbox_user.terraform.id)]
+  user_ids = [netbox_user.terraform.id]
 }
 
 resource "netbox_permission" "terraform_read" {
@@ -59,7 +59,7 @@ resource "netbox_permission" "terraform_read" {
     "dcim.site",
     "extras.tag",
   ]
-  users = [tonumber(netbox_user.terraform.id)]
+  user_ids = [netbox_user.terraform.id]
 }
 
 resource "netbox_permission" "fleetd_read" {
@@ -73,7 +73,7 @@ resource "netbox_permission" "fleetd_read" {
     "dcim.macaddress",
     "extras.journalentry",
   ]
-  users = [tonumber(netbox_user.fleetd.id)]
+  user_ids = [netbox_user.fleetd.id]
 }
 
 resource "netbox_permission" "fleetd_change" {
@@ -84,7 +84,7 @@ resource "netbox_permission" "fleetd_change" {
     "dcim.device",
     "dcim.interface",
   ]
-  users = [tonumber(netbox_user.fleetd.id)]
+  user_ids = [netbox_user.fleetd.id]
 }
 
 resource "netbox_permission" "fleetd_add" {
@@ -96,5 +96,5 @@ resource "netbox_permission" "fleetd_add" {
     "dcim.macaddress",
     "extras.journalentry",
   ]
-  users = [tonumber(netbox_user.fleetd.id)]
+  user_ids = [netbox_user.fleetd.id]
 }
