@@ -1635,9 +1635,11 @@ describe('profiles', () => {
     const asked = seen(model);
     const dreaming = await opened(built, thread(), 'dreamer');
     await built.brain.prompt(dreaming.session, 'dream', new Recorder(), ASKER);
-    expect(asked[0]?.tools).toEqual(
-      [...BASE, 'recall_thread', 'recall_threads'].sort(),
-    );
+    expect(asked[0]?.tools).toEqual([
+      'read',
+      'recall_thread',
+      'recall_threads',
+    ]);
   });
 
   test("each profile's prompt for the surface reaches pi, and the hands are made under the profile", async () => {
