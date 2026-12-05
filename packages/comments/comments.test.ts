@@ -27,6 +27,11 @@ describe('findComments', () => {
     ]);
   });
 
+  test('typescript: finds comments despite recoverable syntax errors', () => {
+    const src = 'const value = 1; const value = 2; // duplicate';
+    expect(texts('a.ts', src)).toEqual(['// duplicate']);
+  });
+
   test('keeps tool directives', () => {
     const ts =
       '// @ts-expect-error\n// biome-ignore lint: x\n/// <reference types="bun" />\nconst a = 1;';
@@ -112,6 +117,11 @@ describe('strip', () => {
   test('removes own-line comments and the blank line they leave', () => {
     const src = 'function f() {\n  // why\n\n  return 1;\n}\n';
     expect(stripped('a.ts', src)).toBe('function f() {\n  return 1;\n}\n');
+  });
+
+  test('preserves non-ASCII source before a JavaScript comment', () => {
+    const src = 'module.exports = "🙂"; // trailing\r\n';
+    expect(stripped('a.cjs', src)).toBe('module.exports = "🙂";\r\n');
   });
 
   test('removes trailing comments and JSX comment expressions', () => {
