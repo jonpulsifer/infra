@@ -139,6 +139,9 @@ spec:
           enabled: true
           annotations:
             cert-manager.io/cluster-issuer: ${CERT_CLUSTER_ISSUER}
+            cert-manager.io/private-key-algorithm: ECDSA
+            cert-manager.io/private-key-size: "384"
+            cert-manager.io/private-key-rotation-policy: Always
             hajimari.io/enable: "true"
             hajimari.io/icon: "network"
           hosts:
