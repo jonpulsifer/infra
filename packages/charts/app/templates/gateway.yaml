@@ -8,6 +8,9 @@ metadata:
     {{- include "app.labels" . | nindent 4 }}
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-production
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+    cert-manager.io/private-key-rotation-policy: Always
 spec:
   gatewayClassName: cilium
   listeners:

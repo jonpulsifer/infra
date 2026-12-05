@@ -51,6 +51,9 @@ spec:
         enabled: true
         annotations:
           cert-manager.io/cluster-issuer: ${CERT_CLUSTER_ISSUER}
+          cert-manager.io/private-key-algorithm: ECDSA
+          cert-manager.io/private-key-size: "384"
+          cert-manager.io/private-key-rotation-policy: Always
           hajimari.io/appName: "Prometheus"
           hajimari.io/group: "Monitoring"
           hajimari.io/icon: torch
@@ -179,6 +182,9 @@ spec:
         enabled: true
         annotations:
           cert-manager.io/cluster-issuer: ${CERT_CLUSTER_ISSUER}
+          cert-manager.io/private-key-algorithm: ECDSA
+          cert-manager.io/private-key-size: "384"
+          cert-manager.io/private-key-rotation-policy: Always
           hajimari.io/appName: "Grafana"
           hajimari.io/group: "Monitoring"
           hajimari.io/icon: chart-line
@@ -230,6 +236,9 @@ spec:
         enabled: true
         annotations:
           cert-manager.io/cluster-issuer: ${CERT_CLUSTER_ISSUER}
+          cert-manager.io/private-key-algorithm: ECDSA
+          cert-manager.io/private-key-size: "384"
+          cert-manager.io/private-key-rotation-policy: Always
           hajimari.io/appName: "Alert Manager"
           hajimari.io/group: "Monitoring"
           hajimari.io/icon: alert-circle

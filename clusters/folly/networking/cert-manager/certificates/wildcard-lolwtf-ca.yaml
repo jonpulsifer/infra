@@ -7,6 +7,10 @@ spec:
   secretName: wildcard-lolwtf-ca
   dnsNames:
     - "*.lolwtf.ca"
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
   issuerRef:
     group: cert-manager.io
     kind: ClusterIssuer

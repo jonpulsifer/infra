@@ -11,7 +11,8 @@ spec:
   renewBefore: 24h
   privateKey:
     algorithm: ECDSA
-    size: 256
+    size: 384
+    rotationPolicy: Always
   issuerRef:
     group: cert-manager.io
     kind: ClusterIssuer

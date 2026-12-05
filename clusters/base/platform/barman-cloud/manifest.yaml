@@ -1079,6 +1079,10 @@ spec:
     kind: Issuer
     name: selfsigned-issuer
   renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
   secretName: barman-cloud-client-tls
   usages:
   - client auth
@@ -1099,6 +1103,10 @@ spec:
     kind: Issuer
     name: selfsigned-issuer
   renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
   secretName: barman-cloud-server-tls
   usages:
   - server auth
