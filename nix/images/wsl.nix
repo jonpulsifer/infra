@@ -47,7 +47,10 @@
       enable = true;
       sshGuard = false;
     };
-    services.rex.enable = true;
+    services.rex = {
+      enable = true;
+      tailscale.enable = true;
+    };
   };
 
   programs.ssh.extraConfig = lib.mkAfter ''
