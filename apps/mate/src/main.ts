@@ -304,6 +304,7 @@ const voice = new Voice({
   guildId: config.guildId,
   voiceGuildIds: config.voiceGuildIds,
   transcripts: config.voiceTranscripts,
+  realtime: config.voice.realtime,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
   gateway: {

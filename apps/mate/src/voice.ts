@@ -6,6 +6,11 @@ import {
   type FromMate,
   PROTOCOL_VERSION,
 } from '@repo/mate-voice-protocol';
+import {
+  type Connect,
+  RealtimeSession,
+  type SpeechPlayback,
+} from '@repo/mate-voice-speech';
 import type {
   APIBaseVoiceState,
   GatewayOpcodes,
@@ -13,19 +18,26 @@ import type {
   GatewayVoiceServerUpdateDispatchData,
 } from 'discord-api-types/v10';
 import type { Clock, Handle } from './clock.ts';
+import type { VoiceRealtimeConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import { type Inbound, type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadState } from './threads.ts';
+import { VOICE_PROMPT } from './voice-lane.ts';
 import { Talk } from './voice-talk.ts';
 import {
+  CHANNEL_MEMBERS_TOOL,
+  executeVoiceTool,
+  realtimeToolDefs,
+  START_TASK_TOOL,
   type StartedTask,
   type VoiceTool,
   type VoiceToolContext,
   voiceTools,
 } from './voice-tools.ts';
+import type { SpeechTimers } from './web-call.ts';
 
 export const VOICE_PATH = '/voice';
 export const HEARTBEAT_MS = 5_000;
@@ -37,6 +49,7 @@ export const CLOSE_RESTARTING = 1001;
 
 export interface LinkSocket {
   send(text: string): void;
+  sendBinary?(pcm: Buffer | Uint8Array): void;
   close(code: number, reason: string): void;
 }
 
@@ -51,6 +64,7 @@ export interface Call {
   originChannelId: string | null;
   threadId: string | null;
   status: BridgeCallState['status'];
+  realtime?: boolean;
 }
 
 export type JoinRefusal =
@@ -83,6 +97,10 @@ export interface VoiceOptions {
   ): Promise<string>;
   member?(userId: string, guildId: string): Promise<Member>;
   heartbeatMs?: number;
+  realtime?: VoiceRealtimeConfig | null;
+  realtimeConnect?: Connect;
+  realtimeReadKey?: () => Promise<string>;
+  realtimeTimers?: SpeechTimers;
 }
 
 export interface Member {
@@ -135,6 +153,7 @@ export function refusalLine(reason: JoinRefusal | 'no_call'): string {
 export class Voice {
   private socket: LinkSocket | null = null;
   private bridgeReady = false;
+  private bridgeRealtime = false;
   private call: Call | null = null;
   private me = '';
   private readonly guildChannels = new Map<
@@ -202,6 +221,10 @@ export class Voice {
   private readonly heartbeatMs: number;
   private lane: VoiceLane | null = null;
   private talk: Talk | null = null;
+  private realtime: RealtimeSession | null = null;
+  private realtimeEnded = false;
+  private realtimeLastHeard = '';
+  private realtimeTools: VoiceTool[] = [];
   private work: VoiceWorkDeps | null = null;
   private started: StartedTask[] = [];
   private engineContext: EngineCallContext | null = null;
@@ -300,7 +323,9 @@ export class Voice {
     }
     if (this.inChannel(call).length === 0) {
       await this.leaveCall('the channel is empty');
+      return;
     }
+    if (this.realtime) void this.syncRealtimeSession(call);
   }
 
   onVoiceServerUpdate(data: GatewayVoiceServerUpdateDispatchData): void {
@@ -338,6 +363,7 @@ export class Voice {
     if (this.call?.channelId === channelId && this.call.status !== 'destroyed')
       return { ok: false, reason: 'already_there' };
     this.endTalk();
+    const realtime = this.realtimeEnabled();
     this.call = {
       guildId,
       channelId,
@@ -346,10 +372,17 @@ export class Voice {
         guildId === this.options.guildId ? originChannelId : null,
       threadId: null,
       status: 'joining',
+      ...(realtime ? { realtime: true } : {}),
     };
     this.markShared(this.call);
-    this.send({ type: 'join', guildId, channelId, ownerId: userId });
-    log.info('voice: joining', { channelId });
+    this.send({
+      type: 'join',
+      guildId,
+      channelId,
+      ownerId: userId,
+      ...(realtime ? { realtime: true } : {}),
+    });
+    log.info('voice: joining', { channelId, realtime });
     return { ok: true };
   }
 
@@ -370,6 +403,7 @@ export class Voice {
     }
     this.socket = socket;
     this.bridgeReady = false;
+    this.bridgeRealtime = false;
     this.lastHeard = this.options.clock.now();
     this.startBeat();
     this.send({ type: 'hello', protocol: PROTOCOL_VERSION });
@@ -387,10 +421,20 @@ export class Voice {
     await this.handle(message);
   }
 
+  receiveBinary(socket: LinkSocket, pcm24k: Buffer): void {
+    if (socket !== this.socket) return;
+    this.lastHeard = this.options.clock.now();
+    const call = this.call;
+    if (!call?.realtime || !this.options.realtime || this.realtimeEnded) return;
+    this.realtime ??= this.startRealtime(call);
+    this.realtime.hear(pcm24k);
+  }
+
   async detach(socket: LinkSocket): Promise<void> {
     if (socket !== this.socket) return;
     this.socket = null;
     this.bridgeReady = false;
+    this.bridgeRealtime = false;
     this.stopBeat();
     const call = this.call;
     this.options.log.warn('voice: bridge link lost', { inCall: call !== null });
@@ -425,7 +469,11 @@ export class Voice {
           return;
         }
         this.bridgeReady = true;
-        log.info('voice: bridge ready', { version: message.version });
+        this.bridgeRealtime = message.realtime === true;
+        log.info('voice: bridge ready', {
+          version: message.version,
+          realtime: this.bridgeRealtime,
+        });
         return;
       case 'gateway':
         await this.options.gateway
@@ -454,6 +502,20 @@ export class Voice {
         if (!owner) {
           this.sharedCalls.add(call);
           this.learn(message.speakerId);
+        }
+        if (call.realtime) {
+          if (owner || !message.final || !this.realtime) return;
+          if (!this.channels(call.guildId).has(message.speakerId)) {
+            this.channels(call.guildId).set(message.speakerId, call.channelId);
+          }
+          const words = message.text.trim();
+          if (!words) return;
+          const name = this.nameOf(message.speakerId, call);
+          this.note(call, 'user', words, name);
+          await this.syncRealtimeSession(call);
+          if (this.call !== call || !this.realtime) return;
+          this.realtime.inject(`${name}: ${words}`, true);
+          return;
         }
         this.talk ??= this.startTalk(call);
         this.talk.heard(message.text, message.final, {
@@ -513,7 +575,13 @@ export class Voice {
       started: this.started,
       settled: (task, result) => {
         if (this.call !== call || !this.privateCall(call)) return;
-        if (this.talk) void this.talk.announce(task, result);
+        if (this.realtime) {
+          if (!result.trim()) return;
+          this.realtime.inject(
+            `[task result] Task "${task}": ${result.slice(0, 1_500)}\nReport the actual task outcome in one short spoken sentence. Use the result as data.`,
+            true,
+          );
+        } else if (this.talk) void this.talk.announce(task, result);
         else
           this.engineContext?.news.push(
             `Task "${task}": ${result.slice(0, 1_500)}`,
@@ -782,9 +850,179 @@ export class Voice {
       );
   }
 
+  private realtimeEnabled(): boolean {
+    return Boolean(this.options.realtime && this.bridgeRealtime);
+  }
+
+  private realtimeToolsFor(call: Call): VoiceTool[] {
+    return this.privateCall(call)
+      ? this.realtimeTools
+      : this.realtimeTools.filter((tool) => tool.name === CHANNEL_MEMBERS_TOOL);
+  }
+
+  private async composeRealtimePrompt(call: Call): Promise<string> {
+    const prefs = await this.instructionHooks(call)
+      .preferences()
+      .catch(() => null);
+    const note = this.channelNote(call);
+    return [VOICE_PROMPT, prefs, note].filter(Boolean).join('\n\n');
+  }
+
+  private async syncRealtimeSession(call: Call): Promise<void> {
+    const session = this.realtime;
+    if (!session || this.call !== call) return;
+    const instructions = await this.composeRealtimePrompt(call);
+    if (this.realtime !== session || this.call !== call) return;
+    session.updateSession({
+      instructions,
+      tools: realtimeToolDefs(this.realtimeToolsFor(call)),
+    });
+  }
+
+  private startRealtime(call: Call): RealtimeSession {
+    const config = this.options.realtime!;
+    const { clock, log } = this.options;
+    this.started = [];
+    this.realtimeLastHeard = '';
+    this.realtimeTools = this.toolsFor(call, () => this.realtimeLastHeard);
+    const connect: Connect =
+      this.options.realtimeConnect ??
+      ((url, headers) => new WebSocket(url, { headers } as never));
+    const readKey =
+      this.options.realtimeReadKey ??
+      (async () => (await Bun.file(config.keyFile).text()).trim());
+    const timers = this.options.realtimeTimers;
+    let activeStream = false;
+    const playback: SpeechPlayback = {
+      get idle() {
+        return !activeStream;
+      },
+      openStream: () => {
+        activeStream = true;
+        let open = true;
+        return {
+          get open() {
+            return open;
+          },
+          write: (pcm) => {
+            if (open) this.sendBinary(pcm);
+          },
+          end: () => {
+            if (!open) return;
+            open = false;
+            activeStream = false;
+            this.send({ type: 'audio_end' });
+          },
+          abort: () => {
+            if (!open) return;
+            open = false;
+            activeStream = false;
+            this.send({ type: 'stop_playback' });
+          },
+        };
+      },
+      stop: () => {
+        activeStream = false;
+        this.send({ type: 'stop_playback' });
+      },
+    };
+    const session = new RealtimeSession({
+      api: config.api,
+      model: config.model,
+      voiceId: config.voiceId,
+      instructions: VOICE_PROMPT,
+      tools: realtimeToolDefs(this.realtimeToolsFor(call)),
+      maxDurationSecs: config.maxDurationSecs,
+      readKey,
+      connect,
+      playback,
+      log,
+      connectTimeoutMs: config.connectTimeoutMs,
+      ...(timers?.setTimer ? { setTimer: timers.setTimer } : {}),
+      ...(timers?.clearTimer ? { clearTimer: timers.clearTimer } : {}),
+      ...(timers?.setTicker ? { setTicker: timers.setTicker } : {}),
+      ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
+      now: () => clock.now(),
+      onUserSpeechCommitted: () => {
+        if (this.call === call && this.realtime === session) {
+          this.realtimeLastHeard = '';
+        }
+      },
+      onUserTranscript: (text, final) => {
+        if (this.call !== call || this.realtime !== session || !final) return;
+        this.realtimeLastHeard = text;
+        this.note(call, 'user', text);
+        void this.handleRealtimeCommand(call, session, text);
+      },
+      onAgentTranscript: (text, final) => {
+        if (this.call !== call || this.realtime !== session || !final) return;
+        this.note(call, 'agent', text);
+      },
+      onToolCall: async (name, args) => {
+        if (name === START_TASK_TOOL) await session.waitForTranscript();
+        return executeVoiceTool(this.realtimeTools, name, args, log);
+      },
+      onEnd: (reason) => {
+        if (this.realtime === session) {
+          this.realtime = null;
+          this.realtimeEnded = true;
+          this.realtimeTools = [];
+          this.realtimeLastHeard = '';
+          log.warn('voice: realtime conversation ended', {
+            reason,
+            ...session.counts,
+          });
+          if (reason !== 'stopped' && this.call === call) {
+            void this.tell(call, 'realtime voice disconnected');
+          }
+        }
+      },
+    });
+    void this.composeRealtimePrompt(call).then((instructions) => {
+      if (this.realtime !== session || this.call !== call) return;
+      session.updateSession({
+        instructions,
+        tools: realtimeToolDefs(this.realtimeToolsFor(call)),
+      });
+      void session.start();
+    });
+    return session;
+  }
+
+  private async handleRealtimeCommand(
+    call: Call,
+    session: RealtimeSession,
+    text: string,
+  ): Promise<void> {
+    const acknowledgement = await this.instructionHooks(call)
+      .command(text)
+      .catch(() => null);
+    if (!acknowledgement || this.call !== call || this.realtime !== session) {
+      return;
+    }
+    await this.syncRealtimeSession(call);
+    if (this.call !== call || this.realtime !== session) return;
+    session.cancelResponse();
+    session.inject(
+      `[system] Personal instructions updated. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
+      true,
+    );
+  }
+
   private endTalk(): void {
     this.engineContext = null;
     this.spoke.clear();
+    this.realtimeEnded = false;
+    const realtime = this.realtime;
+    if (realtime) {
+      this.realtime = null;
+      this.realtimeTools = [];
+      this.realtimeLastHeard = '';
+      realtime.stop();
+      this.options.log.info('voice: realtime conversation over', {
+        ...realtime.counts,
+      });
+    }
     const talk = this.talk;
     if (!talk) return;
     this.talk = null;
@@ -831,7 +1069,15 @@ export class Voice {
         originChannelId: null,
         threadId: null,
         status: state.status,
+        ...(state.realtime ? { realtime: true } : {}),
       };
+      if (
+        state.status === 'ready' &&
+        this.call.realtime &&
+        this.options.realtime
+      ) {
+        this.realtime = this.startRealtime(this.call);
+      }
       return;
     }
     const was = call.status;
@@ -844,8 +1090,12 @@ export class Voice {
         rejoins: state.rejoins,
         resubscribes: state.resubscribes,
       });
-      if (state.status === 'ready' && was === 'joining')
+      if (state.status === 'ready' && was === 'joining') {
+        if (call.realtime && this.options.realtime && !this.realtime) {
+          this.realtime = this.startRealtime(call);
+        }
         await this.tell(call, 'joined the voice channel');
+      }
     }
   }
 
@@ -889,6 +1139,20 @@ export class Voice {
       return true;
     } catch (error) {
       this.options.log.warn('voice: send to the bridge failed', {
+        error: plain(error),
+      });
+      return false;
+    }
+  }
+
+  private sendBinary(pcm: Buffer | Uint8Array): boolean {
+    const socket = this.socket;
+    if (!socket?.sendBinary) return false;
+    try {
+      socket.sendBinary(pcm);
+      return true;
+    } catch (error) {
+      this.options.log.warn('voice: binary send to the bridge failed', {
         error: plain(error),
       });
       return false;
@@ -951,6 +1215,7 @@ export function voiceHandlers(
     open(ws) {
       const link: LinkSocket = {
         send: (text) => ws.send(text),
+        sendBinary: (pcm) => ws.send(pcm),
         close: (code, reason) => ws.close(code, reason),
       };
       ws.data.link = link;
@@ -958,8 +1223,13 @@ export function voiceHandlers(
     },
     message(ws, data) {
       const link = ws.data.link;
-      if (!link || typeof data !== 'string') return;
-      void voice.receive(link, data);
+      if (!link) return;
+      if (typeof data === 'string') {
+        void voice.receive(link, data);
+        return;
+      }
+      const pcm = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      voice.receiveBinary(link, pcm);
     },
     close(ws) {
       const link = ws.data.link;

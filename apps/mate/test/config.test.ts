@@ -57,6 +57,7 @@ describe('config from the environment', () => {
       timeoutMs: 20_000,
       fillerMs: 1_200,
       speechEngineKeySha256: null,
+      realtime: null,
       web: null,
     });
     expect(
@@ -96,6 +97,7 @@ describe('config from the environment', () => {
       connectTimeoutMs: 10_000,
       scribeRedialCap: 5,
       idleMs: 300_000,
+      realtime: null,
     });
     expect(() =>
       readConfig({ ...key, MATE_WEB_VOICE_ID: 'no spaces' }),
@@ -125,6 +127,58 @@ describe('config from the environment', () => {
         MATE_WEB_VILLAGE_QUEBECER_VOICE_ID: 'not an id',
       }),
     ).toThrow('MATE_WEB_VILLAGE_QUEBECER_VOICE_ID must be a voice id');
+  });
+
+  test('validates ElevenLabs Realtime voice config when flagged on', () => {
+    const base = {
+      ...minimal,
+      MATE_ELEVENLABS_KEY_FILE: '/run/key',
+      MATE_WEB_VOICE_ID: 'DefaultVoice0001',
+    };
+    const enabled = readConfig({
+      ...base,
+      MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
+    }).voice;
+    expect(enabled.realtime).toEqual({
+      api: 'https://api.elevenlabs.io',
+      keyFile: '/run/key',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'DefaultVoice0001',
+      connectTimeoutMs: 10_000,
+      maxDurationSecs: 3_600,
+    });
+    expect(enabled.web?.realtime).toEqual({
+      model: 'eleven_realtime_v1_max',
+      maxDurationSecs: 3_600,
+    });
+    expect(
+      readConfig({
+        ...base,
+        MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_mini',
+        MATE_DISCORD_VOICE_ID: 'DiscordVoice0001',
+        MATE_VOICE_REALTIME_MAX_DURATION_SECS: '1200',
+      }).voice.realtime,
+    ).toMatchObject({
+      model: 'eleven_realtime_v1_mini',
+      voiceId: 'DiscordVoice0001',
+      maxDurationSecs: 1_200,
+    });
+    expect(() =>
+      readConfig({ ...base, MATE_VOICE_REALTIME_MODEL: 'gpt-realtime' }),
+    ).toThrow('MATE_VOICE_REALTIME_MODEL');
+    expect(() =>
+      readConfig({
+        ...minimal,
+        MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
+      }),
+    ).toThrow('MATE_ELEVENLABS_KEY_FILE');
+    expect(() =>
+      readConfig({
+        ...base,
+        MATE_VOICE_REALTIME_MODEL: 'eleven_realtime_v1_max',
+        MATE_VOICE_REALTIME_MAX_DURATION_SECS: '9000',
+      }),
+    ).toThrow('MATE_VOICE_REALTIME_MAX_DURATION_SECS');
   });
 
   test('refuses a non-positive number', () => {

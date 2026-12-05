@@ -1,5 +1,11 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
+import {
+  isRealtimeModel,
+  REALTIME_DEFAULT_MAX_DURATION_SECS,
+  REALTIME_MODELS,
+  type RealtimeModel,
+} from '@repo/mate-voice-speech';
 import { TTL_MS } from './lease.ts';
 import {
   isVoiceProfile,
@@ -55,12 +61,22 @@ export interface SlackConfig {
   readonly allowedChannelIds: ReadonlySet<string>;
 }
 
+export interface VoiceRealtimeConfig {
+  readonly api: string;
+  readonly keyFile: string;
+  readonly model: RealtimeModel;
+  readonly voiceId: string;
+  readonly connectTimeoutMs: number;
+  readonly maxDurationSecs: number;
+}
+
 export interface VoiceConfig {
   readonly model: string;
   readonly thinking: ThinkingLevel;
   readonly timeoutMs: number;
   readonly fillerMs: number;
   readonly speechEngineKeySha256: string | null;
+  readonly realtime?: VoiceRealtimeConfig | null;
   readonly web: WebVoiceConfig | null;
 }
 
@@ -73,6 +89,10 @@ export interface WebVoiceConfig {
   readonly connectTimeoutMs: number;
   readonly scribeRedialCap: number;
   readonly idleMs: number;
+  readonly realtime?: {
+    readonly model: RealtimeModel;
+    readonly maxDurationSecs: number;
+  } | null;
 }
 
 export interface BrainConfig {
@@ -555,6 +575,7 @@ export function readVoiceConfig(env: Env): VoiceConfig {
       'MATE_SPEECH_ENGINE_KEY_SHA256 must be the hex SHA-256 of the API key, 64 hex digits',
     );
   }
+  const realtime = voiceRealtime(env);
   return {
     model: modelSpec(env, 'MATE_VOICE_MODEL', 'opencode-go/gpt-6-luna'),
     thinking: thinking(
@@ -564,13 +585,81 @@ export function readVoiceConfig(env: Env): VoiceConfig {
     timeoutMs: integer(env, 'MATE_VOICE_TIMEOUT_MS', 20_000, 1_000),
     fillerMs: integer(env, 'MATE_VOICE_FILLER_MS', 1_200, 0),
     speechEngineKeySha256: hash,
-    web: webVoice(env),
+    realtime,
+    web: webVoice(
+      env,
+      realtime
+        ? {
+            model: realtime.model,
+            maxDurationSecs: realtime.maxDurationSecs,
+          }
+        : null,
+    ),
   };
 }
 
 const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
 
-function webVoice(env: Env): WebVoiceConfig | null {
+function elevenLabsApi(env: Env): string {
+  const api = text(env, 'MATE_ELEVENLABS_API', 'https://api.elevenlabs.io');
+  if (!URL.canParse(api) || new URL(api).protocol !== 'https:') {
+    throw new ConfigError(
+      `MATE_ELEVENLABS_API must be an https URL, got ${api}`,
+    );
+  }
+  return api;
+}
+
+function voiceRealtime(env: Env): VoiceRealtimeConfig | null {
+  const rawModel = env.MATE_VOICE_REALTIME_MODEL?.trim();
+  if (!rawModel) return null;
+  if (!isRealtimeModel(rawModel)) {
+    throw new ConfigError(
+      `MATE_VOICE_REALTIME_MODEL must be one of ${REALTIME_MODELS.join(', ')}, got ${rawModel}`,
+    );
+  }
+  const keyFile = env.MATE_ELEVENLABS_KEY_FILE?.trim();
+  if (!keyFile) {
+    throw new ConfigError(
+      'MATE_ELEVENLABS_KEY_FILE is required when MATE_VOICE_REALTIME_MODEL is set',
+    );
+  }
+  const discordVoice = env.MATE_DISCORD_VOICE_ID?.trim();
+  const voiceKey = discordVoice ? 'MATE_DISCORD_VOICE_ID' : 'MATE_WEB_VOICE_ID';
+  const voiceId = discordVoice || env.MATE_WEB_VOICE_ID?.trim() || '';
+  if (!voiceId) {
+    throw new ConfigError(
+      'MATE_DISCORD_VOICE_ID or MATE_WEB_VOICE_ID is required when MATE_VOICE_REALTIME_MODEL is set',
+    );
+  }
+  if (!VOICE_ID.test(voiceId)) {
+    throw new ConfigError(`${voiceKey} must be a voice id, got ${voiceId}`);
+  }
+  const maxDurationSecs = integer(
+    env,
+    'MATE_VOICE_REALTIME_MAX_DURATION_SECS',
+    REALTIME_DEFAULT_MAX_DURATION_SECS,
+    60,
+  );
+  if (maxDurationSecs > 7_200) {
+    throw new ConfigError(
+      `MATE_VOICE_REALTIME_MAX_DURATION_SECS must be at most 7200, got ${maxDurationSecs}`,
+    );
+  }
+  return {
+    api: elevenLabsApi(env),
+    keyFile,
+    model: rawModel,
+    voiceId,
+    connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
+    maxDurationSecs,
+  };
+}
+
+function webVoice(
+  env: Env,
+  realtime: WebVoiceConfig['realtime'] = null,
+): WebVoiceConfig | null {
   const keyFile = env.MATE_ELEVENLABS_KEY_FILE?.trim();
   if (!keyFile) return null;
   const voiceId = required(env, 'MATE_WEB_VOICE_ID');
@@ -589,14 +678,8 @@ function webVoice(env: Env): WebVoiceConfig | null {
     }
     profileVoiceIds[id] = value;
   }
-  const api = text(env, 'MATE_ELEVENLABS_API', 'https://api.elevenlabs.io');
-  if (!URL.canParse(api) || new URL(api).protocol !== 'https:') {
-    throw new ConfigError(
-      `MATE_ELEVENLABS_API must be an https URL, got ${api}`,
-    );
-  }
   return {
-    api,
+    api: elevenLabsApi(env),
     keyFile,
     voiceId,
     profileVoiceIds,
@@ -604,6 +687,7 @@ function webVoice(env: Env): WebVoiceConfig | null {
     connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
     scribeRedialCap: integer(env, 'MATE_WEB_SCRIBE_REDIAL_CAP', 5, 0),
     idleMs: integer(env, 'MATE_WEB_CALL_IDLE_MS', 5 * 60_000, 1_000),
+    realtime,
   };
 }
 
