@@ -1,5 +1,7 @@
 import type { ToolRegistration } from '@earendil-works/pi-durable';
+import type { RealtimeToolDefinition } from '@repo/mate-voice-speech';
 import { type Static, type TSchema, Type } from 'typebox';
+import type { Log } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import { recallTools } from './recall.ts';
 import type { ThreadState } from './threads.ts';
@@ -149,6 +151,37 @@ export function voiceTools(
     }
   }
   return tools;
+}
+
+export function realtimeToolDefs(
+  tools: readonly VoiceTool[],
+): RealtimeToolDefinition[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters as Record<string, unknown>,
+  }));
+}
+
+export async function executeVoiceTool(
+  tools: readonly VoiceTool[],
+  name: string,
+  args: Record<string, unknown>,
+  log: Log,
+): Promise<string> {
+  const tool = tools.find((one) => one.name === name);
+  if (!tool) {
+    log.info('voice realtime: tool', { name, isError: true });
+    return `There is no tool named ${name}.`;
+  }
+  try {
+    const text = await tool.execute(args as never);
+    log.info('voice realtime: tool', { name, isError: false });
+    return text;
+  } catch (error) {
+    log.info('voice realtime: tool', { name, isError: true });
+    return `${name} failed: ${(error as Error).message}`;
+  }
 }
 
 function fromRegistration(tool: ToolRegistration): VoiceTool {

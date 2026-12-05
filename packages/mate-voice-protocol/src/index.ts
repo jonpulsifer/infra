@@ -20,6 +20,7 @@ export const CallState = z.object({
   ownerFrames: z.number().int().nonnegative(),
   resubscribes: z.number().int().nonnegative(),
   rejoins: z.number().int().nonnegative(),
+  realtime: z.boolean().optional(),
 });
 export type CallState = z.infer<typeof CallState>;
 
@@ -32,11 +33,13 @@ export const FromMate = z.discriminatedUnion('type', [
     guildId: snowflake,
     channelId: snowflake,
     ownerId: snowflake,
+    realtime: z.boolean().optional(),
   }),
   z.object({ type: z.literal('voice_state'), data: dispatch }),
   z.object({ type: z.literal('voice_server'), data: dispatch }),
   z.object({ type: z.literal('speak'), text: z.string(), final: z.boolean() }),
   z.object({ type: z.literal('announce'), text: z.string() }),
+  z.object({ type: z.literal('audio_end') }),
   z.object({ type: z.literal('stop_playback') }),
   z.object({ type: z.literal('leave') }),
   z.object({ type: z.literal('heartbeat') }),
@@ -57,6 +60,7 @@ export const FromBridge = z.discriminatedUnion('type', [
     type: z.literal('ready'),
     protocol: z.number().int(),
     version: z.string(),
+    realtime: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('gateway'),

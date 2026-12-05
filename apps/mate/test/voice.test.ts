@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { SpeechSocket } from '@repo/mate-voice-speech';
 import type { GatewaySendPayload } from 'discord-api-types/v10';
 import {
   CLOSE_PROTOCOL,
@@ -23,6 +24,7 @@ const BOT = '1509024936717455000';
 
 class FakeSocket implements LinkSocket {
   readonly frames: Record<string, unknown>[] = [];
+  sendBinary?: (pcm: Buffer | Uint8Array) => void;
   closed: { code: number; reason: string } | null = null;
   send(text: string): void {
     this.frames.push(JSON.parse(text));
@@ -694,5 +696,275 @@ describe('a mention', () => {
     expect(voiceCommand(`<@!${BOT}>  Leave `, BOT)).toBe('leave');
     expect(voiceCommand(`<@${BOT}> join us for dinner`, BOT)).toBeNull();
     expect(voiceCommand('join', BOT)).toBe('join');
+  });
+
+  test('runs Discord calls over ElevenLabs Realtime when flagged on and the bridge supports it', async () => {
+    const clock = new FakeClock();
+    const log = new RecordingLog();
+    const rtSockets: {
+      url: string;
+      readyState: number;
+      sent: Record<string, unknown>[];
+      onopen: ((e: Event) => void) | null;
+      onmessage: ((e: MessageEvent) => void) | null;
+      onclose: ((e: CloseEvent) => void) | null;
+      onerror: ((e: Event) => void) | null;
+      send: (t: string) => void;
+      close: (code?: number, reason?: string) => void;
+      open: () => void;
+      receive: (m: Record<string, unknown>) => void;
+    }[] = [];
+    const noTimer = (() => 0) as unknown as typeof setTimeout;
+    const voice = new Voice({
+      guildId: GUILD,
+      transcripts: false,
+      allowedUserIds: new Set([OWNER]),
+      allowedChannelIds: new Set([TEXT, VOICE]),
+      gateway: { send: async () => {} },
+      clock,
+      log,
+      post: async () => {},
+      member: async () => ({ name: 'Pat', username: 'pat', roles: ['Crew'] }),
+      realtime: {
+        api: 'https://api.test',
+        keyFile: '/nonexistent/key',
+        model: 'eleven_realtime_v1_max',
+        voiceId: 'OwnerVoice00001',
+        connectTimeoutMs: 50,
+        maxDurationSecs: 3_600,
+      },
+      realtimeReadKey: async () => 'rt-key',
+      realtimeConnect: (url) => {
+        const socket = {
+          url,
+          readyState: 0,
+          sent: [] as Record<string, unknown>[],
+          onopen: null as ((e: Event) => void) | null,
+          onmessage: null as ((e: MessageEvent) => void) | null,
+          onclose: null as ((e: CloseEvent) => void) | null,
+          onerror: null as ((e: Event) => void) | null,
+          send(t: string) {
+            this.sent.push(JSON.parse(t));
+          },
+          close(code?: number, reason?: string) {
+            this.readyState = 3;
+            this.onclose?.({
+              code: code ?? 1000,
+              reason: reason ?? '',
+            } as CloseEvent);
+          },
+          open() {
+            this.readyState = 1;
+            this.onopen?.({} as Event);
+          },
+          receive(m: Record<string, unknown>) {
+            this.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
+          },
+        };
+        rtSockets.push(socket);
+        queueMicrotask(() => socket.open());
+        return socket as unknown as SpeechSocket;
+      },
+      realtimeTimers: {
+        setTimer: noTimer,
+        clearTimer: (() => {}) as typeof clearTimeout,
+        setTicker: noTimer as unknown as typeof setInterval,
+        clearTicker: (() => {}) as typeof clearInterval,
+      },
+    });
+    const archived: [string, string, string][] = [];
+    voice.setWork({
+      threads: {
+        onMessage: async () => {},
+        stateOf: () => undefined,
+        adopt: () => {},
+      },
+      recall: null,
+      archiveLine: async (_id, owner, role, text) => {
+        archived.push([owner, role, text]);
+      },
+    });
+
+    const binaryOut: Buffer[] = [];
+    const bridgeSocket = new FakeSocket();
+    bridgeSocket.sendBinary = (pcm) => binaryOut.push(Buffer.from(pcm));
+    voice.attach(bridgeSocket);
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'ready',
+        protocol: 1,
+        version: '0.1.0',
+        realtime: true,
+      }),
+    );
+    voice.onGuildCreate([{ user_id: OWNER, channel_id: VOICE } as never]);
+    await voice.join(OWNER, TEXT);
+    expect(bridgeSocket.frames.find((f) => f.type === 'join')).toMatchObject({
+      type: 'join',
+      realtime: true,
+    });
+
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'state',
+        call: {
+          guildId: GUILD,
+          channelId: VOICE,
+          ownerId: OWNER,
+          status: 'ready',
+          ownerFrames: 0,
+          resubscribes: 0,
+          rejoins: 0,
+        },
+      }),
+    );
+    await Bun.sleep(5);
+    expect(rtSockets).toHaveLength(1);
+    const rt = rtSockets[0]!;
+    rt.receive({ type: 'session.created' });
+    expect(rt.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        model: 'eleven_realtime_v1_max',
+        audio: { output: { voice: 'OwnerVoice00001' } },
+      },
+    });
+    rt.receive({ type: 'session.updated' });
+
+    voice.receiveBinary(bridgeSocket, Buffer.alloc(4_800, 3));
+    expect(rt.sent.some((m) => m.type === 'input_audio_buffer.append')).toBe(
+      true,
+    );
+
+    rt.receive({ type: 'response.created' });
+    rt.receive({
+      type: 'response.output_audio.delta',
+      delta: Buffer.from([7, 8, 9, 10]).toString('base64'),
+    });
+    rt.receive({ type: 'response.output_audio.done' });
+    rt.receive({
+      type: 'response.output_audio_transcript.done',
+      transcript: '[calm] Ready.',
+    });
+    rt.receive({ type: 'response.done', response: { status: 'completed' } });
+    await Bun.sleep(5);
+
+    expect(binaryOut).toEqual([Buffer.from([7, 8, 9, 10])]);
+    expect(bridgeSocket.types()).toContain('audio_end');
+    expect(archived).toEqual([[OWNER, 'agent', 'Ready.']]);
+
+    rt.receive({ type: 'response.created' });
+    rt.receive({ type: 'input_audio_buffer.speech_started' });
+    expect(bridgeSocket.types()).toContain('stop_playback');
+    rt.receive({ type: 'response.done', response: { status: 'cancelled' } });
+
+    await voice.onVoiceStateUpdate({
+      user_id: FRIEND,
+      channel_id: VOICE,
+    } as never);
+    await Bun.sleep(5);
+    rt.sent.length = 0;
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'transcript',
+        speakerId: FRIEND,
+        text: 'hey rowbutt',
+        final: true,
+      }),
+    );
+    await Bun.sleep(5);
+    expect(
+      rt.sent.some(
+        (m) =>
+          m.type === 'conversation.item.create' &&
+          JSON.stringify(m).includes('Pat: hey rowbutt'),
+      ),
+    ).toBe(true);
+    const update = rt.sent.find((m) => m.type === 'session.update') as
+      | { session?: { tools?: { name: string }[] } }
+      | undefined;
+    expect(update?.session?.tools?.map((t) => t.name)).toEqual([
+      'channel_members',
+    ]);
+
+    const speaksBefore = bridgeSocket.frames.filter(
+      (f) => f.type === 'speak',
+    ).length;
+    rt.close(1006, 'lost');
+    voice.receiveBinary(bridgeSocket, Buffer.alloc(4_800, 1));
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'transcript',
+        speakerId: FRIEND,
+        text: 'still there?',
+        final: true,
+      }),
+    );
+    await Bun.sleep(5);
+    expect(rtSockets).toHaveLength(1);
+    expect(bridgeSocket.frames.filter((f) => f.type === 'speak').length).toBe(
+      speaksBefore,
+    );
+  });
+
+  test('adopts an existing non-realtime bridge call on Talk even when realtime is configured', async () => {
+    const { voice, link, from, state } = harness();
+    (
+      voice as unknown as { options: Record<string, unknown> }
+    ).options.realtime = {
+      api: 'https://api.test',
+      keyFile: '/nonexistent/key',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'OwnerVoice00001',
+      connectTimeoutMs: 50,
+      maxDurationSecs: 3_600,
+    };
+    voice.setLane({
+      async *reply() {
+        yield 'still on native';
+      },
+    });
+    const socket = await link();
+    await from(socket, state('ready'));
+    expect(voice.current?.realtime).toBeUndefined();
+    await from(socket, {
+      type: 'transcript',
+      speakerId: OWNER,
+      text: 'hello',
+      final: true,
+    });
+    await Bun.sleep(10);
+    expect(
+      socket.frames.some(
+        (f) => f.type === 'speak' && f.text === 'still on native',
+      ),
+    ).toBe(true);
+  });
+
+  test('falls back to Scribe+TTS when the bridge does not advertise realtime', async () => {
+    const { voice, link } = harness();
+    (
+      voice as unknown as { options: Record<string, unknown> }
+    ).options.realtime = {
+      api: 'https://api.test',
+      keyFile: '/nonexistent/key',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'OwnerVoice00001',
+      connectTimeoutMs: 50,
+      maxDurationSecs: 3_600,
+    };
+    const socket = await link();
+    voice.onGuildCreate([{ user_id: OWNER, channel_id: VOICE } as never]);
+    await voice.join(OWNER, TEXT);
+    expect(socket.frames.find((f) => f.type === 'join')).toEqual({
+      type: 'join',
+      guildId: GUILD,
+      channelId: VOICE,
+      ownerId: OWNER,
+    });
   });
 });

@@ -191,6 +191,9 @@ These are the constraints behind [how Rowbutt works](../how-it-works.md). Each b
 - The Scribe redial wait starts at one second, so a refused key does not use up the redial cap in a second. `packages/mate-voice-speech/src/scribe.ts`
 - Voice speech sessions log counts and codes, never audio or words. `packages/mate-voice-speech/src/scribe.ts`
 - Reply text goes to ElevenLabs at clause or sentence boundaries, never word by word. The server voices each piece as it arrives, and the intonation lives in the clause. `packages/mate-voice-speech/src/tts.ts`
+- `RealtimeSession` sends 100 ms silent PCM chunks on idle ticks, strips inline expressive tags such as `[happy]` from assistant transcripts, seeds prior assistant turns with `output_text`, and queues `conversation.item.create` plus `response.create` behind an active response so announcements never collide with an in-flight turn. `packages/mate-voice-speech/src/realtime.ts`
+- Discord Realtime mode negotiates per call through the bridge's `ready.realtime` capability and `join.realtime` flag, so `mate` and `mate-voice` can roll out in either order and fall back cleanly to Scribe plus TTS. `apps/mate/src/voice.ts`
+- Browser capture stays at 48 kHz and `web-call.ts` downsamples 2:1 to 24 kHz for Realtime, so toggling `MATE_VOICE_REALTIME_MODEL` never drifts against cached browser bundles. `apps/mate/src/web-call.ts`
 
 ## Web API
 

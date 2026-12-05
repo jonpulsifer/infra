@@ -41,6 +41,7 @@ export interface CallOptions {
   guildId: string;
   channelId: string;
   ownerId: string;
+  realtime?: boolean;
   adapter: RelayAdapter;
   log: Log;
   joinTimeoutMs: number;
@@ -81,6 +82,7 @@ export class Call {
       ownerFrames: this.ears?.frames ?? 0,
       resubscribes: this.ears?.resubscribes ?? 0,
       rejoins: this.rejoins,
+      ...(this.options.realtime ? { realtime: true } : {}),
     };
   }
 

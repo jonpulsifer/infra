@@ -219,7 +219,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         maxConcurrent: deps.config.maxConcurrent,
         maxSandboxes: deps.config.maxSandboxes,
         turnMinutes: Math.round(deps.config.sandbox.turnTimeoutMs / 60_000),
-        voiceModel: deps.config.voice.model,
+        voiceModel:
+          deps.config.voice.realtime?.model ?? deps.config.voice.model,
       },
     };
   };

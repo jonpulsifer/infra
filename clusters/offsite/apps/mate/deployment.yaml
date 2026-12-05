@@ -56,6 +56,8 @@ spec:
               value: "308072071949320204"
             - name: MATE_VOICE_MODEL
               value: opencode-go/gpt-6-luna
+            - name: MATE_VOICE_REALTIME_MODEL
+              value: eleven_realtime_v1_max
             - name: MATE_SPEECH_ENGINE_KEY_SHA256
               valueFrom:
                 secretKeyRef:

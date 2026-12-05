@@ -74,5 +74,32 @@ describe('protocol', () => {
       type: 'state',
       call: null,
     });
+    const realtimeReady = {
+      type: 'ready',
+      protocol: PROTOCOL_VERSION,
+      version: '0.1.0',
+      realtime: true,
+    } as const;
+    expect(decodeFromBridge(encode(realtimeReady))).toEqual(realtimeReady);
+    expect(
+      decodeFromMate(
+        encode({
+          type: 'join',
+          guildId: GUILD,
+          channelId: CHANNEL,
+          ownerId: OWNER,
+          realtime: true,
+        }),
+      ),
+    ).toEqual({
+      type: 'join',
+      guildId: GUILD,
+      channelId: CHANNEL,
+      ownerId: OWNER,
+      realtime: true,
+    });
+    expect(decodeFromMate(encode({ type: 'audio_end' }))).toEqual({
+      type: 'audio_end',
+    });
   });
 });

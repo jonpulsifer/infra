@@ -1,3 +1,5 @@
+export { downsample48kTo24k } from '@repo/mate-voice-speech';
+
 export function downmixToMono(stereo: Buffer): Buffer {
   const frames = Math.floor(stereo.length / 4);
   const mono = Buffer.alloc(frames * 2);
