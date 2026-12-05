@@ -47,25 +47,50 @@ describe('the talk socket', () => {
     expect(parseTalk('{"type":"ready"}')).toBeNull();
     expect(parseTalk('{"type":"other"}')).toBeNull();
     expect(parseTalk('nope')).toBeNull();
+    expect(
+      parseTalk('{"type":"tool","name":"weather_current","state":"running"}'),
+    ).toEqual({
+      type: 'tool',
+      name: 'weather_current',
+      state: 'running',
+    });
+    expect(parseTalk('{"type":"tool","name":"x","state":"bogus"}')).toBeNull();
   });
 
-  test('the transcript shows the partial heard text, then the final one', () => {
+  test('the transcript shows the partial heard text, active tool, and final reply', () => {
     let t = transcribe(emptyTranscript, {
       type: 'heard',
       text: 'turn on',
       final: false,
     });
-    expect(t).toMatchObject({ heard: 'turn on', heardFinal: false });
+    expect(t).toMatchObject({
+      heard: 'turn on',
+      heardFinal: false,
+      tool: null,
+    });
     t = transcribe(t, {
       type: 'heard',
       text: 'turn on the lights',
       final: true,
     });
+    t = transcribe(t, {
+      type: 'tool',
+      name: 'weather_current',
+      state: 'running',
+    });
+    expect(t.tool).toBe('weather current');
+    t = transcribe(t, {
+      type: 'tool',
+      name: 'weather_current',
+      state: 'done',
+    });
+    expect(t.tool).toBeNull();
     t = transcribe(t, { type: 'saying', text: 'Which room?' });
     expect(t).toEqual({
       heard: 'turn on the lights',
       heardFinal: true,
       saying: 'Which room?',
+      tool: null,
     });
     expect(transcribe(t, { type: 'hush' }).saying).toBe('');
   });

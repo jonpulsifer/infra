@@ -106,6 +106,12 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    - toFQDNs:
+        - matchName: api-public.cs-prod.leetify.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     - toEntities:
         - kube-apiserver
     - toEndpoints:

@@ -343,6 +343,7 @@ const voice = new Voice({
         .filter((name): name is string => Boolean(name)),
     };
   },
+  ownerName: (userId) => people?.onSurface('discord', userId)?.name ?? null,
 });
 let rolesOnce: Promise<Map<string, string>> | null = null;
 function guildRoles(): Promise<Map<string, string>> {

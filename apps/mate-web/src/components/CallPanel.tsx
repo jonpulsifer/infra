@@ -20,6 +20,9 @@ export function CallPanel({ state, transcript, onHangup }: Props) {
             <span className="who">You</span> {transcript.heard}
           </p>
         )}
+        {transcript.tool && (
+          <p className="call-tool">{`Using ${transcript.tool}…`}</p>
+        )}
         {transcript.saying && (
           <p className="saying">
             <span className="who">mate</span> {transcript.saying}

@@ -9,6 +9,7 @@ export {
   REALTIME_PATH,
   REALTIME_SAMPLE_RATE,
   type RealtimeCounts,
+  type RealtimeEagerness,
   RealtimeEvent,
   type RealtimeHistoryItem,
   type RealtimeModel,

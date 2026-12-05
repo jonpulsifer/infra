@@ -20,6 +20,7 @@ export const REALTIME_MODELS = [
   'eleven_realtime_v1_max',
 ] as const;
 export type RealtimeModel = (typeof REALTIME_MODELS)[number];
+export type RealtimeEagerness = 'low' | 'medium' | 'high' | 'auto';
 
 const SILENCE = Buffer.alloc(REALTIME_CHUNK_BYTES);
 const AUDIO_TAG = /\[[a-z][a-z\s-]{0,24}\]/gi;
@@ -64,6 +65,7 @@ export interface RealtimeHistoryItem {
 export interface RealtimeSessionPatch {
   readonly instructions?: string;
   readonly tools?: readonly RealtimeToolDefinition[];
+  readonly eagerness?: RealtimeEagerness;
 }
 
 export interface RealtimeSessionOptions {
@@ -74,6 +76,7 @@ export interface RealtimeSessionOptions {
   tools?: readonly RealtimeToolDefinition[];
   history?: readonly RealtimeHistoryItem[];
   language?: string;
+  eagerness?: RealtimeEagerness;
   maxDurationSecs?: number;
   sendSilence?: boolean;
   readKey(): Promise<string>;
@@ -92,6 +95,8 @@ export interface RealtimeSessionOptions {
   onUserTranscript?(text: string, final: boolean): void;
   onAgentTranscript?(text: string, final: boolean): void;
   onToolCall?(name: string, args: Record<string, unknown>): Promise<string>;
+  onToolStart?(name: string): void;
+  onToolEnd?(name: string, isError: boolean): void;
   onEnd(reason: string): void;
 }
 
@@ -195,6 +200,7 @@ export class RealtimeSession {
   private lastSentAt = 0;
   private initialUpdateSent = false;
   private dirtySession = false;
+  private dirtyEagerness = false;
   private configured = false;
   private responseActive = false;
   private responsePending = false;
@@ -208,6 +214,7 @@ export class RealtimeSession {
   private pendingTranscripts = new Map<string, PendingTranscript>();
   private instructions: string;
   private tools: readonly RealtimeToolDefinition[];
+  private eagerness: RealtimeEagerness;
   private ended = false;
   readonly counts: RealtimeCounts = {
     heardFrames: 0,
@@ -224,6 +231,7 @@ export class RealtimeSession {
   constructor(private readonly options: RealtimeSessionOptions) {
     this.instructions = options.instructions;
     this.tools = options.tools ?? [];
+    this.eagerness = options.eagerness ?? 'medium';
   }
 
   get open(): boolean {
@@ -332,13 +340,18 @@ export class RealtimeSession {
     if (patch.instructions !== undefined)
       this.instructions = patch.instructions;
     if (patch.tools !== undefined) this.tools = patch.tools;
+    if (patch.eagerness !== undefined) this.eagerness = patch.eagerness;
     if (!this.open) {
-      if (this.initialUpdateSent) this.dirtySession = true;
+      if (this.initialUpdateSent) {
+        this.dirtySession = true;
+        if (patch.eagerness !== undefined) this.dirtyEagerness = true;
+      }
       return;
     }
     this.sendSessionPatch(
       patch.instructions !== undefined ? this.instructions : undefined,
       patch.tools !== undefined ? this.tools : undefined,
+      patch.eagerness !== undefined ? this.eagerness : undefined,
     );
   }
 
@@ -387,8 +400,14 @@ export class RealtimeSession {
         if (!this.configured) {
           this.configured = true;
           if (this.dirtySession) {
+            const sendEagerness = this.dirtyEagerness;
             this.dirtySession = false;
-            this.sendSessionPatch(this.instructions, this.tools);
+            this.dirtyEagerness = false;
+            this.sendSessionPatch(
+              this.instructions,
+              this.tools,
+              sendEagerness ? this.eagerness : undefined,
+            );
           }
           this.seedHistory();
           this.lastSentAt = this.now();
@@ -524,6 +543,7 @@ export class RealtimeSession {
   private sendInitialUpdate(): void {
     this.initialUpdateSent = true;
     this.dirtySession = false;
+    this.dirtyEagerness = false;
     this.sendJson({
       type: 'session.update',
       session: {
@@ -539,7 +559,7 @@ export class RealtimeSession {
             transcription: { language: this.options.language ?? 'en' },
             turn_detection: {
               type: 'semantic_vad',
-              eagerness: 'medium',
+              eagerness: this.eagerness,
               create_response: true,
               interrupt_response: true,
             },
@@ -550,6 +570,7 @@ export class RealtimeSession {
           },
         },
         tools: wireTools(this.tools),
+        tool_choice: 'auto',
       },
     });
   }
@@ -557,13 +578,33 @@ export class RealtimeSession {
   private sendSessionPatch(
     instructions?: string,
     tools?: readonly RealtimeToolDefinition[],
+    eagerness?: RealtimeEagerness,
   ): void {
     this.sendJson({
       type: 'session.update',
       session: {
         type: 'realtime',
         ...(instructions !== undefined ? { instructions } : {}),
-        ...(tools !== undefined ? { tools: wireTools(tools) } : {}),
+        ...(tools !== undefined
+          ? {
+              tools: wireTools(tools),
+              ...(tools.length > 0 ? { tool_choice: 'auto' } : {}),
+            }
+          : {}),
+        ...(eagerness !== undefined
+          ? {
+              audio: {
+                input: {
+                  turn_detection: {
+                    type: 'semantic_vad',
+                    eagerness,
+                    create_response: true,
+                    interrupt_response: true,
+                  },
+                },
+              },
+            }
+          : {}),
       },
     });
   }
@@ -607,12 +648,16 @@ export class RealtimeSession {
   ): Promise<void> {
     this.runningTools = true;
     try {
-      for (const call of calls) {
-        if (this.ended || this.socket !== socket) return;
+      const execute = async (call: PendingToolCall) => {
         this.counts.toolCalls += 1;
+        if (!this.ended && this.socket === socket) {
+          this.options.onToolStart?.(call.name);
+        }
         let output: string;
+        let isError = false;
         if (!this.options.onToolCall) {
           output = `There is no tool named ${call.name}.`;
+          isError = true;
         } else {
           try {
             output = await this.options.onToolCall(
@@ -621,15 +666,26 @@ export class RealtimeSession {
             );
           } catch (error) {
             output = `${call.name} failed: ${(error as Error).message}`;
+            isError = true;
           }
         }
-        if (this.ended || this.socket !== socket) return;
+        if (!this.ended && this.socket === socket) {
+          this.options.onToolEnd?.(call.name, isError);
+        }
+        return { callId: call.callId, output };
+      };
+      const results =
+        calls.length === 1
+          ? [await execute(calls[0]!)]
+          : await Promise.all(calls.map(execute));
+      if (this.ended || this.socket !== socket) return;
+      for (const result of results) {
         this.sendJson({
           type: 'conversation.item.create',
           item: {
             type: 'function_call_output',
-            call_id: call.callId,
-            output,
+            call_id: result.callId,
+            output: result.output,
           },
         });
       }

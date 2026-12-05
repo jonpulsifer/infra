@@ -909,6 +909,12 @@ button {
   font-style: italic;
 }
 
+.call-tool {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
 .who {
   margin-right: 4px;
   font-size: 0.8rem;

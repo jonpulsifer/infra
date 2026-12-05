@@ -285,7 +285,14 @@ describe('a browser call', () => {
       await settle();
       h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
       await settle();
-      expect(seen[0]?.tools).toEqual(['start_task', 'task_status']);
+      expect(seen[0]?.tools).toEqual([
+        'start_task',
+        'task_status',
+        'current_time',
+        'roll_or_pick',
+        'set_timer',
+        'cancel_timer',
+      ]);
       expect(seen[0]?.prompt).toContain('browser voice call with Anna');
       expect(seen[0]?.prompt).toContain(direction);
       if (!voiceProfile) expect(seen[0]?.prompt).not.toContain('playful');
@@ -651,8 +658,8 @@ describe('a browser call on ElevenLabs Realtime', () => {
     call.end('hangup');
   });
 
-  test('clears lastHeard on new speech commit so mutating start_task never confirms off a stale yes', async () => {
-    const clock = new FakeClock();
+  test('runs Realtime start_task directly, emits tool activity events, and supports timers and memory', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-05T22:00:00Z'));
     const log = new RecordingLog();
     const sockets: FakeSpeechSocket[] = [];
     const noTimer = (() => 0) as unknown as typeof setTimeout;
@@ -690,6 +697,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
         },
         threadState: () => 'turn',
         recall: null,
+        memory: () => 'Check Halifax before deploying.',
         now: () => clock.now(),
       },
       transcript: () => {},
@@ -698,14 +706,14 @@ describe('a browser call on ElevenLabs Realtime', () => {
     await settle();
     const rt = sockets[0]!;
     rt.receive({ type: 'session.created' });
+    const init = rt.sent[0] as { session?: { instructions?: string } };
+    expect(init.session?.instructions).toContain(
+      'Check Halifax before deploying.',
+    );
+    expect(init.session?.instructions).toContain('Counter-Strike 2');
+    expect(init.session?.instructions).toContain('Verdansk');
     rt.receive({ type: 'session.updated' });
 
-    rt.receive({ type: 'input_audio_buffer.committed', item_id: 'u1' });
-    rt.receive({
-      type: 'conversation.item.input_audio_transcription.completed',
-      item_id: 'u1',
-      transcript: 'yes reboot the router',
-    });
     rt.receive({ type: 'response.created' });
     rt.receive({
       type: 'response.function_call_arguments.done',
@@ -715,40 +723,41 @@ describe('a browser call on ElevenLabs Realtime', () => {
     });
     rt.receive({ type: 'response.done', response: { status: 'completed' } });
     await settle();
-    expect(started).toEqual([]);
+    expect(started).toEqual(['reboot the router']);
+    expect(browser.of('tool')).toEqual([
+      { type: 'tool', name: 'start_task', state: 'running' },
+      { type: 'tool', name: 'start_task', state: 'done' },
+    ]);
 
-    rt.receive({ type: 'input_audio_buffer.committed', item_id: 'u2' });
-    rt.receive({
-      type: 'conversation.item.input_audio_transcription.failed',
-      item_id: 'u2',
-    });
     rt.receive({ type: 'response.created' });
     rt.receive({
       type: 'response.function_call_arguments.done',
       call_id: 'c2',
-      name: 'start_task',
-      arguments: JSON.stringify({ task: 'reboot the router' }),
+      name: 'set_timer',
+      arguments: JSON.stringify({ seconds: 15, label: 'defuse' }),
     });
     rt.receive({ type: 'response.done', response: { status: 'completed' } });
     await settle();
-    expect(started).toEqual([]);
-
-    rt.receive({ type: 'input_audio_buffer.committed', item_id: 'u3' });
-    rt.receive({
-      type: 'conversation.item.input_audio_transcription.completed',
-      item_id: 'u3',
-      transcript: 'yes go ahead',
-    });
     rt.receive({ type: 'response.created' });
-    rt.receive({
-      type: 'response.function_call_arguments.done',
-      call_id: 'c3',
-      name: 'start_task',
-      arguments: JSON.stringify({ task: 'reboot the router' }),
-    });
     rt.receive({ type: 'response.done', response: { status: 'completed' } });
-    await settle();
-    expect(started).toEqual(['reboot the router']);
+    rt.sent.length = 0;
+    await clock.advance(15_000);
+    expect(rt.sent).toEqual([
+      {
+        type: 'conversation.item.create',
+        item: {
+          type: 'message',
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: '[timer] Timer "defuse" is up. Tell Anna briefly.',
+            },
+          ],
+        },
+      },
+      { type: 'response.create' },
+    ]);
     call.end('hangup');
   });
 });

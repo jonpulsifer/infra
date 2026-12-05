@@ -542,4 +542,146 @@ describe('RealtimeSession', () => {
     expect(cleared).toContain(77);
     expect(ended).toEqual(['stopped', 'stopped']);
   });
+
+  test('supports custom initial eagerness, dynamic eagerness updates, tool_choice, and concurrent tool calls', async () => {
+    const sockets: FakeSocket[] = [];
+    const events: string[] = [];
+    const resolvers = new Map<string, (value: string) => void>();
+    const session = new RealtimeSession({
+      api: 'https://api.test',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'voice123456',
+      instructions: 'Be brief.',
+      eagerness: 'low',
+      tools: [
+        {
+          name: 'weather_current',
+          description: 'Weather',
+          parameters: { type: 'object', properties: {} },
+        },
+        {
+          name: 'current_time',
+          description: 'Time',
+          parameters: { type: 'object', properties: {} },
+        },
+      ],
+      readKey: async () => 'k',
+      connect: (url, headers) => {
+        const socket = new FakeSocket(url, headers);
+        sockets.push(socket);
+        return socket as unknown as SpeechSocket;
+      },
+      playback: new FakePlayback(),
+      log: quiet,
+      connectTimeoutMs: 50,
+      setTimer: noTimer,
+      clearTimer: noClear,
+      setTicker: noTimer as unknown as typeof setInterval,
+      clearTicker: noClear as unknown as typeof clearInterval,
+      onToolStart: (name) => events.push(`start:${name}`),
+      onToolEnd: (name, isError) => events.push(`end:${name}:${isError}`),
+      onToolCall: (name) => {
+        if (name === 'current_time') {
+          return Promise.reject(new Error('clock error'));
+        }
+        return new Promise((resolve) => {
+          resolvers.set(name, resolve);
+        });
+      },
+      onEnd: () => {},
+    });
+
+    await session.start();
+    const socket = sockets[0]!;
+    socket.open();
+    socket.receive({ type: 'session.created' });
+    expect(socket.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        tool_choice: 'auto',
+        audio: {
+          input: {
+            turn_detection: { type: 'semantic_vad', eagerness: 'low' },
+          },
+        },
+      },
+    });
+    socket.receive({ type: 'session.updated' });
+    socket.sent.length = 0;
+
+    session.updateSession({ eagerness: 'medium' });
+    expect(socket.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        type: 'realtime',
+        audio: {
+          input: {
+            turn_detection: {
+              type: 'semantic_vad',
+              eagerness: 'medium',
+              create_response: true,
+              interrupt_response: true,
+            },
+          },
+        },
+      },
+    });
+    socket.sent.length = 0;
+
+    socket.receive({ type: 'response.created' });
+    socket.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c1',
+      name: 'weather_current',
+      arguments: '{}',
+    });
+    socket.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c2',
+      name: 'current_time',
+      arguments: '{}',
+    });
+    socket.receive({
+      type: 'response.done',
+      response: { status: 'completed' },
+    });
+    await Promise.resolve();
+
+    expect(events).toEqual([
+      'start:weather_current',
+      'start:current_time',
+      'end:current_time:true',
+    ]);
+    resolvers.get('weather_current')?.('clear, 4 C');
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toEqual([
+      'start:weather_current',
+      'start:current_time',
+      'end:current_time:true',
+      'end:weather_current:false',
+    ]);
+    expect(socket.sent).toEqual([
+      {
+        type: 'conversation.item.create',
+        item: {
+          type: 'function_call_output',
+          call_id: 'c1',
+          output: 'clear, 4 C',
+        },
+      },
+      {
+        type: 'conversation.item.create',
+        item: {
+          type: 'function_call_output',
+          call_id: 'c2',
+          output: 'current_time failed: clock error',
+        },
+      },
+      { type: 'response.create' },
+    ]);
+    session.stop();
+  });
 });

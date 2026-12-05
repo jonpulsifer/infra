@@ -15,6 +15,12 @@ import type { WebVoiceConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
+import {
+  formatVoiceClock,
+  GAMING_COACH_CONTEXT,
+  REALTIME_TOOL_GUIDANCE,
+  RIDE_OR_DIE_VOICE_TONE,
+} from './voice-lane.ts';
 import { VOICE_PROFILES, type VoiceProfile } from './voice-profiles.ts';
 import { Talk } from './voice-talk.ts';
 import {
@@ -23,6 +29,7 @@ import {
   realtimeToolDefs,
   START_TASK_TOOL,
   type StartedTask,
+  VoiceTimers,
   type VoiceTool,
   type VoiceWork,
   voiceTools,
@@ -39,6 +46,7 @@ export type ToBrowser =
   | { type: 'ready'; thread: string }
   | { type: 'heard'; text: string; final: boolean }
   | { type: 'saying'; text: string }
+  | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -55,7 +63,9 @@ export interface CallSocket {
   close(code: number, reason: string): void;
 }
 
-export type CallWork = Omit<VoiceWork, 'people'>;
+export type CallWork = Omit<VoiceWork, 'people'> & {
+  readonly memory?: () => string;
+};
 
 export interface WebCallCounts {
   framesIn: number;
@@ -87,15 +97,34 @@ export function webVoicePrompt(
   name: string,
   voiceProfile?: VoiceProfile | null,
   realtime = false,
+  extra?: { nowMs?: number; memory?: string | null },
 ): string {
   const direction = voiceProfile
-    ? ` ${VOICE_PROFILES[voiceProfile].direction}`
-    : '';
-  const intro = realtime
-    ? `You are mate, speaking live in a realtime browser voice call with ${name}, who is part of the household this homelab belongs to.`
-    : `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.`;
-  return `${intro}
-Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.${direction}
+    ? VOICE_PROFILES[voiceProfile].direction
+    : null;
+  if (realtime) {
+    const memory = extra?.memory?.trim();
+    const clippedMemory = memory
+      ? `Lab memory:\n${memory.slice(0, 2_000)}`
+      : null;
+    const intro = `You are Rowbutt, speaking live in a realtime browser voice call with ${name}, who is part of the household this homelab belongs to.`;
+    const tone = direction ?? RIDE_OR_DIE_VOICE_TONE;
+    const taskLine =
+      'For multi-step repo, cluster, or coding work that needs a sandbox, call start_task directly rather than asking first (only check briefly aloud before clearly destructive or irreversible changes). Acknowledge in a few words once started, and speak the actual outcome aloud when task_status or a task result arrives.';
+    return [
+      intro,
+      tone,
+      direction ? null : GAMING_COACH_CONTEXT,
+      formatVoiceClock(extra?.nowMs ?? Date.now()),
+      `${REALTIME_TOOL_GUIDANCE} ${taskLine}`,
+      clippedMemory,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  const suffix = direction ? ` ${direction}` : '';
+  return `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
+Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.${suffix}
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
@@ -145,6 +174,7 @@ export class WebCall {
   private readonly realtime: RealtimeSession | null = null;
   private readonly activeTools: readonly VoiceTool[] = [];
   private readonly started: StartedTask[] = [];
+  private readonly voiceTimers: VoiceTimers;
   private partial: Buffer = Buffer.alloc(0);
   private saying = '';
   private lastHeard = '';
@@ -162,6 +192,18 @@ export class WebCall {
   constructor(private readonly options: WebCallOptions) {
     const { config, connect, readKey, log, person, clock, timers } = options;
     this.lastActivity = clock.now();
+    this.voiceTimers = new VoiceTimers(clock, (label) => {
+      if (this.ended) return;
+      this.lastActivity = clock.now();
+      if (this.realtime) {
+        this.realtime.inject(
+          `[timer] Timer "${label}" is up. Tell ${person.name} briefly.`,
+          true,
+        );
+      } else {
+        void this.talk?.announce(`timer: ${label}`, `Timer "${label}" is up.`);
+      }
+    });
     const voiceId =
       (options.voiceProfile
         ? config.profileVoiceIds[options.voiceProfile]
@@ -173,13 +215,16 @@ export class WebCall {
       this.send(pcm);
     });
     if (config.realtime) {
-      const tools = this.tools(() => this.lastHeard);
+      const tools = this.tools(() => this.lastHeard, true);
       this.activeTools = tools;
       this.realtime = new RealtimeSession({
         api: config.api,
         model: config.realtime.model,
         voiceId,
-        instructions: webVoicePrompt(person.name, options.voiceProfile, true),
+        instructions: webVoicePrompt(person.name, options.voiceProfile, true, {
+          nowMs: clock.now(),
+          memory: options.work?.memory?.() ?? null,
+        }),
         tools: realtimeToolDefs(tools),
         history: options.history ?? [],
         maxDurationSecs: config.realtime.maxDurationSecs,
@@ -218,6 +263,22 @@ export class WebCall {
           this.saying = final ? '' : text;
           this.sendJson({ type: 'saying', text });
           if (final) options.transcript('agent', text);
+        },
+        onToolStart: (name) => {
+          if (!this.ended) {
+            this.lastActivity = clock.now();
+            this.sendJson({ type: 'tool', name, state: 'running' });
+          }
+        },
+        onToolEnd: (name, isError) => {
+          if (!this.ended) {
+            this.lastActivity = clock.now();
+            this.sendJson({
+              type: 'tool',
+              name,
+              state: isError ? 'error' : 'done',
+            });
+          }
         },
         onToolCall: async (name, args) => {
           if (name === START_TASK_TOOL) {
@@ -350,6 +411,7 @@ export class WebCall {
     this.ended = true;
     if (this.idleTimer) this.options.clock.cancel(this.idleTimer);
     this.idleTimer = null;
+    this.voiceTimers.stop();
     this.talk?.stop();
     this.scribe?.stop();
     this.tts?.stop();
@@ -376,21 +438,25 @@ export class WebCall {
   private async startRealtime(): Promise<void> {
     const realtime = this.realtime;
     if (!realtime || this.ended) return;
-    const { person, instructions, voiceProfile } = this.options;
+    const { person, instructions, voiceProfile, clock, work } = this.options;
     const prefs = await instructions
       ?.context('web', person.id)
       .catch(() => null);
     if (this.ended) return;
     if (prefs) {
+      const base = webVoicePrompt(person.name, voiceProfile, true, {
+        nowMs: clock.now(),
+        memory: work?.memory?.() ?? null,
+      });
       realtime.updateSession({
-        instructions: `${webVoicePrompt(person.name, voiceProfile, true)}\n\n${prefs}`,
+        instructions: `${base}\n\n${prefs}`,
       });
     }
     await realtime.start();
   }
 
   private async handleRealtimeCommand(text: string): Promise<void> {
-    const { instructions, person, voiceProfile } = this.options;
+    const { instructions, person, voiceProfile, clock, work } = this.options;
     if (!instructions || !this.realtime || this.ended) return;
     const acknowledgement = await instructions
       .command('web', person.id, text)
@@ -400,7 +466,10 @@ export class WebCall {
       .context('web', person.id)
       .catch(() => null);
     if (this.ended) return;
-    const base = webVoicePrompt(person.name, voiceProfile, true);
+    const base = webVoicePrompt(person.name, voiceProfile, true, {
+      nowMs: clock.now(),
+      memory: work?.memory?.() ?? null,
+    });
     this.realtime.updateSession({
       instructions: prefs ? `${base}\n\n${prefs}` : base,
     });
@@ -413,11 +482,17 @@ export class WebCall {
     );
   }
 
-  private tools(lastHeard: () => string): VoiceTool[] {
+  private tools(lastHeard: () => string, realtime = false): VoiceTool[] {
     const { work, person } = this.options;
     if (!work) return [];
     return voiceTools(
-      { ...work, people: async () => `Only ${person.name} is on this call.` },
+      {
+        ...work,
+        ownerName: work.ownerName ?? person.name,
+        realtime,
+        timers: this.voiceTimers,
+        people: async () => `Only ${person.name} is on this call.`,
+      },
       {
         lastHeard,
         started: this.started,

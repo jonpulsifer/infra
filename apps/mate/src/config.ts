@@ -7,6 +7,7 @@ import {
   type RealtimeModel,
 } from '@repo/mate-voice-speech';
 import { TTL_MS } from './lease.ts';
+import { LEETIFY_API_DEFAULT } from './leetify.ts';
 import {
   isVoiceProfile,
   VOICE_PROFILES,
@@ -36,6 +37,7 @@ export interface Config {
   readonly sandbox: SandboxConfig;
   readonly brain: BrainConfig;
   readonly voice: VoiceConfig;
+  readonly leetify?: LeetifyConfig | null;
   readonly githubApp: GithubAppConfig | null;
   readonly sshKeyFile: string | null;
   readonly talosconfigFile: string | null;
@@ -45,6 +47,11 @@ export interface Config {
   readonly dreamsChannel: 'web' | null;
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
+}
+
+export interface LeetifyConfig {
+  readonly api: string;
+  readonly keyFile: string;
 }
 
 export interface WebConfig {
@@ -691,6 +698,16 @@ function webVoice(
   };
 }
 
+function leetify(env: Env): LeetifyConfig | null {
+  const keyFile = env.MATE_LEETIFY_KEY_FILE?.trim();
+  if (!keyFile) return null;
+  const api = text(env, 'MATE_LEETIFY_API', LEETIFY_API_DEFAULT);
+  if (!URL.canParse(api) || new URL(api).protocol !== 'https:') {
+    throw new ConfigError(`MATE_LEETIFY_API must be an https URL, got ${api}`);
+  }
+  return { api, keyFile };
+}
+
 export function readWebConfig(env: Env): WebConfig {
   return {
     port: integer(env, 'MATE_WEB_PORT', 8081),
@@ -732,6 +749,7 @@ export function readConfig(env: Env): Config {
     sandbox,
     brain: readBrainConfig(env),
     voice: readVoiceConfig(env),
+    leetify: leetify(env),
     githubApp: githubApp(env, sandbox.checkoutRepo),
     sshKeyFile: env.MATE_SSH_KEY_FILE?.trim() || null,
     talosconfigFile: env.MATE_TALOSCONFIG_FILE?.trim() || null,
