@@ -28,6 +28,7 @@ import {
   slackSessionStopped,
   slackSurface,
   slackWeb,
+  slackWebReply,
   TITLE_CADENCE_MS,
 } from '../src/slack.ts';
 import {
@@ -1528,6 +1529,31 @@ describe('a Web API call', () => {
       return Response.json({ ok: true, ts: TS });
     }) as unknown as typeof fetch;
     expect(await web().postRoot(CHANNEL, 'daily check')).toBe(TS);
+  });
+
+  test('labels and escapes a web reply and accepts its author metadata only from mate', async () => {
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      expect(url).toEndWith('chat.postMessage');
+      const body = JSON.parse(init.body as string);
+      expect(body).toMatchObject({
+        channel: CHANNEL,
+        thread_ts: TS,
+        unfurl_links: false,
+      });
+      expect(body.text).toContain('Sent from mate web');
+      expect(body.text).toContain('&lt;!channel&gt;');
+      const message = { ts: TS, bot_id: BOT, ...body };
+      expect(slackWebReply(message, BOT)).toEqual({
+        authorId: OWNER,
+        content: '<!channel> hello',
+      });
+      expect(slackWebReply({ ...message, bot_id: 'BOTHER' }, BOT)).toBeNull();
+      expect(
+        slackWebReply({ ...message, metadata: undefined }, BOT),
+      ).toBeNull();
+      return Response.json({ ok: true, ts: TS });
+    }) as unknown as typeof fetch;
+    expect(await web().post(CHANNEL, TS, '<!channel> hello', OWNER)).toBe(TS);
   });
 
   test('looks up a thread root through channel history without reading its replies', async () => {

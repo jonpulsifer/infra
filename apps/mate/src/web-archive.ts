@@ -10,6 +10,11 @@ export interface WebArchive {
     limit: number,
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }>;
   title(row: ThreadRow): Promise<string>;
+  sendSlack?(
+    row: ThreadRow,
+    personId: string,
+    text: string,
+  ): Promise<{ id: string; authorId: string } | null>;
 }
 
 export interface ArchiveSource {
@@ -20,6 +25,7 @@ export interface ArchiveSource {
     limit: number,
   ): Promise<HistoryMessage[]>;
   title?(row: ThreadRow): string;
+  postFromWeb?(row: ThreadRow, authorId: string, text: string): Promise<string>;
   botId: string;
 }
 
@@ -40,6 +46,24 @@ export class OwnerArchive implements WebArchive {
     } catch {
       return false;
     }
+  }
+
+  async sendSlack(
+    row: ThreadRow,
+    personId: string,
+    text: string,
+  ): Promise<{ id: string; authorId: string } | null> {
+    const source = this.sources.get('slack');
+    const authorId = this.identities.get('slack');
+    if (
+      row.ref.surface !== 'slack' ||
+      personId !== this.owner ||
+      !source?.postFromWeb ||
+      !authorId
+    )
+      return null;
+    const id = await source.postFromWeb(row, authorId, text);
+    return { id, authorId };
   }
 
   async page(

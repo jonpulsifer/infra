@@ -46,12 +46,16 @@ export function Chat({
   onTurnEnd,
   onError,
 }: Props) {
-  const busy = thread?.state === 'running' || thread?.state === 'queued';
+  const slack = thread?.source === 'slack';
+  const readOnly = Boolean(thread?.source) && !slack;
+  const busy =
+    !thread?.source &&
+    (thread?.state === 'running' || thread?.state === 'queued');
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
     thread?.id ?? null,
     busy,
     onTurnEnd,
-    Boolean(thread?.source),
+    thread?.source,
   );
   const list = useMemo(() => items(view), [view]);
 
@@ -64,8 +68,7 @@ export function Chat({
         onError(refused);
         throw new MessageNotSentError(refused);
       }
-      if (thread?.source)
-        throw new MessageNotSentError('This history is read-only.');
+      if (readOnly) throw new MessageNotSentError('This history is read-only.');
       if (!text && attachments.length === 0) return;
       const body = {
         text,
@@ -82,7 +85,7 @@ export function Chat({
           );
           return;
         }
-        awaiting(true);
+        if (!slack) awaiting(true);
         const sent = await api.send(thread.id, body);
         if (sent) add(sent);
       } catch (error) {
@@ -91,7 +94,17 @@ export function Chat({
         throw new MessageNotSentError(reason(error));
       }
     },
-    [thread, profile, model, onCreated, onError, awaiting, add],
+    [
+      thread,
+      profile,
+      model,
+      onCreated,
+      onError,
+      awaiting,
+      add,
+      slack,
+      readOnly,
+    ],
   );
 
   const onCancel = useCallback(async () => {
@@ -107,7 +120,7 @@ export function Chat({
     messages: list,
     convertMessage: toThreadMessage,
     isRunning: isRunning(view),
-    isDisabled: Boolean(thread?.source),
+    isDisabled: readOnly,
     hasEarlier,
     onLoadEarlier: loadEarlier,
     onNew,
@@ -142,13 +155,18 @@ export function Chat({
                 {view.notice}
               </p>
             )}
-            {thread?.source ? (
+            {readOnly ? (
               <p className="notice-line">
-                This {thread.source} history is read-only.
+                This {thread?.source} history is read-only.
               </p>
             ) : (
               <>
-                {thread?.state === 'closed' && (
+                {slack && (
+                  <p className="notice-line">
+                    Replies are posted to Slack as sent from web chat.
+                  </p>
+                )}
+                {!slack && thread?.state === 'closed' && (
                   <p className="notice-line">
                     Send a message to reopen this thread.
                   </p>
