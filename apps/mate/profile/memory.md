@@ -1,6 +1,6 @@
 # Memory
 
-What Rowbutt has learned, one fact a line in the present tense, with the date it was learned and the file it belongs to when there is one. The nightly dream adds, corrects and prunes these lines, and the owner reviews each change as a pull request. Every profile and the owner's local pi read this file into the system prompt, so it holds facts about the lab and how the owner works, never a capability, a credential or a private detail. Keep it under 120 lines.
+What Rowbutt has learned, one fact a line in the present tense, with the date it was learned and the file it belongs to when there is one. This file seeds mate's shared memory and supplies the owner's local pi memory. Admin edits in the web app do not update this file. It holds facts about the lab and how the owner works, never a capability, a credential or a private detail. Keep it under 120 lines.
 
 ## How the owner works
 

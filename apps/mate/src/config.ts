@@ -36,7 +36,7 @@ export interface Config {
   readonly slack: SlackConfig | null;
   readonly custodianChannel: string | null;
   readonly responderChannel: string | null;
-  readonly dreamsChannel: string | null;
+  readonly dreamsChannel: 'web' | null;
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
 }
@@ -622,7 +622,10 @@ export function readConfig(env: Env): Config {
   refuseRenamed(env);
   const custodianChannel = jobDestination(env, 'MATE_CUSTODIAN_CHANNEL');
   const responderChannel = slackChannel(env, 'MATE_RESPONDER_CHANNEL');
-  const dreamsChannel = jobDestination(env, 'MATE_DREAMS_CHANNEL');
+  const dreamsChannel = env.MATE_DREAMS_CHANNEL?.trim() || null;
+  if (dreamsChannel !== null && dreamsChannel !== 'web') {
+    throw new ConfigError('MATE_DREAMS_CHANNEL must be web or unset');
+  }
   const sandbox = readSandboxConfig(env);
   return {
     token: required(env, 'DISCORD_TOKEN'),

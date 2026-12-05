@@ -7,15 +7,19 @@ export interface MateSettings {
   readonly voiceTranscripts: boolean;
   readonly custodianEnabled: boolean;
   readonly dreamsEnabled: boolean;
+  readonly dreamMemory: string;
   readonly chatgptPausedUntil: number | null;
 }
 
 export type SettingKey = keyof MateSettings;
 
+const DreamMemorySchema = z.string().trim().max(16_000);
+
 const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   voiceTranscripts: z.boolean(),
   custodianEnabled: z.boolean(),
   dreamsEnabled: z.boolean(),
+  dreamMemory: DreamMemorySchema,
   chatgptPausedUntil: z.number().int().positive().nullable(),
 };
 
@@ -23,6 +27,7 @@ export const EditableSettingsSchema = z.strictObject({
   voiceTranscripts: z.boolean().optional(),
   custodianEnabled: z.boolean().optional(),
   dreamsEnabled: z.boolean().optional(),
+  dreamMemory: DreamMemorySchema.optional(),
 });
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;

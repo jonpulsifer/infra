@@ -417,6 +417,20 @@ describe('each profile', () => {
     expect(all.custodian).toEqual(all.operator as SystemPrompts);
   });
 
+  test('reads the latest shared memory without rebuilding the profile', async () => {
+    let memory = 'A seed fact.';
+    const prompts = await loadSystemPrompts(
+      { ...OPTIONS, root: REPO, log: new RecordingLog(), memory: () => memory },
+      PROFILES.values(),
+    );
+    expect(prompts.operator?.web).toContain('A seed fact.');
+    memory = 'A reviewed replacement.';
+    expect(prompts.operator?.web).toContain('A reviewed replacement.');
+    expect(prompts.dreamer?.web).not.toContain('A seed fact.');
+    memory = '';
+    expect(prompts.operator?.web).not.toContain(MEMORY_HEADING);
+  });
+
   test('orders the persona, preamble, owner rules, overrides, AGENTS.md, memory and skills', async () => {
     const persona = await repoText(PERSONA_FILE);
     const { all } = await load(REPO);

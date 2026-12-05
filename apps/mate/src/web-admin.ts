@@ -31,6 +31,7 @@ export interface AdminOverview {
     readonly voiceTranscripts: boolean;
     readonly custodianEnabled: boolean;
     readonly dreamsEnabled: boolean;
+    readonly dreamMemory: string;
   };
   readonly channels: {
     readonly web: {
@@ -173,6 +174,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         voiceTranscripts: current.voiceTranscripts,
         custodianEnabled: current.custodianEnabled,
         dreamsEnabled: current.dreamsEnabled,
+        dreamMemory: current.dreamMemory,
       },
       channels: {
         web: {

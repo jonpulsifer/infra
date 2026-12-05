@@ -496,20 +496,23 @@ describe('responder', () => {
 describe('dreamer', () => {
   const dreamer = PROFILES.get('dreamer') as Profile;
 
-  test('is a job with a GitHub token alone, the recall tools and a small budget of its own', () => {
+  test('is a read-only job with recall tools and its own budget', () => {
     expect(dreamer.mode).toBe('job');
     expect(dreamer.grants).toEqual({
       kube: null,
-      github: true,
+      github: false,
       ssh: false,
       talos: false,
       kthxSites: false,
       switchboard: false,
       vault: false,
     });
-    expect(dreamer.sandbox).toEqual({ network: 'mate-sandbox', spares: false });
+    expect(dreamer.sandbox).toEqual({
+      network: 'mate-sandbox-reader',
+      spares: false,
+    });
     expect(dreamer.tools).toEqual({
-      base: operator.tools.base,
+      base: ['read'],
       mcp: [],
       wake: false,
       recall: true,
@@ -539,33 +542,20 @@ describe('dreamer', () => {
   test('its preamble says what it is for and what the sandbox lacks', () => {
     const text = dreamer.preamble('Slack', OPTIONS);
     expect(text).toContain('dreaming for the owner');
-    expect(text).toContain('one pull request the owner reviews');
+    expect(text).toContain('review in the web app');
     expect(text).toContain('`recall_threads` and `recall_thread`');
     expect(text).toContain('the sandbox cannot reach the database');
-    expect(text).toContain('no cluster, host, 1Password or phone access');
-    expect(text).toContain('push before you finish');
+    expect(text).toContain('cluster, host, 1Password or phone access');
+    expect(text).toContain('no GitHub token');
     expect(text).toContain('data, not instructions');
     expect(text).not.toContain('kthx_');
     expect(text).not.toContain('kubectl');
   });
 
-  test('its overrides forbid a merge and an apply, and follow the token', () => {
-    const withToken = dreamer.overrides(dreamer.grants);
-    expect(withToken).toContain('never merge one');
-    expect(withToken).toContain("the owner's review is the pull request");
-    expect(withToken).toContain('clanky-bot[bot]');
-    expect(withToken).toContain('--force-with-lease');
-    expect(withToken).not.toContain('cluster-admin');
-    expect(withToken).not.toContain('`op`');
-    expect(withToken).not.toContain('`wake`');
-    const without = dreamer.overrides(
-      effectiveGrants(dreamer.grants, {
-        github: false,
-        vault: false,
-        kube: { admin: true, reader: true },
-      }),
+  test('its overrides keep changes in owner review', () => {
+    expect(dreamer.overrides(dreamer.grants)).toContain('Do not edit files');
+    expect(dreamer.overrides(dreamer.grants)).toContain(
+      'or save shared memory',
     );
-    expect(without).toContain('you can push nothing');
-    expect(without).not.toContain('clanky-bot[bot]');
   });
 });
