@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:b3576f421f8c2fb22a500f8cacc730f9fcbc3ebdd9a94dd962d0e0f662385257
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:9c608260cea9794f920a617641914e6bc0a7019c1a21c395c7dd1198810bae3a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -83,11 +83,11 @@ spec:
             - name: MATE_SLACK_ALLOWED_CHANNEL_IDS
               value: CARBAMA05,C062BS4GADR,C0CKRP9DPRB
             - name: MATE_CUSTODIAN_CHANNEL
-              value: C062BS4GADR
+              value: web
             - name: MATE_ALERTMANAGER_TOKEN_FILE
               value: /var/run/mate/alertmanager/token
             - name: MATE_DREAMS_CHANNEL
-              value: C062BS4GADR
+              value: web
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES

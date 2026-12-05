@@ -4,13 +4,13 @@
     "os": "talos",
     "workload": "general",
     "template": "provision",
-    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:0cb55852980771a3f85c51d273b0a01d48261c02f5dd1a847c0f289ca108d1cf",
+    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:7ea527c2a0ac1e496fb44180e80c06e8ccb0626ccc3d89c5932410b5d252311e",
     "policy_profile": "talos",
     "secure_boot": true,
     "payload_kind": "talos-machineconfig",
     "reattest": true,
-    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.5-46983256706/metal-amd64-secureboot.raw.zst",
-    "image_digest": "sha256:15c050a87b8b99440d2f410598b865b2b825984d7a4336548dd4d73e4e309528",
+    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.7-47253195607/metal-amd64-secureboot.raw.zst",
+    "image_digest": "sha256:5a90612852d66842ea85f3a09c39795421a66520fd7850cfdbdda47b45368554",
     "image_format": "raw.zst"
   },
   "worker-g5": {
@@ -18,13 +18,13 @@
     "os": "talos",
     "workload": "general",
     "template": "provision",
-    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:0cb55852980771a3f85c51d273b0a01d48261c02f5dd1a847c0f289ca108d1cf",
+    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:7ea527c2a0ac1e496fb44180e80c06e8ccb0626ccc3d89c5932410b5d252311e",
     "policy_profile": "talos",
     "secure_boot": true,
     "payload_kind": "talos-machineconfig",
     "reattest": true,
-    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.5-46983256706/metal-amd64-secureboot.raw.zst",
-    "image_digest": "sha256:15c050a87b8b99440d2f410598b865b2b825984d7a4336548dd4d73e4e309528",
+    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.7-47253195607/metal-amd64-secureboot.raw.zst",
+    "image_digest": "sha256:5a90612852d66842ea85f3a09c39795421a66520fd7850cfdbdda47b45368554",
     "image_format": "raw.zst"
   },
   "worker-g2": {
@@ -32,13 +32,13 @@
     "os": "talos",
     "workload": "general",
     "template": "provision",
-    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:0cb55852980771a3f85c51d273b0a01d48261c02f5dd1a847c0f289ca108d1cf",
+    "installer_image": "ghcr.io/jonpulsifer/talos-installer-folly@sha256:7ea527c2a0ac1e496fb44180e80c06e8ccb0626ccc3d89c5932410b5d252311e",
     "policy_profile": "talos",
     "secure_boot": true,
     "payload_kind": "talos-machineconfig",
     "reattest": false,
-    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.5-46983256706/metal-amd64-secureboot.raw.zst",
-    "image_digest": "sha256:15c050a87b8b99440d2f410598b865b2b825984d7a4336548dd4d73e4e309528",
+    "image": "https://github.com/jonpulsifer/infra/releases/download/talos-folly%2Fv1.14.7-47253195607/metal-amd64-secureboot.raw.zst",
+    "image_digest": "sha256:5a90612852d66842ea85f3a09c39795421a66520fd7850cfdbdda47b45368554",
     "image_format": "raw.zst"
   },
   "nixos": {
@@ -50,8 +50,8 @@
     "secure_boot": true,
     "payload_kind": "nixos-image",
     "reattest": false,
-    "image": "https://github.com/jonpulsifer/infra/releases/download/node-images%2F46507088916/nixos-node-amd64.img.zst",
-    "image_digest": "sha256:4e57888ea0fb5b6e317dd9015c1f86ad4fd530ca80347ba8afc9e94d0fa8334b",
+    "image": "https://github.com/jonpulsifer/infra/releases/download/node-images%2F47465782207/nixos-node-amd64.img.zst",
+    "image_digest": "sha256:45bc3f9f1b46c6a1a2bf8fe19d4bedc25804b8b8e7d7a0516a92d9670175cf8e",
     "image_format": "raw.zst"
   },
   "debian": {

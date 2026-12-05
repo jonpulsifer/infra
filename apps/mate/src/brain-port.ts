@@ -1,3 +1,4 @@
+import type { ImageContent } from '@earendil-works/pi-ai';
 import type { TeardownReason } from './lease.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import type { MessageRef, ThreadRef } from './surface.ts';
@@ -18,6 +19,7 @@ export interface BrainSession {
 export interface TurnContext {
   readonly asker: string;
   readonly message: MessageRef;
+  readonly image?: ImageContent;
 }
 
 export class BrainUnavailable extends Error {

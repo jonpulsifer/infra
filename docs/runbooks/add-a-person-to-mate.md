@@ -44,6 +44,7 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
    | `profile` | An interactive profile, from [Before you start](#before-you-start). |
    | `voiceId` | An ElevenLabs voice id for their calls, or `null` for mate's default voice. |
    | `discordId`, `slackId` | Optional. With one, the web app also lists Discord or Slack threads that the person started. |
+   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, mate grants admin access to the `operator` matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or any `operator` when none match). |
    | `dailyTurns` | The turns the person may start in a UTC day. |
 
 3. Close the editor. `sops` encrypts the file again.

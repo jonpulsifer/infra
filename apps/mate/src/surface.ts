@@ -1,3 +1,5 @@
+import type { ImageContent } from '@earendil-works/pi-ai';
+
 export type SurfaceName = 'discord' | 'slack' | 'web';
 
 export interface ThreadRef {
@@ -27,6 +29,7 @@ export interface Inbound {
   readonly authorId: string;
   readonly authorIsBot: boolean;
   readonly content: string;
+  readonly image?: ImageContent;
   readonly mentionsMe: boolean;
   readonly onResult?: (result: string | null) => void;
 }

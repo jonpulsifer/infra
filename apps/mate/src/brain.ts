@@ -20,6 +20,7 @@ import {
   type Storage,
   type SubmissionId,
   section,
+  type UserInput,
 } from '@earendil-works/pi-durable';
 import {
   createBashTool,
@@ -534,11 +535,24 @@ export class PiBrain implements Brain {
       const refused = await this.ready(tb);
       if (refused) return refused;
       if (turn.abandoned) throw new ClosedUnderTurn();
+      if (context.image && !tb.profile.model.input.includes('image')) {
+        return errorResult(
+          'This chat model cannot read images. Open a new chat with an image-capable model.',
+        );
+      }
       const reset = session.resumed ? tb.workspaceReset : null;
-      const said = text.trim() ? text : NO_TEXT;
+      const said = text.trim()
+        ? text
+        : context.image
+          ? 'Please look at the attached image.'
+          : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
       turn.lease = tb.hands.beginTurn(this.leaseOptions(turn));
-      const admitted = await this.admit(tb, turn, input);
+      const admitted = await this.admit(
+        tb,
+        turn,
+        context.image ? [{ type: 'text', text: input }, context.image] : input,
+      );
       if (typeof admitted !== 'number') return admitted;
       if (tb.workspaceReset) {
         tb.workspaceReset = null;
@@ -824,7 +838,7 @@ export class PiBrain implements Brain {
   private async admit(
     tb: ThreadBrain,
     turn: Turn,
-    input: string,
+    input: UserInput,
   ): Promise<SubmissionId | PromptResult> {
     for (let attempt = 0; ; attempt++) {
       turn.live = true;

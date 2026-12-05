@@ -398,6 +398,34 @@ describe('a turn', () => {
     expect(ended[0]?.fields?.firstTokenMs).toBeGreaterThanOrEqual(0);
   });
 
+  test('the durable turn hands the attached image to the model', async () => {
+    const image = {
+      type: 'image' as const,
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+    };
+    let seen: unknown;
+    const model = faux();
+    model.script((context) => {
+      const user = [...context.messages]
+        .reverse()
+        .find((message) => message.role === 'user');
+      seen = user?.content;
+      return fauxAssistantMessage('I see the image');
+    });
+    const built = build(model);
+    const { session } = await opened(built);
+    const result = await built.brain.prompt(session, '', new Recorder(), {
+      ...ASKER,
+      image,
+    });
+    expect(result.stopReason).toBe('end_turn');
+    expect(seen).toEqual([
+      { type: 'text', text: 'Please look at the attached image.' },
+      image,
+    ]);
+  });
+
   test('a message with no text reaches the model as a note saying so', async () => {
     const inputs: string[] = [];
     const model = faux();

@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # renovate: datasource=github-releases depName=FiloSottile/age
-ARG AGE_VERSION=1.3.2
+ARG AGE_VERSION=1.4.0
 # renovate: datasource=github-releases depName=sharkdp/bat
 ARG BAT_VERSION=0.27.0
 # renovate: datasource=npm depName=bun
@@ -22,7 +22,7 @@ ARG CNPG_VERSION=1.30.2
 # renovate: datasource=github-releases depName=open-policy-agent/conftest
 ARG CONFTEST_VERSION=0.71.1
 # renovate: datasource=github-releases depName=terrastruct/d2
-ARG D2_VERSION=0.10.0
+ARG D2_VERSION=0.10.1
 # renovate: datasource=github-releases depName=dandavison/delta
 ARG DELTA_VERSION=0.23.0
 # renovate: datasource=github-releases depName=eza-community/eza
@@ -44,7 +44,7 @@ ARG KUBECTL_VERSION=1.37.3
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/v(?<version>.*)$
 ARG KUSTOMIZE_VERSION=5.8.3
 # renovate: datasource=github-releases depName=jdx/mise
-ARG MISE_VERSION=2026.11.16
+ARG MISE_VERSION=2026.12.0
 ARG OP_VERSION=2.39.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
 ARG PIXLET_VERSION=0.55.1
@@ -53,7 +53,7 @@ ARG PROMETHEUS_VERSION=3.16.0
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 ARG SHELLCHECK_VERSION=0.11.0
 # renovate: datasource=github-releases depName=mvdan/sh
-ARG SHFMT_VERSION=3.14.1
+ARG SHFMT_VERSION=3.15.0
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=3.13.3
 # renovate: datasource=github-releases depName=siderolabs/talos

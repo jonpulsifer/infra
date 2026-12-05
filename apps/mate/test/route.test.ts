@@ -921,7 +921,7 @@ describe('a failure before any content', () => {
       BACKOFF_MAX_MS,
     ]);
     expect(made.router.claimNotice()).toBe(
-      `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. \`chatgpt status\` says why.`,
+      `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Mate on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
     expect(made.log.of('ChatGPT failed before answering')[0]?.fields).toEqual(
@@ -1379,7 +1379,7 @@ describe('the notice', () => {
     made.router.authBroken();
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Say \`chatgpt login\` here to sign in again.`,
+      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
   });
@@ -1389,12 +1389,12 @@ describe('the notice', () => {
     made.go.script({ text: '1' });
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGNED_OUT} opencode-go/qwen3.8-max. Say \`chatgpt login\` here to sign it in.`,
+      `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Mate on the web.`,
     );
     await made.signIn();
     made.router.authBroken();
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Say \`chatgpt login\` here to sign in again.`,
+      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
     );
   });
 

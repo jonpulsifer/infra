@@ -101,6 +101,7 @@ interface Prompt {
   authorId: string;
   message: MessageRef;
   readonly asked: string | null;
+  readonly image?: Inbound['image'];
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
 
@@ -411,6 +412,7 @@ export class Threads {
       authorId: message.authorId,
       message: { channelId: message.channelId, id: message.id },
       asked: tag?.id ?? null,
+      ...(message.image ? { image: message.image } : {}),
       ...(message.onResult ? { onResult: message.onResult } : {}),
     };
     const stray = tag ? null : strayTag(prompt.text, this.profiles.keys());
@@ -1203,6 +1205,7 @@ export class Threads {
       result = await brain.prompt(session, text, reply, {
         asker: prompt.authorId,
         message: prompt.message,
+        ...(prompt.image ? { image: prompt.image } : {}),
       });
     } catch (error) {
       if (error instanceof TurnAbandoned) return;

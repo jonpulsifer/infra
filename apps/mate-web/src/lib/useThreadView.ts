@@ -15,26 +15,12 @@ export function useThreadView(
   thread: string | null,
   busy: boolean,
   onTurnEnd: () => void,
-  readOnly = false,
+  sourceKind?: 'slack' | 'discord',
 ) {
   const [view, setView] = useState<ThreadView>(() => emptyView(busy));
   const [hasEarlier, setHasEarlier] = useState(false);
   const turnEnd = useRef(onTurnEnd);
   turnEnd.current = onTurnEnd;
-
-  useEffect(() => {
-    if (!thread || readOnly) return;
-    const source = new EventSource(api.eventsUrl(thread));
-    for (const type of EVENT_TYPES) {
-      source.addEventListener(type, (event) => {
-        const parsed = parseEvent(type, (event as MessageEvent<string>).data);
-        if (!parsed) return;
-        setView((current) => reduce(current, parsed));
-        if (parsed.type === 'final') turnEnd.current();
-      });
-    }
-    return () => source.close();
-  }, [thread, readOnly]);
 
   const fetchLatest = useCallback(
     async (merge: (view: ThreadView, page: Message[]) => ThreadView) => {
@@ -47,12 +33,44 @@ export function useThreadView(
   );
 
   useEffect(() => {
+    if (!thread || sourceKind) return;
+    const source = new EventSource(api.eventsUrl(thread));
+    source.addEventListener('open', () => {
+      void fetchLatest(loaded).catch(() => {});
+    });
+    for (const type of EVENT_TYPES) {
+      source.addEventListener(type, (event) => {
+        const parsed = parseEvent(type, (event as MessageEvent<string>).data);
+        if (!parsed) return;
+        setView((current) => reduce(current, parsed));
+        if (parsed.type === 'final') turnEnd.current();
+      });
+    }
+    return () => source.close();
+  }, [thread, sourceKind, fetchLatest]);
+
+  useEffect(() => {
     void fetchLatest(loaded).catch(() => {});
   }, [fetchLatest]);
 
   useEffect(() => {
     if (view.stale) void fetchLatest(refetched).catch(() => {});
   }, [view.stale, fetchLatest]);
+
+  useEffect(() => {
+    if (!thread || sourceKind !== 'slack') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (!document.hidden) await fetchLatest(loaded).catch(() => {});
+      if (!stopped) timer = setTimeout(poll, 15_000);
+    };
+    timer = setTimeout(poll, 15_000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [thread, sourceKind, fetchLatest]);
 
   const oldest = view.messages[0]?.id;
   const loadEarlier = useCallback(async () => {

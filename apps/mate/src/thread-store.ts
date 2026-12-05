@@ -1,5 +1,6 @@
 import type { SandboxGoneReason } from './lease.ts';
 import type { MessageRef, SurfaceName, ThreadRef } from './surface.ts';
+import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
 
@@ -21,6 +22,7 @@ export interface ThreadRow {
   readonly turns: number;
   readonly turn: TurnMark | null;
   readonly profile: string;
+  readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly person: string | null;
   readonly createdAt: number;
@@ -59,6 +61,7 @@ export interface ThreadStore {
   claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
   claimPersonTurn(person: string, day: string, cap: number): Promise<boolean>;
   personTurns(person: string, day: string): Promise<number>;
+  setTopic(key: string, topic: ThreadTopic): Promise<void>;
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
   list(filter: ThreadListFilter): Promise<ThreadRow[]>;
   closedBefore(

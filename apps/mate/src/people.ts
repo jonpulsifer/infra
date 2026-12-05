@@ -32,6 +32,7 @@ const PersonSchema = z.strictObject({
     .string()
     .regex(/^U[A-Z0-9]+$/)
     .optional(),
+  admin: z.boolean().optional(),
   dailyTurns: z.number().int().min(0),
 });
 
@@ -44,6 +45,7 @@ export interface PersonEntry extends Person {
   readonly voiceId: string | null;
   readonly discordId?: string;
   readonly slackId?: string;
+  readonly admin?: boolean;
 }
 
 export class People {
@@ -61,6 +63,10 @@ export class People {
 
   get ids(): ReadonlySet<string> {
     return new Set(this.byId.keys());
+  }
+
+  list(): readonly PersonEntry[] {
+    return [...this.byId.values()];
   }
 
   get(id: string): PersonEntry | undefined {
@@ -157,4 +163,41 @@ export function profilesFor(
   if (!ceiling) return [];
   const ids = withinCeiling(ceiling, profiles).map((profile) => profile.id);
   return [person.profile, ...ids.filter((id) => id !== person.profile)];
+}
+
+export interface AdminOwners {
+  readonly discord?: ReadonlySet<string>;
+  readonly slack?: ReadonlySet<string>;
+}
+
+function matchesOwner(person: PersonEntry, owners?: AdminOwners): boolean {
+  if (!owners) return false;
+  return Boolean(
+    (person.discordId && owners.discord?.has(person.discordId)) ||
+      (person.slackId && owners.slack?.has(person.slackId)),
+  );
+}
+
+export function isAdmin(
+  person: PersonEntry,
+  people: People,
+  owners?: AdminOwners,
+): boolean {
+  if (person.admin !== undefined) return person.admin;
+  const all = people.list();
+  if (all.some((entry) => entry.admin === true)) return false;
+  if (person.profile !== 'operator') return false;
+  if (all.some((entry) => matchesOwner(entry, owners))) {
+    return matchesOwner(person, owners);
+  }
+  return true;
+}
+
+export function primaryAdmin(
+  people: People,
+  owners?: AdminOwners,
+): PersonEntry | null {
+  return (
+    people.list().find((person) => isAdmin(person, people, owners)) ?? null
+  );
 }

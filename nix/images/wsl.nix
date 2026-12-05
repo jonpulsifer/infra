@@ -39,5 +39,28 @@
     pkgs.bubblewrap
   ];
 
+  users.users.jawn.linger = true;
+
+  home-manager.users.jawn = {
+    imports = [ inputs.rex.homeManagerModules.default ];
+    programs.rex = {
+      enable = true;
+      sshGuard = false;
+    };
+    services.rex.enable = true;
+  };
+
+  programs.ssh.extraConfig = lib.mkAfter ''
+    Include ${
+      inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex
+    }/share/rex/ssh_config.d/50-rex.conf
+  '';
+
+  environment.interactiveShellInit = ''
+    if [ -n "''${REX_BIN_DIR:-}" ]; then
+      export PATH="$REX_BIN_DIR:$PATH"
+    fi
+  '';
+
   programs.zsh.enable = true;
 }

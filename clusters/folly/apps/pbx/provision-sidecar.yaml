@@ -9,7 +9,7 @@ spec:
     spec:
       containers:
         - name: provision
-          image: ghcr.io/jonpulsifer/asterisk:22.11.0-da9e575f
+          image: ghcr.io/jonpulsifer/asterisk:22.12.0-f020889d
           command:
             - /bin/darkhttpd
             - /srv/provision

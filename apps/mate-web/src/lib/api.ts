@@ -1,5 +1,14 @@
 import { asMessage } from './events.ts';
-import type { Attachment, Me, Message, Thread } from './types.ts';
+import type {
+  AdminOverview,
+  Attachment,
+  CodexSnapshot,
+  EditableAdminSettings,
+  Me,
+  Message,
+  Thread,
+  UploadImage,
+} from './types.ts';
 
 export const PAGE_SIZE = 50;
 
@@ -55,6 +64,59 @@ export const api = {
       body: { text },
     }),
 
+  adminOverview: () => call<AdminOverview>('/api/admin/overview'),
+  startCodexLogin: async (): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>(
+        '/api/admin/providers/openai-codex/login',
+        { method: 'POST' },
+      )
+    ).codex,
+  cancelCodexLogin: async (): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>(
+        '/api/admin/providers/openai-codex/login',
+        { method: 'DELETE' },
+      )
+    ).codex,
+  logoutCodex: async (): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>(
+        '/api/admin/providers/openai-codex/logout',
+        { method: 'POST' },
+      )
+    ).codex,
+  testCodex: async (): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>(
+        '/api/admin/providers/openai-codex/test',
+        { method: 'POST' },
+      )
+    ).codex,
+  pauseRouting: async (minutes: number): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>('/api/admin/routing/pause', {
+        method: 'POST',
+        body: { minutes },
+      })
+    ).codex,
+  resumeRouting: async (): Promise<CodexSnapshot> =>
+    (
+      await call<{ codex: CodexSnapshot }>('/api/admin/routing/resume', {
+        method: 'POST',
+      })
+    ).codex,
+  updateAdminSettings: (patch: EditableAdminSettings) =>
+    call<AdminOverview>('/api/admin/settings', {
+      method: 'PATCH',
+      body: patch,
+    }),
+  triggerAutomation: (job: 'custodian' | 'dreams') =>
+    call<{ started: boolean; threadId?: string }>(
+      `/api/admin/automation/${job}/run`,
+      { method: 'POST' },
+    ),
+
   threads: async (): Promise<Thread[]> =>
     (await call<{ threads?: Thread[] }>('/api/threads')).threads ?? [],
 
@@ -63,6 +125,7 @@ export const api = {
     profile?: string;
     model?: string;
     attachments?: Attachment[];
+    image?: UploadImage;
   }): Promise<Thread> =>
     (
       await call<{ thread: Thread }>('/api/threads', {
@@ -88,7 +151,7 @@ export const api = {
 
   send: async (
     thread: string,
-    body: { text: string; attachments?: Attachment[] },
+    body: { text: string; attachments?: Attachment[]; image?: UploadImage },
   ): Promise<Message | null> =>
     asMessage(
       (
