@@ -358,7 +358,7 @@ describe('bridge', () => {
         nativeCalls += 1;
         throw new Error('should not start native speech in realtime mode');
       },
-      realtime: ({ playback, ownerId, onAudio, onTranscript }) =>
+      realtime: ({ playback, ownerId, onAudio }) =>
         new RealtimeRelay({
           ownerId,
           decoder: () => ({
@@ -368,7 +368,6 @@ describe('bridge', () => {
           playback,
           log: capturingLog(),
           onAudio,
-          onTranscript,
         }),
     });
 
@@ -386,7 +385,7 @@ describe('bridge', () => {
     await Bun.sleep(1);
 
     connection.streams[0]?.write(Buffer.from([1, 2]));
-    await Bun.sleep(1);
+    await Bun.sleep(30);
     expect(binary).toHaveLength(1);
     expect(nativeCalls).toBe(0);
 

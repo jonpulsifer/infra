@@ -6,38 +6,69 @@ import {
 } from './audio.ts';
 import type { Decoder } from './engine.ts';
 import type { Log } from './log.ts';
-import { type EarsHandlers, OTHERS_IDLE_MS } from './native.ts';
+import { OTHERS_IDLE_MS } from './native.ts';
 import type { Playback, PlaybackStream } from './playback.ts';
-import type { ScribeEars } from './scribe.ts';
+
+export const MIX_INTERVAL_MS = 20;
+export const MAX_SPEAKER_QUEUE = 10;
+
+export function mixPcm16(frames: readonly Buffer[]): Buffer {
+  if (frames.length === 0) return Buffer.alloc(0);
+  if (frames.length === 1) return frames[0]!;
+  let maxBytes = 0;
+  for (const frame of frames) {
+    if (frame.length > maxBytes) maxBytes = frame.length;
+  }
+  const samples = Math.floor(maxBytes / 2);
+  const out = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) {
+    const offset = i * 2;
+    let sum = 0;
+    for (const frame of frames) {
+      if (offset + 2 <= frame.length) sum += frame.readInt16LE(offset);
+    }
+    const clamped = Math.max(-32_768, Math.min(32_767, sum));
+    out.writeInt16LE(clamped, offset);
+  }
+  return out;
+}
 
 export interface RealtimeRelayOptions {
   ownerId: string;
   decoder(): Decoder;
   playback: Playback;
   log: Log;
-  ears?: (
-    userId: string,
-    handlers: EarsHandlers,
-    idleMs?: number,
-  ) => ScribeEars;
   onAudio(pcm24k: Buffer): void;
-  onTranscript(userId: string, text: string, final: boolean): void;
+  setTicker?: typeof setInterval;
+  clearTicker?: typeof clearInterval;
+  now?: () => number;
 }
 
 export interface RealtimeRelayCounts {
   ownerFrames: number;
+  otherFrames: number;
+  mixedFrames: number;
   audioIn: number;
   hushes: number;
   others: number;
 }
 
+interface Speaker {
+  readonly decoder: Decoder;
+  readonly queue: Buffer[];
+  lastAt: number;
+}
+
 export class RealtimeRelay {
-  private decoder: Decoder | null = null;
+  private readonly speakers = new Map<string, Speaker>();
+  private readonly seenOthers = new Set<string>();
   private stream: PlaybackStream | null = null;
-  private readonly others = new Map<string, ScribeEars>();
+  private ticker: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   readonly counts: RealtimeRelayCounts = {
     ownerFrames: 0,
+    otherFrames: 0,
+    mixedFrames: 0,
     audioIn: 0,
     hushes: 0,
     others: 0,
@@ -47,40 +78,30 @@ export class RealtimeRelay {
 
   hear(userId: string, opus: Buffer): void {
     if (this.stopped) return;
-    if (userId === this.options.ownerId) {
-      this.decoder ??= this.options.decoder();
-      let pcm48kStereo: Buffer;
-      try {
-        pcm48kStereo = this.decoder.decode(opus);
-      } catch {
-        return;
+    const now = this.now();
+    let speaker = this.speakers.get(userId);
+    if (!speaker) {
+      if (userId !== this.options.ownerId && !this.seenOthers.has(userId)) {
+        this.seenOthers.add(userId);
+        this.counts.others += 1;
       }
-      const pcm24k = downsample48kTo24k(downmixToMono(pcm48kStereo));
-      if (pcm24k.length === 0) return;
-      this.counts.ownerFrames += 1;
-      this.options.onAudio(pcm24k);
+      speaker = { decoder: this.options.decoder(), queue: [], lastAt: now };
+      this.speakers.set(userId, speaker);
+    }
+    let pcm48kStereo: Buffer;
+    try {
+      pcm48kStereo = speaker.decoder.decode(opus);
+    } catch {
       return;
     }
-    const makeEars = this.options.ears;
-    if (!makeEars) return;
-    let ears = this.others.get(userId);
-    if (!ears) {
-      this.counts.others += 1;
-      ears = makeEars(
-        userId,
-        {
-          onPartial: () => {},
-          onCommitted: (text) => this.options.onTranscript(userId, text, true),
-          onEnd: () => {
-            if (this.others.get(userId) === ears) this.others.delete(userId);
-          },
-        },
-        OTHERS_IDLE_MS,
-      );
-      this.others.set(userId, ears);
-      void ears.start();
-    }
-    ears.hear(opus);
+    const pcm24k = downsample48kTo24k(downmixToMono(pcm48kStereo));
+    if (pcm24k.length === 0) return;
+    speaker.lastAt = now;
+    if (userId === this.options.ownerId) this.counts.ownerFrames += 1;
+    else this.counts.otherFrames += 1;
+    if (speaker.queue.length >= MAX_SPEAKER_QUEUE) speaker.queue.shift();
+    speaker.queue.push(pcm24k);
+    this.ensureTicker();
   }
 
   play(pcm24k: Buffer): void {
@@ -108,12 +129,49 @@ export class RealtimeRelay {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.decoder?.delete();
-    this.decoder = null;
-    for (const ears of this.others.values()) ears.stop();
-    this.others.clear();
+    this.stopTicker();
+    for (const speaker of this.speakers.values()) speaker.decoder.delete();
+    this.speakers.clear();
     this.stream?.abort();
     this.stream = null;
     this.options.log.info('realtime relay: stopped', { ...this.counts });
+  }
+
+  private tick(): void {
+    if (this.stopped) return;
+    const now = this.now();
+    const active: Buffer[] = [];
+    for (const [userId, speaker] of this.speakers) {
+      const frame = speaker.queue.shift();
+      if (frame) {
+        active.push(frame);
+      } else if (
+        userId !== this.options.ownerId &&
+        now - speaker.lastAt >= OTHERS_IDLE_MS
+      ) {
+        speaker.decoder.delete();
+        this.speakers.delete(userId);
+      }
+    }
+    if (active.length === 0) return;
+    this.counts.mixedFrames += 1;
+    this.options.onAudio(mixPcm16(active));
+  }
+
+  private ensureTicker(): void {
+    if (this.ticker) return;
+    this.ticker = (this.options.setTicker ?? setInterval)(
+      () => this.tick(),
+      MIX_INTERVAL_MS,
+    );
+  }
+
+  private stopTicker(): void {
+    if (this.ticker) (this.options.clearTicker ?? clearInterval)(this.ticker);
+    this.ticker = null;
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
   }
 }

@@ -82,15 +82,13 @@ bridge = new Bridge({
   config,
   link,
   log,
-  realtime: ({ playback, ownerId, onAudio, onTranscript }) =>
+  realtime: ({ playback, ownerId, onAudio }) =>
     new RealtimeRelay({
       ownerId,
       decoder,
       playback,
       log,
-      ...(makeEars ? { ears: makeEars } : {}),
       onAudio,
-      onTranscript,
     }),
   speech:
     speech?.mode === 'native' && makeEars
