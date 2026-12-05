@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { discordCallRef } from '../src/discord-call.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
@@ -15,6 +16,7 @@ import {
 import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
 import type { WebArchive } from '../src/web-archive.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
+import { FakeSurface } from './fakesurface.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -94,6 +96,7 @@ interface RigOptions {
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
   archive?: WebArchive;
+  discordCalls?: MemoryWebStore;
   models?: string[];
   modelFor?: (profile: string) => string;
 }
@@ -157,6 +160,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     trustedProxies: opts.trusted ?? LOCAL,
     defaultVoice: () => opts.defaultVoice ?? false,
     ...(opts.archive ? { archive: opts.archive } : {}),
+    discordCalls: opts.discordCalls,
     clock,
     log,
     metrics,
@@ -369,7 +373,13 @@ describe('GET /api/me', () => {
     r.fallback = true;
     const res = await r.call('/api/me');
     expect(await res.json()).toEqual({
-      person: { id: 'jo', name: 'Jo', profile: 'operator', voice: true },
+      person: {
+        id: 'jo',
+        name: 'Jo',
+        profile: 'operator',
+        voice: true,
+        admin: false,
+      },
       profiles: ['operator', 'investigator', 'default'],
       models: [],
       turnsToday: 1,
@@ -699,13 +709,42 @@ describe('the daily cap', () => {
   });
 });
 
+test('accepts follow-ups while busy and processes them in order after the current turn', async () => {
+  const held = Promise.withResolvers<void>();
+  const r = await rig({
+    script: (prompt) =>
+      prompt === 'first'
+        ? [{ until: held.promise }, { text: 'done first' }]
+        : [{ text: `done ${prompt}` }],
+  });
+  const thread = await opened(r, 'first');
+  const path = `/api/threads/${thread.id}`;
+  expect(await readEvents(await r.call(`${path}/events`), 1)).toEqual([
+    { id: null, event: 'state', data: { busy: true } },
+  ]);
+  for (const text of ['second', 'third']) {
+    expect((await r.call(`${path}/messages`, { body: { text } })).status).toBe(
+      202,
+    );
+  }
+  expect(r.brain.prompts).toEqual(['first']);
+  held.resolve();
+  await settle(40);
+  expect(r.brain.prompts).toEqual(['first', 'second', 'third']);
+  expect(
+    (await messagesOf(r, thread.id))
+      .filter((line) => line.role === 'assistant')
+      .map((line) => line.text),
+  ).toEqual(['done first', 'done second', 'done third']);
+});
+
 describe('the event stream', () => {
   test("carries a turn's events in order, each with a rising id", async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');
     const res = await r.call(`/api/threads/${thread.id}/events`);
     expect(res.headers.get('content-type')).toBe('text/event-stream');
-    const reading = readEvents(res, 7);
+    const reading = readEvents(res, 8);
     const canvas = r.surface.canvas(webRef(thread.id));
     const call = {
       id: 't1',
@@ -720,7 +759,8 @@ describe('the event stream', () => {
     await canvas.tool?.({ ...call, state: 'complete' });
     await canvas.live('all good', null);
     await canvas.final('all good', 'done');
-    const events = await reading;
+    const [state, ...events] = await reading;
+    expect(state).toEqual({ id: null, event: 'state', data: { busy: false } });
     expect(events.map((e) => e.event)).toEqual([
       'working',
       'live',
@@ -756,16 +796,23 @@ describe('the event stream', () => {
         headers: { [LOGIN_HEADER]: JO, 'last-event-id': lastId },
       });
 
-    const resumed = await readEvents(await events(String(mark)), 2);
-    expect(resumed.map((e) => (e.data as WebMessage).text)).toEqual([
-      'two',
-      'three',
-    ]);
+    const resumed = await readEvents(await events(String(mark)), 3);
+    expect(resumed.slice(0, 2).map((e) => (e.data as WebMessage).text)).toEqual(
+      ['two', 'three'],
+    );
+    expect(resumed[2]).toEqual({
+      id: null,
+      event: 'state',
+      data: { busy: false },
+    });
     expect(resumed[0]?.id).toBe(mark + 1);
 
     for (const lost of ['1', 'garbage', String(bus.last + 10)]) {
-      const reset = await readEvents(await events(lost), 1);
-      expect(reset).toEqual([{ id: bus.last, event: 'reset', data: {} }]);
+      const reset = await readEvents(await events(lost), 2);
+      expect(reset).toEqual([
+        { id: bus.last, event: 'reset', data: {} },
+        { id: null, event: 'state', data: { busy: false } },
+      ]);
     }
   });
 });
@@ -868,7 +915,148 @@ describe('EventBus', () => {
   });
 });
 
-describe('read-only platform history', () => {
+test('passes an image-only turn through and serves bytes only to the owning browser', async () => {
+  const r = await rig({ script: () => [{ text: 'I see it' }] });
+  const image = {
+    name: 'Clipboard.png',
+    mimeType: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+  };
+  const original = r.brain.prompt.bind(r.brain);
+  const captured: unknown[] = [];
+  r.brain.prompt = (...params) => {
+    captured.push(params[3].image);
+    return original(...params);
+  };
+  const path = '/api/threads';
+  expect(
+    (
+      await r.call(path, {
+        body: { text: '', image: { ...image, mimeType: 'image/jpeg' } },
+      })
+    ).status,
+  ).toBe(400);
+  const response = await r.call(path, { body: { text: '', image } });
+  expect(response.status).toBe(201);
+  const { thread } = await response.json();
+  await settle();
+  expect(captured).toEqual([
+    { type: 'image', mimeType: image.mimeType, data: image.data },
+  ]);
+  const { messages } = await (
+    await r.call(`${path}/${thread.id}/messages`)
+  ).json();
+  expect(messages[0]).toMatchObject({ imageName: image.name, role: 'user' });
+  expect(JSON.stringify(messages)).not.toContain(image.data);
+  const url = `${path}/${thread.id}/images/${messages[0].id}`;
+  expect((await r.call(url, { login: KID })).status).toBe(404);
+  const bytes = await r.call(url);
+  expect(bytes.headers.get('content-type')).toBe('image/png');
+  expect(bytes.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(Buffer.from(await bytes.arrayBuffer()).toString('base64')).toBe(
+    image.data,
+  );
+});
+
+describe('platform threads', () => {
+  test('an owned Slack reply posts once and runs in the existing Slack thread', async () => {
+    const posted: { person: string; text: string }[] = [];
+    const id = '1760000001.000001';
+    let owner = 'jo';
+    const r = await rig({
+      script: (prompt) => [{ text: `answer: ${prompt}` }],
+      archive: {
+        owns: async (_row, person) => person === owner,
+        title: async () => 'Slack',
+        page: async () => ({ messages: [], hasEarlier: false }),
+        sendSlack: async (_row, person, text) => {
+          posted.push({ person, text });
+          return { id, authorId: 'UJO' };
+        },
+      },
+    });
+    const ref = {
+      surface: 'slack' as const,
+      channelId: 'C1',
+      id: '1760000000.000001',
+    };
+    await r.rows.create(ref, 'operator', 'jo');
+    const slack = new FakeSurface('UBOT', new Set(['UJO']), new Set(['C1']));
+    await r.threads.add(slack);
+    const path = `/api/threads/${encodeURIComponent(threadKey(ref))}/messages`;
+    expect(
+      (await r.call(path, { login: KID, body: { text: 'no' } })).status,
+    ).toBe(404);
+    expect(
+      (
+        await r.call(path, {
+          origin: 'https://elsewhere.example',
+          body: { text: 'no' },
+        })
+      ).status,
+    ).toBe(403);
+    const response = await r.call(path, { body: { text: 'hello Slack' } });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      message: { id, role: 'user', text: 'hello Slack' },
+    });
+    await settle();
+    expect(slack.canvases.get(ref.id)?.outcome).toBe('done');
+    expect(slack.askers).toEqual(['UJO']);
+    expect(r.brain.prompts).toEqual(['hello Slack']);
+    expect(await r.messages.page(ref.id, { limit: 10 })).toEqual([]);
+    const job = { ...ref, id: '1760000002.000001' };
+    await r.rows.create(job, 'dreamer', 'jo');
+    expect(
+      (
+        await r.call(
+          `/api/threads/${encodeURIComponent(threadKey(job))}/messages`,
+          {
+            body: { text: 'not an interactive thread' },
+          },
+        )
+      ).status,
+    ).toBe(403);
+    owner = 'someone-else';
+    expect(
+      (await r.call(path, { body: { text: 'no longer mine' } })).status,
+    ).toBe(404);
+    expect(posted).toEqual([{ person: 'jo', text: 'hello Slack' }]);
+  });
+  test('lists and pages private Discord calls without a Discord archive source', async () => {
+    const discordCalls = new MemoryWebStore();
+    const r = await rig({ discordCalls });
+    const ref = discordCallRef(crypto.randomUUID());
+    const key = threadKey(ref);
+    await r.rows.create(ref, 'operator', 'jo');
+    await discordCalls.add(ref.id, {
+      role: 'user',
+      author: 'jo',
+      text: 'hello',
+    });
+    const reply = await discordCalls.add(ref.id, {
+      role: 'assistant',
+      author: 'mate',
+      text: 'hi',
+    });
+    const read = `/api/threads/${encodeURIComponent(key)}/messages`;
+    expect(
+      (await (await r.call('/api/threads')).json()).threads,
+    ).toContainEqual(
+      expect.objectContaining({ id: key, source: 'discord', title: 'hello' }),
+    );
+    expect(
+      await (await r.call(`${read}?before=${reply.id}`)).json(),
+    ).toMatchObject({
+      messages: [{ text: 'hello' }],
+      hasEarlier: false,
+    });
+    expect((await r.call(read, { body: { text: 'no' } })).status).toBe(404);
+    await r.rows.delete(key);
+    await r.rows.create(ref, 'operator', 'someone-else');
+    expect((await r.call(read)).status).toBe(404);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+  });
   test('verifies owner for list and every read, never permits a write or SSE', async () => {
     let owner = 'jo';
     const archive: WebArchive = {

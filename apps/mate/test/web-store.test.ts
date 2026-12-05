@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { discordCallRef } from '../src/discord-call.ts';
 import { PostgresThreadStore } from '../src/store.ts';
+import { threadKey } from '../src/surface.ts';
 import { webRef } from '../src/web.ts';
 import {
   MemoryWebStore,
@@ -50,6 +52,26 @@ for (const [kind, storeOf] of stores) {
         createdAt: new Date(clock.now()).toISOString(),
       });
       expect(await store.page(thread, { limit: 10 })).toEqual([stored]);
+    });
+
+    test('returns image names in history and scopes image bytes to the thread', async () => {
+      const store = storeOf(new FakeClock());
+      const thread = await webThread();
+      const image = {
+        name: 'pixel.png',
+        mimeType: 'image/png' as const,
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+      };
+      const message = await store.add(thread, {
+        role: 'user',
+        author: 'jo',
+        text: '',
+        image,
+      });
+      expect(message.imageName).toBe(image.name);
+      expect(await store.page(thread, { limit: 10 })).toEqual([message]);
+      expect(await store.image(thread, message.id)).toEqual(image);
+      expect(await store.image(await webThread(), message.id)).toBeNull();
     });
 
     test('pages newest first, before an id, within one thread', async () => {
@@ -130,4 +152,24 @@ describe('a web thread whose row goes', () => {
       }),
     ).rejects.toThrow();
   });
+});
+
+test('Discord call messages use their own thread key and follow row retention', async () => {
+  const clock = new FakeClock();
+  const rows = new PostgresThreadStore(database().sql, clock);
+  const calls = new PostgresWebStore(database().sql, clock, (id) =>
+    threadKey(discordCallRef(id)),
+  );
+  const ref = discordCallRef(crypto.randomUUID());
+  await rows.create(ref, 'operator', 'jo');
+  const line = await calls.add(ref.id, {
+    role: 'user',
+    author: 'jo',
+    text: 'hello',
+  });
+  expect(await calls.page(ref.id, { limit: 10 })).toEqual([line]);
+  expect(await calls.firsts([ref.id])).toEqual(new Map([[ref.id, 'hello']]));
+  await clock.advance(1_000);
+  expect(await rows.deleteClosed(threadKey(ref), clock.now())).toBeDefined();
+  expect(await calls.page(ref.id, { limit: 10 })).toEqual([]);
 });

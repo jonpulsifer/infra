@@ -39,7 +39,7 @@ locals {
   op_vault_homelab = "ib23znjeikv74p37f6mbfk7uya"
 
   # renovate: datasource=github-releases depName=siderolabs/talos
-  talos_version = "v1.14.5"
+  talos_version = "v1.14.7"
 
   secureboot_installer = "ghcr.io/jonpulsifer/talos-installer-folly:${local.talos_version}"
 
@@ -66,7 +66,7 @@ locals {
       ephemeral = "128GiB"
     }
   }
-  install_generation = "secureboot-2"
+  install_generation = "secureboot-3"
 
   class_patches = { for class, c in local.classes : class => concat(
     [local.ephemeral_patch[class]],

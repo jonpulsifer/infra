@@ -1,5 +1,11 @@
 export const MAX_ATTACHMENTS = 4;
 export const MAX_ATTACHMENT_BYTES = 256 * 1024;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const looksLikeImage = (
+  type: string,
+): type is (typeof IMAGE_TYPES)[number] =>
+  IMAGE_TYPES.some((image) => image === type);
 
 const TEXT_TYPES = new Set([
   'application/json',
@@ -73,6 +79,7 @@ const TEXT_EXTENSIONS = new Set([
 
 export const ACCEPT = [
   'text/*',
+  ...IMAGE_TYPES,
   ...TEXT_TYPES,
   ...[...TEXT_EXTENSIONS].map((ext) => `.${ext}`),
 ].join(',');
@@ -94,8 +101,13 @@ export function refusal(file: {
   type: string;
   size: number;
 }): string | null {
+  if (looksLikeImage(file.type)) {
+    return file.size > MAX_IMAGE_BYTES
+      ? `${file.name} is larger than 4 MiB.`
+      : null;
+  }
   if (!looksLikeText(file)) {
-    return `${file.name} is not a text file; only text files can be attached.`;
+    return `${file.name} is not a supported text file or image.`;
   }
   if (file.size > MAX_ATTACHMENT_BYTES) {
     return `${file.name} is larger than 256 KiB.`;

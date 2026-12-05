@@ -111,6 +111,12 @@ export interface VoiceWorkDeps {
     adopt(ref: ThreadRef): void;
   };
   recall: RecallSource | null;
+  archiveLine?(
+    id: string,
+    owner: string,
+    role: 'user' | 'agent',
+    text: string,
+  ): Promise<void>;
   instructions?: PersonalInstructions;
 }
 
@@ -136,9 +142,37 @@ export class Voice {
     Map<string, string | null>
   >();
   private transcriptOverride: boolean | undefined;
+  private onTranscriptChange: ((enabled: boolean) => void) | null = null;
+
+  setTranscriptListener(listener: ((enabled: boolean) => void) | null): void {
+    this.onTranscriptChange = listener;
+  }
+
+  setTranscripts(enabled: boolean): void {
+    this.transcriptOverride = enabled;
+  }
+
+  transcriptsEnabled(): boolean {
+    return this.copiesTranscripts();
+  }
+
+  status(): {
+    readonly bridgeConnected: boolean;
+    readonly inCall: boolean;
+    readonly transcripts: boolean;
+  } {
+    return {
+      bridgeConnected: this.bridgeReady,
+      inCall: this.call !== null,
+      transcripts: this.copiesTranscripts(),
+    };
+  }
 
   transcripts(enabled?: boolean): string {
-    if (enabled !== undefined) this.transcriptOverride = enabled;
+    if (enabled !== undefined) {
+      this.transcriptOverride = enabled;
+      this.onTranscriptChange?.(enabled);
+    }
     return this.copiesTranscripts()
       ? 'Voice transcripts are copied to the home call thread.'
       : 'Voice transcripts are not copied.';
@@ -171,6 +205,11 @@ export class Voice {
   private work: VoiceWorkDeps | null = null;
   private started: StartedTask[] = [];
   private engineContext: EngineCallContext | null = null;
+  private readonly sharedCalls = new WeakSet<Call>();
+  private readonly archiveWrites = new WeakMap<
+    Call,
+    { id: string; tail: Promise<void> }
+  >();
   private readonly opening = new WeakMap<Call, Promise<string | null>>();
   private readonly spoke = new Map<string, { at: number; now: boolean }>();
   private readonly members = new Map<string, Member | null>();
@@ -239,6 +278,7 @@ export class Voice {
       guildId,
       new Map((states ?? []).map((state) => [state.user_id, state.channel_id])),
     );
+    if (this.call?.guildId === guildId) this.markShared(this.call);
   }
 
   async onVoiceStateUpdate(
@@ -253,6 +293,7 @@ export class Voice {
     }
     const call = this.call;
     if (!call) return;
+    this.markShared(call);
     if (data.user_id === call.ownerId && data.channel_id !== call.channelId) {
       await this.leaveCall('the owner left the channel');
       return;
@@ -306,6 +347,7 @@ export class Voice {
       threadId: null,
       status: 'joining',
     };
+    this.markShared(this.call);
     this.send({ type: 'join', guildId, channelId, ownerId: userId });
     log.info('voice: joining', { channelId });
     return { ok: true };
@@ -409,7 +451,10 @@ export class Voice {
         const call = this.call;
         if (!call) return;
         const owner = message.speakerId === call.ownerId;
-        if (!owner) this.learn(message.speakerId);
+        if (!owner) {
+          this.sharedCalls.add(call);
+          this.learn(message.speakerId);
+        }
         this.talk ??= this.startTalk(call);
         this.talk.heard(message.text, message.final, {
           id: message.speakerId,
@@ -541,6 +586,11 @@ export class Voice {
             )) ?? null)
           : null,
     };
+  }
+
+  private markShared(call: Call): void {
+    if (this.inChannel(call).some((id) => id !== call.ownerId))
+      this.sharedCalls.add(call);
   }
 
   private privateCall(call: Call): boolean {
@@ -684,6 +734,7 @@ export class Voice {
     text: string,
     speaker?: string,
   ): void {
+    this.recordLine(call, role, text, speaker);
     const { rootMessage } = this.options;
     if (!rootMessage || !this.copiesTranscripts()) return;
     void this.callThread(call)
@@ -694,6 +745,38 @@ export class Voice {
       })
       .catch((error) =>
         this.options.log.warn('voice: transcript post failed', {
+          error: plain(error),
+        }),
+      );
+  }
+
+  private recordLine(
+    call: Call,
+    role: 'user' | 'agent',
+    text: string,
+    speaker?: string,
+  ): void {
+    const archiveLine = this.work?.archiveLine;
+    if (
+      !archiveLine ||
+      this.call !== call ||
+      !call.originChannelId ||
+      this.sharedCalls.has(call) ||
+      speaker !== undefined ||
+      !this.privateCall(call) ||
+      !text.trim()
+    )
+      return;
+    let write = this.archiveWrites.get(call);
+    if (!write) {
+      write = { id: crypto.randomUUID(), tail: Promise.resolve() };
+      this.archiveWrites.set(call, write);
+    }
+    const { id } = write;
+    write.tail = write.tail
+      .then(() => archiveLine(id, call.ownerId, role, text))
+      .catch((error) =>
+        this.options.log.warn('voice: web archive write failed', {
           error: plain(error),
         }),
       );

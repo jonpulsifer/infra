@@ -3,13 +3,16 @@ import { type Clock, systemClock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { MEMORY_FILE } from './profile.ts';
 import type { SlackApi } from './slack.ts';
+import type { ThreadRef } from './surface.ts';
 import type { Threads } from './threads.ts';
+import { webRef } from './web.ts';
 
 export const DREAMS_INTERVAL_MS = 60_000;
 export const DREAMER_PROFILE = 'dreamer';
 export const DREAM_HOUR = 3;
 export const FIRST_WINDOW_MS = 86_400_000;
 export const WINDOW_MAX_MS = 7 * 86_400_000;
+const SLACK_TS = /^\d+\.\d+$/;
 
 const ATLANTIC = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Halifax',
@@ -30,6 +33,11 @@ function parts(ms: number): Record<string, string> {
 export function dueDay(now: number): string | null {
   const at = parts(now);
   if (Number(at.hour) < DREAM_HOUR) return null;
+  return `${at.year}-${at.month}-${at.day}`;
+}
+
+function atlanticDay(ms: number): string {
+  const at = parts(ms);
   return `${at.year}-${at.month}-${at.day}`;
 }
 
@@ -106,22 +114,29 @@ The repository and its wiki are public. Write nothing that names a person other 
 Report in this thread: the pull request link, one line per change, and what you kept private. When nothing is worth keeping, open no pull request and the whole report is one line.`;
 }
 
+export interface DreamsDeps {
+  readonly ledger: DreamsLedger;
+  readonly surface?: 'web' | 'slack';
+  readonly slack?: SlackApi;
+  readonly threads: Pick<Threads, 'start'>;
+  readonly channel: string;
+  readonly owner: string;
+  readonly enabled?: () => boolean;
+  readonly onStarted?: (id: string, heading: string) => Promise<void>;
+  readonly log: Log;
+  readonly clock?: Clock;
+}
+
 export class Dreams {
   private active = false;
   private stopped = false;
   private timer: object | null = null;
 
-  constructor(
-    private readonly deps: {
-      ledger: DreamsLedger;
-      slack: SlackApi;
-      threads: Pick<Threads, 'start'>;
-      channel: string;
-      owner: string;
-      log: Log;
-      clock?: Clock;
-    },
-  ) {}
+  constructor(private readonly deps: DreamsDeps) {}
+
+  get surface(): 'web' | 'slack' {
+    return this.deps.surface ?? 'slack';
+  }
 
   start(): void {
     if (this.stopped) return;
@@ -134,6 +149,24 @@ export class Dreams {
     this.timer = null;
   }
 
+  async triggerNow(): Promise<{
+    readonly started: boolean;
+    readonly threadId: string;
+  }> {
+    const clock = this.deps.clock ?? systemClock;
+    const now = clock.now();
+    const day = atlanticDay(now);
+    const id = await this.openRoot(day);
+    const started = await this.deps.threads.start({
+      ref: this.refFor(id),
+      profile: DREAMER_PROFILE,
+      asker: this.deps.owner,
+      text: dreamPrompt(day, now - FIRST_WINDOW_MS, now),
+    });
+    if (started) await this.deps.onStarted?.(id, rootText(day));
+    return { started, threadId: id };
+  }
+
   async tick(): Promise<void> {
     if (this.stopped || this.active) return;
     this.active = true;
@@ -141,21 +174,23 @@ export class Dreams {
     try {
       const now = clock.now();
       const day = dueDay(now);
-      if (day) {
-        const { ledger, slack, channel, threads, owner } = this.deps;
+      if (day && this.deps.enabled?.() !== false) {
+        const { ledger, threads, owner } = this.deps;
         const dream = await ledger.claim(day, now);
-        let ts = dream.threadTs;
-        if (!ts) {
-          ts = await slack.postRoot(channel, rootText(day));
-          await ledger.saved(day, ts);
+        let id = dream.threadTs;
+        if (id && this.surface === 'web' && SLACK_TS.test(id)) return;
+        if (!id) {
+          id = await this.openRoot(day);
+          await ledger.saved(day, id);
         }
         if (!this.stopped) {
-          await threads.start({
-            ref: { surface: 'slack', channelId: channel, id: ts },
+          const started = await threads.start({
+            ref: this.refFor(id),
             profile: DREAMER_PROFILE,
             asker: owner,
             text: dreamPrompt(day, dream.since, dream.until),
           });
+          if (started) await this.deps.onStarted?.(id, rootText(day));
         }
       }
     } catch (error) {
@@ -171,5 +206,19 @@ export class Dreams {
         });
       }
     }
+  }
+
+  private async openRoot(day: string): Promise<string> {
+    if (this.surface === 'web') return crypto.randomUUID();
+    if (!this.deps.slack) {
+      throw new Error('Slack API is required for a Slack dream');
+    }
+    return this.deps.slack.postRoot(this.deps.channel, rootText(day));
+  }
+
+  private refFor(id: string): ThreadRef {
+    return this.surface === 'web'
+      ? webRef(id)
+      : { surface: 'slack', channelId: this.deps.channel, id };
   }
 }

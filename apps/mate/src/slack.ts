@@ -121,6 +121,27 @@ export function slackFiles(files: readonly SlackFile[] | undefined) {
   }));
 }
 
+const WEB_REPLY_EVENT = 'mate_web_reply';
+const WEB_REPLY_LABEL = '*Sent from mate web by the thread owner*\n';
+export const SLACK_WEB_REPLY_MAX = 4_000 - WEB_REPLY_LABEL.length;
+
+export function slackWebReply(message: SlackMessage, botId: string) {
+  const metadata = message.metadata;
+  const authorId = metadata?.event_payload?.author;
+  if (
+    message.bot_id !== botId ||
+    metadata?.event_type !== WEB_REPLY_EVENT ||
+    typeof authorId !== 'string' ||
+    !/^U[A-Z0-9]+$/.test(authorId) ||
+    !message.text?.startsWith(WEB_REPLY_LABEL)
+  )
+    return null;
+  return {
+    authorId,
+    content: decodeSlack(message.text.slice(WEB_REPLY_LABEL.length)),
+  };
+}
+
 export interface SlackMessage {
   ts: string;
   text?: string;
@@ -131,6 +152,7 @@ export interface SlackMessage {
   subtype?: string;
   thread_ts?: string;
   blocks?: SlackBlock[];
+  metadata?: { event_type?: string; event_payload?: { author?: unknown } };
 }
 
 export function spokenSlack(message: SlackMessage): string {
@@ -236,7 +258,12 @@ export interface StreamStart {
 export type SessionStatus = 'processing' | 'active' | 'closed';
 
 export interface SlackApi {
-  post(channel: string, threadTs: string, text: string): Promise<string>;
+  post(
+    channel: string,
+    threadTs: string,
+    text: string,
+    webAuthor?: string,
+  ): Promise<string>;
   postRoot(channel: string, text: string): Promise<string>;
   whisper(channel: string, user: string, text: string): Promise<void>;
   edit(
@@ -344,11 +371,21 @@ export function slackWeb(
   }
 
   return {
-    async post(channel, threadTs, text) {
+    async post(channel, threadTs, text, webAuthor) {
       const sent = await call('chat.postMessage', {
         channel,
         thread_ts: threadTs,
-        text,
+        text: webAuthor ? WEB_REPLY_LABEL + escapeSlack(text) : text,
+        ...(webAuthor
+          ? {
+              metadata: {
+                event_type: WEB_REPLY_EVENT,
+                event_payload: { author: webAuthor },
+              },
+              unfurl_links: false,
+              unfurl_media: false,
+            }
+          : {}),
       });
       return String(sent.ts);
     },
@@ -421,6 +458,7 @@ export function slackWeb(
           channel,
           ts: threadTs,
           limit: REPLIES_PAGE,
+          include_all_metadata: 'true',
           ...(cursor ? { cursor } : {}),
         });
         all.push(...((got.messages ?? []) as SlackMessage[]));
@@ -1076,6 +1114,17 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
         .slice(0, query.limit);
       const read: HistoryMessage[] = [];
       for (const message of window) {
+        const web = slackWebReply(message, deps.appBotId);
+        if (web && deps.allowedUserIds.has(web.authorId)) {
+          read.push({
+            id: message.ts,
+            authorId: web.authorId,
+            authorName: await deps.api.userName(web.authorId),
+            authorIsBot: false,
+            content: web.content,
+          });
+          continue;
+        }
         read.push({
           id: message.ts,
           authorId: speaker(message),

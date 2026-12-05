@@ -49,7 +49,7 @@ spec:
             - name: PGID
               value: "1000"
             - name: DB_DSN
-              value: host=tronbyt-rw.tronbyt.svc.cluster.local user=tronbyt dbname=tronbyt port=5432 sslmode=require TimeZone=UTC
+              value: host=tronbyt-pg-rw.tronbyt.svc.cluster.local user=tronbyt dbname=tronbyt port=5432 sslmode=require TimeZone=UTC
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:

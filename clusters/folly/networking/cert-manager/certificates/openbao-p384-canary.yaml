@@ -1,0 +1,19 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbao-p384-canary
+  namespace: cert-manager
+spec:
+  secretName: openbao-p384-canary
+  dnsNames:
+    - openbao-p384-canary.lolwtf.ca
+  duration: 24h
+  renewBefore: 8h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: openbao-p384-canary

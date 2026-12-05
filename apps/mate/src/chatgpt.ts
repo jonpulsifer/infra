@@ -16,6 +16,7 @@ import {
   CHATGPT_PROVIDER,
   type ModelRouter,
   REASONS,
+  type RouteReason,
   type RouterStatus,
   refreshFailure,
   spec,
@@ -31,6 +32,7 @@ export const LOGIN_TIMEOUT_MS = 16 * MINUTE_MS;
 export const PROOF_TIMEOUT_MS = 60_000;
 export const PAUSE_DEFAULT_MINUTES = 60;
 export const PAUSE_MAX_MINUTES = 7 * 24 * 60;
+export const DEVICE_CODE_WAIT_MS = 15_000;
 const DEVICE_CODE = 'device_code';
 const DEVICE_CODE_SECONDS = 15 * 60;
 export const PROOF_PROMPT = 'Reply with the single word pong.';
@@ -334,11 +336,77 @@ interface Pending {
   readonly abort: AbortController;
   until: number;
   readonly ended: Promise<void>;
+  state: 'starting' | 'waiting' | 'proving';
+  verificationUri: string | null;
+  userCode: string | null;
 }
 
 type Proof =
   | { readonly ok: true; readonly ms: number; readonly at: number }
   | { readonly ok: false; readonly why: string; readonly at: number };
+
+export class ChatgptActionError extends Error {
+  constructor(
+    readonly status: 400 | 503,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ChatgptSnapshot {
+  readonly enabled: boolean;
+  readonly usesPrimary: boolean;
+  readonly model: string;
+  readonly signIn:
+    | { readonly state: 'unknown' }
+    | { readonly state: 'none' }
+    | {
+        readonly state: 'good';
+        readonly expiresAt: string;
+        readonly expired: boolean;
+      }
+    | {
+        readonly state: 'refused';
+        readonly at: string;
+        readonly by: 'refresh' | 'chatgpt';
+      };
+  readonly route: {
+    readonly primary: string;
+    readonly thinking: ThinkingLevel;
+    readonly fallback: {
+      readonly model: string;
+      readonly thinking: ThinkingLevel;
+    } | null;
+    readonly now:
+      | { readonly route: 'primary' }
+      | {
+          readonly route: 'fallback';
+          readonly reason: RouteReason;
+          readonly message: string;
+          readonly since: string;
+          readonly retryAt: string | null;
+          readonly status: number | null;
+        };
+    readonly requests: { readonly primary: number; readonly fallback: number };
+  } | null;
+  readonly pendingLogin: {
+    readonly state: 'starting' | 'waiting' | 'proving';
+    readonly verificationUri: string | null;
+    readonly userCode: string | null;
+    readonly expiresAt: string;
+  } | null;
+  readonly proof: {
+    readonly ok: boolean;
+    readonly ms?: number;
+    readonly why?: string;
+    readonly at: string;
+  } | null;
+  readonly lastError: {
+    readonly message: string;
+    readonly at: string;
+  } | null;
+}
 
 export interface ChatgptAccountOptions {
   readonly models: Pick<Models, 'login' | 'logout' | 'completeSimple'>;
@@ -353,11 +421,15 @@ export interface ChatgptAccountOptions {
   readonly clock: Clock;
   readonly log: Log;
   readonly loginTimeoutMs?: number;
+  readonly deviceCodeWaitMs?: number;
+  readonly onPauseChange?: (untilMs: number | null) => Promise<void> | void;
 }
 
 export class ChatgptAccount implements Commands {
   private pending: Pending | null = null;
   private proof: Proof | null = null;
+  private lastError: { readonly message: string; readonly at: number } | null =
+    null;
 
   constructor(private readonly options: ChatgptAccountOptions) {}
 
@@ -372,6 +444,274 @@ export class ChatgptAccount implements Commands {
     return now?.route === 'fallback' && now.reason === 'paused'
       ? now.retryAt
       : null;
+  }
+
+  snapshot(): ChatgptSnapshot {
+    const now = this.options.clock.now();
+    const rawSignIn = this.options.keeper.state();
+    let signIn: ChatgptSnapshot['signIn'];
+    switch (rawSignIn.state) {
+      case 'unknown':
+        signIn = { state: 'unknown' };
+        break;
+      case 'none':
+        signIn = { state: 'none' };
+        break;
+      case 'good':
+        signIn = {
+          state: 'good',
+          expiresAt: new Date(rawSignIn.expires).toISOString(),
+          expired: rawSignIn.expires <= now,
+        };
+        break;
+      case 'refused':
+        signIn = {
+          state: 'refused',
+          at: new Date(rawSignIn.at).toISOString(),
+          by: rawSignIn.by,
+        };
+        break;
+    }
+    const routerStatus = this.options.router?.status() ?? null;
+    const route: ChatgptSnapshot['route'] = routerStatus
+      ? {
+          primary: spec(routerStatus.primary),
+          thinking: this.options.lane.thinking,
+          fallback: routerStatus.fallback
+            ? {
+                model: spec(routerStatus.fallback.model),
+                thinking: routerStatus.fallback.thinking,
+              }
+            : null,
+          now:
+            routerStatus.now.route === 'primary'
+              ? { route: 'primary' }
+              : {
+                  route: 'fallback',
+                  reason: routerStatus.now.reason,
+                  message: REASONS[routerStatus.now.reason],
+                  since: new Date(routerStatus.now.since).toISOString(),
+                  retryAt:
+                    routerStatus.now.retryAt === null
+                      ? null
+                      : new Date(routerStatus.now.retryAt).toISOString(),
+                  status: routerStatus.now.status,
+                },
+          requests: { ...routerStatus.requests },
+        }
+      : null;
+    return {
+      enabled: true,
+      usesPrimary: this.usesChatgpt(),
+      model: this.named(this.options.model),
+      signIn,
+      route,
+      pendingLogin: this.pending
+        ? {
+            state: this.pending.state,
+            verificationUri: this.pending.verificationUri,
+            userCode: this.pending.userCode,
+            expiresAt: new Date(this.pending.until).toISOString(),
+          }
+        : null,
+      proof: this.proof
+        ? this.proof.ok
+          ? {
+              ok: true,
+              ms: this.proof.ms,
+              at: new Date(this.proof.at).toISOString(),
+            }
+          : {
+              ok: false,
+              why: this.proof.why,
+              at: new Date(this.proof.at).toISOString(),
+            }
+        : null,
+      lastError: this.lastError
+        ? {
+            message: this.lastError.message,
+            at: new Date(this.lastError.at).toISOString(),
+          }
+        : null,
+    };
+  }
+
+  async startWebLogin(): Promise<ChatgptSnapshot> {
+    const { clock, log, models } = this.options;
+    try {
+      await this.options.credentials.read(CHATGPT_PROVIDER);
+    } catch {
+      log.warn('no ChatGPT sign-in starts while mate-db cannot be read');
+      throw new ChatgptActionError(503, STORE_DOWN);
+    }
+    if (this.pending) return this.snapshot();
+    this.lastError = null;
+    const abort = new AbortController();
+    const ended = Promise.withResolvers<void>();
+    const codeReady = Promise.withResolvers<void>();
+    const pending: Pending = {
+      abort,
+      until: clock.now() + DEVICE_CODE_SECONDS * 1000,
+      ended: ended.promise,
+      state: 'starting',
+      verificationUri: null,
+      userCode: null,
+    };
+    this.pending = pending;
+    const timeout = clock.after(
+      this.options.loginTimeoutMs ?? LOGIN_TIMEOUT_MS,
+      () => abort.abort(new SignInExpired()),
+    );
+    const notify = (event: AuthEvent) => {
+      if (event.type !== 'device_code') return;
+      const now = clock.now();
+      const seconds = event.expiresInSeconds ?? DEVICE_CODE_SECONDS;
+      pending.until = now + seconds * 1000;
+      pending.verificationUri = event.verificationUri;
+      pending.userCode = event.userCode;
+      pending.state = 'waiting';
+      codeReady.resolve();
+    };
+    const prompt = async (asked: AuthPrompt): Promise<string> => {
+      if (
+        asked.type === 'select' &&
+        asked.options.some((option) => option.id === DEVICE_CODE)
+      ) {
+        return DEVICE_CODE;
+      }
+      throw new Error(`mate answers no ${asked.type} prompt`);
+    };
+    void (async () => {
+      try {
+        await models.login(CHATGPT_PROVIDER, 'oauth', {
+          signal: abort.signal,
+          prompt,
+          notify,
+        });
+        pending.state = 'proving';
+        codeReady.resolve();
+        log.info('mate is signed in to ChatGPT');
+        await this.options.keeper.check();
+        await this.prove();
+      } catch (error) {
+        this.recordWebFailure(abort.signal.reason ?? error);
+      } finally {
+        clock.cancel(timeout);
+        if (this.pending === pending) this.pending = null;
+        codeReady.resolve();
+        ended.resolve();
+      }
+    })();
+    let waitHandle: Handle | null = null;
+    const wait = new Promise<void>((resolve) => {
+      waitHandle = clock.after(
+        this.options.deviceCodeWaitMs ?? DEVICE_CODE_WAIT_MS,
+        resolve,
+      );
+    });
+    await Promise.race([codeReady.promise, ended.promise, wait]);
+    if (waitHandle) clock.cancel(waitHandle);
+    return this.snapshot();
+  }
+
+  async cancelLogin(): Promise<ChatgptSnapshot> {
+    const pending = this.pending;
+    if (pending) {
+      pending.abort.abort(new SignInCancelled());
+      await pending.ended;
+    }
+    return this.snapshot();
+  }
+
+  async logoutWeb(): Promise<ChatgptSnapshot> {
+    if (this.pending) {
+      const pending = this.pending;
+      pending.abort.abort(new SignInCancelled());
+      await pending.ended;
+    }
+    try {
+      await this.options.models.logout(CHATGPT_PROVIDER);
+    } catch {
+      throw new ChatgptActionError(
+        503,
+        `${CHATGPT.logoutFailed}, because its memory is unreachable.`,
+      );
+    }
+    this.proof = null;
+    this.lastError = null;
+    this.options.log.info('mate signed out of ChatGPT');
+    return this.snapshot();
+  }
+
+  async testConnection(): Promise<ChatgptSnapshot> {
+    await this.prove();
+    return this.snapshot();
+  }
+
+  async pauseWeb(minutes: number): Promise<ChatgptSnapshot> {
+    const { clock, router } = this.options;
+    const fallback = this.fallback();
+    if (!router || !fallback) {
+      throw new ChatgptActionError(400, this.unrouted('pause'));
+    }
+    const clamped = Math.min(
+      Math.max(Math.round(minutes), 1),
+      PAUSE_MAX_MINUTES,
+    );
+    const until = clock.now() + clamped * MINUTE_MS;
+    router.pause(until);
+    await this.options.onPauseChange?.(until);
+    return this.snapshot();
+  }
+
+  async resumeWeb(): Promise<ChatgptSnapshot> {
+    const { router } = this.options;
+    const fallback = this.fallback();
+    if (!router || !fallback) {
+      throw new ChatgptActionError(400, this.unrouted('resume'));
+    }
+    router.resume();
+    await this.options.onPauseChange?.(null);
+    return this.snapshot();
+  }
+
+  private recordWebFailure(reason: unknown): void {
+    if (reason instanceof SignInCancelled) return;
+    const now = this.options.clock.now();
+    if (reason instanceof SignInInterrupted) {
+      this.options.log.info('mate stops waiting for the ChatGPT sign-in code');
+      this.lastError = {
+        message: 'mate restarted before the sign-in finished.',
+        at: now,
+      };
+      return;
+    }
+    const failure: LoginFailure =
+      reason instanceof SignInExpired
+        ? { kind: 'expired' }
+        : loginFailure(reason);
+    this.options.log.warn('the ChatGPT sign-in failed', {
+      why: failure.kind === 'failed' ? failure.why : failure.kind,
+    });
+    switch (failure.kind) {
+      case 'expired':
+        this.lastError = {
+          message: 'The sign-in code expired unused.',
+          at: now,
+        };
+        return;
+      case 'device-refused':
+        this.lastError = {
+          message: `OpenAI refused to start a device sign-in (HTTP ${failure.status}), which it does when device sign-in is off for the account.`,
+          at: now,
+        };
+        return;
+      case 'failed':
+        this.lastError = {
+          message: `ChatGPT sign-in failed: ${failure.why}.`,
+          at: now,
+        };
+    }
   }
 
   async stop(): Promise<void> {
@@ -420,7 +760,9 @@ export class ChatgptAccount implements Commands {
     if (!whisper) {
       await this.say(
         context,
-        `${CHATGPT.noWhisper}, so it did not start a sign-in.`,
+        surface.name === 'web'
+          ? '🔑 Open Settings in Mate on the web to connect ChatGPT.'
+          : `${CHATGPT.noWhisper}, so it did not start a sign-in.`,
       );
       return;
     }
@@ -430,6 +772,9 @@ export class ChatgptAccount implements Commands {
       abort,
       until: clock.now() + DEVICE_CODE_SECONDS * 1000,
       ended: ended.promise,
+      state: 'starting',
+      verificationUri: null,
+      userCode: null,
     };
     this.pending = pending;
     const timeout = clock.after(
@@ -442,6 +787,9 @@ export class ChatgptAccount implements Commands {
       const now = clock.now();
       const seconds = event.expiresInSeconds ?? DEVICE_CODE_SECONDS;
       pending.until = now + seconds * 1000;
+      pending.verificationUri = event.verificationUri;
+      pending.userCode = event.userCode;
+      pending.state = 'waiting';
       const code = `Sign mate in to ChatGPT: open ${event.verificationUri} while signed in to your own ChatGPT account, and enter ${event.userCode}. The code expires at ${at(pending.until, now)}.`;
       told = whisper(thread, authorId, code).then(
         () =>
@@ -629,6 +977,7 @@ export class ChatgptAccount implements Commands {
     const now = clock.now();
     const until = now + minutes * MINUTE_MS;
     router.pause(until);
+    this.options.onPauseChange?.(until);
     await this.say(
       context,
       `${CHATGPT.paused} until ${at(until, now)}, or until mate restarts, and ${fallback} answers. Say \`chatgpt resume\` to end it sooner.`,
@@ -643,6 +992,7 @@ export class ChatgptAccount implements Commands {
       return;
     }
     router.resume();
+    this.options.onPauseChange?.(null);
     const now = router.status().now;
     await this.say(
       context,

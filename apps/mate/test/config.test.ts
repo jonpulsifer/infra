@@ -185,15 +185,19 @@ describe('config from the environment', () => {
     };
     expect(readConfig(minimal).custodianChannel).toBeNull();
     expect(
+      readConfig({ ...minimal, MATE_CUSTODIAN_CHANNEL: 'web' })
+        .custodianChannel,
+    ).toBe('web');
+    expect(
       readConfig({ ...slack, MATE_CUSTODIAN_CHANNEL: 'C062BS4GADR' })
         .custodianChannel,
     ).toBe('C062BS4GADR');
     expect(() =>
       readConfig({ ...slack, MATE_CUSTODIAN_CHANNEL: 'COTHER' }),
-    ).toThrow('allowed Slack channel');
+    ).toThrow('web or an allowed Slack channel');
     expect(() =>
       readConfig({ ...minimal, MATE_CUSTODIAN_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('allowed Slack channel');
+    ).toThrow('web or an allowed Slack channel');
   });
 
   test('needs a harness image and takes the sandbox defaults', () => {
@@ -670,17 +674,20 @@ describe('the alert responder', () => {
     ).toThrow('allowed Slack channel');
   });
 
-  test('the dream is opt-in to an allowed Slack channel too', () => {
+  test('the dream is opt-in to web or an allowed Slack channel too', () => {
     expect(readConfig(minimal).dreamsChannel).toBeNull();
+    expect(
+      readConfig({ ...minimal, MATE_DREAMS_CHANNEL: 'web' }).dreamsChannel,
+    ).toBe('web');
     expect(
       readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'C062BS4GADR' })
         .dreamsChannel,
     ).toBe('C062BS4GADR');
     expect(() =>
       readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'COTHER' }),
-    ).toThrow('MATE_DREAMS_CHANNEL must be an allowed Slack channel');
+    ).toThrow('MATE_DREAMS_CHANNEL must be web or an allowed Slack channel');
     expect(() =>
       readConfig({ ...minimal, MATE_DREAMS_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('allowed Slack channel');
+    ).toThrow('web or an allowed Slack channel');
   });
 });

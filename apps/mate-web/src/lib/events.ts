@@ -9,11 +9,13 @@ export const EVENT_TYPES = [
   'final',
   'notice',
   'reset',
+  'state',
 ] as const;
 
 export type ThreadEvent =
   | { type: 'message'; message: Message }
   | { type: 'working' }
+  | { type: 'state'; busy: boolean }
   | { type: 'live'; text: string; status: string | null }
   | { type: 'tool'; tool: ToolCall }
   | { type: 'step'; text: string }
@@ -89,6 +91,10 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
       if (!endsTurn(event.message)) return { ...view, messages };
       return { ...view, messages, turn: null, awaiting: false };
     }
+    case 'state':
+      return event.busy
+        ? { ...view, awaiting: view.turn === null }
+        : { ...view, turn: null, awaiting: false };
     case 'working':
       return { ...view, turn: blankTurn(), awaiting: false };
     case 'live':
@@ -173,6 +179,7 @@ export function asMessage(value: unknown): Message | null {
     role,
     author: text(v.author),
     text: text(v.text),
+    ...(typeof v.imageName === 'string' ? { imageName: v.imageName } : {}),
     tools: Array.isArray(v.tools)
       ? v.tools.map(asTool).filter((t): t is ToolCall => t !== null)
       : [],
@@ -198,6 +205,8 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
       const message = asMessage(body);
       return message ? { type, message } : null;
     }
+    case 'state':
+      return typeof v.busy === 'boolean' ? { type, busy: v.busy } : null;
     case 'working':
     case 'reset':
       return { type };

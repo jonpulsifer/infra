@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
@@ -13,10 +15,13 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { EditableSettingsSchema } from './settings.ts';
+import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
+import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import {
   isVoiceProfile,
@@ -24,8 +29,10 @@ import {
   type VoiceProfile,
 } from './voice-profiles.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
+import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
+import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -36,7 +43,7 @@ export const PAGE_MAX = 200;
 export const TEXT_MAX = 32_000;
 export const ATTACHMENT_MAX_BYTES = 256 * 1024;
 export const ATTACHMENTS_MAX = 4;
-const BODY_MAX = 2 * 1024 * 1024;
+const BODY_MAX = 8 * 1024 * 1024;
 const IDLE_TIMEOUT_S = 60;
 const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
@@ -52,7 +59,10 @@ export interface WebCore {
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
+  readonly discordCalls?: WebStore;
+  readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
+  readonly admin?: AdminControl;
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly modelFor?: (profile: string) => string;
@@ -83,6 +93,8 @@ export function busy(
 export type ThreadView = {
   id: string;
   title: string;
+  summary?: string;
+  topicPending?: boolean;
   profile: string;
   model?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
@@ -99,11 +111,21 @@ const Attachment = z.strictObject({
 const Post = z.strictObject({
   text: z.string().max(TEXT_MAX),
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
+  image: UploadImage.optional(),
 });
 
 const Create = Post.extend({
   profile: z.string().optional(),
   model: z.string().optional(),
+});
+
+const PauseBody = z.strictObject({
+  minutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(PAUSE_MAX_MINUTES)
+    .default(PAUSE_DEFAULT_MINUTES),
 });
 
 type PostBody = z.infer<typeof Post>;
@@ -176,7 +198,14 @@ function checkFiles(body: PostBody): void {
       throw new Refusal(400, `${file.name} is larger than 256 KiB`);
     }
   }
-  if (!withFiles(body)) throw new Refusal(400, 'the message is empty');
+  if (body.image) {
+    if ((body.attachments?.length ?? 0) >= ATTACHMENTS_MAX)
+      throw new Refusal(400, `attach at most ${ATTACHMENTS_MAX} files`);
+    if (!imageBytes(body.image))
+      throw new Refusal(400, 'the image is invalid or larger than 4 MiB');
+  }
+  if (!body.image && !withFiles(body))
+    throw new Refusal(400, 'the message is empty');
 }
 
 export function trustedPeer(peer: string, trusted: readonly string[]): boolean {
@@ -221,8 +250,9 @@ export function fromMate(request: Request): boolean {
   return request.headers.get('origin') === expected;
 }
 
+const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
 const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
-const ARCHIVE_KEY = /^(?:discord:\d{15,22}|slack:[A-Z0-9]+:\d+\.\d+)$/;
+const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
@@ -249,6 +279,9 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname.startsWith('/api/admin/')) {
+        return await this.adminRoute(who, method, pathname, request);
+      }
       if (pathname === '/api/instructions') {
         const store = this.deps.instructions?.store;
         if (!store) return failed(503, STORE_DOWN);
@@ -273,6 +306,21 @@ export class WebApi {
         if (method === 'GET') return await this.list(who);
         if (method === 'POST') return await this.create(who, request);
       }
+      const imagePath = IMAGE_PATH.exec(pathname);
+      if (method === 'GET' && imagePath) {
+        const [, thread = '', id = ''] = imagePath;
+        await this.owned(who, thread);
+        const image = await this.deps.messages.image(thread, id);
+        const bytes = image && imageBytes(image);
+        if (!image || !bytes) return failed(404, 'no such image');
+        return new Response(new Uint8Array(bytes), {
+          headers: {
+            'content-type': image.mimeType,
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'private, no-store',
+          },
+        });
+      }
       const match = THREAD_PATH.exec(pathname);
       if (match) {
         const [, encoded = '', action] = match;
@@ -282,19 +330,24 @@ export class WebApi {
         } catch {
           return failed(404, 'no such thread');
         }
-        const row = ARCHIVE_KEY.test(id)
-          ? await this.ownedArchive(who, id)
-          : await this.owned(who, id);
+        const row =
+          id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)
+            ? await this.ownedArchive(who, id)
+            : await this.owned(who, id);
         if (
           row.ref.surface !== 'web' &&
-          (action !== 'messages' || method !== 'GET')
+          (action !== 'messages' ||
+            (method !== 'GET' &&
+              !(row.ref.surface === 'slack' && method === 'POST')))
         )
           return failed(404, 'no such route');
         if (action === 'messages' && method === 'GET') {
           return await this.page(row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
-          return await this.reply(who, row, request);
+          return row.ref.surface === 'slack'
+            ? await this.replySlack(who, row, request)
+            : await this.reply(who, row, request);
         }
         if (action === 'stop' && method === 'POST') {
           await this.deps.threads.onStop(row.key, who.id, async () => {});
@@ -306,13 +359,71 @@ export class WebApi {
       }
       return failed(404, 'no such route');
     } catch (error) {
-      if (error instanceof Refusal) return failed(error.status, error.message);
+      if (error instanceof Refusal || error instanceof AdminError) {
+        return failed(error.status, error.message);
+      }
       this.deps.log.warn('a web request failed', {
         person: who.id,
         error: plain(error),
       });
       return failed(503, STORE_DOWN);
     }
+  }
+
+  private async adminRoute(
+    person: PersonEntry,
+    method: string,
+    pathname: string,
+    request: Request,
+  ): Promise<Response> {
+    const admin = this.deps.admin;
+    if (!admin?.isAdmin(person)) {
+      return failed(403, 'this action requires a mate admin');
+    }
+    if (method !== 'GET' && this.stopped) {
+      return failed(503, 'mate is restarting');
+    }
+    if (pathname === '/api/admin/overview' && method === 'GET') {
+      return json(await admin.overview());
+    }
+    if (pathname === '/api/admin/providers/openai-codex/login') {
+      if (method === 'POST') {
+        return json({ codex: await admin.startCodexLogin() });
+      }
+      if (method === 'DELETE') {
+        return json({ codex: await admin.cancelCodexLogin() });
+      }
+    }
+    if (
+      pathname === '/api/admin/providers/openai-codex/logout' &&
+      method === 'POST'
+    ) {
+      return json({ codex: await admin.logoutCodex() });
+    }
+    if (
+      pathname === '/api/admin/providers/openai-codex/test' &&
+      method === 'POST'
+    ) {
+      return json({ codex: await admin.testCodex() });
+    }
+    if (pathname === '/api/admin/routing/pause' && method === 'POST') {
+      const body = await this.body(request, PauseBody);
+      return json({ codex: await admin.pauseRouting(body.minutes) });
+    }
+    if (pathname === '/api/admin/routing/resume' && method === 'POST') {
+      return json({ codex: await admin.resumeRouting() });
+    }
+    if (pathname === '/api/admin/settings' && method === 'PATCH') {
+      const patch = await this.body(request, EditableSettingsSchema);
+      return json(await admin.updateSettings(patch));
+    }
+    const triggerMatch =
+      /^\/api\/admin\/automation\/(custodian|dreams)\/run$/.exec(pathname);
+    if (triggerMatch && method === 'POST' && admin.triggerAutomation) {
+      const job = triggerMatch[1] as 'custodian' | 'dreams';
+      return json(await admin.triggerAutomation(job), 202);
+    }
+    return failed(404, 'no such route');
   }
 
   private identify(
@@ -346,6 +457,7 @@ export class WebApi {
         name: person.name,
         profile: person.profile,
         voice: person.voiceId !== null || defaultVoice,
+        admin: this.deps.admin?.isAdmin(person) ?? false,
       },
       ...(defaultVoice
         ? {
@@ -378,9 +490,33 @@ export class WebApi {
       person: person.id,
     });
     const firsts = await this.deps.messages.firsts(rows.map((r) => r.ref.id));
-    const views = rows.map((row) =>
-      this.view(row, firsts.get(row.ref.id) ?? ''),
-    );
+    const views = rows.map((row) => {
+      const first = firsts.get(row.ref.id) ?? '';
+      const pending = this.queueTopic(row, first, () =>
+        this.deps.messages.page(row.ref.id, { limit: 8 }),
+      );
+      return this.view(row, first, pending);
+    });
+    if (this.deps.discordCalls) {
+      const calls = (
+        await this.deps.rows.list({ surface: 'discord', person: person.id })
+      ).filter((row) => isDiscordCall(row.ref));
+      const titles = await this.deps.discordCalls.firsts(
+        calls.map((row) => row.ref.id),
+      );
+      const store = this.deps.discordCalls;
+      for (const row of calls) {
+        const first = titles.get(row.ref.id) ?? '';
+        const pending = this.queueTopic(row, first, () =>
+          store.page(row.ref.id, { limit: 8 }),
+        );
+        views.push({
+          ...this.view(row, first || 'Discord voice call', pending),
+          id: row.key,
+          source: 'discord',
+        });
+      }
+    }
     if (this.deps.archive) {
       const archive = this.deps.archive;
       const others = await this.deps.rows.list({});
@@ -388,6 +524,7 @@ export class WebApi {
         .filter(
           (row) =>
             row.ref.surface !== 'web' &&
+            !isDiscordCall(row.ref) &&
             this.profiles.get(row.profile)?.mode === 'interactive',
         )
         .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -400,11 +537,14 @@ export class WebApi {
               !(await archive.owns(row, person.id))
             )
               return null;
-            const title = await archive
-              .title(row)
-              .catch(() => `${row.ref.surface} conversation`);
+            const title = row.topic
+              ? ''
+              : await archive.title(row).catch(() => '');
+            const pending = this.queueTopic(row, title, async () =>
+              (await archive.page(row, undefined, 8)).messages.reverse(),
+            );
             return {
-              ...this.view(row, title),
+              ...this.view(row, title, pending),
               id: row.key,
               source: row.ref.surface,
             };
@@ -421,10 +561,39 @@ export class WebApi {
     return json({ threads: views });
   }
 
-  private view(row: ThreadRow, first: string): ThreadView {
+  private queueTopic(
+    row: ThreadRow,
+    first: string,
+    recent: () => Promise<WebMessage[]>,
+  ): boolean {
+    if (
+      row.topic ||
+      !cleanTopicText(first) ||
+      this.profiles.get(row.profile)?.mode !== 'interactive'
+    )
+      return false;
+    return (
+      this.deps.topics?.enqueue(row.key, async () => [
+        first,
+        ...(await recent())
+          .filter((line) => line.role === 'user')
+          .slice(0, 3)
+          .map((line) => line.text),
+      ]) ?? false
+    );
+  }
+
+  private view(row: ThreadRow, first: string, pending = false): ThreadView {
     return {
       id: row.ref.id,
-      title: title(first),
+      title:
+        row.topic?.title ??
+        title(
+          cleanTopicText(first.trim().split('\n', 1)[0] ?? '') ||
+            (row.ref.surface === 'web' ? '' : 'Conversation'),
+        ),
+      ...(row.topic ? { summary: row.topic.summary } : {}),
+      ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
@@ -502,13 +671,17 @@ export class WebApi {
       role: 'user',
       author: person.id,
       text: content,
+      ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'thread');
     if (refusal) await this.deps.surface.post(ref, refusal);
-    else await this.deliver(person, id, message, content);
+    else await this.deliver(person, id, message, content, body.image);
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
-    return json({ thread: this.view(row, content) }, 201);
+    return json(
+      { thread: this.view(row, content || (body.image ? 'Screenshot' : '')) },
+      201,
+    );
   }
 
   private async reply(
@@ -524,9 +697,63 @@ export class WebApi {
       role: 'user',
       author: person.id,
       text: content,
+      ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'reply');
-    await this.deliver(person, row.ref.id, message, content);
+    await this.deliver(person, row.ref.id, message, content, body.image);
+    return json({ message }, 202);
+  }
+
+  private async replySlack(
+    person: PersonEntry,
+    row: ThreadRow,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const profile = this.profiles.get(row.profile);
+    const ceiling = this.profiles.get(person.profile);
+    if (
+      profile?.mode !== 'interactive' ||
+      !ceiling ||
+      !grantsWithin(profile.grants, ceiling.grants)
+    ) {
+      throw new Refusal(403, 'this Slack thread runs outside your profile');
+    }
+    const body = await this.body(request, Post);
+    checkFiles(body);
+    const content = withFiles(body);
+    if (body.image)
+      throw new Refusal(400, 'images can only be sent to web chats');
+    if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
+      throw new Refusal(400, 'this message is too long to send to Slack');
+    const sent = await this.deps.archive?.sendSlack?.(row, person.id, content);
+    if (!sent) throw new Refusal(404, 'no such route');
+    await this.deps.threads
+      .onMessage({
+        surface: 'slack',
+        id: sent.id,
+        channelId: row.ref.channelId,
+        threadId: row.ref.id,
+        authorId: sent.authorId,
+        authorIsBot: false,
+        content,
+        mentionsMe: false,
+      })
+      .catch((error: unknown) =>
+        this.deps.log.warn('posted web reply could not reach the Slack queue', {
+          error: plain(error),
+        }),
+      );
+    const message: WebMessage = {
+      id: sent.id,
+      role: 'user',
+      author: person.id,
+      text: content,
+      createdAt: new Date(Number(sent.id) * 1_000).toISOString(),
+      tools: [],
+      steps: [],
+      outcome: null,
+    };
     return json({ message }, 202);
   }
 
@@ -535,6 +762,7 @@ export class WebApi {
     threadId: string,
     message: WebMessage,
     content: string,
+    image?: WebImage,
   ): Promise<void> {
     await this.deps.threads.onMessage({
       surface: 'web',
@@ -544,6 +772,15 @@ export class WebApi {
       authorId: person.id,
       authorIsBot: false,
       content,
+      ...(image
+        ? {
+            image: {
+              type: 'image',
+              mimeType: image.mimeType,
+              data: image.data,
+            },
+          }
+        : {}),
       mentionsMe: false,
     });
   }
@@ -614,7 +851,9 @@ export class WebApi {
     if (
       !row ||
       row.key !== key ||
-      !(await this.deps.archive?.owns(row, person.id))
+      !(isDiscordCall(row.ref)
+        ? this.deps.discordCalls && row.person === person.id
+        : await this.deps.archive?.owns(row, person.id))
     )
       throw new Refusal(404, 'no such thread');
     return row;
@@ -633,12 +872,16 @@ export class WebApi {
     params: URLSearchParams,
   ): Promise<Response> {
     const before = params.get('before') ?? undefined;
-    const validBefore =
-      row.ref.surface === 'web'
-        ? /^\d{1,15}$/.test(before ?? '')
-        : row.ref.surface === 'slack'
-          ? /^\d+\.\d+$/.test(before ?? '')
-          : /^\d{15,22}$/.test(before ?? '');
+    const local = isDiscordCall(row.ref)
+      ? this.deps.discordCalls
+      : row.ref.surface === 'web'
+        ? this.deps.messages
+        : undefined;
+    const validBefore = local
+      ? /^\d{1,15}$/.test(before ?? '')
+      : row.ref.surface === 'slack'
+        ? /^\d+\.\d+$/.test(before ?? '')
+        : /^\d{15,22}$/.test(before ?? '');
     if (before !== undefined && !validBefore) {
       throw new Refusal(400, 'before must be a message id');
     }
@@ -650,14 +893,14 @@ export class WebApi {
         `limit must be a whole number from 1 to ${PAGE_MAX}`,
       );
     }
-    if (row.ref.surface !== 'web')
+    if (!local)
       return json(
         (await this.deps.archive?.page(row, before, limit)) ?? {
           messages: [],
           hasEarlier: false,
         },
       );
-    const page = await this.deps.messages.page(row.ref.id, { before, limit });
+    const page = await local.page(row.ref.id, { before, limit });
     return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
 
@@ -702,6 +945,9 @@ export class WebApi {
             for (const event of caught.events) write(frame(event));
           }
         }
+        write(
+          `event: state\ndata: ${JSON.stringify({ busy: busy(this.deps.threads, id) })}\n\n`,
+        );
         unlisten = bus.listen((event) => write(frame(event)));
         ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         request.signal.addEventListener('abort', () => cleanup());

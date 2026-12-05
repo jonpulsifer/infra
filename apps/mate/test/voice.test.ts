@@ -418,6 +418,61 @@ describe('a mention', () => {
     });
   });
 
+  test('archives an owner-only call without copying to Discord and stops when it becomes shared', async () => {
+    const { voice, link, from, state, posts } = harness();
+    const lines: [string, string, string, string][] = [];
+    voice.transcripts(false);
+    voice.setWork({
+      threads: {
+        onMessage: async () => {},
+        stateOf: () => undefined,
+        adopt: () => {},
+      },
+      recall: null,
+      archiveLine: async (id, owner, role, words) => {
+        lines.push([id, owner, role, words]);
+      },
+    });
+    voice.setLane({
+      async *reply() {
+        yield 'hi';
+      },
+    });
+    const socket = await link();
+    voice.onGuildCreate([{ user_id: OWNER, channel_id: VOICE } as never]);
+    await voice.join(OWNER, TEXT);
+    await from(socket, state('ready'));
+    const say = async (text: string) => {
+      await from(socket, {
+        type: 'transcript',
+        speakerId: OWNER,
+        text,
+        final: true,
+      });
+      await Bun.sleep(5);
+    };
+    await say('hello');
+    const id = lines[0]?.[0] ?? '';
+    expect(id).not.toBeEmpty();
+    expect(lines).toEqual([
+      [id, OWNER, 'user', 'hello'],
+      [id, OWNER, 'agent', 'hi'],
+    ]);
+    expect(posts.map(({ line }) => line)).toEqual(['joined the voice channel']);
+    expect(voice.current?.threadId).toBeNull();
+    await voice.onVoiceStateUpdate({
+      user_id: FRIEND,
+      channel_id: VOICE,
+    } as never);
+    await say('shared');
+    await voice.onVoiceStateUpdate({
+      user_id: FRIEND,
+      channel_id: null,
+    } as never);
+    await say('after sharing');
+    expect(lines).toHaveLength(2);
+  });
+
   test('opens one thread for the call at its first line, keeps the words there, and runs work in it', async () => {
     const posts: [string, string][] = [];
     const threadsOpened: [string, string, string][] = [];
