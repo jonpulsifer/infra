@@ -7,7 +7,7 @@ import {
 } from '@assistant-ui/react';
 import { useCallback, useMemo } from 'react';
 import { ApiError, api } from '../lib/api.ts';
-import { textAttachments, toAttachments } from '../lib/attachment-adapter.ts';
+import { chatAttachments, toAttachments } from '../lib/attachment-adapter.ts';
 import { countRefusal } from '../lib/attachments.ts';
 import { type Item, items, toThreadMessage } from '../lib/convert.ts';
 import { isRunning } from '../lib/events.ts';
@@ -57,24 +57,27 @@ export function Chat({
     onTurnEnd,
     thread?.source,
   );
-  const list = useMemo(() => items(view), [view]);
+  const list = useMemo(() => items(view, thread?.id), [view, thread?.id]);
 
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const text = textOf(message);
-      const attachments = toAttachments(message.attachments);
-      const refused = countRefusal(attachments.length);
+      const refused = countRefusal(message.attachments?.length ?? 0);
       if (refused) {
         onError(refused);
         throw new MessageNotSentError(refused);
       }
       if (readOnly) throw new MessageNotSentError('This history is read-only.');
-      if (!text && attachments.length === 0) return;
-      const body = {
-        text,
-        ...(attachments.length ? { attachments } : {}),
-      };
       try {
+        const { attachments, image } = toAttachments(message.attachments);
+        if (image && slack)
+          throw new Error('Images can only be sent to web chats.');
+        if (!text && attachments.length === 0 && !image) return;
+        const body = {
+          text,
+          ...(attachments.length ? { attachments } : {}),
+          ...(image ? { image } : {}),
+        };
         if (!thread) {
           onCreated(
             await api.createThread({
@@ -125,7 +128,7 @@ export function Chat({
     onLoadEarlier: loadEarlier,
     onNew,
     onCancel,
-    adapters: { attachments: textAttachments },
+    adapters: { attachments: chatAttachments },
   });
 
   return (

@@ -267,6 +267,12 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     )`,
   ],
   [16, 'ALTER TABLE mate_threads ADD COLUMN topic JSONB'],
+  [17, 'ALTER TABLE mate_web_messages ADD COLUMN image JSONB'],
+  [
+    18,
+    `UPDATE mate_threads SET topic = (topic #>> '{}')::jsonb
+      WHERE jsonb_typeof(topic) = 'string'`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -433,7 +439,7 @@ export class PostgresThreadStore implements ThreadStore {
 
   async setTopic(key: string, topic: ThreadTopic): Promise<void> {
     await this
-      .sql`UPDATE mate_threads SET topic = ${JSON.stringify(topic)}::jsonb WHERE key = ${key} AND topic IS NULL`;
+      .sql`UPDATE mate_threads SET topic = ${JSON.stringify(topic)}::text::jsonb WHERE key = ${key} AND topic IS NULL`;
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {

@@ -878,6 +878,49 @@ describe('EventBus', () => {
   });
 });
 
+test('passes an image-only turn through and serves bytes only to the owning browser', async () => {
+  const r = await rig({ script: () => [{ text: 'I see it' }] });
+  const image = {
+    name: 'Clipboard.png',
+    mimeType: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+  };
+  const original = r.brain.prompt.bind(r.brain);
+  const captured: unknown[] = [];
+  r.brain.prompt = (...params) => {
+    captured.push(params[3].image);
+    return original(...params);
+  };
+  const path = '/api/threads';
+  expect(
+    (
+      await r.call(path, {
+        body: { text: '', image: { ...image, mimeType: 'image/jpeg' } },
+      })
+    ).status,
+  ).toBe(400);
+  const response = await r.call(path, { body: { text: '', image } });
+  expect(response.status).toBe(201);
+  const { thread } = await response.json();
+  await settle();
+  expect(captured).toEqual([
+    { type: 'image', mimeType: image.mimeType, data: image.data },
+  ]);
+  const { messages } = await (
+    await r.call(`${path}/${thread.id}/messages`)
+  ).json();
+  expect(messages[0]).toMatchObject({ imageName: image.name, role: 'user' });
+  expect(JSON.stringify(messages)).not.toContain(image.data);
+  const url = `${path}/${thread.id}/images/${messages[0].id}`;
+  expect((await r.call(url, { login: KID })).status).toBe(404);
+  const bytes = await r.call(url);
+  expect(bytes.headers.get('content-type')).toBe('image/png');
+  expect(bytes.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(Buffer.from(await bytes.arrayBuffer()).toString('base64')).toBe(
+    image.data,
+  );
+});
+
 describe('platform threads', () => {
   test('an owned Slack reply posts once and runs in the existing Slack thread', async () => {
     const posted: { person: string; text: string }[] = [];

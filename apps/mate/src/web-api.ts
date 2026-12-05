@@ -32,6 +32,7 @@ import { type WebEvent, WebSurface, webRef } from './web.ts';
 import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
 import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
+import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
@@ -42,7 +43,7 @@ export const PAGE_MAX = 200;
 export const TEXT_MAX = 32_000;
 export const ATTACHMENT_MAX_BYTES = 256 * 1024;
 export const ATTACHMENTS_MAX = 4;
-const BODY_MAX = 2 * 1024 * 1024;
+const BODY_MAX = 8 * 1024 * 1024;
 const IDLE_TIMEOUT_S = 60;
 const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
@@ -110,6 +111,7 @@ const Attachment = z.strictObject({
 const Post = z.strictObject({
   text: z.string().max(TEXT_MAX),
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
+  image: UploadImage.optional(),
 });
 
 const Create = Post.extend({
@@ -196,7 +198,14 @@ function checkFiles(body: PostBody): void {
       throw new Refusal(400, `${file.name} is larger than 256 KiB`);
     }
   }
-  if (!withFiles(body)) throw new Refusal(400, 'the message is empty');
+  if (body.image) {
+    if ((body.attachments?.length ?? 0) >= ATTACHMENTS_MAX)
+      throw new Refusal(400, `attach at most ${ATTACHMENTS_MAX} files`);
+    if (!imageBytes(body.image))
+      throw new Refusal(400, 'the image is invalid or larger than 4 MiB');
+  }
+  if (!body.image && !withFiles(body))
+    throw new Refusal(400, 'the message is empty');
 }
 
 export function trustedPeer(peer: string, trusted: readonly string[]): boolean {
@@ -241,6 +250,7 @@ export function fromMate(request: Request): boolean {
   return request.headers.get('origin') === expected;
 }
 
+const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
 const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 
@@ -295,6 +305,21 @@ export class WebApi {
       if (pathname === '/api/threads') {
         if (method === 'GET') return await this.list(who);
         if (method === 'POST') return await this.create(who, request);
+      }
+      const imagePath = IMAGE_PATH.exec(pathname);
+      if (method === 'GET' && imagePath) {
+        const [, thread = '', id = ''] = imagePath;
+        await this.owned(who, thread);
+        const image = await this.deps.messages.image(thread, id);
+        const bytes = image && imageBytes(image);
+        if (!image || !bytes) return failed(404, 'no such image');
+        return new Response(new Uint8Array(bytes), {
+          headers: {
+            'content-type': image.mimeType,
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'private, no-store',
+          },
+        });
       }
       const match = THREAD_PATH.exec(pathname);
       if (match) {
@@ -646,13 +671,17 @@ export class WebApi {
       role: 'user',
       author: person.id,
       text: content,
+      ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'thread');
     if (refusal) await this.deps.surface.post(ref, refusal);
-    else await this.deliver(person, id, message, content);
+    else await this.deliver(person, id, message, content, body.image);
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
-    return json({ thread: this.view(row, content) }, 201);
+    return json(
+      { thread: this.view(row, content || (body.image ? 'Screenshot' : '')) },
+      201,
+    );
   }
 
   private async reply(
@@ -668,9 +697,10 @@ export class WebApi {
       role: 'user',
       author: person.id,
       text: content,
+      ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'reply');
-    await this.deliver(person, row.ref.id, message, content);
+    await this.deliver(person, row.ref.id, message, content, body.image);
     return json({ message }, 202);
   }
 
@@ -692,6 +722,8 @@ export class WebApi {
     const body = await this.body(request, Post);
     checkFiles(body);
     const content = withFiles(body);
+    if (body.image)
+      throw new Refusal(400, 'images can only be sent to web chats');
     if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
       throw new Refusal(400, 'this message is too long to send to Slack');
     const sent = await this.deps.archive?.sendSlack?.(row, person.id, content);
@@ -730,6 +762,7 @@ export class WebApi {
     threadId: string,
     message: WebMessage,
     content: string,
+    image?: WebImage,
   ): Promise<void> {
     await this.deps.threads.onMessage({
       surface: 'web',
@@ -739,6 +772,15 @@ export class WebApi {
       authorId: person.id,
       authorIsBot: false,
       content,
+      ...(image
+        ? {
+            image: {
+              type: 'image',
+              mimeType: image.mimeType,
+              data: image.data,
+            },
+          }
+        : {}),
       mentionsMe: false,
     });
   }

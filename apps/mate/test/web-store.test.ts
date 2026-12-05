@@ -54,6 +54,26 @@ for (const [kind, storeOf] of stores) {
       expect(await store.page(thread, { limit: 10 })).toEqual([stored]);
     });
 
+    test('returns image names in history and scopes image bytes to the thread', async () => {
+      const store = storeOf(new FakeClock());
+      const thread = await webThread();
+      const image = {
+        name: 'pixel.png',
+        mimeType: 'image/png' as const,
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9uoAAAAASUVORK5CYII=',
+      };
+      const message = await store.add(thread, {
+        role: 'user',
+        author: 'jo',
+        text: '',
+        image,
+      });
+      expect(message.imageName).toBe(image.name);
+      expect(await store.page(thread, { limit: 10 })).toEqual([message]);
+      expect(await store.image(thread, message.id)).toEqual(image);
+      expect(await store.image(await webThread(), message.id)).toBeNull();
+    });
+
     test('pages newest first, before an id, within one thread', async () => {
       const store = storeOf(new FakeClock());
       const thread = await webThread();

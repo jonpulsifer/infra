@@ -4,6 +4,7 @@ import {
   countRefusal,
   looksLikeText,
   MAX_ATTACHMENT_BYTES,
+  MAX_IMAGE_BYTES,
   mediaType,
   refusal,
 } from '../src/lib/attachments.ts';
@@ -24,13 +25,13 @@ describe('text attachments', () => {
   });
 
   test.each([
-    ['photo.jpg', 'image/jpeg'],
+    ['photo.gif', 'image/gif'],
     ['report.pdf', 'application/pdf'],
     ['archive.zip', 'application/zip'],
     ['mystery', ''],
     ['notes.txt.exe', 'application/x-msdownload'],
   ])('refuses %s (%s)', (name, type) => {
-    expect(refusal(file(name, type))).toContain('not a text file');
+    expect(refusal(file(name, type))).toContain('not a supported');
   });
 
   test('refuses a text file over 256 KiB and takes one at exactly 256 KiB', () => {
@@ -40,6 +41,13 @@ describe('text attachments', () => {
     expect(
       refusal(file('edge.log', 'text/plain', MAX_ATTACHMENT_BYTES)),
     ).toBeNull();
+  });
+
+  test('takes screenshots up to 4 MiB', () => {
+    expect(refusal(file('paste.png', 'image/png', MAX_IMAGE_BYTES))).toBeNull();
+    expect(
+      refusal(file('paste.webp', 'image/webp', MAX_IMAGE_BYTES + 1)),
+    ).toContain('4 MiB');
   });
 
   test('refuses contents that do not decode as text', () => {

@@ -236,6 +236,14 @@ button {
   background: var(--sunken);
 }
 
+.msg.user .bubble img {
+  display: block;
+  max-width: min(100%, 40rem);
+  max-height: 32rem;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
 .thread-heading {
   display: flex;
   align-items: center;

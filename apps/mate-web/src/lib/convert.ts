@@ -3,7 +3,7 @@ import type { LiveTurn, ThreadView } from './events.ts';
 import type { Message, Outcome, ToolCall } from './types.ts';
 
 export type Item =
-  | { kind: 'message'; message: Message }
+  | { kind: 'message'; message: Message; imageUrl?: string }
   | { kind: 'live'; id: string; turn: LiveTurn };
 
 export type Custom = {
@@ -16,10 +16,15 @@ export type Custom = {
 
 export const LIVE_ID = 'live';
 
-export function items(view: ThreadView): Item[] {
+export function items(view: ThreadView, thread?: string): Item[] {
   const stored: Item[] = view.messages.map((message) => ({
     kind: 'message',
     message,
+    ...(message.imageName && thread
+      ? {
+          imageUrl: `/api/threads/${encodeURIComponent(thread)}/images/${encodeURIComponent(message.id)}`,
+        }
+      : {}),
   }));
   if (!view.turn) return stored;
   return [...stored, { kind: 'live', id: LIVE_ID, turn: view.turn }];
@@ -69,7 +74,12 @@ export function toThreadMessage(item: Item): ThreadMessageLike {
       return {
         ...base,
         role: 'user',
-        content: [{ type: 'text', text: message.text }],
+        content: [
+          ...assistantContent(message.text),
+          ...(item.imageUrl
+            ? [{ type: 'image' as const, image: item.imageUrl }]
+            : []),
+        ],
         metadata: { custom: { author: message.author } satisfies Custom },
       };
     case 'notice':

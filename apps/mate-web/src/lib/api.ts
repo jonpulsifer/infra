@@ -7,6 +7,7 @@ import type {
   Me,
   Message,
   Thread,
+  UploadImage,
 } from './types.ts';
 
 export const PAGE_SIZE = 50;
@@ -124,6 +125,7 @@ export const api = {
     profile?: string;
     model?: string;
     attachments?: Attachment[];
+    image?: UploadImage;
   }): Promise<Thread> =>
     (
       await call<{ thread: Thread }>('/api/threads', {
@@ -149,7 +151,7 @@ export const api = {
 
   send: async (
     thread: string,
-    body: { text: string; attachments?: Attachment[] },
+    body: { text: string; attachments?: Attachment[]; image?: UploadImage },
   ): Promise<Message | null> =>
     asMessage(
       (
