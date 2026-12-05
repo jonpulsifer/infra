@@ -31,7 +31,7 @@ import {
   webModels,
 } from './model.ts';
 import { primaryAdmin } from './people.ts';
-import { brainProfiles, loadSystemPrompts } from './profile.ts';
+import { brainProfiles, loadMemorySeed, loadSystemPrompts } from './profile.ts';
 import { DEFAULT_PROFILE, PROFILES } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
@@ -245,9 +245,24 @@ export class Mate {
       this.edges.voice?.setLane(null);
       this.edges.surfaces.web?.setLane(null);
     }
+    const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
+    const settings = new RuntimeSettings(
+      db.sql
+        ? new PostgresSettingsStore(db.sql, clock)
+        : new MemorySettingsStore(),
+      {
+        voiceTranscripts: config.voiceTranscripts ?? false,
+        custodianEnabled: true,
+        dreamsEnabled: true,
+        dreamMemory: await loadMemorySeed(profileRoot, log),
+        chatgptPausedUntil: null,
+      },
+      log,
+    );
     const prompts = await loadSystemPrompts(
       {
-        root: brainConfig.profileRoot ?? REPO_ROOT,
+        root: profileRoot,
+        memory: () => settings.get().dreamMemory,
         workspace: WORKSPACE,
         checkoutRef: sandbox.checkoutRef,
         configured: {
@@ -346,18 +361,6 @@ export class Mate {
       metrics,
       ...tuning?.brain,
     });
-    const settings = new RuntimeSettings(
-      db.sql
-        ? new PostgresSettingsStore(db.sql, clock)
-        : new MemorySettingsStore(),
-      {
-        voiceTranscripts: config.voiceTranscripts ?? false,
-        custodianEnabled: true,
-        dreamsEnabled: true,
-        chatgptPausedUntil: null,
-      },
-      log,
-    );
     const chatgpt = credentials
       ? this.openChatgpt(setup, credentials, async (untilMs) => {
           await settings.set('chatgptPausedUntil', untilMs).catch((error) =>
@@ -578,43 +581,23 @@ export class Mate {
       );
     }
     dreams =
-      config.dreamsChannel === 'web'
-        ? web && webAdmin && db.sql
-          ? new Dreams({
-              ledger: new PostgresDreamsLedger(db.sql),
-              surface: 'web',
-              threads,
-              channel: 'web',
-              owner: webAdmin.id,
-              enabled: () => settings.get().dreamsEnabled,
-              onStarted: async (id, heading) => {
-                await webMessages
-                  .add(id, { role: 'user', author: webAdmin.id, text: heading })
-                  .catch(() => {});
-              },
-              log,
-              clock,
-            })
-          : null
-        : config.dreamsChannel && slack && db.sql
-          ? new Dreams({
-              ledger: new PostgresDreamsLedger(db.sql),
-              surface: 'slack',
-              slack: slack.api,
-              threads,
-              channel: config.dreamsChannel,
-              owner: slackOwner,
-              enabled: () => settings.get().dreamsEnabled,
-              log,
-              clock,
-            })
-          : null;
+      config.dreamsChannel === 'web' && web && webAdmin && db.sql
+        ? new Dreams({
+            ledger: new PostgresDreamsLedger(db.sql),
+            threads,
+            owner: webAdmin.id,
+            enabled: () => settings.get().dreamsEnabled,
+            onStarted: async (id, heading) => {
+              await webMessages
+                .add(id, { role: 'user', author: webAdmin.id, text: heading })
+                .catch(() => {});
+            },
+            log,
+            clock,
+          })
+        : null;
     if (!dreams && config.dreamsChannel) {
-      log.warn(
-        config.dreamsChannel === 'web'
-          ? 'dreams disabled: web admin or database unavailable'
-          : 'dreams disabled: Slack or database unavailable',
-      );
+      log.warn('dreams disabled: web admin or database unavailable');
     }
     if (slack) await slack.listener.start(threads);
     const webUp = web
@@ -631,7 +614,7 @@ export class Mate {
     if (custodian && (custodian.surface !== 'web' || webUp)) {
       void settingsReady.then(() => custodian.start());
     }
-    if (dreams && (dreams.surface !== 'web' || webUp)) {
+    if (dreams && webUp) {
       void settingsReady.then(() => dreams.start());
     }
     return {

@@ -675,20 +675,13 @@ describe('the alert responder', () => {
     ).toThrow('allowed Slack channel');
   });
 
-  test('the dream is opt-in to web or an allowed Slack channel too', () => {
+  test('dreams are opt-in and web-only', () => {
     expect(readConfig(minimal).dreamsChannel).toBeNull();
     expect(
       readConfig({ ...minimal, MATE_DREAMS_CHANNEL: 'web' }).dreamsChannel,
     ).toBe('web');
-    expect(
-      readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'C062BS4GADR' })
-        .dreamsChannel,
-    ).toBe('C062BS4GADR');
     expect(() =>
-      readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'COTHER' }),
-    ).toThrow('MATE_DREAMS_CHANNEL must be web or an allowed Slack channel');
-    expect(() =>
-      readConfig({ ...minimal, MATE_DREAMS_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('web or an allowed Slack channel');
+      readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'C062BS4GADR' }),
+    ).toThrow('MATE_DREAMS_CHANNEL must be web or unset');
   });
 });

@@ -14,7 +14,7 @@ mate is the process behind [Rowbutt](../mate.md). It runs the agent loop for eac
 | mate-voice | Holds Rowbutt's Discord voice connection: it dials mate's `/voice` WebSocket, asks mate to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
 | [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
 
-[Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the memory in `apps/mate/profile/memory.md`, then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
+[Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the shared memory from `mate_settings` (seeded by `apps/mate/profile/memory.md`), then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
 The persona, the owner's file and the skills are copies of files in the owner's dotfiles repository. `mise run mate:profile` refreshes them from its `main`, and the `mate-profile` workflow fails when a copy has drifted. The investigator reads only the Protect and Communicate sections of the global file.
 
@@ -40,7 +40,7 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 ## Daily custodian
 
-`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc custodian run from **Settings → Controls** in the web app.
+`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person as the asker. Admins can also start an ad-hoc custodian run from **Settings → Controls** in the web app.
 
 `start` writes the thread's row, posts the assignment as `📋 assignment` so a replayed session still has it, and queues the turn. The row is the attempt: once it exists, `start` does nothing, so a refused or failed first turn is said once in the thread, and a reply runs it again.
 
@@ -66,15 +66,11 @@ A resolved notification marks the row and posts one line, and a group mate never
 
 `apps/mate/src/dreams.ts` checks the local date and hour in `America/Halifax` every minute when `dreamsEnabled` is on, as the custodian does. When it is 03:00 or later, `mate_dreams` claims the calendar day with the window it reads: from the previous row's `until` to now, or the last 24 hours the first time and at most 7 days back.
 
-It allocates a web thread UUID (or posts a Slack root when `MATE_DREAMS_CHANNEL` names a Slack channel), saves the thread identifier and calls `Threads.start` with the `dreamer` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc dream from **Settings → Controls** in the web app. A retry on the same day reads the same window, and a clock that stepped back still gets a window of at least a millisecond.
+It allocates a web thread UUID, saves the thread identifier and calls `Threads.start` with the `dreamer` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc dream from **Settings → Controls** in the web app. A retry on the same day reads the same window, and a clock that stepped back still gets a window of at least a millisecond.
 
 The row is the attempt, as the custodian's is: a dream whose turn fails is said once in its thread, a reply there runs the assignment again over the same window, and the next night's window starts where this one's ended, so a failed night is not read again on its own.
 
-The assignment names the window in both clocks and asks for the recall tools, the three kinds of lesson, the edit to `apps/mate/profile/memory.md`, one pull request from `dreams/<day>` and the public-repository screen; `dreamPrompt` in `dreams.ts` is its text.
-
-The `dreamer` profile holds a GitHub token and no other grant, lists the base tools and the recall tools, runs on the `mate-sandbox` network because the reader network has no GitHub egress, and adopts no spare because its pod differs from operator's. Retention keeps its rows, as its grants differ from operator's.
-
-That network reaches the internet on ports 80 and 443, so a transcript the dreamer reads is untrusted text in a sandbox that can push and post; the review of its pull request is the control, and `memory.md` is read into every profile's prompt once merged.
+The assignment names the window in both clocks and asks for recommendations in the web thread. The `dreamer` profile uses the reader network and lists only repository reads and the recall tools. It holds no GitHub token and cannot write shared memory. An admin edits and saves shared memory in the web UI; mate reads it when composing each profile's prompt.
 
 `apps/mate/src/recall.ts` backs the `recall_threads` and `recall_thread` tools, which run in mate's process like `wake`. `recall_threads` reads `mate_threads` for the rows whose `updated_at` falls in the window, newest first, at most 50, leaves out the `dreamer` profile's rows, and takes each thread's opening ask from the first user message in the session's first eight `pi_entries` records, parsed in mate rather than cast in SQL so one record with a `\u0000` escape fails no listing.
 
@@ -262,7 +258,7 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 `mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_dreams` holds each night's dream, with its thread and the window it read. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
 
-`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `custodianEnabled`, `dreamsEnabled`, `chatgptPausedUntil`). mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
+`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `custodianEnabled`, `dreamsEnabled`, `dreamMemory`, `chatgptPausedUntil`). mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
 
 If the store is down, mate stays connected and tells each thread that it cannot reach its memory.
 
@@ -296,7 +292,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/src/responder.ts`: the Alertmanager webhook and the `mate_alert_groups` table
 - `apps/mate/src/dreams.ts`: the nightly dream, its assignment and the `mate_dreams` table
 - `apps/mate/src/recall.ts`: the `recall_threads` and `recall_thread` tools over `mate_threads` and `pi_entries`
-- `apps/mate/profile/memory.md`: what Rowbutt remembers, read into every system prompt
+- `apps/mate/profile/memory.md`: the seed for shared memory and the local pi copy
 - `apps/mate/src/evals.ts` and `apps/mate/src/evals-cli.ts`: `bun run evals`, the ledger of recorded steps by model and the decision replay over `mate_threads` and `pi_entries`
 - `apps/mate/src/store.ts`: the connection to `mate-db` and the `mate_threads` table
 - `apps/mate/src/settings.ts`: runtime settings persistence (`mate_settings`)

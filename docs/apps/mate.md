@@ -59,7 +59,7 @@ A profile sets what a thread may do. `apps/mate/src/profiles.ts` declares them, 
 | `custodian` | job | The daily check | `mate-sandbox-admin` | As `operator` | 10 turns a UTC day of its own |
 | `investigator` | interactive | A mention starting `+investigator` | `mate-sandbox-reader`, read-only on both clusters | GET on Prometheus and Alertmanager, Grafana queries, and the `weather_*` tools | 20-minute turns, 10 a thread, and the shared interactive day |
 | `responder` | job | An Alertmanager notification (inactive) | As `investigator` | As `investigator` | 20-minute turns, 10 a thread, 30 a UTC day of its own |
-| `dreamer` | job | The nightly dream | None | GitHub, to open one pull request, and the `recall_*` tools | 30-minute turns, 5 a thread, 5 a UTC day of its own |
+| `dreamer` | job | The nightly dream | None | Repository reads and the `recall_*` tools | 30-minute turns, 5 a thread, 5 a UTC day of its own |
 
 - Interactive: the owner's threads, which share the turn slots and the daily count.
 - Automation: a trusted trigger's thread, which runs one turn at a time and closes after 30 quiet minutes.
@@ -87,17 +87,11 @@ The read-only webhook responder in `apps/mate/src/responder.ts` is inactive: `MA
 
 ## Memory and dreams
 
-Rowbutt remembers in `apps/mate/profile/memory.md`: one fact a line about the lab and how the owner works, dated, under the headings the file sets. Every profile reads it into its system prompt after the repository's `AGENTS.md`, and the owner's local pi reads it from an infra checkout when the machine has one, so it holds facts and never a capability, a credential or a private detail. The file is kept under 120 lines.
+Mate stores shared memory in its database and uses it in every profile. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, mate uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
 
-Each night at 03:00 `America/Halifax` mate opens a dream thread in the web app under the admin's Automation list, configured by `MATE_DREAMS_CHANNEL` (`web`, or an allowed Slack channel ID) in `clusters/offsite/apps/mate/deployment.yaml`, under the `dreamer` profile in job mode. The assignment reads the threads active since the previous dream, or the last 24 hours the first time and at most 7 days after a gap, with the `recall_threads` and `recall_thread` tools, and distils three kinds of lesson: a fact for the memory, a skill in `.agents/skills/` that misled a turn, and a page in `docs/` that disagrees with what a thread saw.
+Each night at 03:00 `America/Halifax`, mate opens a dream thread in the web app’s **Automation** list. The dreamer reads threads active since the previous dream, or the last 24 hours on the first run and at most 7 days after a gap. It suggests memory changes as a Markdown draft and lists skill or docs corrections separately. It does not save changes, open pull requests or post to Slack.
 
-It opens one pull request from branch `dreams/<day>` with every edit and never merges it. The owner's review is the control: the memory reaches the system prompt of every profile, the cluster-admin ones included, and a transcript the dreamer reads is untrusted text with a push token in reach, so read a dream's diff before merging it.
-
-The repository is public, so the assignment keeps out anything that names a person other than the owner, a credential or the content of a private conversation, and reports what it kept private in the thread instead. A night with nothing worth keeping opens no pull request and reports one line.
-
-The dreamer's sandbox has a GitHub token and no cluster, host, 1Password or phone access. A reply in the thread runs another `dreamer` turn, so the owner can ask it to look again or at something else, and a dream whose turn failed runs again over the same window from a reply; the next night starts where this one's window ended.
-
-`apps/mate/src/dreams.ts` owns the schedule, with the rows in `mate_dreams`; toggle it in **Settings → Controls** in the web app, or unset `MATE_DREAMS_CHANNEL` to disable it at boot.
+Reply in the dream thread to refine a draft, then edit or paste the facts worth keeping into **Shared memory** and save. The dreamer has no GitHub, cluster, host, 1Password or phone access. Toggle the job or run it on demand in **Settings → Controls**. Set `MATE_DREAMS_CHANNEL` to `web` to enable the job at boot or leave it unset to disable it.
 
 Under `operator` and `dreamer`, the `recall_threads` tool lists mate's threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: the owner's messages, Rowbutt's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
 
@@ -125,7 +119,7 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 | [kthx](kthx.md) | Quick sites, through the `kthx` CLI on `kthx.lolwtf.ca`; a sandbox deploys as the Google service account `kthx-deployer`, through a federated ServiceAccount token. Built apps, through the `kthx_*` tools that mate bridges from the kthx MCP server, when Secret `mate-kthx-agent` holds an agent token. |
 | Weather | Canadian weather and the family Tempest stations, through the `weather_*` tools that mate bridges from the [Weather API](weather.md) at `MATE_WEATHER_MCP_URL`. The server takes no token. |
 | Phone | Rings the owner's cell through [Switchboard](switchboard.md) with a one-line reason, and sends the mission caller, in the owner's voice, after an allow-listed family member with a word to get out of them; Switchboard fixes the numbers and caps the calls. |
-| Memory | `apps/mate/profile/memory.md` in the system prompt, and the `recall_threads` and `recall_thread` tools over mate's own threads in `mate-db` ([Memory and dreams](#memory-and-dreams)) |
+| Memory | Shared memory from `mate-db` in the system prompt, and the `recall_threads` and `recall_thread` tools over mate's own threads in `mate-db` ([Memory and dreams](#memory-and-dreams)) |
 
 [The fence](mate/how-it-works.md#fence) keeps `pods/exec` out of `mate`, which holds mate's own credentials and every sandbox. It guards against accidents only: as `cluster-admin` and root on the hosts, the agent can read mate's Secrets or remove the fence.
 
@@ -180,7 +174,7 @@ To disable the weather tools, unset `MATE_WEATHER_MCP_URL`. [Connect an agent to
 ## Reference
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Memory: `apps/mate/profile/memory.md`
+- Memory seed: `apps/mate/profile/memory.md`
 - Manifests: `clusters/offsite/apps/mate/`, and the alert route in `clusters/base/monitoring/alertmanager-slack.yaml`
 - Items in the `homelab` vault: `mate alertmanager token`, the bearer Alertmanager's posts carry
 - Images: `ghcr.io/jonpulsifer/mate`, `ghcr.io/jonpulsifer/mate-sandbox`

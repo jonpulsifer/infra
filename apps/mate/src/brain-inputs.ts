@@ -39,6 +39,7 @@ export interface ModelSetup {
 }
 
 export interface ProfileOptions {
+  readonly memory?: () => string;
   readonly root: string;
   readonly workspace: string;
   readonly checkoutRef: string;

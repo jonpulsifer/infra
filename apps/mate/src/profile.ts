@@ -42,6 +42,10 @@ const SURFACES: Record<SurfaceName, string> = {
   web: 'web chat',
 };
 
+export async function loadMemorySeed(root: string, log: Log): Promise<string> {
+  return (await readProfileFile(resolve(root), MEMORY_FILE, log)) ?? '';
+}
+
 export async function loadSystemPrompts(
   options: ProfileOptions,
   profiles: Iterable<Profile>,
@@ -51,13 +55,14 @@ export async function loadSystemPrompts(
     readProfileFile(root, PERSONA_FILE, options.log),
     readProfileFile(root, OWNER_AGENTS_FILE, options.log),
     readProfileFile(root, AGENTS_FILE, options.log),
-    readProfileFile(root, MEMORY_FILE, options.log),
+    options.memory ? null : loadMemorySeed(root, options.log),
     skillsIndex(root, options),
   ]);
   const prompts = (profile: Profile): SystemPrompts => {
     const rules = owner && ownerRules(owner, profile, options.log);
-    const prompt = (surface: SurfaceName) =>
-      [
+    const prompt = (surface: SurfaceName) => {
+      const currentMemory = options.memory?.() ?? memory;
+      return [
         persona ?? FALLBACK_PERSONA,
         surface === 'discord' && DISCORD_TONE,
         profile.preamble(SURFACES[surface], options),
@@ -66,15 +71,22 @@ export async function loadSystemPrompts(
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
         `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured))}`,
         agents && `# Repository instructions (AGENTS.md)\n\n${agents}`,
-        memory && `${MEMORY_HEADING}\n\n${memory}`,
+        currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
         skills,
       ]
         .filter(Boolean)
         .join('\n\n');
+    };
     return {
-      discord: prompt('discord'),
-      slack: prompt('slack'),
-      web: prompt('web'),
+      get discord() {
+        return prompt('discord');
+      },
+      get slack() {
+        return prompt('slack');
+      },
+      get web() {
+        return prompt('web');
+      },
     };
   };
   return Object.fromEntries(

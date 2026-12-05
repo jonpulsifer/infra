@@ -120,6 +120,7 @@ export type AdminOverview = {
     voiceTranscripts: boolean;
     custodianEnabled: boolean;
     dreamsEnabled: boolean;
+    dreamMemory: string;
   };
   channels: {
     web: {
@@ -170,4 +171,5 @@ export type EditableAdminSettings = {
   voiceTranscripts?: boolean;
   custodianEnabled?: boolean;
   dreamsEnabled?: boolean;
+  dreamMemory?: string;
 };

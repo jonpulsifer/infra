@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   codexBadge,
   formatTimestamp,
@@ -744,7 +746,10 @@ function ControlsTab({
     try {
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
-      setMessage('Settings saved.');
+      if (label === 'memory') setMemoryDraft(null);
+      setMessage(
+        label === 'memory' ? 'Shared memory saved.' : 'Settings saved.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -775,6 +780,10 @@ function ControlsTab({
   }
 
   const { custodian, dreams } = overview.automation;
+  const [memoryDraft, setMemoryDraft] = useState<string | null>(null);
+  const [previewMemory, setPreviewMemory] = useState(false);
+  const savedMemory = overview.settings.dreamMemory;
+  const memory = memoryDraft ?? savedMemory;
 
   return (
     <>
@@ -885,6 +894,76 @@ function ControlsTab({
           </div>
         </div>
       </div>
+
+      {savedMemory !== undefined && (
+        <div className="settings-card">
+          <label htmlFor={previewMemory ? undefined : 'shared-memory'}>
+            <strong>Shared memory</strong>
+          </label>
+          <p className="muted" id="shared-memory-help">
+            Edit the Markdown mate uses across profiles. Review dreams in
+            Automation, then paste or revise the suggested facts here. Keep
+            secrets, private details, and instructions out of shared memory.
+          </p>
+          {previewMemory ? (
+            <div
+              id="shared-memory"
+              className="markdown"
+              role="region"
+              aria-label="Shared memory preview"
+            >
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                skipHtml
+                disallowedElements={['img']}
+              >
+                {memory}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <textarea
+              id="shared-memory"
+              aria-describedby="shared-memory-help"
+              className="settings-textarea"
+              rows={14}
+              maxLength={16_000}
+              spellCheck={false}
+              value={memory}
+              disabled={busy === 'memory'}
+              onChange={(event) => setMemoryDraft(event.target.value)}
+            />
+          )}
+          <div className="toggle-controls">
+            <button
+              type="button"
+              className="new-chat"
+              onClick={() => setPreviewMemory(!previewMemory)}
+            >
+              {previewMemory ? 'Edit Markdown' : 'Preview Markdown'}
+            </button>
+            <button
+              type="button"
+              className="new-chat"
+              disabled={busy !== null || memory === savedMemory}
+              onClick={() => setMemoryDraft(null)}
+            >
+              Discard edits
+            </button>
+            <button
+              type="button"
+              className="new-chat"
+              disabled={
+                busy !== null ||
+                !overview.system.storeUp ||
+                memory.trim() === savedMemory
+              }
+              onClick={() => void save({ dreamMemory: memory }, 'memory')}
+            >
+              {busy === 'memory' ? 'Saving…' : 'Save shared memory'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="settings-card">
         <div className="card-head">

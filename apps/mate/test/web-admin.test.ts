@@ -242,6 +242,7 @@ describe('web admin API', () => {
         voiceTranscripts: false,
         custodianEnabled: true,
         dreamsEnabled: true,
+        dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
       },
       log,
@@ -573,6 +574,7 @@ describe('web admin API', () => {
         voiceTranscripts: boolean;
         custodianEnabled: boolean;
         dreamsEnabled: boolean;
+        dreamMemory: string;
       };
       automation: {
         custodian: { enabled: boolean };
@@ -583,6 +585,7 @@ describe('web admin API', () => {
       voiceTranscripts: true,
       custodianEnabled: false,
       dreamsEnabled: false,
+      dreamMemory: '# Seed memory',
     });
     expect(body.automation.custodian.enabled).toBe(false);
     expect(body.automation.dreams.enabled).toBe(false);
@@ -592,6 +595,31 @@ describe('web admin API', () => {
       custodianEnabled: false,
       dreamsEnabled: false,
     });
+  });
+
+  test('only admins can save shared memory and the store holds the new text', async () => {
+    const { call, settingsStore } = await mount();
+    const patch = {
+      method: 'PATCH',
+      body: { dreamMemory: '  # A reviewed fact  ' },
+    };
+    expect(
+      (await call('/api/admin/settings', { ...patch, login: OTHER_OP })).status,
+    ).toBe(403);
+    const saved = await call('/api/admin/settings', patch);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).settings.dreamMemory).toBe('# A reviewed fact');
+    expect((await settingsStore.readAll()).dreamMemory).toBe(
+      '# A reviewed fact',
+    );
+    const oversized = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { dreamMemory: 'x'.repeat(16_001) },
+    });
+    expect(oversized.ok).toBe(false);
+    expect((await settingsStore.readAll()).dreamMemory).toBe(
+      '# A reviewed fact',
+    );
   });
 
   test('refuses settings updates while the database is unavailable', async () => {
@@ -616,6 +644,7 @@ describe('automation enabled gates', () => {
         voiceTranscripts: false,
         custodianEnabled: false,
         dreamsEnabled: false,
+        dreamMemory: '',
         chatgptPausedUntil: null,
       },
       log,
@@ -654,16 +683,12 @@ describe('automation enabled gates', () => {
         }),
         saved: async () => {},
       },
-      slack: {
-        postRoot: async () => '1.1',
-      } as never,
       threads: {
         start: async () => {
           dreamStarts += 1;
           return true;
         },
       },
-      channel: 'C1',
       owner: 'U1',
       enabled: () => settings.get().dreamsEnabled,
       log,

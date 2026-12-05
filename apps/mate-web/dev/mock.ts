@@ -187,6 +187,7 @@ const mockSettings = {
   voiceTranscripts: false,
   custodianEnabled: true,
   dreamsEnabled: true,
+  dreamMemory: '## About the lab\n\n- An example fact.',
 };
 
 function mockOverview(): AdminOverview {
