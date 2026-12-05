@@ -75,7 +75,7 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: tronbyt
+  name: tronbyt-pg
   namespace: tronbyt
 spec:
   schedule: "0 20 5 * * *"
