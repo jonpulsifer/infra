@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # renovate: datasource=github-releases depName=FiloSottile/age
-ARG AGE_VERSION=1.3.2
+ARG AGE_VERSION=1.4.0
 # renovate: datasource=github-releases depName=sharkdp/bat
 ARG BAT_VERSION=0.27.0
 # renovate: datasource=npm depName=bun
@@ -53,7 +53,7 @@ ARG PROMETHEUS_VERSION=3.16.0
 # renovate: datasource=github-releases depName=koalaman/shellcheck
 ARG SHELLCHECK_VERSION=0.11.0
 # renovate: datasource=github-releases depName=mvdan/sh
-ARG SHFMT_VERSION=3.14.1
+ARG SHFMT_VERSION=3.15.0
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=3.13.3
 # renovate: datasource=github-releases depName=siderolabs/talos
