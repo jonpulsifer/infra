@@ -1,15 +1,18 @@
 import { z } from 'zod';
+import type { McpBridge } from './brain-inputs.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
+import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
 import {
   grantsWithin,
+  lists,
   PROFILES,
   type Profile,
   profileTag,
@@ -28,6 +31,7 @@ import {
   VOICE_PROFILES,
   type VoiceProfile,
 } from './voice-profiles.ts';
+import type { RepoReader } from './wakes.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
 import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
@@ -67,6 +71,10 @@ export interface WebCore {
   readonly models?: readonly string[];
   readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
+  readonly mcp?: McpBridge | null;
+  readonly github?: RepoReader | null;
+  readonly leetify?: LeetifyClient | null;
+  readonly memory?: () => string;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -1007,30 +1015,43 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         ...(core.instructions ? { instructions: core.instructions } : {}),
-        work: (person, thread) => ({
-          startTask: async (task, onResult) => {
-            const message = await surface.store(thread, {
-              role: 'user',
-              author: person.id,
-              text: `voice: ${task}`,
-            });
-            await core.threads.onMessage({
-              surface: 'web',
-              id: message.id,
-              channelId: webRef(thread).channelId,
-              threadId: thread,
-              authorId: person.id,
-              authorIsBot: false,
-              content: task,
-              onResult,
-              mentionsMe: false,
-            });
-            return threadKey(webRef(thread));
-          },
-          threadState: (key) => core.threads.stateOf(key),
-          recall: null,
-          now: () => clock.now(),
-        }),
+        work: (person, thread) => {
+          const entry = people.get(person.id);
+          const profile = entry ? PROFILES.get(entry.profile) : undefined;
+          return {
+            startTask: async (task, onResult) => {
+              const message = await surface.store(thread, {
+                role: 'user',
+                author: person.id,
+                text: `voice: ${task}`,
+              });
+              await core.threads.onMessage({
+                surface: 'web',
+                id: message.id,
+                channelId: webRef(thread).channelId,
+                threadId: thread,
+                authorId: person.id,
+                authorIsBot: false,
+                content: task,
+                onResult,
+                mentionsMe: false,
+              });
+              return threadKey(webRef(thread));
+            },
+            threadState: (key) => core.threads.stateOf(key),
+            recall: profile?.tools.recall ? (core.recall ?? null) : null,
+            github: profile?.grants.github ? (core.github ?? null) : null,
+            leetify: core.leetify ?? null,
+            mcpTools: profile
+              ? (core.mcp?.tools() ?? []).filter((tool) =>
+                  lists(profile, tool.name),
+                )
+              : [],
+            ownerName: person.name,
+            memory: entry?.profile === 'operator' ? core.memory : undefined,
+            now: () => clock.now(),
+          };
+        },
         transcript: (person, thread, role, text) => {
           void surface
             .store(thread, {

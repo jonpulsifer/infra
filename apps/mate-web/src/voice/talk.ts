@@ -2,6 +2,7 @@ export type TalkMessage =
   | { type: 'ready'; thread: string }
   | { type: 'heard'; text: string; final: boolean }
   | { type: 'saying'; text: string }
+  | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -24,6 +25,11 @@ export function parseTalk(data: string): TalkMessage | null {
       return { type: 'heard', text, final: v.final === true };
     case 'saying':
       return { type: 'saying', text };
+    case 'tool':
+      return typeof v.name === 'string' &&
+        (v.state === 'running' || v.state === 'done' || v.state === 'error')
+        ? { type: 'tool', name: v.name, state: v.state }
+        : null;
     case 'hush':
       return { type: 'hush' };
     case 'ended':
@@ -53,12 +59,14 @@ export type Transcript = {
   heard: string;
   heardFinal: boolean;
   saying: string;
+  tool: string | null;
 };
 
 export const emptyTranscript: Transcript = {
   heard: '',
   heardFinal: true,
   saying: '',
+  tool: null,
 };
 
 export function transcribe(
@@ -70,8 +78,16 @@ export function transcribe(
       return { ...current, heard: message.text, heardFinal: message.final };
     case 'saying':
       return { ...current, saying: message.text };
+    case 'tool':
+      return {
+        ...current,
+        tool:
+          message.state === 'running'
+            ? message.name.replaceAll('_', ' ')
+            : null,
+      };
     case 'hush':
-      return { ...current, saying: '' };
+      return { ...current, saying: '', tool: null };
     default:
       return current;
   }

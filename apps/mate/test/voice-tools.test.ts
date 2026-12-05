@@ -1,12 +1,30 @@
 import { describe, expect, test } from 'bun:test';
+import { Type } from 'typebox';
+import type { BridgedTool } from '../src/brain-inputs.ts';
+import {
+  LEETIFY_MATCH_TOOL,
+  LEETIFY_MATCHES_TOOL,
+  LEETIFY_PROFILE_TOOL,
+  LeetifyClient,
+} from '../src/leetify.ts';
 import type { RecallSource } from '../src/recall.ts';
 import type { ThreadState } from '../src/threads.ts';
 import {
+  CANCEL_TIMER_TOOL,
+  CHANNEL_MEMBERS_TOOL,
+  CURRENT_TIME_TOOL,
+  GITHUB_PR_STATUS_TOOL,
+  ROLL_OR_PICK_TOOL,
+  SET_TIMER_TOOL,
   START_TASK_TOOL,
   TASK_STATUS_TOOL,
+  VOICE_TOOL_OUTPUT_MAX,
+  VoiceTimers,
   type VoiceToolContext,
   voiceTools,
 } from '../src/voice-tools.ts';
+import type { RepoReader } from '../src/wakes.ts';
+import { FakeClock } from './support.ts';
 
 function harness(options: { recall?: RecallSource | null } = {}) {
   const started: string[] = [];
@@ -162,7 +180,9 @@ describe('the voice tools', () => {
     expect(h.tools.map((t) => t.name)).toEqual([
       START_TASK_TOOL,
       TASK_STATUS_TOOL,
-      'channel_members',
+      CHANNEL_MEMBERS_TOOL,
+      CURRENT_TIME_TOOL,
+      ROLL_OR_PICK_TOOL,
       'recall_threads',
       'recall_thread',
     ]);
@@ -171,5 +191,152 @@ describe('the voice tools', () => {
     });
     expect(list).toContain('fix the fence');
     expect(h.tool('recall_threads').sideEffect).toBe(false);
+  });
+
+  test('realtime mode starts tasks directly, formats time, picks drops, runs timers, checks PRs, and bridges MCP tools', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-05T22:00:00Z'));
+    const fired: string[] = [];
+    const timers = new VoiceTimers(clock, (label) => fired.push(label));
+    const started: string[] = [];
+    const github: RepoReader = {
+      read: async <T>(path: string): Promise<T> => {
+        if (path.startsWith('/pulls?')) {
+          return [
+            {
+              number: 42,
+              title: 'fix realtime voice',
+              state: 'open',
+              draft: false,
+              user: { login: 'jonpulsifer' },
+            },
+          ] as T;
+        }
+        if (path === '/pulls/42') {
+          return {
+            number: 42,
+            title: 'fix realtime voice',
+            state: 'open',
+            draft: false,
+            merged: false,
+            head: { sha: 'abcdef123456' },
+          } as T;
+        }
+        return {
+          workflow_runs: [
+            { name: 'ci', status: 'completed', conclusion: 'success' },
+            { name: 'lint', status: 'completed', conclusion: 'failure' },
+          ],
+        } as T;
+      },
+    };
+    const mcpTools: BridgedTool[] = [
+      {
+        name: 'weather_current',
+        description: 'Current weather',
+        parameters: Type.Object({}),
+        replay: 'unsafe',
+        execute: async () => ({
+          output: [{ type: 'text', text: 'Halifax: -2 C, clear.' }],
+        }),
+      },
+      {
+        name: 'kthx_list_apps',
+        description: 'List kthx apps',
+        parameters: Type.Object({}),
+        replay: 'unsafe',
+        execute: async () => ({
+          output: [
+            { type: 'text', text: 'x'.repeat(VOICE_TOOL_OUTPUT_MAX + 50) },
+          ],
+        }),
+      },
+    ];
+    const leetify = new LeetifyClient({
+      api: 'https://leetify.test',
+      readKey: async () => 'k',
+      fetchImpl: (async () =>
+        Response.json({
+          name: 'Jon',
+          privacy_mode: 'public',
+          winrate: 0.55,
+          total_matches: 100,
+          ranks: { premier: 19000 },
+        })) as unknown as typeof fetch,
+    });
+    const tools = voiceTools(
+      {
+        ownerName: 'Jon',
+        realtime: true,
+        startTask: async (task) => {
+          started.push(task);
+          return 'k1';
+        },
+        threadState: () => 'turn',
+        recall: null,
+        now: () => clock.now(),
+        people: async () => '- Jon (owner)',
+        timers,
+        github,
+        leetify,
+        mcpTools,
+      },
+      { lastHeard: () => 'do something', started: [] },
+    );
+    const byName = (name: string) => {
+      const found = tools.find((one) => one.name === name);
+      if (!found) throw new Error(`missing ${name}`);
+      return found;
+    };
+
+    const startRes = await byName(START_TASK_TOOL).execute({
+      task: 'deploy the change',
+    });
+    expect(startRes).toContain('Started in the background thread');
+    expect(started).toEqual(['deploy the change']);
+
+    expect(await byName(CURRENT_TIME_TOOL).execute({})).toContain(
+      'America/Halifax',
+    );
+    expect(
+      await byName(ROLL_OR_PICK_TOOL).execute({
+        options: ['Superstore', 'Storage Town'],
+      }),
+    ).toMatch(/^Picked: (Superstore|Storage Town)\.$/);
+    expect(await byName(ROLL_OR_PICK_TOOL).execute({ dice: '2d6' })).toMatch(
+      /^Rolled 2d6: \d+ \+ \d+ = \d+\.$/,
+    );
+
+    expect(
+      await byName(SET_TIMER_TOOL).execute({ seconds: 30, label: 'rotate' }),
+    ).toBe('Timer "rotate" set for 30s.');
+    await clock.advance(30_000);
+    expect(fired).toEqual(['rotate']);
+    expect(
+      await byName(SET_TIMER_TOOL).execute({ seconds: 60, label: 'smoke' }),
+    ).toBe('Timer "smoke" set for 1m.');
+    expect(await byName(CANCEL_TIMER_TOOL).execute({ label: 'smoke' })).toBe(
+      'Cancelled timer "smoke".',
+    );
+
+    expect(await byName(GITHUB_PR_STATUS_TOOL).execute({})).toContain('#42');
+    expect(await byName(GITHUB_PR_STATUS_TOOL).execute({ pr: 42 })).toContain(
+      '1 passed, 1 failed (lint)',
+    );
+
+    expect(byName('weather_current').scope).toBe('room');
+    expect(byName(LEETIFY_PROFILE_TOOL).scope).toBe('room');
+    expect(byName(LEETIFY_MATCHES_TOOL).scope).toBe('room');
+    expect(byName(LEETIFY_MATCH_TOOL).scope).toBe('room');
+    expect(
+      await byName(LEETIFY_PROFILE_TOOL).execute({ steam64Id: '765' }),
+    ).toContain('Premier 19000');
+    expect(byName('kthx_list_apps').scope).toBe('private');
+    expect(await byName('weather_current').execute({})).toBe(
+      'Halifax: -2 C, clear.',
+    );
+    expect((await byName('kthx_list_apps').execute({})).length).toBe(
+      VOICE_TOOL_OUTPUT_MAX,
+    );
+    timers.stop();
   });
 });

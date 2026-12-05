@@ -182,6 +182,8 @@ spec:
               value: /var/run/mate/elevenlabs/key
             - name: MATE_WEB_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
+            - name: MATE_LEETIFY_KEY_FILE
+              value: /var/run/mate/leetify/key
             - name: TMPDIR
               value: /tmp
             - name: HOME
@@ -212,6 +214,9 @@ spec:
               readOnly: true
             - name: elevenlabs
               mountPath: /var/run/mate/elevenlabs
+              readOnly: true
+            - name: leetify
+              mountPath: /var/run/mate/leetify
               readOnly: true
             - name: people
               mountPath: /var/run/mate/people
@@ -278,6 +283,10 @@ spec:
         - name: elevenlabs
           secret:
             secretName: mate-voice-elevenlabs
+            optional: true
+        - name: leetify
+          secret:
+            secretName: mate-leetify
             optional: true
         - name: people
           secret:

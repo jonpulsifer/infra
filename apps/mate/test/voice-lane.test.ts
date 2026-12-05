@@ -10,6 +10,7 @@ import {
 import {
   FILLERS,
   modelVoiceLane,
+  realtimeDiscordPrompt,
   TOOL_ACK,
   VOICE_PROMPT,
 } from '../src/voice-lane.ts';
@@ -358,5 +359,24 @@ describe('the model voice lane', () => {
     expect(words).toHaveLength(4);
     expect(FILLERS).toContain(words[0]?.trimEnd() ?? '');
     expect(words.slice(1)).toEqual([`${TOOL_ACK} `, 'all ', 'good']);
+  });
+
+  test('realtimeDiscordPrompt uses the owner name, ride-or-die tone, and CS2 / MW4 Verdansk context', () => {
+    const prompt = realtimeDiscordPrompt({
+      ownerName: 'Jon',
+      nowMs: Date.parse('2026-12-05T22:00:00Z'),
+      channelNote:
+        '[channel] Jon is alone in the voice channel with you right now.',
+      memory: 'Lab memory line.',
+      canStartTask: true,
+    });
+    expect(prompt).toContain("Jon's ride-or-die voice partner");
+    expect(prompt).toContain('Counter-Strike 2');
+    expect(prompt).toContain('Cache');
+    expect(prompt).toContain('Modern Warfare 4');
+    expect(prompt).toContain('Verdansk');
+    expect(prompt).toContain('America/Halifax');
+    expect(prompt).toContain('Lab memory line.');
+    expect(prompt).toContain('Jon is alone');
   });
 });

@@ -20,6 +20,7 @@ import type { Routes } from './http.ts';
 import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
 import { Kube, type KubeConfig } from './kube.ts';
 import { type KubeHandsDeps, WORKSPACE } from './lease.ts';
+import { createFileLeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import { combineMcp, createMcpBridge } from './mcp.ts';
 import type { Instruments } from './metrics.ts';
@@ -62,6 +63,7 @@ import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
+import { webRef } from './web.ts';
 import { AdminError, createAdminControl } from './web-admin.ts';
 import type { WebListener, WebSide } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
@@ -457,6 +459,9 @@ export class Mate {
     const topics = titleModel
       ? new ThreadTopics(threadStore, topicModel(setup.direct, titleModel), log)
       : undefined;
+    const leetify = config.leetify
+      ? createFileLeetifyClient(config.leetify)
+      : null;
     const web: WebListener | null =
       surfaces.web?.open({
         threads,
@@ -466,6 +471,11 @@ export class Mate {
         messages: webMessages,
         discordCalls,
         topics,
+        mcp,
+        recall,
+        github: githubApp,
+        leetify,
+        memory: () => settings.get().dreamMemory,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelFor: (id) => {
@@ -476,8 +486,41 @@ export class Mate {
     this.edges.voice?.setWork({
       threads,
       recall,
+      mcp,
+      github: githubApp,
+      leetify,
+      memory: () => settings.get().dreamMemory,
       ...(surfaces.web
         ? {
+            startWebTask: async (ownerDiscordId, task, onResult) => {
+              const person = surfaces.web?.people.onSurface(
+                'discord',
+                ownerDiscordId,
+              );
+              if (!person) {
+                throw new Error('the caller has no linked web account');
+              }
+              const id = crypto.randomUUID();
+              const ref = webRef(id);
+              await threadStore.create(ref, person.profile, person.id);
+              const message = await webMessages.add(id, {
+                role: 'user',
+                author: person.id,
+                text: `voice: ${task}`,
+              });
+              await threads.onMessage({
+                surface: 'web',
+                id: message.id,
+                channelId: ref.channelId,
+                threadId: id,
+                authorId: person.id,
+                authorIsBot: false,
+                content: task,
+                onResult,
+                mentionsMe: false,
+              });
+              return threadKey(ref);
+            },
             archiveLine: async (id, owner, role, text) => {
               const person = surfaces.web?.people.onSurface('discord', owner);
               if (!person) return;

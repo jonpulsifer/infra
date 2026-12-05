@@ -738,4 +738,24 @@ describe('the alert responder', () => {
       readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'C062BS4GADR' }),
     ).toThrow('MATE_DREAMS_CHANNEL must be web or unset');
   });
+
+  test('leetify is optional and validates MATE_LEETIFY_API as https when enabled', () => {
+    expect(readConfig(minimal).leetify).toBeNull();
+    expect(
+      readConfig({
+        ...minimal,
+        MATE_LEETIFY_KEY_FILE: ' /var/run/mate/leetify/key ',
+      }).leetify,
+    ).toEqual({
+      api: 'https://api-public.cs-prod.leetify.com',
+      keyFile: '/var/run/mate/leetify/key',
+    });
+    expect(() =>
+      readConfig({
+        ...minimal,
+        MATE_LEETIFY_KEY_FILE: '/var/run/mate/leetify/key',
+        MATE_LEETIFY_API: 'http://insecure.local',
+      }),
+    ).toThrow('MATE_LEETIFY_API must be an https URL');
+  });
 });
