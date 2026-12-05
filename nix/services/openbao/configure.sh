@@ -89,7 +89,7 @@ issuing_ca() {
     usage="read-only,issuing-certificates,crl-signing" >/dev/null
 }
 
-issuing_ca "$MOUNT" "$ISSUING_CN" 256 1
+issuing_ca "$MOUNT" "$ISSUING_CN" 384 1
 
 echo "==> roles"
 bao delete "$MOUNT/roles/sa-signer" >/dev/null
