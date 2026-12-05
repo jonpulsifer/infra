@@ -7,7 +7,8 @@
 }:
 let
   user = config.users.users.jawn;
-  dotfilesSource = inputs.dotfiles;
+  dotfilesStore = inputs.dotfiles;
+  dotfilesCheckout = "${user.home}/src/github.com/jonpulsifer/dotfiles";
   mise = pkgs.callPackage ../lib/mise.nix { };
   path = lib.makeBinPath [
     mise
@@ -37,8 +38,12 @@ lib.mkIf (config.homelab.fleet.miseDotfiles && (user.isNormalUser or false)) {
       "groups"
     ];
     text = ''
-      ${asUser} ${mise}/bin/mise trust -y ${dotfilesSource} || true
-      ${asUser} ${mise}/bin/mise --cd ${dotfilesSource} run dotfiles:deploy \
+      dotfilesSource=${dotfilesStore}
+      if [ -f ${dotfilesCheckout}/mise.toml ]; then
+        dotfilesSource=${dotfilesCheckout}
+      fi
+      ${asUser} ${mise}/bin/mise trust -y "$dotfilesSource" || true
+      ${asUser} ${mise}/bin/mise --cd "$dotfilesSource" run dotfiles:deploy \
         || echo "miseDotfiles: dotfiles:deploy failed with exit $?; the errors above say why" >&2
     '';
   };
