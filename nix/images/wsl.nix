@@ -17,6 +17,7 @@
   nixpkgs.config.allowUnfree = true;
 
   networking.hostName = "nixos";
+  system.autoUpgrade.flake = lib.mkForce "git+https://github.com/jonpulsifer/infra.git#wsl";
 
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
   systemd.services.systemd-binfmt.unitConfig.ConditionPathIsReadWrite = "/proc/sys/fs/binfmt_misc";
