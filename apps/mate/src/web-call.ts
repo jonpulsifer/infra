@@ -86,11 +86,15 @@ export interface WebCallOptions extends CallRequest {
 export function webVoicePrompt(
   name: string,
   voiceProfile?: VoiceProfile | null,
+  realtime = false,
 ): string {
   const direction = voiceProfile
     ? ` ${VOICE_PROFILES[voiceProfile].direction}`
     : '';
-  return `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
+  const intro = realtime
+    ? `You are mate, speaking live in a realtime browser voice call with ${name}, who is part of the household this homelab belongs to.`
+    : `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.`;
+  return `${intro}
 Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.${direction}
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
@@ -175,7 +179,7 @@ export class WebCall {
         api: config.api,
         model: config.realtime.model,
         voiceId,
-        instructions: webVoicePrompt(person.name, options.voiceProfile),
+        instructions: webVoicePrompt(person.name, options.voiceProfile, true),
         tools: realtimeToolDefs(tools),
         history: options.history ?? [],
         maxDurationSecs: config.realtime.maxDurationSecs,
@@ -379,7 +383,7 @@ export class WebCall {
     if (this.ended) return;
     if (prefs) {
       realtime.updateSession({
-        instructions: `${webVoicePrompt(person.name, voiceProfile)}\n\n${prefs}`,
+        instructions: `${webVoicePrompt(person.name, voiceProfile, true)}\n\n${prefs}`,
       });
     }
     await realtime.start();
@@ -396,7 +400,7 @@ export class WebCall {
       .context('web', person.id)
       .catch(() => null);
     if (this.ended) return;
-    const base = webVoicePrompt(person.name, voiceProfile);
+    const base = webVoicePrompt(person.name, voiceProfile, true);
     this.realtime.updateSession({
       instructions: prefs ? `${base}\n\n${prefs}` : base,
     });

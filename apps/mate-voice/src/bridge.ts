@@ -33,7 +33,6 @@ export interface BridgeDeps {
     playback: Playback;
     ownerId: string;
     onAudio(pcm24k: Buffer): void;
-    onTranscript(userId: string, text: string, final: boolean): void;
   }) => RealtimeRelay;
 }
 
@@ -145,8 +144,6 @@ export class Bridge {
         onAudio: (pcm24k) => {
           link.sendBinary?.(pcm24k);
         },
-        onTranscript: (userId, text, final) =>
-          link.send({ type: 'transcript', speakerId: userId, text, final }),
       });
       return;
     }

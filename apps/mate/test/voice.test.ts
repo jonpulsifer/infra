@@ -857,38 +857,24 @@ describe('a mention', () => {
 
     rt.receive({ type: 'response.created' });
     rt.receive({ type: 'input_audio_buffer.speech_started' });
-    expect(bridgeSocket.types()).toContain('stop_playback');
+    expect(
+      bridgeSocket.frames.filter((f) => f.type === 'stop_playback'),
+    ).toHaveLength(1);
     rt.receive({ type: 'response.done', response: { status: 'cancelled' } });
 
-    await voice.onVoiceStateUpdate({
-      user_id: FRIEND,
-      channel_id: VOICE,
-    } as never);
-    await Bun.sleep(5);
     rt.sent.length = 0;
     await voice.receive(
       bridgeSocket,
-      JSON.stringify({
-        type: 'transcript',
-        speakerId: FRIEND,
-        text: 'hey rowbutt',
-        final: true,
-      }),
+      JSON.stringify({ type: 'speaking', userId: FRIEND, speaking: true }),
     );
     await Bun.sleep(5);
-    expect(
-      rt.sent.some(
-        (m) =>
-          m.type === 'conversation.item.create' &&
-          JSON.stringify(m).includes('Pat: hey rowbutt'),
-      ),
-    ).toBe(true);
     const update = rt.sent.find((m) => m.type === 'session.update') as
-      | { session?: { tools?: { name: string }[] } }
+      | { session?: { tools?: { name: string }[]; instructions?: string } }
       | undefined;
     expect(update?.session?.tools?.map((t) => t.name)).toEqual([
       'channel_members',
     ]);
+    expect(update?.session?.instructions).toContain('hear everyone live');
 
     const speaksBefore = bridgeSocket.frames.filter(
       (f) => f.type === 'speak',

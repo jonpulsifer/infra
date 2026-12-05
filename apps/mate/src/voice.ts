@@ -25,7 +25,7 @@ import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import { type Inbound, type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadState } from './threads.ts';
-import { VOICE_PROMPT } from './voice-lane.ts';
+import { REALTIME_DISCORD_PROMPT } from './voice-lane.ts';
 import { Talk } from './voice-talk.ts';
 import {
   CHANNEL_MEMBERS_TOOL,
@@ -504,17 +504,6 @@ export class Voice {
           this.learn(message.speakerId);
         }
         if (call.realtime) {
-          if (owner || !message.final || !this.realtime) return;
-          if (!this.channels(call.guildId).has(message.speakerId)) {
-            this.channels(call.guildId).set(message.speakerId, call.channelId);
-          }
-          const words = message.text.trim();
-          if (!words) return;
-          const name = this.nameOf(message.speakerId, call);
-          this.note(call, 'user', words, name);
-          await this.syncRealtimeSession(call);
-          if (this.call !== call || !this.realtime) return;
-          this.realtime.inject(`${name}: ${words}`, true);
           return;
         }
         this.talk ??= this.startTalk(call);
@@ -536,6 +525,12 @@ export class Voice {
         const call = this.call;
         if (call && !this.channels(call.guildId).has(message.userId))
           this.channels(call.guildId).set(message.userId, call.channelId);
+        if (call && message.userId !== call.ownerId) {
+          this.markShared(call);
+          if (this.realtime && message.speaking) {
+            void this.syncRealtimeSession(call);
+          }
+        }
         if (message.speaking) this.learn(message.userId);
         return;
       }
@@ -721,7 +716,9 @@ export class Voice {
       const name = this.nameOf(id, call);
       return state ? `${name} (${state})` : name;
     });
-    return `[channel] With the owner in the channel: ${parts.join(', ')}. Anyone may talk to you; only the owner can ask you for work.`;
+    return call.realtime
+      ? `[channel] With the owner in the channel: ${parts.join(', ')}. You hear everyone live; only chime in when addressed or relevant, and only the owner can ask for work.`
+      : `[channel] With the owner in the channel: ${parts.join(', ')}. Anyone may talk to you; only the owner can ask you for work.`;
   }
 
   private async people(call: Call): Promise<string> {
@@ -865,7 +862,7 @@ export class Voice {
       .preferences()
       .catch(() => null);
     const note = this.channelNote(call);
-    return [VOICE_PROMPT, prefs, note].filter(Boolean).join('\n\n');
+    return [REALTIME_DISCORD_PROMPT, prefs, note].filter(Boolean).join('\n\n');
   }
 
   private async syncRealtimeSession(call: Call): Promise<void> {
@@ -917,7 +914,6 @@ export class Voice {
             if (!open) return;
             open = false;
             activeStream = false;
-            this.send({ type: 'stop_playback' });
           },
         };
       },
@@ -930,7 +926,7 @@ export class Voice {
       api: config.api,
       model: config.model,
       voiceId: config.voiceId,
-      instructions: VOICE_PROMPT,
+      instructions: REALTIME_DISCORD_PROMPT,
       tools: realtimeToolDefs(this.realtimeToolsFor(call)),
       maxDurationSecs: config.maxDurationSecs,
       readKey,
