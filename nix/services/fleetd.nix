@@ -235,6 +235,7 @@ in
         dnsResolver = "1.1.1.1:53";
         credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets."acme/cloudflare-token".path;
         group = "fleetd";
+        keyType = "ec384";
         reloadServices = [ "tinkerbell.service" ];
       };
     };
