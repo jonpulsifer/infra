@@ -459,6 +459,10 @@ button {
   cursor: pointer;
 }
 
+:where(.ghost-select):hover {
+  color: var(--text);
+}
+
 .ghost-select option {
   color: var(--text);
   background: var(--panel);
@@ -484,15 +488,9 @@ button {
   color: var(--muted);
 }
 
-/* specificity kept flat: this rule also carries the hover colour */
-.ghost-button:hover,
-.ghost-select:hover {
-  background: none;
-  color: var(--text);
-}
-
 .ghost-button:hover {
   background: var(--sunken);
+  color: var(--text);
 }
 .flash {
   display: flex;
