@@ -21,6 +21,7 @@ import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
 import type { ThreadRow, ThreadStore } from './thread-store.ts';
+import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import {
   isVoiceProfile,
@@ -58,6 +59,7 @@ export interface WebCore {
   readonly rows: ThreadStore;
   readonly messages: WebStore;
   readonly discordCalls?: WebStore;
+  readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
   fallback(): boolean;
@@ -90,6 +92,8 @@ export function busy(
 export type ThreadView = {
   id: string;
   title: string;
+  summary?: string;
+  topicPending?: boolean;
   profile: string;
   model?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
@@ -461,9 +465,13 @@ export class WebApi {
       person: person.id,
     });
     const firsts = await this.deps.messages.firsts(rows.map((r) => r.ref.id));
-    const views = rows.map((row) =>
-      this.view(row, firsts.get(row.ref.id) ?? ''),
-    );
+    const views = rows.map((row) => {
+      const first = firsts.get(row.ref.id) ?? '';
+      const pending = this.queueTopic(row, first, () =>
+        this.deps.messages.page(row.ref.id, { limit: 8 }),
+      );
+      return this.view(row, first, pending);
+    });
     if (this.deps.discordCalls) {
       const calls = (
         await this.deps.rows.list({ surface: 'discord', person: person.id })
@@ -471,13 +479,18 @@ export class WebApi {
       const titles = await this.deps.discordCalls.firsts(
         calls.map((row) => row.ref.id),
       );
-      views.push(
-        ...calls.map((row) => ({
-          ...this.view(row, titles.get(row.ref.id) || 'Discord voice call'),
+      const store = this.deps.discordCalls;
+      for (const row of calls) {
+        const first = titles.get(row.ref.id) ?? '';
+        const pending = this.queueTopic(row, first, () =>
+          store.page(row.ref.id, { limit: 8 }),
+        );
+        views.push({
+          ...this.view(row, first || 'Discord voice call', pending),
           id: row.key,
-          source: 'discord' as const,
-        })),
-      );
+          source: 'discord',
+        });
+      }
     }
     if (this.deps.archive) {
       const archive = this.deps.archive;
@@ -499,11 +512,14 @@ export class WebApi {
               !(await archive.owns(row, person.id))
             )
               return null;
-            const title = await archive
-              .title(row)
-              .catch(() => `${row.ref.surface} conversation`);
+            const title = row.topic
+              ? ''
+              : await archive.title(row).catch(() => '');
+            const pending = this.queueTopic(row, title, async () =>
+              (await archive.page(row, undefined, 8)).messages.reverse(),
+            );
             return {
-              ...this.view(row, title),
+              ...this.view(row, title, pending),
               id: row.key,
               source: row.ref.surface,
             };
@@ -520,10 +536,39 @@ export class WebApi {
     return json({ threads: views });
   }
 
-  private view(row: ThreadRow, first: string): ThreadView {
+  private queueTopic(
+    row: ThreadRow,
+    first: string,
+    recent: () => Promise<WebMessage[]>,
+  ): boolean {
+    if (
+      row.topic ||
+      !cleanTopicText(first) ||
+      this.profiles.get(row.profile)?.mode !== 'interactive'
+    )
+      return false;
+    return (
+      this.deps.topics?.enqueue(row.key, async () => [
+        first,
+        ...(await recent())
+          .filter((line) => line.role === 'user')
+          .slice(0, 3)
+          .map((line) => line.text),
+      ]) ?? false
+    );
+  }
+
+  private view(row: ThreadRow, first: string, pending = false): ThreadView {
     return {
       id: row.ref.id,
-      title: title(first),
+      title:
+        row.topic?.title ??
+        title(
+          cleanTopicText(first.trim().split('\n', 1)[0] ?? '') ||
+            (row.ref.surface === 'web' ? '' : 'Conversation'),
+        ),
+      ...(row.topic ? { summary: row.topic.summary } : {}),
+      ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
