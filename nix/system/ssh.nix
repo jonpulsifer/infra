@@ -44,7 +44,6 @@ in
         "mlkem768x25519-sha256"
         "sntrup761x25519-sha512"
         "sntrup761x25519-sha512@openssh.com"
-        "diffie-hellman-group-exchange-sha256"
       ];
       PasswordAuthentication = false;
       PermitRootLogin = "no";

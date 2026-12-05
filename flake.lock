@@ -19,11 +19,11 @@
     "dotfiles": {
       "flake": false,
       "locked": {
-        "lastModified": 1795446063,
-        "narHash": "sha256-uyE0Kb74WNvAzMRVNG8w79YZRG1sQBV9B+UKJr8SDb8=",
+        "lastModified": 1796500730,
+        "narHash": "sha256-HNTXNo5swStPLokiqUAA/7UHPQWIF7Hmt59spA30ONM=",
         "owner": "jonpulsifer",
         "repo": "dotfiles",
-        "rev": "19adbb45624374b4400f356af63d104902c348c7",
+        "rev": "ccb929f40b35094c93144262501c41798c4e3b38",
         "type": "github"
       },
       "original": {
