@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CallPanel } from './components/CallPanel.tsx';
 import { Chat } from './components/Chat.tsx';
-import { Settings, type SettingsTab } from './components/Settings.tsx';
+import { Settings } from './components/Settings.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { ApiError, api } from './lib/api.ts';
+import { Drafts } from './lib/drafts.ts';
+import {
+  type Route,
+  readRoute,
+  routeHash,
+  type SettingsTab,
+} from './lib/navigation.ts';
 import type { Me, Thread } from './lib/types.ts';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
@@ -107,13 +114,23 @@ function NotListed() {
   );
 }
 
-function initialSettingsTab(): SettingsTab | null {
-  const raw = decodeURIComponent(location.hash.slice(1));
-  if (raw === 'settings') return 'general';
-  if (raw === 'settings/connections') return 'connections';
-  if (raw === 'settings/controls') return 'controls';
-  if (raw === 'settings/channels') return 'channels';
-  return null;
+function settingsDepth(): number {
+  const value: unknown = history.state?.mateSettingsDepth;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : 0;
+}
+
+function placeholder(id: string): Thread {
+  return {
+    id,
+    title: '',
+    profile: '',
+    state: 'idle',
+    updatedAt: '',
+    ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
+    ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
+  };
 }
 
 function Home({
@@ -128,22 +145,15 @@ function Home({
   refreshMe: () => Promise<void>;
 }) {
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(
-    initialSettingsTab,
-  );
-  const [current, setCurrent] = useState<Thread | null>(() => {
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (!id || id === 'settings' || id.startsWith('settings/')) return null;
-    return {
-      id,
-      title: '',
-      profile: '',
-      state: 'idle',
-      updatedAt: '',
-      ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
-      ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
-    };
-  });
+  const [route, setRoute] = useState(() => readRoute(location.hash));
+  const routeRef = useRef(route);
+  const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
+  const currentId = route.thread;
+  const current = currentId
+    ? (threads.find((thread) => thread.id === currentId) ??
+      placeholder(currentId))
+    : null;
+  const settingsTab = route.tab;
   const [profile, setProfile] = useState(me.person.profile);
   const [model, setModel] = useState('');
   const [voiceProfile, setVoiceProfile] = useState('');
@@ -161,11 +171,6 @@ function Home({
     try {
       const list = await api.threads();
       setThreads(list);
-      setCurrent((c) => {
-        const listed = c && list.find((t) => t.id === c.id);
-        if (listed) return listed;
-        return c?.updatedAt === '' ? null : c;
-      });
     } catch {}
   }, []);
 
@@ -193,59 +198,72 @@ function Home({
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const select = useCallback((thread: Thread | null) => {
-    setSettingsTab(null);
-    setCurrent(thread);
-    setSidebar(false);
-    const hash = thread ? `#${encodeURIComponent(thread.id)}` : '';
-    history.replaceState(null, '', `${location.pathname}${hash}`);
+  useEffect(() => {
+    const restore = () => {
+      const next = readRoute(location.hash);
+      if (routeHash(next) === routeHash(routeRef.current)) return;
+      routeRef.current = next;
+      setRoute(next);
+      setSidebar(false);
+    };
+    window.addEventListener('popstate', restore);
+    window.addEventListener('hashchange', restore);
+    return () => {
+      window.removeEventListener('popstate', restore);
+      window.removeEventListener('hashchange', restore);
+    };
   }, []);
 
-  const openSettings = useCallback((tab: SettingsTab = 'general') => {
-    setSettingsTab(tab);
+  const navigate = useCallback((next: Route, replace = false) => {
     setSidebar(false);
-    const hash = tab === 'general' ? '#settings' : `#settings/${tab}`;
-    history.replaceState(null, '', `${location.pathname}${hash}`);
+    const hash = routeHash(next);
+    if (hash === routeHash(routeRef.current)) return;
+    const from = routeRef.current;
+    const previousDepth = settingsDepth();
+    const depth = next.tab
+      ? from.tab
+        ? previousDepth
+          ? previousDepth + 1
+          : 0
+        : 1
+      : 0;
+    history[replace ? 'replaceState' : 'pushState'](
+      { mateSettingsDepth: depth },
+      '',
+      `${location.pathname}${location.search}${hash}`,
+    );
+    routeRef.current = next;
+    setRoute(next);
   }, []);
 
-  const openThreadById = useCallback(
-    async (threadId: string) => {
-      await refreshThreads();
-      setSettingsTab(null);
-      setCurrent({
-        id: threadId,
-        title: '',
-        profile: '',
-        state: 'running',
-        updatedAt: new Date().toISOString(),
-      });
-      history.replaceState(
-        null,
-        '',
-        `${location.pathname}#${encodeURIComponent(threadId)}`,
-      );
-      void refreshThreads();
-    },
-    [refreshThreads],
-  );
+  const select = (thread: Thread | null) =>
+    navigate({ thread: thread?.id ?? null, tab: null });
+  const openSettings = (tab: SettingsTab) => navigate({ thread: null, tab });
+  const openThreadById = (threadId: string) => {
+    navigate({ thread: threadId, tab: null });
+    void refreshThreads();
+  };
 
   const onCreated = useCallback(
     (thread: Thread) => {
       setThreads((list) => [thread, ...list.filter((t) => t.id !== thread.id)]);
-      select(thread);
+      if (routeRef.current === route) {
+        const nextDraft = drafts.read('new');
+        if (nextDraft !== null) {
+          drafts.write(`thread:${thread.id}`, nextDraft);
+          drafts.write('new', null);
+        }
+        navigate({ thread: thread.id, tab: null }, true);
+      }
       void refreshMe();
     },
-    [select, refreshMe],
+    [route, navigate, refreshMe, drafts],
   );
 
   const onTurnEnd = useCallback(() => {
     void refreshThreads();
     void refreshMe();
   }, [refreshThreads, refreshMe]);
-
-  const currentId = current?.id ?? null;
-  const currentRef = useRef(currentId);
-  currentRef.current = currentId;
 
   const startCall = () => {
     callRef.current = new Call(currentId, selectedVoiceProfile, {
@@ -260,14 +278,12 @@ function Home({
           setFlash(`Call ended: ${reason}`);
       },
       onMessage: (message) => {
-        if (message.type === 'ready' && message.thread !== currentRef.current) {
-          select({
-            id: message.thread,
-            title: 'Call',
-            profile: me.person.profile,
-            state: 'running',
-            updatedAt: new Date().toISOString(),
-          });
+        if (
+          message.type === 'ready' &&
+          message.thread !== currentId &&
+          routeRef.current === route
+        ) {
+          navigate({ thread: message.thread, tab: null }, true);
           void refreshThreads();
         }
         setCall(
@@ -382,14 +398,19 @@ function Home({
         )}
         {settingsTab ? (
           <Settings
-            key={settingsTab}
             me={me}
-            initialTab={settingsTab}
+            tab={settingsTab}
+            onTab={openSettings}
+            drafts={drafts}
             appearance={appearance}
             onAppearance={onAppearance}
             onRefreshMe={refreshMe}
-            onOpenThread={(id) => void openThreadById(id)}
-            onClose={() => select(current)}
+            onOpenThread={openThreadById}
+            onClose={() => {
+              const depth = settingsDepth();
+              if (depth) history.go(-depth);
+              else navigate({ thread: null, tab: null }, true);
+            }}
           />
         ) : (
           <>
@@ -449,6 +470,7 @@ function Home({
             <Chat
               key={currentId ?? 'new'}
               personName={me.person.name}
+              drafts={drafts}
               thread={current}
               profile={
                 newChat && profile !== me.person.profile ? profile : undefined

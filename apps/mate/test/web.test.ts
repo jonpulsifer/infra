@@ -709,13 +709,42 @@ describe('the daily cap', () => {
   });
 });
 
+test('accepts follow-ups while busy and processes them in order after the current turn', async () => {
+  const held = Promise.withResolvers<void>();
+  const r = await rig({
+    script: (prompt) =>
+      prompt === 'first'
+        ? [{ until: held.promise }, { text: 'done first' }]
+        : [{ text: `done ${prompt}` }],
+  });
+  const thread = await opened(r, 'first');
+  const path = `/api/threads/${thread.id}`;
+  expect(await readEvents(await r.call(`${path}/events`), 1)).toEqual([
+    { id: null, event: 'state', data: { busy: true } },
+  ]);
+  for (const text of ['second', 'third']) {
+    expect((await r.call(`${path}/messages`, { body: { text } })).status).toBe(
+      202,
+    );
+  }
+  expect(r.brain.prompts).toEqual(['first']);
+  held.resolve();
+  await settle(40);
+  expect(r.brain.prompts).toEqual(['first', 'second', 'third']);
+  expect(
+    (await messagesOf(r, thread.id))
+      .filter((line) => line.role === 'assistant')
+      .map((line) => line.text),
+  ).toEqual(['done first', 'done second', 'done third']);
+});
+
 describe('the event stream', () => {
   test("carries a turn's events in order, each with a rising id", async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');
     const res = await r.call(`/api/threads/${thread.id}/events`);
     expect(res.headers.get('content-type')).toBe('text/event-stream');
-    const reading = readEvents(res, 7);
+    const reading = readEvents(res, 8);
     const canvas = r.surface.canvas(webRef(thread.id));
     const call = {
       id: 't1',
@@ -730,7 +759,8 @@ describe('the event stream', () => {
     await canvas.tool?.({ ...call, state: 'complete' });
     await canvas.live('all good', null);
     await canvas.final('all good', 'done');
-    const events = await reading;
+    const [state, ...events] = await reading;
+    expect(state).toEqual({ id: null, event: 'state', data: { busy: false } });
     expect(events.map((e) => e.event)).toEqual([
       'working',
       'live',
@@ -766,16 +796,23 @@ describe('the event stream', () => {
         headers: { [LOGIN_HEADER]: JO, 'last-event-id': lastId },
       });
 
-    const resumed = await readEvents(await events(String(mark)), 2);
-    expect(resumed.map((e) => (e.data as WebMessage).text)).toEqual([
-      'two',
-      'three',
-    ]);
+    const resumed = await readEvents(await events(String(mark)), 3);
+    expect(resumed.slice(0, 2).map((e) => (e.data as WebMessage).text)).toEqual(
+      ['two', 'three'],
+    );
+    expect(resumed[2]).toEqual({
+      id: null,
+      event: 'state',
+      data: { busy: false },
+    });
     expect(resumed[0]?.id).toBe(mark + 1);
 
     for (const lost of ['1', 'garbage', String(bus.last + 10)]) {
-      const reset = await readEvents(await events(lost), 1);
-      expect(reset).toEqual([{ id: bus.last, event: 'reset', data: {} }]);
+      const reset = await readEvents(await events(lost), 2);
+      expect(reset).toEqual([
+        { id: bus.last, event: 'reset', data: {} },
+        { id: null, event: 'state', data: { busy: false } },
+      ]);
     }
   });
 });

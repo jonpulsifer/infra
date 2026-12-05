@@ -945,6 +945,9 @@ export class WebApi {
             for (const event of caught.events) write(frame(event));
           }
         }
+        write(
+          `event: state\ndata: ${JSON.stringify({ busy: busy(this.deps.threads, id) })}\n\n`,
+        );
         unlisten = bus.listen((event) => write(frame(event)));
         ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         request.signal.addEventListener('abort', () => cleanup());
