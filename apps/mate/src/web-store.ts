@@ -73,13 +73,14 @@ export class PostgresWebStore implements WebStore {
   constructor(
     private readonly sql: SQL,
     private readonly clock: Clock = systemClock,
+    private readonly threadKeyOf: (id: string) => string = keyOf,
   ) {}
 
   async add(thread: string, message: NewWebMessage): Promise<WebMessage> {
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_web_messages (thread, role, author, text, tools, steps,
         outcome, created_at)
-      VALUES (${keyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
+      VALUES (${this.threadKeyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
         ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
         ${this.clock.now()})
@@ -93,7 +94,7 @@ export class PostgresWebStore implements WebStore {
     const before = cursor(query.before);
     const rows: Row[] = await this.sql`
       SELECT * FROM mate_web_messages
-      WHERE thread = ${keyOf(thread)}
+      WHERE thread = ${this.threadKeyOf(thread)}
         AND (${before}::bigint IS NULL OR id < ${before})
       ORDER BY id DESC
       LIMIT ${query.limit}
@@ -103,7 +104,9 @@ export class PostgresWebStore implements WebStore {
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {
     if (threads.length === 0) return new Map();
-    const byKey = new Map(threads.map((thread) => [keyOf(thread), thread]));
+    const byKey = new Map(
+      threads.map((thread) => [this.threadKeyOf(thread), thread]),
+    );
     const rows: { thread: string; text: string }[] = await this.sql`
       SELECT DISTINCT ON (thread) thread, text FROM mate_web_messages
       WHERE thread IN ${this.sql([...byKey.keys()])} AND role = 'user'

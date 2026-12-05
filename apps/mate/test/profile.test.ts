@@ -106,6 +106,13 @@ async function load(
   return { prompts: all.operator as SystemPrompts, all, log };
 }
 
+test('the sharper persona is confined to Discord prompts', async () => {
+  const { prompts } = await load(REPO);
+  expect(prompts.discord).toContain('sharp-witted, slightly gruff');
+  expect(prompts.slack).not.toContain('sharp-witted, slightly gruff');
+  expect(prompts.web).not.toContain('sharp-witted, slightly gruff');
+});
+
 function locations(prompt: string): string[] {
   return [...prompt.matchAll(/<location>([^<]*)<\/location>/g)].map(
     (m) => m[1]!,
