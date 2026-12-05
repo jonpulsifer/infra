@@ -26,9 +26,53 @@ export { CHATGPT_PROVIDER } from './route.ts';
 
 export const MODEL_KEY_ENV = 'OPENCODE_API_KEY';
 export const CHATGPT_MODEL = 'gpt-6-sol';
+const GO_MODELS = [
+  'opencode-go/deepseek-v4.1-flash',
+  'opencode-go/deepseek-v4-pro',
+  'opencode-go/glm-5.4',
+];
+
+// Remove this catalog entry when the pinned pi-ai includes GLM-5.4.
+const glm54: Model<'openai-completions'> = {
+  id: 'glm-5.4',
+  name: 'GLM-5.4',
+  api: 'openai-completions',
+  provider: 'opencode-go',
+  baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+  reasoning: true,
+  input: ['text', 'image'],
+  cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+  contextWindow: 1_000_000,
+  maxTokens: 131_072,
+  compat: {
+    supportsStore: false,
+    supportsStrictMode: true,
+    maxTokensField: 'max_tokens',
+  },
+  thinkingLevelMap: {
+    off: null,
+    minimal: null,
+    low: 'low',
+    medium: null,
+    high: 'high',
+    xhigh: null,
+    max: 'max',
+  },
+};
 
 export function defaultProviders(): Provider[] {
-  return [opencodeGoProvider(), openaiCodexProvider()];
+  const go = opencodeGoProvider();
+  const catalog = go.getModels();
+  return [
+    catalog.some((model) => model.id === glm54.id)
+      ? go
+      : {
+          ...go,
+          getModels: () => [...catalog, glm54],
+          getAllModels: () => [...(go.getAllModels?.() ?? catalog), glm54],
+        },
+    openaiCodexProvider(),
+  ];
 }
 
 function lookup(models: Models, name: string, wanted: string): Model<Api> {
@@ -166,17 +210,11 @@ function keyReader(file: string, log: Log): () => Promise<string | undefined> {
   };
 }
 
-export function webModels(
-  setup: ModelSetup,
-  fallback?: string | null,
-): string[] {
-  const choices = [
-    spec(setup.model),
-    ...(fallback ? [fallback] : []),
-    'opencode-go/gpt-6-luna',
-    'openai-codex/gpt-6-sol',
-  ];
-  return [...new Set(choices)].filter((choice) => {
+export function webModels(setup: ModelSetup, chat?: string | null): string[] {
+  const codex = chatgptModel(setup);
+  const choices = [chat, ...GO_MODELS, spec(setup.model), codex && spec(codex)];
+  return [...new Set(choices)].filter((choice): choice is string => {
+    if (!choice) return false;
     const [provider, id] = choice.split('/');
     return !!setup.direct.getModel(provider ?? '', id ?? '');
   });

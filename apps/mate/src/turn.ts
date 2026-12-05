@@ -195,6 +195,7 @@ export class TurnTranslator {
   private retrying: string | null = null;
   private routing: string | null = null;
   private readonly routes = new Set<Route>();
+  private lastModel: string | null = null;
   private fallbackRefused = false;
   private shown = '';
   private stopped = false;
@@ -204,8 +205,10 @@ export class TurnTranslator {
   constructor(
     private readonly sink: PromptSink,
     private readonly clock: Clock,
-    private readonly metrics: Pick<Instruments, 'toolEnded'>,
+    private readonly metrics: Pick<Instruments, 'toolEnded'> &
+      Partial<Pick<Instruments, 'modelUsage'>>,
     private readonly maxRetries = 0,
+    private readonly profile?: string,
   ) {
     this.startedAt = clock.now();
     this.card = new SandboxCard((call) => this.tool(call), clock);
@@ -252,6 +255,7 @@ export class TurnTranslator {
       case 'message_start': {
         const message = assistant(event.message);
         if (!message) return;
+        this.showModel(message);
         this.shown = '';
         this.rememberCalls(message);
         if (message.content.some((block) => block.type === 'thinking')) {
@@ -351,10 +355,29 @@ export class TurnTranslator {
     }
   }
 
+  private showModel(message: AssistantMessage): string {
+    const model = `${message.provider}/${message.model}`;
+    if (this.profile && this.lastModel !== model) {
+      this.lastModel = model;
+      this.send({ kind: 'model', model });
+    }
+    return model;
+  }
+
   private ended(message: AssistantMessage | null): void {
     if (!message) return;
     this.rememberCalls(message);
-    this.costUsd += message.usage.cost.total;
+    const { input, cacheRead, cacheWrite, output, cost } = message.usage;
+    const model = this.showModel(message);
+    if (this.profile) {
+      this.metrics.modelUsage?.(
+        model,
+        this.profile,
+        input + cacheRead + cacheWrite,
+        output,
+      );
+    }
+    this.costUsd += cost.total;
     if (message.stopReason !== 'aborted' || this.shown) this.rest(message);
     this.shown = '';
   }

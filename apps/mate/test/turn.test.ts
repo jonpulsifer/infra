@@ -170,6 +170,46 @@ describe('a tool call has a title a human can read', () => {
 });
 
 describe('the translator', () => {
+  test('labels model changes and counts usage under the actual model', () => {
+    const shown: string[] = [];
+    const samples: unknown[][] = [];
+    const translator = new TurnTranslator(
+      {
+        update: (update) => {
+          if (update.kind === 'model') shown.push(update.model);
+        },
+      },
+      clock,
+      { toolEnded: () => {}, modelUsage: (...sample) => samples.push(sample) },
+      0,
+      'operator',
+    );
+    const message = assistant('', {
+      provider: 'openai-codex',
+      model: 'gpt-6-sol',
+      usage: {
+        input: 10,
+        cacheRead: 2,
+        cacheWrite: 3,
+        output: 5,
+        cost: { total: 0 },
+      },
+    });
+    translator.event(event({ type: 'message_start', message }));
+    translator.event(ended(message));
+    translator.event(
+      ended({
+        ...message,
+        provider: 'opencode-go',
+        model: 'deepseek-v4.1-flash',
+      }),
+    );
+    expect(shown).toEqual([
+      'openai-codex/gpt-6-sol',
+      'opencode-go/deepseek-v4.1-flash',
+    ]);
+    expect(samples).toEqual(shown.map((model) => [model, 'operator', 15, 5]));
+  });
   test('streams text and times the first token from the turn start', async () => {
     await clock.advance(1_200);
     turn.event(delta('text_delta', 'hello '));

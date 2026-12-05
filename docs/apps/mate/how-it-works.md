@@ -14,7 +14,7 @@ mate is the process behind [Rowbutt](../mate.md). It runs the agent loop for eac
 | mate-voice | Holds Rowbutt's Discord voice connection: it dials mate's `/voice` WebSocket, asks mate to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
 | [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
 
-The model is `MATE_MODEL`, on the owner's ChatGPT subscription through pi-ai's `openai-codex` provider, at the reasoning level in `MATE_THINKING`. When ChatGPT cannot answer, `MATE_FALLBACK_MODEL` answers through pi-ai's `opencode-go` provider, at `MATE_FALLBACK_THINKING`. [Model routing](#model-routing) says when. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the memory in `apps/mate/profile/memory.md`, then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
+[Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the memory in `apps/mate/profile/memory.md`, then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
 The persona, the owner's file and the skills are copies of files in the owner's dotfiles repository. `mise run mate:profile` refreshes them from its `main`, and the `mate-profile` workflow fails when a copy has drifted. The investigator reads only the Protect and Communicate sections of the global file.
 
@@ -181,7 +181,11 @@ A new sandbox runs the image named in ConfigMap `mate-sandbox-image`, which CD r
 
 ## Model routing
 
-A router in `apps/mate/src/route.ts` sends each model request to ChatGPT first. If ChatGPT fails before its first text, reasoning or tool call, the router sends the same request to the fallback in the same step, so pi records no failure. pi retries an error after content. Stop, the turn timeout and a context overflow never go to the fallback.
+When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. Voice and sidebar titles have their own model and do not use the chat picker.
+
+Web replies show which models generate messages in each turn, in order. `mate_model_messages_total` and `mate_model_tokens_total` track completed model messages and reported token usage by model and profile. Input tokens include cache reads and writes.
+
+A router in `apps/mate/src/route.ts` sends requests for the configured Codex model to ChatGPT first. The fallback is `MATE_FALLBACK_MODEL` at `MATE_FALLBACK_THINKING`. If ChatGPT fails before its first text, reasoning or tool call, the router sends the same request to the fallback in the same step, so pi records no failure. pi retries an error after content. Stop, the turn timeout and a context overflow never go to the fallback.
 
 A breaker that all threads share keeps requests off ChatGPT while it is down:
 
@@ -197,13 +201,13 @@ A breaker that all threads share keeps requests off ChatGPT while it is down:
 
 After the wait, one request tries ChatGPT over SSE, and the other requests stay on the fallback. The breaker is in memory, so a restarted mate tries ChatGPT first. While the fallback answers, the turn's status line starts with ↪️ and names the reason. The first turn of a `limit`, `auth`, `unconfigured` or `rejected` outage ends with one notice.
 
-A request leaves out the other model's reasoning where it sits beside an answer or a tool call. ChatGPT's requests count at $0 in `mate_turn_cost_usd`, so the metric is the fallback's list price. `mate_model_routes_total` counts each request by route and reason, and `mate_model_primary_failures_total` counts each request that ChatGPT itself failed, which `MateModelPrimaryFailing` reads.
+A request leaves out the other model's reasoning where it sits beside an answer or a tool call. ChatGPT's requests count at $0 in `mate_turn_cost_usd`, so the metric reflects OpenCode Go list prices, not the subscription bill. `mate_model_routes_total` counts each request by route and reason, and `mate_model_primary_failures_total` counts each request that ChatGPT itself failed, which `MateModelPrimaryFailing` reads.
 
 ## Credentials
 
 | Credential | Where it is | Scope |
 | --- | --- | --- |
-| Model key | A file in mate's pod, from Secret `mate-opencode`, read on every request | The fallback model's API |
+| Model key | A file in mate's pod, from Secret `mate-opencode`, read on every request | The OpenCode Go API |
 | kthx agent token | mate's environment `KTHX_AGENT_TOKEN`, from Secret `mate-kthx-agent` | Every built-apps command but minting tokens, replacing the engine settings and connecting or probing a Target, for 90 days |
 | Database role | mate's environment `DATABASE_URL`, from Secret `mate-db-app` | Owner of database `mate` |
 | ChatGPT sign-in | Row `openai-codex` of table `mate_credentials` in mate-db, which mate alone writes and rotates about every eight days | The owner's ChatGPT subscription, through `chatgpt.com/backend-api` |

@@ -739,6 +739,23 @@ test('accepts follow-ups while busy and processes them in order after the curren
 });
 
 describe('the event stream', () => {
+  test('shows model changes as they happen and keeps them with the reply', async () => {
+    const r = await rig();
+    const thread = await opened(r, 'warm up');
+    const res = await r.call(`/api/threads/${thread.id}/events`);
+    const reading = readEvents(res, 4);
+    const canvas = r.surface.canvas(webRef(thread.id));
+    const models = ['openai-codex/gpt-6-sol', 'opencode-go/qwen3.8-max'];
+    for (const model of models) await canvas.model?.(model);
+    await canvas.final('done', 'done');
+    const steps = models.map((model) => `Model: ${model}`);
+    const events = await reading;
+    expect(events.slice(1, 3).map(({ data }) => data)).toEqual(
+      steps.map((text) => ({ text })),
+    );
+    expect((await messagesOf(r, thread.id)).at(-1)?.steps).toEqual(steps);
+  });
+
   test("carries a turn's events in order, each with a rising id", async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');

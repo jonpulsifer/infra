@@ -221,7 +221,7 @@ spec:
             severity: warning
           annotations:
             message: "mate's reported spend is above its daily budget"
-            description: "The turns of the last rolling day report more than $25 of model spend. The number is the list price from pi's catalog, summed over each run, with ChatGPT's requests at $0: a shadow of the fallback, qwen3.8-max, on the flat-rate `opencode-go` plan, not a bill. Volume is capped at 120 turns/day, so this is the tokens per turn moving, or the fallback answering more: check `mate_model_routes_total`, MATE_MODEL, MATE_FALLBACK_MODEL and MATE_THINKING on the mate Deployment, then which threads run long turns. The threshold is a first estimate; move it once a week of turns shows a normal day."
+            description: "The turns of the last rolling day report more than $25 at OpenCode Go list prices. Codex counts at $0; both subscriptions are flat-rate, so this is not a bill. Check `mate_model_tokens_total` by model and profile for usage and `mate_model_routes_total` for Codex fallback activity."
 
         - alert: MateIdentifyBudgetLow
           expr: |

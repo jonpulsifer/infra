@@ -69,6 +69,12 @@ export interface Instruments extends HandsInstruments, McpInstruments {
   inboundDropped(surface: SurfaceName, reason: InboundDropReason): void;
   chatgpt(state: ChatgptSignIn | null): void;
   modelRouted(route: Route, reason: RouteReason | null): void;
+  modelUsage(
+    model: string,
+    profile: string,
+    input: number,
+    output: number,
+  ): void;
   primaryFailed(reason: Failure): void;
   primaryUp(up: boolean | null): void;
   webMessage(person: string, kind: WebMessageKind): void;
@@ -197,6 +203,8 @@ export function getInstruments(): Instruments {
   const inboundDrops = meter.createCounter('mate_inbound_dropped_total');
   const mcpCalls = meter.createCounter('mate_mcp_calls_total');
   const routes = meter.createCounter('mate_model_routes_total');
+  const modelMessages = meter.createCounter('mate_model_messages_total');
+  const modelTokens = meter.createCounter('mate_model_tokens_total');
   const primaryFailures = meter.createCounter(
     'mate_model_primary_failures_total',
   );
@@ -298,6 +306,11 @@ export function getInstruments(): Instruments {
     },
     modelRouted: (route, reason) =>
       routes.add(1, { route, reason: reason ?? 'none' }),
+    modelUsage: (model, profile, input, output) => {
+      modelMessages.add(1, { model, profile });
+      modelTokens.add(input, { model, profile, direction: 'input' });
+      modelTokens.add(output, { model, profile, direction: 'output' });
+    },
     primaryFailed: (reason) => primaryFailures.add(1, { reason }),
     primaryUp: (up) => {
       primary = up;
@@ -342,6 +355,7 @@ export function lazyInstruments(): Instruments {
       getInstruments().inboundDropped(surface, reason),
     chatgpt: (state) => getInstruments().chatgpt(state),
     modelRouted: (route, reason) => getInstruments().modelRouted(route, reason),
+    modelUsage: (...args) => getInstruments().modelUsage(...args),
     primaryFailed: (reason) => getInstruments().primaryFailed(reason),
     primaryUp: (up) => getInstruments().primaryUp(up),
     webMessage: (person, kind) => getInstruments().webMessage(person, kind),

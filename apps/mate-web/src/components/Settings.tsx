@@ -697,7 +697,7 @@ function ConnectionsTab({
           <div>
             <h3>OpenCode Go</h3>
             <p className="muted">
-              Fallback, investigator, and voice model provider (Secret{' '}
+              OpenCode Go chat, fallback, and voice provider (Secret{' '}
               <code>mate-opencode</code>).
             </p>
           </div>

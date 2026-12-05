@@ -113,6 +113,7 @@ export function mateConfig(overrides: ConfigOverrides = {}): Config {
       thinking: 'off',
       fallbackModel: null,
       fallbackThinking: null,
+      chatModel: null,
       modelKeyFile: '/nonexistent/opencode-key',
       databaseUrl: null,
       databaseCaFile: '/nonexistent/ca.crt',

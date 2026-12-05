@@ -76,6 +76,7 @@ export interface WebVoiceConfig {
 }
 
 export interface BrainConfig {
+  readonly chatModel: string | null;
   readonly model: string;
   readonly thinking: ThinkingLevel;
   readonly fallbackModel: string | null;
@@ -355,6 +356,9 @@ export function readBrainConfig(env: Env): BrainConfig {
   }
   const fallbackThinking = env.MATE_FALLBACK_THINKING?.trim();
   return {
+    chatModel: env.MATE_CHAT_MODEL?.trim()
+      ? modelSpec(env, 'MATE_CHAT_MODEL', '')
+      : null,
     model,
     thinking: thinking('MATE_THINKING', text(env, 'MATE_THINKING', 'medium')),
     fallbackModel,

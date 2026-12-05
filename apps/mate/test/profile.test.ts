@@ -534,6 +534,30 @@ describe('brainProfiles', () => {
       ]),
     );
 
+  test('routes default chat to Flash and specialist profiles to Codex', () => {
+    const made = createModelSetup({
+      spec: 'openai-codex/gpt-6-sol',
+      thinking: 'medium',
+      keyFile: join(tmpdir(), 'mate-profile-no-key'),
+      log: new RecordingLog(),
+    });
+    const profiles = brainProfiles(
+      made,
+      prompts(PROFILES.values()),
+      2_700_000,
+      PROFILES,
+      'opencode-go/deepseek-v4.1-flash',
+    );
+    for (const id of ['operator', 'default']) {
+      expect(profiles.get(id)?.model.id).toBe('deepseek-v4.1-flash');
+      expect(profiles.get(id)?.thinking).toBe('low');
+    }
+    for (const id of ['investigator', 'responder', 'custodian', 'dreamer']) {
+      expect(profiles.get(id)?.model).toBe(made.model);
+      expect(profiles.get(id)?.profile).toBe(PROFILES.get(id));
+    }
+  });
+
   test("resolves the process model and each profile's prompt and turn timeout", () => {
     const made = setup();
     const profiles = brainProfiles(made, prompts(PROFILES.values()), 2_700_000);

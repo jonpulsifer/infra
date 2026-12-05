@@ -54,7 +54,8 @@ function Tools() {
 }
 
 function Steps() {
-  const steps = useAuiState((s) => custom(s.message.metadata).steps);
+  const all = useAuiState((s) => custom(s.message.metadata).steps);
+  const steps = all?.filter((step) => !step.startsWith('Model: '));
   if (!steps?.length) return null;
   if (steps.length === 1) {
     return <p className="steps steps-current">{steps[0]}</p>;
@@ -73,6 +74,17 @@ function Steps() {
         ))}
       </ol>
     </details>
+  );
+}
+
+function Models() {
+  const steps = useAuiState((s) => custom(s.message.metadata).steps);
+  const models = steps?.filter((step) => step.startsWith('Model: '));
+  if (!models?.length) return null;
+  return (
+    <p className="steps steps-current">
+      {models.join(' → ').replaceAll(' → Model: ', ' → ')}
+    </p>
   );
 }
 
@@ -105,6 +117,7 @@ export function AssistantMessage() {
       <MessagePrimitive.Parts components={{ Text: Markdown }} />
       <References />
       <LiveStatus />
+      <Models />
       <Steps />
       <Outcome />
     </MessagePrimitive.Root>
