@@ -59,6 +59,32 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('stores topics as objects and repairs previously encoded strings without touching recency', async () => {
+    const clock = new FakeClock();
+    const store = storeAt(clock);
+    const topic = {
+      title: 'Sidebar topics',
+      summary: 'Give each conversation a topic.',
+    };
+    const fresh = await store.open(ref(), 'operator');
+    const old = await store.open(ref(), 'operator');
+    await clock.advance(1_000);
+    await store.setTopic(fresh.key, topic);
+    const { sql } = database();
+    await sql`UPDATE mate_threads SET topic = to_jsonb(${JSON.stringify(topic)}::text) WHERE key = ${old.key}`;
+    const repair = MIGRATIONS.find(([version]) => version === 18)?.[1];
+    if (!repair) throw new Error('missing topic repair migration');
+    await sql.unsafe(repair);
+    expect(await store.get(fresh.key)).toMatchObject({
+      topic,
+      updatedAt: fresh.updatedAt,
+    });
+    expect(await store.get(old.key)).toMatchObject({
+      topic,
+      updatedAt: old.updatedAt,
+    });
+  });
+
   test('opens with the key as its session, and reopens keeping what it had', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);

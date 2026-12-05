@@ -89,7 +89,7 @@ export class PostgresWebStore implements WebStore {
       VALUES (${this.threadKeyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
         ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
-        ${this.clock.now()}, ${message.image ? JSON.stringify(message.image) : null}::jsonb)
+        ${this.clock.now()}, ${message.image ? JSON.stringify(message.image) : null}::text::jsonb)
       RETURNING id, thread, role, author, text, tools, steps, outcome, created_at, image->>'name' AS image_name
     `;
     if (!row) throw new Error('mate_web_messages refused a message');
