@@ -1,6 +1,7 @@
 import type { SQL } from 'bun';
 import { type Clock, systemClock } from './clock.ts';
 import { type Outcome, type ToolCall, threadKey } from './surface.ts';
+import type { WebImage } from './web-image.ts';
 
 export type WebRole = 'user' | 'assistant' | 'notice';
 
@@ -13,6 +14,7 @@ export interface WebMessage {
   readonly steps: readonly string[];
   readonly outcome: Outcome | null;
   readonly createdAt: string;
+  readonly imageName?: string;
 }
 
 export interface NewWebMessage {
@@ -22,6 +24,7 @@ export interface NewWebMessage {
   readonly tools?: readonly ToolCall[];
   readonly steps?: readonly string[];
   readonly outcome?: Outcome | null;
+  readonly image?: WebImage;
 }
 
 export interface WebPage {
@@ -32,6 +35,7 @@ export interface WebPage {
 export interface WebStore {
   add(thread: string, message: NewWebMessage): Promise<WebMessage>;
   page(thread: string, query: WebPage): Promise<WebMessage[]>;
+  image(thread: string, id: string): Promise<WebImage | null>;
   firsts(threads: readonly string[]): Promise<Map<string, string>>;
 }
 
@@ -45,6 +49,7 @@ interface Row {
   steps: string;
   outcome: string | null;
   created_at: string | number;
+  image_name: string | null;
 }
 
 function toMessage(row: Row): WebMessage {
@@ -57,6 +62,7 @@ function toMessage(row: Row): WebMessage {
     steps: JSON.parse(row.steps) as string[],
     outcome: row.outcome as Outcome | null,
     createdAt: new Date(Number(row.created_at)).toISOString(),
+    ...(row.image_name ? { imageName: row.image_name } : {}),
   };
 }
 
@@ -79,12 +85,12 @@ export class PostgresWebStore implements WebStore {
   async add(thread: string, message: NewWebMessage): Promise<WebMessage> {
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_web_messages (thread, role, author, text, tools, steps,
-        outcome, created_at)
+        outcome, created_at, image)
       VALUES (${this.threadKeyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
         ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
-        ${this.clock.now()})
-      RETURNING *
+        ${this.clock.now()}, ${message.image ? JSON.stringify(message.image) : null}::jsonb)
+      RETURNING id, thread, role, author, text, tools, steps, outcome, created_at, image->>'name' AS image_name
     `;
     if (!row) throw new Error('mate_web_messages refused a message');
     return toMessage(row);
@@ -93,13 +99,21 @@ export class PostgresWebStore implements WebStore {
   async page(thread: string, query: WebPage): Promise<WebMessage[]> {
     const before = cursor(query.before);
     const rows: Row[] = await this.sql`
-      SELECT * FROM mate_web_messages
+      SELECT id, thread, role, author, text, tools, steps, outcome, created_at,
+        image->>'name' AS image_name FROM mate_web_messages
       WHERE thread = ${this.threadKeyOf(thread)}
         AND (${before}::bigint IS NULL OR id < ${before})
       ORDER BY id DESC
       LIMIT ${query.limit}
     `;
     return rows.map(toMessage);
+  }
+
+  async image(thread: string, id: string): Promise<WebImage | null> {
+    const [row]: { image: WebImage | null }[] = await this.sql`
+      SELECT image FROM mate_web_messages WHERE thread = ${this.threadKeyOf(thread)} AND id = ${id}::bigint
+    `;
+    return row?.image ?? null;
   }
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {
@@ -119,7 +133,11 @@ export class PostgresWebStore implements WebStore {
 }
 
 export class MemoryWebStore implements WebStore {
-  private readonly rows: { thread: string; message: WebMessage }[] = [];
+  private readonly rows: {
+    thread: string;
+    message: WebMessage;
+    image?: WebImage;
+  }[] = [];
   private serial = 0;
 
   constructor(private readonly clock: Clock = systemClock) {}
@@ -134,8 +152,9 @@ export class MemoryWebStore implements WebStore {
       steps: message.steps ?? [],
       outcome: message.outcome ?? null,
       createdAt: new Date(this.clock.now()).toISOString(),
+      ...(message.image ? { imageName: message.image.name } : {}),
     };
-    this.rows.push({ thread, message: stored });
+    this.rows.push({ thread, message: stored, image: message.image });
     return stored;
   }
 
@@ -150,6 +169,13 @@ export class MemoryWebStore implements WebStore {
       .map((row) => row.message)
       .reverse()
       .slice(0, query.limit);
+  }
+
+  async image(thread: string, id: string): Promise<WebImage | null> {
+    return (
+      this.rows.find((row) => row.thread === thread && row.message.id === id)
+        ?.image ?? null
+    );
   }
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {

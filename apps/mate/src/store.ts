@@ -267,6 +267,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     )`,
   ],
   [16, 'ALTER TABLE mate_threads ADD COLUMN topic JSONB'],
+  [17, 'ALTER TABLE mate_web_messages ADD COLUMN image JSONB'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

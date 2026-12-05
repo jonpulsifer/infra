@@ -173,6 +173,7 @@ export function asMessage(value: unknown): Message | null {
     role,
     author: text(v.author),
     text: text(v.text),
+    ...(typeof v.imageName === 'string' ? { imageName: v.imageName } : {}),
     tools: Array.isArray(v.tools)
       ? v.tools.map(asTool).filter((t): t is ToolCall => t !== null)
       : [],

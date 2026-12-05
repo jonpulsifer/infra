@@ -39,6 +39,8 @@ Open **Settings → General** in the web sidebar to view or edit your response p
 
 In a Mate thread on Discord or Slack, send `instructions set` followed by the full text to replace your saved preferences. On a private web or Discord call, say “Mate, instructions set” followed by the text. Use `instructions clear` to remove them.
 
+Paste a screenshot into the web composer or attach it with the paperclip. A web message accepts one PNG, JPEG, or WebP image up to 4 MiB. The selected chat model receives the image, and it stays in the owner's thread history. Slack replies still accept only text from the web composer.
+
 Send a message to reopen a closed web chat while its history is still available. Choose the **Chat model** before sending the first message of a new chat. That choice stays with the thread and does not change the separate model that talks on calls.
 
 The browser call's **Voice profile** sets its speaking style. Set `MATE_WEB_NEWFOUNDLANDER_VOICE_ID` or `MATE_WEB_VILLAGE_QUEBECER_VOICE_ID` on mate to use a separate ElevenLabs voice for that profile. Without a profile voice ID, the call uses the person's voice or the configured default.

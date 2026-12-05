@@ -116,7 +116,7 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
   useAuiEvent('composer.attachmentAddError', (event) =>
     onRefuse(
       event.reason === 'not-accepted'
-        ? 'Only text files can be attached.'
+        ? 'Attach text or a PNG, JPEG, or WebP image.'
         : event.message,
     ),
   );
@@ -133,12 +133,13 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
           className="composer-input"
           placeholder="Message mate"
           rows={1}
+          addAttachmentOnPaste
         />
         {attached < MAX_ATTACHMENTS && (
           <ComposerPrimitive.AddAttachment
             className="icon-button"
-            aria-label="Attach text files"
-            title="Attach text files (up to 4, 256 KiB each)"
+            aria-label="Attach files or a screenshot"
+            title="Attach text files or one screenshot (up to 4 MiB)"
             multiple
           >
             <PaperclipIcon />

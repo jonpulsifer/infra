@@ -29,7 +29,10 @@ export type Message = {
   steps: string[];
   outcome: Outcome | null;
   createdAt: string;
+  imageName?: string;
 };
+
+export type UploadImage = { name: string; mimeType: string; data: string };
 
 export type Attachment = { name: string; type: string; text: string };
 

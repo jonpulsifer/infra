@@ -3,14 +3,42 @@ import {
   type CompleteAttachment,
   generateId,
 } from '@assistant-ui/react';
-import { ACCEPT, contentRefusal, mediaType, refusal } from './attachments.ts';
-import type { Attachment } from './types.ts';
+import {
+  ACCEPT,
+  contentRefusal,
+  looksLikeImage,
+  mediaType,
+  refusal,
+} from './attachments.ts';
+import type { Attachment, UploadImage } from './types.ts';
 
-export const textAttachments: AttachmentAdapter = {
+function imageUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('The image could not be read.'));
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('The image could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export const chatAttachments: AttachmentAdapter = {
   accept: ACCEPT,
   async add({ file }) {
     const reason = refusal(file);
     if (reason) throw new Error(reason);
+    if (looksLikeImage(file.type))
+      return {
+        id: generateId(),
+        type: 'image',
+        name: file.name,
+        contentType: file.type,
+        file,
+        content: [{ type: 'image', image: await imageUrl(file) }],
+        status: { type: 'requires-action', reason: 'composer-send' },
+      };
     const text = await file.text();
     const unreadable = contentRefusal(file.name, text);
     if (unreadable) throw new Error(unreadable);
@@ -35,12 +63,31 @@ export const textAttachments: AttachmentAdapter = {
 
 export function toAttachments(
   sent: readonly CompleteAttachment[] | undefined,
-): Attachment[] {
-  return (sent ?? []).map((attachment) => ({
-    name: attachment.name,
-    type: attachment.contentType ?? 'text/plain',
-    text: attachment.content
-      .map((part) => (part.type === 'text' ? part.text : ''))
-      .join(''),
-  }));
+): { attachments: Attachment[]; image?: UploadImage } {
+  const attachments: Attachment[] = [];
+  let image: UploadImage | undefined;
+  for (const attachment of sent ?? []) {
+    const part = attachment.content.find((part) => part.type === 'image');
+    if (part?.type === 'image') {
+      if (image) throw new Error('Attach one image per message.');
+      const mimeType = attachment.contentType ?? '';
+      const prefix = `data:${mimeType};base64,`;
+      if (!looksLikeImage(mimeType) || !part.image.startsWith(prefix))
+        throw new Error('The image could not be read.');
+      image = {
+        name: attachment.name,
+        mimeType,
+        data: part.image.slice(prefix.length),
+      };
+    } else {
+      attachments.push({
+        name: attachment.name,
+        type: attachment.contentType ?? 'text/plain',
+        text: attachment.content
+          .map((part) => (part.type === 'text' ? part.text : ''))
+          .join(''),
+      });
+    }
+  }
+  return { attachments, image };
 }
