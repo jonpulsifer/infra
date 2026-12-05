@@ -32,7 +32,6 @@ const GO_MODELS = [
   'opencode-go/glm-5.4',
 ];
 
-// Remove this catalog entry when the pinned pi-ai includes GLM-5.4.
 const glm54: Model<'openai-completions'> = {
   id: 'glm-5.4',
   name: 'GLM-5.4',

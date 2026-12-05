@@ -182,6 +182,7 @@ A new sandbox runs the image named in ConfigMap `mate-sandbox-image`, which CD r
 ## Model routing
 
 When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. Voice and sidebar titles have their own model and do not use the chat picker.
+The picker offers a curated list of OpenCode Go models. Saved threads with Luna or the configured fallback keep their pinned model even when the picker does not offer it. `apps/mate/src/model.ts` supplies GLM-5.4 only when the pi-ai catalog omits it.
 
 Web replies show which models generate messages in each turn, in order. `mate_model_messages_total` and `mate_model_tokens_total` track completed model messages and reported token usage by model and profile. Input tokens include cache reads and writes.
 

@@ -334,7 +334,6 @@ export class Mate {
       profiles,
       webModels: [
         ...availableWebModels,
-        // Saved threads can keep choices that no longer appear in the picker.
         'opencode-go/gpt-6-luna',
         ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
       ],
