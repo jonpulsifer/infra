@@ -16,6 +16,7 @@ import {
 import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
 import type { WebArchive } from '../src/web-archive.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
+import { FakeSurface } from './fakesurface.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -877,7 +878,71 @@ describe('EventBus', () => {
   });
 });
 
-describe('read-only platform history', () => {
+describe('platform threads', () => {
+  test('an owned Slack reply posts once and runs in the existing Slack thread', async () => {
+    const posted: { person: string; text: string }[] = [];
+    const id = '1760000001.000001';
+    let owner = 'jo';
+    const r = await rig({
+      script: (prompt) => [{ text: `answer: ${prompt}` }],
+      archive: {
+        owns: async (_row, person) => person === owner,
+        title: async () => 'Slack',
+        page: async () => ({ messages: [], hasEarlier: false }),
+        sendSlack: async (_row, person, text) => {
+          posted.push({ person, text });
+          return { id, authorId: 'UJO' };
+        },
+      },
+    });
+    const ref = {
+      surface: 'slack' as const,
+      channelId: 'C1',
+      id: '1760000000.000001',
+    };
+    await r.rows.create(ref, 'operator', 'jo');
+    const slack = new FakeSurface('UBOT', new Set(['UJO']), new Set(['C1']));
+    await r.threads.add(slack);
+    const path = `/api/threads/${encodeURIComponent(threadKey(ref))}/messages`;
+    expect(
+      (await r.call(path, { login: KID, body: { text: 'no' } })).status,
+    ).toBe(404);
+    expect(
+      (
+        await r.call(path, {
+          origin: 'https://elsewhere.example',
+          body: { text: 'no' },
+        })
+      ).status,
+    ).toBe(403);
+    const response = await r.call(path, { body: { text: 'hello Slack' } });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      message: { id, role: 'user', text: 'hello Slack' },
+    });
+    await settle();
+    expect(slack.canvases.get(ref.id)?.outcome).toBe('done');
+    expect(slack.askers).toEqual(['UJO']);
+    expect(r.brain.prompts).toEqual(['hello Slack']);
+    expect(await r.messages.page(ref.id, { limit: 10 })).toEqual([]);
+    const job = { ...ref, id: '1760000002.000001' };
+    await r.rows.create(job, 'dreamer', 'jo');
+    expect(
+      (
+        await r.call(
+          `/api/threads/${encodeURIComponent(threadKey(job))}/messages`,
+          {
+            body: { text: 'not an interactive thread' },
+          },
+        )
+      ).status,
+    ).toBe(403);
+    owner = 'someone-else';
+    expect(
+      (await r.call(path, { body: { text: 'no longer mine' } })).status,
+    ).toBe(404);
+    expect(posted).toEqual([{ person: 'jo', text: 'hello Slack' }]);
+  });
   test('lists and pages private Discord calls without a Discord archive source', async () => {
     const discordCalls = new MemoryWebStore();
     const r = await rig({ discordCalls });

@@ -24,6 +24,7 @@ import {
   slackEvents,
   slackSurface,
   slackWeb,
+  slackWebReply,
   spokenSlack,
 } from './slack.ts';
 import { SocketMode } from './socket.ts';
@@ -152,6 +153,8 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
   const archiveTitles = new Map<string, string>();
   archiveSources.set('slack', {
     botId: identity.userId,
+    postFromWeb: (row, author, text) =>
+      api.post(row.ref.channelId, row.ref.id, text, author),
     rootAuthor: async (row) => {
       if (!slack.allowedChannelIds.has(row.ref.channelId)) return null;
       const root = await api.rootMessage(row.ref.channelId, row.ref.id);
@@ -166,25 +169,35 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
         ? all.findIndex((message) => message.ts === before)
         : all.length;
       return all
-        .slice(0, end < 0 ? 0 : end)
+        .slice(0, Math.max(end, 0))
         .reverse()
         .slice(0, limit)
-        .map((message) => ({
-          id: message.ts,
-          authorId:
-            message.bot_id === identity.appBotId
-              ? identity.userId
-              : (message.user ?? ''),
-          authorName:
-            message.bot_id === identity.appBotId
-              ? 'mate'
-              : (message.user ?? ''),
-          authorIsBot: message.bot_id === identity.appBotId,
-          content:
-            message.bot_id === identity.appBotId
-              ? spokenSlack(message)
-              : decodeSlack(message.text ?? ''),
-        }));
+        .map((message) => {
+          const web = slackWebReply(message, identity.appBotId);
+          if (web)
+            return {
+              id: message.ts,
+              ...web,
+              authorName: web.authorId,
+              authorIsBot: false,
+            };
+          return {
+            id: message.ts,
+            authorId:
+              message.bot_id === identity.appBotId
+                ? identity.userId
+                : (message.user ?? ''),
+            authorName:
+              message.bot_id === identity.appBotId
+                ? 'mate'
+                : (message.user ?? ''),
+            authorIsBot: message.bot_id === identity.appBotId,
+            content:
+              message.bot_id === identity.appBotId
+                ? spokenSlack(message)
+                : decodeSlack(message.text ?? ''),
+          };
+        });
     },
   });
   const surface = slackSurface({

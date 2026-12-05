@@ -16,6 +16,7 @@ import {
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { EditableSettingsSchema } from './settings.ts';
+import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
@@ -306,14 +307,18 @@ export class WebApi {
             : await this.owned(who, id);
         if (
           row.ref.surface !== 'web' &&
-          (action !== 'messages' || method !== 'GET')
+          (action !== 'messages' ||
+            (method !== 'GET' &&
+              !(row.ref.surface === 'slack' && method === 'POST')))
         )
           return failed(404, 'no such route');
         if (action === 'messages' && method === 'GET') {
           return await this.page(row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
-          return await this.reply(who, row, request);
+          return row.ref.surface === 'slack'
+            ? await this.replySlack(who, row, request)
+            : await this.reply(who, row, request);
         }
         if (action === 'stop' && method === 'POST') {
           await this.deps.threads.onStop(row.key, who.id, async () => {});
@@ -621,6 +626,57 @@ export class WebApi {
     });
     this.deps.metrics.webMessage(person.id, 'reply');
     await this.deliver(person, row.ref.id, message, content);
+    return json({ message }, 202);
+  }
+
+  private async replySlack(
+    person: PersonEntry,
+    row: ThreadRow,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const profile = this.profiles.get(row.profile);
+    const ceiling = this.profiles.get(person.profile);
+    if (
+      profile?.mode !== 'interactive' ||
+      !ceiling ||
+      !grantsWithin(profile.grants, ceiling.grants)
+    ) {
+      throw new Refusal(403, 'this Slack thread runs outside your profile');
+    }
+    const body = await this.body(request, Post);
+    checkFiles(body);
+    const content = withFiles(body);
+    if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
+      throw new Refusal(400, 'this message is too long to send to Slack');
+    const sent = await this.deps.archive?.sendSlack?.(row, person.id, content);
+    if (!sent) throw new Refusal(404, 'no such route');
+    await this.deps.threads
+      .onMessage({
+        surface: 'slack',
+        id: sent.id,
+        channelId: row.ref.channelId,
+        threadId: row.ref.id,
+        authorId: sent.authorId,
+        authorIsBot: false,
+        content,
+        mentionsMe: false,
+      })
+      .catch((error: unknown) =>
+        this.deps.log.warn('posted web reply could not reach the Slack queue', {
+          error: plain(error),
+        }),
+      );
+    const message: WebMessage = {
+      id: sent.id,
+      role: 'user',
+      author: person.id,
+      text: content,
+      createdAt: new Date(Number(sent.id) * 1_000).toISOString(),
+      tools: [],
+      steps: [],
+      outcome: null,
+    };
     return json({ message }, 202);
   }
 
