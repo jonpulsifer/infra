@@ -40,8 +40,16 @@ Enabled USB interfaces: OTP, FIDO, CCID'
 for _ in 1 2 3; do
   [[ "$(random_digits 8)" =~ ^[0-9]{8}$ ]] || fail "a PIN is eight digits"
   [[ "$(random_hex 24)" =~ ^[0-9a-f]{48}$ ]] || fail "a TDES management key is 48 hex digits"
+  [[ "$(random_hex 32)" =~ ^[0-9a-f]{64}$ ]] || fail "an AES-256 management key is 64 hex digits"
 done
 [[ "$(random_digits 8)" != "$(random_digits 8)" ]] || fail "two PINs should differ"
+
+[[ "$(mgmt_key_algorithm 4.3.7)" == tdes ]] || fail "4.3.7 must use tdes"
+[[ "$(mgmt_key_algorithm 5.1.2)" == tdes ]] || fail "5.1.2 must use tdes"
+[[ "$(mgmt_key_algorithm 5.4.0)" == aes256 ]] || fail "5.4.0 must use aes256"
+[[ "$(mgmt_key_algorithm 5.7.4)" == aes256 ]] || fail "5.7.4 must use aes256"
+(($(mgmt_key_bytes 4.3.7) == 24)) || fail "tdes key is 24 bytes"
+(($(mgmt_key_bytes 5.7.4) == 32)) || fail "aes256 key is 32 bytes"
 
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT

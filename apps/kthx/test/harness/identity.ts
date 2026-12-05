@@ -12,6 +12,11 @@ const ALGORITHM = {
   hash: 'SHA-256',
 } as const;
 
+const EC_ALGORITHM = {
+  name: 'ECDSA',
+  namedCurve: 'P-384',
+} as const;
+
 async function keypair(): Promise<CryptoKeyPair> {
   return (await crypto.subtle.generateKey(ALGORITHM, true, [
     'sign',
@@ -21,14 +26,27 @@ async function keypair(): Promise<CryptoKeyPair> {
 
 const signing = await keypair();
 const stray = await keypair();
+const ecSigning = (await crypto.subtle.generateKey(EC_ALGORITHM, true, [
+  'sign',
+  'verify',
+])) as CryptoKeyPair;
 
 const jwk = (await crypto.subtle.exportKey('jwk', signing.publicKey)) as Record<
   string,
   unknown
 >;
+const ecJwk = (await crypto.subtle.exportKey(
+  'jwk',
+  ecSigning.publicKey,
+)) as Record<string, unknown>;
 
 export const JWKS_URL = `data:application/json,${encodeURIComponent(
-  JSON.stringify({ keys: [{ ...jwk, kid: KID, alg: 'RS256', use: 'sig' }] }),
+  JSON.stringify({
+    keys: [
+      { ...jwk, kid: KID, alg: 'RS256', use: 'sig' },
+      { ...ecJwk, kid: `${KID}-es384`, alg: 'ES384', use: 'sig' },
+    ],
+  }),
 )}`;
 
 const segment = (value: unknown): string =>
@@ -37,6 +55,7 @@ const segment = (value: unknown): string =>
 export interface Minted {
   readonly claims?: Record<string, unknown>;
   readonly unpublished?: boolean;
+  readonly alg?: 'RS256' | 'ES384';
 }
 
 export async function idToken(
@@ -58,11 +77,18 @@ export async function idToken(
   for (const [key, value] of Object.entries(claims)) {
     if (value === undefined) delete claims[key];
   }
-  const head = segment({ alg: 'RS256', kid: KID, typ: 'JWT' });
+  const alg = options.alg ?? 'RS256';
+  const kid = alg === 'ES384' ? `${KID}-es384` : KID;
+  const head = segment({ alg, kid, typ: 'JWT' });
   const body = segment(claims);
-  const pair = options.unpublished === true ? stray : signing;
+  const pair =
+    options.unpublished === true
+      ? stray
+      : alg === 'ES384'
+        ? ecSigning
+        : signing;
   const signature = await crypto.subtle.sign(
-    ALGORITHM.name,
+    alg === 'ES384' ? { name: 'ECDSA', hash: 'SHA-384' } : ALGORITHM.name,
     pair.privateKey,
     new TextEncoder().encode(`${head}.${body}`),
   );

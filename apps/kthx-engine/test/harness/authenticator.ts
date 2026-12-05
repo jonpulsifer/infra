@@ -1,4 +1,9 @@
-import { type Bytes, base64urlEncode, ES256 } from '../../src/auth/webauthn.ts';
+import {
+  type Bytes,
+  base64urlEncode,
+  ES256,
+  ES384,
+} from '../../src/auth/webauthn.ts';
 
 export interface RegistrationResponse {
   readonly credentialId: string;
@@ -38,6 +43,7 @@ export interface CeremonyOptions {
 export interface AuthenticatorOptions {
   readonly rpId: string;
   readonly origin: string;
+  readonly algorithm?: typeof ES384 | typeof ES256;
 }
 
 function derEncode(raw: Uint8Array): Bytes {
@@ -81,8 +87,13 @@ function clientDataJSON(
 export async function createAuthenticator(
   options: AuthenticatorOptions,
 ): Promise<Authenticator> {
+  const algorithm = options.algorithm ?? ES256;
+  const spec =
+    algorithm === ES384
+      ? ({ namedCurve: 'P-384', hash: 'SHA-384' } as const)
+      : ({ namedCurve: 'P-256', hash: 'SHA-256' } as const);
   const pair = (await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
+    { name: 'ECDSA', namedCurve: spec.namedCurve },
     true,
     ['sign', 'verify'],
   )) as CryptoKeyPair;
@@ -127,7 +138,7 @@ export async function createAuthenticator(
       return {
         credentialId,
         publicKey,
-        algorithm: ES256,
+        algorithm,
         authenticatorData: base64urlEncode(authData),
         clientDataJSON: base64urlEncode(client),
       };
@@ -148,7 +159,7 @@ export async function createAuthenticator(
 
       const raw = new Uint8Array(
         await crypto.subtle.sign(
-          { name: 'ECDSA', hash: 'SHA-256' },
+          { name: 'ECDSA', hash: spec.hash },
           pair.privateKey,
           signed,
         ),

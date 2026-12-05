@@ -23,29 +23,41 @@ const OPERATOR = 'operator@example.test';
 const AUDIENCE = 'kthx';
 const SUBJECT = 'system:serviceaccount:spindrift:spindrift';
 
-type Pair = CryptoKeyPair & { readonly kid: string; readonly jwk: JsonWebKey };
+type Pair = CryptoKeyPair & {
+  readonly kid: string;
+  readonly alg: 'RS256' | 'ES384';
+  readonly jwk: JsonWebKey;
+};
 
-async function pair(kid: string): Promise<Pair> {
-  const keys = (await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify'],
-  )) as CryptoKeyPair;
+async function pair(
+  kid: string,
+  alg: 'RS256' | 'ES384' = 'RS256',
+): Promise<Pair> {
+  const params =
+    alg === 'ES384'
+      ? ({ name: 'ECDSA', namedCurve: 'P-384' } as const)
+      : ({
+          name: 'RSASSA-PKCS1-v1_5',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        } as const);
+  const keys = (await crypto.subtle.generateKey(params, true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair;
   const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
   return {
     ...keys,
     kid,
-    jwk: { ...jwk, kid, use: 'sig', alg: 'RS256' } as JsonWebKey,
+    alg,
+    jwk: { ...jwk, kid, use: 'sig', alg } as JsonWebKey,
   };
 }
 
 const SIGNER = await pair('signer');
 const OTHER = await pair('other');
+const EC_SIGNER = await pair('ec-signer', 'ES384');
 
 interface Issuer {
   keys: JsonWebKey[];
@@ -117,7 +129,7 @@ async function mint(
   now = Date.now(),
 ): Promise<string> {
   const seconds = Math.floor(now / 1000);
-  const head = json({ alg: 'RS256', kid: key.kid, typ: 'JWT' });
+  const head = json({ alg: key.alg, kid: key.kid, typ: 'JWT' });
   const body = json({
     iss: engine.issuer,
     aud: [engine.audience],
@@ -128,7 +140,9 @@ async function mint(
     ...claims,
   });
   const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
+    key.alg === 'ES384'
+      ? { name: 'ECDSA', hash: 'SHA-384' }
+      : 'RSASSA-PKCS1-v1_5',
     key.privateKey,
     new TextEncoder().encode(`${head}.${body}`),
   );
@@ -285,6 +299,18 @@ describe('the issuer keys', () => {
     expect(await new EngineKeys(up).verify(await mint(up))).toEqual({
       ok: true,
     });
+
+    const ecUp = issue([EC_SIGNER]);
+    expect(
+      await new EngineKeys(ecUp).verify(await mint(ecUp, {}, EC_SIGNER)),
+    ).toEqual({
+      ok: true,
+    });
+    expect(
+      await new EngineKeys(ecUp).verify(
+        await mint(ecUp, {}, { ...SIGNER, kid: EC_SIGNER.kid }),
+      ),
+    ).toMatchObject({ ok: false, code: 'NOT_ENGINE', check: 'alg' });
 
     const closed = Bun.serve({ port: 0, fetch: () => new Response() });
     const port = closed.port;

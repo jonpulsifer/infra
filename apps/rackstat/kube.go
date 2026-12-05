@@ -49,7 +49,7 @@ func newKubeClient() (*kubeClient, error) {
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{RootCAs: pool},
+				TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13},
 			},
 		},
 	}, nil
