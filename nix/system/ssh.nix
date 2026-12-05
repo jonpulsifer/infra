@@ -40,11 +40,21 @@ in
       AllowAgentForwarding = true;
       ChallengeResponseAuthentication = false;
       KbdInteractiveAuthentication = false;
+      KexAlgorithms = [
+        "mlkem768x25519-sha256"
+        "sntrup761x25519-sha512"
+        "sntrup761x25519-sha512@openssh.com"
+        "diffie-hellman-group-exchange-sha256"
+      ];
       PasswordAuthentication = false;
       PermitRootLogin = "no";
     };
 
     hostKeys = [
+      {
+        type = "mldsa44-ed25519";
+        path = "/etc/ssh/ssh_host_mldsa44_ed25519_key";
+      }
       {
         type = "ed25519";
         path = "/etc/ssh/ssh_host_ed25519_key";

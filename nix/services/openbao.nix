@@ -92,7 +92,7 @@ in
           cluster_address = "${lab.hosts.${hostName}}:${toString cfg.clusterPort}";
           tls_cert_file = "${acmeDir}/fullchain.pem";
           tls_key_file = "${acmeDir}/key.pem";
-          tls_min_version = "tls12";
+          tls_min_version = "tls13";
           telemetry.unauthenticated_metrics_access = true;
         };
         seal.pkcs11 = {
@@ -124,6 +124,7 @@ in
         dnsResolver = "1.1.1.1:53";
         credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets."acme/cloudflare-token".path;
         group = "openbao";
+        keyType = "ec384";
         reloadServices = [ "openbao.service" ];
       };
     };

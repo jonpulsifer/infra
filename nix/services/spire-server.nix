@@ -260,6 +260,8 @@ in
           bind_address = "0.0.0.0";
           bind_port = cfg.port;
           ca_ttl = "24h";
+          ca_key_type = "ec-p384";
+          jwt_key_type = "ec-p384";
         };
         plugins = {
           DataStore.sql.plugin_data = {
