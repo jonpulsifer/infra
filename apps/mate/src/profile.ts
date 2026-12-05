@@ -8,6 +8,7 @@ import type {
   SystemPrompts,
 } from './brain-inputs.ts';
 import { ConfigError } from './config.ts';
+import { DISCORD_TONE } from './discord-call.ts';
 import { type Log, plain } from './log.ts';
 import { profileModel } from './model.ts';
 import {
@@ -58,6 +59,7 @@ export async function loadSystemPrompts(
     const prompt = (surface: SurfaceName) =>
       [
         persona ?? FALLBACK_PERSONA,
+        surface === 'discord' && DISCORD_TONE,
         profile.preamble(SURFACES[surface], options),
         'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
@@ -55,6 +56,7 @@ export interface WebCore {
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
+  readonly discordCalls?: WebStore;
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
   fallback(): boolean;
@@ -235,7 +237,7 @@ export function fromMate(request: Request): boolean {
 }
 
 const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
-const ARCHIVE_KEY = /^(?:discord:\d{15,22}|slack:[A-Z0-9]+:\d+\.\d+)$/;
+const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
@@ -298,9 +300,10 @@ export class WebApi {
         } catch {
           return failed(404, 'no such thread');
         }
-        const row = ARCHIVE_KEY.test(id)
-          ? await this.ownedArchive(who, id)
-          : await this.owned(who, id);
+        const row =
+          id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)
+            ? await this.ownedArchive(who, id)
+            : await this.owned(who, id);
         if (
           row.ref.surface !== 'web' &&
           (action !== 'messages' || method !== 'GET')
@@ -456,6 +459,21 @@ export class WebApi {
     const views = rows.map((row) =>
       this.view(row, firsts.get(row.ref.id) ?? ''),
     );
+    if (this.deps.discordCalls) {
+      const calls = (
+        await this.deps.rows.list({ surface: 'discord', person: person.id })
+      ).filter((row) => isDiscordCall(row.ref));
+      const titles = await this.deps.discordCalls.firsts(
+        calls.map((row) => row.ref.id),
+      );
+      views.push(
+        ...calls.map((row) => ({
+          ...this.view(row, titles.get(row.ref.id) || 'Discord voice call'),
+          id: row.key,
+          source: 'discord' as const,
+        })),
+      );
+    }
     if (this.deps.archive) {
       const archive = this.deps.archive;
       const others = await this.deps.rows.list({});
@@ -463,6 +481,7 @@ export class WebApi {
         .filter(
           (row) =>
             row.ref.surface !== 'web' &&
+            !isDiscordCall(row.ref) &&
             this.profiles.get(row.profile)?.mode === 'interactive',
         )
         .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -689,7 +708,9 @@ export class WebApi {
     if (
       !row ||
       row.key !== key ||
-      !(await this.deps.archive?.owns(row, person.id))
+      !(isDiscordCall(row.ref)
+        ? this.deps.discordCalls && row.person === person.id
+        : await this.deps.archive?.owns(row, person.id))
     )
       throw new Refusal(404, 'no such thread');
     return row;
@@ -708,12 +729,16 @@ export class WebApi {
     params: URLSearchParams,
   ): Promise<Response> {
     const before = params.get('before') ?? undefined;
-    const validBefore =
-      row.ref.surface === 'web'
-        ? /^\d{1,15}$/.test(before ?? '')
-        : row.ref.surface === 'slack'
-          ? /^\d+\.\d+$/.test(before ?? '')
-          : /^\d{15,22}$/.test(before ?? '');
+    const local = isDiscordCall(row.ref)
+      ? this.deps.discordCalls
+      : row.ref.surface === 'web'
+        ? this.deps.messages
+        : undefined;
+    const validBefore = local
+      ? /^\d{1,15}$/.test(before ?? '')
+      : row.ref.surface === 'slack'
+        ? /^\d+\.\d+$/.test(before ?? '')
+        : /^\d{15,22}$/.test(before ?? '');
     if (before !== undefined && !validBefore) {
       throw new Refusal(400, 'before must be a message id');
     }
@@ -725,14 +750,14 @@ export class WebApi {
         `limit must be a whole number from 1 to ${PAGE_MAX}`,
       );
     }
-    if (row.ref.surface !== 'web')
+    if (!local)
       return json(
         (await this.deps.archive?.page(row, before, limit)) ?? {
           messages: [],
           hasEarlier: false,
         },
       );
-    const page = await this.deps.messages.page(row.ref.id, { before, limit });
+    const page = await local.page(row.ref.id, { before, limit });
     return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
 

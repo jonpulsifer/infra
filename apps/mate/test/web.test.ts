@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { discordCallRef } from '../src/discord-call.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
@@ -94,6 +95,7 @@ interface RigOptions {
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
   archive?: WebArchive;
+  discordCalls?: MemoryWebStore;
   models?: string[];
   modelFor?: (profile: string) => string;
 }
@@ -157,6 +159,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     trustedProxies: opts.trusted ?? LOCAL,
     defaultVoice: () => opts.defaultVoice ?? false,
     ...(opts.archive ? { archive: opts.archive } : {}),
+    discordCalls: opts.discordCalls,
     clock,
     log,
     metrics,
@@ -875,6 +878,40 @@ describe('EventBus', () => {
 });
 
 describe('read-only platform history', () => {
+  test('lists and pages private Discord calls without a Discord archive source', async () => {
+    const discordCalls = new MemoryWebStore();
+    const r = await rig({ discordCalls });
+    const ref = discordCallRef(crypto.randomUUID());
+    const key = threadKey(ref);
+    await r.rows.create(ref, 'operator', 'jo');
+    await discordCalls.add(ref.id, {
+      role: 'user',
+      author: 'jo',
+      text: 'hello',
+    });
+    const reply = await discordCalls.add(ref.id, {
+      role: 'assistant',
+      author: 'mate',
+      text: 'hi',
+    });
+    const read = `/api/threads/${encodeURIComponent(key)}/messages`;
+    expect(
+      (await (await r.call('/api/threads')).json()).threads,
+    ).toContainEqual(
+      expect.objectContaining({ id: key, source: 'discord', title: 'hello' }),
+    );
+    expect(
+      await (await r.call(`${read}?before=${reply.id}`)).json(),
+    ).toMatchObject({
+      messages: [{ text: 'hello' }],
+      hasEarlier: false,
+    });
+    expect((await r.call(read, { body: { text: 'no' } })).status).toBe(404);
+    await r.rows.delete(key);
+    await r.rows.create(ref, 'operator', 'someone-else');
+    expect((await r.call(read)).status).toBe(404);
+    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+  });
   test('verifies owner for list and every read, never permits a write or SSE', async () => {
     let owner = 'jo';
     const archive: WebArchive = {

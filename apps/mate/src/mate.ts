@@ -13,6 +13,7 @@ import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
 import { Custodian, PostgresCustodianLedger } from './custodian.ts';
+import { discordCallRef } from './discord-call.ts';
 import { DREAMER_PROFILE, Dreams, PostgresDreamsLedger } from './dreams.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
@@ -54,7 +55,7 @@ import {
   MemoryThreadStore,
   PostgresThreadStore,
 } from './store.ts';
-import type { SurfaceListener } from './surface.ts';
+import { type SurfaceListener, threadKey } from './surface.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
@@ -433,6 +434,11 @@ export class Mate {
     const webMessages = db.sql
       ? new PostgresWebStore(db.sql)
       : new MemoryWebStore();
+    const discordCalls = db.sql
+      ? new PostgresWebStore(db.sql, clock, (id) =>
+          threadKey(discordCallRef(id)),
+        )
+      : new MemoryWebStore(clock);
     const web: WebListener | null =
       surfaces.web?.open({
         threads,
@@ -440,6 +446,7 @@ export class Mate {
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
         messages: webMessages,
+        discordCalls,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelFor: (id) => {
@@ -450,6 +457,23 @@ export class Mate {
     this.edges.voice?.setWork({
       threads,
       recall,
+      ...(surfaces.web
+        ? {
+            archiveLine: async (id, owner, role, text) => {
+              const person = surfaces.web?.people.onSurface('discord', owner);
+              if (!person) return;
+              const ref = discordCallRef(id);
+              const key = threadKey(ref);
+              await threadStore.create(ref, person.profile, person.id);
+              await discordCalls.add(id, {
+                role: role === 'user' ? 'user' : 'assistant',
+                author: role === 'user' ? person.id : 'mate',
+                text: text.slice(0, 16_000),
+              });
+              await threadStore.patch(key, {});
+            },
+          }
+        : {}),
       ...(instructions ? { instructions } : {}),
     });
     this.edges.voice?.setTranscriptListener?.((enabled) => {
