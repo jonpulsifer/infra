@@ -1,51 +1,22 @@
-import ts from 'typescript-compiler-api';
+import { type ParserPlugin, parse } from '@babel/parser';
 
 export type Range = { start: number; end: number };
 
-const scriptKinds: Record<string, ts.ScriptKind> = {
-  '.ts': ts.ScriptKind.TS,
-  '.mts': ts.ScriptKind.TS,
-  '.cts': ts.ScriptKind.TS,
-  '.tsx': ts.ScriptKind.TSX,
-  '.js': ts.ScriptKind.JS,
-  '.mjs': ts.ScriptKind.JS,
-  '.cjs': ts.ScriptKind.JS,
-  '.jsx': ts.ScriptKind.JSX,
-};
-
 export function typescriptComments(text: string, ext: string): Range[] {
-  const kind = scriptKinds[ext] ?? ts.ScriptKind.TS;
-  const file = ts.createSourceFile(
-    `x${ext}`,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    kind,
-  );
-  const found = new Map<number, Range>();
-  const jsxText: Range[] = [];
-  const add = (ranges: ts.CommentRange[] | undefined) => {
-    for (const r of ranges ?? [])
-      found.set(r.pos, { start: r.pos, end: r.end });
-  };
-  const visit = (node: ts.Node) => {
-    if (
-      node.kind >= ts.SyntaxKind.FirstJSDocNode &&
-      node.kind <= ts.SyntaxKind.LastJSDocNode
-    )
-      return;
-    if (node.kind === ts.SyntaxKind.JsxText) {
-      jsxText.push({ start: node.pos, end: node.end });
-      return;
-    }
-    add(ts.getLeadingCommentRanges(text, node.pos));
-    add(ts.getTrailingCommentRanges(text, node.end));
-    for (const child of node.getChildren(file)) visit(child);
-  };
-  visit(file);
-  return [...found.values()]
-    .filter((c) => !jsxText.some((j) => c.start >= j.start && c.start < j.end))
-    .sort((a, b) => a.start - b.start);
+  const plugins: ParserPlugin[] = [];
+  if (ext === '.tsx' || ext.endsWith('js') || ext === '.jsx')
+    plugins.push('jsx');
+  if (ext.endsWith('ts') || ext === '.tsx') plugins.push('typescript');
+  const file = parse(text, {
+    sourceType: 'unambiguous',
+    plugins,
+    errorRecovery: true,
+  });
+  return (file.comments ?? []).map(({ start, end }) => {
+    if (start === undefined || end === undefined)
+      throw new Error('Parser returned a comment without source offsets');
+    return { start, end };
+  });
 }
 
 type Scan = { text: string; i: number; out: Range[] };

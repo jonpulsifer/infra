@@ -23,8 +23,12 @@ function scan(prefixes: string[]) {
   const result = new Map<string, ReturnType<typeof findComments>>();
   for (const path of tracked(prefixes)) {
     const src = readFileSync(join(root, path), 'utf8');
-    const found = findComments(path, src);
-    if (found.length) result.set(path, found);
+    try {
+      const found = findComments(path, src);
+      if (found.length) result.set(path, found);
+    } catch (cause) {
+      throw new Error(`Cannot scan comments in ${path}`, { cause });
+    }
   }
   return result;
 }
