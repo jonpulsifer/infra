@@ -355,36 +355,6 @@ function Home({
                 ChatGPT fallback active
               </span>
             ))}
-          {!settingsTab &&
-            me.person.voice &&
-            !call &&
-            !current?.source &&
-            !!me.voiceProfiles?.length && (
-              <select
-                className="profile-picker"
-                aria-label="Voice profile"
-                value={selectedVoiceProfile}
-                onChange={(event) => setVoiceProfile(event.target.value)}
-              >
-                <option value="">Default voice</option>
-                {me.voiceProfiles.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            )}
-          {!settingsTab && me.person.voice && !call && !current?.source && (
-            <button
-              type="button"
-              className="icon-button call-button"
-              aria-label="Call mate"
-              title="Call mate (uses a separate voice model)"
-              onClick={startCall}
-            >
-              <PhoneIcon />
-            </button>
-          )}
         </header>
         {flash && (
           <div className="flash" role="alert">
@@ -416,74 +386,105 @@ function Home({
             }}
           />
         ) : (
-          <>
-            <div className="chat-controls">
-              <div className="chat-control">
-                <span className="chat-control-label">Profile</span>
-                {newChat && profiles.length > 1 ? (
-                  <select
-                    className="profile-picker"
-                    aria-label="Profile"
-                    value={profile}
-                    onChange={(event) => setProfile(event.target.value)}
-                  >
-                    {profiles.map((p) => (
-                      <option key={p} value={p}>
-                        {p === 'default' ? 'Default' : p}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="badge" title={profileLabel}>
-                    {profileLabel}
-                  </span>
-                )}
-              </div>
-              <div className="chat-control">
-                <span className="chat-control-label">Chat model</span>
-                {newChat && (me.models?.length ?? 0) > 0 ? (
-                  <select
-                    className="profile-picker"
-                    aria-label="Chat model"
-                    title="Applies when you send the first message"
-                    value={model}
-                    onChange={(event) => setModel(event.target.value)}
-                  >
-                    <option value="">{modelLabel}</option>
-                    {me.models?.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span
-                    className="badge"
-                    title={
-                      newChat
-                        ? modelLabel
-                        : `${modelLabel} · Set when this chat starts`
-                    }
-                  >
-                    {modelLabel}
-                  </span>
-                )}
-              </div>
-            </div>
-            <Chat
-              key={currentId ?? 'new'}
-              personName={me.person.name}
-              drafts={drafts}
-              thread={current}
-              profile={
-                newChat && profile !== me.person.profile ? profile : undefined
-              }
-              model={newChat && model ? model : undefined}
-              onCreated={onCreated}
-              onTurnEnd={onTurnEnd}
-              onError={setFlash}
-            />
-          </>
+          <Chat
+            key={currentId ?? 'new'}
+            personName={me.person.name}
+            drafts={drafts}
+            thread={current}
+            profile={
+              newChat && profile !== me.person.profile ? profile : undefined
+            }
+            model={newChat && model ? model : undefined}
+            onCreated={onCreated}
+            onTurnEnd={onTurnEnd}
+            onError={setFlash}
+            controls={
+              !call && (
+                <div className="composer-controls">
+                  {newChat && profiles.length > 1 ? (
+                    <select
+                      className="ghost-select"
+                      aria-label="Profile"
+                      value={profile}
+                      onChange={(event) => setProfile(event.target.value)}
+                    >
+                      {profiles.map((p) => (
+                        <option key={p} value={p}>
+                          {p === 'default' ? 'Default' : p}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="ghost-text" title={profileLabel}>
+                      {profileLabel}
+                    </span>
+                  )}
+                  <span className="ghost-dot" aria-hidden="true" />
+                  {newChat && (me.models?.length ?? 0) > 0 ? (
+                    <select
+                      className="ghost-select"
+                      aria-label="Chat model"
+                      title="Applies when you send the first message"
+                      value={model}
+                      onChange={(event) => setModel(event.target.value)}
+                    >
+                      <option value="">{modelLabel}</option>
+                      {me.models?.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span
+                      className="ghost-text"
+                      title={
+                        newChat
+                          ? modelLabel
+                          : `${modelLabel} · Set when this chat starts`
+                      }
+                    >
+                      {modelLabel}
+                    </span>
+                  )}
+                  {me.person.voice &&
+                    !current?.source &&
+                    !!me.voiceProfiles?.length && (
+                      <>
+                        <span className="ghost-dot" aria-hidden="true" />
+                        <select
+                          className="ghost-select"
+                          aria-label="Voice profile"
+                          value={selectedVoiceProfile}
+                          onChange={(event) =>
+                            setVoiceProfile(event.target.value)
+                          }
+                        >
+                          <option value="">Default voice</option>
+                          {me.voiceProfiles.map(({ id, label }) => (
+                            <option key={id} value={id}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                  {me.person.voice && !current?.source && (
+                    <button
+                      type="button"
+                      className="ghost-button"
+                      aria-label="Call mate"
+                      title="Call mate (uses a separate voice model)"
+                      onClick={startCall}
+                    >
+                      <PhoneIcon />
+                      Call
+                    </button>
+                  )}
+                </div>
+              )
+            }
+          />
         )}
         {call && (
           <CallPanel
@@ -509,7 +510,7 @@ const MenuIcon = () => (
 );
 
 const PhoneIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
     <path
       d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"
       fill="currentColor"
