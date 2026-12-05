@@ -13,6 +13,7 @@ export interface LinkOptions {
   connectTimeoutMs: number;
   onOpen(): void;
   onMessage(message: FromMate): void;
+  onBinary?(pcm: Buffer): void;
   onClose(): void;
 }
 
@@ -60,12 +61,23 @@ export class MateLink {
     return true;
   }
 
+  sendBinary(pcm: Buffer | Uint8Array): boolean {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      this.dropped++;
+      return false;
+    }
+    socket.send(new Uint8Array(pcm));
+    return true;
+  }
+
   private dial(): void {
     if (this.stopped) return;
     const { url, log, connectTimeoutMs } = this.options;
     let socket: WebSocket;
     try {
       socket = new WebSocket(url);
+      socket.binaryType = 'arraybuffer';
     } catch (error) {
       log.warn('mate link dial failed', { error: (error as Error).message });
       this.scheduleRedial();
@@ -88,7 +100,20 @@ export class MateLink {
     };
     socket.onmessage = (event) => {
       this.lastHeard = Date.now();
-      if (typeof event.data !== 'string') return;
+      if (typeof event.data !== 'string') {
+        const pcm =
+          event.data instanceof ArrayBuffer
+            ? Buffer.from(event.data)
+            : ArrayBuffer.isView(event.data)
+              ? Buffer.from(
+                  event.data.buffer,
+                  event.data.byteOffset,
+                  event.data.byteLength,
+                )
+              : null;
+        if (pcm) this.options.onBinary?.(pcm);
+        return;
+      }
       const message = decodeFromMate(event.data);
       if (!message) {
         log.warn('mate sent an unknown message');

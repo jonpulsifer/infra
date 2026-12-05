@@ -8,6 +8,7 @@ import { jsonLog as log, plain } from './log.ts';
 import { Mouth } from './mouth.ts';
 import { NativeSpeech } from './native.ts';
 import { CHANNELS, SAMPLE_RATE } from './playback.ts';
+import { RealtimeRelay } from './realtime-relay.ts';
 import { ScribeEars } from './scribe.ts';
 
 const EXIT_CONFIG = 64;
@@ -39,6 +40,9 @@ const link = new MateLink({
       log.error('message failed', { type: message.type, error: plain(error) });
     });
   },
+  onBinary: (pcm) => {
+    bridge.onBinary(pcm);
+  },
   onClose: () => {
     health.linked = false;
     bridge.onLinkClose();
@@ -51,27 +55,49 @@ const decoder = () =>
   new OpusScript(SAMPLE_RATE, CHANNELS, OpusScript.Application.AUDIO);
 const connectWith = (url: string, headers: Record<string, string>) =>
   new WebSocket(url, { headers } as never);
+const makeEars =
+  speech?.mode === 'native'
+    ? (
+        _userId: string,
+        handlers: {
+          onPartial(text: string): void;
+          onCommitted(text: string): void;
+          onEnd(reason: string): void;
+        },
+        idleMs?: number,
+      ) =>
+        new ScribeEars({
+          api: speech.api,
+          readKey,
+          connect: connectWith,
+          decoder,
+          log,
+          connectTimeoutMs: config.connectTimeoutMs,
+          redialCap: speech.scribeRedialCap,
+          idleMs,
+          ...handlers,
+        })
+    : undefined;
 bridge = new Bridge({
   config,
   link,
   log,
+  realtime: ({ playback, ownerId, onAudio, onTranscript }) =>
+    new RealtimeRelay({
+      ownerId,
+      decoder,
+      playback,
+      log,
+      ...(makeEars ? { ears: makeEars } : {}),
+      onAudio,
+      onTranscript,
+    }),
   speech:
-    speech?.mode === 'native'
+    speech?.mode === 'native' && makeEars
       ? ({ playback, ownerId, onTranscript, onBargeIn, onDeaf }) =>
           new NativeSpeech({
             ownerId,
-            ears: (_userId, handlers, idleMs) =>
-              new ScribeEars({
-                api: speech.api,
-                readKey,
-                connect: connectWith,
-                decoder,
-                log,
-                connectTimeoutMs: config.connectTimeoutMs,
-                redialCap: speech.scribeRedialCap,
-                idleMs,
-                ...handlers,
-              }),
+            ears: makeEars,
             mouth: new Mouth({
               api: speech.api,
               voiceId: speech.voiceId,

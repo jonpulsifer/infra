@@ -7,12 +7,13 @@ import type { MateLink } from './link.ts';
 import type { Log } from './log.ts';
 import type { NativeSpeech } from './native.ts';
 import type { Playback } from './playback.ts';
+import type { RealtimeRelay } from './realtime-relay.ts';
 
 export const VERSION = '0.1.0';
 
 export interface BridgeDeps {
   config: Config;
-  link: Pick<MateLink, 'send'>;
+  link: Pick<MateLink, 'send'> & Partial<Pick<MateLink, 'sendBinary'>>;
   log: Log;
   connect?: Connect;
   playback?: () => Playback;
@@ -28,12 +29,20 @@ export interface BridgeDeps {
     onBargeIn(heardChars: number): void;
     onDeaf(reason: string): void;
   }) => NativeSpeech;
+  realtime?: (call: {
+    playback: Playback;
+    ownerId: string;
+    onAudio(pcm24k: Buffer): void;
+    onTranscript(userId: string, text: string, final: boolean): void;
+  }) => RealtimeRelay;
 }
 
 export class Bridge {
   private call: Call | null = null;
+  private callRealtime = false;
   private engine: EngineConversation | null = null;
   private speech: NativeSpeech | null = null;
+  private relay: RealtimeRelay | null = null;
   private orphan: ReturnType<typeof setTimeout> | null = null;
   unvoicedChars = 0;
 
@@ -50,6 +59,7 @@ export class Bridge {
       type: 'ready',
       protocol: PROTOCOL_VERSION,
       version: VERSION,
+      ...(this.deps.realtime ? { realtime: true } : {}),
     });
     if (this.call)
       this.deps.link.send({ type: 'state', call: this.call.state() });
@@ -94,8 +104,12 @@ export class Bridge {
         if (this.speech) this.speech.announce(message.text);
         else this.unvoicedChars += message.text.length;
         return;
+      case 'audio_end':
+        this.relay?.endAudio();
+        return;
       case 'stop_playback':
-        if (this.speech) this.speech.hush();
+        if (this.relay) this.relay.hush();
+        else if (this.speech) this.speech.hush();
         else this.call?.playback.stop();
         return;
       case 'leave':
@@ -106,6 +120,10 @@ export class Bridge {
     }
   }
 
+  onBinary(pcm24k: Buffer): void {
+    this.relay?.play(pcm24k);
+  }
+
   stop(): void {
     if (this.orphan) clearTimeout(this.orphan);
     this.orphan = null;
@@ -113,11 +131,25 @@ export class Bridge {
     this.engine = null;
     this.speech?.stop();
     this.speech = null;
+    this.relay?.stop();
+    this.relay = null;
     this.call?.leave();
   }
 
   private converse(call: Call): void {
     const { link, log } = this.deps;
+    if (this.callRealtime && this.deps.realtime) {
+      this.relay = this.deps.realtime({
+        playback: call.playback,
+        ownerId: call.state().ownerId,
+        onAudio: (pcm24k) => {
+          link.sendBinary?.(pcm24k);
+        },
+        onTranscript: (userId, text, final) =>
+          link.send({ type: 'transcript', speakerId: userId, text, final }),
+      });
+      return;
+    }
     if (this.deps.speech) {
       const speech = this.deps.speech({
         playback: call.playback,
@@ -156,6 +188,7 @@ export class Bridge {
       log.warn('join while in a call; leaving the old one first');
       this.call.leave();
     }
+    this.callRealtime = Boolean(message.realtime && this.deps.realtime);
     const adapter = relayAdapter(
       (payload) => link.send({ type: 'gateway', payload: payload as never }),
       log,
@@ -164,6 +197,7 @@ export class Bridge {
       guildId: message.guildId,
       channelId: message.channelId,
       ownerId: message.ownerId,
+      ...(this.callRealtime ? { realtime: true } : {}),
       adapter,
       log,
       joinTimeoutMs: config.joinTimeoutMs,
@@ -175,16 +209,20 @@ export class Bridge {
           state.status === 'ready' &&
           this.call === call &&
           !this.engine &&
-          !this.speech
+          !this.speech &&
+          !this.relay
         ) {
           this.converse(call);
         }
         if (state.status === 'destroyed' && this.call === call) {
           this.call = null;
+          this.callRealtime = false;
           this.engine?.stop();
           this.engine = null;
           this.speech?.stop();
           this.speech = null;
+          this.relay?.stop();
+          this.relay = null;
           link.send({ type: 'state', call: null });
         }
       },
@@ -192,7 +230,8 @@ export class Bridge {
       onSpeaking: (userId, speaking) =>
         link.send({ type: 'speaking', userId, speaking }),
       onFrame: (userId, opus) => {
-        if (this.speech) this.speech.hear(userId, opus);
+        if (this.relay) this.relay.hear(userId, opus);
+        else if (this.speech) this.speech.hear(userId, opus);
         else if (userId === message.ownerId) this.engine?.hear(opus);
       },
       connect: this.deps.connect,

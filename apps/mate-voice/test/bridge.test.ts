@@ -7,6 +7,7 @@ import type { EngineConversation } from '../src/engine.ts';
 import type { Mouth } from '../src/mouth.ts';
 import { NativeSpeech } from '../src/native.ts';
 import { Playback } from '../src/playback.ts';
+import { RealtimeRelay } from '../src/realtime-relay.ts';
 import type { ScribeEars } from '../src/scribe.ts';
 import {
   CHANNEL,
@@ -329,5 +330,70 @@ describe('bridge', () => {
     bridge.stop();
     expect(connections[0]?.destroyed).toEqual([true]);
     expect(sent.filter((m) => m.type === 'stall')).toEqual([]);
+  });
+
+  test('advertises realtime capability and uses RealtimeRelay when mate joins in realtime mode', async () => {
+    const sent: FromBridge[] = [];
+    const binary: Buffer[] = [];
+    const { connect, connections } = fakeConnect();
+    const player = new FakePlayer();
+    let nativeCalls = 0;
+    const bridge = new Bridge({
+      config,
+      link: {
+        send: (message) => {
+          sent.push(message);
+          return true;
+        },
+        sendBinary: (pcm) => {
+          binary.push(Buffer.from(pcm));
+          return true;
+        },
+      },
+      log: capturingLog(),
+      connect,
+      playback: () => new Playback(player as unknown as AudioPlayer),
+      joinTone: null,
+      speech: () => {
+        nativeCalls += 1;
+        throw new Error('should not start native speech in realtime mode');
+      },
+      realtime: ({ playback, ownerId, onAudio, onTranscript }) =>
+        new RealtimeRelay({
+          ownerId,
+          decoder: () => ({
+            decode: () => Buffer.alloc(16, 1),
+            delete: () => {},
+          }),
+          playback,
+          log: capturingLog(),
+          onAudio,
+          onTranscript,
+        }),
+    });
+
+    bridge.onLinkOpen();
+    expect(sent[0]).toEqual({
+      type: 'ready',
+      protocol: PROTOCOL_VERSION,
+      version: VERSION,
+      realtime: true,
+    });
+
+    void bridge.onMessage({ ...join, realtime: true });
+    const connection = connections[0]!;
+    connection.go(VoiceConnectionStatus.Ready);
+    await Bun.sleep(1);
+
+    connection.streams[0]?.write(Buffer.from([1, 2]));
+    await Bun.sleep(1);
+    expect(binary).toHaveLength(1);
+    expect(nativeCalls).toBe(0);
+
+    bridge.onBinary(Buffer.alloc(48, 2));
+    await bridge.onMessage({ type: 'audio_end' });
+    await bridge.onMessage({ type: 'stop_playback' });
+    await bridge.onMessage({ type: 'leave' });
+    expect(bridge.inCall).toBe(false);
   });
 });
