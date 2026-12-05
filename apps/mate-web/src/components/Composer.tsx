@@ -6,7 +6,8 @@ import {
   useAuiEvent,
   useAuiState,
 } from '@assistant-ui/react';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { Drafts } from '../lib/drafts.ts';
 import { classifyReference } from '../lib/references.ts';
 import './reference-picker.css';
 import { MAX_ATTACHMENTS } from '../lib/attachments.ts';
@@ -22,7 +23,7 @@ function DraftAttachment() {
   );
 }
 
-function ReferencePicker() {
+function ReferencePicker({ onDraft }: { onDraft: (text: string) => void }) {
   const aui = useAui();
   const dialog = useRef<HTMLDialogElement>(null);
   const [url, setUrl] = useState('');
@@ -36,7 +37,9 @@ function ReferencePicker() {
     }
     const composer = aui.composer();
     const draft = composer.getState().text;
-    composer.setText(draft ? `${draft}\n\n${reference.href}` : reference.href);
+    const next = draft ? `${draft}\n\n${reference.href}` : reference.href;
+    composer.setText(next);
+    onDraft(next);
     dialog.current?.close();
     dialog.current?.closest('.composer')?.querySelector('textarea')?.focus();
   }
@@ -111,7 +114,22 @@ function ReferencePicker() {
   );
 }
 
-export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
+export function Composer({
+  onRefuse,
+  drafts,
+  draftKey,
+}: {
+  onRefuse: (reason: string) => void;
+  drafts: Drafts;
+  draftKey: string;
+}) {
+  const aui = useAui();
+  const running = useAuiState((s) => s.thread.isRunning);
+  const canSend = useAuiState((s) => s.composer.canSend);
+  useLayoutEffect(() => {
+    aui.composer().setText(drafts.read(draftKey) ?? '');
+  }, [aui, drafts, draftKey]);
+  const saveDraft = (text: string) => drafts.write(draftKey, text || null);
   const attached = useAuiState((s) => s.composer.attachments.length);
   useAuiEvent('composer.attachmentAddError', (event) =>
     onRefuse(
@@ -122,7 +140,14 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
   );
 
   return (
-    <ComposerPrimitive.Root className="composer">
+    <ComposerPrimitive.Root
+      className="composer"
+      onSubmit={(event) => {
+        if (!running) return;
+        event.preventDefault();
+        if (canSend) aui.composer().send();
+      }}
+    >
       <div className="chips">
         <ComposerPrimitive.Attachments
           components={{ Attachment: DraftAttachment }}
@@ -134,6 +159,18 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
           placeholder="Message mate"
           rows={1}
           addAttachmentOnPaste
+          onChange={(event) => saveDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              !running ||
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing
+            )
+              return;
+            event.preventDefault();
+            if (canSend) aui.composer().send();
+          }}
         />
         {attached < MAX_ATTACHMENTS && (
           <ComposerPrimitive.AddAttachment
@@ -145,13 +182,22 @@ export function Composer({ onRefuse }: { onRefuse: (reason: string) => void }) {
             <PaperclipIcon />
           </ComposerPrimitive.AddAttachment>
         )}
-        <ReferencePicker />
+        <ReferencePicker onDraft={saveDraft} />
         <ThreadPrimitive.If running={false}>
           <ComposerPrimitive.Send className="send" aria-label="Send">
             <SendIcon />
           </ComposerPrimitive.Send>
         </ThreadPrimitive.If>
         <ThreadPrimitive.If running>
+          <button
+            type="submit"
+            className="send"
+            aria-label="Queue message"
+            title="Send after the current turn"
+            disabled={!canSend}
+          >
+            <SendIcon />
+          </button>
           <ComposerPrimitive.Cancel className="send stop" aria-label="Stop">
             <StopIcon />
           </ComposerPrimitive.Cancel>

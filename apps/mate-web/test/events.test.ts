@@ -73,6 +73,17 @@ describe('a turn over the event stream', () => {
     expect(view.messages[1]?.outcome).toBe('done');
   });
 
+  test('a reconnect reports busy without inventing a reply and clears stale live state when idle', () => {
+    const busy = replay(emptyView(), [['state', { busy: true }]]);
+    expect(isRunning(busy)).toBe(true);
+    expect(busy.turn).toBeNull();
+    const live = replay(busy, [['live', { text: 'partial', status: null }]]);
+    expect(replay(live, [['state', { busy: true }]]).turn?.text).toBe(
+      'partial',
+    );
+    expect(isRunning(replay(live, [['state', { busy: false }]]))).toBe(false);
+  });
+
   test('a live frame replaces the answer rather than appending to it', () => {
     const view = replay(emptyView(), [
       ['working', {}],

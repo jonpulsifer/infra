@@ -22,20 +22,6 @@ export function useThreadView(
   const turnEnd = useRef(onTurnEnd);
   turnEnd.current = onTurnEnd;
 
-  useEffect(() => {
-    if (!thread || sourceKind) return;
-    const source = new EventSource(api.eventsUrl(thread));
-    for (const type of EVENT_TYPES) {
-      source.addEventListener(type, (event) => {
-        const parsed = parseEvent(type, (event as MessageEvent<string>).data);
-        if (!parsed) return;
-        setView((current) => reduce(current, parsed));
-        if (parsed.type === 'final') turnEnd.current();
-      });
-    }
-    return () => source.close();
-  }, [thread, sourceKind]);
-
   const fetchLatest = useCallback(
     async (merge: (view: ThreadView, page: Message[]) => ThreadView) => {
       if (!thread) return;
@@ -45,6 +31,23 @@ export function useThreadView(
     },
     [thread],
   );
+
+  useEffect(() => {
+    if (!thread || sourceKind) return;
+    const source = new EventSource(api.eventsUrl(thread));
+    source.addEventListener('open', () => {
+      void fetchLatest(loaded).catch(() => {});
+    });
+    for (const type of EVENT_TYPES) {
+      source.addEventListener(type, (event) => {
+        const parsed = parseEvent(type, (event as MessageEvent<string>).data);
+        if (!parsed) return;
+        setView((current) => reduce(current, parsed));
+        if (parsed.type === 'final') turnEnd.current();
+      });
+    }
+    return () => source.close();
+  }, [thread, sourceKind, fetchLatest]);
 
   useEffect(() => {
     void fetchLatest(loaded).catch(() => {});

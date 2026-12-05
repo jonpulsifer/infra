@@ -5,11 +5,12 @@ import {
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from '@assistant-ui/react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../lib/api.ts';
 import { chatAttachments, toAttachments } from '../lib/attachment-adapter.ts';
 import { countRefusal } from '../lib/attachments.ts';
 import { type Item, items, toThreadMessage } from '../lib/convert.ts';
+import type { Drafts } from '../lib/drafts.ts';
 import { isRunning } from '../lib/events.ts';
 import type { Thread } from '../lib/types.ts';
 import { useThreadView } from '../lib/useThreadView.ts';
@@ -18,6 +19,7 @@ import { AssistantMessage, SystemMessage, UserMessage } from './Messages.tsx';
 
 type Props = {
   personName: string;
+  drafts: Drafts;
   thread: Thread | null;
   profile: string | undefined;
   model: string | undefined;
@@ -39,6 +41,7 @@ const reason = (error: unknown): string =>
 
 export function Chat({
   personName,
+  drafts,
   thread,
   profile,
   model,
@@ -46,6 +49,9 @@ export function Chat({
   onTurnEnd,
   onError,
 }: Props) {
+  const draftKey = thread ? `thread:${thread.id}` : 'new';
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
   const slack = thread?.source === 'slack';
   const readOnly = Boolean(thread?.source) && !slack;
   const busy =
@@ -58,6 +64,7 @@ export function Chat({
     thread?.source,
   );
   const list = useMemo(() => items(view, thread?.id), [view, thread?.id]);
+  const running = isRunning(view);
 
   const onNew = useCallback(
     async (message: AppendMessage) => {
@@ -68,6 +75,12 @@ export function Chat({
         throw new MessageNotSentError(refused);
       }
       if (readOnly) throw new MessageNotSentError('This history is read-only.');
+      if (inFlight.current)
+        throw new MessageNotSentError(
+          'The previous message is still being sent.',
+        );
+      inFlight.current = true;
+      setSending(true);
       try {
         const { attachments, image } = toAttachments(message.attachments);
         if (image && slack)
@@ -79,22 +92,26 @@ export function Chat({
           ...(image ? { image } : {}),
         };
         if (!thread) {
-          onCreated(
-            await api.createThread({
-              ...body,
-              ...(profile ? { profile } : {}),
-              ...(model ? { model } : {}),
-            }),
-          );
+          const created = await api.createThread({
+            ...body,
+            ...(profile ? { profile } : {}),
+            ...(model ? { model } : {}),
+          });
+          drafts.sent(draftKey, text);
+          onCreated(created);
           return;
         }
-        if (!slack) awaiting(true);
+        if (!slack && !running) awaiting(true);
         const sent = await api.send(thread.id, body);
         if (sent) add(sent);
+        drafts.sent(draftKey, text);
       } catch (error) {
-        awaiting(false);
+        if (!running) awaiting(false);
         onError(reason(error));
         throw new MessageNotSentError(reason(error));
+      } finally {
+        inFlight.current = false;
+        setSending(false);
       }
     },
     [
@@ -107,6 +124,9 @@ export function Chat({
       add,
       slack,
       readOnly,
+      running,
+      drafts,
+      draftKey,
     ],
   );
 
@@ -122,7 +142,8 @@ export function Chat({
   const runtime = useExternalStoreRuntime<Item>({
     messages: list,
     convertMessage: toThreadMessage,
-    isRunning: isRunning(view),
+    isRunning: running,
+    isSendDisabled: sending,
     isDisabled: readOnly,
     hasEarlier,
     onLoadEarlier: loadEarlier,
@@ -174,7 +195,16 @@ export function Chat({
                     Send a message to reopen this thread.
                   </p>
                 )}
-                <Composer onRefuse={onError} />
+                {running && (
+                  <p className="notice-line">
+                    New messages wait for the current turn.
+                  </p>
+                )}
+                <Composer
+                  onRefuse={onError}
+                  drafts={drafts}
+                  draftKey={draftKey}
+                />
               </>
             )}
           </ThreadPrimitive.ViewportFooter>

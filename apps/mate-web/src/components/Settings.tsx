@@ -6,6 +6,8 @@ import {
   type StatusBadge,
 } from '../lib/admin.ts';
 import { api } from '../lib/api.ts';
+import type { Drafts } from '../lib/drafts.ts';
+import type { SettingsTab } from '../lib/navigation.ts';
 import type {
   AdminOverview,
   CodexSnapshot,
@@ -13,8 +15,6 @@ import type {
   Me,
 } from '../lib/types.ts';
 import './settings.css';
-
-export type SettingsTab = 'general' | 'connections' | 'controls' | 'channels';
 
 const INSTRUCTIONS_LIMIT = 2_000;
 const POLL_MS = 2_000;
@@ -27,7 +27,9 @@ const PAUSE_CHOICES = [
 
 type Props = {
   me: Me;
-  initialTab?: SettingsTab;
+  tab: SettingsTab;
+  onTab: (tab: SettingsTab) => void;
+  drafts: Drafts;
   appearance: string;
   onAppearance: (next: string) => void;
   onRefreshMe: () => Promise<void>;
@@ -46,7 +48,9 @@ function Pill({ badge }: { badge: StatusBadge }) {
 
 export function Settings({
   me,
-  initialTab = 'general',
+  tab: requestedTab,
+  onTab,
+  drafts,
   appearance,
   onAppearance,
   onRefreshMe,
@@ -54,7 +58,7 @@ export function Settings({
   onClose,
 }: Props) {
   const isAdmin = me.person.admin === true;
-  const [tab, setTab] = useState<SettingsTab>(isAdmin ? initialTab : 'general');
+  const tab = isAdmin ? requestedTab : 'general';
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [adminError, setAdminError] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
@@ -146,7 +150,7 @@ export function Settings({
               role="tab"
               aria-selected={tab === item.id}
               className="settings-tab"
-              onClick={() => setTab(item.id)}
+              onClick={() => onTab(item.id)}
             >
               {item.label}
             </button>
@@ -156,6 +160,7 @@ export function Settings({
         {tab === 'general' && (
           <GeneralTab
             me={me}
+            drafts={drafts}
             appearance={appearance}
             onAppearance={onAppearance}
           />
@@ -204,15 +209,17 @@ export function Settings({
 
 function GeneralTab({
   me,
+  drafts,
   appearance,
   onAppearance,
 }: {
   me: Me;
+  drafts: Drafts;
   appearance: string;
   onAppearance: (next: string) => void;
 }) {
   const [saved, setSaved] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
@@ -225,7 +232,7 @@ function GeneralTab({
       ({ text }) => {
         if (!active) return;
         setSaved(text);
-        setDraft(text);
+        setDraft(drafts.read('instructions') ?? text);
       },
       (err: Error) => {
         if (active) setError(err.message);
@@ -234,7 +241,7 @@ function GeneralTab({
     return () => {
       active = false;
     };
-  }, [reload]);
+  }, [reload, drafts]);
 
   async function saveInstructions() {
     setSaving(true);
@@ -242,6 +249,7 @@ function GeneralTab({
     setError('');
     try {
       const { text } = await api.saveInstructions(draft);
+      drafts.sent('instructions', draft);
       setSaved(text);
       setDraft(text);
       setStatus(text ? 'Instructions saved.' : 'Instructions cleared.');
@@ -298,6 +306,7 @@ function GeneralTab({
             rows={5}
             placeholder="Lead with the outcome. Use Atlantic time. Keep spoken updates short."
             onChange={(event) => {
+              drafts.write('instructions', event.target.value);
               setDraft(event.target.value);
               setStatus('');
             }}
