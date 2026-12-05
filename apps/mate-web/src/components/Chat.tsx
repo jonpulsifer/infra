@@ -5,7 +5,7 @@ import {
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from '@assistant-ui/react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../lib/api.ts';
 import { chatAttachments, toAttachments } from '../lib/attachment-adapter.ts';
 import { countRefusal } from '../lib/attachments.ts';
@@ -26,6 +26,7 @@ type Props = {
   onCreated: (thread: Thread) => void;
   onTurnEnd: () => void;
   onError: (message: string) => void;
+  controls?: ReactNode;
 };
 
 const textOf = (message: AppendMessage): string =>
@@ -48,6 +49,7 @@ export function Chat({
   onCreated,
   onTurnEnd,
   onError,
+  controls,
 }: Props) {
   const draftKey = thread ? `thread:${thread.id}` : 'new';
   const inFlight = useRef(false);
@@ -205,6 +207,7 @@ export function Chat({
                   drafts={drafts}
                   draftKey={draftKey}
                 />
+                {controls}
               </>
             )}
           </ThreadPrimitive.ViewportFooter>

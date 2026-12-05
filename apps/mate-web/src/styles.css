@@ -410,11 +410,6 @@ button {
   height: 44px;
 }
 
-.call-button {
-  background: var(--user);
-  color: var(--accent);
-}
-
 .badge {
   flex-shrink: 0;
   border: 1px solid var(--line);
@@ -434,70 +429,71 @@ button {
   filter: brightness(0.96);
 }
 
-.chat-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 12px;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px
-    max(12px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--line);
-}
-
-.chat-control {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  justify-items: start;
-  gap: 2px;
-  min-width: 0;
-}
-
-.chat-control-label {
-  flex-shrink: 0;
-  font-size: 0.8rem;
+.composer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.78rem;
   color: var(--muted);
 }
 
-.chat-control .badge,
-.profile-picker {
+.ghost-text {
   min-width: 0;
-  max-width: 100%;
+  max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chat-control .badge {
-  flex-shrink: 1;
+.ghost-select {
+  min-width: 0;
+  max-width: 14rem;
+  border: 0;
+  background: none;
+  padding: 1px 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
 }
 
-.profile-picker {
-  min-height: 36px;
-  border: 1px solid var(--line);
+.ghost-select option {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.ghost-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
   border-radius: 999px;
+  background: none;
+  padding: 2px 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* specificity kept flat: this rule also carries the hover colour */
+.ghost-button:hover,
+.ghost-select:hover {
+  background: none;
+  color: var(--text);
+}
+
+.ghost-button:hover {
   background: var(--sunken);
-  padding: 2px 8px;
-  font-size: 1rem;
 }
-
-@media (min-width: 600px) {
-  .chat-controls {
-    display: flex;
-    gap: 16px;
-  }
-
-  .chat-control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .profile-picker {
-    min-height: 28px;
-    font-size: 0.85rem;
-  }
-}
-
 .flash {
   display: flex;
   align-items: center;
@@ -980,9 +976,6 @@ button {
     padding: 14px 28px 6px;
     border: 0;
     background: transparent;
-  }
-  .chat-controls {
-    padding: 2px 28px 14px;
   }
   .viewport {
     padding: 28px 28px 0;
