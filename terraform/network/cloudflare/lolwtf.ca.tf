@@ -1,6 +1,15 @@
 locals {
   lab_tunnel_id  = "50084153-52c2-491f-8b29-450defeb85bc"
   lab_tunnel_url = "${local.lab_tunnel_id}.cfargotunnel.com"
+  lolwtf_ca_zone_settings = {
+    always_use_https         = "on"
+    http3                    = "on"
+    min_tls_version          = "1.3"
+    opportunistic_encryption = "on"
+    ssl                      = "full"
+    tls_1_3                  = "on"
+    websockets               = "on"
+  }
 }
 
 resource "cloudflare_zone" "lolwtf_ca" {
@@ -8,6 +17,13 @@ resource "cloudflare_zone" "lolwtf_ca" {
     id = local.fml_account_id
   }
   name = "lolwtf.ca"
+}
+
+resource "cloudflare_zone_setting" "lolwtf_ca" {
+  for_each   = local.lolwtf_ca_zone_settings
+  zone_id    = cloudflare_zone.lolwtf_ca.id
+  setting_id = each.key
+  value      = each.value
 }
 
 module "tunnel_folly" {

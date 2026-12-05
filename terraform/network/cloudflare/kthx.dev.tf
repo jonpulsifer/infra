@@ -5,7 +5,7 @@ locals {
     browser_cache_ttl        = 0
     brotli                   = "on"
     http3                    = "on"
-    min_tls_version          = "1.2"
+    min_tls_version          = "1.3"
     opportunistic_encryption = "on"
     ssl                      = "full"
     tls_1_3                  = "on"
