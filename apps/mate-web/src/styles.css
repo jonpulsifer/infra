@@ -236,6 +236,43 @@ button {
   background: var(--sunken);
 }
 
+.thread-heading {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 7px;
+}
+
+.source-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--accent);
+}
+
+.source-slack {
+  color: #3da48b;
+}
+.source-discord {
+  color: #7782f3;
+}
+
+.thread-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.79rem;
+  line-height: 1.35;
+}
+
 .thread-title {
   max-width: 100%;
   font-size: 0.89rem;

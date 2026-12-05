@@ -28,7 +28,7 @@ export function Sidebar({
 }: Props) {
   const [query, setQuery] = useState('');
   const matches = threads.filter((thread) =>
-    [thread.title || 'Untitled', thread.profile, thread.source]
+    [thread.title || 'Untitled', thread.summary, thread.profile, thread.source]
       .join(' ')
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
@@ -44,10 +44,13 @@ export function Sidebar({
       aria-current={!settingsOpen && thread.id === current ? 'page' : undefined}
       onClick={() => onSelect(thread)}
     >
-      <span className="thread-title">
-        {thread.source ? `${thread.source} · ` : ''}
-        {thread.title || 'Untitled'}
+      <span className="thread-heading">
+        <SourceIcon source={thread.source} />
+        <span className="thread-title">{thread.title || 'Untitled'}</span>
       </span>
+      {thread.summary && (
+        <span className="thread-summary">{thread.summary}</span>
+      )}
       <span className="thread-meta">
         {thread.state === 'running' || thread.state === 'queued' ? (
           <span className="pulse" role="img" aria-label="working" />
@@ -138,6 +141,31 @@ export function Sidebar({
         />
       )}
     </>
+  );
+}
+
+function SourceIcon({ source }: { source?: Thread['source'] }) {
+  const label =
+    source === 'slack'
+      ? 'Slack'
+      : source === 'discord'
+        ? 'Discord'
+        : 'Web chat';
+  return (
+    <svg
+      className={`source-icon source-${source ?? 'web'}`}
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label={label}
+    >
+      {source === 'slack' ? (
+        <path d="M9 4v10m6-4v10M4 9h10m-4 6h10" />
+      ) : source === 'discord' ? (
+        <path d="M8 17 5 19l-3-2 2-10 5-2 1 2h4l1-2 5 2 2 10-3 2-3-2m-8-1c2 2 6 2 8 0m-7-4h.1m5.9 0h.1" />
+      ) : (
+        <path d="M4 4h16v12h-9l-5 4v-4H4zm4 5h8m-8 3h5" />
+      )}
+    </svg>
   );
 }
 

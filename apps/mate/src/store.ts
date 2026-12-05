@@ -14,6 +14,7 @@ import type {
   ThreadStore,
   TurnMark,
 } from './thread-store.ts';
+import type { ThreadTopic } from './thread-topic.ts';
 
 export const DB_POOL_MAX = 8;
 export const MIGRATE_RETRY_MS = 30_000;
@@ -265,6 +266,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       updated_at BIGINT NOT NULL
     )`,
   ],
+  [16, 'ALTER TABLE mate_threads ADD COLUMN topic JSONB'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -306,6 +308,7 @@ interface Row {
   turn_resumes: number | null;
   profile: string | null;
   model: string | null;
+  topic: ThreadTopic | null;
   person: string | null;
   created_at: string | number;
   updated_at: string | number;
@@ -348,6 +351,7 @@ function toRow(row: Row): ThreadRow {
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
     model: row.model,
+    ...(row.topic ? { topic: row.topic } : {}),
     person: row.person,
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
@@ -425,6 +429,11 @@ export class PostgresThreadStore implements ThreadStore {
       RETURNING key
     `;
     return rows.length > 0;
+  }
+
+  async setTopic(key: string, topic: ThreadTopic): Promise<void> {
+    await this
+      .sql`UPDATE mate_threads SET topic = ${JSON.stringify(topic)}::jsonb WHERE key = ${key} AND topic IS NULL`;
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {
@@ -578,6 +587,11 @@ export class MemoryThreadStore implements ThreadStore {
       updatedAt: now,
     });
     return true;
+  }
+
+  async setTopic(key: string, topic: ThreadTopic): Promise<void> {
+    const row = this.rows.get(key);
+    if (row && !row.topic) this.rows.set(key, { ...row, topic });
   }
 
   async patch(key: string, patch: ThreadRowPatch): Promise<void> {

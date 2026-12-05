@@ -57,6 +57,7 @@ import {
 } from './store.ts';
 import { type SurfaceListener, threadKey } from './surface.ts';
 import { readerTalosconfig } from './talosconfig.ts';
+import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { modelVoiceLane } from './voice-lane.ts';
@@ -439,6 +440,10 @@ export class Mate {
           threadKey(discordCallRef(id)),
         )
       : new MemoryWebStore(clock);
+    const titleModel = setup.direct.getModel('opencode-go', 'gpt-6-luna');
+    const topics = titleModel
+      ? new ThreadTopics(threadStore, topicModel(setup.direct, titleModel), log)
+      : undefined;
     const web: WebListener | null =
       surfaces.web?.open({
         threads,
@@ -447,6 +452,7 @@ export class Mate {
         ...(admin ? { admin } : {}),
         messages: webMessages,
         discordCalls,
+        topics,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelFor: (id) => {

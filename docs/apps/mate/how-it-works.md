@@ -96,6 +96,8 @@ A Stop click, or a reply of `stop`, stops a running turn, then calls `Wakes.canc
 
 ## Inbound messages
 
+The sidebar marks each conversation with its source icon. Mate asks OpenCode Go for a short topic and summary from a few redacted user excerpts, after it verifies ownership. The lookup does not block the list, and mate saves the topic on the thread so opening the sidebar does not regenerate it.
+
 The browser's thread list also shows Slack and Discord conversations whose root message names the web person's explicit `discordId` or `slackId` in `clusters/offsite/apps/mate/people.sops.yaml` as author. `apps/mate/src/web-archive.ts` checks the root author before listing and again before reading a thread; a missing root or unavailable platform excludes it. The list checks the 25 most recent interactive platform threads per request to stay under Slack's API limit. The archive shows only that person's and mate's messages, not other participants' replies. Discord history is read-only. An owner can reply from web chat to an owned interactive Slack thread within their profile grants. Mate posts it to Slack with a web label and runs the reply in the same Slack session. The browser refreshes Slack messages while the thread is visible; Stop, live streaming and web calls stay on web threads. A row must remain in `mate_threads` to appear.
 
 mate reads only the allowlist's messages. A mention in an allowed channel opens a thread. A reply in a thread with a row in `mate_threads` continues it, whether the row is open, closed for quiet or finished, and across restarts. It runs under the row's profile with its stored session, so a reply to the custodian's report runs as `custodian` in the automation lane.

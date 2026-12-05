@@ -180,6 +180,14 @@ function Home({
   }, [refreshThreads, refreshMe]);
 
   useEffect(() => {
+    if (!threads.some((thread) => thread.topicPending)) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden) void refreshThreads();
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [threads, refreshThreads]);
+
+  useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
     return () => clearTimeout(timer);

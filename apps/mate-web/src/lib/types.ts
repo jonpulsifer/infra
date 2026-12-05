@@ -3,6 +3,8 @@ export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 export type Thread = {
   id: string;
   title: string;
+  summary?: string;
+  topicPending?: boolean;
   profile: string;
   model?: string | null;
   state: ThreadState;
