@@ -276,7 +276,7 @@ describe('the ceremony itself', () => {
     const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
-    expect(begun.value.algorithms).toEqual([-7, -257]);
+    expect(begun.value.algorithms).toEqual([-35, -7, -257]);
   });
 
   test('asks for a discoverable credential, so signing in needs no username', async () => {
