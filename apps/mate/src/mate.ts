@@ -262,7 +262,14 @@ export class Mate {
       },
       PROFILES.values(),
     );
-    const profiles = brainProfiles(setup, prompts, sandbox.turnTimeoutMs);
+    const profiles = brainProfiles(
+      setup,
+      prompts,
+      sandbox.turnTimeoutMs,
+      PROFILES,
+      brainConfig.chatModel,
+    );
+    const availableWebModels = webModels(setup, brainConfig.chatModel);
     const mcp = this.openMcp();
     const { layout, ...handsTuning } = tuning?.hands ?? {};
     const hands = new KubeHands(
@@ -325,7 +332,11 @@ export class Mate {
       ...(instructions ? { instructions } : {}),
       setup,
       profiles,
-      webModels: webModels(setup, brainConfig.fallbackModel),
+      webModels: [
+        ...availableWebModels,
+        'opencode-go/gpt-6-luna',
+        ...(brainConfig.fallbackModel ? [brainConfig.fallbackModel] : []),
+      ],
       mcp,
       wakes,
       recall,
@@ -380,7 +391,6 @@ export class Mate {
       ...tuning?.threads,
     });
     wakes.bind(threads);
-    const availableWebModels = webModels(setup, brainConfig.fallbackModel);
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
     );

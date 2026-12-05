@@ -116,6 +116,8 @@ spec:
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
             - name: MATE_SANDBOXES
               value: kube
+            - name: MATE_CHAT_MODEL
+              value: opencode-go/deepseek-v4.1-flash
             - name: MATE_THINKING
               value: medium
             - name: MATE_FALLBACK_MODEL

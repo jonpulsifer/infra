@@ -87,21 +87,31 @@ export function brainProfiles(
   prompts: ProfilePrompts,
   processMs: number,
   profiles: ReadonlyMap<string, Profile> = PROFILES,
+  chatModel?: string | null,
 ): ReadonlyMap<string, BrainProfile> {
+  const process = { model: setup.model, thinking: setup.thinking };
+  const chat = chatModel
+    ? profileModel(setup, 'MATE_CHAT_MODEL', chatModel, 'low')
+    : null;
   return new Map(
     [...profiles.values()].map((profile) => {
       const own = prompts[profile.id];
       if (!own) {
         throw new ConfigError(`profile ${profile.id} has no system prompt`);
       }
-      const model = profile.model
-        ? profileModel(
-            setup,
-            `profile ${profile.id}`,
-            profile.model.spec,
-            profile.model.thinking,
-          )
-        : { model: setup.model, thinking: setup.thinking };
+      const usesChat = profile.id === 'operator' || profile.id === 'default';
+      const model = chat
+        ? usesChat
+          ? chat
+          : process
+        : profile.model
+          ? profileModel(
+              setup,
+              `profile ${profile.id}`,
+              profile.model.spec,
+              profile.model.thinking,
+            )
+          : process;
       return [
         profile.id,
         {

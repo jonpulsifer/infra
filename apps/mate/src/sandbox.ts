@@ -3,6 +3,7 @@ import type { ToolCall } from './surface.ts';
 export type Update =
   | { kind: 'text'; delta: string }
   | { kind: 'status'; line: string | null }
+  | { kind: 'model'; model: string }
   | { kind: 'tool'; call: ToolCall };
 
 export interface PromptSink {

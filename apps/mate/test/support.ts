@@ -231,6 +231,12 @@ export class RecordingInstruments implements Instruments {
   modelRouted(route: Route, reason: RouteReason | null): void {
     this.routes.push({ route, reason });
   }
+  modelUsage(
+    _model: string,
+    _profile: string,
+    _input: number,
+    _output: number,
+  ): void {}
   primaryFailed(reason: Failure): void {
     this.failures.push(reason);
   }

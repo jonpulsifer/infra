@@ -2146,7 +2146,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Reported spend per hour",
-      "description": "Each run's usage summed at pi's catalog list price. ChatGPT's requests count at $0, because the subscription is flat-rate, so this is the shadow of the fallback, qwen3.8-max, at $2 and $6 per million input and output tokens. The `opencode-go` plan is flat-rate too, so it is not a bill.",
+      "description": "OpenCode Go list prices summed over turns. Codex counts at $0. Both subscriptions are flat-rate, so this is not a bill.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

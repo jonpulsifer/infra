@@ -239,6 +239,10 @@ class WebCanvas implements Canvas {
     this.emit('tool', call);
   }
 
+  async model(model: string): Promise<void> {
+    await this.step(`Model: ${model}`);
+  }
+
   async step(text: string): Promise<void> {
     this.steps.push(text);
     this.emit('step', { text });

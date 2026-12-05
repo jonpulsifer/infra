@@ -97,6 +97,12 @@ describe('the SDK', () => {
         expiresAt: Date.now() + 3_600_000,
       });
       getInstruments().modelRouted('fallback', 'limit');
+      getInstruments().modelUsage(
+        'opencode-go/deepseek-v4.1-flash',
+        'operator',
+        100,
+        10,
+      );
       getInstruments().primaryFailed('transient');
       getInstruments().primaryUp(false);
       getInstruments().inboundDropped('slack', 'stale');
@@ -116,6 +122,9 @@ describe('the SDK', () => {
     expect(sent).toContain('mate_chatgpt_signed_in');
     expect(sent).toContain('mate_chatgpt_token_expiry_seconds');
     expect(sent).toContain('mate_model_routes_total');
+    expect(sent).toContain('mate_model_messages_total');
+    expect(sent).toContain('mate_model_tokens_total');
+    expect(sent).toContain('opencode-go/deepseek-v4.1-flash');
     expect(sent).toContain('mate_model_primary_failures_total');
     expect(sent).toContain('mate_model_primary_up');
     expect(sent).toContain('mate_inbound_dropped_total');

@@ -105,6 +105,7 @@ export interface Canvas {
   working?(): Promise<void>;
   tool?(call: ToolCall): Promise<void>;
   step?(text: string): Promise<void>;
+  model?(model: string): Promise<void>;
 }
 
 export interface Notice {

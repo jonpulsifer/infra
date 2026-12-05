@@ -765,6 +765,7 @@ export class PiBrain implements Brain {
         this.clock,
         this.metrics,
         this.deps.retry?.maxRetries ?? DEFAULT_RETRY_POLICY.maxRetries,
+        tb.profile.profile.id,
       ),
       leaseStop: new AbortController(),
       lease: null,

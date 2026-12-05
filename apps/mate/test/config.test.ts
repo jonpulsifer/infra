@@ -234,6 +234,7 @@ describe('config from the environment', () => {
         thinking: 'medium',
         fallbackModel: 'opencode-go/qwen3.8-max',
         fallbackThinking: null,
+        chatModel: null,
         modelKeyFile: '/var/run/mate/opencode/api-key',
         databaseUrl: null,
         databaseCaFile: '/var/run/mate/db-ca/ca.crt',

@@ -85,6 +85,15 @@ export class Reply implements PromptSink {
       this.paintTool(update.call);
       return;
     }
+    if (update.kind === 'model') {
+      const paint = this.canvas.model;
+      if (paint) {
+        this.chain = this.chain
+          .then(() => paint.call(this.canvas, update.model))
+          .catch((error) => this.cardFailed('step', error));
+      }
+      return;
+    }
     if (update.kind === 'text') this.take(update.delta);
     else this.status = update.line;
     this.dirty = true;

@@ -335,6 +335,9 @@ function Home({
             {title}
           </h1>
           {me.fallback &&
+            (newChat && model ? model : modelLabel).startsWith(
+              'openai-codex/',
+            ) &&
             (me.person.admin ? (
               <button
                 type="button"

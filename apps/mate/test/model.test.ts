@@ -70,15 +70,17 @@ describe('createModelSetup', () => {
     expect(made.thinking).toBe(config.thinking);
   });
 
-  test('web choices include the configured fallback and only catalog models', () => {
-    const made = setup();
-    expect(webModels(made, 'opencode-go/qwen3.8-flash')).toContain(
-      'opencode-go/qwen3.8-flash',
-    );
-    expect(webModels(made, 'opencode-go/no-such-model')).not.toContain(
-      'opencode-go/no-such-model',
-    );
-    expect(webModels(made)).toContain(SPEC);
+  test('offers the curated Go models and Codex, not Luna or the fallback', () => {
+    const made = setup({ spec: CODEX, fallbackSpec: SPEC });
+    expect(webModels(made)).toEqual([
+      'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4-pro',
+      'opencode-go/glm-5.4',
+      CODEX,
+    ]);
+    const glm = profileModel(made, 'choice', 'opencode-go/glm-5.4', 'low');
+    expect(glm.model.api).toBe('openai-completions');
+    expect(glm.model.input).toContain('image');
   });
 
   test('resolves qwen3.8-max on the OpenCode Go endpoint, with nothing routed', () => {
