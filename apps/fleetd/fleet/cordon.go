@@ -46,7 +46,7 @@ func NewCluster(server, caFile, tokenFile string) (*Cluster, error) {
 		Token:  token,
 		Client: &http.Client{
 			Timeout:   15 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}},
 		},
 		Ledger: &JoinLedger{},
 	}, nil

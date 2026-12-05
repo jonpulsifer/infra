@@ -35,6 +35,23 @@ firmware_allows() {
   esac
 }
 
+mgmt_key_algorithm() {
+  local fw="${1:-}" major minor patch
+  IFS=. read -r major minor patch <<<"$fw"
+  if [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ && "$patch" =~ ^[0-9]+$ ]] && (((major * 10000 + minor * 100 + patch) >= 50400)); then
+    echo aes256
+  else
+    echo tdes
+  fi
+}
+
+mgmt_key_bytes() {
+  case "$(mgmt_key_algorithm "${1:-}")" in
+    aes256) echo 32 ;;
+    *) echo 24 ;;
+  esac
+}
+
 info_field() {
   sed -n "s/^$1:[[:space:]]*//p" | head -n 1
 }
@@ -132,7 +149,7 @@ new_piv_secrets() {
 
   printf '%s' "$(random_digits 8)" >"$work/piv-pin"
   printf '%s' "$(random_digits 8)" >"$work/piv-puk"
-  printf '%s' "$(random_hex 24)" >"$work/piv-mgmt-key"
+  printf '%s' "$(random_hex "$(mgmt_key_bytes "${fw:-}")")" >"$work/piv-mgmt-key"
 
   echo "==> storing the new PIV secrets in 1Password '$item' and ${sops_file#"$root/"}" >&2
   jq -n \
@@ -164,8 +181,10 @@ new_piv_secrets() {
 }
 
 piv_secrets_script() {
+  local alg
+  alg="$(mgmt_key_algorithm "${1:-${fw:-}}")"
   cat <<EOF
-ykman piv access change-management-key --algorithm tdes -m $default_mgmt_key -n $(cat "$work/piv-mgmt-key") --force >&2
+ykman piv access change-management-key --algorithm $alg -m $default_mgmt_key -n $(cat "$work/piv-mgmt-key") --force >&2
 ykman piv access change-puk -p $default_puk -n $(cat "$work/piv-puk") >&2
 ykman piv access change-pin -P $default_pin -n $(cat "$work/piv-pin") >&2
 EOF

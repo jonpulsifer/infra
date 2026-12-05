@@ -6,12 +6,14 @@ export {
   base64urlEncode,
 } from '@repo/archive/bytes';
 
+export const ES384 = -35;
 export const ES256 = -7;
 export const RS256 = -257;
 
-export type WebAuthnAlgorithm = typeof ES256 | typeof RS256;
+export type WebAuthnAlgorithm = typeof ES384 | typeof ES256 | typeof RS256;
 
 export const SUPPORTED_ALGORITHMS: readonly WebAuthnAlgorithm[] = [
+  ES384,
   ES256,
   RS256,
 ];
@@ -267,18 +269,23 @@ async function verifySignature(
       );
     }
 
-    const raw = derToRawEcdsa(signature);
+    const spec =
+      algorithm === ES384
+        ? ({ namedCurve: 'P-384', hash: 'SHA-384', coordinate: 48 } as const)
+        : ({ namedCurve: 'P-256', hash: 'SHA-256', coordinate: 32 } as const);
+
+    const raw = derToRawEcdsa(signature, spec.coordinate);
     if (raw === null) return false;
 
     const key = await crypto.subtle.importKey(
       'spki',
       spki,
-      { name: 'ECDSA', namedCurve: 'P-256' },
+      { name: 'ECDSA', namedCurve: spec.namedCurve },
       false,
       ['verify'],
     );
     return await crypto.subtle.verify(
-      { name: 'ECDSA', hash: 'SHA-256' },
+      { name: 'ECDSA', hash: spec.hash },
       key,
       raw,
       signed,
@@ -290,12 +297,15 @@ async function verifySignature(
 
 const P256_COORDINATE = 32;
 
-export function derToRawEcdsa(der: Bytes): Bytes | null {
+export function derToRawEcdsa(
+  der: Bytes,
+  coordinateSize = P256_COORDINATE,
+): Bytes | null {
   if (der.length < 8 || der[0] !== 0x30) return null;
 
   if (der[1]! !== der.length - 2) return null;
 
-  const raw = new Uint8Array(P256_COORDINATE * 2);
+  const raw = new Uint8Array(coordinateSize * 2);
   let cursor = 2;
 
   for (const half of [0, 1]) {
@@ -306,12 +316,12 @@ export function derToRawEcdsa(der: Bytes): Bytes | null {
     if (end > der.length) return null;
 
     let value = der.slice(start, end);
-    while (value.length > P256_COORDINATE && value[0] === 0) {
+    while (value.length > coordinateSize && value[0] === 0) {
       value = value.slice(1);
     }
-    if (value.length === 0 || value.length > P256_COORDINATE) return null;
+    if (value.length === 0 || value.length > coordinateSize) return null;
 
-    raw.set(value, half * P256_COORDINATE + (P256_COORDINATE - value.length));
+    raw.set(value, half * coordinateSize + (coordinateSize - value.length));
     cursor = end;
   }
 

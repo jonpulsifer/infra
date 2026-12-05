@@ -41,12 +41,21 @@ export type Verdict =
     };
 
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
+const ES384_IMPORT = { name: 'ECDSA', namedCurve: 'P-384' } as const;
+const ES384_VERIFY = { name: 'ECDSA', hash: 'SHA-384' } as const;
+
+type EngineSigningAlg = 'RS256' | 'ES384';
+
+interface EngineKey {
+  readonly alg: EngineSigningAlg;
+  readonly key: CryptoKey;
+}
 
 export class EngineKeys {
   readonly #engine: EngineConfig;
   readonly #fetch: Fetch;
   readonly #now: () => number;
-  #keys: Map<string, CryptoKey> | null = null;
+  #keys: Map<string, EngineKey> | null = null;
   #loadedAt = Number.NEGATIVE_INFINITY;
   #retryAt = Number.NEGATIVE_INFINITY;
   #kidReloadAt = Number.NEGATIVE_INFINITY;
@@ -84,11 +93,14 @@ export class EngineKeys {
       return refused('shape');
     }
     const seen = { kid: header.kid, iss: claims.iss, sub: claims.sub };
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string') {
+    if (
+      (header.alg !== 'RS256' && header.alg !== 'ES384') ||
+      typeof header.kid !== 'string'
+    ) {
       return refused('alg', seen);
     }
-    const key = await this.#keyFor(header.kid);
-    if (key === 'unreachable') {
+    const entry = await this.#keyFor(header.kid);
+    if (entry === 'unreachable') {
       return {
         ok: false,
         code: 'ISSUER_UNREACHABLE',
@@ -96,9 +108,11 @@ export class EngineKeys {
         claims: seen,
       };
     }
-    if (key === 'unknown') return refused('kid', seen);
+    if (entry === 'unknown') return refused('kid', seen);
+    if (entry.alg !== header.alg) return refused('alg', seen);
     const signed = new TextEncoder().encode(`${head}.${body}`);
-    if (!(await crypto.subtle.verify(RS256, key, sig, signed))) {
+    const algorithm = header.alg === 'ES384' ? ES384_VERIFY : RS256;
+    if (!(await crypto.subtle.verify(algorithm, entry.key, sig, signed))) {
       return refused('signature', seen);
     }
     const now = this.#now() / 1000;
@@ -119,7 +133,7 @@ export class EngineKeys {
     return { ok: true };
   }
 
-  async #keyFor(kid: string): Promise<CryptoKey | 'unknown' | 'unreachable'> {
+  async #keyFor(kid: string): Promise<EngineKey | 'unknown' | 'unreachable'> {
     let keys = await this.#current();
     if (keys === null) return 'unreachable';
     if (!keys.has(kid) && this.#now() - this.#kidReloadAt >= KID_RELOAD_MS) {
@@ -131,7 +145,7 @@ export class EngineKeys {
     return keys.get(kid) ?? 'unknown';
   }
 
-  async #current(): Promise<Map<string, CryptoKey> | null> {
+  async #current(): Promise<Map<string, EngineKey> | null> {
     const now = this.#now();
     const held = this.#usable();
     const due = held === null || now - this.#loadedAt >= KEYS_TTL_MS;
@@ -144,7 +158,7 @@ export class EngineKeys {
     return this.#usable();
   }
 
-  #usable(): Map<string, CryptoKey> | null {
+  #usable(): Map<string, EngineKey> | null {
     if (this.#keys !== null && this.#now() - this.#loadedAt >= KEYS_STALE_MS) {
       this.#keys = null;
     }
@@ -171,7 +185,7 @@ export class EngineKeys {
     return this.#loading;
   }
 
-  async #read(): Promise<Map<string, CryptoKey>> {
+  async #read(): Promise<Map<string, EngineKey>> {
     const issuer = this.#engine.issuer;
     const discovery = await this.#json(
       `${issuer}/.well-known/openid-configuration`,
@@ -187,20 +201,34 @@ export class EngineKeys {
       throw new Error('jwks_uri is not on the issuer origin');
     }
     const jwks = await this.#json(jwksUri.href);
-    const keys = new Map<string, CryptoKey>();
+    const keys = new Map<string, EngineKey>();
     for (const jwk of Array.isArray(jwks.keys) ? jwks.keys : []) {
       if (typeof jwk !== 'object' || jwk === null) continue;
-      const { kty, kid, alg, use, n, e } = jwk as Record<string, unknown>;
-      if (kty !== 'RSA' || typeof kid !== 'string') continue;
-      if (alg !== undefined && alg !== 'RS256') continue;
+      const { kty, kid, alg, use, n, e, crv, x, y } = jwk as Record<
+        string,
+        unknown
+      >;
+      if (typeof kid !== 'string') continue;
       if (use !== undefined && use !== 'sig') continue;
-      if (typeof n !== 'string' || typeof e !== 'string') continue;
-      const imported = await crypto.subtle
-        .importKey('jwk', { kty, n, e }, RS256, false, ['verify'])
-        .catch(() => null);
-      if (imported !== null) keys.set(kid, imported);
+      if (kty === 'RSA') {
+        if (alg !== undefined && alg !== 'RS256') continue;
+        if (typeof n !== 'string' || typeof e !== 'string') continue;
+        const imported = await crypto.subtle
+          .importKey('jwk', { kty, n, e }, RS256, false, ['verify'])
+          .catch(() => null);
+        if (imported !== null) keys.set(kid, { alg: 'RS256', key: imported });
+      } else if (kty === 'EC' && crv === 'P-384') {
+        if (alg !== undefined && alg !== 'ES384') continue;
+        if (typeof x !== 'string' || typeof y !== 'string') continue;
+        const imported = await crypto.subtle
+          .importKey('jwk', { kty, crv, x, y }, ES384_IMPORT, false, ['verify'])
+          .catch(() => null);
+        if (imported !== null) keys.set(kid, { alg: 'ES384', key: imported });
+      }
     }
-    if (keys.size === 0) throw new Error('the JWKS has no RS256 signing key');
+    if (keys.size === 0) {
+      throw new Error('the JWKS has no RS256 or ES384 signing key');
+    }
     return keys;
   }
 

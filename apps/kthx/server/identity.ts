@@ -10,9 +10,16 @@ const JWKS_TIMEOUT_MS = 5_000;
 
 export const GOOGLE_JWKS = 'https://www.googleapis.com/oauth2/v3/certs';
 
+type SigningAlg = 'RS256' | 'ES384';
+
+interface KeyEntry {
+  readonly alg: SigningAlg;
+  readonly key: CryptoKey;
+}
+
 interface Keys {
   readonly url: string;
-  readonly byKid: ReadonlyMap<string, CryptoKey>;
+  readonly byKid: ReadonlyMap<string, KeyEntry>;
   readonly at: number;
   readonly until: number;
 }
@@ -21,6 +28,8 @@ let keys: Keys | null = null;
 let fetching: Promise<Keys> | null = null;
 
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
+const ES384_IMPORT = { name: 'ECDSA', namedCurve: 'P-384' } as const;
+const ES384_VERIFY = { name: 'ECDSA', hash: 'SHA-384' } as const;
 
 export function looksLikeJwt(token: string): boolean {
   return token.length <= MAX_TOKEN_BYTES && token.split('.').length === 3;
@@ -36,12 +45,20 @@ export async function verifyIdToken(
   const payload = decodeJson(body);
   const bytes = base64urlDecode(signature);
   if (header === null || payload === null || bytes === null) return null;
-  if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+  if (
+    (header.alg !== 'RS256' && header.alg !== 'ES384') ||
+    typeof header.kid !== 'string'
+  ) {
+    return null;
+  }
 
-  const key = await keyFor(header.kid, config.jwksUrl);
-  if (key === null) return null;
+  const entry = await keyFor(header.kid, config.jwksUrl);
+  if (entry === null || entry.alg !== header.alg) return null;
   const signed = new TextEncoder().encode(`${head}.${body}`);
-  if (!(await crypto.subtle.verify(RS256, key, bytes, signed))) return null;
+  const algorithm = header.alg === 'ES384' ? ES384_VERIFY : RS256;
+  if (!(await crypto.subtle.verify(algorithm, entry.key, bytes, signed))) {
+    return null;
+  }
   return emailOf(payload, config.idAudiences);
 }
 
@@ -80,7 +97,7 @@ function decodeJson(part: string): Record<string, unknown> | null {
   }
 }
 
-async function keyFor(kid: string, url: string): Promise<CryptoKey | null> {
+async function keyFor(kid: string, url: string): Promise<KeyEntry | null> {
   const held = await currentKeys(url, false);
   const key = held.byKid.get(kid);
   if (key !== undefined) return key;
@@ -113,25 +130,41 @@ async function fetchKeys(url: string): Promise<Keys> {
   });
   if (!response.ok) throw new Error(`the jwks answered ${response.status}`);
   const body = (await response.json()) as { keys?: unknown };
-  const byKid = new Map<string, CryptoKey>();
+  const byKid = new Map<string, KeyEntry>();
   for (const entry of Array.isArray(body.keys) ? body.keys : []) {
     if (typeof entry !== 'object' || entry === null) continue;
-    const { kid, kty, n, e, alg } = entry as Record<string, unknown>;
-    if (typeof kid !== 'string' || kty !== 'RSA') continue;
-    if (typeof n !== 'string' || typeof e !== 'string') continue;
-    if (alg !== undefined && alg !== 'RS256') continue;
-    byKid.set(
-      kid,
-      await crypto.subtle.importKey(
-        'jwk',
-        { kty: 'RSA', n, e, alg: 'RS256', ext: true },
-        RS256,
-        false,
-        ['verify'],
-      ),
-    );
+    const { kid, kty, n, e, crv, x, y, alg } = entry as Record<string, unknown>;
+    if (typeof kid !== 'string') continue;
+    if (kty === 'RSA') {
+      if (typeof n !== 'string' || typeof e !== 'string') continue;
+      if (alg !== undefined && alg !== 'RS256') continue;
+      byKid.set(kid, {
+        alg: 'RS256',
+        key: await crypto.subtle.importKey(
+          'jwk',
+          { kty: 'RSA', n, e, alg: 'RS256', ext: true },
+          RS256,
+          false,
+          ['verify'],
+        ),
+      });
+    } else if (kty === 'EC' && crv === 'P-384') {
+      if (typeof x !== 'string' || typeof y !== 'string') continue;
+      if (alg !== undefined && alg !== 'ES384') continue;
+      byKid.set(kid, {
+        alg: 'ES384',
+        key: await crypto.subtle.importKey(
+          'jwk',
+          { kty: 'EC', crv: 'P-384', x, y, alg: 'ES384', ext: true },
+          ES384_IMPORT,
+          false,
+          ['verify'],
+        ),
+      });
+    }
   }
-  if (byKid.size === 0) throw new Error('the jwks carries no RS256 key');
+  if (byKid.size === 0)
+    throw new Error('the jwks carries no RS256 or ES384 key');
   const at = Date.now();
   return {
     url,

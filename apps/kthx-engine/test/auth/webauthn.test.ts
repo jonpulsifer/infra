@@ -64,16 +64,18 @@ function clientData(
   );
 }
 
-async function credentialOf(algorithm: -7 | -257) {
+async function credentialOf(algorithm: -35 | -7 | -257) {
   const params =
-    algorithm === -7
-      ? ({ name: 'ECDSA', namedCurve: 'P-256' } as const)
-      : ({
-          name: 'RSASSA-PKCS1-v1_5',
-          modulusLength: 2048,
-          publicExponent: new Uint8Array([1, 0, 1]),
-          hash: 'SHA-256',
-        } as const);
+    algorithm === -35
+      ? ({ name: 'ECDSA', namedCurve: 'P-384' } as const)
+      : algorithm === -7
+        ? ({ name: 'ECDSA', namedCurve: 'P-256' } as const)
+        : ({
+            name: 'RSASSA-PKCS1-v1_5',
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([1, 0, 1]),
+            hash: 'SHA-256',
+          } as const);
 
   const pair = (await crypto.subtle.generateKey(params, true, [
     'sign',
@@ -96,14 +98,16 @@ async function credentialOf(algorithm: -7 | -257) {
 
       const raw = new Uint8Array(
         await crypto.subtle.sign(
-          algorithm === -7
-            ? { name: 'ECDSA', hash: 'SHA-256' }
-            : { name: 'RSASSA-PKCS1-v1_5' },
+          algorithm === -35
+            ? { name: 'ECDSA', hash: 'SHA-384' }
+            : algorithm === -7
+              ? { name: 'ECDSA', hash: 'SHA-256' }
+              : { name: 'RSASSA-PKCS1-v1_5' },
           pair.privateKey,
           signed,
         ),
       );
-      return base64urlEncode(algorithm === -7 ? derEncode(raw) : raw);
+      return base64urlEncode(algorithm === -257 ? raw : derEncode(raw));
     },
   };
 }
@@ -212,6 +216,7 @@ describe('sign counts', () => {
 });
 
 describe.each([
+  ['ES384', -35 as const],
   ['ES256', -7 as const],
   ['RS256', -257 as const],
 ])('an assertion signed with %s', (_name, algorithm) => {
@@ -336,7 +341,7 @@ describe.each([
   });
 });
 
-describe('an algorithm outside the two supported', () => {
+describe('an algorithm outside the supported set', () => {
   test('is refused rather than passed to WebCrypto', async () => {
     const challenge = base64urlEncode(new Uint8Array([4, 5, 6]));
     const result = await verifyAssertion({

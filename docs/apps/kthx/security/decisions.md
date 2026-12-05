@@ -66,7 +66,7 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 - Every session read filters on its kind, so a browser cookie is refused where an agent token is expected, and the reverse. `apps/kthx-engine/src/db/schema.ts`
 - The enrolment token comes from the installation Secret and never from the manifest, which operators share. `apps/kthx-engine/src/web/serve.ts`
 - The engine verifies WebAuthn without CBOR and does not verify attestation, so the enrolment token is the trust anchor for a first passkey. It stores the public key as the browser parsed it. `apps/kthx-engine/src/auth/webauthn.ts`
-- Enrolment accepts only ES256 and RS256, the latter for Windows Hello, and never offers Ed25519. It asks for discoverable credentials so sign-in needs no username. `apps/kthx-engine/test/auth/enrol.test.ts`
+- Enrolment accepts ES384, ES256 and RS256, the latter for Windows Hello, and never offers Ed25519. It asks for discoverable credentials so sign-in needs no username. `apps/kthx-engine/test/auth/enrol.test.ts`
 - Challenges compare as bytes because base64url padding is not canonical. `apps/kthx-engine/src/auth/webauthn.ts`
 - A synced passkey reports a sign count of zero forever, so the clone check applies only when the stored and presented counters count. `apps/kthx-engine/test/auth/webauthn.test.ts`
 - A passkey is scoped to a relying-party id, the domain, and the origin is a separate value. Neither derives from the other, so a non-default port still signs in. `apps/kthx-engine/src/auth/types.ts`

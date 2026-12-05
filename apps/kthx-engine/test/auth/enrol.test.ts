@@ -32,13 +32,18 @@ function depsWith(token: string | null = SHIPPED_TOKEN): EnrolmentDeps {
   };
 }
 
-async function enrol(deps: EnrolmentDeps, token = SHIPPED_TOKEN) {
+async function enrol(
+  deps: EnrolmentDeps,
+  token = SHIPPED_TOKEN,
+  algorithm?: -35 | -7,
+) {
   const begun = await beginEnrolment(deps, { token });
   if (!begun.ok) return { begun, completed: null };
 
   const authenticator = await createAuthenticator({
     rpId: RELYING_PARTY.id,
     origin: RELYING_PARTY.origin,
+    algorithm,
   });
   const completed = await completeEnrolment(deps, {
     token,
@@ -66,6 +71,18 @@ describe('a first visit', () => {
     expect(stored[0]?.userId).toBe(user!.id);
     expect(stored[0]?.publicKey).toBeString();
     expect(stored[0]?.algorithm).toBe(-7);
+  });
+
+  test('enrols an ES384 passkey and opens a session', async () => {
+    const deps = depsWith();
+    const { completed } = await enrol(deps, SHIPPED_TOKEN, -35);
+
+    expect(completed?.ok).toBe(true);
+    if (!completed?.ok) return;
+
+    const stored = await deps.db.select().from(credentials);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.algorithm).toBe(-35);
   });
 
   test('offers the challenge only against the shipped token', async () => {
@@ -259,7 +276,7 @@ describe('the ceremony itself', () => {
     const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
-    expect(begun.value.algorithms).toEqual([-7, -257]);
+    expect(begun.value.algorithms).toEqual([-35, -7, -257]);
   });
 
   test('asks for a discoverable credential, so signing in needs no username', async () => {

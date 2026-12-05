@@ -46,7 +46,7 @@ func inCluster() (*kube, error) {
 		token: strings.TrimSpace(string(token)),
 		client: &http.Client{
 			Timeout:   30 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}},
 		},
 	}, nil
 }

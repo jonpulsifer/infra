@@ -66,7 +66,7 @@ func NewKube(server, caFile, certFile, keyFile, namespace string) (*Kube, error)
 			Transport: &http.Transport{TLSClientConfig: &tls.Config{
 				RootCAs:      pool,
 				Certificates: []tls.Certificate{cert},
-				MinVersion:   tls.VersionTLS12,
+				MinVersion:   tls.VersionTLS13,
 			}},
 		},
 	}, nil

@@ -90,6 +90,18 @@ describe('the identity header', () => {
       peer(PROXY),
     );
     expect(await json(response)).toEqual({ status: 200, body: { login: MOM } });
+
+    const ecResponse = await kthx().fetch(
+      ask('/api/whoami', {
+        host: CONTROL,
+        token: await idToken(MOM, { alg: 'ES384' }),
+      }),
+      peer(PROXY),
+    );
+    expect(await json(ecResponse)).toEqual({
+      status: 200,
+      body: { login: MOM },
+    });
   });
 });
 
