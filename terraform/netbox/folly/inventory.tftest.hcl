@@ -1,42 +1,42 @@
 mock_provider "netbox" {
-  mock_resource "netbox_device_rear_port" { defaults = { id = "1" } }
-  mock_resource "netbox_device_front_port" { defaults = { id = "1" } }
-  mock_resource "netbox_rack" { defaults = { id = "1" } }
-  mock_resource "netbox_manufacturer" { defaults = { id = "1" } }
-  mock_resource "netbox_device_role" { defaults = { id = "1" } }
-  mock_resource "netbox_platform" { defaults = { id = "1" } }
-  mock_resource "netbox_site" { defaults = { id = "1" } }
-  mock_resource "netbox_device_interface" { defaults = { id = "1" } }
-  mock_data "netbox_device_type" { defaults = { id = "1" } }
+  mock_resource "netbox_device_rear_port" { defaults = { id = 1 } }
+  mock_resource "netbox_device_front_port" { defaults = { id = 1 } }
+  mock_resource "netbox_rack" { defaults = { id = 1 } }
+  mock_resource "netbox_manufacturer" { defaults = { id = 1 } }
+  mock_resource "netbox_device_role" { defaults = { id = 1 } }
+  mock_resource "netbox_platform" { defaults = { id = 1 } }
+  mock_resource "netbox_site" { defaults = { id = 1 } }
+  mock_resource "netbox_device_interface" { defaults = { id = 1 } }
+  mock_data "netbox_device_type" { defaults = { id = 1 } }
   mock_resource "netbox_custom_field_choice_set" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_resource "netbox_user" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_resource "netbox_webhook" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_resource "netbox_device_type" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_resource "netbox_device" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_resource "netbox_ip_address" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_data "netbox_site" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_data "netbox_device_role" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
   mock_data "netbox_platform" {
-    defaults = { id = "1" }
+    defaults = { id = 1 }
   }
-  mock_data "netbox_manufacturers" {
-    defaults = { manufacturers = [{ id = 1, name = "test", slug = "test", description = "" }] }
+  mock_data "netbox_manufacturer" {
+    defaults = { id = 1 }
   }
 }
 mock_provider "restapi" {}
@@ -267,7 +267,7 @@ run "oldschool_cables_trace_through_the_panel" {
     error_message = "Node and uplink paths must use the owner's confirmed panel ports."
   }
   assert {
-    condition     = alltrue([for c in netbox_cable.oldschool_node : one(c.b_termination).object_type == "dcim.rearport"]) && alltrue([for c in netbox_cable.oldschool_patch_switch : one(c.a_termination).object_type == "dcim.frontport"])
+    condition     = alltrue([for c in netbox_cable.oldschool_node : length(c.b_side.rear_port_ids) == 1]) && alltrue([for c in netbox_cable.oldschool_patch_switch : length(c.a_side.front_port_ids) == 1])
     error_message = "Nodes and switches must connect to opposite sides of the panel."
   }
 }
