@@ -26,7 +26,7 @@ fi
 ctx=$work/ctx
 rm -rf "$ctx"
 mkdir -p "$ctx/keys"
-cp -r "$here/alpine-installer/." "$ctx/"
+cp -R "$here/alpine-installer/." "$ctx/"
 cp "$keys/uki-signing-key.pem" "$keys/uki-signing-cert.pem" "$ctx/keys/"
 tar -C "$ctx" --owner=0 --group=0 -cf "$srv/ctx.tar" .
 

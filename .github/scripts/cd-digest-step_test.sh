@@ -267,7 +267,7 @@ reset_queue
 run "$c2" "tink-agent-autoid=$(digest tink-agent-autoid-2)" >"$work/log.tink" 2>&1 \
   || fail "the run failed: $(cat "$work/log.tink")"
 grep -q '^pr merge ' "$GH_LOG" || fail 'the agent digest pull request was never merged'
-! grep '^pr merge ' "$GH_LOG" | grep -qF 'skip ci' \
+! grep '^pr merge ' "$GH_LOG" | grep -F 'skip ci' >/dev/null \
   || fail "the agent digest pull request merges with [skip ci]: $(grep 'pr merge' "$GH_LOG")"
 reset_queue
 echo 100 >"$GH_STATE/next"

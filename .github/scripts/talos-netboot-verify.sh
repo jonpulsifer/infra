@@ -61,7 +61,7 @@ fi
 echo "$hookos: command line: $cmdline"
 
 word_of() {
-  tr ' ' '\n' <<<"$1" | grep -m1 "^$2=" || true
+  tr ' ' '\n' <<<"$1" | grep "^$2=" | sed -n '1p' || true
 }
 shared_words() {
   local key want

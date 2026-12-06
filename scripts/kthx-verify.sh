@@ -111,7 +111,7 @@ check 'GET / with if-none-match' 304 "$(req GET "$SITE/" -H "if-none-match: $eta
 echo
 echo "owner"
 check 'kthx ls names the owner' yes \
-  "$( (cd "$tmp/v1" && kthx ls) 2>&1 | grep -q 'owned by' && echo yes || echo no)"
+  "$( (cd "$tmp/v1" && kthx ls) 2>&1 | grep 'owned by' >/dev/null && echo yes || echo no)"
 check 'GET /api/names/:name is taken' false \
   "$(
     req GET "$APEX/api/names/$NAME" >/dev/null

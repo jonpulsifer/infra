@@ -8,7 +8,7 @@ if [[ $# -ne 2 ]]; then
 fi
 cert=$1 uki=$2
 
-openssl x509 -in "$cert" -noout -ext extendedKeyUsage 2>/dev/null | grep -q 'Code Signing' || {
+openssl x509 -in "$cert" -noout -ext extendedKeyUsage 2>/dev/null | grep 'Code Signing' >/dev/null || {
   echo "$cert: the extended key usage lacks codeSigning, which sbverify needs" >&2
   exit 1
 }

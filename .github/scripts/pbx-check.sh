@@ -445,7 +445,7 @@ check_boot_log() {
 
 check_ari() {
   [[ -f $ETC/ari.conf ]] || return 0
-  ast 'ari show status' | grep -Eq '^Enabled:[[:space:]]+Yes' || fail "ari.conf ships but ARI is not enabled"
+  ast 'ari show status' | grep -E '^Enabled:[[:space:]]+Yes' >/dev/null || fail "ari.conf ships but ARI is not enabled"
   local verdict
   if verdict=$(ast 'ari show users' | awk -f "$ARI_USERS"); then
     say "    ARI is on and GET-only for: $verdict"
@@ -588,7 +588,7 @@ check_reload_and_handsets() {
     # shellcheck disable=SC2016 # ${EXTEN} is Asterisk's
     printf '[pbx-check-%s]\nexten => %s,1,Set(TRUNK=%s)\n same => n,Goto(%s,${EXTEN},1)\n\n' \
       "${lines[i]}" "$HANDSET_PATTERN" "${trunks[i]}" "$HANDSET_CONTEXT" >>"$ETC/pbx-check.conf"
-    if [[ ${lines[i]} == line1 ]] && printf '%s\n' "${screened[@]}" | grep -qxF "${trunks[i]}"; then
+    if [[ ${lines[i]} == line1 ]] && printf '%s\n' "${screened[@]}" | grep -xF "${trunks[i]}" >/dev/null; then
       fail "${trunks[i]} sets SCREEN=yes, but line1 dials 911 on it, so a callback from 911 would be screened"
     fi
   done
@@ -876,12 +876,12 @@ check_troll() {
     '^6135550109))S(600)"' '"CHANNEL(hangup_handler_pop)="' "$miss" '"GROUP()=spam"'
   for want in "INVITE sip:$(dummy_for PBX_AGENT_DID)@127.0.0.1:5061;transport=tls" \
     'X-Pbx-Mode: troll' 'X-Caller-ID: 6135550109'; do
-    tail -c +"$((offset + 1))" "$log" | grep -qF "$want" \
+    tail -c +"$((offset + 1))" "$log" | grep -F "$want" >/dev/null \
       || fail "the INVITE to the agent does not carry '$want'"
   done
   quiesce
   for ((i = 0; i < 50; i++)); do
-    tail -c +"$((offset + 1))" "$log" | grep -qF 'pbx-event kind=held line=line4 caller=6135550109 ' && break
+    tail -c +"$((offset + 1))" "$log" | grep -F 'pbx-event kind=held line=line4 caller=6135550109 ' >/dev/null && break
     sleep 0.1
   done
   sleep 0.5
@@ -938,7 +938,7 @@ in_order() {
   local seen=$1 want at=0 n
   shift
   for want in "$@"; do
-    n=$(tail -n +"$((at + 1))" <<<"$seen" | grep -nF -m 1 -- "$want" | cut -d: -f1)
+    n=$(tail -n +"$((at + 1))" <<<"$seen" | grep -nF -- "$want" | sed -n '1p' | cut -d: -f1)
     if [[ -z $n ]]; then
       printf '%s\n' "$want"
       return 1
@@ -952,7 +952,7 @@ transfer_probe() {
   offset=$(wc -c <"$log")
   ast "channel originate Local/$name@pbx-check-transfer/n application Wait 1" >/dev/null
   for ((i = 0; i < 50; i++)); do
-    tail -c +"$((offset + 1))" "$log" | grep -F "(\"Local/$name@pbx-check-transfer-" | grep -qF -- "$last" && break
+    tail -c +"$((offset + 1))" "$log" | grep -F "(\"Local/$name@pbx-check-transfer-" | grep -F -- "$last" >/dev/null && break
     sleep 0.1
   done
   sleep 0.5
@@ -1038,7 +1038,7 @@ check_jitterbuffer() {
     [[ -n $set && -n $dial && $set -lt $dial ]] || wrong+=("$name rings the handset with no jitterbuffer set before its Dial")
   done
   for name in stranger sink troll earl; do
-    if grep -F "(\"Local/$name@pbx-check-inbound-" "$log" | grep -qF 'JITTERBUFFER('; then
+    if grep -F "(\"Local/$name@pbx-check-inbound-" "$log" | grep -F 'JITTERBUFFER(' >/dev/null; then
       wrong+=("$name sets a jitterbuffer, but only a call that rings the handset may")
     fi
   done
@@ -1056,10 +1056,10 @@ check_handset_leg() {
   offset=$(wc -c <"$log")
   ast 'channel originate Local/leg@pbx-check-inbound/n application Wait 1' >/dev/null
   for ((i = 0; i < 50; i++)); do
-    tail -c +"$((offset + 1))" "$log" | grep -qF 'Alert-Info: Friend' && break
+    tail -c +"$((offset + 1))" "$log" | grep -F 'Alert-Info: Friend' >/dev/null && break
     sleep 0.1
   done
-  if ((i < 50)) && tail -c +"$((offset + 1))" "$log" | grep -F '@handset-leg:' | grep -qF '("PJSIP/line4-'; then
+  if ((i < 50)) && tail -c +"$((offset + 1))" "$log" | grep -F '@handset-leg:' | grep -F '("PJSIP/line4-' >/dev/null; then
     say "    the INVITE to the handset carries the Alert-Info its pre-dial handler adds"
   else
     fail "the handset-leg pre-dial handler did not put Alert-Info: Friend on the INVITE to line4"
@@ -1135,7 +1135,7 @@ check_trunk_identifies() {
       offset=$(wc -c <"$log")
       ast "channel originate Local/$i@pbx-check-identify/n application Wait 1" >/dev/null
       for ((k = 0; k < 50; k++)); do
-        tail -c +"$((offset + 1))" "$log" | grep -qF "Executing [$IDENTIFY_PROBE_DID@from-voipms:1] Goto(\"PJSIP/${endpoints[i]}-" && break
+        tail -c +"$((offset + 1))" "$log" | grep -F "Executing [$IDENTIFY_PROBE_DID@from-voipms:1] Goto(\"PJSIP/${endpoints[i]}-" >/dev/null && break
         sleep 0.1
       done
       ((k < 50)) || wrong+=("a DID-form INVITE for ${endpoints[i]}, From ${endpoints[i % n + 1]}, never reached [from-voipms] on ${endpoints[i]}")
@@ -1229,7 +1229,7 @@ check_agent_host() {
     '^6135550201))S(600)"' '"CHANNEL(hangup_handler_pop)="' "$miss" '"34")'
   for want in "INVITE sip:$did@127.0.0.1:5061;transport=tls" \
     'X-Pbx-Mode: troll' 'X-Caller-ID: 6135550201'; do
-    tail -c +"$((offset + 1))" "$log" | grep -qF "$want" \
+    tail -c +"$((offset + 1))" "$log" | grep -F "$want" >/dev/null \
       || fail "the INVITE to the agent does not carry '$want'"
   done
   quiesce
@@ -1246,7 +1246,7 @@ check_agent_host() {
   expect_route daily '"PJSIP/' "${miss}daily\"" '"17")'
   quiesce
   for probe in troll onedigit didform overcap daily; do
-    if grep -F "(\"Local/$probe@pbx-check-inbound-" "$log" | grep -qE '\] (Answer|Background|Playback|Read)\("'; then
+    if grep -F "(\"Local/$probe@pbx-check-inbound-" "$log" | grep -E '\] (Answer|Background|Playback|Read)\("' >/dev/null; then
       fail "inbound probe '$probe' answered a caller the agent did not take"
     fi
   done
@@ -1261,7 +1261,7 @@ check_agent_host() {
   offset=$(wc -c <"$log")
   ast 'channel originate Local/endpoint@pbx-check-inbound/n application Wait 1' >/dev/null
   for ((i = 0; i < 50; i++)); do
-    tail -c +"$((offset + 1))" "$log" | grep -qF 'pbx-event kind=line-probe line=elevenlabs ' && break
+    tail -c +"$((offset + 1))" "$log" | grep -F 'pbx-event kind=line-probe line=elevenlabs ' >/dev/null && break
     sleep 0.1
   done
   ((i < 50)) || fail "the pbx-event helper did not name a PJSIP channel's endpoint as its line"
