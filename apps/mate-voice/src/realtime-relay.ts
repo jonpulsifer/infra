@@ -5,12 +5,27 @@ import {
   upsampleToStereo48k,
 } from './audio.ts';
 import type { Decoder } from './engine.ts';
-import type { Log } from './log.ts';
+import { type Log, plain } from './log.ts';
 import { OTHERS_IDLE_MS } from './native.ts';
 import type { Playback, PlaybackStream } from './playback.ts';
 
 export const MIX_INTERVAL_MS = 20;
 export const MAX_SPEAKER_QUEUE = 10;
+export const PLAYBACK_GATE_RMS = 900;
+export const PLAYBACK_GATE_FRAMES = 3;
+export const PLAYBACK_GATE_HANGOVER_MS = 400;
+export const DECODE_WARN_INTERVAL_MS = 10_000;
+
+export function pcmRms(pcm: Buffer): number {
+  const samples = Math.floor(pcm.length / 2);
+  if (samples === 0) return 0;
+  let sumSq = 0;
+  for (let i = 0; i < samples; i++) {
+    const sample = pcm.readInt16LE(i * 2);
+    sumSq += sample * sample;
+  }
+  return Math.sqrt(sumSq / samples);
+}
 
 export function mixPcm16(frames: readonly Buffer[]): Buffer {
   if (frames.length === 0) return Buffer.alloc(0);
@@ -48,6 +63,8 @@ export interface RealtimeRelayCounts {
   ownerFrames: number;
   otherFrames: number;
   mixedFrames: number;
+  gatedFrames: number;
+  decodeErrors: number;
   audioIn: number;
   hushes: number;
   others: number;
@@ -65,10 +82,15 @@ export class RealtimeRelay {
   private stream: PlaybackStream | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
+  private loudStreak = 0;
+  private gateOpenUntil = 0;
+  private lastDecodeWarnAt = 0;
   readonly counts: RealtimeRelayCounts = {
     ownerFrames: 0,
     otherFrames: 0,
     mixedFrames: 0,
+    gatedFrames: 0,
+    decodeErrors: 0,
     audioIn: 0,
     hushes: 0,
     others: 0,
@@ -91,7 +113,19 @@ export class RealtimeRelay {
     let pcm48kStereo: Buffer;
     try {
       pcm48kStereo = speaker.decoder.decode(opus);
-    } catch {
+    } catch (error) {
+      this.counts.decodeErrors += 1;
+      if (
+        this.counts.decodeErrors === 1 ||
+        now - this.lastDecodeWarnAt >= DECODE_WARN_INTERVAL_MS
+      ) {
+        this.lastDecodeWarnAt = now;
+        this.options.log.warn('realtime relay: opus decode failed', {
+          owner: userId === this.options.ownerId,
+          count: this.counts.decodeErrors,
+          error: plain(error),
+        });
+      }
       return;
     }
     const pcm24k = downsample48kTo24k(downmixToMono(pcm48kStereo));
@@ -121,6 +155,8 @@ export class RealtimeRelay {
 
   hush(): void {
     this.counts.hushes += 1;
+    this.loudStreak = 0;
+    this.gateOpenUntil = 0;
     this.stream?.abort();
     this.stream = null;
     this.options.playback.stop();
@@ -129,6 +165,8 @@ export class RealtimeRelay {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.loudStreak = 0;
+    this.gateOpenUntil = 0;
     this.stopTicker();
     for (const speaker of this.speakers.values()) speaker.decoder.delete();
     this.speakers.clear();
@@ -154,8 +192,26 @@ export class RealtimeRelay {
       }
     }
     if (active.length === 0) return;
+    const mixed = mixPcm16(active);
+    if (!this.options.playback.idle) {
+      if (pcmRms(mixed) >= PLAYBACK_GATE_RMS) {
+        this.loudStreak += 1;
+        if (this.loudStreak >= PLAYBACK_GATE_FRAMES) {
+          this.gateOpenUntil = now + PLAYBACK_GATE_HANGOVER_MS;
+        }
+      } else {
+        this.loudStreak = 0;
+      }
+      if (now >= this.gateOpenUntil) {
+        this.counts.gatedFrames += 1;
+        return;
+      }
+    } else {
+      this.loudStreak = 0;
+      this.gateOpenUntil = 0;
+    }
     this.counts.mixedFrames += 1;
-    this.options.onAudio(mixPcm16(active));
+    this.options.onAudio(mixed);
   }
 
   private ensureTicker(): void {

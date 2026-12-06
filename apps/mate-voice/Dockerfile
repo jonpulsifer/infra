@@ -33,6 +33,7 @@ COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app/apps/mate-voice
 RUN test -f src/main.ts \
   && test -d node_modules/@discordjs/voice \
+  && test -d node_modules/@evan/opus \
   && test -d node_modules/@snazzah/davey \
   && test -f node_modules/@repo/mate-voice-protocol/src/index.ts \
   && test -f node_modules/@repo/mate-voice-speech/src/index.ts \

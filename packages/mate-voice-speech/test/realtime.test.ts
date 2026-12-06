@@ -684,4 +684,53 @@ describe('RealtimeSession', () => {
     ]);
     session.stop();
   });
+
+  test('ignores speech_started while responsePending before response.created when playback is idle', async () => {
+    const sockets: FakeSocket[] = [];
+    const playback = new FakePlayback();
+    let bargeIns = 0;
+    const session = new RealtimeSession({
+      api: 'https://api.test',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'voice123456',
+      instructions: 'Be brief.',
+      readKey: async () => 'k',
+      connect: (url, headers) => {
+        const socket = new FakeSocket(url, headers);
+        sockets.push(socket);
+        return socket as unknown as SpeechSocket;
+      },
+      playback,
+      log: quiet,
+      connectTimeoutMs: 50,
+      setTimer: noTimer,
+      clearTimer: noClear,
+      setTicker: noTimer as unknown as typeof setInterval,
+      clearTicker: noClear as unknown as typeof clearInterval,
+      onBargeIn: () => {
+        bargeIns += 1;
+      },
+      onEnd: () => {},
+    });
+
+    await session.start();
+    const socket = sockets[0]!;
+    socket.open();
+    socket.receive({ type: 'session.created' });
+    socket.receive({ type: 'session.updated' });
+
+    session.inject('hello', true);
+    expect(session.speaking).toBe(true);
+    socket.receive({ type: 'input_audio_buffer.speech_started' });
+    expect(bargeIns).toBe(0);
+    expect(session.counts.bargeIns).toBe(0);
+    expect(playback.stops).toBe(0);
+
+    socket.receive({ type: 'response.created' });
+    socket.receive({ type: 'input_audio_buffer.speech_started' });
+    expect(bargeIns).toBe(1);
+    expect(session.counts.bargeIns).toBe(1);
+    expect(playback.stops).toBe(1);
+    session.stop();
+  });
 });

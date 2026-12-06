@@ -2,7 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import type { AudioPlayer } from '@discordjs/voice';
 import { OTHERS_IDLE_MS } from '../src/native.ts';
 import { Playback } from '../src/playback.ts';
-import { mixPcm16, RealtimeRelay } from '../src/realtime-relay.ts';
+import {
+  DECODE_WARN_INTERVAL_MS,
+  mixPcm16,
+  PLAYBACK_GATE_FRAMES,
+  PLAYBACK_GATE_HANGOVER_MS,
+  PLAYBACK_GATE_RMS,
+  pcmRms,
+  RealtimeRelay,
+} from '../src/realtime-relay.ts';
 import { capturingLog, FakePlayer, OWNER } from './fakes.ts';
 
 const GUEST = '555555555555555555';
@@ -15,6 +23,16 @@ function stereoFrame(sample: number, pairs = 4): Buffer {
   }
   return buf;
 }
+
+describe('pcmRms', () => {
+  test('computes root mean square across signed 16-bit samples', () => {
+    expect(pcmRms(Buffer.alloc(0))).toBe(0);
+    const frame = Buffer.alloc(4);
+    frame.writeInt16LE(300, 0);
+    frame.writeInt16LE(-300, 2);
+    expect(pcmRms(frame)).toBe(300);
+  });
+});
 
 describe('mixPcm16', () => {
   test('sums samples across speakers and clamps to 16-bit signed bounds', () => {
@@ -80,5 +98,106 @@ describe('RealtimeRelay', () => {
 
     relay.stop();
     expect(deleted).toBe(2);
+  });
+
+  test('counts and rate-limits warnings when Opus decoding fails', () => {
+    const ticks: (() => void)[] = [];
+    let now = 50_000;
+    const log = capturingLog();
+    const player = new FakePlayer();
+    const relay = new RealtimeRelay({
+      ownerId: OWNER,
+      decoder: () => ({
+        decode: () => {
+          throw new Error('corrupt packet');
+        },
+        delete: () => {},
+      }),
+      playback: new Playback(player as unknown as AudioPlayer),
+      log,
+      onAudio: () => {},
+      setTicker: ((fn: () => void) => {
+        ticks.push(fn);
+        return 1;
+      }) as unknown as typeof setInterval,
+      clearTicker: (() => {}) as typeof clearInterval,
+      now: () => now,
+    });
+
+    relay.hear(OWNER, Buffer.from([1]));
+    now += 100;
+    relay.hear(OWNER, Buffer.from([2]));
+    expect(relay.counts.decodeErrors).toBe(2);
+    expect(
+      log.lines.filter((l) => l.msg === 'realtime relay: opus decode failed'),
+    ).toHaveLength(1);
+
+    now += DECODE_WARN_INTERVAL_MS;
+    relay.hear(OWNER, Buffer.from([3]));
+    expect(relay.counts.decodeErrors).toBe(3);
+    expect(
+      log.lines.filter((l) => l.msg === 'realtime relay: opus decode failed'),
+    ).toHaveLength(2);
+  });
+
+  test('gates low-RMS mic frames during playback and opens after sustained loud speech with hangover', () => {
+    const audioOut: Buffer[] = [];
+    const ticks: (() => void)[] = [];
+    let now = 10_000;
+    const player = new FakePlayer();
+    const playback = new Playback(player as unknown as AudioPlayer);
+
+    const relay = new RealtimeRelay({
+      ownerId: OWNER,
+      decoder: () => ({
+        decode: (opus) => stereoFrame(opus.readInt16LE(0), 2),
+        delete: () => {},
+      }),
+      playback,
+      log: capturingLog(),
+      onAudio: (pcm) => audioOut.push(pcm),
+      setTicker: ((fn: () => void) => {
+        ticks.push(fn);
+        return 1;
+      }) as unknown as typeof setInterval,
+      clearTicker: (() => {}) as typeof clearInterval,
+      now: () => now,
+    });
+
+    const sendSample = (sample: number) => {
+      const buf = Buffer.alloc(2);
+      buf.writeInt16LE(sample, 0);
+      relay.hear(OWNER, buf);
+      now += 20;
+      ticks[0]?.();
+    };
+
+    sendSample(100);
+    expect(audioOut).toHaveLength(1);
+    expect(relay.counts.gatedFrames).toBe(0);
+
+    relay.play(Buffer.alloc(3_840, 1));
+    expect(playback.idle).toBe(false);
+
+    sendSample(PLAYBACK_GATE_RMS - 100);
+    expect(audioOut).toHaveLength(1);
+    expect(relay.counts.gatedFrames).toBe(1);
+
+    for (let i = 0; i < PLAYBACK_GATE_FRAMES - 1; i++) {
+      sendSample(PLAYBACK_GATE_RMS + 500);
+    }
+    expect(audioOut).toHaveLength(1);
+    expect(relay.counts.gatedFrames).toBe(PLAYBACK_GATE_FRAMES);
+
+    sendSample(PLAYBACK_GATE_RMS + 500);
+    expect(audioOut).toHaveLength(2);
+
+    sendSample(100);
+    expect(audioOut).toHaveLength(3);
+
+    now += PLAYBACK_GATE_HANGOVER_MS;
+    sendSample(100);
+    expect(audioOut).toHaveLength(3);
+    expect(relay.counts.gatedFrames).toBe(PLAYBACK_GATE_FRAMES + 1);
   });
 });

@@ -417,7 +417,7 @@ export class RealtimeSession {
         }
         return;
       case 'input_audio_buffer.speech_started':
-        if (!this.speaking) return;
+        if (!this.responseActive && this.options.playback.idle) return;
         this.counts.bargeIns += 1;
         this.hushedResponse = true;
         this.flushPlayback();

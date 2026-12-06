@@ -17,7 +17,7 @@
     "@repo/mate-voice-speech": "workspace:*",
     "@snazzah/davey": "0.2.0",
     "discord-api-types": "0.38.60",
-    "opusscript": "0.1.1",
+    "@evan/opus": "1.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {

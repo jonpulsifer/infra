@@ -7,6 +7,7 @@ import {
   NoSubscriberBehavior,
   StreamType,
 } from '@discordjs/voice';
+import { pcmToOpusStream } from './opus.ts';
 
 export const SAMPLE_RATE = 48_000;
 export const CHANNELS = 2;
@@ -151,8 +152,8 @@ export class Playback {
     if (Buffer.isBuffer(item)) {
       this.played++;
       this.player.play(
-        createAudioResource(Readable.from([item]), {
-          inputType: StreamType.Raw,
+        createAudioResource(pcmToOpusStream(Readable.from([item])), {
+          inputType: StreamType.Opus,
         }),
       );
       return;
@@ -248,8 +249,8 @@ export class Playback {
     if (stream.ended) this.closeSource(stream);
     this.played++;
     this.player.play(
-      createAudioResource(source, {
-        inputType: StreamType.Raw,
+      createAudioResource(pcmToOpusStream(source), {
+        inputType: StreamType.Opus,
         silencePaddingFrames: 0,
       }),
     );

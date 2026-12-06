@@ -1,4 +1,3 @@
-import OpusScript from 'opusscript';
 import { Bridge } from './bridge.ts';
 import { ConfigError, readConfig } from './config.ts';
 import { EngineConversation, fetchSignedUrl } from './engine.ts';
@@ -7,6 +6,7 @@ import { MateLink } from './link.ts';
 import { jsonLog as log, plain } from './log.ts';
 import { Mouth } from './mouth.ts';
 import { NativeSpeech } from './native.ts';
+import { createOpusDecoder } from './opus.ts';
 import { CHANNELS, SAMPLE_RATE } from './playback.ts';
 import { RealtimeRelay } from './realtime-relay.ts';
 import { ScribeEars } from './scribe.ts';
@@ -51,8 +51,7 @@ const link = new MateLink({
 const speech = config.speech;
 const readKey = async () =>
   speech ? (await Bun.file(speech.keyFile).text()).trim() : '';
-const decoder = () =>
-  new OpusScript(SAMPLE_RATE, CHANNELS, OpusScript.Application.AUDIO);
+const decoder = () => createOpusDecoder(SAMPLE_RATE, CHANNELS);
 const connectWith = (url: string, headers: Record<string, string>) =>
   new WebSocket(url, { headers } as never);
 const makeEars =
