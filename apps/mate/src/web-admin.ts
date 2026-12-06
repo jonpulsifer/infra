@@ -8,6 +8,7 @@ import {
 import type { Config } from './config.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
 import type { EditableSettings, RuntimeSettings } from './settings.ts';
+import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
   constructor(
@@ -29,6 +30,8 @@ export interface AdminOverview {
   };
   readonly settings: {
     readonly voiceTranscripts: boolean;
+    readonly voicePrompt: string;
+    readonly defaultVoicePrompt: string;
     readonly custodianEnabled: boolean;
     readonly dreamsEnabled: boolean;
     readonly dreamMemory: string;
@@ -172,6 +175,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       },
       settings: {
         voiceTranscripts: current.voiceTranscripts,
+        voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
+        defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         custodianEnabled: current.custodianEnabled,
         dreamsEnabled: current.dreamsEnabled,
         dreamMemory: current.dreamMemory,
@@ -280,7 +285,14 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           'mate cannot save settings while its memory is unreachable',
         );
       }
-      const next = await deps.settings.update(patch);
+      const normalized: EditableSettings =
+        patch.voicePrompt !== undefined
+          ? {
+              ...patch,
+              voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
+            }
+          : patch;
+      const next = await deps.settings.update(normalized);
       if (patch.voiceTranscripts !== undefined) {
         deps.setVoiceTranscripts(next.voiceTranscripts);
       }

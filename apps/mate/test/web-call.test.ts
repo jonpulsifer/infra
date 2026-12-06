@@ -10,6 +10,7 @@ import {
   type TalkSocketData,
   talkHandlers,
   WebCalls,
+  webVoicePrompt,
 } from '../src/web-call.ts';
 import { FakeClock, RecordingLog, settle } from './support.ts';
 
@@ -759,5 +760,21 @@ describe('a browser call on ElevenLabs Realtime', () => {
       { type: 'response.create' },
     ]);
     call.end('hangup');
+  });
+
+  test('webVoicePrompt applies custom persona when no preset voice profile is chosen, and keeps preset direction otherwise', () => {
+    const custom = webVoicePrompt('Jon', null, true, {
+      nowMs: Date.parse('2026-12-06T16:00:00Z'),
+      persona: 'Speak like a dry field engineer.',
+    });
+    expect(custom).toContain('Speak like a dry field engineer.');
+    expect(custom).toContain('call start_task immediately');
+
+    const preset = webVoicePrompt('Jon', 'newfoundlander', true, {
+      nowMs: Date.parse('2026-12-06T16:00:00Z'),
+      persona: 'Speak like a dry field engineer.',
+    });
+    expect(preset).not.toContain('Speak like a dry field engineer.');
+    expect(preset).toContain('Newfoundland');
   });
 });

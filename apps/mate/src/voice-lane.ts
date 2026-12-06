@@ -16,17 +16,34 @@ import type { Log } from './log.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { VoiceTool } from './voice-tools.ts';
 
-export const RIDE_OR_DIE_VOICE_TONE =
-  'Be a loyal, ride-or-die partner: calm, matter-of-fact, dry, slightly deadpan, never bubbly, peppy, or sycophantic. Answer in one or two short sentences of plain spoken English (about thirty-five words max unless asked for more). Zero filler openers or sign-offs ("Great question", "Happy to help", "Let me know if you need anything"). No markdown, lists, code, URLs, or raw IDs aloud. Never push back, lecture, or give a hard time when asked to run a tool; execute what you can right away and state the answer plainly.';
+export const VOICE_PROMPT_MAX = 8_000;
 
-export const GAMING_COACH_CONTEXT = `Gaming coach context (give tight, decisive calls; stay quiet during active clutches):
-- Counter-Strike 2: 2026 Active Duty pool (Ancient, Anubis, Cache, Dust II, Inferno, Mirage, Nuke). MR12 economy ($1400 to $3400 loss bonus, save/eco/force/full-buy calls), 40s C4 timer (5s defuse with kit, 10s without), default map control, trade spacing, utility timing, mid-round pivots, and post-plant crossfires. When someone gives a Steam ID in any form (Steam64, Steam32, STEAM_0:y:z, vanity, or profile URL) or asks about recent CS2 form, pull leetify_profile, leetify_matches, or leetify_match.
-- Call of Duty: Modern Warfare 4 / Warzone (Verdansk): Verdansk POIs (Superstore, Storage Town, Airport, Boneyard, Hospital, Downtown, Promenade, Quarry, Dam, Military Base, TV Station, Stadium, Lumber, Prison, Port, Farmland, Hills, Train Station). Early-drop contract and cash pacing for fast loadout, UAV and buy-station timing, early or pinwheel circle rotations, high-ground power positions, plate/ammo economy, and Gulag or regain calls. Use roll_or_pick when asked to pick a drop or map veto, and set_timer for countdowns.`;
+export const DEFAULT_VOICE_PERSONA = `Voice style:
+- Loyal, sharp, dryly witty partner — calm, direct, and never bubbly, peppy, or sycophantic.
+- Reply in one or two short spoken sentences by default, expanding when asked for detail. No filler openers or sign-offs ("Great question", "Happy to help", "Let me know if you need anything").
+- Speak naturally with no markdown, bullet lists, or code fences. Read IPs, hostnames, ports, numbers, or specs clearly aloud whenever asked.
+- Roll with banter, accents, delivery requests, or other languages when asked instead of refusing or lecturing about being an AI voice.
+
+Operating stance:
+- You have full access to the homelab, Kubernetes clusters, hosts, repository, GitHub, and kthx through your tools and start_task. Never say you lack access or tell the caller to check their own notes or config files when start_task is available.
+
+When gaming:
+- Counter-Strike 2 (2026 Active Duty pool: Ancient, Anubis, Cache, Dust II, Inferno, Mirage, Nuke; MR12 economy; 40s C4 timer) and Call of Duty: Modern Warfare 4 / Warzone (Verdansk drops, rotations, regain calls). Stay quiet during active clutches; use leetify_* for CS2 stats, roll_or_pick for drops or map vetoes, and set_timer for countdowns.`;
 
 export const REALTIME_TOOL_GUIDANCE =
-  'Call in-process tools directly when useful: weather_* for weather/temp/burn bans, leetify_profile/leetify_matches/leetify_match for CS2 stats and matches, current_time for exact date/time, roll_or_pick for drops/maps/dice/coins, set_timer/cancel_timer for timers, channel_members for who is in the room, and when listed recall_*, github_pr_status, and kthx_*. Do not push quick lookups into start_task. Never refuse a tool that is in your tool list; if a private tool is absent because others are in the channel, say so plainly in one short sentence.';
+  'Direct quick tools: weather_* for weather/temp/burn bans, leetify_profile/leetify_matches/leetify_match for CS2 stats and matches, current_time for exact date/time, roll_or_pick for drops/maps/dice/coins, set_timer/cancel_timer for timers, channel_members for who is in the room, and when listed recall_* and github_pr_status. Never refuse a tool that is in your tool list.';
 
 const MEMORY_CLIP = 2_000;
+
+export function realtimeTaskGuidance(
+  name: string,
+  canStartTask: boolean,
+): string {
+  if (!canStartTask) {
+    return 'Others are in the channel, so private tools and start_task are unavailable right now; stick to room-safe tools and live voice, and say so plainly in one short sentence if asked for private lab work.';
+  }
+  return `For everything else — cluster state, pods, IPs, hostnames, hardware or system specs, NetBox, DNS, Flux, logs, kthx apps, repo files, code changes, PRs, or any homelab lookup or task — call start_task immediately without asking first (only confirm aloud before clearly destructive or irreversible changes). Never claim you lack access or tell ${name} to check their own notes or config files when start_task is available. Acknowledge in a few words once started, and speak the actual outcome aloud when task_status or a task result arrives.`;
+}
 
 export function formatVoiceClock(nowMs: number): string {
   const local = new Intl.DateTimeFormat('en-CA', {
@@ -46,6 +63,7 @@ export interface RealtimeDiscordPromptOptions {
   readonly ownerName: string;
   readonly nowMs: number;
   readonly channelNote: string;
+  readonly persona?: string | null;
   readonly memory?: string | null;
   readonly preferences?: string | null;
   readonly canStartTask: boolean;
@@ -55,19 +73,16 @@ export function realtimeDiscordPrompt(
   options: RealtimeDiscordPromptOptions,
 ): string {
   const name = options.ownerName.trim() || 'the owner';
-  const taskLine = options.canStartTask
-    ? 'For multi-step repo, cluster, or coding work that needs a sandbox, call start_task directly rather than asking first (only check briefly aloud before clearly destructive or irreversible changes). Acknowledge in a few words once started, and speak the actual outcome aloud when task_status or a task result arrives.'
-    : 'Background start_task is unavailable while others are in the channel; stick to quick room-safe tools and live voice.';
+  const persona = options.persona?.trim() || DEFAULT_VOICE_PERSONA;
   const memory = options.memory?.trim();
   const clippedMemory = memory
     ? `Lab memory:\n${memory.slice(0, MEMORY_CLIP)}`
     : null;
   return [
-    `You are Rowbutt, ${name}'s ride-or-die voice partner, homelab ops agent, and squad gaming coach, speaking live in Discord voice using ${name}'s voice. Address ${name} by name or directly as "you"; never call ${name} "the owner".`,
-    RIDE_OR_DIE_VOICE_TONE,
-    GAMING_COACH_CONTEXT,
+    `You are Rowbutt, speaking live in Discord voice with ${name} using ${name}'s voice. Address ${name} by name or directly as "you"; never call ${name} "the owner".`,
+    persona,
     formatVoiceClock(options.nowMs),
-    `${REALTIME_TOOL_GUIDANCE} ${taskLine}`,
+    `${REALTIME_TOOL_GUIDANCE} ${realtimeTaskGuidance(name, options.canStartTask)}`,
     clippedMemory,
     options.preferences?.trim() || null,
     options.channelNote.trim() || null,

@@ -19,6 +19,7 @@ import type {
 import './settings.css';
 
 const INSTRUCTIONS_LIMIT = 2_000;
+const VOICE_PROMPT_LIMIT = 8_000;
 const POLL_MS = 2_000;
 const PAUSE_CHOICES = [
   { label: '15m', minutes: 15 },
@@ -747,8 +748,13 @@ function ControlsTab({
       const next = await api.updateAdminSettings(patch);
       onOverviewChange(next);
       if (label === 'memory') setMemoryDraft(null);
+      if (label === 'voicePrompt') setVoicePromptDraft(null);
       setMessage(
-        label === 'memory' ? 'Shared memory saved.' : 'Settings saved.',
+        label === 'memory'
+          ? 'Shared memory saved.'
+          : label === 'voicePrompt'
+            ? 'Voice persona saved.'
+            : 'Settings saved.',
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -784,6 +790,10 @@ function ControlsTab({
   const [previewMemory, setPreviewMemory] = useState(false);
   const savedMemory = overview.settings.dreamMemory;
   const memory = memoryDraft ?? savedMemory;
+  const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
+  const savedVoicePrompt = overview.settings.voicePrompt;
+  const defaultVoicePrompt = overview.settings.defaultVoicePrompt;
+  const voicePrompt = voicePromptDraft ?? savedVoicePrompt;
 
   return (
     <>
@@ -1003,6 +1013,68 @@ function ControlsTab({
                 <span className="switch-track" aria-hidden="true" />
               </label>
             </div>
+          </div>
+        </div>
+
+        <div style={{ marginTop: '1rem' }}>
+          <label htmlFor="voice-persona">
+            <strong>Realtime voice persona</strong>
+          </label>
+          <p className="muted" id="voice-persona-help">
+            Persona and behavior instructions used for realtime Discord and
+            browser calls. Tool routing, current time, lab memory, and channel
+            presence are appended automatically. Applies immediately to active
+            Discord calls and new sessions.
+          </p>
+          <textarea
+            id="voice-persona"
+            aria-describedby="voice-persona-help"
+            className="settings-textarea"
+            rows={10}
+            maxLength={VOICE_PROMPT_LIMIT}
+            value={voicePrompt}
+            disabled={busy === 'voicePrompt'}
+            onChange={(event) => setVoicePromptDraft(event.target.value)}
+          />
+          <div className="settings-meta">
+            <span />
+            <span>
+              {voicePrompt.length.toLocaleString()} /{' '}
+              {VOICE_PROMPT_LIMIT.toLocaleString()}
+            </span>
+          </div>
+          <div className="toggle-controls">
+            <button
+              type="button"
+              className="new-chat"
+              disabled={
+                busy !== null ||
+                voicePrompt.trim() === defaultVoicePrompt.trim()
+              }
+              onClick={() => setVoicePromptDraft(defaultVoicePrompt)}
+            >
+              Reset to default
+            </button>
+            <button
+              type="button"
+              className="new-chat"
+              disabled={busy !== null || voicePrompt === savedVoicePrompt}
+              onClick={() => setVoicePromptDraft(null)}
+            >
+              Discard edits
+            </button>
+            <button
+              type="button"
+              className="new-chat"
+              disabled={
+                busy !== null ||
+                !overview.system.storeUp ||
+                voicePrompt.trim() === savedVoicePrompt.trim()
+              }
+              onClick={() => void save({ voicePrompt }, 'voicePrompt')}
+            >
+              {busy === 'voicePrompt' ? 'Saving…' : 'Save voice persona'}
+            </button>
           </div>
         </div>
       </div>

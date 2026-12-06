@@ -16,10 +16,10 @@ import type { PersonalInstructions } from './instructions.ts';
 import { type Log, plain } from './log.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import {
+  DEFAULT_VOICE_PERSONA,
   formatVoiceClock,
-  GAMING_COACH_CONTEXT,
   REALTIME_TOOL_GUIDANCE,
-  RIDE_OR_DIE_VOICE_TONE,
+  realtimeTaskGuidance,
 } from './voice-lane.ts';
 import { VOICE_PROFILES, type VoiceProfile } from './voice-profiles.ts';
 import { Talk } from './voice-talk.ts';
@@ -65,6 +65,7 @@ export interface CallSocket {
 
 export type CallWork = Omit<VoiceWork, 'people'> & {
   readonly memory?: () => string;
+  readonly voicePrompt?: () => string;
 };
 
 export interface WebCallCounts {
@@ -97,7 +98,11 @@ export function webVoicePrompt(
   name: string,
   voiceProfile?: VoiceProfile | null,
   realtime = false,
-  extra?: { nowMs?: number; memory?: string | null },
+  extra?: {
+    nowMs?: number;
+    memory?: string | null;
+    persona?: string | null;
+  },
 ): string {
   const direction = voiceProfile
     ? VOICE_PROFILES[voiceProfile].direction
@@ -108,15 +113,13 @@ export function webVoicePrompt(
       ? `Lab memory:\n${memory.slice(0, 2_000)}`
       : null;
     const intro = `You are Rowbutt, speaking live in a realtime browser voice call with ${name}, who is part of the household this homelab belongs to.`;
-    const tone = direction ?? RIDE_OR_DIE_VOICE_TONE;
-    const taskLine =
-      'For multi-step repo, cluster, or coding work that needs a sandbox, call start_task directly rather than asking first (only check briefly aloud before clearly destructive or irreversible changes). Acknowledge in a few words once started, and speak the actual outcome aloud when task_status or a task result arrives.';
+    const persona =
+      direction ?? (extra?.persona?.trim() || DEFAULT_VOICE_PERSONA);
     return [
       intro,
-      tone,
-      direction ? null : GAMING_COACH_CONTEXT,
+      persona,
       formatVoiceClock(extra?.nowMs ?? Date.now()),
-      `${REALTIME_TOOL_GUIDANCE} ${taskLine}`,
+      `${REALTIME_TOOL_GUIDANCE} ${realtimeTaskGuidance(name, true)}`,
       clippedMemory,
     ]
       .filter(Boolean)
@@ -224,6 +227,7 @@ export class WebCall {
         instructions: webVoicePrompt(person.name, options.voiceProfile, true, {
           nowMs: clock.now(),
           memory: options.work?.memory?.() ?? null,
+          persona: options.work?.voicePrompt?.() ?? null,
         }),
         tools: realtimeToolDefs(tools),
         history: options.history ?? [],
@@ -447,6 +451,7 @@ export class WebCall {
       const base = webVoicePrompt(person.name, voiceProfile, true, {
         nowMs: clock.now(),
         memory: work?.memory?.() ?? null,
+        persona: work?.voicePrompt?.() ?? null,
       });
       realtime.updateSession({
         instructions: `${base}\n\n${prefs}`,
@@ -469,6 +474,7 @@ export class WebCall {
     const base = webVoicePrompt(person.name, voiceProfile, true, {
       nowMs: clock.now(),
       memory: work?.memory?.() ?? null,
+      persona: work?.voicePrompt?.() ?? null,
     });
     this.realtime.updateSession({
       instructions: prefs ? `${base}\n\n${prefs}` : base,

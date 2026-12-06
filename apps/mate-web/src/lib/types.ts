@@ -118,6 +118,8 @@ export type AdminOverview = {
   };
   settings: {
     voiceTranscripts: boolean;
+    voicePrompt: string;
+    defaultVoicePrompt: string;
     custodianEnabled: boolean;
     dreamsEnabled: boolean;
     dreamMemory: string;
@@ -169,6 +171,7 @@ export type AdminOverview = {
 
 export type EditableAdminSettings = {
   voiceTranscripts?: boolean;
+  voicePrompt?: string;
   custodianEnabled?: boolean;
   dreamsEnabled?: boolean;
   dreamMemory?: string;

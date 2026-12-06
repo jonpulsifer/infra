@@ -75,6 +75,7 @@ export interface WebCore {
   readonly github?: RepoReader | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
+  readonly voicePrompt?: () => string;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -1049,6 +1050,7 @@ export function webSide(options: WebSideOptions): WebSide {
               : [],
             ownerName: person.name,
             memory: entry?.profile === 'operator' ? core.memory : undefined,
+            voicePrompt: core.voicePrompt,
             now: () => clock.now(),
           };
         },

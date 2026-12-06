@@ -61,7 +61,7 @@ import { readerTalosconfig } from './talosconfig.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
-import { modelVoiceLane } from './voice-lane.ts';
+import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
 import { AdminError, createAdminControl } from './web-admin.ts';
@@ -114,6 +114,7 @@ export interface MateEdges {
     setWork(work: VoiceWorkDeps | null): void;
     setTranscripts?(enabled: boolean): void;
     setTranscriptListener?(listener: ((enabled: boolean) => void) | null): void;
+    syncPrompt?(): void;
     status?(): {
       readonly bridgeConnected: boolean;
       readonly inCall: boolean;
@@ -254,6 +255,7 @@ export class Mate {
         : new MemorySettingsStore(),
       {
         voiceTranscripts: config.voiceTranscripts ?? false,
+        voicePrompt: DEFAULT_VOICE_PERSONA,
         custodianEnabled: true,
         dreamsEnabled: true,
         dreamMemory: await loadMemorySeed(profileRoot, log),
@@ -476,6 +478,7 @@ export class Mate {
         github: githubApp,
         leetify,
         memory: () => settings.get().dreamMemory,
+        voicePrompt: () => settings.get().voicePrompt,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelFor: (id) => {
@@ -490,6 +493,7 @@ export class Mate {
       github: githubApp,
       leetify,
       memory: () => settings.get().dreamMemory,
+      voicePrompt: () => settings.get().voicePrompt,
       ...(surfaces.web
         ? {
             startWebTask: async (ownerDiscordId, task, onResult) => {
@@ -545,6 +549,7 @@ export class Mate {
         }),
       );
     });
+    settings.onChange(() => this.edges.voice?.syncPrompt?.());
     const settingsReady = db.ready.then(async () => {
       const loaded = await settings.load();
       this.edges.voice?.setTranscripts?.(loaded.voiceTranscripts);

@@ -324,6 +324,8 @@ describe('the voice tools', () => {
       '1 passed, 1 failed (lint)',
     );
 
+    expect(byName(START_TASK_TOOL).description).toContain('IP address');
+    expect(byName(START_TASK_TOOL).description).toContain('kthx app');
     expect(byName('weather_current').scope).toBe('room');
     expect(byName(LEETIFY_PROFILE_TOOL).scope).toBe('room');
     expect(byName(LEETIFY_MATCHES_TOOL).scope).toBe('room');
@@ -331,12 +333,9 @@ describe('the voice tools', () => {
     expect(
       await byName(LEETIFY_PROFILE_TOOL).execute({ steam64Id: '765' }),
     ).toContain('Premier 19000');
-    expect(byName('kthx_list_apps').scope).toBe('private');
+    expect(tools.find((one) => one.name === 'kthx_list_apps')).toBeUndefined();
     expect(await byName('weather_current').execute({})).toBe(
       'Halifax: -2 C, clear.',
-    );
-    expect((await byName('kthx_list_apps').execute({})).length).toBe(
-      VOICE_TOOL_OUTPUT_MAX,
     );
     timers.stop();
   });

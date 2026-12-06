@@ -2,9 +2,11 @@ import type { SQL } from 'bun';
 import { z } from 'zod';
 import { type Clock, systemClock } from './clock.ts';
 import { type Log, plain } from './log.ts';
+import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface MateSettings {
   readonly voiceTranscripts: boolean;
+  readonly voicePrompt: string;
   readonly custodianEnabled: boolean;
   readonly dreamsEnabled: boolean;
   readonly dreamMemory: string;
@@ -14,9 +16,11 @@ export interface MateSettings {
 export type SettingKey = keyof MateSettings;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
+const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
 
 const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   voiceTranscripts: z.boolean(),
+  voicePrompt: VoicePromptSchema,
   custodianEnabled: z.boolean(),
   dreamsEnabled: z.boolean(),
   dreamMemory: DreamMemorySchema,
@@ -25,6 +29,7 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
 
 export const EditableSettingsSchema = z.strictObject({
   voiceTranscripts: z.boolean().optional(),
+  voicePrompt: VoicePromptSchema.optional(),
   custodianEnabled: z.boolean().optional(),
   dreamsEnabled: z.boolean().optional(),
   dreamMemory: DreamMemorySchema.optional(),

@@ -183,8 +183,12 @@ const mockCodex: CodexSnapshot = {
   proof: { ok: true, ms: 420, at: new Date().toISOString() },
   lastError: null,
 };
+const defaultMockVoicePrompt =
+  'Voice style:\n- Loyal, sharp, dryly witty partner — calm, direct, and never bubbly.\n\nOperating stance:\n- Delegate any homelab lookup or action via start_task.';
 const mockSettings = {
   voiceTranscripts: false,
+  voicePrompt: defaultMockVoicePrompt,
+  defaultVoicePrompt: defaultMockVoicePrompt,
   custodianEnabled: true,
   dreamsEnabled: true,
   dreamMemory: '## About the lab\n\n- An example fact.',
@@ -317,6 +321,9 @@ async function api(req: Request, url: URL): Promise<Response> {
   }
   if (url.pathname === '/api/admin/settings' && req.method === 'PATCH') {
     const patch = (await req.json()) as Partial<typeof mockSettings>;
+    if (patch.voicePrompt !== undefined) {
+      patch.voicePrompt = patch.voicePrompt.trim() || defaultMockVoicePrompt;
+    }
     Object.assign(mockSettings, patch);
     return json(mockOverview());
   }
