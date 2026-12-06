@@ -50,8 +50,8 @@
     "secure_boot": true,
     "payload_kind": "nixos-image",
     "reattest": false,
-    "image": "https://github.com/jonpulsifer/infra/releases/download/node-images%2F47566480767/nixos-node-amd64.img.zst",
-    "image_digest": "sha256:1f792cc74a3f8b2efb16e75bc2623c3e9b23bfc639f7f6f515d82ea02fccb0c3",
+    "image": "https://github.com/jonpulsifer/infra/releases/download/node-images%2F47688507612/nixos-node-amd64.img.zst",
+    "image_digest": "sha256:9808e6e829840e62c1874a6a2b537f0c831e0740401bdbaaf9344f00b16a2d97",
     "image_format": "raw.zst"
   },
   "debian": {
