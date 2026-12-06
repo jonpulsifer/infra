@@ -443,7 +443,7 @@ export function voiceTools(
     const start: VoiceTool<typeof START_PARAMETERS> = {
       name: START_TASK_TOOL,
       description: realtime
-        ? 'Start work in a background text thread with full repo, cluster, and sandbox tools. Call this directly for multi-step coding, cluster, or repo work rather than asking first. Do not use this for quick lookups that already have a direct tool (weather, time, recall, PR status, kthx, timers). The result is announced aloud when it finishes.'
+        ? 'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Never ask permission first unless the request is clearly destructive or irreversible. The result is read aloud when it finishes.'
         : "Start work in the call's text thread, where mate has its tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
       parameters: START_PARAMETERS,
       sideEffect: true,
@@ -661,17 +661,9 @@ export function voiceTools(
 
   const seen = new Set(tools.map((tool) => tool.name));
   for (const tool of work.mcpTools ?? []) {
-    if (seen.has(tool.name)) continue;
+    if (seen.has(tool.name) || !tool.name.startsWith('weather_')) continue;
     seen.add(tool.name);
-    const roomSafe = tool.name.startsWith('weather_');
-    tools.push(
-      fromRegistration(
-        tool,
-        roomSafe ? 'room' : 'private',
-        VOICE_TOOL_OUTPUT_MAX,
-        !roomSafe,
-      ),
-    );
+    tools.push(fromRegistration(tool, 'room', VOICE_TOOL_OUTPUT_MAX, false));
   }
 
   return tools;
