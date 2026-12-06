@@ -1124,7 +1124,7 @@ describe('a mention', () => {
     const initialSession = (rt.sent[0] as { session?: Record<string, unknown> })
       ?.session;
     expect(String(initialSession?.instructions)).toContain(
-      "Jon's ride-or-die voice partner",
+      'speaking live in Discord voice with Jon',
     );
     expect(String(initialSession?.instructions)).toContain(
       'Jon is alone in the voice channel with you right now',
@@ -1134,7 +1134,7 @@ describe('a mention', () => {
     )?.map((t) => t.name);
     expect(toolNames).toContain('start_task');
     expect(toolNames).toContain('weather_current');
-    expect(toolNames).toContain('kthx_list_apps');
+    expect(toolNames).not.toContain('kthx_list_apps');
 
     rt.receive({ type: 'session.updated' });
     rt.receive({ type: 'response.created' });
@@ -1490,5 +1490,139 @@ describe('a mention', () => {
     await clock.advance(16_000);
     await Bun.sleep(10);
     expect(rt.sent.filter((m) => m.type === 'session.update')).toEqual([]);
+  });
+
+  test('applies custom voicePrompt and live-syncs active realtime sessions via syncPrompt', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-06T16:00:00Z'));
+    const log = new RecordingLog();
+    let currentPrompt = 'Initial custom voice persona.';
+    const rtSockets: {
+      sent: Record<string, unknown>[];
+      readyState: number;
+      onopen: ((e: Event) => void) | null;
+      onmessage: ((e: MessageEvent) => void) | null;
+      onclose: ((e: CloseEvent) => void) | null;
+      onerror: ((e: Event) => void) | null;
+      send: (t: string) => void;
+      close: (code?: number, reason?: string) => void;
+      open: () => void;
+      receive: (m: Record<string, unknown>) => void;
+    }[] = [];
+    const noTimer = (() => 0) as unknown as typeof setTimeout;
+    const voice = new Voice({
+      guildId: GUILD,
+      allowedUserIds: new Set([OWNER]),
+      allowedChannelIds: new Set([TEXT]),
+      gateway: { send: async () => {} },
+      clock,
+      log,
+      post: async () => {},
+      ownerName: () => 'Jon',
+      realtime: {
+        api: 'https://api.test',
+        keyFile: '/nonexistent/key',
+        model: 'eleven_realtime_v1_max',
+        voiceId: 'OwnerVoice00001',
+        connectTimeoutMs: 50,
+        maxDurationSecs: 3_600,
+      },
+      realtimeReadKey: async () => 'rt-key',
+      realtimeConnect: () => {
+        const socket = {
+          readyState: 0,
+          sent: [] as Record<string, unknown>[],
+          onopen: null as ((e: Event) => void) | null,
+          onmessage: null as ((e: MessageEvent) => void) | null,
+          onclose: null as ((e: CloseEvent) => void) | null,
+          onerror: null as ((e: Event) => void) | null,
+          send(t: string) {
+            this.sent.push(JSON.parse(t));
+          },
+          close(code?: number, reason?: string) {
+            this.readyState = 3;
+            this.onclose?.({
+              code: code ?? 1000,
+              reason: reason ?? '',
+            } as CloseEvent);
+          },
+          open() {
+            this.readyState = 1;
+            this.onopen?.({} as Event);
+          },
+          receive(m: Record<string, unknown>) {
+            this.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
+          },
+        };
+        rtSockets.push(socket);
+        queueMicrotask(() => socket.open());
+        return socket as unknown as SpeechSocket;
+      },
+      realtimeTimers: {
+        setTimer: noTimer,
+        clearTimer: (() => {}) as typeof clearTimeout,
+        setTicker: noTimer as unknown as typeof setInterval,
+        clearTicker: (() => {}) as typeof clearInterval,
+      },
+    });
+    voice.setWork({
+      threads: {
+        onMessage: async () => {},
+        stateOf: () => undefined,
+        adopt: () => {},
+      },
+      recall: null,
+      voicePrompt: () => currentPrompt,
+    });
+    const bridgeSocket = new FakeSocket();
+    bridgeSocket.sendBinary = () => {};
+    voice.attach(bridgeSocket);
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'ready',
+        protocol: 1,
+        version: '0.1.0',
+        realtime: true,
+      }),
+    );
+    voice.onGuildCreate([{ user_id: OWNER, channel_id: VOICE } as never]);
+    await voice.join(OWNER, TEXT);
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'state',
+        call: {
+          guildId: GUILD,
+          channelId: VOICE,
+          ownerId: OWNER,
+          status: 'ready',
+          ownerFrames: 0,
+          resubscribes: 0,
+          rejoins: 0,
+        },
+      }),
+    );
+    await Bun.sleep(10);
+    const rt = rtSockets[0]!;
+    rt.receive({ type: 'session.created' });
+    expect(
+      (rt.sent[0] as { session?: { instructions?: string } }).session
+        ?.instructions,
+    ).toContain('Initial custom voice persona.');
+    rt.receive({ type: 'session.updated' });
+    rt.sent.length = 0;
+
+    currentPrompt = 'Updated custom voice persona.';
+    voice.syncPrompt();
+    await Bun.sleep(10);
+    const updates = rt.sent.filter((m) => m.type === 'session.update') as {
+      session: Record<string, unknown>;
+    }[];
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.session.instructions).toContain(
+      'Updated custom voice persona.',
+    );
+    expect(updates[0]?.session.tools).toBeUndefined();
+    expect(updates[0]?.session.audio).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import {
+  DEFAULT_VOICE_PERSONA,
   FILLERS,
   modelVoiceLane,
   realtimeDiscordPrompt,
@@ -361,7 +362,7 @@ describe('the model voice lane', () => {
     expect(words.slice(1)).toEqual([`${TOOL_ACK} `, 'all ', 'good']);
   });
 
-  test('realtimeDiscordPrompt uses the owner name, ride-or-die tone, and CS2 / MW4 Verdansk context', () => {
+  test('realtimeDiscordPrompt uses the owner name, default or custom persona, delegation guidance, and gaming context', () => {
     const prompt = realtimeDiscordPrompt({
       ownerName: 'Jon',
       nowMs: Date.parse('2026-12-05T22:00:00Z'),
@@ -370,13 +371,36 @@ describe('the model voice lane', () => {
       memory: 'Lab memory line.',
       canStartTask: true,
     });
-    expect(prompt).toContain("Jon's ride-or-die voice partner");
+    expect(prompt).toContain('speaking live in Discord voice with Jon');
+    expect(prompt).toContain(DEFAULT_VOICE_PERSONA);
     expect(prompt).toContain('Counter-Strike 2');
     expect(prompt).toContain('Cache');
     expect(prompt).toContain('Modern Warfare 4');
     expect(prompt).toContain('Verdansk');
+    expect(prompt).toContain('call start_task immediately');
     expect(prompt).toContain('America/Halifax');
     expect(prompt).toContain('Lab memory line.');
     expect(prompt).toContain('Jon is alone');
+
+    const custom = realtimeDiscordPrompt({
+      ownerName: 'Jon',
+      nowMs: Date.parse('2026-12-05T22:00:00Z'),
+      channelNote: '',
+      persona: 'Speak like a crisp air-traffic controller.',
+      canStartTask: true,
+    });
+    expect(custom).toContain('Speak like a crisp air-traffic controller.');
+    expect(custom).not.toContain(DEFAULT_VOICE_PERSONA);
+    expect(custom).toContain('call start_task immediately');
+
+    const blank = realtimeDiscordPrompt({
+      ownerName: 'Jon',
+      nowMs: Date.parse('2026-12-05T22:00:00Z'),
+      channelNote: '',
+      persona: '   ',
+      canStartTask: false,
+    });
+    expect(blank).toContain(DEFAULT_VOICE_PERSONA);
+    expect(blank).toContain('private tools and start_task are unavailable');
   });
 });

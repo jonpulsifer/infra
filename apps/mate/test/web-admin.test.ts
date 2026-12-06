@@ -13,6 +13,7 @@ import {
 } from '../src/settings.ts';
 import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
+import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebSurface } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
@@ -240,6 +241,7 @@ describe('web admin API', () => {
       settingsStore,
       {
         voiceTranscripts: false,
+        voicePrompt: DEFAULT_VOICE_PERSONA,
         custodianEnabled: true,
         dreamsEnabled: true,
         dreamMemory: '# Seed memory',
@@ -572,6 +574,8 @@ describe('web admin API', () => {
     const body = (await res.json()) as {
       settings: {
         voiceTranscripts: boolean;
+        voicePrompt: string;
+        defaultVoicePrompt: string;
         custodianEnabled: boolean;
         dreamsEnabled: boolean;
         dreamMemory: string;
@@ -583,6 +587,8 @@ describe('web admin API', () => {
     };
     expect(body.settings).toEqual({
       voiceTranscripts: true,
+      voicePrompt: DEFAULT_VOICE_PERSONA,
+      defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       custodianEnabled: false,
       dreamsEnabled: false,
       dreamMemory: '# Seed memory',
@@ -620,6 +626,27 @@ describe('web admin API', () => {
     expect((await settingsStore.readAll()).dreamMemory).toBe(
       '# A reviewed fact',
     );
+
+    const savedPrompt = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { voicePrompt: '  Custom voice persona.  ' },
+    });
+    expect(savedPrompt.status).toBe(200);
+    expect((await savedPrompt.json()).settings.voicePrompt).toBe(
+      'Custom voice persona.',
+    );
+    expect((await settingsStore.readAll()).voicePrompt).toBe(
+      'Custom voice persona.',
+    );
+
+    const resetPrompt = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { voicePrompt: '   ' },
+    });
+    expect(resetPrompt.status).toBe(200);
+    expect((await resetPrompt.json()).settings.voicePrompt).toBe(
+      DEFAULT_VOICE_PERSONA,
+    );
   });
 
   test('refuses settings updates while the database is unavailable', async () => {
@@ -642,6 +669,7 @@ describe('automation enabled gates', () => {
       new MemorySettingsStore(),
       {
         voiceTranscripts: false,
+        voicePrompt: DEFAULT_VOICE_PERSONA,
         custodianEnabled: false,
         dreamsEnabled: false,
         dreamMemory: '',

@@ -143,6 +143,7 @@ export interface VoiceWorkDeps {
   github?: RepoReader | null;
   leetify?: LeetifyClient | null;
   memory?: () => string;
+  voicePrompt?: () => string;
   startWebTask?(
     ownerDiscordId: string,
     task: string,
@@ -188,6 +189,11 @@ export class Voice {
 
   setTranscripts(enabled: boolean): void {
     this.transcriptOverride = enabled;
+  }
+
+  syncPrompt(): void {
+    if (!this.call || !this.realtime) return;
+    void this.syncRealtimeSession(this.call);
   }
 
   transcriptsEnabled(): boolean {
@@ -1011,6 +1017,7 @@ export class Voice {
       ownerName: this.ownerLabel(call),
       nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
+      persona: this.work?.voicePrompt?.() ?? null,
       memory,
       preferences: prefs,
       canStartTask,
@@ -1126,6 +1133,7 @@ export class Voice {
       ownerName: this.ownerLabel(call),
       nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
+      persona: this.work?.voicePrompt?.() ?? null,
       memory: this.privateCall(call) ? (this.work?.memory?.() ?? null) : null,
       canStartTask: this.realtimeToolsFor(call).some(
         (tool) => tool.name === START_TASK_TOOL,
