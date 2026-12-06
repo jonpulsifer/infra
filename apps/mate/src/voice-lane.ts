@@ -39,7 +39,7 @@ export function formatVoiceClock(nowMs: number): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(nowMs);
-  return `Current local time: ${local} (America/Halifax, UTC ${new Date(nowMs).toISOString()}).`;
+  return `Current local time: ${local} (America/Halifax, UTC ${new Date(nowMs).toISOString().slice(0, 16)}Z).`;
 }
 
 export interface RealtimeDiscordPromptOptions {

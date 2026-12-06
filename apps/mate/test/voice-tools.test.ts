@@ -13,6 +13,7 @@ import {
   CANCEL_TIMER_TOOL,
   CHANNEL_MEMBERS_TOOL,
   CURRENT_TIME_TOOL,
+  executeVoiceTool,
   GITHUB_PR_STATUS_TOOL,
   ROLL_OR_PICK_TOOL,
   SET_TIMER_TOOL,
@@ -24,7 +25,7 @@ import {
   voiceTools,
 } from '../src/voice-tools.ts';
 import type { RepoReader } from '../src/wakes.ts';
-import { FakeClock } from './support.ts';
+import { FakeClock, RecordingLog } from './support.ts';
 
 function harness(options: { recall?: RecallSource | null } = {}) {
   const started: string[] = [];
@@ -338,5 +339,31 @@ describe('the voice tools', () => {
       VOICE_TOOL_OUTPUT_MAX,
     );
     timers.stop();
+  });
+
+  test('executeVoiceTool logs the error reason when a tool throws', async () => {
+    const log = new RecordingLog();
+    const out = await executeVoiceTool(
+      [
+        {
+          name: 'leetify_profile',
+          description: 'Leetify',
+          parameters: Type.Object({}),
+          sideEffect: false,
+          execute: async () => {
+            throw new Error('Provide steam64Id or id.');
+          },
+        },
+      ],
+      'leetify_profile',
+      {},
+      log,
+    );
+    expect(out).toBe('leetify_profile failed: Provide steam64Id or id.');
+    expect(log.of('voice realtime: tool')[0]?.fields).toEqual({
+      name: 'leetify_profile',
+      isError: true,
+      error: 'Provide steam64Id or id.',
+    });
   });
 });

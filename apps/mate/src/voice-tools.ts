@@ -14,7 +14,7 @@ import {
   LEETIFY_PROFILE_TOOL,
   type LeetifyClient,
 } from './leetify.ts';
-import type { Log } from './log.ts';
+import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import { recallTools } from './recall.ts';
 import type { ThreadState } from './threads.ts';
@@ -703,7 +703,11 @@ export async function executeVoiceTool(
     log.info('voice realtime: tool', { name, isError: false });
     return text;
   } catch (error) {
-    log.info('voice realtime: tool', { name, isError: true });
+    log.info('voice realtime: tool', {
+      name,
+      isError: true,
+      error: plain(error),
+    });
     return `${name} failed: ${(error as Error).message}`;
   }
 }

@@ -11,6 +11,7 @@ import {
   type RealtimeEagerness,
   type RealtimeHistoryItem,
   RealtimeSession,
+  type RealtimeSessionPatch,
   type SpeechPlayback,
 } from '@repo/mate-voice-speech';
 import type {
@@ -53,6 +54,7 @@ export const CLOSE_PROTOCOL = 4002;
 export const CLOSE_RESTARTING = 1001;
 export const REALTIME_RECONNECT_CAP = 3;
 export const REALTIME_HISTORY_CAP = 20;
+export const REALTIME_CLOCK_REFRESH_MS = 15 * 60_000;
 
 export interface LinkSocket {
   send(text: string): void;
@@ -246,7 +248,10 @@ export class Voice {
   private realtimeHistory: RealtimeHistoryItem[] = [];
   private realtimeReconnects = 0;
   private realtimeReconnectTimer: Handle | null = null;
-  private lastRealtimeSync = '';
+  private realtimeClockAt = 0;
+  private lastRealtimeInstructions = '';
+  private lastRealtimeToolsKey = '';
+  private lastRealtimeEagerness: RealtimeEagerness | null = null;
   private work: VoiceWorkDeps | null = null;
   private unsubMcp: (() => void) | null = null;
   private started: StartedTask[] = [];
@@ -981,6 +986,17 @@ export class Voice {
     }
   }
 
+  private realtimePromptTime(): number {
+    const now = this.options.clock.now();
+    if (
+      this.realtimeClockAt === 0 ||
+      now - this.realtimeClockAt >= REALTIME_CLOCK_REFRESH_MS
+    ) {
+      this.realtimeClockAt = now;
+    }
+    return this.realtimeClockAt;
+  }
+
   private async composeRealtimePrompt(call: Call): Promise<string> {
     const prefs = await this.instructionHooks(call)
       .preferences()
@@ -993,7 +1009,7 @@ export class Voice {
     );
     return realtimeDiscordPrompt({
       ownerName: this.ownerLabel(call),
-      nowMs: this.options.clock.now(),
+      nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
       memory,
       preferences: prefs,
@@ -1007,17 +1023,32 @@ export class Voice {
     const instructions = await this.composeRealtimePrompt(call);
     if (this.realtime !== session || this.call !== call) return;
     const tools = realtimeToolDefs(this.realtimeToolsFor(call));
+    const toolsKey = JSON.stringify(tools.map((tool) => tool.name));
     const eagerness: RealtimeEagerness = this.privateCall(call)
       ? 'medium'
       : 'low';
-    const key = JSON.stringify([
-      instructions,
-      tools.map((tool) => tool.name),
-      eagerness,
-    ]);
-    if (key === this.lastRealtimeSync) return;
-    this.lastRealtimeSync = key;
-    session.updateSession({ instructions, tools, eagerness });
+    const patch: {
+      instructions?: string;
+      tools?: typeof tools;
+      eagerness?: RealtimeEagerness;
+    } = {};
+    if (instructions !== this.lastRealtimeInstructions) {
+      patch.instructions = instructions;
+    }
+    if (
+      toolsKey !== this.lastRealtimeToolsKey ||
+      eagerness !== this.lastRealtimeEagerness
+    ) {
+      patch.tools = tools;
+    }
+    if (eagerness !== this.lastRealtimeEagerness) {
+      patch.eagerness = eagerness;
+    }
+    if (Object.keys(patch).length === 0) return;
+    this.lastRealtimeInstructions = instructions;
+    this.lastRealtimeToolsKey = toolsKey;
+    this.lastRealtimeEagerness = eagerness;
+    session.updateSession(patch as RealtimeSessionPatch);
   }
 
   private startRealtime(
@@ -1035,7 +1066,10 @@ export class Voice {
       this.realtimeHistory = [];
     }
     this.realtimeLastHeard = '';
-    this.lastRealtimeSync = '';
+    this.realtimeClockAt = 0;
+    this.lastRealtimeInstructions = '';
+    this.lastRealtimeToolsKey = '';
+    this.lastRealtimeEagerness = null;
     this.realtimeTimerHost ??= new VoiceTimers(clock, (label) => {
       if (this.call === call && this.realtime) {
         this.realtime.inject(
@@ -1090,7 +1124,7 @@ export class Voice {
       : 'low';
     const initialPrompt = realtimeDiscordPrompt({
       ownerName: this.ownerLabel(call),
-      nowMs: clock.now(),
+      nowMs: this.realtimePromptTime(),
       channelNote: this.channelNote(call) ?? '',
       memory: this.privateCall(call) ? (this.work?.memory?.() ?? null) : null,
       canStartTask: this.realtimeToolsFor(call).some(
@@ -1147,7 +1181,10 @@ export class Voice {
           this.realtime = null;
           this.realtimeTools = [];
           this.realtimeLastHeard = '';
-          this.lastRealtimeSync = '';
+          this.realtimeClockAt = 0;
+          this.lastRealtimeInstructions = '';
+          this.lastRealtimeToolsKey = '';
+          this.lastRealtimeEagerness = null;
           log.warn('voice: realtime conversation ended', {
             reason,
             ...session.counts,
@@ -1190,11 +1227,11 @@ export class Voice {
       const eagerness: RealtimeEagerness = this.privateCall(call)
         ? 'medium'
         : 'low';
-      this.lastRealtimeSync = JSON.stringify([
-        instructions,
+      this.lastRealtimeInstructions = instructions;
+      this.lastRealtimeToolsKey = JSON.stringify(
         tools.map((tool) => tool.name),
-        eagerness,
-      ]);
+      );
+      this.lastRealtimeEagerness = eagerness;
       session.updateSession({ instructions, tools, eagerness });
       void session.start();
     });
@@ -1226,7 +1263,10 @@ export class Voice {
     this.spoke.clear();
     this.realtimeEnded = false;
     this.realtimeReconnects = 0;
-    this.lastRealtimeSync = '';
+    this.realtimeClockAt = 0;
+    this.lastRealtimeInstructions = '';
+    this.lastRealtimeToolsKey = '';
+    this.lastRealtimeEagerness = null;
     this.realtimeHistory = [];
     if (this.realtimeReconnectTimer) {
       this.options.clock.cancel(this.realtimeReconnectTimer);
