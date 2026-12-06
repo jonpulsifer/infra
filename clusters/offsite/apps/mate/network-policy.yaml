@@ -112,6 +112,13 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # A vanity name or profile URL is resolved at the Steam Community.
+    - toFQDNs:
+        - matchName: steamcommunity.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     - toEntities:
         - kube-apiserver
     - toEndpoints:

@@ -1,4 +1,5 @@
 import type { LeetifyConfig } from './config.ts';
+import { isLeetifyId, resolveSteam64 } from './steamid.ts';
 
 export const LEETIFY_API_DEFAULT = 'https://api-public.cs-prod.leetify.com';
 export const LEETIFY_PROFILE_TOOL = 'leetify_profile';
@@ -128,12 +129,21 @@ function shortDate(iso: string | undefined): string {
   return iso.slice(0, 10);
 }
 
-function profileQuery(input: { steam64Id?: string; id?: string }): string {
+/** A resolved player: one Steam64 ID, or a Leetify user ID. */
+export interface LeetifyPlayer {
+  readonly steam64Id?: string;
+  readonly id?: string;
+}
+
+function profileQuery(player: LeetifyPlayer): string {
   const params = new URLSearchParams();
-  if (input.steam64Id?.trim()) params.set('steam64_id', input.steam64Id.trim());
-  if (input.id?.trim()) params.set('id', input.id.trim());
+  if (player.steam64Id) params.set('steam64_id', player.steam64Id);
+  if (player.id) params.set('id', player.id);
   const query = params.toString();
-  if (!query) throw new Error('Provide steam64Id or id.');
+  if (!query)
+    throw new Error(
+      'Provide a Steam ID, vanity name, profile URL, or Leetify ID.',
+    );
   return query;
 }
 
@@ -253,7 +263,7 @@ export class LeetifyClient {
   }
 
   async profile(input: { steam64Id?: string; id?: string }): Promise<string> {
-    const query = profileQuery(input);
+    const query = profileQuery(await this.player(input));
     const data = await this.get<ProfileResponse>(`/v3/profile?${query}`);
     const head = [
       data.name || data.steam64_id || 'Player',
@@ -288,7 +298,8 @@ export class LeetifyClient {
     id?: string;
     limit?: number;
   }): Promise<string> {
-    const query = profileQuery(input);
+    const player = await this.player(input);
+    const query = profileQuery(player);
     const data = await this.get<MatchDetails[]>(`/v3/profile/matches?${query}`);
     if (!Array.isArray(data) || data.length === 0) {
       return 'No matches found on Leetify.';
@@ -297,7 +308,7 @@ export class LeetifyClient {
       1,
       Math.min(MAX_MATCH_LIMIT, input.limit ?? DEFAULT_MATCH_LIMIT),
     );
-    const target = input.steam64Id?.trim();
+    const target = player.steam64Id;
     return data
       .slice(0, cap)
       .map((match) => {
@@ -329,6 +340,9 @@ export class LeetifyClient {
     dataSourceId?: string;
     steam64Id?: string;
   }): Promise<string> {
+    const steam64Id = input.steam64Id?.trim()
+      ? await this.resolve(input.steam64Id)
+      : undefined;
     let path: string;
     if (input.gameId?.trim()) {
       path = `/v2/matches/${encodeURIComponent(input.gameId.trim())}`;
@@ -351,7 +365,7 @@ export class LeetifyClient {
     const stats = [...(data.stats ?? [])].sort(
       (a, b) => (b.leetify_rating ?? -99) - (a.leetify_rating ?? -99),
     );
-    const target = input.steam64Id?.trim();
+    const target = steam64Id;
     const focused = target
       ? stats.find((s) => s.steam64_id === target)
       : undefined;
@@ -378,6 +392,33 @@ export class LeetifyClient {
       }
     }
     return lines.join('\n');
+  }
+
+  /**
+   * The player a request names, whatever shape it arrived in: a Steam64 or
+   * Steam32 ID, an older STEAM_0:y:z or [U:1:n], a vanity name, a community
+   * profile URL, or a Leetify user ID.
+   */
+  private async player(input: {
+    steam64Id?: string;
+    id?: string;
+  }): Promise<LeetifyPlayer> {
+    const raw = input.steam64Id?.trim();
+    if (raw) return { steam64Id: await this.resolve(raw) };
+    const id = input.id?.trim();
+    if (!id)
+      throw new Error(
+        'Provide a Steam ID, vanity name, profile URL, or Leetify ID.',
+      );
+    if (isLeetifyId(id)) return { id };
+    return { steam64Id: await this.resolve(id) };
+  }
+
+  private resolve(value: string): Promise<string> {
+    return resolveSteam64(value, {
+      fetchImpl: this.fetchImpl,
+      timeoutMs: this.timeoutMs,
+    });
   }
 
   private async get<T>(path: string): Promise<T> {
