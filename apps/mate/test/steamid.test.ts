@@ -63,7 +63,6 @@ describe('Steam IDs', () => {
     const body = `<?xml version="1.0"?><profile><steamID64>${JAWN}</steamID64></profile>`;
     expect(await lookup(body)).toBe(JAWN);
     expect(seen).toEqual(['https://steamcommunity.com/id/jawn/?xml=1']);
-    // A bare vanity name takes the same path.
     expect(
       await resolveSteam64('jawn', {
         fetchImpl: (async () => new Response(body)) as unknown as typeof fetch,

@@ -129,7 +129,6 @@ function shortDate(iso: string | undefined): string {
   return iso.slice(0, 10);
 }
 
-/** A resolved player: one Steam64 ID, or a Leetify user ID. */
 export interface LeetifyPlayer {
   readonly steam64Id?: string;
   readonly id?: string;
@@ -394,11 +393,6 @@ export class LeetifyClient {
     return lines.join('\n');
   }
 
-  /**
-   * The player a request names, whatever shape it arrived in: a Steam64 or
-   * Steam32 ID, an older STEAM_0:y:z or [U:1:n], a vanity name, a community
-   * profile URL, or a Leetify user ID.
-   */
   private async player(input: {
     steam64Id?: string;
     id?: string;

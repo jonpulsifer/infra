@@ -172,7 +172,6 @@ describe('the Leetify client', () => {
       'https://steamcommunity.com/id/jawn/?xml=1',
       'https://leetify.test/v3/profile?steam64_id=76561197969209908',
     ]);
-    // A Leetify user ID in the id field stays a Leetify ID.
     await client.profile({ id: '16c44dd4-21d5-4327-b6f5-18eebb0c2812' });
     expect(asked.at(-1)).toBe(
       'https://leetify.test/v3/profile?id=16c44dd4-21d5-4327-b6f5-18eebb0c2812',

@@ -1,12 +1,3 @@
-/**
- * Steam IDs arrive in half a dozen shapes: the 17-digit Steam64 ID, the
- * account ID that shows up as Steam32, the older `STEAM_0:0:29152` and
- * `[U:1:58304]` forms, a vanity name, and the profile URL people paste from
- * their browser. Every shape resolves to one Steam64 ID here, so a lookup
- * tool accepts whatever the owner says.
- */
-
-/** What every individual account's Steam64 ID starts with. */
 export const STEAM64_BASE = 76561197960265728n;
 const STEAM64 = /^7656119\d{10}$/;
 const ACCOUNT_ID = /^\d{1,10}$/;
@@ -24,12 +15,10 @@ export interface SteamIdOptions {
   readonly timeoutMs?: number;
 }
 
-/** A Leetify user ID is a UUID; anything else Steam-shaped resolves to Steam64. */
 export function isLeetifyId(value: string): boolean {
   return LEETIFY_ID.test(value.trim());
 }
 
-/** The Steam64 ID as a decimal string: `76561197960382336`. */
 export function steam64ForAccount(accountId: bigint | number | string): string {
   const id = BigInt(accountId);
   if (id < 0n || id > 4_294_967_295n) {
@@ -38,15 +27,10 @@ export function steam64ForAccount(accountId: bigint | number | string): string {
   return (STEAM64_BASE + id).toString();
 }
 
-/** The account ID an older ID form or a Steam64 ID carries. */
 export function accountIdForSteam64(steam64: string): string {
   return (BigInt(steam64) - STEAM64_BASE).toString();
 }
 
-/**
- * A Steam64 ID from whatever the caller was given. A vanity name or profile
- * URL is looked up at the Steam Community, which needs a network request.
- */
 export async function resolveSteam64(
   input: string,
   options: SteamIdOptions = {},
@@ -65,7 +49,6 @@ export async function resolveSteam64(
   return lookupVanity(vanity, options);
 }
 
-/** The shapes that need no network request, or null for a vanity name. */
 export function resolveSteam64Locally(value: string): string | null {
   const text = value.trim();
   if (STEAM64.test(text)) return text;
@@ -82,13 +65,11 @@ export function resolveSteam64Locally(value: string): string | null {
   return null;
 }
 
-/** The vanity name in a name or a `steamcommunity.com/id/<name>` URL, or null. */
 export function vanityOf(value: string): string | null {
   const text = value.trim();
   const url = /steamcommunity\.com\/id\/([^/?#\s]+)/i.exec(text);
   const candidate = url?.[1] ?? text;
   if (!VANITY.test(candidate)) return null;
-  // A bare number is an account ID, not a vanity, and was resolved already.
   if (/^\d+$/.test(candidate)) return null;
   return candidate;
 }
