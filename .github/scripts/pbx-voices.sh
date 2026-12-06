@@ -31,7 +31,7 @@ case ${1:-} in
     ;;
   *)
     for id in "$@"; do
-      printf '%s\n' "${ids[@]}" | grep -qxF -- "$id" || die "no line '$id' in $LINES"
+      printf '%s\n' "${ids[@]}" | grep -xF -- "$id" >/dev/null || die "no line '$id' in $LINES"
       want+=("$id")
     done
     ;;
@@ -62,7 +62,7 @@ total=0
 for f in "$DIR"/*.ulaw; do
   [[ -e $f ]] || continue
   id=$(basename "$f" .ulaw)
-  printf '%s\n' "${ids[@]}" | grep -qxF -- "$id" || printf 'pbx-voices: %s has no line in lines.yaml\n' "$f" >&2
+  printf '%s\n' "${ids[@]}" | grep -xF -- "$id" >/dev/null || printf 'pbx-voices: %s has no line in lines.yaml\n' "$f" >&2
   grep -qF "sounds/$id.ulaw" "$KUSTOMIZATION" || printf 'pbx-voices: add sounds/%s.ulaw to pbx-sounds in %s\n' "$id" "$KUSTOMIZATION" >&2
   total=$((total + $(wc -c <"$f")))
 done

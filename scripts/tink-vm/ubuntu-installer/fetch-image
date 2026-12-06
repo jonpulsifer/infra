@@ -17,7 +17,7 @@ curl -fsSL -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
 curl -fsSL -o "$dir/SHA256SUMS.gpg" "$base/SHA256SUMS.gpg"
 gpg --batch --quiet --keyserver hkps://keyserver.ubuntu.com --recv-keys "$fpr"
 status=$(gpg --batch --status-fd 1 --verify "$dir/SHA256SUMS.gpg" "$dir/SHA256SUMS" 2>/dev/null)
-printf '%s\n' "$status" | grep -q "^\[GNUPG:\] VALIDSIG $fpr " || {
+printf '%s\n' "$status" | grep "^\[GNUPG:\] VALIDSIG $fpr " >/dev/null || {
   echo "SHA256SUMS is not signed by $fpr" >&2
   exit 1
 }

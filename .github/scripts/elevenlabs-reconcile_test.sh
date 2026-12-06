@@ -160,7 +160,7 @@ run_case() {
   local dir=$1
   shift
   rm -rf "$STUB_DIR"
-  cp -r "$pristine" "$STUB_DIR"
+  cp -R "$pristine" "$STUB_DIR"
   : >"$STUB_LOG"
   status=0
   out=$(env -u ELEVENLABS_READ_KEY -u ELEVENLABS_WRITE_KEY \
@@ -276,7 +276,7 @@ assert_contains 'a differing list is reported whole' "$out" "number $out_id: wou
 cp "$work/outbound.base.json" "$pristine/outbound.json"
 
 withheaders="$work/withheaders"
-cp -r "$desired" "$withheaders"
+cp -R "$desired" "$withheaders"
 jq '.outbound_trunk_config.headers = {"X-Test": "git"}' "$desired/outbound-number.json" >"$withheaders/outbound-number.json"
 jq '.outbound_trunk.headers = {"X-Test": "live"}' "$work/outbound.base.json" >"$pristine/outbound.json"
 run_case "$withheaders" ELEVENLABS_READ_KEY=read-key "${out_env[@]}"
@@ -301,7 +301,7 @@ assert_equal 'the DID number is still bound' "number $number_id: bound to pbx-tr
   "$(grep -F "number $number_id: bound" <<<"$out")"
 
 declared="$work/declared"
-cp -r "$desired" "$declared"
+cp -R "$desired" "$declared"
 jq '.outbound_trunk_config = {address: "montreal10.voip.ms"}' "$desired/phone-number.json" >"$declared/phone-number.json"
 run_case "$declared" "${write_env[@]}"
 assert_equal 'a declared trunk with no Secret and a live trunk fails the Job' 1 "$status"
@@ -310,7 +310,7 @@ assert_contains 'a declared trunk with no Secret and a live trunk is named' "$ou
 cp "$work/number.base.json" "$pristine/number.json"
 
 noout="$work/noout"
-cp -r "$desired" "$noout"
+cp -R "$desired" "$noout"
 rm "$noout/outbound-number.json"
 run_case "$noout" "${write_env[@]}" "${out_env[@]}"
 assert_equal 'a run without outbound-number.json exits 0' 0 "$status"
@@ -341,7 +341,7 @@ assert_lacks 'the number is not bound to a guessed agent' "$requests" "PATCH /v1
 mv "$pristine/agents.one.json" "$pristine/agents.json"
 
 undeclared="$work/undeclared"
-cp -r "$desired" "$undeclared"
+cp -R "$desired" "$undeclared"
 jq '.agent_name = "nobody"' "$desired/phone-number.json" >"$undeclared/phone-number.json"
 run_case "$undeclared" "${write_env[@]}"
 assert_equal 'a number bound to an undeclared agent fails before any write' 1 "$status"

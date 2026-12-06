@@ -155,7 +155,7 @@ render_overlay() {
   fi
   copy="$WORK/gen-${overlay//\//_}"
   mkdir -p "$copy"
-  cp -r "$overlay"/. "$copy"/
+  cp -R "$overlay"/. "$copy"/
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n'
     (cd "$copy" && find . -type f \( -name '*.yaml' -o -name '*.yml' \) \

@@ -42,7 +42,7 @@ turbo_lists() {
 }
 
 reset() {
-  rm -f "$FIXTURES"/*
+  rm -f "${FIXTURES:?}"/*
   turbo_lists
 }
 
