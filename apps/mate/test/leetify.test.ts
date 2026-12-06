@@ -149,6 +149,35 @@ describe('the Leetify client', () => {
     expect(detail).toContain('trades 4/6');
   });
 
+  test('accepts a Steam32 ID, a vanity name, and a community URL', async () => {
+    const asked: string[] = [];
+    const client = new LeetifyClient({
+      api: 'https://leetify.test',
+      readKey: async () => null,
+      fetchImpl: (async (url: string | URL | Request) => {
+        asked.push(String(url));
+        if (String(url).startsWith('https://steamcommunity.com/')) {
+          return new Response(
+            '<?xml version="1.0"?><profile><steamID64>76561197969209908</steamID64></profile>',
+          );
+        }
+        return Response.json({ name: 'Jon' });
+      }) as unknown as typeof fetch,
+    });
+
+    await client.profile({ steam64Id: '8944180' });
+    await client.profile({ steam64Id: 'https://steamcommunity.com/id/jawn/' });
+    expect(asked).toEqual([
+      'https://leetify.test/v3/profile?steam64_id=76561197969209908',
+      'https://steamcommunity.com/id/jawn/?xml=1',
+      'https://leetify.test/v3/profile?steam64_id=76561197969209908',
+    ]);
+    await client.profile({ id: '16c44dd4-21d5-4327-b6f5-18eebb0c2812' });
+    expect(asked.at(-1)).toBe(
+      'https://leetify.test/v3/profile?id=16c44dd4-21d5-4327-b6f5-18eebb0c2812',
+    );
+  });
+
   test('translates 401, 404, and 429 cleanly without leaking keys', async () => {
     for (const [status, expected] of [
       [401, 'rejected'],

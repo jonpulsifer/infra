@@ -25,6 +25,23 @@ Pull Counter-Strike 2 player stats and match breakdowns from the Leetify Public 
 - Unauthenticated requests to `https://api-public.cs-prod.leetify.com` also work, subject to tighter rate limits.
 - Inside mate, `MATE_LEETIFY_KEY_FILE` reads the key from Secret `mate-leetify` on each request, and `clusters/offsite/apps/mate/network-policy.yaml` admits egress to `api-public.cs-prod.leetify.com` on 443.
 
+## Name a player
+
+Every player lookup takes any of these and resolves it to a Steam64 ID:
+
+| Given | Example |
+| --- | --- |
+| Steam64 ID | `76561197969209908` |
+| Steam32 account ID | `8944180` |
+| Older forms | `STEAM_0:0:4472090`, `[U:1:8944180]` |
+| Vanity name | `jawn` |
+| Community profile URL | `https://steamcommunity.com/profiles/76561197969209908`, `https://steamcommunity.com/id/jawn/` |
+
+`apps/mate/src/steamid.ts` converts the numeric forms with no network call. A
+vanity name or an `/id/` URL is read from
+`https://steamcommunity.com/id/<name>/?xml=1`, which the mate network policy
+admits on 443. A Leetify user ID is a UUID and goes to Leetify as `id`.
+
 ## Endpoints
 
 | Question | Endpoint | Parameters |

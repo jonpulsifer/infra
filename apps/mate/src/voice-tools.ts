@@ -258,7 +258,8 @@ const PR_STATUS_PARAMETERS = Type.Object({
 const LEETIFY_PLAYER_PARAMETERS = Type.Object({
   steam64Id: Type.Optional(
     Type.String({
-      description: 'Player Steam64 ID (17-digit Steam ID).',
+      description:
+        'Player in any usual form: Steam64 ID, Steam32/account ID, STEAM_0:y:z, [U:1:n], a vanity name, or a steamcommunity.com profile URL.',
     }),
   ),
   id: Type.Optional(
@@ -271,7 +272,8 @@ const LEETIFY_PLAYER_PARAMETERS = Type.Object({
 const LEETIFY_MATCHES_PARAMETERS = Type.Object({
   steam64Id: Type.Optional(
     Type.String({
-      description: 'Player Steam64 ID (17-digit Steam ID).',
+      description:
+        'Player in any usual form: Steam64 ID, Steam32/account ID, STEAM_0:y:z, [U:1:n], a vanity name, or a steamcommunity.com profile URL.',
     }),
   ),
   id: Type.Optional(
@@ -306,7 +308,8 @@ const LEETIFY_MATCH_PARAMETERS = Type.Object({
   ),
   steam64Id: Type.Optional(
     Type.String({
-      description: 'Optional Steam64 ID to focus stats on one player.',
+      description:
+        'Optional player to focus stats on: Steam64, Steam32, STEAM_0:y:z, vanity name, or profile URL.',
     }),
   ),
 });
