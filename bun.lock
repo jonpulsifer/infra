@@ -131,7 +131,7 @@
         "@repo/mate-voice-protocol": "workspace:*",
         "@repo/mate-voice-speech": "workspace:*",
         "@repo/pi-store-postgres": "workspace:*",
-        "discord-api-types": "0.38.60",
+        "discord-api-types": "0.38.62",
         "typebox": "1.4.7",
         "zod": "4.6.7",
       },
@@ -150,7 +150,7 @@
         "@repo/mate-voice-protocol": "workspace:*",
         "@repo/mate-voice-speech": "workspace:*",
         "@snazzah/davey": "0.2.0",
-        "discord-api-types": "0.38.60",
+        "discord-api-types": "0.38.62",
         "zod": "4.6.7",
       },
       "devDependencies": {
@@ -1829,7 +1829,7 @@
 
     "diff": ["diff@8.0.4", "", {}, "sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw=="],
 
-    "discord-api-types": ["discord-api-types@0.38.60", "", {}, "sha512-2xPScuQP3WOf3H4EKWLzvnhlfNl8sBMD+krT8CcjMVJa6o9D/6ssOSgKPTvHyIhQDKUX+gvUJZ43U4HqE+6tsA=="],
+    "discord-api-types": ["discord-api-types@0.38.62", "", {}, "sha512-HaBNBR5/IexJZg4Cvehcvf4jJ1d/0eXkPz0B+qeDTDcgG8t3UAqzRq2Ve9FaJbSbGPHliAAYMEwakSOB0fM79Q=="],
 
     "dompurify": ["dompurify@3.4.17", "", { "optionalDependencies": { "@types/trusted-types": "^2.0.7" } }, "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w=="],
 
