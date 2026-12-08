@@ -5,6 +5,7 @@ import { readSession, signOut } from './auth-client.ts';
 import { pageTitle } from './brand.ts';
 import { command } from './client.ts';
 import { AppShell } from './components/shell.tsx';
+import { isAdminPrincipal } from './role.ts';
 import { useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
@@ -20,6 +21,7 @@ import { McpScreen } from './views/developer/mcp.tsx';
 import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
+import { MateScreen } from './views/mate/index.tsx';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
@@ -178,7 +180,7 @@ export function SignedIn({
 }) {
   if (installation.state === 'asking') return null;
 
-  if (installation.state === 'unconfigured') {
+  if (installation.state === 'unconfigured' && isAdminPrincipal(principal)) {
     return (
       <Onboarding
         initial={installation.manifest}
@@ -199,10 +201,16 @@ export function SignedIn({
       themeControl={<ThemeToggle />}
       onSignOut={onSignOut}
     >
-      <Screen path={path} onNavigate={onNavigate} />
+      <Screen principal={principal} path={path} onNavigate={onNavigate} />
     </AppShell>
   );
 }
+
+const DEFAULT_PRINCIPAL: Principal = {
+  id: 'operator',
+  displayName: 'Operator',
+  role: 'admin',
+};
 
 const DEVELOPER_TITLES: Readonly<Record<string, string>> = {
   '/cli': 'CLI',
@@ -215,6 +223,7 @@ function siteNameOf(path: string): string | null {
 }
 
 export function titleOf(path: string): string {
+  if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Mate');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
     path.startsWith('/targets') ||
@@ -246,21 +255,56 @@ export function titleOf(path: string): string {
 }
 
 export function Screen({
+  principal = DEFAULT_PRINCIPAL,
   path,
   onNavigate,
 }: {
+  principal?: Principal;
   path: string;
   onNavigate: (path: string) => void;
 }) {
-  if (path.startsWith('/settings'))
-    return <SettingsScreen path={path} onNavigate={onNavigate} />;
+  if (path === '/mate' || path.startsWith('/mate/')) {
+    const rawThread = path.replace(/^\/mate\/?/, '');
+    let threadId: string | null = null;
+    if (rawThread) {
+      try {
+        threadId = decodeURIComponent(rawThread);
+      } catch {
+        threadId = rawThread;
+      }
+    }
+    return (
+      <MateScreen
+        principal={principal}
+        threadId={threadId}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+  if (path.startsWith('/settings')) {
+    return (
+      <SettingsScreen
+        principal={principal}
+        path={path}
+        onNavigate={onNavigate}
+      />
+    );
+  }
   if (
     path.startsWith('/targets') ||
     path.startsWith('/repos') ||
     path.startsWith('/storage')
   )
     return (
-      <SettingsScreen path="/settings/connections" onNavigate={onNavigate} />
+      <SettingsScreen
+        principal={principal}
+        path={
+          isAdminPrincipal(principal)
+            ? '/settings/connections'
+            : '/settings/mate'
+        }
+        onNavigate={onNavigate}
+      />
     );
   if (path.startsWith('/sources'))
     return <SourcesScreen onNavigate={onNavigate} />;
@@ -323,8 +367,19 @@ export function Screen({
   if (path === '/sdk') return <SdkScreen />;
   if (path === '/mcp') return <McpScreen onNavigate={onNavigate} />;
   if (path === '/' || path === '')
-    return <OverviewScreen onNavigate={onNavigate} />;
-  if (path === '/apps') return <AppsScreen onNavigate={onNavigate} />;
+    return (
+      <OverviewScreen
+        onNavigate={onNavigate}
+        isAdmin={isAdminPrincipal(principal)}
+      />
+    );
+  if (path === '/apps')
+    return (
+      <AppsScreen
+        onNavigate={onNavigate}
+        isAdmin={isAdminPrincipal(principal)}
+      />
+    );
   if (path.startsWith('/apps/')) {
     const appName = path.replace(/^\/apps\//, '');
     return (

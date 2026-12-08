@@ -98,6 +98,7 @@ export function Overview({
   buildsHasMore = false,
   deploysHasMore = false,
   onNavigate,
+  isAdmin = true,
 }: {
   readonly apps: readonly AppListItem[];
   readonly builds: readonly BuildListItem[];
@@ -106,6 +107,7 @@ export function Overview({
   readonly buildsHasMore?: boolean;
   readonly deploysHasMore?: boolean;
   readonly onNavigate: (path: string) => void;
+  readonly isAdmin?: boolean;
 }) {
   const [lane, setLane] = useState<Lane>('all');
 
@@ -200,16 +202,24 @@ export function Overview({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => onNavigate('/apps/new')}>Create App</Button>
+            {isAdmin ? (
+              <Button onClick={() => onNavigate('/apps/new')}>
+                Create App
+              </Button>
+            ) : (
+              <Button onClick={() => onNavigate('/mate')}>Open Mate</Button>
+            )}
             <Button variant="outline" onClick={() => onNavigate('/deploys')}>
               Deploy ledger
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => onNavigate('/settings/connections')}
-            >
-              Connect Target
-            </Button>
+            {isAdmin ? (
+              <Button
+                variant="outline"
+                onClick={() => onNavigate('/settings/connections')}
+              >
+                Connect Target
+              </Button>
+            ) : null}
           </div>
         </div>
       </section>
@@ -650,8 +660,10 @@ function OverviewSkeleton() {
 
 export function OverviewScreen({
   onNavigate,
+  isAdmin = true,
 }: {
   onNavigate: (path: string) => void;
+  isAdmin?: boolean;
 }) {
   const read = useRead(
     [
@@ -683,6 +695,7 @@ export function OverviewScreen({
       buildsHasMore={builds.nextBefore !== null}
       deploysHasMore={deploys.nextBefore !== null}
       onNavigate={onNavigate}
+      isAdmin={isAdmin}
     />
   );
 }

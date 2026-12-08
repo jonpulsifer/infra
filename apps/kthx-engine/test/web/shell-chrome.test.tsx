@@ -19,12 +19,21 @@ import {
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 
 const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
+const MEMBER = {
+  id: 'member',
+  displayName: 'Sam Member',
+  role: 'member' as const,
+};
 
-function shell(path: string, apps?: readonly AppListItem[]): string {
+function shell(
+  path: string,
+  apps?: readonly AppListItem[],
+  principal = OPERATOR,
+): string {
   return renderToStaticMarkup(
     <AppShell
       path={path}
-      principal={OPERATOR}
+      principal={principal}
       apps={apps}
       onNavigate={() => undefined}
       onSignOut={() => undefined}
@@ -158,6 +167,8 @@ describe('exactly one row lights, in the desktop rail, for a sample of paths', (
 
   for (const path of [
     '/',
+    '/mate',
+    '/mate/thread-1',
     '/targets',
     '/settings/identity',
     '/settings/connections',
@@ -199,8 +210,14 @@ describe('a kthx site is under Apps', () => {
     ]);
   });
 
-  test('the phone bar keeps seven entries', () => {
-    expect(PHONE_NAV).toHaveLength(7);
+  test('the phone bar keeps eight entries including Mate', () => {
+    expect(PHONE_NAV).toHaveLength(8);
+    expect(PHONE_NAV.some((item) => item.key === 'mate')).toBe(true);
+  });
+
+  test('member principals do not see the admin New App rail button', () => {
+    expect(shell('/', undefined, OPERATOR)).toContain('New App');
+    expect(shell('/', undefined, MEMBER)).not.toContain('New App');
   });
 });
 

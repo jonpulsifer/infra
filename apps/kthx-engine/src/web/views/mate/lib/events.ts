@@ -1,0 +1,230 @@
+import type { Message, ToolCall } from './types.ts';
+
+export const EVENT_TYPES = [
+  'message',
+  'working',
+  'live',
+  'tool',
+  'step',
+  'final',
+  'notice',
+  'reset',
+  'state',
+] as const;
+
+export type ThreadEvent =
+  | { type: 'message'; message: Message }
+  | { type: 'working' }
+  | { type: 'state'; busy: boolean }
+  | { type: 'live'; text: string; status: string | null }
+  | { type: 'tool'; tool: ToolCall }
+  | { type: 'step'; text: string }
+  | { type: 'final'; message: Message }
+  | { type: 'notice'; text: string | null }
+  | { type: 'reset' };
+
+export type LiveTurn = {
+  text: string;
+  status: string | null;
+  tools: ToolCall[];
+  steps: string[];
+};
+
+export type ThreadView = {
+  messages: Message[];
+  turn: LiveTurn | null;
+  awaiting: boolean;
+  notice: string | null;
+  stale: boolean;
+};
+
+export const emptyView = (awaiting = false): ThreadView => ({
+  messages: [],
+  turn: null,
+  awaiting,
+  notice: null,
+  stale: false,
+});
+
+export const isRunning = (view: ThreadView): boolean =>
+  view.awaiting || view.turn !== null;
+
+const time = (message: Message): number => {
+  const parsed = Date.parse(message.createdAt);
+  return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+};
+
+export function mergeMessages(
+  current: readonly Message[],
+  incoming: readonly Message[],
+): Message[] {
+  const byId = new Map<string, Message>();
+  for (const message of current) byId.set(message.id, message);
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()]
+    .map((message, index) => ({ message, index }))
+    .sort((a, b) => time(a.message) - time(b.message) || a.index - b.index)
+    .map(({ message }) => message);
+}
+
+const blankTurn = (): LiveTurn => ({
+  text: '',
+  status: null,
+  tools: [],
+  steps: [],
+});
+
+function upsertTool(tools: readonly ToolCall[], tool: ToolCall): ToolCall[] {
+  const index = tools.findIndex((t) => t.id === tool.id);
+  if (index === -1) return [...tools, tool];
+  return tools.map((t, i) => (i === index ? tool : t));
+}
+
+const endsTurn = (message: Message): boolean =>
+  message.role === 'notice' ||
+  (message.role === 'assistant' && message.outcome !== null);
+
+export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
+  switch (event.type) {
+    case 'message': {
+      const messages = mergeMessages(view.messages, [event.message]);
+      if (!endsTurn(event.message)) return { ...view, messages };
+      return { ...view, messages, turn: null, awaiting: false };
+    }
+    case 'state':
+      return event.busy
+        ? { ...view, awaiting: view.turn === null }
+        : { ...view, turn: null, awaiting: false };
+    case 'working':
+      return { ...view, turn: blankTurn(), awaiting: false };
+    case 'live':
+      return {
+        ...view,
+        turn: {
+          ...(view.turn ?? blankTurn()),
+          text: event.text,
+          status: event.status,
+        },
+      };
+    case 'tool': {
+      const turn = view.turn ?? blankTurn();
+      return {
+        ...view,
+        turn: { ...turn, tools: upsertTool(turn.tools, event.tool) },
+      };
+    }
+    case 'step': {
+      const turn = view.turn ?? blankTurn();
+      return { ...view, turn: { ...turn, steps: [...turn.steps, event.text] } };
+    }
+    case 'final':
+      return {
+        ...view,
+        messages: mergeMessages(view.messages, [event.message]),
+        turn: null,
+        awaiting: false,
+      };
+    case 'notice':
+      return { ...view, notice: event.text };
+    case 'reset':
+      return { ...view, stale: true };
+  }
+}
+
+export function loaded(
+  view: ThreadView,
+  messages: readonly Message[],
+): ThreadView {
+  return {
+    ...view,
+    messages: mergeMessages(view.messages, messages),
+    stale: false,
+  };
+}
+
+export function refetched(
+  view: ThreadView,
+  messages: readonly Message[],
+): ThreadView {
+  return { ...view, messages: mergeMessages([], messages), stale: false };
+}
+
+const record = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+const text = (value: unknown): string =>
+  typeof value === 'string' ? value : '';
+
+function asTool(value: unknown): ToolCall | null {
+  const v = record(value);
+  if (!v || typeof v.id !== 'string') return null;
+  const state =
+    v.state === 'complete' || v.state === 'error' ? v.state : 'in_progress';
+  return { id: v.id, title: text(v.title) || 'tool', state };
+}
+
+export function asMessage(value: unknown): Message | null {
+  const v = record(value);
+  if (!v || typeof v.id !== 'string') return null;
+  const role =
+    v.role === 'user' || v.role === 'notice' ? v.role : ('assistant' as const);
+  const outcome =
+    v.outcome === 'done' || v.outcome === 'stopped' || v.outcome === 'failed'
+      ? v.outcome
+      : null;
+  return {
+    id: v.id,
+    role,
+    author: text(v.author),
+    text: text(v.text),
+    ...(typeof v.imageName === 'string' ? { imageName: v.imageName } : {}),
+    tools: Array.isArray(v.tools)
+      ? v.tools.map(asTool).filter((t): t is ToolCall => t !== null)
+      : [],
+    steps: Array.isArray(v.steps)
+      ? v.steps.filter((s): s is string => typeof s === 'string')
+      : [],
+    outcome,
+    createdAt: text(v.createdAt),
+  };
+}
+
+export function parseEvent(type: string, data: string): ThreadEvent | null {
+  let body: unknown;
+  try {
+    body = data ? JSON.parse(data) : {};
+  } catch {
+    return null;
+  }
+  const v = record(body) ?? {};
+  switch (type) {
+    case 'message':
+    case 'final': {
+      const message = asMessage(body);
+      return message ? { type, message } : null;
+    }
+    case 'state':
+      return typeof v.busy === 'boolean' ? { type, busy: v.busy } : null;
+    case 'working':
+    case 'reset':
+      return { type };
+    case 'live':
+      return {
+        type,
+        text: text(v.text),
+        status: typeof v.status === 'string' && v.status ? v.status : null,
+      };
+    case 'tool': {
+      const tool = asTool(body);
+      return tool ? { type, tool } : null;
+    }
+    case 'step':
+      return { type, text: text(v.text) };
+    case 'notice':
+      return { type, text: typeof v.text === 'string' ? v.text : null };
+    default:
+      return null;
+  }
+}

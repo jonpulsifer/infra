@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   type LucideIcon,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -29,6 +30,7 @@ import {
 import { PRODUCT_NAME } from '../brand.ts';
 import { isReconnecting, onConnectionChange } from '../connection-status.ts';
 import { useRead } from '../poll.ts';
+import { isAdminPrincipal } from '../role.ts';
 import { Button } from '../ui/button.tsx';
 import { Kbd } from '../ui/kbd.tsx';
 import { Skeleton } from '../ui/skeleton.tsx';
@@ -55,6 +57,13 @@ export const WORKSPACE: readonly RailDestination[] = [
     icon: LayoutDashboard,
     path: '/',
     roots: ['/'],
+  },
+  {
+    key: 'mate',
+    label: 'Mate',
+    icon: MessageSquare,
+    path: '/mate',
+    roots: ['/mate'],
   },
   {
     key: 'deploys',
@@ -114,6 +123,13 @@ export const PHONE_NAV: readonly RailDestination[] = [
     icon: LayoutDashboard,
     path: '/',
     roots: ['/'],
+  },
+  {
+    key: 'mate',
+    label: 'Mate',
+    icon: MessageSquare,
+    path: '/mate',
+    roots: ['/mate'],
   },
   {
     key: 'apps',
@@ -541,10 +557,12 @@ export function AppShell({
           aria-label="Primary navigation"
           className="flex flex-1 flex-col gap-1 overflow-y-auto p-2"
         >
-          <NewAppRow
-            collapsed={collapsed}
-            onClick={() => onNavigate('/apps/new')}
-          />
+          {isAdminPrincipal(principal) ? (
+            <NewAppRow
+              collapsed={collapsed}
+              onClick={() => onNavigate('/apps/new')}
+            />
+          ) : null}
           <RailRow
             collapsed={collapsed}
             label="Search"
@@ -626,7 +644,13 @@ export function AppShell({
               collapsed={collapsed}
               active={winner === FOOTER_SETTINGS.key}
               label={FOOTER_SETTINGS.label}
-              onClick={() => onNavigate(FOOTER_SETTINGS.path)}
+              onClick={() =>
+                onNavigate(
+                  isAdminPrincipal(principal)
+                    ? FOOTER_SETTINGS.path
+                    : '/settings/mate',
+                )
+              }
               leading={<Settings aria-hidden="true" className="size-4" />}
               className={collapsed ? undefined : 'flex-1'}
             />
@@ -641,6 +665,7 @@ export function AppShell({
           <Breadcrumbs path={path} onNavigate={onNavigate} />
           <div className="ml-auto flex items-center gap-2">
             <CommandPalette
+              isAdmin={isAdminPrincipal(principal)}
               onNavigate={onNavigate}
               open={paletteOpen}
               onOpenChange={setPaletteOpen}
@@ -687,7 +712,7 @@ export function AppShell({
 
       <nav
         aria-label="Primary navigation (compact)"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-rail-line bg-rail/95 p-1.5 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-8 border-t border-rail-line bg-rail/95 p-1.5 backdrop-blur md:hidden"
       >
         {PHONE_NAV.map(({ key, label, icon: Icon, path: destination }) => {
           const current = key === phoneWinner;

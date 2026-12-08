@@ -1,4 +1,4 @@
-import { Boxes, Hammer, Rocket, Search, Server } from 'lucide-react';
+import { Bot, Boxes, Hammer, Rocket, Search, Server } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type {
   AppListItem,
@@ -9,6 +9,8 @@ import type {
 import { command } from '../client.ts';
 import { Kbd } from '../ui/kbd.tsx';
 import { cn } from '../ui/utils.ts';
+import { api } from '../views/mate/lib/api.ts';
+import type { Thread } from '../views/mate/lib/types.ts';
 
 export interface PaletteItem {
   readonly id: string;
@@ -23,10 +25,25 @@ export interface PaletteCatalogue {
   readonly builds: readonly BuildListItem[];
   readonly deploys: readonly DeployLedgerItem[];
   readonly targets: readonly TargetListItem[];
+  readonly threads?: readonly Thread[];
 }
 
 const VERBS: readonly PaletteItem[] = [
   { id: 'go:/', group: 'Go to', label: 'Overview', path: '/' },
+  {
+    id: 'go:/mate',
+    group: 'Go to',
+    label: 'New Mate thread',
+    hint: 'Mate',
+    path: '/mate',
+  },
+  {
+    id: 'go:/settings/mate',
+    group: 'Go to',
+    label: 'Mate settings',
+    hint: 'Settings',
+    path: '/settings/mate',
+  },
   { id: 'go:/apps', group: 'Go to', label: 'Apps', path: '/apps' },
   {
     id: 'go:/apps/new',
@@ -95,10 +112,21 @@ const VERBS: readonly PaletteItem[] = [
 
 export function paletteItems(
   catalogue: PaletteCatalogue | null,
+  isAdmin = true,
 ): readonly PaletteItem[] {
-  if (catalogue === null) return VERBS;
+  const verbs = isAdmin
+    ? VERBS
+    : VERBS.filter((item) => item.id !== 'go:/apps/new');
+  if (catalogue === null) return verbs;
   return [
-    ...VERBS,
+    ...verbs,
+    ...(catalogue.threads ?? []).map((thread) => ({
+      id: `mate:${thread.id}`,
+      group: 'Mate',
+      label: thread.title || 'Untitled thread',
+      hint: thread.profile,
+      path: `/mate/${encodeURIComponent(thread.id)}`,
+    })),
     ...catalogue.apps.map((app) => ({
       id: `app:${app.id}`,
       group: 'Apps',
@@ -163,6 +191,7 @@ export function filterPalette(
 }
 
 const GROUP_ICON: Record<string, typeof Boxes> = {
+  Mate: Bot,
   Apps: Boxes,
   Builds: Hammer,
   Deploys: Rocket,
@@ -176,11 +205,13 @@ export function metaKeyGlyph(): string {
 }
 
 export function CommandPalette({
+  isAdmin = true,
   onNavigate,
   open: openProp,
   onOpenChange,
   triggerClassName,
 }: {
+  readonly isAdmin?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -219,14 +250,16 @@ export function CommandPalette({
       command('listBuilds', { limit: 25 }),
       command('listAllDeploys', { limit: 25 }),
       command('listTargets', {}),
+      api.threads().catch(() => [] as Thread[]),
     ])
-      .then(([apps, builds, deploys, targets]) => {
+      .then(([apps, builds, deploys, targets, threads]) => {
         if (!live) return;
         setCatalogue({
           apps: apps.ok ? apps.value.apps : [],
           builds: builds.ok ? builds.value.builds : [],
           deploys: deploys.ok ? deploys.value.deploys : [],
           targets: targets.ok ? targets.value.targets : [],
+          threads: threads.slice(0, 8),
         });
       })
       .catch(() => {});
@@ -235,7 +268,7 @@ export function CommandPalette({
     };
   }, [open, catalogue]);
 
-  const shown = filterPalette(paletteItems(catalogue), query);
+  const shown = filterPalette(paletteItems(catalogue, isAdmin), query);
   const selected = shown[Math.min(active, shown.length - 1)];
 
   const choose = (item: PaletteItem | undefined) => {

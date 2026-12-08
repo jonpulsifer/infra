@@ -1,0 +1,1259 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { Principal } from '../../../commands/types.ts';
+import { isAdminPrincipal } from '../../role.ts';
+import { Badge, Dot } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Eyebrow,
+} from '../../ui/card.tsx';
+import { ErrorState } from '../../ui/error-state.tsx';
+import { Tabs } from '../../ui/tabs.tsx';
+import {
+  codexBadge,
+  formatTimestamp,
+  routeSummary,
+  type StatusBadge,
+} from './lib/admin.ts';
+import { ApiError, api } from './lib/api.ts';
+import { Drafts } from './lib/drafts.ts';
+import type {
+  AdminOverview,
+  CodexSnapshot,
+  EditableAdminSettings,
+  Me,
+} from './lib/types.ts';
+
+export type MateSettingsTab =
+  | 'general'
+  | 'connections'
+  | 'controls'
+  | 'channels';
+
+const INSTRUCTIONS_LIMIT = 2_000;
+const VOICE_PROMPT_LIMIT = 8_000;
+const POLL_MS = 2_000;
+const PAUSE_CHOICES = [
+  { label: '15m', minutes: 15 },
+  { label: '1h', minutes: 60 },
+  { label: '4h', minutes: 240 },
+  { label: '24h', minutes: 1440 },
+] as const;
+
+function StatusPill({ badge }: { readonly badge: StatusBadge }) {
+  const tone =
+    badge.tone === 'ok'
+      ? 'success'
+      : badge.tone === 'warn'
+        ? 'warning'
+        : badge.tone === 'bad'
+          ? 'destructive'
+          : 'idle';
+  return (
+    <Badge tone={tone}>
+      <Dot />
+      {badge.label}
+    </Badge>
+  );
+}
+
+export function MateSettingsPanel({
+  principal,
+  onNavigate,
+}: {
+  readonly principal?: Principal;
+  readonly onNavigate: (path: string) => void;
+}) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [requestedTab, setRequestedTab] = useState<MateSettingsTab>('general');
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [adminError, setAdminError] = useState('');
+  const [adminLoading, setAdminLoading] = useState(false);
+
+  const loadMe = useCallback(async () => {
+    try {
+      const data = await api.me();
+      setMe(data);
+      setLoadError(null);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setLoadError('You are not on mate’s household list.');
+      } else {
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMe();
+  }, [loadMe]);
+
+  const adminAllowed =
+    me?.person.admin === true &&
+    (principal === undefined || isAdminPrincipal(principal));
+  const tab: MateSettingsTab = adminAllowed ? requestedTab : 'general';
+
+  const loadOverview = useCallback(async () => {
+    if (!adminAllowed) return;
+    setAdminLoading(true);
+    try {
+      const next = await api.adminOverview();
+      setOverview(next);
+      setAdminError('');
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setAdminLoading(false);
+    }
+  }, [adminAllowed]);
+
+  useEffect(() => {
+    if (adminAllowed && tab !== 'general') {
+      void loadOverview();
+    }
+  }, [adminAllowed, tab, loadOverview]);
+
+  const pendingLogin = overview?.providers.codex.pendingLogin !== null;
+  useEffect(() => {
+    if (!adminAllowed || !overview || !pendingLogin) return;
+    const timer = setInterval(() => {
+      void api.adminOverview().then(
+        (next) => {
+          setOverview(next);
+          if (!next.providers.codex.pendingLogin) {
+            void loadMe();
+          }
+        },
+        () => {},
+      );
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [adminAllowed, overview, pendingLogin, loadMe]);
+
+  const updateCodex = useCallback(
+    (codex: CodexSnapshot) => {
+      setOverview((prev) =>
+        prev ? { ...prev, providers: { ...prev.providers, codex } } : prev,
+      );
+      void loadMe();
+    },
+    [loadMe],
+  );
+
+  const drafts = useMemo(
+    () => new Drafts(me?.person.id ?? 'mate'),
+    [me?.person.id],
+  );
+
+  if (loadError) {
+    return (
+      <section>
+        <Eyebrow>Settings / mate</Eyebrow>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+        <ErrorState
+          title="Mate unavailable"
+          message={loadError}
+          onRetry={() => void loadMe()}
+          className="mt-4"
+        />
+      </section>
+    );
+  }
+
+  if (me === null) {
+    return (
+      <section>
+        <Eyebrow>Settings / mate</Eyebrow>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Loading mate preferences…
+        </p>
+      </section>
+    );
+  }
+
+  const tabs: { id: MateSettingsTab; label: string }[] = [
+    { id: 'general', label: 'General' },
+    ...(adminAllowed
+      ? [
+          { id: 'connections' as const, label: 'Connections' },
+          { id: 'controls' as const, label: 'Controls' },
+          { id: 'channels' as const, label: 'Channels' },
+        ]
+      : []),
+  ];
+
+  return (
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Eyebrow>Settings / mate</Eyebrow>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {adminAllowed
+              ? 'Personal response instructions, model routing, and household automation.'
+              : 'Personal response instructions and daily allowance.'}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onNavigate('/mate')}
+        >
+          Open Mate
+        </Button>
+      </div>
+
+      <Tabs
+        label="Mate settings tabs"
+        items={tabs}
+        current={tab}
+        onSelect={(id) => setRequestedTab(id as MateSettingsTab)}
+      />
+
+      {tab === 'general' && <GeneralTab me={me} drafts={drafts} />}
+
+      {tab !== 'general' && adminAllowed && (
+        <div className="space-y-4">
+          {adminError && (
+            <ErrorState
+              title="Could not load admin overview"
+              message={adminError}
+              onRetry={() => void loadOverview()}
+            />
+          )}
+          {!overview && adminLoading && (
+            <p className="text-sm text-muted-foreground">
+              Loading admin status…
+            </p>
+          )}
+          {overview && tab === 'connections' && (
+            <ConnectionsTab
+              overview={overview}
+              onCodexChange={updateCodex}
+              onRefresh={loadOverview}
+            />
+          )}
+          {overview && tab === 'controls' && (
+            <ControlsTab
+              overview={overview}
+              onOverviewChange={setOverview}
+              onOpenThread={(threadId) =>
+                onNavigate(`/mate/${encodeURIComponent(threadId)}`)
+              }
+            />
+          )}
+          {overview && tab === 'channels' && (
+            <ChannelsTab overview={overview} onRefresh={loadOverview} />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GeneralTab({
+  me,
+  drafts,
+}: {
+  readonly me: Me;
+  readonly drafts: Drafts;
+}) {
+  const [saved, setSaved] = useState<string | null>(null);
+  const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    void api.instructions().then(
+      ({ text }) => {
+        if (!active) return;
+        setSaved(text);
+        setDraft(drafts.read('instructions') ?? text);
+      },
+      (err: Error) => {
+        if (active) setError(err.message);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [reload, drafts]);
+
+  async function saveInstructions() {
+    setSaving(true);
+    setStatus('');
+    setError('');
+    try {
+      const { text } = await api.saveInstructions(draft);
+      drafts.sent('instructions', draft);
+      setSaved(text);
+      setDraft(text);
+      setStatus(text ? 'Instructions saved.' : 'Instructions cleared.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Personal instructions</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Applied across web chats, linked Discord and Slack channels, and
+            private voice calls.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveInstructions();
+            }}
+            className="space-y-3"
+          >
+            <textarea
+              aria-label="Personal instructions"
+              value={draft}
+              maxLength={INSTRUCTIONS_LIMIT}
+              disabled={saved === null || saving}
+              rows={5}
+              placeholder="Lead with the outcome. Use Atlantic time. Keep spoken updates short."
+              onChange={(event) => {
+                drafts.write('instructions', event.target.value);
+                setDraft(event.target.value);
+                setStatus('');
+              }}
+              className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+            />
+            <div className="flex items-center justify-between font-mono text-caption text-muted-foreground">
+              <span role="status">
+                {status || (saved === null && !error ? 'Loading…' : '')}
+              </span>
+              <span>
+                {draft.length.toLocaleString()} /{' '}
+                {INSTRUCTIONS_LIMIT.toLocaleString()}
+              </span>
+            </div>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {saved === null && error && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setReload((n) => n + 1)}
+                >
+                  Retry
+                </Button>
+              )}
+              <Button
+                type="submit"
+                size="sm"
+                disabled={saving || saved === null || draft.trim() === saved}
+              >
+                {saving ? 'Saving…' : 'Save instructions'}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>Account</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Authenticated via household Tailscale identity.
+            </p>
+          </div>
+          {me.person.admin && <Badge tone="success">Admin</Badge>}
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Person
+              </dt>
+              <dd className="mt-0.5 text-sm font-medium">{me.person.name}</dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Profile ceiling
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm">{me.person.profile}</dd>
+            </div>
+            {me.dailyTurns !== undefined && me.turnsToday !== undefined && (
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Turns today (UTC)
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {me.turnsToday} / {me.dailyTurns}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Browser voice
+              </dt>
+              <dd className="mt-0.5 text-sm">
+                {me.person.voice ? 'Available' : 'Off'}
+              </dd>
+            </div>
+          </dl>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ConnectionsTab({
+  overview,
+  onCodexChange,
+  onRefresh,
+}: {
+  readonly overview: AdminOverview;
+  onCodexChange(codex: CodexSnapshot): void;
+  onRefresh(): Promise<void>;
+}) {
+  const { codex, opencodeGo } = overview.providers;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  async function runAction(name: string, fn: () => Promise<CodexSnapshot>) {
+    setBusy(name);
+    setActionError('');
+    try {
+      const next = await fn();
+      onCodexChange(next);
+      if (name === 'logout') setConfirmLogout(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError('Could not copy to clipboard.');
+    }
+  }
+
+  const badge = codexBadge(codex);
+  const pending = codex.pendingLogin;
+  const connected = codex.signIn.state === 'good';
+
+  return (
+    <div className="space-y-4">
+      {actionError && (
+        <ErrorState
+          title="Action failed"
+          message={actionError}
+          secondary={
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setActionError('')}
+            >
+              Dismiss
+            </Button>
+          }
+        />
+      )}
+
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>OpenAI Codex (ChatGPT)</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Primary subscription sign-in for mate’s coding agent.
+            </p>
+          </div>
+          <StatusPill badge={badge} />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Model
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm">{codex.model}</dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Sign-in status
+              </dt>
+              <dd className="mt-0.5 text-sm">
+                {codex.signIn.state === 'good' &&
+                  (codex.signIn.expired
+                    ? `Expired ${formatTimestamp(codex.signIn.expiresAt)}`
+                    : `Token valid until ${formatTimestamp(codex.signIn.expiresAt)}`)}
+                {codex.signIn.state === 'none' && 'Not signed in'}
+                {codex.signIn.state === 'unknown' && 'Checking database…'}
+                {codex.signIn.state === 'refused' &&
+                  `Refused (${codex.signIn.by}) at ${formatTimestamp(codex.signIn.at)}`}
+              </dd>
+            </div>
+            {codex.proof && (
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Last connection test
+                </dt>
+                <dd className="mt-0.5 text-sm">
+                  {codex.proof.ok
+                    ? `Passed in ${((codex.proof.ms ?? 0) / 1000).toFixed(1)} s (${formatTimestamp(codex.proof.at)})`
+                    : `Failed: ${codex.proof.why ?? 'unknown error'} (${formatTimestamp(codex.proof.at)})`}
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          {pending && (
+            <div
+              role="status"
+              className="space-y-2 rounded-sm border border-warning/40 bg-warning-soft p-3"
+            >
+              <p className="text-sm font-medium text-foreground">
+                {pending.state === 'proving'
+                  ? 'Authorized — verifying connection with a test request…'
+                  : 'Complete sign-in in your browser'}
+              </p>
+              {pending.verificationUri && pending.userCode ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="rounded-sm bg-terminal px-2.5 py-1 font-mono text-sm text-terminal-ink">
+                      {pending.userCode}
+                    </code>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copyCode(pending.userCode ?? '')}
+                    >
+                      {copied ? 'Copied' : 'Copy code'}
+                    </Button>
+                    <Button asChild size="sm">
+                      <a
+                        href={pending.verificationUri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open OpenAI sign-in ↗
+                      </a>
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Expires {formatTimestamp(pending.expiresAt)}.
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Requesting device code from OpenAI…
+                </p>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => void runAction('cancel', api.cancelCodexLogin)}
+              >
+                Cancel sign-in
+              </Button>
+            </div>
+          )}
+
+          {codex.lastError && !pending && (
+            <p role="alert" className="text-sm text-destructive">
+              {codex.lastError.message} ({formatTimestamp(codex.lastError.at)})
+            </p>
+          )}
+
+          {codex.enabled && !pending && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={connected ? 'outline' : 'default'}
+                disabled={busy !== null}
+                onClick={() => void runAction('login', api.startCodexLogin)}
+              >
+                {busy === 'login'
+                  ? 'Starting…'
+                  : connected
+                    ? 'Reconnect Codex'
+                    : 'Connect Codex'}
+              </Button>
+              {connected && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void runAction('test', api.testCodex)}
+                >
+                  {busy === 'test' ? 'Testing…' : 'Test connection'}
+                </Button>
+              )}
+              {connected && !confirmLogout && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmLogout(true)}
+                >
+                  Disconnect
+                </Button>
+              )}
+              {connected && confirmLogout && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy !== null}
+                    onClick={() => void runAction('logout', api.logoutCodex)}
+                  >
+                    {busy === 'logout'
+                      ? 'Disconnecting…'
+                      : 'Confirm disconnect'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy !== null}
+                    onClick={() => setConfirmLogout(false)}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {codex.route && (
+        <Card>
+          <CardHeader className="items-center justify-between">
+            <div>
+              <CardTitle>Model routing</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {routeSummary(codex)}
+              </p>
+            </div>
+            <StatusPill
+              badge={
+                codex.route.now.route === 'primary'
+                  ? { label: 'Primary', tone: 'ok' }
+                  : {
+                      label:
+                        codex.route.now.reason === 'paused'
+                          ? 'Paused'
+                          : 'Fallback',
+                      tone: 'warn',
+                    }
+              }
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <dl className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Primary
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {codex.route.primary} ({codex.route.thinking})
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Fallback
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {codex.route.fallback
+                    ? `${codex.route.fallback.model} (${codex.route.fallback.thinking})`
+                    : 'None'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Requests since boot
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {codex.route.requests.primary} primary ·{' '}
+                  {codex.route.requests.fallback} fallback
+                </dd>
+              </div>
+            </dl>
+            {codex.route.fallback && (
+              <div className="flex flex-wrap gap-2">
+                {codex.route.now.route === 'fallback' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => void runAction('resume', api.resumeRouting)}
+                  >
+                    {busy === 'resume' ? 'Resuming…' : 'Resume ChatGPT'}
+                  </Button>
+                )}
+                {PAUSE_CHOICES.map((choice) => (
+                  <Button
+                    key={choice.minutes}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void runAction(`pause-${choice.minutes}`, () =>
+                        api.pauseRouting(choice.minutes),
+                      )
+                    }
+                  >
+                    Pause {choice.label}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() => void onRefresh()}
+                >
+                  Refresh
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>OpenCode Go</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Chat, fallback, and voice provider (<code>mate-opencode</code>).
+            </p>
+          </div>
+          <StatusPill
+            badge={
+              opencodeGo.readable
+                ? { label: 'Ready', tone: 'ok' }
+                : opencodeGo.configured
+                  ? { label: 'Key unreadable', tone: 'bad' }
+                  : { label: 'Unconfigured', tone: 'muted' }
+            }
+          />
+        </CardHeader>
+        {opencodeGo.models.length > 0 && (
+          <CardContent>
+            <p className="font-mono text-xs text-subtle">
+              {opencodeGo.models.join(', ')}
+            </p>
+          </CardContent>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function ControlsTab({
+  overview,
+  onOverviewChange,
+  onOpenThread,
+}: {
+  readonly overview: AdminOverview;
+  onOverviewChange(next: AdminOverview): void;
+  onOpenThread(threadId: string): void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [memoryDraft, setMemoryDraft] = useState<string | null>(null);
+  const [previewMemory, setPreviewMemory] = useState(false);
+  const [voicePromptDraft, setVoicePromptDraft] = useState<string | null>(null);
+
+  const savedMemory = overview.settings.dreamMemory;
+  const memory = memoryDraft ?? savedMemory;
+  const savedVoicePrompt = overview.settings.voicePrompt;
+  const defaultVoicePrompt = overview.settings.defaultVoicePrompt;
+  const voicePrompt = voicePromptDraft ?? savedVoicePrompt;
+
+  async function save(patch: EditableAdminSettings, label: string) {
+    setBusy(label);
+    setError('');
+    setMessage('');
+    try {
+      const next = await api.updateAdminSettings(patch);
+      onOverviewChange(next);
+      if (label === 'memory') setMemoryDraft(null);
+      if (label === 'voicePrompt') setVoicePromptDraft(null);
+      setMessage(
+        label === 'memory'
+          ? 'Shared memory saved.'
+          : label === 'voicePrompt'
+            ? 'Voice persona saved.'
+            : 'Settings saved.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function trigger(job: 'custodian' | 'dreams') {
+    setBusy(`trigger-${job}`);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api.triggerAutomation(job);
+      if (result.threadId) {
+        onOpenThread(result.threadId);
+      } else {
+        setMessage(
+          result.started
+            ? `Started ${job} run.`
+            : `${job} run already exists for today.`,
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const { custodian, dreams } = overview.automation;
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="text-sm text-success">
+          {message}
+        </p>
+      )}
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Scheduled automation</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Enable or pause recurring jobs without editing deployment manifests.
+          </p>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Daily custodian</span>
+                <StatusPill
+                  badge={
+                    custodian.surface
+                      ? { label: custodian.surface, tone: 'ok' }
+                      : { label: 'Unconfigured', tone: 'muted' }
+                  }
+                />
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                {custodian.schedule}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {custodian.canTrigger && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void trigger('custodian')}
+                >
+                  {busy === 'trigger-custodian' ? 'Starting…' : 'Run now'}
+                </Button>
+              )}
+              <input
+                type="checkbox"
+                aria-label="Enable daily custodian"
+                checked={overview.settings.custodianEnabled}
+                disabled={busy !== null || !custodian.configured}
+                onChange={(event) =>
+                  void save(
+                    { custodianEnabled: event.target.checked },
+                    'custodian',
+                  )
+                }
+                className="size-4 accent-primary"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Nightly dreams</span>
+                <StatusPill
+                  badge={
+                    dreams.surface
+                      ? { label: dreams.surface, tone: 'ok' }
+                      : { label: 'Unconfigured', tone: 'muted' }
+                  }
+                />
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                {dreams.schedule}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {dreams.canTrigger && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void trigger('dreams')}
+                >
+                  {busy === 'trigger-dreams' ? 'Starting…' : 'Run now'}
+                </Button>
+              )}
+              <input
+                type="checkbox"
+                aria-label="Enable nightly dreams"
+                checked={overview.settings.dreamsEnabled}
+                disabled={busy !== null || !dreams.configured}
+                onChange={(event) =>
+                  void save({ dreamsEnabled: event.target.checked }, 'dreams')
+                }
+                className="size-4 accent-primary"
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Shared memory</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Edit the Markdown mate uses across profiles.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {previewMemory ? (
+            <div
+              role="region"
+              aria-label="Shared memory preview"
+              className="rounded-sm border border-border bg-secondary/30 p-3 text-sm"
+            >
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                skipHtml
+                disallowedElements={['img']}
+              >
+                {memory}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <textarea
+              aria-label="Shared memory"
+              rows={10}
+              maxLength={16_000}
+              spellCheck={false}
+              value={memory}
+              disabled={busy === 'memory'}
+              onChange={(event) => setMemoryDraft(event.target.value)}
+              className="w-full rounded-sm border border-input bg-background p-3 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none"
+            />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPreviewMemory(!previewMemory)}
+            >
+              {previewMemory ? 'Edit Markdown' : 'Preview Markdown'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null || memory === savedMemory}
+              onClick={() => setMemoryDraft(null)}
+            >
+              Discard edits
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                busy !== null ||
+                !overview.system.storeUp ||
+                memory.trim() === savedMemory
+              }
+              onClick={() => void save({ dreamMemory: memory }, 'memory')}
+            >
+              {busy === 'memory' ? 'Saving…' : 'Save shared memory'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>Voice</CardTitle>
+            <p className="font-mono text-xs text-muted-foreground">
+              Model: {overview.system.voiceModel}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              aria-label="Copy Discord voice transcripts"
+              checked={overview.settings.voiceTranscripts}
+              disabled={busy !== null}
+              onChange={(event) =>
+                void save(
+                  { voiceTranscripts: event.target.checked },
+                  'voiceTranscripts',
+                )
+              }
+              className="size-4 accent-primary"
+            />
+            Copy Discord voice transcripts
+          </label>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <textarea
+            aria-label="Realtime voice persona"
+            rows={8}
+            maxLength={VOICE_PROMPT_LIMIT}
+            value={voicePrompt}
+            disabled={busy === 'voicePrompt'}
+            onChange={(event) => setVoicePromptDraft(event.target.value)}
+            className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  busy !== null ||
+                  voicePrompt.trim() === defaultVoicePrompt.trim()
+                }
+                onClick={() => setVoicePromptDraft(defaultVoicePrompt)}
+              >
+                Reset to default
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null || voicePrompt === savedVoicePrompt}
+                onClick={() => setVoicePromptDraft(null)}
+              >
+                Discard edits
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  busy !== null ||
+                  !overview.system.storeUp ||
+                  voicePrompt.trim() === savedVoicePrompt.trim()
+                }
+                onClick={() => void save({ voicePrompt }, 'voicePrompt')}
+              >
+                {busy === 'voicePrompt' ? 'Saving…' : 'Save voice persona'}
+              </Button>
+            </div>
+            <span className="font-mono text-caption text-muted-foreground">
+              {voicePrompt.length.toLocaleString()} /{' '}
+              {VOICE_PROMPT_LIMIT.toLocaleString()}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ChannelsTab({
+  overview,
+  onRefresh,
+}: {
+  readonly overview: AdminOverview;
+  onRefresh(): Promise<void>;
+}) {
+  const { web, discord, slack } = overview.channels;
+  const { system } = overview;
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>Interfaces and channels</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Web UI, Discord, and Slack bridges.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void onRefresh()}
+          >
+            Refresh
+          </Button>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          <div className="flex items-center justify-between py-2.5 first:pt-0">
+            <div>
+              <p className="text-sm font-medium">Web UI</p>
+              <p className="text-xs text-muted-foreground">
+                {web.peopleCount} registered{' '}
+                {web.peopleCount === 1 ? 'person' : 'people'} · Browser voice{' '}
+                {web.voiceEnabled ? 'on' : 'off'}
+              </p>
+            </div>
+            <StatusPill badge={{ label: 'Primary', tone: 'ok' }} />
+          </div>
+          <div className="flex items-center justify-between py-2.5">
+            <div>
+              <p className="text-sm font-medium">Discord</p>
+              <p className="text-xs text-muted-foreground">
+                {discord.allowedChannels} allowed{' '}
+                {discord.allowedChannels === 1 ? 'channel' : 'channels'} · Voice{' '}
+                {discord.inCall
+                  ? 'in call'
+                  : discord.voiceBridgeConnected
+                    ? 'connected'
+                    : 'offline'}
+              </p>
+            </div>
+            <StatusPill
+              badge={
+                discord.configured
+                  ? { label: 'Channel', tone: 'ok' }
+                  : { label: 'Off', tone: 'muted' }
+              }
+            />
+          </div>
+          <div className="flex items-center justify-between py-2.5 last:pb-0">
+            <div>
+              <p className="text-sm font-medium">Slack</p>
+              <p className="text-xs text-muted-foreground">
+                {slack.configured
+                  ? `${slack.allowedChannels} allowed ${slack.allowedChannels === 1 ? 'channel' : 'channels'}`
+                  : 'Not configured'}
+              </p>
+            </div>
+            <StatusPill
+              badge={
+                slack.connected
+                  ? { label: 'Channel', tone: 'ok' }
+                  : slack.configured
+                    ? { label: 'Disconnected', tone: 'warn' }
+                    : { label: 'Off', tone: 'muted' }
+              }
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="items-center justify-between">
+          <div>
+            <CardTitle>System</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Runtime configuration and limits.
+            </p>
+          </div>
+          <StatusPill
+            badge={
+              system.storeUp
+                ? { label: 'Database up', tone: 'ok' }
+                : { label: 'Database down', tone: 'bad' }
+            }
+          />
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                GitHub App
+              </dt>
+              <dd className="mt-0.5 text-sm">
+                {system.githubConfigured ? 'Configured' : 'Off'}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                MCP servers
+              </dt>
+              <dd className="mt-0.5 font-mono text-xs">
+                {system.mcpServers.length
+                  ? system.mcpServers.join(', ')
+                  : 'None'}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Concurrency
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm">
+                {system.maxConcurrent} turns · {system.maxSandboxes} sandboxes
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Turn timeout
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm">
+                {system.turnMinutes} minutes
+              </dd>
+            </div>
+          </dl>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

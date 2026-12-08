@@ -1,0 +1,178 @@
+export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
+
+export type Thread = {
+  id: string;
+  title: string;
+  summary?: string;
+  topicPending?: boolean;
+  profile: string;
+  model?: string | null;
+  state: ThreadState;
+  updatedAt: string;
+  source?: 'slack' | 'discord';
+};
+
+export type ToolCall = {
+  id: string;
+  title: string;
+  state: 'in_progress' | 'complete' | 'error';
+};
+
+export type Outcome = 'done' | 'stopped' | 'failed';
+
+export type Message = {
+  id: string;
+  role: 'user' | 'assistant' | 'notice';
+  author: string;
+  text: string;
+  tools: ToolCall[];
+  steps: string[];
+  outcome: Outcome | null;
+  createdAt: string;
+  imageName?: string;
+};
+
+export type UploadImage = { name: string; mimeType: string; data: string };
+
+export type Attachment = { name: string; type: string; text: string };
+
+export type Me = {
+  person: {
+    id: string;
+    name: string;
+    profile: string;
+    voice: boolean;
+    admin?: boolean;
+  };
+  profiles: string[];
+  voiceProfiles?: { id: string; label: string }[];
+  models?: string[];
+  profileModels?: Record<string, string>;
+  turnsToday?: number;
+  dailyTurns?: number;
+  fallback?: boolean;
+};
+
+export type CodexSignIn =
+  | { state: 'unknown' }
+  | { state: 'none' }
+  | { state: 'good'; expiresAt: string; expired: boolean }
+  | { state: 'refused'; at: string; by: 'refresh' | 'chatgpt' };
+
+export type CodexRouteNow =
+  | { route: 'primary' }
+  | {
+      route: 'fallback';
+      reason:
+        | 'limit'
+        | 'auth'
+        | 'unconfigured'
+        | 'transient'
+        | 'rejected'
+        | 'store'
+        | 'paused';
+      message: string;
+      since: string;
+      retryAt: string | null;
+      status: number | null;
+    };
+
+export type CodexSnapshot = {
+  enabled: boolean;
+  usesPrimary: boolean;
+  model: string;
+  signIn: CodexSignIn;
+  route: {
+    primary: string;
+    thinking: string;
+    fallback: { model: string; thinking: string } | null;
+    now: CodexRouteNow;
+    requests: { primary: number; fallback: number };
+  } | null;
+  pendingLogin: {
+    state: 'starting' | 'waiting' | 'proving';
+    verificationUri: string | null;
+    userCode: string | null;
+    expiresAt: string;
+  } | null;
+  proof: {
+    ok: boolean;
+    ms?: number;
+    why?: string;
+    at: string;
+  } | null;
+  lastError: {
+    message: string;
+    at: string;
+  } | null;
+};
+
+export type AdminOverview = {
+  providers: {
+    codex: CodexSnapshot;
+    opencodeGo: {
+      configured: boolean;
+      readable: boolean;
+      models: string[];
+    };
+  };
+  settings: {
+    voiceTranscripts: boolean;
+    voicePrompt: string;
+    defaultVoicePrompt: string;
+    custodianEnabled: boolean;
+    dreamsEnabled: boolean;
+    dreamMemory: string;
+  };
+  channels: {
+    web: {
+      enabled: true;
+      peopleCount: number;
+      voiceEnabled: boolean;
+    };
+    discord: {
+      configured: boolean;
+      allowedChannels: number;
+      voiceBridgeConnected: boolean;
+      inCall: boolean;
+    };
+    slack: {
+      configured: boolean;
+      connected: boolean;
+      allowedChannels: number;
+    };
+  };
+  automation: {
+    custodian: {
+      configured: boolean;
+      enabled: boolean;
+      surface: 'web' | 'slack' | null;
+      schedule: string;
+      canTrigger: boolean;
+    };
+    dreams: {
+      configured: boolean;
+      enabled: boolean;
+      surface: 'web' | 'slack' | null;
+      schedule: string;
+      canTrigger: boolean;
+    };
+  };
+  system: {
+    storeUp: boolean;
+    githubConfigured: boolean;
+    mcpServers: string[];
+    maxConcurrent: number;
+    maxSandboxes: number;
+    turnMinutes: number;
+    voiceModel: string;
+  };
+};
+
+export type EditableAdminSettings = {
+  voiceTranscripts?: boolean;
+  voicePrompt?: string;
+  custodianEnabled?: boolean;
+  dreamsEnabled?: boolean;
+  dreamMemory?: string;
+};

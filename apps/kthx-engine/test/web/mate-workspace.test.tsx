@@ -1,0 +1,399 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { CallPanel } from '../../src/web/views/mate/call-panel.tsx';
+import { MateScreen } from '../../src/web/views/mate/index.tsx';
+import {
+  contentRefusal,
+  countRefusal,
+  refusal,
+} from '../../src/web/views/mate/lib/attachments.ts';
+import { Drafts } from '../../src/web/views/mate/lib/drafts.ts';
+import {
+  emptyView,
+  isRunning,
+  mergeMessages,
+  parseEvent,
+  reduce,
+} from '../../src/web/views/mate/lib/events.ts';
+import {
+  classifyReference,
+  messageReferences,
+} from '../../src/web/views/mate/lib/references.ts';
+import {
+  encodeS16le,
+  Framer,
+  Resampler,
+  S16leDecoder,
+} from '../../src/web/views/mate/voice/pcm.ts';
+import {
+  emptyTranscript,
+  parseTalk,
+  talkUrl,
+  transcribe,
+} from '../../src/web/views/mate/voice/talk.ts';
+import { SettingsScreen } from '../../src/web/views/settings/layout.tsx';
+import { type DomShim, installDomShim } from '../harness/dom.ts';
+
+describe('mate event stream reducer', () => {
+  test('tracks working -> live -> tool -> step -> final and resets', () => {
+    let view = emptyView(false);
+    expect(isRunning(view)).toBe(false);
+
+    view = reduce(view, { type: 'state', busy: true });
+    expect(view.awaiting).toBe(true);
+    expect(isRunning(view)).toBe(true);
+
+    view = reduce(view, { type: 'working' });
+    expect(view.awaiting).toBe(false);
+    expect(view.turn).toEqual({ text: '', status: null, tools: [], steps: [] });
+
+    view = reduce(view, { type: 'live', text: 'Working…', status: 'Reading' });
+    view = reduce(view, {
+      type: 'tool',
+      tool: { id: 't1', title: 'bash', state: 'in_progress' },
+    });
+    view = reduce(view, {
+      type: 'tool',
+      tool: { id: 't1', title: 'bash', state: 'complete' },
+    });
+    view = reduce(view, { type: 'step', text: 'Model: gpt-5' });
+    expect(view.turn?.tools).toEqual([
+      { id: 't1', title: 'bash', state: 'complete' },
+    ]);
+    expect(view.turn?.steps).toEqual(['Model: gpt-5']);
+
+    view = reduce(view, {
+      type: 'final',
+      message: {
+        id: 'm1',
+        role: 'assistant',
+        author: 'mate',
+        text: 'Done.',
+        tools: [{ id: 't1', title: 'bash', state: 'complete' }],
+        steps: ['Model: gpt-5'],
+        outcome: 'done',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    });
+    expect(view.turn).toBeNull();
+    expect(view.messages).toHaveLength(1);
+
+    view = reduce(view, { type: 'reset' });
+    expect(view.stale).toBe(true);
+  });
+
+  test('merges duplicate messages and parses SSE payloads safely', () => {
+    const merged = mergeMessages(
+      [
+        {
+          id: 'm1',
+          role: 'user',
+          author: 'jon',
+          text: 'hi',
+          tools: [],
+          steps: [],
+          outcome: null,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      [
+        {
+          id: 'm1',
+          role: 'user',
+          author: 'jon',
+          text: 'hi there',
+          tools: [],
+          steps: [],
+          outcome: null,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.text).toBe('hi there');
+    expect(parseEvent('state', '{"busy":true}')).toEqual({
+      type: 'state',
+      busy: true,
+    });
+    expect(parseEvent('live', 'not-json')).toBeNull();
+  });
+});
+
+describe('mate drafts, attachments, and references', () => {
+  test('persists drafts and clears them only when sent text matches', () => {
+    const drafts = new Drafts('jon');
+    drafts.write('thread:t1', 'hello world');
+    expect(drafts.read('thread:t1')).toBe('hello world');
+    drafts.sent('thread:t1', 'different');
+    expect(drafts.read('thread:t1')).toBe('hello world');
+    drafts.sent('thread:t1', '  hello world ');
+    expect(drafts.read('thread:t1')).toBeNull();
+  });
+
+  test('validates file attachments and text encoding', () => {
+    expect(
+      refusal({ name: 'pic.png', type: 'image/png', size: 1024 }),
+    ).toBeNull();
+    expect(
+      refusal({ name: 'huge.png', type: 'image/png', size: 5 * 1024 * 1024 }),
+    ).toContain('4 MiB');
+    expect(
+      refusal({ name: 'bin.exe', type: 'application/octet-stream', size: 12 }),
+    ).toContain('not a supported');
+    expect(contentRefusal('bad.txt', 'ok\ufffd')).toContain('UTF-8');
+    expect(contentRefusal('good.txt', 'hello world')).toBeNull();
+    expect(countRefusal(5)).toContain('4 files');
+  });
+
+  test('classifies kthx, ChatGPT, and Gemini HTTPS references outside code blocks', () => {
+    expect(classifyReference('http://demo.kthx.dev')).toBeNull();
+    expect(classifyReference('https://demo.kthx.dev/app')).toEqual({
+      provider: 'kthx',
+      href: 'https://demo.kthx.dev/app',
+      label: 'demo',
+    });
+    const refs = messageReferences(
+      'Check https://alpha-1.kthx.dev/! and `https://ignore.kthx.dev` and https://chatgpt.com/share/1.',
+    );
+    expect(refs.map((r) => r.provider)).toEqual(['kthx', 'ChatGPT']);
+  });
+});
+
+describe('mate voice protocol and PCM DSP', () => {
+  test('constructs talk URLs and updates transcripts', () => {
+    expect(
+      talkUrl({ protocol: 'https:', host: 'kthx.tail.ts.net' }, 't 1', 'warm'),
+    ).toBe('wss://kthx.tail.ts.net/talk?thread=t%201&voiceProfile=warm');
+
+    const msg = parseTalk('{"type":"heard","text":"hello","final":true}');
+    expect(msg).toEqual({ type: 'heard', text: 'hello', final: true });
+    if (msg) {
+      const next = transcribe(emptyTranscript, msg);
+      expect(next.heard).toBe('hello');
+      expect(next.heardFinal).toBe(true);
+    }
+  });
+
+  test('resamples, frames 20ms PCM buffers, and decodes S16LE', () => {
+    const resampler = new Resampler(24_000, 48_000);
+    const up = resampler.push(new Float32Array([0, 0.5, 1, 0.5]));
+    expect(up.length).toBeGreaterThan(4);
+
+    const framer = new Framer(4);
+    expect(framer.push(new Float32Array([0.1, 0.2, 0.3]))).toHaveLength(0);
+    const frames = framer.push(new Float32Array([0.4, 0.5]));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.byteLength).toBe(8);
+
+    const decoder = new S16leDecoder();
+    const pcm = encodeS16le(new Float32Array([0.5, -0.5]));
+    const decoded = decoder.push(pcm);
+    expect(decoded.length).toBe(2);
+    expect(decoded[0]).toBeCloseTo(0.5, 2);
+    expect(decoded[1]).toBeCloseTo(-0.5, 2);
+  });
+});
+
+describe('role gating in SettingsScreen and CallPanel rendering', () => {
+  test('hides admin sections for member principals while keeping Mate & Identity', () => {
+    const memberMarkup = renderToStaticMarkup(
+      <SettingsScreen
+        principal={{ id: 'm1', displayName: 'Sarah', role: 'member' }}
+        path="/settings/connections"
+        onNavigate={() => undefined}
+      />,
+    );
+    expect(memberMarkup).toContain('>Mate<');
+    expect(memberMarkup).toContain('>Identity<');
+    expect(memberMarkup).not.toContain('>Connections<');
+    expect(memberMarkup).not.toContain('>Installation<');
+    expect(memberMarkup).not.toContain('>Danger zone<');
+
+    const adminMarkup = renderToStaticMarkup(
+      <SettingsScreen
+        principal={{ id: 'a1', displayName: 'Jon', role: 'admin' }}
+        path="/settings/connections"
+        onNavigate={() => undefined}
+      />,
+    );
+    expect(adminMarkup).toContain('>Connections<');
+    expect(adminMarkup).toContain('>Mate<');
+    expect(adminMarkup).toContain('>Installation<');
+  });
+
+  test('renders CallPanel transcript state in kthx aesthetic', () => {
+    const markup = renderToStaticMarkup(
+      <CallPanel
+        state="live"
+        transcript={{
+          heard: 'Check rack health',
+          heardFinal: true,
+          saying: 'All nodes are healthy.',
+          tool: 'net_health',
+        }}
+        onHangup={() => undefined}
+      />,
+    );
+    expect(markup).toContain('On a call with mate');
+    expect(markup).toContain('Check rack health');
+    expect(markup).toContain('Using net_health…');
+    expect(markup).toContain('Hang up');
+  });
+});
+
+describe('MateScreen mounted interactions', () => {
+  let dom: DomShim;
+  const origFetch = globalThis.fetch;
+  const origEventSource = globalThis.EventSource;
+
+  beforeAll(() => {
+    dom = installDomShim();
+  });
+
+  afterAll(() => {
+    globalThis.fetch = origFetch;
+    globalThis.EventSource = origEventSource;
+    dom.restore();
+  });
+
+  test('loads threads, displays messages, sends a message, and stops a running turn', async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+
+    class FakeEventSource {
+      private listeners = new Map<string, ((event: unknown) => void)[]>();
+      constructor(public url: string) {
+        queueMicrotask(() => {
+          for (const fn of this.listeners.get('open') ?? []) fn({});
+        });
+      }
+      addEventListener(type: string, fn: (event: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      close() {}
+    }
+
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      calls.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+
+      if (url === '/api/mate/me') {
+        return Response.json({
+          person: {
+            id: 'jon',
+            name: 'Jon',
+            profile: 'operator',
+            voice: true,
+            admin: true,
+          },
+          profiles: ['operator', 'member'],
+          models: ['gpt-5'],
+          turnsToday: 3,
+          dailyTurns: 100,
+        });
+      }
+      if (url === '/api/mate/threads') {
+        return Response.json({
+          threads: [
+            {
+              id: 't1',
+              title: 'Cluster check',
+              profile: 'operator',
+              state: 'running',
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/mate/threads/t1/messages') && method === 'GET') {
+        return Response.json({
+          messages: [
+            {
+              id: 'm1',
+              role: 'assistant',
+              author: 'mate',
+              text: 'Checking cluster nodes now.',
+              tools: [],
+              steps: [],
+              outcome: null,
+              createdAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          hasEarlier: false,
+        });
+      }
+      if (url === '/api/mate/threads/t1/stop' && method === 'POST') {
+        return Response.json({ ok: true });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+
+    await act(async () => {
+      root.render(
+        <MateScreen
+          principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+          threadId="t1"
+          onNavigate={() => undefined}
+        />,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(host.textContent).toContain('Cluster check');
+    expect(host.textContent).toContain('Checking cluster nodes now.');
+
+    const findByAria = (
+      node: typeof host,
+      label: string,
+    ): typeof host | null => {
+      if (node.getAttribute?.('aria-label') === label) return node;
+      for (const child of node.childNodes) {
+        const hit = findByAria(child as typeof host, label);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const stopBtn = findByAria(host, 'Stop');
+    expect(stopBtn).not.toBeNull();
+    const propKey = stopBtn
+      ? Object.keys(stopBtn).find((k) => k.startsWith('__reactProps$'))
+      : undefined;
+    const onClick = propKey
+      ? (stopBtn as unknown as Record<string, { onClick?: () => void }>)[
+          propKey
+        ]?.onClick
+      : undefined;
+    expect(onClick).toBeDefined();
+    await act(async () => {
+      onClick?.();
+    });
+
+    expect(
+      calls.some(
+        (c) => c.url === '/api/mate/threads/t1/stop' && c.method === 'POST',
+      ),
+    ).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

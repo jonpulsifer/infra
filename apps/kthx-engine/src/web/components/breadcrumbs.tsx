@@ -57,6 +57,18 @@ function trail(path: string): Crumb[] {
     return [{ label: developer, path }];
   }
 
+  if (head === 'mate') {
+    if (!rest[0]) return [{ label: 'Mate', path: '/mate' }];
+    let label = rest[0];
+    try {
+      label = decodeURIComponent(label);
+    } catch {}
+    return [
+      { label: 'Mate', path: '/mate' },
+      { label, path },
+    ];
+  }
+
   if (head === 'datastores') {
     return [{ label: 'Datastores', path: '/datastores' }];
   }

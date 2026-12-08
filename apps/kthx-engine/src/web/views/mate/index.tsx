@@ -1,0 +1,645 @@
+import {
+  Bot,
+  Hash,
+  Menu,
+  MessageSquarePlus,
+  Phone,
+  Settings,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Principal } from '../../../commands/types.ts';
+import { Badge, Dot } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
+import { ErrorState } from '../../ui/error-state.tsx';
+import { cn } from '../../ui/utils.ts';
+import { CallPanel } from './call-panel.tsx';
+import { Composer } from './composer.tsx';
+import { partitionThreads } from './lib/admin.ts';
+import { ApiError, api } from './lib/api.ts';
+import { Drafts } from './lib/drafts.ts';
+import { isRunning } from './lib/events.ts';
+import { ago } from './lib/time.ts';
+import type { Attachment, Me, Thread, UploadImage } from './lib/types.ts';
+import { useThreadView } from './lib/useThreadView.ts';
+import { MessageList } from './messages.tsx';
+import { Call, type CallState } from './voice/call.ts';
+import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
+
+type LoadState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly me: Me }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'failed'; readonly message: string };
+
+type CallView = {
+  readonly state: CallState;
+  readonly transcript: Transcript;
+};
+
+function placeholderThread(id: string): Thread {
+  return {
+    id,
+    title: '',
+    profile: '',
+    state: 'idle',
+    updatedAt: '',
+    ...(id.startsWith('slack:') ? { source: 'slack' as const } : {}),
+    ...(id.startsWith('discord:') ? { source: 'discord' as const } : {}),
+  };
+}
+
+export function MateScreen({
+  principal,
+  threadId,
+  onNavigate,
+}: {
+  readonly principal: Principal;
+  readonly threadId: string | null;
+  readonly onNavigate: (path: string) => void;
+}) {
+  const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
+
+  const fetchMe = useCallback(async () => {
+    try {
+      const me = await api.me();
+      setLoad({ kind: 'ready', me });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setLoad({ kind: 'refused' });
+      } else {
+        setLoad({
+          kind: 'failed',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchMe();
+  }, [fetchMe]);
+
+  if (load.kind === 'loading') {
+    return (
+      <div className="flex h-[calc(100dvh-3rem)] items-center justify-center p-6 text-sm text-muted-foreground">
+        Loading Mate workspace…
+      </div>
+    );
+  }
+
+  if (load.kind === 'refused') {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-16">
+        <ErrorState
+          title="Household sign-in required"
+          message={`You (${principal.displayName}) are not on mate’s household list yet.`}
+        />
+      </div>
+    );
+  }
+
+  if (load.kind === 'failed') {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-16">
+        <ErrorState
+          title="Mate cannot be reached"
+          message={load.message}
+          onRetry={() => void fetchMe()}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <MateWorkspace me={load.me} threadId={threadId} onNavigate={onNavigate} />
+  );
+}
+
+function MateWorkspace({
+  me,
+  threadId,
+  onNavigate,
+}: {
+  readonly me: Me;
+  readonly threadId: string | null;
+  readonly onNavigate: (path: string) => void;
+}) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [query, setQuery] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [profile, setProfile] = useState(me.person.profile);
+  const [model, setModel] = useState('');
+  const [voiceProfile, setVoiceProfile] = useState('');
+  const [sending, setSending] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [call, setCall] = useState<CallView | null>(null);
+  const callRef = useRef<Call | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
+
+  const current = threadId
+    ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
+    : null;
+  const slack = current?.source === 'slack';
+  const readOnly = Boolean(current?.source) && !slack;
+  const busy =
+    !current?.source &&
+    (current?.state === 'running' || current?.state === 'queued');
+
+  const refreshThreads = useCallback(async () => {
+    try {
+      const list = await api.threads();
+      setThreads(list);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    void refreshThreads();
+    const onFocus = () => void refreshThreads();
+    addEventListener('focus', onFocus);
+    return () => removeEventListener('focus', onFocus);
+  }, [refreshThreads]);
+
+  useEffect(() => {
+    return () => callRef.current?.hangup();
+  }, []);
+
+  const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
+    current?.id ?? null,
+    busy,
+    () => void refreshThreads(),
+    current?.source,
+  );
+  const running = isRunning(view);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [view.messages.length, view.turn?.text, threadId]);
+
+  const selectedModel =
+    model && me.models?.includes(model)
+      ? model
+      : (me.profileModels?.[profile] ?? me.models?.[0] ?? '');
+
+  const selectedVoiceProfile = me.voiceProfiles?.some(
+    ({ id }) => id === voiceProfile,
+  )
+    ? voiceProfile
+    : '';
+
+  const showFlash = useCallback((message: string) => {
+    setFlash(message);
+  }, []);
+
+  const handleSend = useCallback(
+    async ({
+      text,
+      attachments,
+      image,
+    }: {
+      text: string;
+      attachments: Attachment[];
+      image?: UploadImage;
+    }): Promise<boolean> => {
+      if (readOnly || sending) return false;
+      setSending(true);
+      setFlash(null);
+      try {
+        const body = {
+          text,
+          ...(attachments.length ? { attachments } : {}),
+          ...(image ? { image } : {}),
+        };
+        if (!current) {
+          const created = await api.createThread({
+            ...body,
+            ...(profile ? { profile } : {}),
+            ...(selectedModel ? { model: selectedModel } : {}),
+          });
+          setThreads((prev) => [
+            created,
+            ...prev.filter((item) => item.id !== created.id),
+          ]);
+          onNavigate(`/mate/${encodeURIComponent(created.id)}`);
+          return true;
+        }
+        if (!slack && !running) awaiting(true);
+        const sent = await api.send(current.id, body);
+        if (sent) add(sent);
+        void refreshThreads();
+        return true;
+      } catch (error) {
+        if (!running) awaiting(false);
+        showFlash(
+          error instanceof Error ? error.message : 'The message was not sent.',
+        );
+        return false;
+      } finally {
+        setSending(false);
+      }
+    },
+    [
+      readOnly,
+      sending,
+      current,
+      profile,
+      selectedModel,
+      onNavigate,
+      slack,
+      running,
+      awaiting,
+      add,
+      refreshThreads,
+      showFlash,
+    ],
+  );
+
+  const handleStop = useCallback(async () => {
+    if (!current || current.source) return;
+    try {
+      await api.stop(current.id);
+    } catch (error) {
+      showFlash(
+        error instanceof Error ? error.message : 'Could not stop the turn.',
+      );
+    }
+  }, [current, showFlash]);
+
+  const startCall = useCallback(() => {
+    if (callRef.current) return;
+    setFlash(null);
+    setCall({ state: 'connecting', transcript: emptyTranscript });
+    callRef.current = new Call(current?.id ?? null, selectedVoiceProfile, {
+      onState: (state, reason) => {
+        if (state === 'ended') {
+          callRef.current = null;
+          setCall(null);
+          if (reason && reason !== 'you hung up') showFlash(reason);
+          void refreshThreads();
+          return;
+        }
+        setCall((prev) => (prev ? { ...prev, state } : prev));
+      },
+      onMessage: (message) => {
+        if (message.type === 'ready') {
+          onNavigate(`/mate/${encodeURIComponent(message.thread)}`);
+          return;
+        }
+        setCall((prev) =>
+          prev
+            ? { ...prev, transcript: transcribe(prev.transcript, message) }
+            : prev,
+        );
+      },
+    });
+  }, [
+    current?.id,
+    selectedVoiceProfile,
+    onNavigate,
+    refreshThreads,
+    showFlash,
+  ]);
+
+  const matches = threads.filter((t) =>
+    [t.title || 'Untitled', t.summary, t.profile, t.source]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const { automation, conversations } = partitionThreads(matches);
+  const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
+
+  const selectThread = (t: Thread) => {
+    setDrawerOpen(false);
+    onNavigate(`/mate/${encodeURIComponent(t.id)}`);
+  };
+
+  const renderThreadButton = (t: Thread) => {
+    const active = t.id === current?.id;
+    return (
+      <button
+        key={t.id}
+        type="button"
+        aria-current={active ? 'page' : undefined}
+        onClick={() => selectThread(t)}
+        className={cn(
+          'flex w-full flex-col gap-0.5 rounded-sm border px-2.5 py-2 text-left transition-colors',
+          active
+            ? 'border-accent-line bg-accent-soft text-foreground'
+            : 'border-transparent hover:bg-secondary/60 text-subtle hover:text-foreground',
+        )}
+      >
+        <div className="flex items-center gap-1.5">
+          {t.source && (
+            <Hash
+              aria-hidden="true"
+              className="size-3 shrink-0 text-muted-foreground"
+            />
+          )}
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+            {t.title || 'Untitled'}
+          </span>
+          {(t.state === 'running' || t.state === 'queued') && (
+            <Dot pulse className="text-warning" />
+          )}
+        </div>
+        {t.summary && (
+          <p className="line-clamp-1 text-[11px] text-muted-foreground">
+            {t.summary}
+          </p>
+        )}
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {t.profile} · {ago(t.updatedAt)}
+        </span>
+      </button>
+    );
+  };
+
+  const threadRail = (
+    <div className="flex h-full flex-col bg-card">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+        <span className="font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+          Threads
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setDrawerOpen(false);
+            onNavigate('/mate');
+          }}
+        >
+          <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+          New thread
+        </Button>
+      </div>
+
+      <div className="p-2">
+        <input
+          type="search"
+          aria-label="Search threads"
+          placeholder="Search threads…"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none"
+        />
+      </div>
+
+      <nav
+        aria-label="Mate threads"
+        className="flex-1 space-y-3 overflow-y-auto px-2 pb-3"
+      >
+        {threads.length === 0 && (
+          <p className="px-2 py-4 text-xs text-muted-foreground">
+            No threads yet.
+          </p>
+        )}
+        {threads.length > 0 && matches.length === 0 && (
+          <p className="px-2 py-4 text-xs text-muted-foreground">
+            No matching threads.
+          </p>
+        )}
+        {automation.length > 0 && (
+          <div className="space-y-1">
+            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+              Automation
+            </h2>
+            {automation.map(renderThreadButton)}
+          </div>
+        )}
+        {conversations.length > 0 && (
+          <div className="space-y-1">
+            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+              Conversations
+            </h2>
+            {conversations.map(renderThreadButton)}
+          </div>
+        )}
+      </nav>
+
+      <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+        <button
+          type="button"
+          onClick={() => onNavigate('/settings/mate')}
+          className="inline-flex items-center gap-1.5 hover:text-foreground"
+        >
+          <Settings aria-hidden="true" className="size-3.5" />
+          <span>Mate settings</span>
+          {me.person.admin && me.fallback && (
+            <Dot
+              className="text-warning"
+              aria-label="Fallback routing active"
+            />
+          )}
+        </button>
+        {capped && (
+          <span
+            className="font-mono text-[11px]"
+            title="Turns used today (UTC)"
+          >
+            {me.turnsToday}/{me.dailyTurns}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const draftKey = current ? `thread:${current.id}` : 'new';
+
+  return (
+    <div className="relative flex h-[calc(100dvh-3rem)] overflow-hidden">
+      <aside className="hidden w-72 shrink-0 border-r border-border lg:flex lg:flex-col">
+        {threadRail}
+      </aside>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-panel">
+            <div className="flex items-center justify-between border-b border-border px-3 py-2">
+              <span className="font-mono text-caption uppercase text-muted-foreground">
+                Mate
+              </span>
+              <button
+                type="button"
+                aria-label="Close threads"
+                onClick={() => setDrawerOpen(false)}
+                className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+            {threadRail}
+          </aside>
+          <button
+            type="button"
+            aria-label="Dismiss threads"
+            onClick={() => setDrawerOpen(false)}
+            className="flex-1 bg-overlay"
+          />
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Open threads"
+              onClick={() => setDrawerOpen(true)}
+              className="size-8 lg:hidden"
+            >
+              <Menu aria-hidden="true" className="size-4" />
+            </Button>
+            <Bot aria-hidden="true" className="size-4 shrink-0 text-primary" />
+            <h1 className="truncate text-sm font-semibold">
+              {current ? current.title || 'Untitled thread' : 'New Mate thread'}
+            </h1>
+            {current && (
+              <Badge tone="idle">{current.profile || me.person.profile}</Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!current && me.profiles.length > 0 && (
+              <select
+                aria-label="Profile"
+                value={profile}
+                onChange={(event) => setProfile(event.target.value)}
+                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+              >
+                {me.profiles.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {!current && (me.models?.length ?? 0) > 0 && (
+              <select
+                aria-label="Model"
+                value={selectedModel}
+                onChange={(event) => setModel(event.target.value)}
+                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+              >
+                {me.models?.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {me.person.voice && (me.voiceProfiles?.length ?? 0) > 0 && (
+              <select
+                aria-label="Voice profile"
+                value={selectedVoiceProfile}
+                onChange={(event) => setVoiceProfile(event.target.value)}
+                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+              >
+                <option value="">Default voice</option>
+                {me.voiceProfiles?.map((vp) => (
+                  <option key={vp.id} value={vp.id}>
+                    {vp.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {me.person.voice && !call && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={startCall}
+              >
+                <Phone aria-hidden="true" className="size-3.5" />
+                Call
+              </Button>
+            )}
+          </div>
+        </header>
+
+        {call && (
+          <div className="shrink-0 border-b border-border px-4 py-2">
+            <CallPanel
+              state={call.state}
+              transcript={call.transcript}
+              onHangup={() => callRef.current?.hangup()}
+            />
+          </div>
+        )}
+
+        {flash && (
+          <div
+            role="alert"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/40 bg-destructive-soft px-4 py-2 text-xs text-destructive"
+          >
+            <span>{flash}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setFlash(null)}
+              className="text-destructive hover:opacity-80"
+            >
+              <X aria-hidden="true" className="size-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div
+          ref={viewportRef}
+          className="flex flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+        >
+          {hasEarlier && (
+            <div className="mb-4 flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void loadEarlier()}
+              >
+                Load earlier messages
+              </Button>
+            </div>
+          )}
+          <MessageList
+            view={view}
+            emptyLabel={
+              current
+                ? current.title || 'Mate thread'
+                : `Hi ${me.person.name.split(/\s+/)[0]}`
+            }
+          />
+        </div>
+
+        <div className="shrink-0 border-t border-border bg-background/95 px-4 py-3 sm:px-6">
+          <Composer
+            drafts={drafts}
+            draftKey={draftKey}
+            running={running}
+            sending={sending}
+            disabled={readOnly}
+            placeholder={
+              readOnly
+                ? 'Discord channel history is read-only'
+                : current
+                  ? 'Reply to mate…'
+                  : 'Ask mate…'
+            }
+            onSend={handleSend}
+            onStop={() => void handleStop()}
+            onError={showFlash}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
