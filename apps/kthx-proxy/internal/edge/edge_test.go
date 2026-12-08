@@ -1,0 +1,259 @@
+package edge
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/gcs"
+)
+
+type fakeStore struct {
+	mu       sync.Mutex
+	objects  map[string]*gcs.Object
+	statHits map[string]int
+	getHits  map[string]int
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{
+		objects:  make(map[string]*gcs.Object),
+		statHits: make(map[string]int),
+		getHits:  make(map[string]int),
+	}
+}
+
+func (f *fakeStore) put(bucket, object, body, contentType, generation string, meta map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := bucket + "/" + object
+	f.objects[key] = &gcs.Object{
+		ObjectMeta: gcs.ObjectMeta{
+			Name:        object,
+			ContentType: contentType,
+			Generation:  generation,
+			Size:        int64(len(body)),
+			Metadata:    meta,
+		},
+		Body: []byte(body),
+	}
+}
+
+func (f *fakeStore) Stat(_ context.Context, bucket, object string) (*gcs.ObjectMeta, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := bucket + "/" + object
+	f.statHits[key]++
+	obj, ok := f.objects[key]
+	if !ok {
+		return nil, gcs.ErrNotFound
+	}
+	copyMeta := obj.ObjectMeta
+	return &copyMeta, nil
+}
+
+func (f *fakeStore) Get(_ context.Context, bucket, object string) (*gcs.Object, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := bucket + "/" + object
+	f.getHits[key]++
+	obj, ok := f.objects[key]
+	if !ok {
+		return nil, gcs.ErrNotFound
+	}
+	return obj, nil
+}
+
+func mintCookieValue(key, site, id, name string, exp int64) string {
+	rawPayload, _ := json.Marshal(map[string]any{
+		"s":  site,
+		"id": id,
+		"n":  name,
+		"e":  exp,
+	})
+	payload := base64.RawURLEncoding.EncodeToString(rawPayload)
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte("hh:" + payload))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return payload + "." + sig
+}
+
+func TestEdgeStaticCacheAndPreview(t *testing.T) {
+	store := newFakeStore()
+	store.put("bkt", "demo/.kthx", "{}", "application/json", "1", map[string]string{
+		"kthx-visibility": "unlisted",
+	})
+	store.put("bkt", "demo/index.html", "<h1>hello</h1>", "text/html; charset=utf-8", "10", nil)
+	store.put("bkt", "demo/sub/index.html", "<h1>sub</h1>", "text/html; charset=utf-8", "11", nil)
+	store.put("bkt", "demo/404.html", "<h1>custom 404</h1>", "text/html; charset=utf-8", "12", nil)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	now := time.Unix(1_700_000_000, 0)
+	h := NewHandler(Config{
+		Zone:         "kthx.dev",
+		SitesBucket:  "bkt",
+		KthxUpstream: upURL,
+		Store:        store,
+		MeKey:        "current-key",
+		MarkerTTL:    5 * time.Second,
+		Now:          func() time.Time { return now },
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/healthz", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
+		t.Fatalf("unexpected healthz: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://other.invalid/", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown host, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/.kthx", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for dotfile, got %d", rec.Code)
+	}
+
+	for range 2 {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "<h1>hello</h1>" {
+			t.Fatalf("unexpected root response: %d %q", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("X-Frame-Options") != "" {
+			t.Fatalf("expected no X-Frame-Options header, got %q", rec.Header().Get("X-Frame-Options"))
+		}
+		if rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("expected no-cache, got %q", rec.Header().Get("Cache-Control"))
+		}
+	}
+	if store.statHits["bkt/demo/.kthx"] != 1 || store.getHits["bkt/demo/index.html"] != 1 {
+		t.Fatalf("expected cached marker/object hits=1, got stat=%d get=%d", store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"])
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/?_preview=123", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected preview response: %d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	if store.statHits["bkt/demo/.kthx"] != 2 || store.getHits["bkt/demo/index.html"] != 2 {
+		t.Fatalf("expected _preview bypass, got stat=%d get=%d", store.statHits["bkt/demo/.kthx"], store.getHits["bkt/demo/index.html"])
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/sub/", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "<h1>sub</h1>" {
+		t.Fatalf("unexpected sub/ response: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/missing", nil))
+	if rec.Code != http.StatusNotFound || rec.Body.String() != "<h1>custom 404</h1>" {
+		t.Fatalf("expected custom 404, got %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEdgeAPIProxyAndHouseholdGate(t *testing.T) {
+	store := newFakeStore()
+	store.put("bkt", "priv/.kthx", "{}", "application/json", "5", map[string]string{
+		"kthx-visibility": "household",
+	})
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/ai":
+			if r.Host != "priv.kthx.dev" || r.Header.Get("CF-Connecting-IP") != "198.51.100.1" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("data: ok\n\n"))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		case strings.HasPrefix(r.URL.Path, "/_internal/private-site/priv/"):
+			if r.Header.Get("CF-Connecting-IP") != "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			c, err := r.Cookie(HouseholdCookieName)
+			if err != nil || c.Value == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Cache-Control", "private, no-store")
+			_, _ = io.WriteString(w, "private:"+r.URL.Path)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	now := time.Unix(1_700_000_000, 0)
+	h := NewHandler(Config{
+		Zone:          "kthx.dev",
+		SitesBucket:   "bkt",
+		KthxUpstream:  upURL,
+		Store:         store,
+		MeKey:         "new-key",
+		MePreviousKey: "old-key",
+		Now:           func() time.Time { return now },
+	})
+
+	apiReq := httptest.NewRequest(http.MethodPost, "http://edge/api/ai", strings.NewReader(`{}`))
+	apiReq.Host = "priv.kthx.dev"
+	apiReq.Header.Set("CF-Connecting-IP", "198.51.100.1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, apiReq)
+	if rec.Code != http.StatusOK || rec.Body.String() != "data: ok\n\n" {
+		t.Fatalf("unexpected api proxy response: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/app/", nil))
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected 401 no-store for household site without cookie, got %d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+
+	wrongSiteReq := httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/", nil)
+	wrongSiteReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("new-key", "other", "u1", "Jon", now.Unix()+60)})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, wrongSiteReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong site cookie, got %d", rec.Code)
+	}
+
+	validReq := httptest.NewRequest(http.MethodGet, "http://priv.kthx.dev/sub/index.html", nil)
+	validReq.Header.Set("CF-Connecting-IP", "198.51.100.1")
+	validReq.AddCookie(&http.Cookie{Name: HouseholdCookieName, Value: mintCookieValue("old-key", "priv", "u1", "Jon", now.Unix()+60)})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, validReq)
+	if rec.Code != http.StatusOK || rec.Body.String() != "private:/_internal/private-site/priv/sub/index.html" {
+		t.Fatalf("unexpected private site response: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("X-Frame-Options") != "" {
+		t.Fatalf("expected X-Frame-Options stripped, got %q", rec.Header().Get("X-Frame-Options"))
+	}
+}

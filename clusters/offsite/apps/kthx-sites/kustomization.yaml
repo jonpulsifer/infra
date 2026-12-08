@@ -4,13 +4,9 @@ kind: Kustomization
 namespace: kthx-sites
 resources:
   - namespace.yaml
+  - external-secret.yaml
   - gcp-credentials.yaml
   - service.yaml
   - deployment.yaml
   - httproute.yaml
   - networkpolicy.yaml
-configMapGenerator:
-  - name: kthx-sites-nginx
-    files:
-      - nginx.conf
-      - proxy.conf

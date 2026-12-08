@@ -6,6 +6,7 @@ import {
   type GcsObjectInfo,
   isPreconditionFailure,
   listGcsObjects,
+  readGcsBytes,
   removeGcsObject,
   statGcsObject,
   writeGcsObject,
@@ -15,6 +16,15 @@ import { contentType } from './mime.ts';
 export const MARKER = '.kthx';
 export const OWNER_KEY = 'kthx-owner';
 export const DEPLOYED_KEY = 'kthx-deployed';
+export const VISIBILITY_KEY = 'kthx-visibility';
+
+export type SiteVisibility = 'public' | 'unlisted' | 'household';
+
+export function parseVisibility(raw: string | undefined): SiteVisibility {
+  const value = raw?.trim().toLowerCase();
+  if (value === 'unlisted' || value === 'household') return value;
+  return 'public';
+}
 
 export const FILE_CACHE_CONTROL = 'no-cache';
 
@@ -31,6 +41,7 @@ export interface Marker {
   readonly deployed: string | null;
   readonly written: string | null;
   readonly generation: string;
+  readonly visibility: SiteVisibility;
 }
 
 export const markerName = (name: string): string => `${name}/${MARKER}`;
@@ -42,6 +53,7 @@ export function markerOf(name: string, object: GcsObjectInfo): Marker {
     deployed: object.metadata[DEPLOYED_KEY] ?? null,
     written: object.timeCreated ?? object.updated,
     generation: object.generation,
+    visibility: parseVisibility(object.metadata[VISIBILITY_KEY]),
   };
 }
 
@@ -74,6 +86,7 @@ export async function writeMarker(
   owner: string,
   ifGenerationMatch: string | number,
   deployed = new Date(),
+  visibility: SiteVisibility = 'public',
 ): Promise<Marker> {
   const object = await writeGcsObject({
     bucketName: bucket.bucketName,
@@ -84,6 +97,7 @@ export async function writeMarker(
     metadata: {
       [OWNER_KEY]: owner.trim().toLowerCase(),
       [DEPLOYED_KEY]: deployed.toISOString(),
+      [VISIBILITY_KEY]: visibility,
     },
     ifGenerationMatch,
   });
@@ -94,9 +108,10 @@ export async function claimMarker(
   bucket: Bucket,
   name: string,
   owner: string,
+  visibility: SiteVisibility = 'public',
 ): Promise<Marker | null> {
   try {
-    return await writeMarker(bucket, name, owner, 0);
+    return await writeMarker(bucket, name, owner, 0, new Date(), visibility);
   } catch (cause) {
     if (isPreconditionFailure(cause)) return null;
     throw cause;
@@ -128,6 +143,7 @@ export async function syncSite(
   owner: string,
   generation: string,
   onUpload: (path: string) => void = () => {},
+  visibility: SiteVisibility = 'public',
 ): Promise<Synced> {
   const prefix = `${name}/`;
   const remote = new Map<string, string | null>();
@@ -185,7 +201,14 @@ export async function syncSite(
 
   let marker: Marker;
   try {
-    marker = await writeMarker(bucket, name, owner, generation);
+    marker = await writeMarker(
+      bucket,
+      name,
+      owner,
+      generation,
+      new Date(),
+      visibility,
+    );
   } catch (cause) {
     if (isPreconditionFailure(cause)) {
       throw new SiteRaced(
@@ -209,6 +232,44 @@ export function removeSite(bucket: Bucket, name: string): Promise<number> {
     prefix: `${name}/`,
     last: markerName(name),
   });
+}
+
+export async function readSiteObject(
+  bucket: Bucket,
+  name: string,
+  path: string,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  return readGcsBytes({
+    bucketName: bucket.bucketName,
+    objectName: `${name}/${path}`,
+    auth: bucket.auth,
+    maxBytes,
+  });
+}
+
+export async function clearSiteObjects(
+  bucket: Bucket,
+  name: string,
+): Promise<void> {
+  const prefix = `${name}/`;
+  const objects = await listGcsObjects({
+    bucketName: bucket.bucketName,
+    auth: bucket.auth,
+    prefix,
+  });
+  const targets = objects.filter((object) => object.name !== markerName(name));
+  for (let at = 0; at < targets.length; at += UPLOAD_WIDTH) {
+    await Promise.all(
+      targets.slice(at, at + UPLOAD_WIDTH).map((object) =>
+        removeGcsObject({
+          bucketName: bucket.bucketName,
+          objectName: object.name,
+          auth: bucket.auth,
+        }),
+      ),
+    );
+  }
 }
 
 export { GcsError, isPreconditionFailure };

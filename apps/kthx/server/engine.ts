@@ -75,7 +75,10 @@ export class EngineKeys {
     void this.#load();
   }
 
-  async verify(bearer: string | null): Promise<Verdict> {
+  async verify(
+    bearer: string | null,
+    allowedSubjects?: readonly string[],
+  ): Promise<Verdict> {
     if (bearer === null) return refused('bearer');
     const [head, body, signature, extra] = bearer.split('.');
     if (
@@ -118,9 +121,12 @@ export class EngineKeys {
     const now = this.#now() / 1000;
     const { aud, exp, nbf } = claims;
     const audiences = Array.isArray(aud) ? aud : [aud];
+    const subjects = allowedSubjects ?? [this.#engine.subject];
     if (claims.iss !== this.#engine.issuer) return refused('iss', seen);
     if (!audiences.includes(this.#engine.audience)) return refused('aud', seen);
-    if (claims.sub !== this.#engine.subject) return refused('sub', seen);
+    if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
+      return refused('sub', seen);
+    }
     if (typeof exp !== 'number' || exp <= now - SKEW_SECONDS) {
       return refused('exp', seen);
     }

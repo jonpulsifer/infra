@@ -26,10 +26,17 @@ import {
   siteUrl,
 } from './http.ts';
 import { looksLikeJwt, verifyIdToken } from './identity.ts';
+import { internalSitesApi, servePrivateSite } from './internal-sites.ts';
 import { spendAll, writes } from './limits.ts';
 import { Sites } from './markers.ts';
 import { mcpApi } from './mcp.ts';
-import { type Me, meOf } from './me.ts';
+import {
+  householdCookie,
+  householdPersonOf,
+  type Me,
+  meOf,
+  verifyHandoffToken,
+} from './me.ts';
 import { decodePath, faviconResponse, notHere } from './pages.ts';
 import { Pg } from './pg.ts';
 import { type SocketData, socketsFull, websocket } from './realtime.ts';
@@ -309,12 +316,68 @@ async function siteApi(
       'public, max-age=300',
     );
   }
+  if (path === '/api/auth/handoff') {
+    if (!read) return refuse('METHOD_NOT_ALLOWED', ctx.id);
+    const url = new URL(request.url);
+    const token = url.searchParams.get('token')?.trim() ?? '';
+    const person = verifyHandoffToken(
+      ctx.config.meKey,
+      name,
+      token,
+      Date.now(),
+      ctx.config.mePreviousKey,
+    );
+    if (person === null) return refuse('UNAUTHENTICATED', ctx.id);
+    const rawNext = url.searchParams.get('next') ?? '/';
+    const next =
+      rawNext.startsWith('/') &&
+      !rawNext.startsWith('//') &&
+      !rawNext.includes('\\')
+        ? rawNext
+        : '/';
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: next,
+        'set-cookie': householdCookie(ctx.config.meKey, name, person),
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-request-id': ctx.id,
+      },
+    });
+  }
 
   if (path === '/files' || path.startsWith('/files/')) {
+    if (
+      marker.visibility === 'household' &&
+      !(await opensSite(ctx, marker)) &&
+      householdPersonOf(
+        request,
+        name,
+        ctx.config.meKey,
+        ctx.config.mePreviousKey,
+      ) === null
+    ) {
+      return refuse('UNAUTHENTICATED', ctx.id);
+    }
     return serveFile(request, ctx, name, path);
   }
 
   const owner = await opensSite(ctx, marker);
+  const householdPerson = householdPersonOf(
+    request,
+    name,
+    ctx.config.meKey,
+    ctx.config.mePreviousKey,
+  );
+  if (
+    marker.visibility === 'household' &&
+    path !== '/api/me' &&
+    !owner &&
+    householdPerson === null
+  ) {
+    return refuse('UNAUTHENTICATED', ctx.id);
+  }
   const guarded = request.method !== 'GET' || path === '/api/ws';
   if (guarded && !owner && !sameOrigin(request, ctx.host, ctx.port)) {
     return refuse('FORBIDDEN', ctx.id);
@@ -363,6 +426,7 @@ async function siteApi(
         {
           id: me.id,
           site: { name, url: siteUrl(ctx.config.zone, name, ctx.port) },
+          ...(householdPerson === null ? {} : { person: householdPerson }),
         },
         ctx.id,
       ),
@@ -480,9 +544,23 @@ export function handler(
     const id = requestId();
     const host = hostOf(request);
     const caller = callerOf(request, server, config, host);
-    const name = caller.door === 'public' ? siteOf(host, config.zone) : '';
+    const path = decodePath(request.url);
+    const isInternalSites =
+      path !== null &&
+      (path === '/api/internal/sites' ||
+        path.startsWith('/api/internal/sites/'));
+    const isPrivateSite = path?.startsWith('/_internal/private-site/') ?? false;
+    const name =
+      isInternalSites || isPrivateSite
+        ? ''
+        : caller.door === 'public'
+          ? siteOf(host, config.zone)
+          : '';
     if (name === null) return refuse('NOT_FOUND', id);
-    if (caller.door !== 'public' && request.headers.has('cf-connecting-ip')) {
+    if (
+      (caller.door !== 'public' || isInternalSites || isPrivateSite) &&
+      request.headers.has('cf-connecting-ip')
+    ) {
       return refuse('NOT_FOUND', id);
     }
 
@@ -510,7 +588,6 @@ export function handler(
       engine,
       identity,
     };
-    const path = decodePath(request.url);
     if (path === null) {
       return name === ''
         ? refuse('NOT_FOUND', id)
@@ -518,6 +595,12 @@ export function handler(
     }
 
     try {
+      if (isInternalSites) {
+        return await internalSitesApi(request, ctx, path.split('/'));
+      }
+      if (isPrivateSite) {
+        return await servePrivateSite(request, ctx, path.split('/'));
+      }
       return name === ''
         ? await apex(request, ctx, path)
         : await site(request, ctx, name, path);

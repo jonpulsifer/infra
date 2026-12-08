@@ -9,11 +9,14 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/console"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/edge"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/gcs"
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
 )
@@ -28,8 +31,7 @@ func main() {
 	case "console":
 		runConsole(logger)
 	case "edge":
-		logger.Error("edge mode is not implemented yet")
-		os.Exit(2)
+		runEdge(logger)
 	default:
 		logger.Error("unknown proxy mode", "mode", *mode)
 		os.Exit(2)
@@ -90,6 +92,58 @@ func runConsole(logger *slog.Logger) {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost)
+	serveWithShutdown(ctx, srv, logger)
+}
+
+func runEdge(logger *slog.Logger) {
+	listenAddr := envOr("LISTEN_ADDR", ":8080")
+	zone := envOr("KTHX_ZONE", "kthx.dev")
+	bucket := envOr("KTHX_SITES_BUCKET", "bluenose-kthx-sites")
+	kthxURL := mustParseURL(logger, "KTHX_UPSTREAM", envOr("KTHX_UPSTREAM", "http://kthx.kthx.svc.cluster.local:8080"))
+	meKey := strings.TrimSpace(os.Getenv("KTHX_ME_KEY"))
+	mePrevKey := strings.TrimSpace(os.Getenv("KTHX_ME_KEY_PREVIOUS"))
+	cacheBytes := 64 << 20
+	if raw := strings.TrimSpace(os.Getenv("CACHE_MAX_BYTES")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			logger.Error("invalid CACHE_MAX_BYTES", "value", raw, "error", err)
+			os.Exit(1)
+		}
+		cacheBytes = parsed
+	}
+
+	store, err := gcs.NewClientFromEnv(nil)
+	if err != nil {
+		logger.Error("failed to initialize GCS reader", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	handler := edge.NewHandler(edge.Config{
+		Zone:          zone,
+		SitesBucket:   bucket,
+		KthxUpstream:  kthxURL,
+		Store:         store,
+		MeKey:         meKey,
+		MePreviousKey: mePrevKey,
+		CacheBytes:    cacheBytes,
+		Logger:        logger,
+	})
+
+	srv := &http.Server{
+		Addr:              listenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	logger.Info("kthx-proxy listening", "mode", "edge", "addr", listenAddr, "zone", zone, "bucket", bucket)
+	serveWithShutdown(ctx, srv, logger)
+}
+
+func serveWithShutdown(ctx context.Context, srv *http.Server, logger *slog.Logger) {
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -97,7 +151,6 @@ func runConsole(logger *slog.Logger) {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("server exited", "error", err)
 		os.Exit(1)

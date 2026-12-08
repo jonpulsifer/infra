@@ -7,6 +7,11 @@ metadata:
     app.kubernetes.io/name: kthx-sites
 spec:
   replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: kthx-sites
@@ -17,64 +22,41 @@ spec:
     spec:
       serviceAccountName: kthx-sites
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: 15
       nodeSelector:
         kubernetes.io/hostname: oldschool
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-        - name: gcsfuse
-          image: ghcr.io/jonpulsifer/gcsfuse:latest@sha256:aa84353de295b02ace901499e082d4b0123150ac2e1b37db929038f7fa7eb633
-          env:
-            - name: BUCKET
-              value: bluenose-kthx-sites
-            - name: MOUNT
-              value: /sites/bucket
-            - name: GOOGLE_APPLICATION_CREDENTIALS
-              value: /var/run/secrets/gcp/gcp-credentials.json
-          securityContext:
-            privileged: true
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - sh
-                  - -c
-                  - |
-                    for i in 1 2 3 4 5 6 7 8 9 10; do
-                      fusermount3 -u /sites/bucket && exit 0
-                      sleep 2
-                    done
-                    fusermount3 -uz /sites/bucket
-          startupProbe:
-            exec:
-              command: [mountpoint, -q, /sites/bucket]
-            periodSeconds: 2
-            failureThreshold: 30
-          readinessProbe:
-            exec:
-              command: [mountpoint, -q, /sites/bucket]
-            periodSeconds: 10
-          resources:
-            requests:
-              cpu: 25m
-              memory: 64Mi
-            limits:
-              memory: 512Mi
-          volumeMounts:
-            - name: sites
-              mountPath: /sites
-              mountPropagation: Bidirectional
-            - name: gcp-federation
-              mountPath: /var/run/secrets/gcp
-              readOnly: true
-        - name: nginx
-          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+        - name: kthx-proxy
+          image: ghcr.io/jonpulsifer/kthx-proxy:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mode=edge
           ports:
             - name: http
               containerPort: 8080
+              protocol: TCP
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: KTHX_ZONE
+              value: kthx.dev
+            - name: KTHX_SITES_BUCKET
+              value: bluenose-kthx-sites
+            - name: KTHX_UPSTREAM
+              value: http://kthx.kthx.svc.cluster.local:8080
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: /var/run/secrets/gcp/gcp-credentials.json
+          envFrom:
+            - secretRef:
+                name: kthx-sites-env
           securityContext:
             runAsNonRoot: true
-            runAsUser: 101
-            runAsGroup: 101
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -84,12 +66,13 @@ spec:
               type: RuntimeDefault
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: http
             periodSeconds: 5
             failureThreshold: 2
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: http
             periodSeconds: 20
           resources:
@@ -97,30 +80,12 @@ spec:
               cpu: 25m
               memory: 32Mi
             limits:
-              memory: 128Mi
+              memory: 192Mi
           volumeMounts:
-            - name: sites
-              mountPath: /sites
+            - name: gcp-federation
+              mountPath: /var/run/secrets/gcp
               readOnly: true
-              mountPropagation: HostToContainer
-            - name: nginx-conf
-              mountPath: /etc/nginx/nginx.conf
-              subPath: nginx.conf
-              readOnly: true
-            - name: nginx-conf
-              mountPath: /etc/nginx/proxy.conf
-              subPath: proxy.conf
-              readOnly: true
-            - name: tmp
-              mountPath: /tmp
       volumes:
-        - name: sites
-          emptyDir: {}
-        - name: tmp
-          emptyDir: {}
-        - name: nginx-conf
-          configMap:
-            name: kthx-sites-nginx
         - name: gcp-federation
           projected:
             sources:

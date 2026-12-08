@@ -1,0 +1,863 @@
+import { listGcsObjects, writeGcsObject } from '@repo/archive/gcs';
+import {
+  clearSiteObjects,
+  FILE_CACHE_CONTROL,
+  MARKER,
+  type Marker,
+  readSiteObject,
+  type SiteFile,
+  SiteRaced,
+  type SiteVisibility,
+  writeMarker,
+} from './bucket.ts';
+import { bodyOf, dbApi, isPlainObject } from './documents.ts';
+import { logCause, ok, refuse, siteUrl } from './http.ts';
+import { householdPersonOf, mintHandoffToken } from './me.ts';
+import { contentType } from './mime.ts';
+import { nameProblem } from './names.ts';
+import { notHere } from './pages.ts';
+import {
+  type Ctx,
+  deleteSite,
+  ensureSite,
+  nameStanding,
+  opensZone,
+} from './sites.ts';
+
+const MAX_DEPLOY_FILES = 2000;
+const MAX_DEPLOY_BYTES = 32 * 1024 * 1024;
+const MAX_READ_BYTES = 2 * 1024 * 1024;
+const MAX_INTERNAL_BODY = MAX_DEPLOY_BYTES + 1024 * 1024;
+const PRIVATE_PREFIX = 'private-sites';
+
+const ADJECTIVES = [
+  'amber',
+  'brisk',
+  'calm',
+  'clear',
+  'crisp',
+  'dusk',
+  'fresh',
+  'glow',
+  'lunar',
+  'mist',
+  'neon',
+  'quick',
+  'solar',
+  'swift',
+  'vivid',
+] as const;
+
+const NOUNS = [
+  'anchor',
+  'beacon',
+  'brook',
+  'comet',
+  'fjord',
+  'harbor',
+  'lantern',
+  'meadow',
+  'orbit',
+  'pebble',
+  'pulse',
+  'raven',
+  'ridge',
+  'spark',
+  'summit',
+] as const;
+
+function randomSiteName(): string {
+  const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]!;
+  const noun = NOUNS[Math.floor(Math.random() * NOUNS.length)]!;
+  const num = 10 + Math.floor(Math.random() * 90);
+  return `${adj}-${noun}-${num}`;
+}
+
+function bearerFrom(request: Request): string | null {
+  const raw =
+    request.headers.get('x-kthx-proxy-auth') ??
+    request.headers.get('authorization');
+  if (!raw) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
+  return match?.[1] ?? null;
+}
+
+export async function verifyInternalCaller(
+  request: Request,
+  ctx: Ctx,
+): Promise<boolean> {
+  if (ctx.engine === null) return false;
+  const bearer = bearerFrom(request);
+  if (bearer === null) return false;
+  const verdict = await ctx.engine.verify(bearer, ctx.config.internalSubjects);
+  return verdict.ok;
+}
+
+function cleanRelativePath(raw: string): string | null {
+  const normalized = raw.replaceAll('\\', '/').replace(/^\/+/, '');
+  if (!normalized || normalized.length > 512) return null;
+  const parts = normalized.split('/');
+  if (
+    parts.some(
+      (seg) => !seg || seg === '.' || seg === '..' || seg.startsWith('.'),
+    )
+  ) {
+    return null;
+  }
+  if (
+    parts[0] === 'node_modules' ||
+    parts[0] === 'api' ||
+    parts[0] === 'files'
+  ) {
+    return null;
+  }
+  if (normalized === 'kthx.json' || normalized === MARKER) return null;
+  return normalized;
+}
+
+function parseVisibilityInput(raw: unknown): SiteVisibility | null {
+  if (raw === 'public' || raw === 'unlisted' || raw === 'household') return raw;
+  return null;
+}
+
+interface ParsedFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+function parseFilesInput(raw: unknown): ParsedFile[] | null {
+  if (!Array.isArray(raw)) return null;
+  if (raw.length > MAX_DEPLOY_FILES) return null;
+  const seen = new Set<string>();
+  const out: ParsedFile[] = [];
+  let total = 0;
+  for (const item of raw) {
+    if (!isPlainObject(item)) return null;
+    if (typeof item.path !== 'string' || typeof item.content !== 'string') {
+      return null;
+    }
+    const path = cleanRelativePath(item.path);
+    if (path === null || seen.has(path)) return null;
+    seen.add(path);
+    const encoding = item.encoding === 'base64' ? 'base64' : 'utf8';
+    const bytes =
+      encoding === 'base64'
+        ? new Uint8Array(Buffer.from(item.content, 'base64'))
+        : new TextEncoder().encode(item.content);
+    total += bytes.byteLength;
+    if (total > MAX_DEPLOY_BYTES) return null;
+    out.push({ path, bytes });
+  }
+  return out;
+}
+
+function privateObjectName(site: string, path: string): string {
+  return `${PRIVATE_PREFIX}/${site}/${path}`;
+}
+
+async function listActiveFiles(
+  ctx: Ctx,
+  marker: Marker,
+): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>();
+  if (marker.visibility === 'household') {
+    const prefix = `${PRIVATE_PREFIX}/${marker.name}/`;
+    const names = (await ctx.depot.list?.(prefix)) ?? [];
+    for (const objectName of names) {
+      const path = objectName.slice(prefix.length);
+      const stream = await ctx.depot.open(objectName, MAX_READ_BYTES);
+      if (stream === null) continue;
+      files.set(path, new Uint8Array(await new Response(stream).arrayBuffer()));
+    }
+    return files;
+  }
+
+  const prefix = `${marker.name}/`;
+  const objects = await listGcsObjects({
+    bucketName: ctx.sites.bucket.bucketName,
+    auth: ctx.sites.bucket.auth,
+    prefix,
+  });
+  for (const object of objects) {
+    const path = object.name.slice(prefix.length);
+    if (path === MARKER) continue;
+    const bytes = await readSiteObject(
+      ctx.sites.bucket,
+      marker.name,
+      path,
+      MAX_READ_BYTES,
+    );
+    if (bytes !== null) files.set(path, bytes);
+  }
+  return files;
+}
+
+async function writePrivateFiles(
+  ctx: Ctx,
+  name: string,
+  files: readonly SiteFile[],
+  deleteMissing: boolean,
+): Promise<{ uploaded: string[]; deleted: string[] }> {
+  const prefix = `${PRIVATE_PREFIX}/${name}/`;
+  const existing = new Set(
+    ((await ctx.depot.list?.(prefix)) ?? []).map((one) =>
+      one.slice(prefix.length),
+    ),
+  );
+  const uploaded: string[] = [];
+  for (const file of files) {
+    await ctx.depot.put(privateObjectName(name, file.path), file.bytes);
+    uploaded.push(file.path);
+  }
+  const deleted: string[] = [];
+  if (deleteMissing) {
+    const wanted = new Set(files.map((one) => one.path));
+    for (const path of existing) {
+      if (!wanted.has(path)) {
+        await ctx.depot.delete(privateObjectName(name, path));
+        deleted.push(path);
+      }
+    }
+  }
+  return { uploaded, deleted };
+}
+
+async function writePublicFiles(
+  ctx: Ctx,
+  name: string,
+  files: readonly SiteFile[],
+  deleteMissing: boolean,
+  marker: Marker,
+): Promise<{ uploaded: string[]; deleted: string[]; marker: Marker }> {
+  if (deleteMissing) {
+    const synced = await ctx.sites.publish(
+      name,
+      files,
+      marker.owner,
+      marker.generation,
+      marker.visibility,
+    );
+    return {
+      uploaded: [...synced.uploaded],
+      deleted: [...synced.deleted],
+      marker: synced.marker,
+    };
+  }
+
+  const isHtml = (path: string) => /\.html?$/i.test(path);
+  const ordered = [
+    ...files.filter((file) => !isHtml(file.path)),
+    ...files.filter((file) => isHtml(file.path)),
+  ];
+  for (const file of ordered) {
+    await writeGcsObject({
+      bucketName: ctx.sites.bucket.bucketName,
+      objectName: `${name}/${file.path}`,
+      auth: ctx.sites.bucket.auth,
+      bytes: file.bytes,
+      contentType: contentType(file.path),
+      cacheControl: FILE_CACHE_CONTROL,
+    });
+  }
+  const updated = await writeMarker(
+    ctx.sites.bucket,
+    name,
+    marker.owner,
+    marker.generation,
+    new Date(),
+    marker.visibility,
+  );
+  ctx.sites.forget(name);
+  return {
+    uploaded: ordered.map((file) => file.path),
+    deleted: [],
+    marker: updated,
+  };
+}
+
+function actingOwner(request: Request): string | null {
+  return (
+    request.headers.get('x-kthx-owner-login')?.trim().toLowerCase() || null
+  );
+}
+
+function isActingAdmin(request: Request, ctx: Ctx, owner: string): boolean {
+  if (request.headers.get('x-kthx-role')?.trim().toLowerCase() === 'admin') {
+    return true;
+  }
+  return ctx.config.adminLogins.includes(owner);
+}
+
+function ownsOrAdmin(
+  request: Request,
+  ctx: Ctx,
+  marker: Marker,
+  login: string,
+): boolean {
+  return marker.owner === login || isActingAdmin(request, ctx, login);
+}
+
+export async function internalSitesApi(
+  request: Request,
+  ctx: Ctx,
+  segments: readonly string[],
+): Promise<Response> {
+  if (!(await verifyInternalCaller(request, ctx))) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  const login = actingOwner(request);
+  if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
+
+  if (segments.length === 4 && request.method === 'POST') {
+    return createSite(request, ctx, login);
+  }
+  if (segments.length < 5) return refuse('NOT_FOUND', ctx.id);
+
+  let name: string;
+  try {
+    name = decodeURIComponent(segments[4] ?? '')
+      .trim()
+      .toLowerCase();
+  } catch {
+    return refuse('NOT_FOUND', ctx.id);
+  }
+  if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
+
+  if (segments.length === 5) {
+    if (request.method === 'PATCH')
+      return updateSite(request, ctx, name, login);
+    if (request.method === 'DELETE') {
+      return removeInternalSite(request, ctx, name, login);
+    }
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+
+  const sub = segments[5];
+  if (segments.length === 6 && sub === 'files') {
+    if (request.method === 'GET') return readFiles(request, ctx, name, login);
+    if (request.method === 'PUT') return writeFiles(request, ctx, name, login);
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+  if (
+    segments.length === 7 &&
+    sub === 'db' &&
+    segments[6] === 'query' &&
+    request.method === 'POST'
+  ) {
+    return querySiteDb(request, ctx, name, login);
+  }
+  if (segments.length === 6 && sub === 'handoff' && request.method === 'POST') {
+    return createHandoff(request, ctx, name);
+  }
+  return refuse('NOT_FOUND', ctx.id);
+}
+
+async function createSite(
+  request: Request,
+  ctx: Ctx,
+  login: string,
+): Promise<Response> {
+  const read = await bodyOf(request, MAX_INTERNAL_BODY);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const visibility =
+    read.json.visibility === undefined
+      ? 'unlisted'
+      : parseVisibilityInput(read.json.visibility);
+  if (visibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const files =
+    read.json.files === undefined ? [] : parseFilesInput(read.json.files);
+  if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  let chosenName: string | null = null;
+  if (read.json.name !== undefined) {
+    if (typeof read.json.name !== 'string') {
+      return refuse('INVALID_NAME', ctx.id);
+    }
+    const candidate = read.json.name.trim().toLowerCase();
+    const prob = nameProblem(candidate);
+    if (prob !== null) return refuse(prob, ctx.id);
+    const standing = await nameStanding(ctx, candidate);
+    if (!standing.available) return refuse('TAKEN', ctx.id);
+    chosenName = candidate;
+  } else {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = randomSiteName();
+      if ((await nameStanding(ctx, candidate)).available) {
+        chosenName = candidate;
+        break;
+      }
+    }
+    if (chosenName === null) return refuse('BUSY', ctx.id);
+  }
+
+  let marker = await ctx.sites.claim(chosenName, login, visibility);
+  if (marker === null) return refuse('TAKEN', ctx.id);
+
+  if (files.length > 0) {
+    if (visibility === 'household') {
+      await writePrivateFiles(ctx, chosenName, files, false);
+      marker = await writeMarker(
+        ctx.sites.bucket,
+        chosenName,
+        login,
+        marker.generation,
+        new Date(),
+        visibility,
+      );
+      ctx.sites.forget(chosenName);
+    } else {
+      const res = await writePublicFiles(ctx, chosenName, files, false, marker);
+      marker = res.marker;
+    }
+  }
+
+  return ok(
+    {
+      name: chosenName,
+      url: siteUrl(ctx.config.zone, chosenName, ctx.port),
+      owner: login,
+      visibility: marker.visibility,
+      generation: marker.generation,
+    },
+    ctx.id,
+    201,
+  );
+}
+
+async function readFiles(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (!ownsOrAdmin(request, ctx, marker, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
+  const all = await listActiveFiles(ctx, marker);
+  const pathsParam = new URL(request.url).searchParams.get('paths');
+  const wanted = pathsParam
+    ? new Set(
+        pathsParam
+          .split(',')
+          .map((p) => cleanRelativePath(p))
+          .filter((p): p is string => p !== null),
+      )
+    : null;
+
+  const items: Array<{
+    path: string;
+    content: string;
+    encoding: 'utf8' | 'base64';
+    size: number;
+    contentType: string;
+  }> = [];
+  for (const [path, bytes] of [...all.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    if (wanted !== null && !wanted.has(path)) continue;
+    const type = contentType(path);
+    const isText =
+      type.startsWith('text/') ||
+      type === 'application/json' ||
+      type === 'application/xml' ||
+      type === 'image/svg+xml' ||
+      type === 'application/manifest+json';
+    items.push({
+      path,
+      content: isText
+        ? new TextDecoder().decode(bytes)
+        : Buffer.from(bytes).toString('base64'),
+      encoding: isText ? 'utf8' : 'base64',
+      size: bytes.byteLength,
+      contentType: type,
+    });
+  }
+  return ok(
+    {
+      name,
+      visibility: marker.visibility,
+      generation: marker.generation,
+      files: items,
+    },
+    ctx.id,
+  );
+}
+
+async function writeFiles(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (!ownsOrAdmin(request, ctx, marker, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
+  const read = await bodyOf(request, MAX_INTERNAL_BODY);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const files = parseFilesInput(read.json.files);
+  if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
+  const deleteMissing = read.json.deleteMissing === true;
+
+  try {
+    if (marker.visibility === 'household') {
+      const written = await writePrivateFiles(ctx, name, files, deleteMissing);
+      const nextMarker = await writeMarker(
+        ctx.sites.bucket,
+        name,
+        marker.owner,
+        marker.generation,
+        new Date(),
+        'household',
+      );
+      ctx.sites.forget(name);
+      return ok(
+        {
+          name,
+          url: siteUrl(ctx.config.zone, name, ctx.port),
+          visibility: nextMarker.visibility,
+          generation: nextMarker.generation,
+          uploaded: written.uploaded,
+          deleted: written.deleted,
+        },
+        ctx.id,
+      );
+    }
+
+    const written = await writePublicFiles(
+      ctx,
+      name,
+      files,
+      deleteMissing,
+      marker,
+    );
+    return ok(
+      {
+        name,
+        url: siteUrl(ctx.config.zone, name, ctx.port),
+        visibility: written.marker.visibility,
+        generation: written.marker.generation,
+        uploaded: written.uploaded,
+        deleted: written.deleted,
+      },
+      ctx.id,
+    );
+  } catch (cause) {
+    if (cause instanceof SiteRaced) {
+      return refuse('PRECONDITION_FAILED', ctx.id);
+    }
+    logCause(ctx.id, `internal writeFiles ${name}`, cause);
+    return refuse('STORAGE_FAILURE', ctx.id);
+  }
+}
+
+async function updateSite(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (!ownsOrAdmin(request, ctx, marker, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
+  const read = await bodyOf(request, 64 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const nextVisibility = parseVisibilityInput(read.json.visibility);
+  if (nextVisibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  if (nextVisibility === marker.visibility) {
+    return ok(
+      {
+        name,
+        url: siteUrl(ctx.config.zone, name, ctx.port),
+        visibility: marker.visibility,
+        generation: marker.generation,
+      },
+      ctx.id,
+    );
+  }
+
+  const crossingToPrivate =
+    marker.visibility !== 'household' && nextVisibility === 'household';
+  const crossingToPublic =
+    marker.visibility === 'household' && nextVisibility !== 'household';
+
+  let updatedMarker = marker;
+  if (crossingToPrivate) {
+    const existing = await listActiveFiles(ctx, marker);
+    const files: SiteFile[] = [...existing.entries()].map(([path, bytes]) => ({
+      path,
+      bytes,
+    }));
+    await writePrivateFiles(ctx, name, files, true);
+    updatedMarker = await writeMarker(
+      ctx.sites.bucket,
+      name,
+      marker.owner,
+      marker.generation,
+      new Date(),
+      'household',
+    );
+    await clearSiteObjects(ctx.sites.bucket, name);
+  } else if (crossingToPublic) {
+    const existing = await listActiveFiles(ctx, marker);
+    const files: SiteFile[] = [...existing.entries()].map(([path, bytes]) => ({
+      path,
+      bytes,
+    }));
+    const synced = await ctx.sites.publish(
+      name,
+      files,
+      marker.owner,
+      marker.generation,
+      nextVisibility,
+    );
+    updatedMarker = synced.marker;
+    await ctx.depot.removePrefix?.(`${PRIVATE_PREFIX}/${name}/`);
+  } else {
+    updatedMarker = await writeMarker(
+      ctx.sites.bucket,
+      name,
+      marker.owner,
+      marker.generation,
+      new Date(),
+      nextVisibility,
+    );
+  }
+  ctx.sites.forget(name);
+
+  return ok(
+    {
+      name,
+      url: siteUrl(ctx.config.zone, name, ctx.port),
+      visibility: updatedMarker.visibility,
+      generation: updatedMarker.generation,
+    },
+    ctx.id,
+  );
+}
+
+async function removeInternalSite(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (
+    !ownsOrAdmin(request, ctx, marker, login) &&
+    !opensZone(ctx.caller, ctx.config)
+  ) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  await deleteSite(ctx, name);
+  return ok({ deleted: true, name }, ctx.id);
+}
+
+async function querySiteDb(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (!ownsOrAdmin(request, ctx, marker, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
+  const read = await bodyOf(request, 128 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  await ensureSite(ctx, name, true);
+
+  const collection =
+    typeof read.json.collection === 'string' ? read.json.collection.trim() : '';
+  if (collection === '') {
+    return dbApi(
+      new Request(request.url, { method: 'GET' }),
+      ctx,
+      name,
+      ['', 'api', 'db'],
+      true,
+    );
+  }
+
+  const payload = JSON.stringify({
+    ...(read.json.where !== undefined ? { where: read.json.where } : {}),
+    ...(read.json.orderBy !== undefined ? { orderBy: read.json.orderBy } : {}),
+    ...(read.json.limit !== undefined ? { limit: read.json.limit } : {}),
+    ...(read.json.offset !== undefined ? { offset: read.json.offset } : {}),
+    ...(read.json.count !== undefined ? { count: read.json.count } : {}),
+  });
+  return dbApi(
+    new Request(request.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    }),
+    ctx,
+    name,
+    ['', 'api', 'db', encodeURIComponent(collection), 'query'],
+    true,
+  );
+}
+
+async function createHandoff(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+
+  const read = await bodyOf(request, 16 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const personId =
+    typeof read.json.personId === 'string'
+      ? read.json.personId.trim()
+      : (request.headers.get('x-kthx-person-id')?.trim() ?? '');
+  const personName =
+    typeof read.json.personName === 'string'
+      ? read.json.personName.trim()
+      : (request.headers.get('x-kthx-person-name')?.trim() ?? '');
+  if (!personId || !personName) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const next =
+    typeof read.json.next === 'string' &&
+    read.json.next.startsWith('/') &&
+    !read.json.next.startsWith('//')
+      ? read.json.next
+      : '/';
+
+  const token = mintHandoffToken(ctx.config.meKey, name, {
+    id: personId,
+    name: personName,
+  });
+  const base = siteUrl(ctx.config.zone, name, ctx.port);
+  const url = `${base}/api/auth/handoff?token=${encodeURIComponent(token)}&next=${encodeURIComponent(next)}`;
+  return ok({ token, url }, ctx.id);
+}
+
+export async function servePrivateSite(
+  request: Request,
+  ctx: Ctx,
+  segments: readonly string[],
+): Promise<Response> {
+  let name: string;
+  try {
+    name = decodeURIComponent(segments[3] ?? '')
+      .trim()
+      .toLowerCase();
+  } catch {
+    return refuse('NOT_FOUND', ctx.id);
+  }
+  if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
+
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null || marker.visibility !== 'household') {
+    return notHere(
+      `${name}.${ctx.config.zone}`,
+      ctx.config.zone,
+      404,
+      ctx.id,
+      ctx.port,
+    );
+  }
+
+  const proxyAllowed = await verifyInternalCaller(request, ctx);
+  const person = householdPersonOf(
+    request,
+    name,
+    ctx.config.meKey,
+    ctx.config.mePreviousKey,
+  );
+  if (!proxyAllowed && person === null) {
+    return new Response(
+      '<!doctype html><meta charset=utf-8><title>Household site | kthx</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif"><main style="text-align:center;padding:2rem"><h1>Household site</h1><p>Open this site from the kthx console.</p></main></body>',
+      {
+        status: 401,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      },
+    );
+  }
+
+  const rawSubpath = segments.slice(4).join('/').replace(/\/+$/, '');
+  const candidates: string[] = [];
+  if (rawSubpath === '') {
+    candidates.push('index.html');
+  } else {
+    const clean = cleanRelativePath(rawSubpath);
+    if (clean === null) {
+      return notHere(
+        `${name}.${ctx.config.zone}`,
+        ctx.config.zone,
+        404,
+        ctx.id,
+        ctx.port,
+      );
+    }
+    candidates.push(clean, `${clean}/index.html`);
+  }
+
+  for (const candidate of candidates) {
+    const stream = await ctx.depot.open(
+      privateObjectName(name, candidate),
+      MAX_DEPLOY_BYTES,
+    );
+    if (stream !== null) {
+      return new Response(stream, {
+        headers: {
+          'content-type': contentType(candidate),
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    }
+  }
+
+  const notFoundPage = await ctx.depot.open(
+    privateObjectName(name, '404.html'),
+    MAX_DEPLOY_BYTES,
+  );
+  if (notFoundPage !== null) {
+    return new Response(notFoundPage, {
+      status: 404,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
+  return notHere(
+    `${name}.${ctx.config.zone}`,
+    ctx.config.zone,
+    404,
+    ctx.id,
+    ctx.port,
+  );
+}
