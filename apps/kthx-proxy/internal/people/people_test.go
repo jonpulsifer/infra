@@ -1,0 +1,82 @@
+package people
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
+)
+
+func TestRegistryLookupAndAdminRules(t *testing.T) {
+	raw := []byte(`{
+		"people": [
+			{"id": "owner", "name": "Owner", "logins": ["Owner@Example.test"], "profile": "operator", "admin": true},
+			{"id": "cooperator", "name": "Co-Operator", "logins": ["co@example.test"], "profile": "operator"},
+			{"id": "member", "name": "Member", "logins": ["member@example.test"], "profile": "investigator"}
+		]
+	}`)
+	reg, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	p, ok := reg.LookupLogin("  owner@example.test ")
+	if !ok || p.ID != "owner" || !reg.IsAdmin(p) {
+		t.Fatalf("unexpected owner lookup: ok=%v p=%+v admin=%v", ok, p, reg.IsAdmin(p))
+	}
+
+	co, ok := reg.LookupLogin("co@example.test")
+	if !ok || reg.IsAdmin(co) {
+		t.Fatalf("expected cooperator without explicit admin=true to be non-admin when explicit admin exists")
+	}
+
+	mem, ok := reg.LookupLogin("member@example.test")
+	if !ok || reg.IsAdmin(mem) {
+		t.Fatalf("expected member to be non-admin")
+	}
+}
+
+func TestRegistryImplicitAdminWhenNoExplicitAdmin(t *testing.T) {
+	raw := []byte(`{
+		"people": [
+			{"id": "owner", "name": "Owner", "logins": ["owner@example.test"], "profile": "operator"},
+			{"id": "member", "name": "Member", "logins": ["member@example.test"], "profile": "investigator"}
+		]
+	}`)
+	reg, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	owner, _ := reg.LookupLogin("owner@example.test")
+	if !reg.IsAdmin(owner) {
+		t.Fatal("expected operator to be implicit admin when no explicit admin is set")
+	}
+	member, _ := reg.LookupLogin("member@example.test")
+	if reg.IsAdmin(member) {
+		t.Fatal("expected investigator to be non-admin")
+	}
+}
+
+func TestStoreFetchesRemotePeopleWithToken(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("X-Mate-Proxy-Auth")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"people":[{"id":"alice","name":"Alice","logins":["alice@example.test"],"profile":"operator","admin":true}]}`))
+	}))
+	defer srv.Close()
+
+	store := NewStore("", srv.URL, tokens.StaticSource("mate-jwt"))
+	if err := store.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh() error = %v", err)
+	}
+	if gotAuth != "Bearer mate-jwt" {
+		t.Fatalf("got auth %q, want Bearer mate-jwt", gotAuth)
+	}
+	p, admin, ok := store.Lookup(context.Background(), "alice@example.test")
+	if !ok || !admin || p.ID != "alice" {
+		t.Fatalf("unexpected lookup result: ok=%v admin=%v p=%+v", ok, admin, p)
+	}
+}

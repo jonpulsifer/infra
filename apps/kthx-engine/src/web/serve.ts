@@ -1,6 +1,7 @@
 import { createAdapterRegistry } from '../adapters/registry.ts';
 import type { EnrolmentDeps } from '../auth/enrol.ts';
 import { authenticateRequest, type GatewayDeps } from '../auth/gateway.ts';
+import { OidcProxyVerifier } from '../auth/proxy.ts';
 import { resolveAgentToken } from '../auth/session.ts';
 import { type Principal, systemClock } from '../commands/types.ts';
 import { engineEnvVar, readEnv } from '../config/env.ts';
@@ -21,6 +22,12 @@ import { type ClientRoute, webRoutes } from './routes.ts';
 import { type StreamSocketData, streamWebSocket } from './streams.ts';
 
 export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
+export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
+export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
+export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
+export const TAILNET_HOSTNAME_VAR = engineEnvVar(
+  'KTHX_ENGINE_TAILNET_HOSTNAME',
+);
 
 import {
   httpRequestCounter,
@@ -133,6 +140,13 @@ export async function start(
     };
   };
 
+  const proxyIssuer = readEnv(Bun.env, PROXY_ISSUER_VAR)?.trim() || null;
+  const proxyAudience =
+    readEnv(Bun.env, PROXY_AUDIENCE_VAR)?.trim() || 'kthx-engine';
+  const proxySubject =
+    readEnv(Bun.env, PROXY_SUBJECT_VAR)?.trim() ||
+    'system:serviceaccount:kthx-engine:kthx-proxy';
+
   const auth: EnrolmentDeps & GatewayDeps = {
     db,
     clock: systemClock,
@@ -143,6 +157,13 @@ export async function start(
     },
     enrolmentToken: readEnv(Bun.env, ENROLMENT_TOKEN_VAR)?.trim() || null,
     gateway: manifest.auth.gateway,
+    proxy: proxyIssuer
+      ? new OidcProxyVerifier({
+          issuer: proxyIssuer,
+          audience: proxyAudience,
+          subject: proxySubject,
+        })
+      : null,
   };
 
   const keyring = CredentialKeyring.fromEnvironment(Bun.env);
@@ -204,6 +225,7 @@ export async function start(
       ? instrumented
       : scopeToHost(instrumented, {
           controlPlane: manifest.controlPlane.hostname,
+          tailnet: readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null,
           public: manifest.controlPlane.publicHostname,
           inCluster: inClusterHostnames(Bun.env),
         }),

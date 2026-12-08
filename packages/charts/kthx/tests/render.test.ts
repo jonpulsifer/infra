@@ -521,4 +521,25 @@ describe('the engine surface', () => {
       ).rejects.toThrow(`engine.${key}`);
     }
   });
+
+  test('admits kthx-proxy from control.console.namespace when set', async () => {
+    const objects = await render({
+      ...VALUES,
+      control: {
+        ...CONTROL,
+        console: { name: 'kthx-engine', namespace: 'kthx-engine', port: 3000 },
+      },
+    });
+    const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
+    expect(
+      from.some(
+        (entry: any) =>
+          entry.namespaceSelector?.matchLabels[
+            'kubernetes.io/metadata.name'
+          ] === 'kthx-engine' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
+            'kthx-proxy',
+      ),
+    ).toBe(true);
+  });
 });

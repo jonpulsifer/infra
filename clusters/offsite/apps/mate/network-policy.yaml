@@ -52,6 +52,14 @@ spec:
         - ports:
             - port: "8081"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx-engine
+            app.kubernetes.io/name: kthx-proxy
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -83,6 +91,7 @@ spec:
               protocol: TCP
     - toFQDNs:
         - matchName: api.github.com
+        - matchName: oidc.lolwtf.ca
       toPorts:
         - ports:
             - port: "443"
