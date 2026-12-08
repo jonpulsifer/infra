@@ -9,6 +9,7 @@ import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
+import { OidcTokenVerifier, type ProxyTokenVerifier } from './oidc.ts';
 import { type People, type PersonEntry, profilesFor } from './people.ts';
 import {
   grantsWithin,
@@ -40,6 +41,9 @@ import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const LOGIN_HEADER = 'tailscale-user-login';
+export const PROXY_AUTH_HEADER = 'x-mate-proxy-auth';
+export const PROXY_PERSON_HEADER = 'x-mate-person';
+export const PROXY_LOGIN_HEADER = 'x-mate-login';
 export const PING_MS = 15_000;
 export const TITLE_MAX = 60;
 export const PAGE_DEFAULT = 50;
@@ -82,6 +86,7 @@ export interface WebApiDeps extends WebCore {
   readonly surface: WebSurface;
   readonly people: People;
   readonly trustedProxies: readonly string[];
+  readonly proxyAuth?: ProxyTokenVerifier | null;
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
@@ -280,10 +285,23 @@ export class WebApi {
     request: Request,
     server: Pick<Bun.Server<unknown>, 'requestIP'>,
   ): Promise<Response> {
-    const who = this.identify(request, server);
-    if (who instanceof Response) return who;
     const { pathname } = new URL(request.url);
     const { method } = request;
+    if (pathname === '/api/internal/people' && method === 'GET') {
+      const ok = await this.verifyProxy(request);
+      if (!ok) return failed(403, 'proxy credential required');
+      return json({
+        people: this.deps.people.list().map((person) => ({
+          id: person.id,
+          name: person.name,
+          logins: person.logins,
+          profile: person.profile,
+          admin: this.deps.admin?.isAdmin(person) ?? person.admin ?? false,
+        })),
+      });
+    }
+    const who = await this.identify(request, server);
+    if (who instanceof Response) return who;
     if (method !== 'GET' && method !== 'HEAD' && !fromMate(request))
       return failed(403, 'a change must come from mate');
     try {
@@ -435,10 +453,35 @@ export class WebApi {
     return failed(404, 'no such route');
   }
 
-  private identify(
+  private async verifyProxy(request: Request): Promise<boolean> {
+    const raw = request.headers.get(PROXY_AUTH_HEADER)?.trim();
+    if (!raw || !this.deps.proxyAuth) return false;
+    const bearer = raw.startsWith('Bearer ')
+      ? raw.slice('Bearer '.length).trim()
+      : null;
+    return this.deps.proxyAuth.verify(bearer);
+  }
+
+  private async identify(
     request: Request,
     server: Pick<Bun.Server<unknown>, 'requestIP'>,
-  ): PersonEntry | Response {
+  ): Promise<PersonEntry | Response> {
+    if (request.headers.has(PROXY_AUTH_HEADER)) {
+      if (!(await this.verifyProxy(request))) {
+        return failed(403, 'the proxy credential was refused');
+      }
+      const personId = request.headers.get(PROXY_PERSON_HEADER)?.trim();
+      const login = request.headers
+        .get(PROXY_LOGIN_HEADER)
+        ?.trim()
+        .toLowerCase();
+      const person =
+        (personId ? this.deps.people.get(personId) : undefined) ??
+        (login ? this.deps.people.signedIn(login) : undefined);
+      if (!person) return failed(403, 'mate does not know this person');
+      return person;
+    }
+
     const peer = server.requestIP(request)?.address ?? '';
     if (!peer || !trustedPeer(peer, this.deps.trustedProxies)) {
       if (!this.warned) {
@@ -804,7 +847,7 @@ export class WebApi {
       history: readonly Turn[],
     ) => Response | undefined,
   ): Promise<Response | undefined> {
-    const who = this.identify(request, server);
+    const who = await this.identify(request, server);
     if (who instanceof Response) return who;
     if (this.stopped) return failed(503, 'mate is restarting');
     if (
@@ -1074,6 +1117,9 @@ export function webSide(options: WebSideOptions): WebSide {
         surface,
         people,
         trustedProxies: config.trustedProxies,
+        proxyAuth: config.proxyAuth
+          ? new OidcTokenVerifier(config.proxyAuth)
+          : null,
         clock,
         log,
         metrics,

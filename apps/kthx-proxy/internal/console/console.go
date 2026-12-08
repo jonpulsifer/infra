@@ -1,0 +1,327 @@
+package console
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"net/url"
+	"strings"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
+)
+
+type PeopleLookup interface {
+	Ready() bool
+	Lookup(ctx context.Context, login string) (people.Person, bool, bool)
+}
+
+type Config struct {
+	TailnetHost    string
+	TrustedProxies []netip.Prefix
+	EngineUpstream *url.URL
+	MateUpstream   *url.URL
+	KthxUpstream   *url.URL
+	People         PeopleLookup
+	EngineToken    tokens.Source
+	MateToken      tokens.Source
+	KthxToken      tokens.Source
+	Logger         *slog.Logger
+}
+
+type caller struct {
+	person people.Person
+	login  string
+	role   string
+}
+
+var strippedInboundHeaders = []string{
+	"X-Mate-Proxy-Auth",
+	"X-Mate-Person",
+	"X-Mate-Login",
+	"X-Kthx-Proxy-Auth",
+	"X-Kthx-Owner-Login",
+	"X-Kthx-Person-Id",
+	"X-Kthx-Person-Name",
+	"X-Kthx-Person-Login",
+	"X-Kthx-Role",
+}
+
+type Handler struct {
+	cfg          Config
+	engineProxy  *httputil.ReverseProxy
+	mateProxy    *httputil.ReverseProxy
+	kthxProxy    *httputil.ReverseProxy
+	cliProxy     *httputil.ReverseProxy
+	tailnetHost  string
+	logger       *slog.Logger
+}
+
+func NewHandler(cfg Config) *Handler {
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	h := &Handler{
+		cfg:         cfg,
+		tailnetHost: strings.ToLower(strings.TrimSpace(cfg.TailnetHost)),
+		logger:      logger,
+	}
+	if cfg.EngineUpstream != nil {
+		h.engineProxy = newProxy(cfg.EngineUpstream, true, logger)
+	}
+	if cfg.MateUpstream != nil {
+		h.mateProxy = newProxy(cfg.MateUpstream, true, logger)
+	}
+	if cfg.KthxUpstream != nil {
+		h.kthxProxy = newProxy(cfg.KthxUpstream, false, logger)
+		h.cliProxy = newProxy(cfg.KthxUpstream, false, logger)
+	}
+	return h
+}
+
+func newProxy(target *url.URL, preserveHost bool, logger *slog.Logger) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			origHost := pr.In.Host
+			pr.SetURL(target)
+			pr.SetXForwarded()
+			if preserveHost && origHost != "" {
+				pr.Out.Host = origHost
+			}
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			logger.Warn("upstream proxy error", "path", r.URL.Path, "error", err)
+			writeJSONError(w, http.StatusBadGateway, "upstream unavailable")
+		},
+	}
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/healthz":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+		return
+	case "/readyz":
+		if h.tailnetHost != "" && (h.cfg.People == nil || !h.cfg.People.Ready()) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("not ready\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+		return
+	}
+
+	req := r.Clone(r.Context())
+	for _, key := range strippedInboundHeaders {
+		req.Header.Del(key)
+	}
+
+	var resolved *caller
+	if h.isTailnetHost(req.Host) {
+		c, status, msg := h.authenticateTailnet(req)
+		if msg != "" {
+			writeJSONError(w, status, msg)
+			return
+		}
+		resolved = c
+	}
+
+	path := req.URL.Path
+	switch {
+	case path == "/talk" || path == "/api/mate" || strings.HasPrefix(path, "/api/mate/"):
+		if h.mateProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")
+			return
+		}
+		if resolved == nil {
+			writeJSONError(w, http.StatusForbidden, "household tailnet sign-in required")
+			return
+		}
+		tok, err := h.tokenFor(h.cfg.MateToken)
+		if err != nil {
+			h.logger.Error("failed reading mate token", "error", err)
+			writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
+			return
+		}
+		if path == "/api/mate" {
+			req.URL.Path = "/api"
+		} else if strings.HasPrefix(path, "/api/mate/") {
+			req.URL.Path = "/api/" + strings.TrimPrefix(path, "/api/mate/")
+		}
+		req.URL.RawPath = ""
+		req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+tok)
+		req.Header.Set("X-Mate-Person", resolved.person.ID)
+		req.Header.Set("X-Mate-Login", resolved.login)
+		h.mateProxy.ServeHTTP(w, req)
+		return
+
+	case path == "/api/kthx-sites" || strings.HasPrefix(path, "/api/kthx-sites/"):
+		if h.kthxProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
+			return
+		}
+		if resolved == nil {
+			writeJSONError(w, http.StatusForbidden, "household tailnet sign-in required")
+			return
+		}
+		tok, err := h.tokenFor(h.cfg.KthxToken)
+		if err != nil {
+			h.logger.Error("failed reading kthx token", "error", err)
+			writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
+			return
+		}
+		if path == "/api/kthx-sites" {
+			req.URL.Path = "/api/internal/sites"
+		} else {
+			req.URL.Path = "/api/internal/sites/" + strings.TrimPrefix(path, "/api/kthx-sites/")
+		}
+		req.URL.RawPath = ""
+		req.Header.Set("X-Kthx-Proxy-Auth", "Bearer "+tok)
+		req.Header.Set("X-Kthx-Owner-Login", resolved.login)
+		req.Header.Set("X-Kthx-Person-Id", resolved.person.ID)
+		req.Header.Set("X-Kthx-Person-Name", resolved.person.Name)
+		req.Header.Set("X-Kthx-Role", resolved.role)
+		h.kthxProxy.ServeHTTP(w, req)
+		return
+
+	case path == "/cli" || strings.HasPrefix(path, "/cli/"):
+		if h.cliProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
+			return
+		}
+		h.cliProxy.ServeHTTP(w, req)
+		return
+
+	default:
+		if h.engineProxy == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "engine upstream not configured")
+			return
+		}
+		if resolved != nil {
+			tok, err := h.tokenFor(h.cfg.EngineToken)
+			if err != nil {
+				h.logger.Error("failed reading engine token", "error", err)
+				writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
+				return
+			}
+			req.Header.Set("X-Kthx-Proxy-Auth", "Bearer "+tok)
+			req.Header.Set("X-Kthx-Person-Id", resolved.person.ID)
+			req.Header.Set("X-Kthx-Person-Name", resolved.person.Name)
+			req.Header.Set("X-Kthx-Person-Login", resolved.login)
+			req.Header.Set("X-Kthx-Role", resolved.role)
+		}
+		h.engineProxy.ServeHTTP(w, req)
+	}
+}
+
+func (h *Handler) tokenFor(src tokens.Source) (string, error) {
+	if src == nil {
+		return "", http.ErrMissingFile
+	}
+	return src.Token()
+}
+
+func (h *Handler) isTailnetHost(hostHeader string) bool {
+	if h.tailnetHost == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(hostHeader))
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		host = parsed
+	}
+	return host == h.tailnetHost
+}
+
+func (h *Handler) authenticateTailnet(r *http.Request) (*caller, int, string) {
+	if !h.isTrustedPeer(r.RemoteAddr) {
+		return nil, http.StatusForbidden, "tailnet identity header came from an untrusted peer"
+	}
+	login := strings.ToLower(strings.TrimSpace(r.Header.Get("Tailscale-User-Login")))
+	if login == "" {
+		return nil, http.StatusForbidden, "no tailnet login came with the request"
+	}
+	if h.cfg.People == nil {
+		return nil, http.StatusServiceUnavailable, "people registry is unavailable"
+	}
+	person, isAdmin, ok := h.cfg.People.Lookup(r.Context(), login)
+	if !ok {
+		return nil, http.StatusForbidden, "you are not on the household list"
+	}
+	role := "member"
+	if isAdmin {
+		role = "admin"
+	}
+	return &caller{person: person, login: login, role: role}, 0, ""
+}
+
+func (h *Handler) isTrustedPeer(remoteAddr string) bool {
+	if len(h.cfg.TrustedProxies) == 0 {
+		return false
+	}
+	addr, err := parseRemoteIP(remoteAddr)
+	if err != nil {
+		return false
+	}
+	for _, prefix := range h.cfg.TrustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseRemoteIP(remoteAddr string) (netip.Addr, error) {
+	if ap, err := netip.ParseAddrPort(remoteAddr); err == nil {
+		return ap.Addr().Unmap(), nil
+	}
+	addr, err := netip.ParseAddr(remoteAddr)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return addr.Unmap(), nil
+}
+
+func ParseCIDRs(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		if strings.Contains(trimmed, "/") {
+			p, err := netip.ParsePrefix(trimmed)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, p)
+			continue
+		}
+		addr, err := netip.ParseAddr(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		bits := 32
+		if addr.Is6() {
+			bits = 128
+		}
+		out = append(out, netip.PrefixFrom(addr, bits))
+	}
+	return out, nil
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}

@@ -249,6 +249,12 @@ async function withPrincipal(
   if (authentication.kind === 'forbidden') {
     return refuse('GATEWAY_IDENTITY_UNLINKED', authentication.message);
   }
+  if (authentication.principal.role === 'member') {
+    return refuse(
+      'GATEWAY_IDENTITY_UNLINKED',
+      'credential settings require an admin role',
+    );
+  }
   return run(authentication.principal);
 }
 

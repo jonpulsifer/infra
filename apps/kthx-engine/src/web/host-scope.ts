@@ -13,6 +13,7 @@ export const SERVICE_NAMESPACE_VAR = engineEnvVar(
 
 export interface ServedHosts {
   readonly controlPlane: string;
+  readonly tailnet?: string | null;
   readonly public: string | null;
   readonly inCluster: readonly string[];
 }
@@ -48,6 +49,7 @@ export function scopeToHost<T extends Record<string, unknown>>(
 ): T {
   const status = routes[STATUS_PATH] as Handler;
   const controlPlane = hosts.controlPlane.toLowerCase();
+  const tailnet = hosts.tailnet?.toLowerCase() ?? null;
   const machine = new Set(
     [hosts.public, ...hosts.inCluster].flatMap((host) =>
       host ? [host.toLowerCase()] : [],
@@ -57,6 +59,7 @@ export function scopeToHost<T extends Record<string, unknown>>(
   const answers = (path: string, host: string | null) =>
     host !== null &&
     (host === controlPlane ||
+      (tailnet !== null && host === tailnet) ||
       (MACHINE_PATHS.has(path) && machine.has(host)) ||
       (PROBE_PATHS.has(path) && isAddress(host)));
 

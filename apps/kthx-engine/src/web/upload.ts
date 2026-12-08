@@ -57,6 +57,18 @@ export async function handleUpload(
       { status: 403 },
     );
   }
+  if (authentication.principal.role === 'member') {
+    return Response.json(
+      {
+        ok: false,
+        failure: {
+          code: 'FORBIDDEN',
+          message: 'Upload requires an admin role',
+        },
+      },
+      { status: 403 },
+    );
+  }
 
   try {
     let filename = 'upload.zip';

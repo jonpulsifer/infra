@@ -1,0 +1,326 @@
+package console
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
+)
+
+type stubPeople struct {
+	reg *people.Registry
+}
+
+func (s *stubPeople) Ready() bool { return s.reg != nil }
+
+func (s *stubPeople) Lookup(_ context.Context, login string) (people.Person, bool, bool) {
+	p, ok := s.reg.LookupLogin(login)
+	if !ok {
+		return people.Person{}, false, false
+	}
+	return p, s.reg.IsAdmin(p), true
+}
+
+func mustRegistry(t *testing.T) *people.Registry {
+	t.Helper()
+	reg, err := people.Parse([]byte(`{
+		"people": [
+			{"id": "alice", "name": "Alice", "logins": ["alice@example.test"], "profile": "operator", "admin": true},
+			{"id": "bob", "name": "Bob", "logins": ["bob@example.test"], "profile": "investigator", "admin": false}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func newTestHandler(t *testing.T, engine, mate, kthx *httptest.Server) *Handler {
+	t.Helper()
+	return NewHandler(Config{
+		TailnetHost:    "kthx.tailnet.test",
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
+		EngineUpstream: mustURL(t, engine.URL),
+		MateUpstream:   mustURL(t, mate.URL),
+		KthxUpstream:   mustURL(t, kthx.URL),
+		People:         &stubPeople{reg: mustRegistry(t)},
+		EngineToken:    tokens.StaticSource("eng-tok"),
+		MateToken:      tokens.StaticSource("mate-tok"),
+		KthxToken:      tokens.StaticSource("kthx-tok"),
+	})
+}
+
+func TestStripsSpoofedHeadersAndInjectsVerifiedRoles(t *testing.T) {
+	var engHeaders, mateHeaders, kthxHeaders http.Header
+	var matePath, kthxPath, engHost, mateHost string
+
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		engHeaders = r.Header.Clone()
+		engHost = r.Host
+		_, _ = w.Write([]byte("engine-ok"))
+	}))
+	defer engine.Close()
+
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mateHeaders = r.Header.Clone()
+		matePath = r.URL.Path
+		mateHost = r.Host
+		_, _ = w.Write([]byte("mate-ok"))
+	}))
+	defer mate.Close()
+
+	kthx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kthxHeaders = r.Header.Clone()
+		kthxPath = r.URL.Path
+		_, _ = w.Write([]byte("kthx-ok"))
+	}))
+	defer kthx.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, engine, mate, kthx))
+	defer proxy.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/commands/listApps", nil)
+	req.Host = "kthx.tailnet.test"
+	req.Header.Set("Tailscale-User-Login", "bob@example.test")
+	req.Header.Set("X-Kthx-Role", "admin")
+	req.Header.Set("X-Kthx-Person-Id", "alice")
+	req.Header.Set("X-Mate-Person", "alice")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if engHost != "kthx.tailnet.test" {
+		t.Fatalf("engHost = %q, want preserved tailnet host", engHost)
+	}
+	if engHeaders.Get("X-Kthx-Proxy-Auth") != "Bearer eng-tok" ||
+		engHeaders.Get("X-Kthx-Person-Id") != "bob" ||
+		engHeaders.Get("X-Kthx-Role") != "member" {
+		t.Fatalf("unexpected engine headers: %+v", engHeaders)
+	}
+	if engHeaders.Get("X-Mate-Person") != "" {
+		t.Fatalf("expected spoofed X-Mate-Person stripped, got %q", engHeaders.Get("X-Mate-Person"))
+	}
+
+	req2, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/mate/me", nil)
+	req2.Host = "kthx.tailnet.test"
+	req2.Header.Set("Tailscale-User-Login", "alice@example.test")
+	req2.Header.Set("X-Mate-Person", "bob")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+	if matePath != "/api/me" || mateHost != "kthx.tailnet.test" {
+		t.Fatalf("matePath=%q mateHost=%q", matePath, mateHost)
+	}
+	if mateHeaders.Get("X-Mate-Proxy-Auth") != "Bearer mate-tok" ||
+		mateHeaders.Get("X-Mate-Person") != "alice" ||
+		mateHeaders.Get("X-Mate-Login") != "alice@example.test" {
+		t.Fatalf("unexpected mate headers: %+v", mateHeaders)
+	}
+
+	req3, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/kthx-sites/demo/files", nil)
+	req3.Host = "kthx.tailnet.test"
+	req3.Header.Set("Tailscale-User-Login", "bob@example.test")
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp3.Body.Close()
+	if kthxPath != "/api/internal/sites/demo/files" {
+		t.Fatalf("kthxPath = %q, want /api/internal/sites/demo/files", kthxPath)
+	}
+	if kthxHeaders.Get("X-Kthx-Proxy-Auth") != "Bearer kthx-tok" ||
+		kthxHeaders.Get("X-Kthx-Owner-Login") != "bob@example.test" ||
+		kthxHeaders.Get("X-Kthx-Role") != "member" {
+		t.Fatalf("unexpected kthx headers: %+v", kthxHeaders)
+	}
+}
+
+func TestRejectsUntrustedPeerAndUnlistedLoginOnTailnetHost(t *testing.T) {
+	dummy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer dummy.Close()
+
+	h := NewHandler(Config{
+		TailnetHost:    "kthx.tailnet.test",
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")},
+		EngineUpstream: mustURL(t, dummy.URL),
+		MateUpstream:   mustURL(t, dummy.URL),
+		KthxUpstream:   mustURL(t, dummy.URL),
+		People:         &stubPeople{reg: mustRegistry(t)},
+		EngineToken:    tokens.StaticSource("eng-tok"),
+		MateToken:      tokens.StaticSource("mate-tok"),
+		KthxToken:      tokens.StaticSource("kthx-tok"),
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "http://kthx.tailnet.test/", nil)
+	req.RemoteAddr = "192.168.1.50:1234"
+	req.Header.Set("Tailscale-User-Login", "alice@example.test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("untrusted peer code = %d, want 403", rec.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "http://kthx.tailnet.test/", nil)
+	req2.RemoteAddr = "10.42.0.9:1234"
+	req2.Header.Set("Tailscale-User-Login", "stranger@example.test")
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("unlisted login code = %d, want 403", rec2.Code)
+	}
+}
+
+func TestNonTailnetHostPassesThroughWithoutProxyToken(t *testing.T) {
+	var gotAuth string
+	var gotMCPAuth string
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("X-Kthx-Proxy-Auth")
+		gotMCPAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer engine.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, engine, engine, engine))
+	defer proxy.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, proxy.URL+"/mcp", strings.NewReader("{}"))
+	req.Host = "kthx.lolwtf.ca"
+	req.Header.Set("X-Kthx-Proxy-Auth", "Bearer forged")
+	req.Header.Set("Authorization", "Bearer mcp-agent-secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if gotAuth != "" {
+		t.Fatalf("expected X-Kthx-Proxy-Auth stripped on LAN host, got %q", gotAuth)
+	}
+	if gotMCPAuth != "Bearer mcp-agent-secret" {
+		t.Fatalf("expected Authorization preserved, got %q", gotMCPAuth)
+	}
+}
+
+func TestUnbufferedSSEStreaming(t *testing.T) {
+	releaseSecond := make(chan struct{})
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher := w.(http.Flusher)
+		_, _ = w.Write([]byte("id: 1\nevent: step\ndata: {}\n\n"))
+		flusher.Flush()
+		<-releaseSecond
+		_, _ = w.Write([]byte("id: 2\nevent: done\ndata: {}\n\n"))
+		flusher.Flush()
+	}))
+	defer mate.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, mate, mate, mate))
+	defer proxy.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/mate/threads/t1/events", nil)
+	req.Host = "kthx.tailnet.test"
+	req.Header.Set("Tailscale-User-Login", "alice@example.test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	firstLineCh := make(chan string, 1)
+	go func() {
+		line, _ := reader.ReadString('\n')
+		firstLineCh <- line
+	}()
+
+	select {
+	case line := <-firstLineCh:
+		if line != "id: 1\n" {
+			t.Fatalf("unexpected first SSE line %q", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSE first chunk was buffered")
+	}
+	close(releaseSecond)
+}
+
+func TestWebSocketUpgradeOnTalk(t *testing.T) {
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/talk" || r.Header.Get("X-Mate-Person") != "alice" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhello-ws")
+		_ = rw.Flush()
+	}))
+	defer mate.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, mate, mate, mate))
+	defer proxy.Close()
+
+	u := mustURL(t, proxy.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	_, _ = fmt.Fprintf(conn, "GET /talk HTTP/1.1\r\nHost: kthx.tailnet.test\r\nTailscale-User-Login: alice@example.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(statusLine, "101 Switching Protocols") {
+		t.Fatalf("unexpected upgrade status %q err=%v", statusLine, err)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+	payload := make([]byte, len("hello-ws"))
+	if _, err := io.ReadFull(br, payload); err != nil {
+		t.Fatal(err)
+	}
+	if string(payload) != "hello-ws" {
+		t.Fatalf("payload = %q, want hello-ws", string(payload))
+	}
+}

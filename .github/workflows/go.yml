@@ -14,6 +14,7 @@ on:
       - 'apps/fml-ceremony/**'
       - 'apps/fml-pki/**'
       - 'apps/kthx-engine-verifier/**'
+      - 'apps/kthx-proxy/**'
       - 'apps/netbench/**'
       - 'apps/smiirl/**'
       - 'images/spire-agent-tpm/devid-init/**'
@@ -37,6 +38,7 @@ on:
       - 'apps/fml-ceremony/**'
       - 'apps/fml-pki/**'
       - 'apps/kthx-engine-verifier/**'
+      - 'apps/kthx-proxy/**'
       - 'apps/netbench/**'
       - 'apps/smiirl/**'
       - 'images/spire-agent-tpm/devid-init/**'
@@ -71,6 +73,7 @@ jobs:
           - apps/fml-ceremony
           - apps/fml-pki
           - apps/kthx-engine-verifier
+          - apps/kthx-proxy
           - apps/netbench
           - apps/smiirl
           - images/spire-agent-tpm/devid-init

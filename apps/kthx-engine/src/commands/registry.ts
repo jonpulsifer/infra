@@ -174,6 +174,7 @@ import {
   type CommandIssue,
   type CommandResult,
   failed,
+  type Principal,
 } from './types.ts';
 
 export interface CommandDescriptor<Input, Output> {
@@ -382,6 +383,42 @@ export type CommandName = keyof typeof commandRegistry;
 export const commandNames: readonly CommandName[] = Object.keys(
   commandRegistry,
 ) as CommandName[];
+
+export const MEMBER_ALLOWED_COMMANDS: ReadonlySet<CommandName> = new Set([
+  'listApps',
+  'listAppRows',
+  'getAppWorkspace',
+  'getAppSource',
+  'listDeploys',
+  'listAllDeploys',
+  'getDeployDetail',
+  'listBuilds',
+  'getBuildDetail',
+  'listBuildRoutes',
+  'getSite',
+  'listTargets',
+  'listRepositories',
+  'listDatastores',
+  'getDatastore',
+  'listFunctions',
+  'getFunction',
+  'getInstallationManifest',
+  'listSourceBuckets',
+  'listArtifactRegistries',
+  'listSources',
+  'listArtifacts',
+  'getDeveloperSurfaces',
+]);
+
+export function isCommandAllowedForPrincipal(
+  name: CommandName,
+  principal: Principal,
+): boolean {
+  if (principal.role === 'member') {
+    return MEMBER_ALLOWED_COMMANDS.has(name);
+  }
+  return true;
+}
 
 export function isCommandName(name: string): name is CommandName {
   return Object.hasOwn(commandRegistry, name);

@@ -23,10 +23,15 @@ import type { RegistryTransport } from '../storage/registry.ts';
 import type { RegistryCredentialStore } from '../storage/registry-credentials.ts';
 import type { SupplyChain } from '../supply-chain/sign.ts';
 
+export type PrincipalRole = 'admin' | 'member';
+
 export interface Principal {
   readonly id: string;
   readonly displayName: string;
   readonly kind?: PrincipalKind;
+  readonly role?: PrincipalRole;
+  readonly personId?: string;
+  readonly personLogin?: string;
 }
 
 export type PrincipalKind = 'human' | 'agent';

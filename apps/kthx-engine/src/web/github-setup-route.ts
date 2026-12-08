@@ -50,6 +50,9 @@ async function handleSetup(
       'this landing needs the session that started the flow; sign in and start again from the Repositories screen',
     );
   }
+  if (authentication.principal.role === 'member') {
+    return respond(403, 'this action requires an admin role');
+  }
 
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
