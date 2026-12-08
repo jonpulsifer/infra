@@ -69,7 +69,6 @@ locals {
       ))
       extraArgs = {
         enable-aggregator-routing = "true"
-        tls-min-version           = "VersionTLS13"
       }
     }),
   ])
