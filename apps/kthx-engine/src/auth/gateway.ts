@@ -42,10 +42,7 @@ export async function authenticateRequest(
 
   const session = await resolveSession(request, deps);
   if (session !== null) {
-    return {
-      kind: 'authenticated',
-      principal: { ...session, role: session.role ?? 'admin' },
-    };
+    return { kind: 'authenticated', principal: session };
   }
 
   if (deps.gateway === null) return { kind: 'anonymous' };
@@ -71,7 +68,6 @@ export async function authenticateRequest(
           id: user.id,
           displayName: user.displayName,
           kind: 'human',
-          role: 'admin',
         },
       };
 }
