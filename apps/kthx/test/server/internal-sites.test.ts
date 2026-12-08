@@ -162,10 +162,12 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
 
     const anonDir = await kthx().fetch(ask('/api/sites', { host: ZONE }));
     expect(anonDir.status).toBe(200);
-    const anonSites = (await anonDir.json()) as {
-      name: string;
-      visibility?: string;
-    }[];
+    const { items: anonSites } = (await anonDir.json()) as {
+      items: {
+        name: string;
+        visibility?: string;
+      }[];
+    };
     expect(anonSites.map((s) => s.name)).toEqual(['pub-demo']);
     expect(anonSites[0]?.visibility).toBeUndefined();
 

@@ -97,7 +97,7 @@ export async function writeMarker(
     metadata: {
       [OWNER_KEY]: owner.trim().toLowerCase(),
       [DEPLOYED_KEY]: deployed.toISOString(),
-      [VISIBILITY_KEY]: visibility,
+      ...(visibility !== 'public' ? { [VISIBILITY_KEY]: visibility } : {}),
     },
     ifGenerationMatch,
   });
