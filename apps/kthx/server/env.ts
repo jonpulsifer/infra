@@ -32,6 +32,7 @@ export interface Config {
   readonly trustedProxies: readonly string[];
   readonly tailnetProxies: readonly string[];
   readonly engine: EngineConfig | null;
+  readonly internalSubjects: readonly string[];
   readonly consoleUrl: string | null;
   readonly port: number;
 }
@@ -202,6 +203,16 @@ export function readConfig(env: Env = Bun.env): Config {
     trustedProxies: peers(env.KTHX_TRUSTED_PROXIES),
     tailnetProxies,
     engine: engineConfig(env, controlHost),
+    internalSubjects:
+      env.KTHX_INTERNAL_SUBJECTS !== undefined
+        ? peers(env.KTHX_INTERNAL_SUBJECTS)
+        : [
+            ...(env.KTHX_ENGINE_SUBJECT?.trim()
+              ? [env.KTHX_ENGINE_SUBJECT.trim()]
+              : []),
+            'system:serviceaccount:mate:mate',
+            'system:serviceaccount:kthx-engine:kthx-proxy',
+          ],
     consoleUrl: consoleUrl(env),
     port: Number(env.PORT?.trim() || 8080),
   };

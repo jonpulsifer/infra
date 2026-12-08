@@ -1,0 +1,391 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { base64urlEncode } from '@repo/archive/bytes';
+import type { EngineConfig } from '../../server/env.ts';
+import { HOUSEHOLD_COOKIE } from '../../server/me.ts';
+import { ask, withServer, ZONE } from '../harness/server.ts';
+
+const CONTROL = 'ops.kthx-internal.test';
+const ALICE = 'alice@example.test';
+const BOB = 'bob@example.test';
+const ADMIN = 'admin@example.test';
+const ENGINE_SUB = 'system:serviceaccount:kthx-engine:kthx-engine';
+const MATE_SUB = 'system:serviceaccount:mate:mate';
+const PROXY_SUB = 'system:serviceaccount:kthx-engine:kthx-proxy';
+
+const KID = 'kthx-internal-key';
+const PAIR = (await crypto.subtle.generateKey(
+  {
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: 'SHA-256',
+  },
+  true,
+  ['sign', 'verify'],
+)) as CryptoKeyPair;
+const JWK = {
+  ...(await crypto.subtle.exportKey('jwk', PAIR.publicKey)),
+  kid: KID,
+  use: 'sig',
+  alg: 'RS256',
+};
+
+let issuerUrl = '';
+const oidcServer = Bun.serve({
+  port: 0,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === '/.well-known/openid-configuration') {
+      return Response.json({
+        issuer: issuerUrl,
+        jwks_uri: `${issuerUrl}/openid/v1/jwks`,
+      });
+    }
+    if (path === '/openid/v1/jwks') {
+      return Response.json({ keys: [JWK] });
+    }
+    return new Response('not found', { status: 404 });
+  },
+});
+issuerUrl = `http://127.0.0.1:${oidcServer.port}`;
+
+afterAll(() => {
+  oidcServer.stop(true);
+});
+
+const b64 = (value: unknown) =>
+  base64urlEncode(new TextEncoder().encode(JSON.stringify(value)));
+
+async function mint(sub: string): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64({ alg: 'RS256', kid: KID, typ: 'JWT' });
+  const body = b64({
+    iss: issuerUrl,
+    aud: ['kthx'],
+    sub,
+    iat: now,
+    nbf: now,
+    exp: now + 3600,
+  });
+  const sig = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    PAIR.privateKey,
+    new TextEncoder().encode(`${head}.${body}`),
+  );
+  return `${head}.${body}.${base64urlEncode(sig)}`;
+}
+
+const engineConfig: EngineConfig = {
+  issuer: issuerUrl,
+  audience: 'kthx',
+  subject: ENGINE_SUB,
+};
+
+const kthx = withServer({
+  controlHost: CONTROL,
+  adminLogins: [ADMIN],
+  engine: engineConfig,
+  internalSubjects: [ENGINE_SUB, MATE_SUB, PROXY_SUB],
+});
+
+const MATE_TOKEN = await mint(MATE_SUB);
+const PROXY_TOKEN = await mint(PROXY_SUB);
+
+function internalAsk(
+  path: string,
+  owner: string | null,
+  options: {
+    method?: string;
+    body?: unknown;
+    role?: 'admin' | 'member';
+    token?: string;
+  } = {},
+): Request {
+  const headers: Record<string, string> = {
+    'x-kthx-proxy-auth': `Bearer ${options.token ?? MATE_TOKEN}`,
+  };
+  if (owner !== null) headers['x-kthx-owner-login'] = owner;
+  if (options.role) headers['x-kthx-role'] = options.role;
+  if (options.body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+  return ask(path, {
+    host: CONTROL,
+    method: options.method ?? 'GET',
+    headers,
+    ...(options.body !== undefined
+      ? { body: JSON.stringify(options.body) }
+      : {}),
+  });
+}
+
+describe('internal site lifecycle, visibility, handoff, and private serving', () => {
+  test('filters directory visibility and creates/updates/deletes sites atomically', async () => {
+    const pub = await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'pub-demo',
+          visibility: 'public',
+          files: [{ path: 'index.html', content: '<h1>pub</h1>' }],
+        },
+      }),
+    );
+    expect(pub.status).toBe(201);
+
+    const unlisted = await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'unlisted-demo',
+          visibility: 'unlisted',
+          files: [{ path: 'index.html', content: '<h1>unlisted</h1>' }],
+        },
+      }),
+    );
+    expect(unlisted.status).toBe(201);
+
+    const hh = await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'hh-demo',
+          visibility: 'household',
+          files: [
+            { path: 'index.html', content: '<h1>secret</h1>' },
+            { path: 'docs/index.html', content: '<h2>docs</h2>' },
+          ],
+        },
+      }),
+    );
+    expect(hh.status).toBe(201);
+
+    const anonDir = await kthx().fetch(ask('/api/sites', { host: ZONE }));
+    expect(anonDir.status).toBe(200);
+    const { items: anonSites } = (await anonDir.json()) as {
+      items: {
+        name: string;
+        visibility?: string;
+      }[];
+    };
+    expect(anonSites.map((s) => s.name)).toEqual(['pub-demo']);
+    expect(anonSites[0]?.visibility).toBeUndefined();
+
+    expect(kthx().gcs.get(kthx().bucket, 'hh-demo/index.html')).toBeUndefined();
+    expect(
+      kthx().gcs.get(kthx().bucket, 'hh-demo/.kthx')?.metadata?.[
+        'kthx-visibility'
+      ],
+    ).toBe('household');
+
+    const denied = await kthx().fetch(
+      internalAsk('/api/internal/sites/hh-demo/files', BOB),
+    );
+    expect(denied.status).toBe(403);
+
+    const files = await kthx().fetch(
+      internalAsk('/api/internal/sites/hh-demo/files', ALICE),
+    );
+    expect(files.status).toBe(200);
+    expect(
+      ((await files.json()) as { files: { path: string }[] }).files.map(
+        (f) => f.path,
+      ),
+    ).toEqual(['docs/index.html', 'index.html']);
+
+    const upsert = await kthx().fetch(
+      internalAsk('/api/internal/sites/hh-demo/files', ALICE, {
+        method: 'PUT',
+        body: {
+          files: [{ path: 'app.js', content: 'console.log(1);' }],
+          deleteMissing: true,
+        },
+      }),
+    );
+    expect(upsert.status).toBe(200);
+    const afterUpsert = (await (
+      await kthx().fetch(
+        internalAsk('/api/internal/sites/hh-demo/files', ALICE),
+      )
+    ).json()) as { files: { path: string }[] };
+    expect(afterUpsert.files.map((f) => f.path)).toEqual(['app.js']);
+  });
+
+  test('moves objects cleanly when switching household <-> unlisted visibility', async () => {
+    await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'flip-site',
+          visibility: 'unlisted',
+          files: [{ path: 'index.html', content: '<h1>flip</h1>' }],
+        },
+      }),
+    );
+    expect(kthx().gcs.get(kthx().bucket, 'flip-site/index.html')).toBeDefined();
+
+    const toHousehold = await kthx().fetch(
+      internalAsk('/api/internal/sites/flip-site', ALICE, {
+        method: 'PATCH',
+        body: { visibility: 'household' },
+      }),
+    );
+    expect(toHousehold.status).toBe(200);
+    expect(
+      kthx().gcs.get(kthx().bucket, 'flip-site/index.html'),
+    ).toBeUndefined();
+
+    const servedPrivate = await kthx().fetch(
+      ask('/_internal/private-site/flip-site/', {
+        host: CONTROL,
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+      }),
+    );
+    expect(servedPrivate.status).toBe(200);
+    expect(await servedPrivate.text()).toBe('<h1>flip</h1>');
+
+    const toPublic = await kthx().fetch(
+      internalAsk('/api/internal/sites/flip-site', ALICE, {
+        method: 'PATCH',
+        body: { visibility: 'public' },
+      }),
+    );
+    expect(toPublic.status).toBe(200);
+    expect(kthx().gcs.get(kthx().bucket, 'flip-site/index.html')).toBeDefined();
+    const removedPrivate = await kthx().fetch(
+      ask('/_internal/private-site/flip-site/', {
+        host: CONTROL,
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+      }),
+    );
+    expect(removedPrivate.status).toBe(404);
+  });
+
+  test('enforces household handoff cookie for site APIs and private files', async () => {
+    await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'vault-app',
+          visibility: 'household',
+          files: [
+            { path: 'index.html', content: '<h1>vault</h1>' },
+            { path: 'sub/index.html', content: '<h1>sub</h1>' },
+          ],
+        },
+      }),
+    );
+
+    const siteHost = `vault-app.${ZONE}`;
+    const unauthDb = await kthx().fetch(ask('/api/db', { host: siteHost }));
+    expect(unauthDb.status).toBe(401);
+
+    const unauthPrivate = await kthx().fetch(
+      ask('/_internal/private-site/vault-app/sub/', { host: CONTROL }),
+    );
+    expect(unauthPrivate.status).toBe(401);
+
+    const handoffResp = await kthx().fetch(
+      internalAsk('/api/internal/sites/vault-app/handoff', BOB, {
+        method: 'POST',
+        body: { personId: BOB, personName: 'Bob', next: '/sub/' },
+      }),
+    );
+    expect(handoffResp.status).toBe(200);
+    const { url } = (await handoffResp.json()) as { url: string };
+    const handoffPath = `${new URL(url).pathname}${new URL(url).search}`;
+
+    const redeem = await kthx().fetch(ask(handoffPath, { host: siteHost }));
+    expect(redeem.status).toBe(302);
+    expect(redeem.headers.get('location')).toBe('/sub/');
+    const cookieHeader = redeem.headers.get('set-cookie') ?? '';
+    expect(cookieHeader).toContain(`${HOUSEHOLD_COOKIE}=`);
+    const cookiePair = cookieHeader.split(';')[0] ?? '';
+
+    const meResp = await kthx().fetch(
+      ask('/api/me', { host: siteHost, headers: { cookie: cookiePair } }),
+    );
+    expect(meResp.status).toBe(200);
+    const meJson = (await meResp.json()) as {
+      id: string;
+      person?: { id: string; name: string };
+    };
+    expect(meJson.person).toEqual({ id: BOB, name: 'Bob' });
+
+    const dbResp = await kthx().fetch(
+      ask('/api/db', { host: siteHost, headers: { cookie: cookiePair } }),
+    );
+    expect(dbResp.status).toBe(200);
+
+    const subResp = await kthx().fetch(
+      ask('/_internal/private-site/vault-app/sub/', {
+        host: CONTROL,
+        headers: { cookie: cookiePair },
+      }),
+    );
+    expect(subResp.status).toBe(200);
+    expect(await subResp.text()).toBe('<h1>sub</h1>');
+
+    const dbQuery = await kthx().fetch(
+      internalAsk('/api/internal/sites/vault-app/db/query', ALICE, {
+        method: 'POST',
+        body: {},
+      }),
+    );
+    expect(dbQuery.status).toBe(200);
+  });
+
+  test('routes internal calls on cluster service host and blocks tunnel headers', async () => {
+    const svcHost = 'kthx.kthx.svc.cluster.local:8080';
+    const created = await kthx().fetch(
+      ask('/api/internal/sites', {
+        host: svcHost,
+        method: 'POST',
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${MATE_TOKEN}`,
+          'x-kthx-owner-login': ALICE,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'svc-site',
+          visibility: 'household',
+          files: [{ path: 'index.html', content: '<h1>svc</h1>' }],
+        }),
+      }),
+    );
+    expect(created.status).toBe(201);
+
+    const served = await kthx().fetch(
+      ask('/_internal/private-site/svc-site/', {
+        host: svcHost,
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+      }),
+    );
+    expect(served.status).toBe(200);
+    expect(await served.text()).toBe('<h1>svc</h1>');
+
+    const blockedApi = await kthx().fetch(
+      ask('/api/internal/sites', {
+        host: svcHost,
+        method: 'POST',
+        address: '203.0.113.9',
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${MATE_TOKEN}`,
+          'x-kthx-owner-login': ALICE,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'blocked-svc' }),
+      }),
+    );
+    expect(blockedApi.status).toBe(404);
+
+    const blockedPrivate = await kthx().fetch(
+      ask('/_internal/private-site/svc-site/', {
+        host: svcHost,
+        address: '203.0.113.9',
+        headers: { 'x-kthx-proxy-auth': `Bearer ${PROXY_TOKEN}` },
+      }),
+    );
+    expect(blockedPrivate.status).toBe(404);
+  });
+});

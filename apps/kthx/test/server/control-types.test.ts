@@ -42,6 +42,7 @@ function probes(name: string): Probe[] {
     json('GET', '/api'),
     json('GET', '/api/sites'),
     json('GET', '/api/sites?owner=me'),
+    json('POST', '/api/internal/sites'),
     json('DELETE', '/api/sites'),
     json('PUT', '/api/sites'),
     json('GET', '/api/names/free-name-here'),

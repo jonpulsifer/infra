@@ -8,6 +8,7 @@ import {
   readMarker,
   removeSite,
   type SiteFile,
+  type SiteVisibility,
   type Synced,
   syncSite,
 } from './bucket.ts';
@@ -67,9 +68,13 @@ export class Sites {
     this.databases.delete(name);
   }
 
-  async claim(name: string, owner: string): Promise<Marker | null> {
+  async claim(
+    name: string,
+    owner: string,
+    visibility: SiteVisibility = 'public',
+  ): Promise<Marker | null> {
     try {
-      return await claimMarker(this.bucket, name, owner);
+      return await claimMarker(this.bucket, name, owner, visibility);
     } finally {
       this.forget(name);
     }
@@ -80,9 +85,18 @@ export class Sites {
     files: readonly SiteFile[],
     owner: string,
     generation: string,
+    visibility: SiteVisibility = 'public',
   ): Promise<Synced> {
     try {
-      return await syncSite(this.bucket, name, files, owner, generation);
+      return await syncSite(
+        this.bucket,
+        name,
+        files,
+        owner,
+        generation,
+        undefined,
+        visibility,
+      );
     } finally {
       this.forget(name);
     }

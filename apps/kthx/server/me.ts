@@ -53,3 +53,120 @@ export function meOf(
 function cookie(id: string, signature: string): string {
   return `${ME_COOKIE}=${id}.${signature}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${ME_LIFETIME_S}`;
 }
+
+export const HOUSEHOLD_COOKIE = '__Host-kthx_hh';
+const HOUSEHOLD_LIFETIME_S = 12 * 60 * 60;
+const HANDOFF_LIFETIME_S = 60;
+
+export interface HouseholdPerson {
+  readonly id: string;
+  readonly name: string;
+}
+
+function signPayload(key: string, scope: string, payload: string): string {
+  return createHmac('sha256', key)
+    .update(`${scope}:${payload}`)
+    .digest('base64url');
+}
+
+function verifySignedPayload(
+  key: string,
+  previous: string | null,
+  scope: string,
+  token: string,
+  site: string,
+  nowS: number,
+): HouseholdPerson | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload = '', signature = ''] = parts;
+  if (!payload || !signature) return null;
+  const matchesKey = (secret: string) =>
+    timingSafeEquals(signature, signPayload(secret, scope, payload));
+  if (!matchesKey(key) && (previous === null || !matchesKey(previous))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as { s?: unknown; id?: unknown; n?: unknown; e?: unknown };
+    if (
+      parsed.s !== site ||
+      typeof parsed.id !== 'string' ||
+      !parsed.id ||
+      typeof parsed.n !== 'string' ||
+      !parsed.n ||
+      typeof parsed.e !== 'number' ||
+      parsed.e < nowS
+    ) {
+      return null;
+    }
+    return { id: parsed.id, name: parsed.n };
+  } catch {
+    return null;
+  }
+}
+
+export function mintHandoffToken(
+  key: string,
+  site: string,
+  person: HouseholdPerson,
+  nowMs = Date.now(),
+  ttlSeconds = HANDOFF_LIFETIME_S,
+): string {
+  const exp = Math.floor(nowMs / 1000) + ttlSeconds;
+  const payload = Buffer.from(
+    JSON.stringify({ s: site, id: person.id, n: person.name, e: exp }),
+  ).toString('base64url');
+  return `${payload}.${signPayload(key, 'handoff', payload)}`;
+}
+
+export function verifyHandoffToken(
+  key: string,
+  site: string,
+  token: string,
+  nowMs = Date.now(),
+  previous: string | null = null,
+): HouseholdPerson | null {
+  return verifySignedPayload(
+    key,
+    previous,
+    'handoff',
+    token,
+    site,
+    Math.floor(nowMs / 1000),
+  );
+}
+
+export function householdCookie(
+  key: string,
+  site: string,
+  person: HouseholdPerson,
+  nowMs = Date.now(),
+): string {
+  const exp = Math.floor(nowMs / 1000) + HOUSEHOLD_LIFETIME_S;
+  const payload = Buffer.from(
+    JSON.stringify({ s: site, id: person.id, n: person.name, e: exp }),
+  ).toString('base64url');
+  const sig = signPayload(key, 'hh', payload);
+  return `${HOUSEHOLD_COOKIE}=${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${HOUSEHOLD_LIFETIME_S}`;
+}
+
+export function householdPersonOf(
+  request: Request,
+  site: string,
+  key: string,
+  previous: string | null = null,
+  nowMs = Date.now(),
+): HouseholdPerson | null {
+  const sent = cookies(request, HOUSEHOLD_COOKIE);
+  if (sent.length !== 1) return null;
+  return verifySignedPayload(
+    key,
+    previous,
+    'hh',
+    sent[0] ?? '',
+    site,
+    Math.floor(nowMs / 1000),
+  );
+}

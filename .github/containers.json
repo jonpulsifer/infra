@@ -45,9 +45,6 @@
     "flameboss": [
       "clusters/folly/monitoring/flameboss.yaml"
     ],
-    "gcsfuse": [
-      "clusters/offsite/apps/kthx-sites/deployment.yaml"
-    ],
     "hub": [
       "clusters/offsite/apps/hub/helm-release.yaml"
     ],
@@ -58,7 +55,8 @@
       "clusters/offsite/apps/kthx-engine/helm-release.yaml"
     ],
     "kthx-proxy": [
-      "clusters/offsite/apps/kthx-engine/proxy.yaml"
+      "clusters/offsite/apps/kthx-engine/proxy.yaml",
+      "clusters/offsite/apps/kthx-sites/deployment.yaml"
     ],
     "mate": [
       "clusters/offsite/apps/mate/deployment.yaml"

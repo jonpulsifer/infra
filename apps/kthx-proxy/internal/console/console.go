@@ -52,13 +52,13 @@ var strippedInboundHeaders = []string{
 }
 
 type Handler struct {
-	cfg          Config
-	engineProxy  *httputil.ReverseProxy
-	mateProxy    *httputil.ReverseProxy
-	kthxProxy    *httputil.ReverseProxy
-	cliProxy     *httputil.ReverseProxy
-	tailnetHost  string
-	logger       *slog.Logger
+	cfg         Config
+	engineProxy *httputil.ReverseProxy
+	mateProxy   *httputil.ReverseProxy
+	kthxProxy   *httputil.ReverseProxy
+	cliProxy    *httputil.ReverseProxy
+	tailnetHost string
+	logger      *slog.Logger
 }
 
 func NewHandler(cfg Config) *Handler {

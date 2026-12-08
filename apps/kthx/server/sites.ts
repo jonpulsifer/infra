@@ -163,7 +163,9 @@ async function directory(request: Request, ctx: Ctx): Promise<Response> {
 
   const markers = await ctx.sites.all();
   const chosen =
-    owner === 'me' ? markers.filter((one) => one.owner === me) : markers;
+    owner === 'me'
+      ? markers.filter((one) => one.owner === me)
+      : markers.filter((one) => one.visibility === 'public');
   const page = pageOf(newestFirst(chosen), limit, after);
   return ok(
     {
@@ -172,6 +174,7 @@ async function directory(request: Request, ctx: Ctx): Promise<Response> {
         url: siteUrl(ctx.config.zone, one.name, ctx.port),
         owner: me !== null && one.owner === me ? me : null,
         deployed: one.deployed,
+        ...(owner === 'me' ? { visibility: one.visibility } : {}),
       })),
       next: page.next,
     },
@@ -319,6 +322,7 @@ async function nuke(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 export async function deleteSite(ctx: Ctx, name: string): Promise<void> {
+  await ctx.depot.removePrefix?.(`private-sites/${name}/`);
   await ctx.sites.remove(name);
   await erase(ctx, name);
 }
@@ -382,6 +386,7 @@ export async function report(
     name: marker.name,
     url: siteUrl(ctx.config.zone, marker.name, ctx.port),
     owner: marker.owner,
+    visibility: marker.visibility,
     deployed: marker.deployed,
     usage: {
       db_bytes: await ctx.pg.bytes(marker.name),

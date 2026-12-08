@@ -1,8 +1,10 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { loadDeploymentFederation } from '@repo/archive/federation-credential';
 import {
   deleteGcsObject,
+  deleteGcsPrefix,
+  listGcsObjects,
   readGcsObject,
   uploadToGcsBucket,
 } from '@repo/archive/gcs';
@@ -16,6 +18,8 @@ export interface Depot {
     maxBytes: number,
   ): Promise<ReadableStream<Uint8Array> | null>;
   delete(objectName: string): Promise<void>;
+  list?(prefix: string): Promise<string[]>;
+  removePrefix?(prefix: string): Promise<void>;
 }
 
 export function bucketDepot(
@@ -57,6 +61,25 @@ export function bucketDepot(
         federation: await federationOf(),
       });
     },
+    async list(prefix) {
+      const federation = await federationOf();
+      const { federatedAuth } = await import('@repo/archive/gcs');
+      const objects = await listGcsObjects({
+        bucketName: bucket,
+        auth: federatedAuth(federation),
+        prefix,
+      });
+      return objects.map((object) => object.name);
+    },
+    async removePrefix(prefix) {
+      const federation = await federationOf();
+      const { federatedAuth } = await import('@repo/archive/gcs');
+      await deleteGcsPrefix({
+        bucketName: bucket,
+        auth: federatedAuth(federation),
+        prefix,
+      });
+    },
   };
 }
 
@@ -77,5 +100,22 @@ export function diskDepot(root: string): Depot {
     },
     delete: (objectName) =>
       rm(join(root, objectName), { force: true }).catch(() => {}),
+    async list(prefix) {
+      const base = join(root, prefix);
+      const entries = await readdir(base, {
+        withFileTypes: true,
+        recursive: true,
+      }).catch(() => null);
+      if (entries === null) return [];
+      const found: string[] = [];
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const full = join(entry.parentPath, entry.name);
+        found.push(full.slice(join(root, '/').length));
+      }
+      return found.sort();
+    },
+    removePrefix: (prefix) =>
+      rm(join(root, prefix), { recursive: true, force: true }).catch(() => {}),
   };
 }
