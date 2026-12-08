@@ -20,6 +20,7 @@
     "spiffe-adc-test",
     "kthx-engine",
     "kthx-engine-verifier",
+    "kthx-proxy",
     "gcsfuse",
     "keylime-agent",
     "keylime-server",
@@ -55,6 +56,9 @@
     ],
     "kthx-engine": [
       "clusters/offsite/apps/kthx-engine/helm-release.yaml"
+    ],
+    "kthx-proxy": [
+      "clusters/offsite/apps/kthx-engine/proxy.yaml"
     ],
     "mate": [
       "clusters/offsite/apps/mate/deployment.yaml"

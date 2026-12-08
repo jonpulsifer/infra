@@ -29,12 +29,14 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: kthx-sites
+      {{- with .Values.control.console }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kthx-engine
+              kubernetes.io/metadata.name: {{ required "control.console.namespace names the console Service's namespace" .namespace }}
           podSelector:
             matchLabels:
               app.kubernetes.io/name: kthx-proxy
+      {{- end }}
       {{- with .Values.identity.host }}
       {{/*
       The tailnet Ingress proxy runs in the tailscale namespace. Namespace and pod are
