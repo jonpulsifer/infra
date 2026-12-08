@@ -274,6 +274,7 @@ describe('grantsWithin', () => {
       'operator',
       'investigator',
       'default',
+      'builder',
     ]);
     expect(withinCeiling(investigator).map((p) => p.id)).toEqual([
       'investigator',

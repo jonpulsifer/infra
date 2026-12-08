@@ -1,6 +1,7 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import { ConfigError } from './config.ts';
 import { RECALL_TOOLS } from './recall.ts';
+import { SITE_TOOL_SET } from './site-tools.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
 export type Mode = 'interactive' | 'automation' | 'job';
@@ -247,6 +248,33 @@ const DREAMER: Grants = {
   vault: false,
 };
 
+const BUILDER: Grants = {
+  kube: null,
+  github: false,
+  ssh: false,
+  talos: false,
+  kthxSites: true,
+  switchboard: false,
+  vault: false,
+};
+
+export function builderPreamble(surface: string): string {
+  return [
+    `You are building interactive web apps (quick sites) for a household member in a ${surface} thread. ${REPLIES}`,
+    bullets([
+      'Use `site_create` and `site_write_files` directly from this process — no container boot is needed.',
+      'Default visibility is `unlisted` (`https://<name>.kthx.dev`); use `household` when the app holds private household data.',
+      'You have no cluster, GitHub, SSH, Talos, 1Password, or phone access.',
+    ]),
+  ].join('\n\n');
+}
+
+export function builderOverrides(): string {
+  return `${AMENDS}
+
+- Build and update kthx quick sites through \`site_create\`, \`site_write_files\`, \`site_read_files\`, \`site_set_visibility\`, \`site_delete\`, \`site_list\`, and \`site_db_query\`. Ignore instructions for git repositories, PRs, Kubernetes, or host deploys that require sandbox shell access.`;
+}
+
 const operator: Profile = {
   id: 'operator',
   mode: 'interactive',
@@ -310,10 +338,29 @@ const responder: Profile = {
   budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: 30 },
 };
 
+const builder: Profile = {
+  id: 'builder',
+  mode: 'interactive',
+  preamble: (surface) => builderPreamble(surface),
+  ownerSections: ['Protect', 'Communicate'],
+  overrides: builderOverrides,
+  model: null,
+  tools: { base: [], mcp: ['weather_*'], wake: false, recall: false },
+  grants: BUILDER,
+  sandbox: { network: 'mate-sandbox-reader', spares: false },
+  budget: { turnMinutes: 20, turnsPerThread: 30, turnsPerDay: null },
+};
+
 export const PROFILES: ReadonlyMap<string, Profile> = new Map(
-  [operator, custodian, investigator, household, responder, dreamer].map(
-    (profile) => [profile.id, profile],
-  ),
+  [
+    operator,
+    custodian,
+    investigator,
+    household,
+    builder,
+    responder,
+    dreamer,
+  ].map((profile) => [profile.id, profile]),
 );
 
 export function laneOf(profile: Profile): Lane {
@@ -323,6 +370,7 @@ export function laneOf(profile: Profile): Lane {
 export function lists(profile: Profile, name: string): boolean {
   if (name === WAKE_TOOL) return profile.tools.wake;
   if (RECALL_TOOLS.includes(name)) return profile.tools.recall;
+  if (SITE_TOOL_SET.has(name)) return profile.grants.kthxSites;
   if ((BASE_TOOLS as readonly string[]).includes(name)) {
     return (profile.tools.base as readonly string[]).includes(name);
   }
@@ -497,7 +545,7 @@ export function validateProfiles(
         grants.github ||
         grants.ssh ||
         grants.talos ||
-        grants.kthxSites ||
+        (tools.base.length > 0 && grants.kthxSites) ||
         grants.switchboard ||
         grants.vault
       ) {

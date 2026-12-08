@@ -31,6 +31,7 @@ export type WebEventName =
   | 'step'
   | 'final'
   | 'notice'
+  | 'artifact'
   | 'reset';
 
 export interface WebEvent {

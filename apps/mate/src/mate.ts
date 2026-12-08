@@ -48,6 +48,13 @@ import {
   PostgresSettingsStore,
   RuntimeSettings,
 } from './settings.ts';
+import {
+  type ArtifactEventPayload,
+  type ArtifactStore,
+  createHttpKthxSitesClient,
+  MemoryArtifactStore,
+  PostgresArtifactStore,
+} from './site-tools.ts';
 import type { SlackApi } from './slack.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import { opensshKey } from './ssh-key.ts';
@@ -343,6 +350,13 @@ export class Mate {
             log,
           )
         : undefined;
+    const artifacts: ArtifactStore = db.sql
+      ? new PostgresArtifactStore(db.sql, clock)
+      : new MemoryArtifactStore(clock);
+    const kthxSites = config.kthxSites
+      ? createHttpKthxSitesClient(config.kthxSites)
+      : null;
+    let web: WebListener | null = null;
     const brain = new PiBrain({
       db,
       store: threadStore,
@@ -360,6 +374,13 @@ export class Mate {
       wakes,
       recall,
       personName: (person) => surfaces.web?.people.get(person)?.name,
+      personLogin: (person) => surfaces.web?.people.get(person)?.logins[0],
+      kthxSites,
+      kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
+      artifacts,
+      onArtifact: (ref, payload: ArtifactEventPayload) => {
+        if (ref.surface === 'web') web?.emitArtifact?.(ref.id, payload);
+      },
       log,
       clock,
       metrics,
@@ -464,7 +485,7 @@ export class Mate {
     const leetify = config.leetify
       ? createFileLeetifyClient(config.leetify)
       : null;
-    const web: WebListener | null =
+    web =
       surfaces.web?.open({
         threads,
         rows: threadStore,
@@ -477,6 +498,9 @@ export class Mate {
         recall,
         github: githubApp,
         leetify,
+        artifacts,
+        kthxSites,
+        kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         voicePrompt: () => settings.get().voicePrompt,
         fallback: () => setup.router?.status().now.route === 'fallback',

@@ -1,0 +1,615 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import type {
+  ToolExecutionResult,
+  ToolRegistration,
+} from '@earendil-works/pi-durable';
+import { readConfig } from '../src/config.ts';
+import { PersonalInstructions } from '../src/instructions.ts';
+import { parsePeople } from '../src/people.ts';
+import {
+  lists,
+  PROFILES,
+  validateProfiles,
+  withinCeiling,
+} from '../src/profiles.ts';
+import {
+  type ArtifactEventPayload,
+  type ArtifactVisibility,
+  type CallerIdentity,
+  createHttpKthxSitesClient,
+  type KthxSitesClient,
+  MemoryArtifactStore,
+  siteToolsForThread,
+} from '../src/site-tools.ts';
+import { MemoryThreadStore } from '../src/store.ts';
+import { threadKey } from '../src/surface.ts';
+import { Threads } from '../src/threads.ts';
+import { WebSurface, webRef } from '../src/web.ts';
+import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import { MemoryWebStore } from '../src/web-store.ts';
+import { StubBrain } from './stub-brain.ts';
+import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
+
+const minimalConfig = {
+  DISCORD_TOKEN: 'token',
+  MATE_GUILD_ID: '1509024936717455381',
+  MATE_ALLOWED_USER_IDS: '308072071949320204',
+  MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
+  MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+};
+
+function textOf(res: ToolExecutionResult): string {
+  const first = res.output?.[0];
+  if (first?.type !== 'text') {
+    throw new Error('expected text tool result');
+  }
+  return first.text;
+}
+
+async function runTool(
+  tool: ToolRegistration,
+  args: Record<string, unknown>,
+): Promise<ToolExecutionResult> {
+  const res = await tool.execute(args as never, {} as never, {} as never);
+  if ('sleep' in res || 'wait' in res) {
+    throw new Error('unexpected ToolPark');
+  }
+  return res;
+}
+
+function fakeKthxClient(
+  calls: {
+    method: string;
+    caller: CallerIdentity;
+    site?: string;
+    arg?: unknown;
+  }[],
+): KthxSitesClient {
+  const sites = new Map<
+    string,
+    {
+      visibility: ArtifactVisibility;
+      owner: string;
+      files: Map<string, string>;
+    }
+  >();
+  return {
+    async createSite(caller, input) {
+      const name = input.name ?? 'generated-site';
+      const payload = input.files ?? [];
+      const files = new Map(payload.map((f) => [f.path, f.content]));
+      const visibility = input.visibility ?? 'unlisted';
+      sites.set(name, { visibility, owner: caller.ownerLogin, files });
+      calls.push({ method: 'createSite', caller, site: name, arg: input });
+      return {
+        name,
+        url: `https://${name}.kthx.dev`,
+        owner: caller.ownerLogin,
+        visibility,
+        generation: '1',
+      };
+    },
+    async writeFiles(caller, site, files, deleteMissing) {
+      const entry = sites.get(site) ?? {
+        visibility: 'unlisted' as ArtifactVisibility,
+        owner: caller.ownerLogin,
+        files: new Map<string, string>(),
+      };
+      if (deleteMissing) entry.files.clear();
+      for (const f of files) entry.files.set(f.path, f.content);
+      sites.set(site, entry);
+      calls.push({
+        method: 'writeFiles',
+        caller,
+        site,
+        arg: { files, deleteMissing },
+      });
+      return {
+        name: site,
+        url: `https://${site}.kthx.dev`,
+        visibility: entry.visibility,
+        generation: '2',
+        uploaded: files.map((f) => f.path),
+        deleted: [],
+      };
+    },
+    async readFiles(caller, site, paths) {
+      calls.push({ method: 'readFiles', caller, site, arg: paths });
+      const entry = sites.get(site);
+      if (!entry) throw new Error('site not found');
+      const selected = [...entry.files.entries()].filter(
+        ([path]) => !paths || paths.includes(path),
+      );
+      return {
+        name: site,
+        visibility: entry.visibility,
+        generation: '2',
+        files: selected.map(([path, content]) => ({
+          path,
+          content,
+          encoding: 'utf8' as const,
+          size: Buffer.byteLength(content),
+          contentType: 'text/plain',
+        })),
+      };
+    },
+    async setVisibility(caller, site, visibility) {
+      calls.push({ method: 'setVisibility', caller, site, arg: visibility });
+      const entry = sites.get(site);
+      if (!entry) throw new Error('site not found');
+      entry.visibility = visibility;
+      return {
+        name: site,
+        url: `https://${site}.kthx.dev`,
+        visibility,
+        generation: '3',
+      };
+    },
+    async deleteSite(caller, site) {
+      calls.push({ method: 'deleteSite', caller, site });
+      if (!sites.delete(site)) throw new Error('site not found');
+    },
+    async listSites(caller, scope) {
+      calls.push({ method: 'listSites', caller, arg: scope });
+      return {
+        items: [...sites.entries()].map(([name, entry]) => ({
+          name,
+          url: `https://${name}.kthx.dev`,
+          owner: entry.owner,
+          deployed: new Date(0).toISOString(),
+          visibility: entry.visibility,
+        })),
+      };
+    },
+    async queryDb(caller, site, query) {
+      calls.push({ method: 'queryDb', caller, site, arg: query });
+      return { rows: [{ id: '1', ok: true }] };
+    },
+  };
+}
+
+describe('builder profile and config', () => {
+  test('builder is validated, interactive under operator, and grants site tools without sandbox tools', () => {
+    expect(() =>
+      validateProfiles(PROFILES, { turnTimeoutMs: 60 * 60_000 }),
+    ).not.toThrow();
+    const builder = PROFILES.get('builder')!;
+    const operator = PROFILES.get('operator')!;
+    const investigator = PROFILES.get('investigator')!;
+
+    expect(builder).toBeDefined();
+    expect(builder.mode).toBe('interactive');
+    expect(builder.tools.base).toEqual([]);
+    expect(builder.grants.kthxSites).toBe(true);
+    expect(builder.sandbox.network).toBe('mate-sandbox-reader');
+    expect(builder.sandbox.spares).toBe(false);
+
+    expect(lists(builder, 'site_create')).toBe(true);
+    expect(lists(builder, 'site_write_files')).toBe(true);
+    expect(lists(builder, 'bash')).toBe(false);
+    expect(lists(builder, 'wake')).toBe(false);
+    expect(lists(operator, 'site_create')).toBe(true);
+    expect(lists(investigator, 'site_create')).toBe(false);
+
+    expect(withinCeiling(operator).map((p) => p.id)).toContain('builder');
+    expect(withinCeiling(investigator).map((p) => p.id)).not.toContain(
+      'builder',
+    );
+  });
+
+  test('readConfig parses MATE_KTHX_INTERNAL_URL, MATE_KTHX_TOKEN_FILE, and MATE_KTHX_PUBLIC_ZONE', () => {
+    expect(readConfig(minimalConfig).kthxSites).toBeNull();
+    const configured = readConfig({
+      ...minimalConfig,
+      MATE_KTHX_INTERNAL_URL: 'http://kthx.kthx.svc.cluster.local/',
+      MATE_KTHX_TOKEN_FILE: '/tmp/kthx-token',
+      MATE_KTHX_PUBLIC_ZONE: '.Lab.KTHX.dev',
+    });
+    expect(configured.kthxSites).toEqual({
+      internalUrl: 'http://kthx.kthx.svc.cluster.local',
+      tokenFile: '/tmp/kthx-token',
+      publicZone: 'lab.kthx.dev',
+    });
+  });
+});
+
+describe('MemoryArtifactStore and HTTP client', () => {
+  test('MemoryArtifactStore tracks revisions, patches visibility and pinning, and deletes', async () => {
+    const clock = new FakeClock(1_000);
+    const store = new MemoryArtifactStore(clock);
+
+    const v1 = await store.upsertOnWrite({
+      threadKey: 'web:web:t1',
+      siteName: 'demo-app',
+      title: 'Demo',
+      createdBy: 'jo@example.com',
+    });
+    expect(v1.version).toBe(1);
+    expect(v1.visibility).toBe('unlisted');
+
+    clock.advance(500);
+    const v2 = await store.upsertOnWrite({
+      threadKey: 'web:web:t1',
+      siteName: 'demo-app',
+      visibility: 'household',
+      createdBy: 'jo@example.com',
+    });
+    expect(v2.version).toBe(2);
+    expect(v2.title).toBe('Demo');
+    expect(v2.visibility).toBe('household');
+
+    clock.advance(500);
+    const pinned = await store.patch('web:web:t1', 'demo-app', {
+      pinnedToOps: true,
+      pinnedTitle: 'Ops Widget',
+    });
+    expect(pinned?.pinnedToOps).toBe(true);
+    expect(pinned?.pinnedTitle).toBe('Ops Widget');
+    expect((await store.listPinned()).map((a) => a.siteName)).toEqual([
+      'demo-app',
+    ]);
+
+    expect(await store.delete('web:web:t1', 'demo-app')).toBe(true);
+    expect(await store.listPinned()).toEqual([]);
+  });
+
+  test('createHttpKthxSitesClient sends caller headers and bearer token from file', async () => {
+    const tokenPath = `/tmp/mate-kthx-token-${crypto.randomUUID()}`;
+    await Bun.write(tokenPath, 'sa-jwt-token\n');
+    const seen: {
+      url: string;
+      method: string;
+      headers: Headers;
+      body: string;
+    }[] = [];
+    const client = createHttpKthxSitesClient(
+      {
+        internalUrl: 'http://kthx.internal',
+        tokenFile: tokenPath,
+        publicZone: 'kthx.dev',
+      },
+      (async (input: string | URL | Request, init?: RequestInit) => {
+        const req = new Request(input, init);
+        seen.push({
+          url: req.url,
+          method: req.method,
+          headers: req.headers,
+          body: await req.text(),
+        });
+        return Response.json({
+          name: 'alpha',
+          url: 'https://alpha.kthx.dev',
+          owner: 'jo@example.com',
+          visibility: 'unlisted',
+          generation: '1',
+        });
+      }) as typeof fetch,
+    );
+
+    const res = await client.createSite(
+      { ownerLogin: 'jo@example.com', role: 'admin' },
+      {
+        name: 'alpha',
+        visibility: 'unlisted',
+        files: [{ path: 'index.html', content: '<h1>hi</h1>' }],
+      },
+    );
+    expect(res.name).toBe('alpha');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('http://kthx.internal/api/internal/sites');
+    expect(seen[0]!.headers.get('x-kthx-proxy-auth')).toBe(
+      'Bearer sa-jwt-token',
+    );
+    expect(seen[0]!.headers.get('x-kthx-owner-login')).toBe('jo@example.com');
+    expect(seen[0]!.headers.get('x-kthx-role')).toBe('admin');
+  });
+});
+
+describe('siteToolsForThread', () => {
+  test('creates, updates, queries, changes visibility, emits events, and enforces thread binding for non-operators', async () => {
+    const clock = new FakeClock(10_000);
+    const artifacts = new MemoryArtifactStore(clock);
+    const calls: {
+      method: string;
+      caller: CallerIdentity;
+      site?: string;
+      arg?: unknown;
+    }[] = [];
+    const client = fakeKthxClient(calls);
+    const events: ArtifactEventPayload[] = [];
+
+    const memberTools = new Map(
+      siteToolsForThread({
+        threadKey: 'web:web:thread-a',
+        ownerLogin: 'kid@example.com',
+        isOperator: false,
+        publicZone: 'kthx.dev',
+        client,
+        artifacts,
+        onArtifact: (e) => events.push(e),
+      }).map((t) => [t.name, t]),
+    );
+
+    const created = await runTool(memberTools.get('site_create')!, {
+      name: 'chores',
+      title: 'Chore Board',
+      files: [{ path: 'index.html', content: '<h1>Chores</h1>' }],
+    });
+    expect(created.isError).toBeUndefined();
+    expect(events[0]).toMatchObject({
+      site: 'chores',
+      visibility: 'unlisted',
+      version: 1,
+      filesChanged: ['index.html'],
+    });
+
+    const updated = await runTool(memberTools.get('site_write_files')!, {
+      site: 'chores',
+      files: [{ path: 'app.js', content: 'console.log(1);' }],
+    });
+    expect(updated.isError).toBeUndefined();
+    expect(events[1]).toMatchObject({ site: 'chores', version: 2 });
+
+    const vis = await runTool(memberTools.get('site_set_visibility')!, {
+      site: 'chores',
+      visibility: 'household',
+    });
+    expect(vis.isError).toBeUndefined();
+    expect(events[2]).toMatchObject({
+      site: 'chores',
+      visibility: 'household',
+    });
+
+    const readRes = await runTool(memberTools.get('site_read_files')!, {
+      site: 'chores',
+    });
+    expect(JSON.parse(textOf(readRes)).files).toHaveLength(2);
+
+    const dbRes = await runTool(memberTools.get('site_db_query')!, {
+      site: 'chores',
+      collection: 'tasks',
+    });
+    expect(JSON.parse(textOf(dbRes)).rows).toHaveLength(1);
+
+    const otherThreadTools = new Map(
+      siteToolsForThread({
+        threadKey: 'web:web:thread-b',
+        ownerLogin: 'kid@example.com',
+        isOperator: false,
+        publicZone: 'kthx.dev',
+        client,
+        artifacts,
+      }).map((t) => [t.name, t]),
+    );
+    const blockedWrite = await runTool(
+      otherThreadTools.get('site_write_files')!,
+      {
+        site: 'chores',
+        files: [{ path: 'index.html', content: 'pwn' }],
+      },
+    );
+    expect(blockedWrite.isError).toBe(true);
+    expect(textOf(blockedWrite)).toContain('not bound to this thread');
+
+    const blockedDelete = await runTool(otherThreadTools.get('site_delete')!, {
+      site: 'chores',
+    });
+    expect(blockedDelete.isError).toBe(true);
+
+    const operatorOtherThreadTools = new Map(
+      siteToolsForThread({
+        threadKey: 'web:web:thread-b',
+        ownerLogin: 'jo@example.com',
+        isOperator: true,
+        publicZone: 'kthx.dev',
+        client,
+        artifacts,
+      }).map((t) => [t.name, t]),
+    );
+    const opWrite = await runTool(
+      operatorOtherThreadTools.get('site_write_files')!,
+      {
+        site: 'chores',
+        files: [
+          { path: 'index.html', content: '<h1>Updated by operator</h1>' },
+        ],
+      },
+    );
+    expect(opWrite.isError).toBeUndefined();
+
+    const del = await runTool(memberTools.get('site_delete')!, {
+      site: 'chores',
+    });
+    expect(del.isError).toBeUndefined();
+    expect(events[3]).toMatchObject({ site: 'chores', deleted: true });
+    expect(await artifacts.listForThread('web:web:thread-a')).toEqual([]);
+  });
+});
+
+describe('WebApi artifact routes', () => {
+  const servers: { stop(): void }[] = [];
+
+  afterEach(() => {
+    for (const s of servers.splice(0)) s.stop();
+  });
+
+  test('lists thread artifacts, patches visibility/pin, lists pinned ops widgets, and deletes', async () => {
+    const clock = new FakeClock(20_000);
+    const people = parsePeople({
+      people: [
+        {
+          id: 'jo',
+          name: 'Jo',
+          logins: ['jo@example.com'],
+          profile: 'operator',
+          voiceId: null,
+          dailyTurns: 50,
+        },
+      ],
+    });
+    const log = new RecordingLog();
+    const metrics = new RecordingInstruments();
+    const rows = new MemoryThreadStore(clock);
+    const messages = new MemoryWebStore(clock);
+    const artifacts = new MemoryArtifactStore(clock);
+    const calls: {
+      method: string;
+      caller: CallerIdentity;
+      site?: string;
+      arg?: unknown;
+    }[] = [];
+    const client = fakeKthxClient(calls);
+    await client.createSite(
+      { ownerLogin: 'jo@example.com', role: 'admin' },
+      {
+        name: 'tracker',
+        files: [{ path: 'index.html', content: '<h1>hi</h1>' }],
+      },
+    );
+
+    const brain = new StubBrain({
+      clock,
+      script: (prompt) => [{ text: `ok: ${prompt}` }],
+    });
+    const threads = new Threads({
+      surfaces: [],
+      brain,
+      store: rows,
+      clock,
+      log,
+      config: {
+        quietMs: 30 * 60_000,
+        maxTurnsPerThread: 30,
+        maxTurnsPerDay: 120,
+        maxConcurrent: 3,
+      },
+      editCadenceMs: 1_000,
+      runGraceMs: 100,
+      metrics,
+    });
+    const surface = new WebSurface({
+      people,
+      store: messages,
+      clock,
+      log,
+      busy: (id) => busy(threads, id),
+    });
+    await threads.add(surface);
+
+    const prefs = new Map<string, string>();
+    const instructions = new PersonalInstructions(
+      {
+        read: async (p) => prefs.get(p) ?? '',
+        write: async (p, t) => {
+          prefs.set(p, t);
+        },
+      },
+      people,
+      log,
+    );
+    const api = new WebApi({
+      threads,
+      rows,
+      messages,
+      fallback: () => false,
+      instructions,
+      surface,
+      people,
+      trustedProxies: ['127.0.0.1/32', '::1'],
+      defaultVoice: () => false,
+      artifacts,
+      kthxSites: client,
+      kthxPublicZone: 'kthx.dev',
+      clock,
+      log,
+      metrics,
+    });
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req, s) => api.fetch(req, s),
+    });
+    servers.push(server);
+    const base = `http://127.0.0.1:${server.port}`;
+
+    const req = async (
+      path: string,
+      init: { method?: string; body?: unknown } = {},
+    ) =>
+      fetch(`${base}${path}`, {
+        method: init.method ?? 'GET',
+        headers: {
+          [LOGIN_HEADER]: 'jo@example.com',
+          origin: base,
+          ...(init.body !== undefined
+            ? { 'content-type': 'application/json' }
+            : {}),
+        },
+        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      });
+
+    const createdRes = await req('/api/threads', {
+      method: 'POST',
+      body: { text: 'build tracker', profile: 'builder' },
+    });
+    expect(createdRes.status).toBe(201);
+    const { thread } = (await createdRes.json()) as { thread: { id: string } };
+    await artifacts.upsertOnWrite({
+      threadKey: threadKey(webRef(thread.id)),
+      siteName: 'tracker',
+      title: 'Tracker',
+      createdBy: 'jo@example.com',
+    });
+
+    const listRes = await req(`/api/threads/${thread.id}/artifacts`);
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      artifacts: { site: string; visibility: string; pinnedToOps: boolean }[];
+    };
+    expect(listBody.artifacts).toHaveLength(1);
+    expect(listBody.artifacts[0]!.site).toBe('tracker');
+
+    const patchRes = await req(`/api/threads/${thread.id}/artifacts/tracker`, {
+      method: 'PATCH',
+      body: {
+        visibility: 'household',
+        pinnedToOps: true,
+        pinnedTitle: 'Family Tracker',
+      },
+    });
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as {
+      artifact: {
+        visibility: string;
+        pinnedToOps: boolean;
+        pinnedTitle: string;
+      };
+    };
+    expect(patchBody.artifact).toMatchObject({
+      visibility: 'household',
+      pinnedToOps: true,
+      pinnedTitle: 'Family Tracker',
+    });
+    expect(
+      calls.some((c) => c.method === 'setVisibility' && c.site === 'tracker'),
+    ).toBe(true);
+
+    const pinnedRes = await req('/api/artifacts/pinned');
+    expect(pinnedRes.status).toBe(200);
+    const pinnedBody = (await pinnedRes.json()) as {
+      artifacts: { site: string; pinnedTitle: string }[];
+    };
+    expect(pinnedBody.artifacts.map((a) => a.site)).toEqual(['tracker']);
+
+    const delRes = await req(`/api/threads/${thread.id}/artifacts/tracker`, {
+      method: 'DELETE',
+    });
+    expect(delRes.status).toBe(200);
+    expect(
+      calls.some((c) => c.method === 'deleteSite' && c.site === 'tracker'),
+    ).toBe(true);
+    const afterDel = (await (
+      await req(`/api/threads/${thread.id}/artifacts`)
+    ).json()) as { artifacts: unknown[] };
+    expect(afterDel.artifacts).toEqual([]);
+  });
+});

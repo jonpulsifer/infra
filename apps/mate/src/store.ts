@@ -273,6 +273,25 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     `UPDATE mate_threads SET topic = (topic #>> '{}')::jsonb
       WHERE jsonb_typeof(topic) = 'string'`,
   ],
+  [
+    19,
+    `CREATE TABLE mate_thread_artifacts (
+      thread_key TEXT COLLATE "C" NOT NULL
+        REFERENCES mate_threads(key) ON DELETE CASCADE,
+      site_name TEXT COLLATE "C" NOT NULL,
+      title TEXT NULL,
+      visibility TEXT NOT NULL DEFAULT 'unlisted',
+      version INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NULL,
+      pinned_to_ops BOOLEAN NOT NULL DEFAULT FALSE,
+      pinned_title TEXT NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      PRIMARY KEY (thread_key, site_name)
+    );
+    CREATE INDEX mate_thread_artifacts_pinned ON mate_thread_artifacts (pinned_to_ops, updated_at)
+      WHERE pinned_to_ops = TRUE`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
