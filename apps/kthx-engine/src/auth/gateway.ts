@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import type { GatewayAuthConfig } from '../config/manifest.ts';
 import { users } from '../db/schema.ts';
+import { authenticateProxyRequest, type ProxyAuthenticator } from './proxy.ts';
 import { isClaimed, resolveSession } from './session.ts';
 import {
   type AuthDeps,
@@ -13,6 +14,7 @@ import {
 
 export interface GatewayDeps extends AuthDeps {
   readonly gateway: GatewayAuthConfig | null;
+  readonly proxy?: ProxyAuthenticator | null;
 }
 
 export function gatewayIdentityKey(
@@ -33,9 +35,17 @@ export async function authenticateRequest(
   request: Request,
   deps: GatewayDeps,
 ): Promise<RequestAuthentication> {
+  const proxied = await authenticateProxyRequest(request, deps.proxy);
+  if (proxied !== null) {
+    return proxied;
+  }
+
   const session = await resolveSession(request, deps);
   if (session !== null) {
-    return { kind: 'authenticated', principal: session };
+    return {
+      kind: 'authenticated',
+      principal: { ...session, role: session.role ?? 'admin' },
+    };
   }
 
   if (deps.gateway === null) return { kind: 'anonymous' };
@@ -61,6 +71,7 @@ export async function authenticateRequest(
           id: user.id,
           displayName: user.displayName,
           kind: 'human',
+          role: 'admin',
         },
       };
 }

@@ -114,6 +114,12 @@ spec:
               value: /var/run/mate/people/people.json
             - name: MATE_WEB_TRUSTED_PROXIES
               value: ${CILIUM_POD_CIDR}
+            - name: MATE_PROXY_ISSUER
+              value: https://oidc.lolwtf.ca/offsite
+            - name: MATE_PROXY_AUDIENCE
+              value: mate
+            - name: MATE_PROXY_SUBJECT
+              value: system:serviceaccount:kthx-engine:kthx-proxy
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
             - name: MATE_SANDBOXES

@@ -23,6 +23,14 @@ spec:
         value: https://kthx.${SECRET_DOMAIN}
       - name: KTHX_ENGINE_KTHX_ZONE
         value: kthx.dev
+      - name: KTHX_ENGINE_TAILNET_HOSTNAME
+        value: kthx.pirate-musical.ts.net
+      - name: KTHX_ENGINE_PROXY_ISSUER
+        value: https://oidc.lolwtf.ca/offsite
+      - name: KTHX_ENGINE_PROXY_AUDIENCE
+        value: kthx-engine
+      - name: KTHX_ENGINE_PROXY_SUBJECT
+        value: system:serviceaccount:kthx-engine:kthx-proxy
     envFromSecret: kthx-engine-env
     serviceAccount:
       token:

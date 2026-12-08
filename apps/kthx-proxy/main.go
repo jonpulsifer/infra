@@ -1,0 +1,129 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/console"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
+)
+
+func main() {
+	mode := flag.String("mode", envOr("KTHX_PROXY_MODE", "console"), "proxy mode: console or edge")
+	flag.Parse()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	switch *mode {
+	case "console":
+		runConsole(logger)
+	case "edge":
+		logger.Error("edge mode is not implemented yet")
+		os.Exit(2)
+	default:
+		logger.Error("unknown proxy mode", "mode", *mode)
+		os.Exit(2)
+	}
+}
+
+func runConsole(logger *slog.Logger) {
+	listenAddr := envOr("LISTEN_ADDR", ":8080")
+	tailnetHost := strings.TrimSpace(os.Getenv("TAILNET_HOST"))
+	trustedRaw := envOr("TRUSTED_PROXIES", "")
+	trusted, err := console.ParseCIDRs(trustedRaw)
+	if err != nil {
+		logger.Error("invalid TRUSTED_PROXIES", "error", err)
+		os.Exit(1)
+	}
+
+	engineURL := mustParseURL(logger, "ENGINE_UPSTREAM", envOr("ENGINE_UPSTREAM", "http://kthx-engine.kthx-engine.svc.cluster.local:3000"))
+	mateURL := mustParseURL(logger, "MATE_UPSTREAM", envOr("MATE_UPSTREAM", "http://mate.mate.svc.cluster.local:8081"))
+	kthxURL := mustParseURL(logger, "KTHX_UPSTREAM", envOr("KTHX_UPSTREAM", "http://kthx.kthx.svc.cluster.local:8080"))
+
+	engineTok := tokenSourceFromEnv("ENGINE_TOKEN_FILE")
+	mateTok := tokenSourceFromEnv("MATE_TOKEN_FILE")
+	kthxTok := tokenSourceFromEnv("KTHX_TOKEN_FILE")
+
+	peopleStore := people.NewStore(
+		os.Getenv("PEOPLE_FILE"),
+		os.Getenv("PEOPLE_URL"),
+		mateTok,
+	)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	if tailnetHost != "" {
+		refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := peopleStore.Refresh(refreshCtx); err != nil {
+			logger.Warn("initial people refresh failed; will retry on request", "error", err)
+		}
+		cancel()
+	}
+
+	handler := console.NewHandler(console.Config{
+		TailnetHost:    tailnetHost,
+		TrustedProxies: trusted,
+		EngineUpstream: engineURL,
+		MateUpstream:   mateURL,
+		KthxUpstream:   kthxURL,
+		People:         peopleStore,
+		EngineToken:    engineTok,
+		MateToken:      mateTok,
+		KthxToken:      kthxTok,
+		Logger:         logger,
+	})
+
+	srv := &http.Server{
+		Addr:              listenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+
+	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Error("server exited", "error", err)
+		os.Exit(1)
+	}
+}
+
+func tokenSourceFromEnv(key string) tokens.Source {
+	path := strings.TrimSpace(os.Getenv(key))
+	if path == "" {
+		return nil
+	}
+	return tokens.NewFileSource(path)
+}
+
+func mustParseURL(logger *slog.Logger, name, raw string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		logger.Error("invalid upstream URL", "env", name, "value", raw, "error", err)
+		os.Exit(1)
+	}
+	return u
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}

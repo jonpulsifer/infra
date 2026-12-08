@@ -8,6 +8,7 @@ import {
 } from '@repo/mate-voice-speech';
 import { TTL_MS } from './lease.ts';
 import { LEETIFY_API_DEFAULT } from './leetify.ts';
+import type { ProxyAuthConfig } from './oidc.ts';
 import {
   isVoiceProfile,
   VOICE_PROFILES,
@@ -58,6 +59,7 @@ export interface WebConfig {
   readonly port: number;
   readonly peopleFile: string | null;
   readonly trustedProxies: readonly string[];
+  readonly proxyAuth?: ProxyAuthConfig | null;
 }
 
 export interface SlackConfig {
@@ -709,6 +711,7 @@ function leetify(env: Env): LeetifyConfig | null {
 }
 
 export function readWebConfig(env: Env): WebConfig {
+  const issuer = httpUrl(env, 'MATE_PROXY_ISSUER');
   return {
     port: integer(env, 'MATE_WEB_PORT', 8081),
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
@@ -716,6 +719,19 @@ export function readWebConfig(env: Env): WebConfig {
       .split(',')
       .map((entry) => entry.trim())
       .filter(Boolean),
+    ...(issuer
+      ? {
+          proxyAuth: {
+            issuer: issuer.replace(/\/+$/, ''),
+            audience: text(env, 'MATE_PROXY_AUDIENCE', 'mate'),
+            subject: text(
+              env,
+              'MATE_PROXY_SUBJECT',
+              'system:serviceaccount:kthx-engine:kthx-proxy',
+            ),
+          },
+        }
+      : {}),
   };
 }
 

@@ -29,6 +29,12 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: kthx-sites
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kthx-engine
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kthx-proxy
       {{- with .Values.identity.host }}
       {{/*
       The tailnet Ingress proxy runs in the tailscale namespace. Namespace and pod are

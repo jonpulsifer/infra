@@ -1,0 +1,236 @@
+package people
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
+)
+
+type Person struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Logins  []string `json:"logins"`
+	Profile string   `json:"profile"`
+	Admin   *bool    `json:"admin,omitempty"`
+}
+
+type document struct {
+	People []Person `json:"people"`
+}
+
+type Registry struct {
+	people        []Person
+	byLogin       map[string]Person
+	hasExplicitAd bool
+}
+
+func Parse(data []byte) (*Registry, error) {
+	var doc document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("parse people json: %w", err)
+	}
+	byLogin := make(map[string]Person)
+	hasExplicit := false
+	for _, p := range doc.People {
+		if p.ID == "" || p.Name == "" || len(p.Logins) == 0 {
+			return nil, fmt.Errorf("invalid person entry %q", p.ID)
+		}
+		if p.Admin != nil && *p.Admin {
+			hasExplicit = true
+		}
+		for _, raw := range p.Logins {
+			login := normalize(raw)
+			if login == "" {
+				continue
+			}
+			if _, exists := byLogin[login]; exists {
+				return nil, fmt.Errorf("duplicate login %q", login)
+			}
+			byLogin[login] = p
+		}
+	}
+	return &Registry{
+		people:        doc.People,
+		byLogin:       byLogin,
+		hasExplicitAd: hasExplicit,
+	}, nil
+}
+
+func LoadFile(path string) (*Registry, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read people file %s: %w", path, err)
+	}
+	return Parse(data)
+}
+
+func (r *Registry) LookupLogin(login string) (Person, bool) {
+	if r == nil {
+		return Person{}, false
+	}
+	p, ok := r.byLogin[normalize(login)]
+	return p, ok
+}
+
+func (r *Registry) IsAdmin(p Person) bool {
+	if p.Admin != nil {
+		return *p.Admin
+	}
+	if r != nil && r.hasExplicitAd {
+		return false
+	}
+	return p.Profile == "operator"
+}
+
+func normalize(login string) string {
+	return strings.ToLower(strings.TrimSpace(login))
+}
+
+type Store struct {
+	file        string
+	url         string
+	tokenSource tokens.Source
+	client      *http.Client
+	now         func() time.Time
+	refreshTTL  time.Duration
+	missWait    time.Duration
+
+	mu        sync.RWMutex
+	registry  *Registry
+	loadedAt  time.Time
+	lastFetch time.Time
+}
+
+type StoreOption func(*Store)
+
+func WithHTTPClient(c *http.Client) StoreOption {
+	return func(s *Store) {
+		s.client = c
+	}
+}
+
+func NewStore(file, url string, tokenSource tokens.Source, opts ...StoreOption) *Store {
+	s := &Store{
+		file:        strings.TrimSpace(file),
+		url:         strings.TrimSpace(url),
+		tokenSource: tokenSource,
+		client:      &http.Client{Timeout: 5 * time.Second},
+		now:         time.Now,
+		refreshTTL:  60 * time.Second,
+		missWait:    10 * time.Second,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+func (s *Store) Ready() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.registry != nil
+}
+
+func (s *Store) Refresh(ctx context.Context) error {
+	var reg *Registry
+	var err error
+	if s.url != "" {
+		reg, err = s.fetchRemote(ctx)
+	}
+	if reg == nil && s.file != "" {
+		var fileErr error
+		reg, fileErr = LoadFile(s.file)
+		if fileErr != nil && err == nil {
+			err = fileErr
+		}
+	}
+	if reg == nil {
+		if err == nil {
+			return fmt.Errorf("no people source configured")
+		}
+		return err
+	}
+	s.mu.Lock()
+	s.registry = reg
+	now := s.now()
+	s.loadedAt = now
+	s.lastFetch = now
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Store) Lookup(ctx context.Context, login string) (Person, bool, bool) {
+	s.mu.RLock()
+	reg := s.registry
+	loadedAt := s.loadedAt
+	lastFetch := s.lastFetch
+	s.mu.RUnlock()
+
+	now := s.now()
+	if reg == nil || (s.url != "" && now.Sub(loadedAt) >= s.refreshTTL && now.Sub(lastFetch) >= s.missWait) {
+		if err := s.tryRefresh(ctx); err == nil {
+			s.mu.RLock()
+			reg = s.registry
+			s.mu.RUnlock()
+		}
+	}
+	if reg == nil {
+		return Person{}, false, false
+	}
+	if p, ok := reg.LookupLogin(login); ok {
+		return p, reg.IsAdmin(p), true
+	}
+	if s.url != "" && now.Sub(lastFetch) >= s.missWait {
+		if err := s.tryRefresh(ctx); err == nil {
+			s.mu.RLock()
+			reg = s.registry
+			s.mu.RUnlock()
+			if p, ok := reg.LookupLogin(login); ok {
+				return p, reg.IsAdmin(p), true
+			}
+		}
+	}
+	return Person{}, false, false
+}
+
+func (s *Store) tryRefresh(ctx context.Context) error {
+	s.mu.Lock()
+	s.lastFetch = s.now()
+	s.mu.Unlock()
+	return s.Refresh(ctx)
+}
+
+func (s *Store) fetchRemote(ctx context.Context) (*Registry, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if s.tokenSource != nil {
+		tok, err := s.tokenSource.Token()
+		if err != nil {
+			return nil, fmt.Errorf("people endpoint token: %w", err)
+		}
+		req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+tok)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("people endpoint returned %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	return Parse(body)
+}

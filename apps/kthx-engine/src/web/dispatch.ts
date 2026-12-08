@@ -3,6 +3,7 @@ import {
   type CommandName,
   commandNames,
   dispatch,
+  isCommandAllowedForPrincipal,
 } from '../commands/registry.ts';
 import type { CommandContext, Principal } from '../commands/types.ts';
 import {
@@ -76,6 +77,9 @@ async function handle(
     return refuse('FORBIDDEN', authentication.message);
   }
   const { principal } = authentication;
+  if (!isCommandAllowedForPrincipal(name, principal)) {
+    return refuse('FORBIDDEN', 'this action requires an admin role');
+  }
 
   let input: unknown;
   try {
