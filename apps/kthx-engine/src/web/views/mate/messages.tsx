@@ -64,6 +64,7 @@ function MarkdownBody({ text }: { readonly text: string }) {
         remarkPlugins={[remarkGfm]}
         skipHtml
         components={{
+          img: ({ alt }) => <span>{alt}</span>,
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer">
@@ -304,9 +305,11 @@ function OutcomeBadge({ outcome }: { readonly outcome: Outcome | null }) {
 
 function UserBubble({
   message,
+  threadId,
   showAuthor = false,
 }: {
   readonly message: Message;
+  readonly threadId: string | null;
   readonly showAuthor?: boolean;
 }) {
   const speaker = message.authorName || message.author;
@@ -329,6 +332,14 @@ function UserBubble({
         )}
         {message.imageName && (
           <div className="mb-1.5">
+            {threadId && (
+              <img
+                src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
+                alt={message.imageName}
+                loading="lazy"
+                className="mb-1 max-h-72 max-w-full rounded-sm object-contain"
+              />
+            )}
             <Badge tone="accent">{message.imageName}</Badge>
           </div>
         )}
@@ -405,12 +416,14 @@ function NoticeRow({ message }: { readonly message: Message }) {
 
 export function MessageList({
   view,
+  threadId,
   emptyLabel,
   artifacts,
   onOpenArtifact,
   shared = false,
 }: {
   readonly view: ThreadView;
+  readonly threadId: string | null;
   readonly emptyLabel: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
@@ -443,6 +456,7 @@ export function MessageList({
             <UserBubble
               key={message.id}
               message={message}
+              threadId={threadId}
               showAuthor={shared}
             />
           );

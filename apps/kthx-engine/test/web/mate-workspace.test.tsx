@@ -21,6 +21,7 @@ import {
   classifyReference,
   messageReferences,
 } from '../../src/web/views/mate/lib/references.ts';
+import { MessageList } from '../../src/web/views/mate/messages.tsx';
 import {
   encodeS16le,
   Framer,
@@ -396,4 +397,35 @@ describe('MateScreen mounted interactions', () => {
       root.unmount();
     });
   });
+});
+
+test('loads uploaded pictures from their thread and leaves Markdown pictures as text', () => {
+  const base = {
+    author: 'user',
+    tools: [],
+    steps: [],
+    outcome: null,
+    createdAt: '',
+  };
+  const markup = renderToStaticMarkup(
+    <MessageList
+      emptyLabel=""
+      threadId="thread/one"
+      view={{
+        ...emptyView(false),
+        messages: [
+          { ...base, role: 'user', id: '1', text: '', imageName: 'photo.png' },
+          {
+            ...base,
+            role: 'assistant',
+            id: '2',
+            text: '![report chart](https://example.com/chart.png)',
+          },
+        ],
+      }}
+    />,
+  );
+  expect(markup).toContain('src="/api/mate/threads/thread%2Fone/images/1"');
+  expect(markup).toContain('report chart');
+  expect(markup).not.toContain('example.com');
 });
