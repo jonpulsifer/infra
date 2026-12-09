@@ -16,7 +16,7 @@ spec:
         namespace: flux-system
   values:
     fullnameOverride: hub
-    image: ghcr.io/jonpulsifer/hub:latest@sha256:96345f2956eb040fdaf2a72fd3a934aa52841bcadb3728bb5cbef9961c1a1ae3
+    image: ghcr.io/jonpulsifer/hub:latest@sha256:e1ed4a919dbc0d803e3f9cb3d3b43a17ef4e0fb6a178e93e734d91e552737456
     command: "bun run start"
     port: 3000
     hostname: hub.lolwtf.ca
