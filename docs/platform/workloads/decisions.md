@@ -19,7 +19,6 @@ These are the constraints behind the workload manifests, each with the file it g
 
 ## Environment
 
-- A pod whose config prefix matches its Service name sets `enableServiceLinks: false`. Service link variables such as `NAME_PORT` collide with the app's own settings and can crash it. `clusters/folly/apps/pbx/switchboard.yaml`
 
 ## Prowler
 

@@ -1,10 +1,10 @@
 ---
 title: Switchboard
-description: A Bun service with two roles, a live board of the folly PBX's calls and a ringer on offsite that phones the owner through an ElevenLabs voice agent.
+description: A Bun service on offsite that places phone calls through ElevenLabs.
 status: live
 ---
 
-Switchboard is one image with two roles, which `SWITCHBOARD_ROLE` picks. The [board](switchboard/board.md) shows the folly PBX's calls. The ringer, this page, rings the owner's cell for mate and Alertmanager: ElevenLabs dials it over voip.ms and hands the call to the `pbx-switchboard` agent, which says one message.
+Switchboard rings the owner's cell for mate and Alertmanager: ElevenLabs dials it over voip.ms and hands the call to the `pbx-switchboard` agent, which says one message.
 
 ## Use it
 
@@ -83,7 +83,7 @@ Two callers on offsite are declared for it. mate gives each Rowbutt sandbox `SWI
 ## Reference
 
 - Source: `apps/switchboard/`
-- Manifests: `clusters/offsite/apps/elevenlabs/switchboard.yaml`, and the board's in `clusters/folly/apps/pbx/switchboard.yaml`
+- Manifest: `clusters/offsite/apps/elevenlabs/switchboard.yaml`
 - Agent: `clusters/offsite/apps/elevenlabs/desired/agents/pbx-switchboard.json`; the mission agent is `pbx-mission` in the same directory, and a persona snapshot writes to these files
 - Items in the `homelab` vault: `switchboard`, `mission targets`, `switchboard personas` (field `token`), and the GitHub App key mate's ExternalSecret names
 - Image: `ghcr.io/jonpulsifer/switchboard`

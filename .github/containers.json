@@ -91,7 +91,6 @@
       "clusters/folly/apps/spire-test/clients.yaml"
     ],
     "switchboard": [
-      "clusters/folly/apps/pbx/switchboard.yaml",
       "clusters/offsite/apps/elevenlabs/switchboard.yaml"
     ],
     "tally": [

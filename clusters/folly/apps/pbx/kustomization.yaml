@@ -8,8 +8,6 @@ resources:
   - external-secret-contacts.yaml
   - external-secret-elevenlabs.yaml
   - network-policy.yaml
-  - ari-secret.sops.yaml
-  - switchboard.yaml
 
 patches:
   - path: deployment-patch.yaml
@@ -44,7 +42,6 @@ configMapGenerator:
       - config/agent.conf
       - config/toybox.conf
       - config/handset-codes.conf
-      - config/ari.conf
     options:
       annotations:
         kustomize.toolkit.fluxcd.io/substitute: disabled

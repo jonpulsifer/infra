@@ -24,8 +24,4 @@
 - op: add
   path: /spec/template/spec/initContainers/0/envFrom/-
   value:
-    secretRef: {name: pbx-ari}
-- op: add
-  path: /spec/template/spec/initContainers/0/envFrom/-
-  value:
     secretRef: {name: pbx-elevenlabs, optional: true}

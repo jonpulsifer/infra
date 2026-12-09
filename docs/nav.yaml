@@ -19,7 +19,7 @@ sections:
         children:
           - apps/elevenlabs/decisions.md
       - path: apps/switchboard.md
-        children: [{path: apps/switchboard/board.md, children: [apps/switchboard/board/decisions.md]}, apps/switchboard/decisions.md]
+        children: [apps/switchboard/decisions.md]
       - apps/pulsifer-ca.md
       - path: apps/slingshot.md
         children:

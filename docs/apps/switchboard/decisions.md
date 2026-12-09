@@ -22,7 +22,6 @@ These are the constraints behind the Switchboard ringer, each with the file it g
 ## Limits and roles
 
 - The limiter counts attempts, not successes, so a call that fails at ElevenLabs still spends the cap and starts the cooldown. A stuck key or a bad number cannot be retried for free. `apps/switchboard/src/limiter.ts`
-- An unset `SWITCHBOARD_ROLE` runs the ring role, so the offsite Deployment, which names no role, keeps working. `apps/switchboard/src/role.ts`
 
 ## Deployment
 
