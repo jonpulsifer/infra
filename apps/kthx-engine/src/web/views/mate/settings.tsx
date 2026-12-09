@@ -155,9 +155,9 @@ export function MateSettingsPanel({
     return (
       <section>
         <Eyebrow>Settings / mate</Eyebrow>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
         <ErrorState
-          title="Mate unavailable"
+          title="Chat unavailable"
           message={loadError}
           onRetry={() => void loadMe()}
           className="mt-4"
@@ -170,7 +170,7 @@ export function MateSettingsPanel({
     return (
       <section>
         <Eyebrow>Settings / mate</Eyebrow>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
         <p className="mt-4 text-sm text-muted-foreground">
           Loading mate preferences…
         </p>
@@ -194,7 +194,7 @@ export function MateSettingsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Eyebrow>Settings / mate</Eyebrow>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Mate</h2>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {adminAllowed
               ? 'Personal response instructions, model routing, and household automation.'
@@ -207,12 +207,12 @@ export function MateSettingsPanel({
           variant="outline"
           onClick={() => onNavigate('/mate')}
         >
-          Open Mate
+          Open Chat
         </Button>
       </div>
 
       <Tabs
-        label="Mate settings tabs"
+        label="Chat settings tabs"
         items={tabs}
         current={tab}
         onSelect={(id) => setRequestedTab(id as MateSettingsTab)}

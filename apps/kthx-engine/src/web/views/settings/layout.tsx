@@ -21,7 +21,7 @@ export type SettingsSection =
 
 const SECTIONS = [
   { id: 'connections', label: 'Connections' },
-  { id: 'mate', label: 'Mate' },
+  { id: 'mate', label: 'Chat' },
   { id: 'identity', label: 'Identity' },
   { id: 'installation', label: 'Installation' },
   { id: 'notifications', label: 'Notifications' },

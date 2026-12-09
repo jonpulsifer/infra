@@ -59,7 +59,7 @@ function CodeBlock({ children }: { readonly children?: ReactNode }) {
 
 function MarkdownBody({ text }: { readonly text: string }) {
   return (
-    <div className="prose-kthx min-w-0 break-words text-sm leading-6 text-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-sm [&_code]:bg-secondary [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.85em] [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-secondary/60 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5">
+    <div className="prose-kthx min-w-0 break-words text-base leading-7 text-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-sm [&_code]:bg-secondary [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.85em] [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-secondary/60 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
@@ -318,7 +318,7 @@ function UserBubble({
     <article className="flex justify-end">
       <div
         className={cn(
-          'max-w-[82%] rounded-sm border px-3.5 py-2.5 text-sm text-foreground',
+          'max-w-[82%] rounded-2xl border px-4 py-3 text-base text-foreground',
           isNote
             ? 'border-border bg-secondary/70'
             : 'border-accent-line bg-accent-soft',
@@ -434,15 +434,11 @@ export function MessageList({
   if (messages.length === 0 && !turn && !awaiting) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-        <p className="font-mono text-caption uppercase tracking-eyebrow text-muted-foreground">
-          Mate workspace
-        </p>
-        <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">
+        <h2 className="text-4xl font-semibold sm:text-5xl tracking-tight text-foreground">
           {emptyLabel}
         </h2>
-        <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Ask about your infrastructure, build or deploy an app, or start a
-          voice call.
+        <p className="mt-4 max-w-md text-base text-muted-foreground">
+          Start with a question, a rough idea, or something you want to make.
         </p>
       </div>
     );

@@ -164,7 +164,7 @@ export function Composer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-sm border border-border bg-card p-2.5 shadow-sm"
+      className="rounded-2xl border border-border bg-card p-3 shadow-sm focus-within:ring-1 focus-within:ring-ring"
     >
       {items.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
@@ -249,8 +249,8 @@ export function Composer({
         value={text}
         disabled={disabled}
         rows={2}
-        placeholder={placeholder ?? 'Message mate…'}
-        aria-label="Message mate"
+        placeholder={placeholder ?? 'Ask anything…'}
+        aria-label="Message"
         onPaste={handlePaste}
         onChange={(event) => updateText(event.currentTarget.value)}
         onKeyDown={(event) => {
@@ -264,7 +264,7 @@ export function Composer({
           event.preventDefault();
           void submit();
         }}
-        className="w-full resize-none bg-transparent px-1 py-1 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-50"
+        className="w-full resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-50"
       />
 
       <div className="mt-1.5 flex items-center justify-between gap-2">

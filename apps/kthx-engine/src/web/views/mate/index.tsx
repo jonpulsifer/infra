@@ -1,5 +1,4 @@
 import {
-  Bot,
   GitFork,
   Globe,
   Hash,
@@ -115,7 +114,7 @@ export function MateScreen({
   if (load.kind === 'loading') {
     return (
       <div className="flex h-[calc(100dvh-3rem)] items-center justify-center p-6 text-sm text-muted-foreground">
-        Loading Mate workspace…
+        Loading chat…
       </div>
     );
   }
@@ -125,7 +124,7 @@ export function MateScreen({
       <div className="mx-auto max-w-lg px-6 py-16">
         <ErrorState
           title="Household sign-in required"
-          message={`You (${principal.displayName}) are not on mate’s household list yet.`}
+          message={`You (${principal.displayName}) are not on the household list yet.`}
         />
       </div>
     );
@@ -135,7 +134,7 @@ export function MateScreen({
     return (
       <div className="mx-auto max-w-lg px-6 py-16">
         <ErrorState
-          title="Mate cannot be reached"
+          title="Chat is unavailable"
           message={load.message}
           onRetry={() => void fetchMe()}
         />
@@ -558,7 +557,7 @@ function MateWorkspace({
               className="size-3 shrink-0 text-muted-foreground"
             />
           )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {t.title || 'Untitled'}
           </span>
           {(t.state === 'running' || t.state === 'queued') && (
@@ -570,7 +569,7 @@ function MateWorkspace({
             {t.summary}
           </p>
         )}
-        <span className="font-mono text-[10px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {t.profile} · {ago(t.updatedAt)}
         </span>
       </button>
@@ -593,7 +592,7 @@ function MateWorkspace({
           }}
         >
           <MessageSquarePlus aria-hidden="true" className="size-3.5" />
-          New thread
+          New chat
         </Button>
       </div>
 
@@ -609,11 +608,11 @@ function MateWorkspace({
       </div>
 
       <nav
-        aria-label="Mate threads"
+        aria-label="Conversations"
         className="flex-1 space-y-3 overflow-y-auto px-2 pb-3"
       >
         <div className="space-y-1.5">
-          <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+          <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
             Spaces
           </h2>
           {(['ops', 'household'] as const).map((spaceKey) => {
@@ -621,7 +620,7 @@ function MateWorkspace({
             return (
               <div key={spaceKey} className="space-y-0.5">
                 <div className="flex items-center justify-between px-2 py-0.5">
-                  <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground">
+                  <span className="inline-flex items-center gap-1 text-sm font-medium text-foreground">
                     <Hash aria-hidden="true" className="size-3 text-primary" />
                     {spaceKey}
                   </span>
@@ -629,7 +628,7 @@ function MateWorkspace({
                     type="button"
                     aria-label={`New thread in #${spaceKey}`}
                     onClick={() => openNewInSpace(spaceKey)}
-                    className="inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    className="inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
                   >
                     <Plus aria-hidden="true" className="size-3" />
                     New
@@ -643,7 +642,7 @@ function MateWorkspace({
 
         {shared.length > 0 && (
           <div className="space-y-1">
-            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
               Shared with me
             </h2>
             {shared.map(renderThreadButton)}
@@ -652,7 +651,7 @@ function MateWorkspace({
 
         {mine.length > 0 && (
           <div className="space-y-1">
-            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
               My threads
             </h2>
             {mine.map(renderThreadButton)}
@@ -661,7 +660,7 @@ function MateWorkspace({
 
         {automation.length > 0 && (
           <div className="space-y-1">
-            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
               Automations
             </h2>
             {automation.map(renderThreadButton)}
@@ -682,7 +681,7 @@ function MateWorkspace({
           className="inline-flex items-center gap-1.5 hover:text-foreground"
         >
           <Settings aria-hidden="true" className="size-3.5" />
-          <span>Mate settings</span>
+          <span>Chat settings</span>
           {me.person.admin && me.fallback && (
             <Dot
               className="text-warning"
@@ -709,8 +708,8 @@ function MateWorkspace({
       : 'new';
 
   return (
-    <div className="relative flex h-[calc(100dvh-3rem)] overflow-hidden">
-      <aside className="hidden w-72 shrink-0 border-r border-border lg:flex lg:flex-col">
+    <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 overflow-hidden">
+      <aside className="hidden w-60 shrink-0 border-r border-border bg-muted/40 lg:flex lg:flex-col">
         {threadRail}
       </aside>
 
@@ -719,7 +718,7 @@ function MateWorkspace({
           <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-panel">
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <span className="font-mono text-caption uppercase text-muted-foreground">
-                Mate
+                Conversations
               </span>
               <button
                 type="button"
@@ -754,13 +753,12 @@ function MateWorkspace({
             >
               <Menu aria-hidden="true" className="size-4" />
             </Button>
-            <Bot aria-hidden="true" className="size-4 shrink-0 text-primary" />
             <h1 className="truncate text-sm font-semibold">
               {current
                 ? current.title || 'Untitled thread'
                 : targetSpace
                   ? `New #${targetSpace} thread`
-                  : 'New Mate thread'}
+                  : 'New chat'}
             </h1>
             {current && (
               <Badge tone="idle">{current.profile || me.person.profile}</Badge>
@@ -784,7 +782,7 @@ function MateWorkspace({
                   <span
                     key={p.personId}
                     title={p.name}
-                    className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 font-mono text-[10px] text-foreground"
+                    className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 text-xs text-foreground"
                   >
                     {p.name.split(/\s+/)[0]}
                   </span>
@@ -799,7 +797,7 @@ function MateWorkspace({
                 aria-label="Profile"
                 value={profile}
                 onChange={(event) => setProfile(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
               >
                 {me.profiles.map((p) => (
                   <option key={p} value={p}>
@@ -814,7 +812,7 @@ function MateWorkspace({
                 aria-label="Model"
                 value={selectedModel}
                 onChange={(event) => setModel(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
               >
                 {me.models?.map((m) => (
                   <option key={m} value={m}>
@@ -829,7 +827,7 @@ function MateWorkspace({
                 aria-label="Voice profile"
                 value={selectedVoiceProfile}
                 onChange={(event) => setVoiceProfile(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
               >
                 <option value="">Default voice</option>
                 {me.voiceProfiles?.map((vp) => (
@@ -997,7 +995,7 @@ function MateWorkspace({
           >
             <div
               ref={viewportRef}
-              className="flex flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+              className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
             >
               {hasEarlier && (
                 <div className="mb-4 flex justify-center">
@@ -1015,9 +1013,7 @@ function MateWorkspace({
                 view={view}
                 threadId={threadId}
                 emptyLabel={
-                  current
-                    ? current.title || 'Mate thread'
-                    : `Hi ${me.person.name.split(/\s+/)[0]}`
+                  current ? current.title || 'Chat' : 'What can I help with?'
                 }
                 artifacts={artifacts}
                 shared={isSharedThread}
@@ -1062,7 +1058,7 @@ function MateWorkspace({
               </div>
             )}
 
-            <div className="shrink-0 border-t border-border bg-background/95 px-4 py-3 sm:px-6">
+            <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pb-5 pt-2 sm:px-6">
               <Composer
                 drafts={drafts}
                 draftKey={draftKey}
@@ -1082,8 +1078,8 @@ function MateWorkspace({
                     : effectiveSendKind === 'note'
                       ? 'Post a note to household members…'
                       : current
-                        ? 'Reply to mate…'
-                        : 'Ask mate…'
+                        ? 'Reply…'
+                        : 'Ask anything…'
                 }
                 onSend={handleSend}
                 onStop={() => void handleStop()}

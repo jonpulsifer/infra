@@ -343,3 +343,19 @@
     animation-duration: 0.01ms;
   }
 }
+
+.chat-desk {
+  --ground: light-dark(#fbfbfc, #18181d);
+  --surface: light-dark(#ffffff, #212127);
+  --surface-2: light-dark(#efeff2, #292930);
+  --topbar: var(--ground);
+  --line: light-dark(#dddde3, #3d3d46);
+  --line-soft: light-dark(#e8e8ec, #32323a);
+  --ink: light-dark(#25252c, #efeff4);
+  --ink-2: light-dark(#4b4b55, #cccbd5);
+  --ink-3: light-dark(#61616d, #aaaab7);
+  --accent: light-dark(#514464, #d9c9f1);
+  --accent-soft: light-dark(#eeebf3, #362d42);
+  --accent-line: light-dark(#c8bdd6, #695a78);
+  --on-accent: light-dark(#fff, #221b2a);
+}

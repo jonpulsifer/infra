@@ -25,7 +25,8 @@ function sentence(segment: string): string {
 
 function trail(path: string): Crumb[] {
   const [head, ...rest] = path.split('/').filter(Boolean);
-  if (head === undefined) return [{ label: 'Overview', path: '/' }];
+  if (head === undefined || head === 'overview')
+    return [{ label: 'Overview', path: '/overview' }];
 
   if (SETTINGS_ROOTS.has(head)) {
     const section =
@@ -58,13 +59,13 @@ function trail(path: string): Crumb[] {
   }
 
   if (head === 'mate') {
-    if (!rest[0]) return [{ label: 'Mate', path: '/mate' }];
+    if (!rest[0]) return [{ label: 'Chat', path: '/mate' }];
     let label = rest[0];
     try {
       label = decodeURIComponent(label);
     } catch {}
     return [
-      { label: 'Mate', path: '/mate' },
+      { label: 'Chat', path: '/mate' },
       { label, path },
     ];
   }
