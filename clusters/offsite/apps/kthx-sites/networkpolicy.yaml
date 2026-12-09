@@ -15,3 +15,31 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: kthx
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: storage.googleapis.com
+        - matchName: sts.googleapis.com
+        - matchName: iamcredentials.googleapis.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

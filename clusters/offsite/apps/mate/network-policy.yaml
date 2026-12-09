@@ -162,3 +162,11 @@ spec:
         - ports:
             - port: "4318"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: kthx
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
