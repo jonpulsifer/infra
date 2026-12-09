@@ -45,6 +45,7 @@ export async function bundleRoutes(
       document ? NEVER : IMMUTABLE,
     );
   }
+  routes['/mate'] = fileResponse(join(directory, DOCUMENT), NEVER);
   return { ...routes, ...(await monacoRoutes(join(directory, MONACO_BASE))) };
 }
 

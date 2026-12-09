@@ -4,6 +4,6 @@ import { monacoSource } from './monaco-source.ts';
 import { start } from './serve.ts';
 
 await start(
-  { '/': index, ...(await monacoRoutes(await monacoSource())) },
+  { '/': index, '/mate': index, ...(await monacoRoutes(await monacoSource())) },
   { development: true },
 );

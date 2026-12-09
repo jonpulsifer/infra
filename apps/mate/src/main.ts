@@ -256,6 +256,7 @@ async function shutdown(signal: string): Promise<void> {
   await stopTelemetry().catch((error) =>
     log.warn('metrics shutdown failed', { error: plain(error) }),
   );
+  bookmarks?.stop(true);
   server.stop(true);
   process.exit(0);
 }
@@ -407,6 +408,19 @@ const server = Bun.serve<SocketData>({
     },
   },
 });
+const { bookmarkUrl } = config.web;
+const bookmarks = bookmarkUrl
+  ? Bun.serve({
+      port: 8082,
+      fetch: (request) =>
+        request.method === 'GET' || request.method === 'HEAD'
+          ? Response.redirect(bookmarkUrl, 302)
+          : new Response(null, {
+              status: 405,
+              headers: { allow: 'GET, HEAD' },
+            }),
+    })
+  : null;
 const discord = discordListener({
   gateway: { client, manager, budget, leave },
   api: discordApi,

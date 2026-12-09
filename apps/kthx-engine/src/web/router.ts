@@ -5,9 +5,18 @@ function subscribe(onChange: () => void): () => void {
   return () => removeEventListener('hashchange', onChange);
 }
 
-function currentPath(): string {
-  const raw = location.hash.replace(/^#/, '');
+export function routePath(pathname: string, hash: string): string {
+  const raw = hash.replace(/^#/, '');
+  if (pathname === '/mate' && !raw.startsWith('/')) {
+    if (raw === 'settings' || raw.startsWith('settings/'))
+      return '/settings/mate';
+    return raw ? `/mate/${raw}` : '/mate';
+  }
   return raw.startsWith('/') ? raw : `/${raw}`;
+}
+
+function currentPath(): string {
+  return routePath(location.pathname, location.hash);
 }
 
 function serverPath(): string {
