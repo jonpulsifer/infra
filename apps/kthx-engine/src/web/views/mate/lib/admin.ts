@@ -26,6 +26,41 @@ export function partitionThreads(threads: readonly Thread[]): {
   return { automation, conversations };
 }
 
+export function groupThreads(
+  threads: readonly Thread[],
+  viewerId?: string,
+): {
+  spaces: { ops: Thread[]; household: Thread[] };
+  shared: Thread[];
+  mine: Thread[];
+  automation: Thread[];
+} {
+  const spaces: { ops: Thread[]; household: Thread[] } = {
+    ops: [],
+    household: [],
+  };
+  const shared: Thread[] = [];
+  const mine: Thread[] = [];
+  const automation: Thread[] = [];
+  for (const thread of threads) {
+    if (isAutomationThread(thread)) {
+      automation.push(thread);
+    } else if (thread.visibility === 'space') {
+      if (thread.spaceId === 'ops') spaces.ops.push(thread);
+      else spaces.household.push(thread);
+    } else if (
+      thread.visibility === 'household' ||
+      (thread.memberCount ?? 0) > 0 ||
+      (viewerId && thread.ownerId && thread.ownerId !== viewerId)
+    ) {
+      shared.push(thread);
+    } else {
+      mine.push(thread);
+    }
+  }
+  return { spaces, shared, mine, automation };
+}
+
 export function codexBadge(codex: CodexSnapshot): StatusBadge {
   if (!codex.enabled) return { label: 'Disabled', tone: 'muted' };
   if (codex.pendingLogin) {

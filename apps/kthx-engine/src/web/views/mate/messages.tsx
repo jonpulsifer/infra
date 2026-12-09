@@ -302,10 +302,31 @@ function OutcomeBadge({ outcome }: { readonly outcome: Outcome | null }) {
   return null;
 }
 
-function UserBubble({ message }: { readonly message: Message }) {
+function UserBubble({
+  message,
+  showAuthor = false,
+}: {
+  readonly message: Message;
+  readonly showAuthor?: boolean;
+}) {
+  const speaker = message.authorName || message.author;
+  const isNote = message.kind === 'note';
   return (
     <article className="flex justify-end">
-      <div className="max-w-[82%] rounded-sm border border-accent-line bg-accent-soft px-3.5 py-2.5 text-sm text-foreground">
+      <div
+        className={cn(
+          'max-w-[82%] rounded-sm border px-3.5 py-2.5 text-sm text-foreground',
+          isNote
+            ? 'border-border bg-secondary/70'
+            : 'border-accent-line bg-accent-soft',
+        )}
+      >
+        {(showAuthor || isNote || message.authorName) && speaker && (
+          <div className="mb-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+            <span className="font-semibold text-foreground">{speaker}</span>
+            {isNote && <Badge tone="idle">Note</Badge>}
+          </div>
+        )}
         {message.imageName && (
           <div className="mb-1.5">
             <Badge tone="accent">{message.imageName}</Badge>
@@ -387,11 +408,13 @@ export function MessageList({
   emptyLabel,
   artifacts,
   onOpenArtifact,
+  shared = false,
 }: {
   readonly view: ThreadView;
   readonly emptyLabel: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
+  readonly shared?: boolean;
 }) {
   const { messages, turn, awaiting, notice } = view;
 
@@ -416,7 +439,13 @@ export function MessageList({
     <div className="flex flex-col gap-5">
       {messages.map((message) => {
         if (message.role === 'user') {
-          return <UserBubble key={message.id} message={message} />;
+          return (
+            <UserBubble
+              key={message.id}
+              message={message}
+              showAuthor={shared}
+            />
+          );
         }
         if (message.role === 'notice') {
           return <NoticeRow key={message.id} message={message} />;

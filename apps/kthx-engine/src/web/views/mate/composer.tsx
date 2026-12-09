@@ -25,6 +25,10 @@ export function Composer({
   sending,
   disabled,
   placeholder,
+  sendKind,
+  canDrive = true,
+  onSendKindChange,
+  onTyping,
   onSend,
   onStop,
   onError,
@@ -35,6 +39,10 @@ export function Composer({
   readonly sending: boolean;
   readonly disabled: boolean;
   readonly placeholder?: string;
+  readonly sendKind?: 'prompt' | 'note';
+  readonly canDrive?: boolean;
+  readonly onSendKindChange?: (kind: 'prompt' | 'note') => void;
+  readonly onTyping?: (typing: boolean) => void;
   onSend(payload: {
     text: string;
     attachments: Attachment[];
@@ -59,6 +67,7 @@ export function Composer({
   const updateText = (next: string) => {
     setText(next);
     drafts.write(draftKey, next || null);
+    onTyping?.(next.trim().length > 0);
   };
 
   const addFiles = async (files: Iterable<File>) => {
@@ -122,6 +131,7 @@ export function Composer({
       drafts.sent(draftKey, text);
       setText('');
       setItems([]);
+      onTyping?.(false);
     }
   };
 
@@ -291,6 +301,40 @@ export function Composer({
               <Link2 aria-hidden="true" className="size-4" />
             </Button>
           )}
+          {onSendKindChange && (
+            <div
+              role="group"
+              aria-label="Message mode"
+              className="ml-1 inline-flex rounded-sm border border-border bg-background p-0.5 text-[11px]"
+            >
+              {canDrive && (
+                <button
+                  type="button"
+                  aria-pressed={sendKind !== 'note'}
+                  onClick={() => onSendKindChange('prompt')}
+                  className={
+                    sendKind !== 'note'
+                      ? 'rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-foreground'
+                      : 'rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  Ask Mate
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={sendKind === 'note'}
+                onClick={() => onSendKindChange('note')}
+                className={
+                  sendKind === 'note'
+                    ? 'rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-foreground'
+                    : 'rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground'
+                }
+              >
+                Post human note
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -313,7 +357,7 @@ export function Composer({
             disabled={!canSubmit}
           >
             <Send aria-hidden="true" className="size-3.5" />
-            {running ? 'Queue' : 'Send'}
+            {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
           </Button>
         </div>
       </div>

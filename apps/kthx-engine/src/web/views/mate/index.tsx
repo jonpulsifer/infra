@@ -1,11 +1,16 @@
 import {
   Bot,
+  GitFork,
+  Globe,
   Hash,
+  Headphones,
   Menu,
   MessageSquarePlus,
   PanelRight,
   Phone,
+  Plus,
   Settings,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -23,7 +28,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
-import { partitionThreads } from './lib/admin.ts';
+import { groupThreads } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning } from './lib/events.ts';
@@ -33,11 +38,14 @@ import type {
   ArtifactEvent,
   Attachment,
   Me,
+  PresenceState,
+  SpaceId,
   Thread,
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
 import { MessageList } from './messages.tsx';
+import { ShareModal } from './share-modal.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
 import { ArtifactWorkbench } from './workbench.tsx';
@@ -155,6 +163,14 @@ function MateWorkspace({
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState(48);
+  const [targetSpace, setTargetSpace] = useState<SpaceId | null>(null);
+  const [presence, setPresence] = useState<PresenceState>({
+    participants: [],
+    typing: [],
+  });
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
+  const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -166,6 +182,11 @@ function MateWorkspace({
     : null;
   const slack = current?.source === 'slack';
   const readOnly = Boolean(current?.source) && !slack;
+  const canDrive = current?.canDrive !== false;
+  const isSharedThread =
+    (current?.visibility ?? 'private') !== 'private' ||
+    (current?.memberCount ?? 0) > 0;
+  const effectiveSendKind: 'prompt' | 'note' = canDrive ? sendKind : 'note';
   const busy =
     !current?.source &&
     (current?.state === 'running' || current?.state === 'queued');
@@ -250,12 +271,19 @@ function MateWorkspace({
     };
   }, [current?.id, current?.source]);
 
+  useEffect(() => {
+    setPresence({ participants: [], typing: [] });
+    setSendKind('prompt');
+    setShareOpen(false);
+  }, [threadId]);
+
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
     current?.id ?? null,
     busy,
     () => void refreshThreads(),
     current?.source,
     handleArtifactEvent,
+    setPresence,
   );
   const running = isRunning(view);
 
@@ -304,7 +332,11 @@ function MateWorkspace({
             ...body,
             ...(profile ? { profile } : {}),
             ...(selectedModel ? { model: selectedModel } : {}),
+            ...(targetSpace
+              ? { visibility: 'space' as const, spaceId: targetSpace }
+              : {}),
           });
+          setTargetSpace(null);
           setThreads((prev) => [
             created,
             ...prev.filter((item) => item.id !== created.id),
@@ -312,8 +344,12 @@ function MateWorkspace({
           onNavigate(`/mate/${encodeURIComponent(created.id)}`);
           return true;
         }
-        if (!slack && !running) awaiting(true);
-        const sent = await api.send(current.id, body);
+        const isNote = effectiveSendKind === 'note';
+        if (!slack && !running && !isNote) awaiting(true);
+        const sent = await api.send(current.id, {
+          ...body,
+          ...(isNote ? { kind: 'note' as const } : {}),
+        });
         if (sent) add(sent);
         void refreshThreads();
         return true;
@@ -333,6 +369,8 @@ function MateWorkspace({
       current,
       profile,
       selectedModel,
+      targetSpace,
+      effectiveSendKind,
       onNavigate,
       slack,
       running,
@@ -341,6 +379,40 @@ function MateWorkspace({
       refreshThreads,
       showFlash,
     ],
+  );
+
+  const handleFork = useCallback(async () => {
+    if (!current || sending) return;
+    setSending(true);
+    setFlash(null);
+    try {
+      const forked = await api.forkThread(current.id);
+      setThreads((prev) => [forked, ...prev]);
+      onNavigate(`/mate/${encodeURIComponent(forked.id)}`);
+    } catch (error) {
+      showFlash(
+        error instanceof Error ? error.message : 'Could not fork thread.',
+      );
+    } finally {
+      setSending(false);
+    }
+  }, [current, sending, onNavigate, showFlash]);
+
+  const handleTyping = useCallback(
+    (typing: boolean) => {
+      if (!current || current.source || !isSharedThread) return;
+      if (typingTimerRef.current !== null) {
+        clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+      void api.setTyping(current.id, typing).catch(() => {});
+      if (typing) {
+        typingTimerRef.current = setTimeout(() => {
+          void api.setTyping(current.id, false).catch(() => {});
+        }, 4_000) as unknown as number;
+      }
+    },
+    [current, isSharedThread],
   );
 
   const handleStop = useCallback(async () => {
@@ -354,49 +426,66 @@ function MateWorkspace({
     }
   }, [current, showFlash]);
 
-  const startCall = useCallback(() => {
-    if (callRef.current) return;
-    setFlash(null);
-    setCall({ state: 'connecting', transcript: emptyTranscript });
-    callRef.current = new Call(current?.id ?? null, selectedVoiceProfile, {
-      onState: (state, reason) => {
-        if (state === 'ended') {
-          callRef.current = null;
-          setCall(null);
-          if (reason && reason !== 'you hung up') showFlash(reason);
-          void refreshThreads();
-          return;
-        }
-        setCall((prev) => (prev ? { ...prev, state } : prev));
-      },
-      onMessage: (message) => {
-        if (message.type === 'ready') {
-          onNavigate(`/mate/${encodeURIComponent(message.thread)}`);
-          return;
-        }
-        setCall((prev) =>
-          prev
-            ? { ...prev, transcript: transcribe(prev.transcript, message) }
-            : prev,
-        );
-      },
-    });
-  }, [
-    current?.id,
-    selectedVoiceProfile,
-    onNavigate,
-    refreshThreads,
-    showFlash,
-  ]);
+  const startCall = useCallback(
+    (mode: 'talk' | 'listen' = 'talk') => {
+      if (callRef.current) return;
+      setFlash(null);
+      setCall({ state: 'connecting', transcript: emptyTranscript });
+      callRef.current = new Call(
+        current?.id ?? null,
+        selectedVoiceProfile,
+        {
+          onState: (state, reason) => {
+            if (state === 'ended') {
+              callRef.current = null;
+              setCall(null);
+              if (reason && reason !== 'you hung up') showFlash(reason);
+              void refreshThreads();
+              return;
+            }
+            setCall((prev) => (prev ? { ...prev, state } : prev));
+          },
+          onMessage: (message) => {
+            if (message.type === 'ready') {
+              onNavigate(`/mate/${encodeURIComponent(message.thread)}`);
+              return;
+            }
+            setCall((prev) =>
+              prev
+                ? { ...prev, transcript: transcribe(prev.transcript, message) }
+                : prev,
+            );
+          },
+        },
+        mode,
+      );
+    },
+    [current?.id, selectedVoiceProfile, onNavigate, refreshThreads, showFlash],
+  );
 
   const matches = threads.filter((t) =>
-    [t.title || 'Untitled', t.summary, t.profile, t.source]
+    [t.title || 'Untitled', t.summary, t.profile, t.source, t.spaceId]
       .join(' ')
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const { automation, conversations } = partitionThreads(matches);
+  const { spaces, shared, mine, automation } = groupThreads(
+    matches,
+    me.person.id,
+  );
   const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
+
+  const openNewInSpace = (space: SpaceId) => {
+    setTargetSpace(space);
+    const spaceDefault = me.profiles.includes('builder')
+      ? 'builder'
+      : me.profiles.includes('investigator')
+        ? 'investigator'
+        : me.person.profile;
+    setProfile(spaceDefault);
+    setDrawerOpen(false);
+    onNavigate('/mate');
+  };
 
   const selectThread = (t: Thread) => {
     setDrawerOpen(false);
@@ -479,31 +568,66 @@ function MateWorkspace({
         aria-label="Mate threads"
         className="flex-1 space-y-3 overflow-y-auto px-2 pb-3"
       >
-        {threads.length === 0 && (
-          <p className="px-2 py-4 text-xs text-muted-foreground">
-            No threads yet.
-          </p>
+        <div className="space-y-1.5">
+          <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+            Spaces
+          </h2>
+          {(['ops', 'household'] as const).map((spaceKey) => {
+            const list = spaces[spaceKey];
+            return (
+              <div key={spaceKey} className="space-y-0.5">
+                <div className="flex items-center justify-between px-2 py-0.5">
+                  <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground">
+                    <Hash aria-hidden="true" className="size-3 text-primary" />
+                    {spaceKey}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`New thread in #${spaceKey}`}
+                    onClick={() => openNewInSpace(spaceKey)}
+                    className="inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <Plus aria-hidden="true" className="size-3" />
+                    New
+                  </button>
+                </div>
+                {list.map(renderThreadButton)}
+              </div>
+            );
+          })}
+        </div>
+
+        {shared.length > 0 && (
+          <div className="space-y-1">
+            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+              Shared with me
+            </h2>
+            {shared.map(renderThreadButton)}
+          </div>
         )}
-        {threads.length > 0 && matches.length === 0 && (
-          <p className="px-2 py-4 text-xs text-muted-foreground">
-            No matching threads.
-          </p>
+
+        {mine.length > 0 && (
+          <div className="space-y-1">
+            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
+              My threads
+            </h2>
+            {mine.map(renderThreadButton)}
+          </div>
         )}
+
         {automation.length > 0 && (
           <div className="space-y-1">
             <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
-              Automation
+              Automations
             </h2>
             {automation.map(renderThreadButton)}
           </div>
         )}
-        {conversations.length > 0 && (
-          <div className="space-y-1">
-            <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-eyebrow text-muted-foreground">
-              Conversations
-            </h2>
-            {conversations.map(renderThreadButton)}
-          </div>
+
+        {threads.length > 0 && matches.length === 0 && (
+          <p className="px-2 py-2 text-xs text-muted-foreground">
+            No matching threads.
+          </p>
         )}
       </nav>
 
@@ -584,10 +708,40 @@ function MateWorkspace({
             </Button>
             <Bot aria-hidden="true" className="size-4 shrink-0 text-primary" />
             <h1 className="truncate text-sm font-semibold">
-              {current ? current.title || 'Untitled thread' : 'New Mate thread'}
+              {current
+                ? current.title || 'Untitled thread'
+                : targetSpace
+                  ? `New #${targetSpace} thread`
+                  : 'New Mate thread'}
             </h1>
             {current && (
               <Badge tone="idle">{current.profile || me.person.profile}</Badge>
+            )}
+            {current?.visibility === 'space' && current.spaceId && (
+              <Badge tone="accent">#{current.spaceId}</Badge>
+            )}
+            {current?.visibility === 'household' && (
+              <Badge tone="accent">
+                <Globe aria-hidden="true" className="size-3" />
+                Household
+              </Badge>
+            )}
+            {presence.participants.length > 1 && (
+              <div
+                role="group"
+                aria-label="Active participants"
+                className="hidden items-center gap-1 sm:flex"
+              >
+                {presence.participants.map((p) => (
+                  <span
+                    key={p.personId}
+                    title={p.name}
+                    className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 font-mono text-[10px] text-foreground"
+                  >
+                    {p.name.split(/\s+/)[0]}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
 
@@ -643,10 +797,22 @@ function MateWorkspace({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={startCall}
+                onClick={() => startCall('talk')}
               >
                 <Phone aria-hidden="true" className="size-3.5" />
                 Call
+              </Button>
+            )}
+
+            {current && !current.source && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShareOpen(true)}
+              >
+                <Users aria-hidden="true" className="size-3.5" />
+                Share
               </Button>
             )}
 
@@ -702,6 +868,42 @@ function MateWorkspace({
               >
                 Preview ({artifacts.length})
               </button>
+            </div>
+          </div>
+        )}
+
+        {(current?.callPeers?.length ?? 0) > 0 && !call && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-accent-line bg-accent-soft px-4 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <Dot pulse className="text-status-live" />
+              <span className="font-medium text-foreground">
+                {current?.callPeers?.map((p) => p.name).join(', ')}{' '}
+                {(current?.callPeers?.length ?? 0) === 1 ? 'is' : 'are'} on a
+                call
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {canDrive && me.person.voice && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => startCall('talk')}
+                  className="h-7 px-2.5 text-xs"
+                >
+                  <Phone aria-hidden="true" className="size-3" />
+                  Join call
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => startCall('listen')}
+                className="h-7 px-2.5 text-xs"
+              >
+                <Headphones aria-hidden="true" className="size-3" />
+                Listen in
+              </Button>
             </div>
           </div>
         )}
@@ -769,6 +971,7 @@ function MateWorkspace({
                     : `Hi ${me.person.name.split(/\s+/)[0]}`
                 }
                 artifacts={artifacts}
+                shared={isSharedThread}
                 onOpenArtifact={(site) => {
                   setSelectedSite(site);
                   setWorkbenchOpen(true);
@@ -777,6 +980,39 @@ function MateWorkspace({
               />
             </div>
 
+            {current && !current.source && !canDrive && (
+              <div
+                role="note"
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
+              >
+                <span>
+                  Read-only on operator turns — post a note for the room or Fork
+                  as Builder to drive your own copy
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => void handleFork()}
+                  className="h-7 px-2.5 text-xs"
+                >
+                  <GitFork aria-hidden="true" className="size-3.5" />
+                  Fork as Builder
+                </Button>
+              </div>
+            )}
+
+            {presence.typing.some((t) => t.personId !== me.person.id) && (
+              <div className="border-t border-border/50 px-4 py-1 font-mono text-[11px] text-muted-foreground sm:px-6">
+                {presence.typing
+                  .filter((t) => t.personId !== me.person.id)
+                  .map((t) => t.name)
+                  .join(', ')}{' '}
+                is typing…
+              </div>
+            )}
+
             <div className="shrink-0 border-t border-border bg-background/95 px-4 py-3 sm:px-6">
               <Composer
                 drafts={drafts}
@@ -784,12 +1020,20 @@ function MateWorkspace({
                 running={running}
                 sending={sending}
                 disabled={readOnly}
+                sendKind={effectiveSendKind}
+                canDrive={canDrive}
+                onSendKindChange={
+                  current && !current.source ? setSendKind : undefined
+                }
+                onTyping={handleTyping}
                 placeholder={
                   readOnly
                     ? 'Discord channel history is read-only'
-                    : current
-                      ? 'Reply to mate…'
-                      : 'Ask mate…'
+                    : effectiveSendKind === 'note'
+                      ? 'Post a note to household members…'
+                      : current
+                        ? 'Reply to mate…'
+                        : 'Ask mate…'
                 }
                 onSend={handleSend}
                 onStop={() => void handleStop()}
@@ -871,6 +1115,20 @@ function MateWorkspace({
           )}
         </div>
       </div>
+
+      {shareOpen && current && !current.source && (
+        <ShareModal
+          thread={current}
+          meId={me.person.id}
+          isAdmin={me.person.admin === true}
+          onUpdated={(updated) => {
+            setThreads((prev) =>
+              prev.map((item) => (item.id === updated.id ? updated : item)),
+            );
+          }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }

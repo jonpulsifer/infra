@@ -24,6 +24,7 @@ export class Call {
     private readonly thread: string | null,
     private readonly voiceProfile: string,
     private readonly handlers: CallHandlers,
+    readonly mode: 'talk' | 'listen' = 'talk',
   ) {
     this.context = new AudioContext({ latencyHint: 'interactive' });
     void this.context.resume();
@@ -34,43 +35,49 @@ export class Call {
   }
 
   private async start(): Promise<void> {
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-    if (this.ended) return this.release();
-    this.workletUrl = URL.createObjectURL(
-      new Blob([CAPTURE_WORKLET_SOURCE], { type: 'application/javascript' }),
-    );
-    await this.context.audioWorklet.addModule(this.workletUrl);
-    if (this.ended) return this.release();
-    await this.context.resume();
+    if (this.mode === 'talk') {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (this.ended) return this.release();
+      this.workletUrl = URL.createObjectURL(
+        new Blob([CAPTURE_WORKLET_SOURCE], { type: 'application/javascript' }),
+      );
+      await this.context.audioWorklet.addModule(this.workletUrl);
+      if (this.ended) return this.release();
+      await this.context.resume();
 
-    const source = this.context.createMediaStreamSource(this.stream);
-    this.capture = new AudioWorkletNode(this.context, 'mate-capture', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      channelCount: 1,
-      channelCountMode: 'explicit',
-    });
-    const sink = this.context.createGain();
-    sink.gain.value = 0;
-    source
-      .connect(this.capture)
-      .connect(sink)
-      .connect(this.context.destination);
+      const source = this.context.createMediaStreamSource(this.stream);
+      this.capture = new AudioWorkletNode(this.context, 'mate-capture', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      });
+      const sink = this.context.createGain();
+      sink.gain.value = 0;
+      source
+        .connect(this.capture)
+        .connect(sink)
+        .connect(this.context.destination);
+    } else {
+      await this.context.resume();
+    }
 
     const socket = new WebSocket(
-      talkUrl(location, this.thread, this.voiceProfile),
+      talkUrl(location, this.thread, this.voiceProfile, this.mode),
     );
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
-    this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
-    };
+    if (this.capture) {
+      this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
+      };
+    }
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) =>
       this.receive(event.data);
     socket.onclose = () => this.end('the call closed');

@@ -44,6 +44,16 @@ export type SiteUploadItem = {
   updated_at: string;
 };
 
+export type ThreadVisibility = 'private' | 'household' | 'space';
+export type SpaceId = 'ops' | 'household';
+export type ThreadMemberRole = 'owner' | 'editor' | 'viewer';
+
+export type CallPeer = {
+  id: string;
+  name: string;
+  mode: 'talk' | 'listen';
+};
+
 export type Thread = {
   id: string;
   title: string;
@@ -54,6 +64,39 @@ export type Thread = {
   state: ThreadState;
   updatedAt: string;
   source?: 'slack' | 'discord';
+  visibility?: ThreadVisibility;
+  spaceId?: SpaceId | null;
+  ownerId?: string | null;
+  role?: ThreadMemberRole;
+  canDrive?: boolean;
+  memberCount?: number;
+  callPeers?: CallPeer[];
+};
+
+export type PersonSummary = {
+  id: string;
+  name: string;
+  profile: string;
+  admin: boolean;
+};
+
+export type ThreadMember = {
+  personId: string;
+  name: string;
+  profile: string | null;
+  role: ThreadMemberRole;
+  addedBy: string;
+};
+
+export type PresenceParticipant = {
+  personId: string;
+  name: string;
+  joinedAt?: number;
+};
+
+export type PresenceState = {
+  participants: PresenceParticipant[];
+  typing: { personId: string; name: string }[];
 };
 
 export type ToolCall = {
@@ -68,6 +111,9 @@ export type Message = {
   id: string;
   role: 'user' | 'assistant' | 'notice';
   author: string;
+  authorId?: string;
+  authorName?: string;
+  kind?: 'prompt' | 'note';
   text: string;
   tools: ToolCall[];
   steps: string[];

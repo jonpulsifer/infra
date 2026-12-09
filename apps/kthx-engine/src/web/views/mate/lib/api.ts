@@ -8,9 +8,14 @@ import type {
   EditableAdminSettings,
   Me,
   Message,
+  PersonSummary,
   SiteFileItem,
   SiteUploadItem,
+  SpaceId,
   Thread,
+  ThreadMember,
+  ThreadMemberRole,
+  ThreadVisibility,
   UploadImage,
 } from './types.ts';
 
@@ -61,6 +66,8 @@ const messages = (list: unknown): Message[] =>
 
 export const api = {
   me: () => call<Me>('/api/mate/me'),
+  people: async (): Promise<PersonSummary[]> =>
+    (await call<{ people?: PersonSummary[] }>('/api/mate/people')).people ?? [],
   instructions: () => call<{ text: string }>('/api/mate/instructions'),
   saveInstructions: (text: string) =>
     call<{ text: string }>('/api/mate/instructions', {
@@ -128,6 +135,8 @@ export const api = {
     text: string;
     profile?: string;
     model?: string;
+    visibility?: ThreadVisibility;
+    spaceId?: SpaceId | null;
     attachments?: Attachment[];
     image?: UploadImage;
   }): Promise<Thread> =>
@@ -137,6 +146,55 @@ export const api = {
         body,
       })
     ).thread,
+
+  patchThread: async (
+    thread: string,
+    patch: { visibility?: ThreadVisibility; spaceId?: SpaceId | null },
+  ): Promise<Thread> =>
+    (
+      await call<{ thread: Thread }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}`,
+        { method: 'PATCH', body: patch },
+      )
+    ).thread,
+
+  members: (thread: string) =>
+    call<{
+      owner: { id: string; name: string; profile: string } | null;
+      members: ThreadMember[];
+      role: ThreadMemberRole;
+      canDrive: boolean;
+    }>(`/api/mate/threads/${encodeURIComponent(thread)}/members`),
+
+  addMember: (
+    thread: string,
+    personId: string,
+    role: 'editor' | 'viewer' = 'editor',
+  ) =>
+    call<{ member: ThreadMember }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/members`,
+      { method: 'POST', body: { personId, role } },
+    ),
+
+  removeMember: (thread: string, personId: string) =>
+    call<{ deleted: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/members/${encodeURIComponent(personId)}`,
+      { method: 'DELETE' },
+    ),
+
+  forkThread: async (thread: string, profile?: string): Promise<Thread> =>
+    (
+      await call<{ thread: Thread }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/fork`,
+        { method: 'POST', body: profile ? { profile } : {} },
+      )
+    ).thread,
+
+  setTyping: (thread: string, typing: boolean) =>
+    call<{ ok: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/typing`,
+      { method: 'POST', body: { typing } },
+    ),
 
   messages: async (
     thread: string,
@@ -155,7 +213,12 @@ export const api = {
 
   send: async (
     thread: string,
-    body: { text: string; attachments?: Attachment[]; image?: UploadImage },
+    body: {
+      text: string;
+      attachments?: Attachment[];
+      image?: UploadImage;
+      kind?: 'prompt' | 'note';
+    },
   ): Promise<Message | null> =>
     asMessage(
       (
