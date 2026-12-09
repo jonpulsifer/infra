@@ -22,9 +22,11 @@ type Page =
     };
 
 export function Releases({
+  isAdmin = true,
   app,
   onNavigate,
 }: {
+  readonly isAdmin?: boolean;
   readonly app: string;
   readonly onNavigate?: (path: string) => void;
 }) {
@@ -169,14 +171,16 @@ export function Releases({
       align: 'end',
       cell: (row) => (
         <div className="flex items-center justify-end gap-2">
-          <RollbackButton
-            deploy={row}
-            onDone={() => {
-              setPage({ kind: 'loading' });
-              load();
-            }}
-            {...(onNavigate ? { onNavigate } : {})}
-          />
+          {isAdmin && (
+            <RollbackButton
+              deploy={row}
+              onDone={() => {
+                setPage({ kind: 'loading' });
+                load();
+              }}
+              {...(onNavigate ? { onNavigate } : {})}
+            />
+          )}
           {onNavigate ? (
             <Button
               variant="ghost"

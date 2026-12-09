@@ -21,6 +21,7 @@ import type { Attachment, UploadImage } from './lib/types.ts';
 export function Composer({
   drafts,
   draftKey,
+  prefill,
   running,
   sending,
   disabled,
@@ -35,6 +36,7 @@ export function Composer({
 }: {
   readonly drafts: Drafts;
   readonly draftKey: string;
+  readonly prefill?: string | null;
   readonly running: boolean;
   readonly sending: boolean;
   readonly disabled: boolean;
@@ -51,7 +53,9 @@ export function Composer({
   onStop(): void;
   onError(message: string): void;
 }) {
-  const [text, setText] = useState(() => drafts.read(draftKey) ?? '');
+  const [text, setText] = useState(
+    () => drafts.read(draftKey) ?? prefill ?? '',
+  );
   const [items, setItems] = useState<DraftItem[]>([]);
   const [refOpen, setRefOpen] = useState(false);
   const [refUrl, setRefUrl] = useState('');
@@ -60,9 +64,9 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    setText(drafts.read(draftKey) ?? '');
+    setText(drafts.read(draftKey) ?? prefill ?? '');
     setItems([]);
-  }, [drafts, draftKey]);
+  }, [drafts, draftKey, prefill]);
 
   const updateText = (next: string) => {
     setText(next);

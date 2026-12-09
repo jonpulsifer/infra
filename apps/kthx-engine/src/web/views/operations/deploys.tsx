@@ -120,6 +120,7 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
 ];
 
 export function DeployLedger({
+  isAdmin = true,
   deploys,
   onNavigate,
   hasMore = false,
@@ -127,6 +128,7 @@ export function DeployLedger({
   loadError = null,
   onLoadMore,
 }: {
+  readonly isAdmin?: boolean;
   readonly deploys: readonly DeployLedgerItem[];
   readonly onNavigate: (path: string) => void;
   readonly hasMore?: boolean;
@@ -220,7 +222,9 @@ export function DeployLedger({
               >
                 Open App
               </Button>
-              <RollbackControl deploy={deploy} onNavigate={onNavigate} />
+              {isAdmin && (
+                <RollbackControl deploy={deploy} onNavigate={onNavigate} />
+              )}
             </div>
           </>
         )}
@@ -371,8 +375,10 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
 }
 
 export function DeploysScreen({
+  isAdmin = true,
   onNavigate,
 }: {
+  readonly isAdmin?: boolean;
   onNavigate: (path: string) => void;
 }) {
   const read = useRead(
@@ -433,6 +439,7 @@ export function DeploysScreen({
   const [listed] = read.value;
   return (
     <DeployLedger
+      isAdmin={isAdmin}
       deploys={listed.deploys}
       onNavigate={onNavigate}
       hasMore={listed.nextBefore !== null}

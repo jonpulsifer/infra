@@ -1464,9 +1464,9 @@ export class WebApi {
 
   private artifactView(artifact: ThreadArtifact) {
     const zone = this.deps.kthxPublicZone ?? 'kthx.dev';
-    const parts = artifact.threadKey.split(':');
-    const threadId =
-      parts.length >= 3 ? parts.slice(2).join(':') : artifact.threadKey;
+    const threadId = artifact.threadKey.startsWith('web:')
+      ? artifact.threadKey.slice('web:'.length)
+      : artifact.threadKey;
     return {
       site: artifact.siteName,
       threadId,

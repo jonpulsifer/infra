@@ -24,9 +24,11 @@ import { Skeleton, SkeletonRows } from '../../ui/skeleton.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { appHref } from '../apps/list.tsx';
+import type { Artifact, Thread } from '../mate/lib/types.ts';
 import { ScreenFailure } from '../screen.tsx';
 import { activityEntries } from './activity.ts';
 import { deployTone, deployWord } from './deploys.tsx';
+import { HomeOpsSection } from './home-ops.tsx';
 
 type Lane = 'all' | 'attention' | 'inflight' | 'builds' | 'deploys';
 
@@ -99,6 +101,10 @@ export function Overview({
   deploysHasMore = false,
   onNavigate,
   isAdmin = true,
+  quickSites,
+  datastoreCount,
+  pinnedArtifacts,
+  opsThreads,
 }: {
   readonly apps: readonly AppListItem[];
   readonly builds: readonly BuildListItem[];
@@ -108,6 +114,10 @@ export function Overview({
   readonly deploysHasMore?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly isAdmin?: boolean;
+  readonly quickSites?: number | null;
+  readonly datastoreCount?: number;
+  readonly pinnedArtifacts?: readonly Artifact[];
+  readonly opsThreads?: readonly Thread[];
 }) {
   const [lane, setLane] = useState<Lane>('all');
 
@@ -206,9 +216,13 @@ export function Overview({
               <Button onClick={() => onNavigate('/apps/new')}>
                 Create App
               </Button>
-            ) : (
-              <Button onClick={() => onNavigate('/mate')}>Open Mate</Button>
-            )}
+            ) : null}
+            <Button
+              variant={isAdmin ? 'outline' : 'default'}
+              onClick={() => onNavigate('/mate')}
+            >
+              Open Mate
+            </Button>
             <Button variant="outline" onClick={() => onNavigate('/deploys')}>
               Deploy ledger
             </Button>
@@ -224,10 +238,18 @@ export function Overview({
         </div>
       </section>
 
+      <HomeOpsSection
+        onNavigate={onNavigate}
+        isAdmin={isAdmin}
+        pinnedArtifacts={pinnedArtifacts}
+        opsThreads={opsThreads}
+      />
+
       <Serving
         serving={serving}
         appById={appById}
         onNavigate={onNavigate}
+        isAdmin={isAdmin}
         hasApps={apps.length > 0}
       />
 
@@ -277,16 +299,37 @@ export function Overview({
             </>
           }
         />
+        {datastoreCount !== undefined && (
+          <Metric
+            label="Datastores"
+            value={datastoreCount}
+            onClick={() => onNavigate('/datastores')}
+          />
+        )}
+        {quickSites !== undefined && (
+          <Metric
+            label="Quick Sites"
+            value={quickSites ?? 'Unavailable'}
+            onClick={() => onNavigate('/apps')}
+          />
+        )}
         <Metric
           label="Targets"
           value={targets.length}
           tone={attentionTargets > 0 ? 'warning' : 'success'}
-          onClick={() => onNavigate('/settings/connections')}
+          onClick={
+            isAdmin ? () => onNavigate('/settings/connections') : undefined
+          }
           footnote={`${healthyTargets} healthy · ${attentionTargets} need attention`}
         />
       </section>
 
-      <StandingState apps={apps} targets={targets} onNavigate={onNavigate} />
+      <StandingState
+        isAdmin={isAdmin}
+        apps={apps}
+        targets={targets}
+        onNavigate={onNavigate}
+      />
 
       <section aria-label="Activity" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
@@ -316,9 +359,13 @@ export function Overview({
               tone="success"
               title="Nothing has happened yet."
               action={
-                <Button onClick={() => onNavigate('/apps/new')}>
-                  Create App
-                </Button>
+                isAdmin ? (
+                  <Button onClick={() => onNavigate('/apps/new')}>
+                    Create App
+                  </Button>
+                ) : (
+                  <Button onClick={() => onNavigate('/mate')}>Open Mate</Button>
+                )
               }
             >
               A Build or a Deploy is what writes the first line here.
@@ -378,10 +425,12 @@ function Serving({
   serving,
   appById,
   hasApps,
+  isAdmin,
   onNavigate,
 }: {
   readonly serving: readonly DeployLedgerItem[];
   readonly appById: ReadonlyMap<string, AppListItem>;
+  readonly isAdmin: boolean;
   readonly hasApps: boolean;
   readonly onNavigate: (path: string) => void;
 }) {
@@ -492,9 +541,11 @@ function Serving({
             icon={<Radio />}
             title="Nothing is serving yet."
             action={
-              <Button onClick={() => onNavigate('/apps/new')}>
-                Create App
-              </Button>
+              isAdmin && (
+                <Button onClick={() => onNavigate('/apps/new')}>
+                  Create App
+                </Button>
+              )
             }
           >
             {hasApps
@@ -508,10 +559,12 @@ function Serving({
 }
 
 function StandingState({
+  isAdmin,
   apps,
   targets,
   onNavigate,
 }: {
+  readonly isAdmin: boolean;
   readonly apps: readonly AppListItem[];
   readonly targets: readonly TargetListItem[];
   readonly onNavigate: (path: string) => void;
@@ -615,20 +668,24 @@ function StandingState({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-baseline gap-3">
           <h2 className="text-title font-semibold tracking-tight">Targets</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('/settings/connections')}
-            className="text-caption text-muted-foreground hover:text-foreground"
-          >
-            Connections
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('/settings/connections')}
+              className="text-caption text-muted-foreground hover:text-foreground"
+            >
+              Connections
+            </button>
+          )}
         </div>
         <DataTable
           columns={targetColumns}
           rows={targets}
           rowKey={(target) => `target:${target.id}`}
           caption="Targets and their standing checklist"
-          onRowSelect={() => onNavigate('/settings/connections')}
+          onRowSelect={
+            isAdmin ? () => onNavigate('/settings/connections') : undefined
+          }
           empty={
             <EmptyState title="No Target is declared.">
               A Target is the boundary and surface an App is placed on.
@@ -667,7 +724,8 @@ export function OverviewScreen({
 }) {
   const read = useRead(
     [
-      ['listApps', {}],
+      ['listAppRows', { limit: 1 }],
+      ['listDatastores', {}],
       ['listBuilds', { limit: 12 }],
       ['listAllDeploys', { limit: 12 }],
       ['listTargets', {}],
@@ -685,10 +743,12 @@ export function OverviewScreen({
       />
     );
   }
-  const [apps, builds, deploys, targets] = read.value;
+  const [inventory, datastores, builds, deploys, targets] = read.value;
   return (
     <Overview
-      apps={apps.apps}
+      apps={inventory.rows.flatMap((r) => (r.kind === 'app' ? [r.app] : []))}
+      datastoreCount={datastores.datastores.length}
+      quickSites={inventory.sites.state === 'ok' ? inventory.sites.total : null}
       builds={builds.builds}
       deploys={deploys.deploys}
       targets={targets.targets}

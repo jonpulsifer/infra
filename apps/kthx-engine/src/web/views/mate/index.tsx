@@ -77,10 +77,18 @@ export function MateScreen({
   principal,
   threadId,
   onNavigate,
+  initialAsk = null,
+  initialSpace = null,
+  initialProfile = null,
+  initialSite = null,
 }: {
   readonly principal: Principal;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
+  readonly initialAsk?: string | null;
+  readonly initialSpace?: SpaceId | null;
+  readonly initialProfile?: string | null;
+  readonly initialSite?: string | null;
 }) {
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
 
@@ -136,7 +144,15 @@ export function MateScreen({
   }
 
   return (
-    <MateWorkspace me={load.me} threadId={threadId} onNavigate={onNavigate} />
+    <MateWorkspace
+      me={load.me}
+      threadId={threadId}
+      onNavigate={onNavigate}
+      initialAsk={initialAsk}
+      initialSpace={initialSpace}
+      initialProfile={initialProfile}
+      initialSite={initialSite}
+    />
   );
 }
 
@@ -144,26 +160,38 @@ function MateWorkspace({
   me,
   threadId,
   onNavigate,
+  initialAsk = null,
+  initialSpace = null,
+  initialProfile = null,
+  initialSite = null,
 }: {
   readonly me: Me;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
+  readonly initialAsk?: string | null;
+  readonly initialSpace?: SpaceId | null;
+  readonly initialProfile?: string | null;
+  readonly initialSite?: string | null;
 }) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [profile, setProfile] = useState(me.person.profile);
+  const [profile, setProfile] = useState(() =>
+    initialProfile && me.profiles.includes(initialProfile)
+      ? initialProfile
+      : me.person.profile,
+  );
   const [model, setModel] = useState('');
   const [voiceProfile, setVoiceProfile] = useState('');
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [selectedSite, setSelectedSite] = useState<string | null>(null);
+  const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState(48);
-  const [targetSpace, setTargetSpace] = useState<SpaceId | null>(null);
+  const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
   const [presence, setPresence] = useState<PresenceState>({
     participants: [],
     typing: [],
@@ -176,6 +204,22 @@ function MateWorkspace({
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
+
+  useEffect(() => {
+    if (initialSpace === 'ops' || initialSpace === 'household') {
+      setTargetSpace(initialSpace);
+    }
+  }, [initialSpace]);
+
+  useEffect(() => {
+    if (initialProfile && me.profiles.includes(initialProfile)) {
+      setProfile(initialProfile);
+    }
+  }, [initialProfile, me.profiles]);
+
+  useEffect(() => {
+    if (initialSite) setSelectedSite(initialSite);
+  }, [initialSite]);
 
   const current = threadId
     ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
@@ -658,7 +702,11 @@ function MateWorkspace({
     </div>
   );
 
-  const draftKey = current ? `thread:${current.id}` : 'new';
+  const draftKey = current
+    ? `thread:${current.id}`
+    : initialAsk
+      ? `ask:${initialAsk}`
+      : 'new';
 
   return (
     <div className="relative flex h-[calc(100dvh-3rem)] overflow-hidden">
@@ -1017,6 +1065,7 @@ function MateWorkspace({
               <Composer
                 drafts={drafts}
                 draftKey={draftKey}
+                prefill={current ? null : initialAsk}
                 running={running}
                 sending={sending}
                 disabled={readOnly}

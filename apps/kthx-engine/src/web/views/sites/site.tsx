@@ -11,6 +11,7 @@ import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
+import { askMateHref } from '../mate/lib/links.ts';
 import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 
@@ -86,11 +87,15 @@ export function SiteDetail({
   onReload,
   reloading = false,
   principal = null,
+  onNavigate,
+  isAdmin = true,
 }: {
   readonly site: SiteView;
   readonly onReload?: () => void;
   readonly reloading?: boolean;
   readonly principal?: SitePrincipal | null;
+  readonly onNavigate?: (path: string) => void;
+  readonly isAdmin?: boolean;
 }) {
   const href = appHref(site.url);
   const status = siteStatusWord(site);
@@ -102,22 +107,62 @@ export function SiteDetail({
         title={<span className="font-mono">{site.name}</span>}
         description={site.url}
         actions={
-          href === null ? null : (
-            <Button variant="outline" asChild>
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(event) => {
-                  if (principal?.id)
-                    openSiteWithHandoff(event, site.name, href);
-                }}
+          <>
+            {onNavigate ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  onNavigate(
+                    askMateHref(
+                      `Inspect quick site "${site.name}" (${site.url})`,
+                      {
+                        space: 'household',
+                        profile: isAdmin ? 'operator' : 'builder',
+                        context: site.url,
+                      },
+                    ),
+                  )
+                }
               >
-                Open site{' '}
-                <ExternalLink aria-hidden="true" className="size-3.5" />
-              </a>
-            </Button>
-          )
+                Ask Mate
+              </Button>
+            ) : null}
+            {onNavigate && isAdmin ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  onNavigate(
+                    askMateHref(
+                      `Graduate quick site "${site.name}" (${site.url}) into a built kthx App`,
+                      {
+                        space: 'ops',
+                        profile: 'operator',
+                        context: `Read the files for ${site.name} at release ${site.release ?? 'latest'}, then inspect available kthx-engine deployment targets and propose a target for the app.`,
+                      },
+                    ),
+                  )
+                }
+              >
+                Graduate to Built App
+              </Button>
+            ) : null}
+            {href === null ? null : (
+              <Button variant="outline" asChild>
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (principal?.id)
+                      openSiteWithHandoff(event, site.name, href);
+                  }}
+                >
+                  Open site{' '}
+                  <ExternalLink aria-hidden="true" className="size-3.5" />
+                </a>
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -229,10 +274,12 @@ export function SiteScreen({
   name,
   onNavigate,
   principal = null,
+  isAdmin = true,
 }: {
   name: string;
   onNavigate: (path: string) => void;
   principal?: SitePrincipal | null;
+  isAdmin?: boolean;
 }) {
   const read = useRead([['getSite', { name }]] as const, null, [name]);
 
@@ -271,6 +318,8 @@ export function SiteScreen({
       onReload={read.reload}
       reloading={read.pending}
       principal={principal}
+      onNavigate={onNavigate}
+      isAdmin={isAdmin}
     />
   );
 }
