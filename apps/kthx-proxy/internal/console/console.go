@@ -9,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
@@ -137,9 +138,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resolved = c
 	}
 
-	path := req.URL.Path
+	requestPath := req.URL.Path
 	switch {
-	case path == "/talk" || path == "/api/mate" || strings.HasPrefix(path, "/api/mate/"):
+	case requestPath == "/talk" || requestPath == "/api/mate" || strings.HasPrefix(requestPath, "/api/mate/"):
 		if h.mateProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")
 			return
@@ -154,10 +155,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
 			return
 		}
-		if path == "/api/mate" {
+		if requestPath == "/api/mate" {
 			req.URL.Path = "/api"
-		} else if strings.HasPrefix(path, "/api/mate/") {
-			req.URL.Path = "/api/" + strings.TrimPrefix(path, "/api/mate/")
+		} else if strings.HasPrefix(requestPath, "/api/mate/") {
+			req.URL.Path = "/api/" + strings.TrimPrefix(requestPath, "/api/mate/")
+		}
+		canonical := path.Clean(strings.ReplaceAll(req.URL.Path, "\\", "/"))
+		if canonical == "/api/internal" || strings.HasPrefix(canonical, "/api/internal/") {
+			writeJSONError(w, http.StatusNotFound, "unknown route")
+			return
 		}
 		req.URL.RawPath = ""
 		req.Header.Set("X-Mate-Proxy-Auth", "Bearer "+tok)
@@ -166,7 +172,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mateProxy.ServeHTTP(w, req)
 		return
 
-	case path == "/api/kthx-sites" || strings.HasPrefix(path, "/api/kthx-sites/"):
+	case requestPath == "/api/kthx-sites" || strings.HasPrefix(requestPath, "/api/kthx-sites/"):
 		if h.kthxProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
@@ -181,10 +187,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadGateway, "proxy credential unavailable")
 			return
 		}
-		if path == "/api/kthx-sites" {
+		if requestPath == "/api/kthx-sites" {
 			req.URL.Path = "/api/internal/sites"
 		} else {
-			req.URL.Path = "/api/internal/sites/" + strings.TrimPrefix(path, "/api/kthx-sites/")
+			req.URL.Path = "/api/internal/sites/" + strings.TrimPrefix(requestPath, "/api/kthx-sites/")
 		}
 		req.URL.RawPath = ""
 		req.Header.Set("X-Kthx-Proxy-Auth", "Bearer "+tok)
@@ -195,7 +201,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.kthxProxy.ServeHTTP(w, req)
 		return
 
-	case path == "/cli" || strings.HasPrefix(path, "/cli/"):
+	case requestPath == "/cli" || strings.HasPrefix(requestPath, "/cli/"):
 		if h.cliProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
