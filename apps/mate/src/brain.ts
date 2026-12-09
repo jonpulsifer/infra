@@ -70,6 +70,12 @@ import {
 import { redact } from './redact.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
+import {
+  type ArtifactEventPayload,
+  type ArtifactStore,
+  type KthxSitesClient,
+  siteToolsForThread,
+} from './site-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import { type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
@@ -135,6 +141,11 @@ export interface PiBrainDeps {
   wakes?: Wakes | null;
   recall?: RecallSource | null;
   personName?: (person: string) => string | undefined;
+  kthxSites?: KthxSitesClient | null;
+  kthxPublicZone?: string;
+  artifacts?: ArtifactStore | null;
+  personLogin?: (person: string) => string | undefined;
+  onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
@@ -1281,7 +1292,15 @@ export class PiBrain implements Brain {
   }
 
   private extension(profile: BrainProfile, row: ThreadRow): Extension {
-    const { wakes, recall } = this.deps;
+    const {
+      wakes,
+      recall,
+      kthxSites,
+      kthxPublicZone,
+      artifacts,
+      personLogin,
+      onArtifact,
+    } = this.deps;
     const { ref } = row;
     const key = threadKey(ref);
     const name = row.person ? this.deps.personName?.(row.person) : null;
@@ -1293,9 +1312,30 @@ export class PiBrain implements Brain {
       recall && lists(profile.profile, RECALL_THREAD_TOOL)
         ? recallTools(recall, () => this.clock.now())
         : [];
+    const sites =
+      kthxSites && artifacts && profile.profile.grants.kthxSites
+        ? siteToolsForThread({
+            threadKey: key,
+            ownerLogin:
+              (row.person ? personLogin?.(row.person) : undefined) ??
+              'kthx-deployer',
+            isOperator:
+              profile.profile.id === 'operator' ||
+              profile.profile.id === 'custodian',
+            publicZone: kthxPublicZone ?? 'kthx.dev',
+            client: kthxSites,
+            artifacts,
+            onArtifact: (payload) => onArtifact?.(ref, payload),
+          })
+        : [];
     return defineExtension({
       name: EXTENSION,
-      tools: [...this.listedTools(profile.profile), ...wake, ...recalls],
+      tools: [
+        ...this.listedTools(profile.profile),
+        ...wake,
+        ...recalls,
+        ...sites,
+      ],
       sections: [
         section(
           'mate',

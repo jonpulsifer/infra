@@ -29,6 +29,12 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: kthx-sites
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mate
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mate
       {{- with .Values.control.console }}
         - namespaceSelector:
             matchLabels:

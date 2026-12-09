@@ -380,7 +380,7 @@ describe('GET /api/me', () => {
         voice: true,
         admin: false,
       },
-      profiles: ['operator', 'investigator', 'default'],
+      profiles: ['operator', 'investigator', 'default', 'builder'],
       models: [],
       turnsToday: 1,
       dailyTurns: 50,

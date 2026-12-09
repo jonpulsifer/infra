@@ -17,6 +17,7 @@ import {
   type Profile,
   turnTimeoutMs,
 } from './profiles.ts';
+import { KTHX_SITE_GUIDANCE } from './site-tools.ts';
 import {
   formatSkillsForSystemPrompt,
   loadSkills,
@@ -70,6 +71,7 @@ export async function loadSystemPrompts(
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
         `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured))}`,
+        profile.grants.kthxSites && KTHX_SITE_GUIDANCE,
         agents && `# Repository instructions (AGENTS.md)\n\n${agents}`,
         currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
         skills,

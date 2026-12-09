@@ -402,7 +402,15 @@ describe('the tailnet identity host', () => {
     expect(names).not.toContain('KTHX_TAILNET_PROXIES');
 
     const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    expect(from).toHaveLength(2);
+    expect(from).toHaveLength(3);
+    expect(
+      from.some(
+        (entry: any) =>
+          entry.namespaceSelector?.matchLabels[
+            'kubernetes.io/metadata.name'
+          ] === 'mate',
+      ),
+    ).toBe(true);
     expect(
       from.some(
         (entry: any) =>

@@ -93,6 +93,10 @@ export function toolTitle(name: string, args: unknown): string {
     title = path === null ? name : `${name} ${relative(path)}`;
   } else if (name.startsWith(KTHX_PREFIX)) {
     title = `kthx: ${name.slice(KTHX_PREFIX.length)}`;
+  } else if (name.startsWith('site_')) {
+    const site = field(args, 'site') ?? field(args, 'name');
+    const act = name.slice('site_'.length).replaceAll('_', ' ');
+    title = site ? `site: ${act} ${site}` : `site: ${act}`;
   }
   return oneLine(redact(title));
 }

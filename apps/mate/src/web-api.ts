@@ -20,6 +20,12 @@ import {
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
 import { EditableSettingsSchema } from './settings.ts';
+import type {
+  ArtifactEventPayload,
+  ArtifactStore,
+  KthxSitesClient,
+  ThreadArtifact,
+} from './site-tools.ts';
 import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
@@ -80,6 +86,9 @@ export interface WebCore {
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
+  readonly artifacts?: ArtifactStore | null;
+  readonly kthxSites?: KthxSitesClient | null;
+  readonly kthxPublicZone?: string;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -142,6 +151,13 @@ const PauseBody = z.strictObject({
     .default(PAUSE_DEFAULT_MINUTES),
 });
 
+const ArtifactPatchBody = z.strictObject({
+  title: z.string().max(120).nullable().optional(),
+  visibility: z.enum(['household', 'unlisted', 'public']).optional(),
+  pinnedToOps: z.boolean().optional(),
+  pinnedTitle: z.string().max(120).nullable().optional(),
+});
+
 type PostBody = z.infer<typeof Post>;
 
 class Refusal extends Error {
@@ -159,6 +175,14 @@ function json(body: unknown, status = 200): Response {
 
 function failed(status: number, error: string): Response {
   return json({ error }, status);
+}
+
+function decodeSegment(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
 }
 
 export function title(text: string): string {
@@ -266,6 +290,8 @@ export function fromMate(request: Request): boolean {
 
 const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
 const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
+const THREAD_ARTIFACTS_PATH = /^\/api\/threads\/([^/]+)\/artifacts$/;
+const THREAD_ARTIFACT_PATH = /^\/api\/threads\/([^/]+)\/artifacts\/([^/]+)$/;
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 
 export class WebApi {
@@ -332,6 +358,39 @@ export class WebApi {
       if (pathname === '/api/threads') {
         if (method === 'GET') return await this.list(who);
         if (method === 'POST') return await this.create(who, request);
+      }
+      if (pathname === '/api/artifacts/pinned' && method === 'GET') {
+        const artifacts = await (this.deps.artifacts?.listPinned() ?? []);
+        return json({
+          artifacts: artifacts.map((item) => this.artifactView(item)),
+        });
+      }
+      const threadArtifacts = THREAD_ARTIFACTS_PATH.exec(pathname);
+      if (threadArtifacts && method === 'GET') {
+        const [, encoded = ''] = threadArtifacts;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const row = await this.owned(who, id);
+        const artifacts = await (this.deps.artifacts?.listForThread(row.key) ??
+          []);
+        return json({
+          artifacts: artifacts.map((item) => this.artifactView(item)),
+        });
+      }
+      const threadArtifact = THREAD_ARTIFACT_PATH.exec(pathname);
+      if (threadArtifact) {
+        const [, encodedThread = '', encodedSite = ''] = threadArtifact;
+        const id = decodeSegment(encodedThread);
+        const site = decodeSegment(encodedSite);
+        if (id === null || site === null)
+          return failed(404, 'no such artifact');
+        const row = await this.owned(who, id);
+        if (method === 'PATCH') {
+          return await this.patchArtifact(who, row, site, request);
+        }
+        if (method === 'DELETE') {
+          return await this.deleteArtifact(who, row, site);
+        }
       }
       const imagePath = IMAGE_PATH.exec(pathname);
       if (method === 'GET' && imagePath) {
@@ -919,6 +978,105 @@ export class WebApi {
     return row;
   }
 
+  private artifactView(artifact: ThreadArtifact) {
+    const zone = this.deps.kthxPublicZone ?? 'kthx.dev';
+    const parts = artifact.threadKey.split(':');
+    const threadId =
+      parts.length >= 3 ? parts.slice(2).join(':') : artifact.threadKey;
+    return {
+      site: artifact.siteName,
+      threadId,
+      threadKey: artifact.threadKey,
+      url: `https://${artifact.siteName}.${zone}`,
+      title: artifact.title,
+      visibility: artifact.visibility,
+      version: artifact.version,
+      pinnedToOps: artifact.pinnedToOps,
+      pinnedTitle: artifact.pinnedTitle,
+      createdBy: artifact.createdBy,
+      updatedAt: new Date(artifact.updatedAt).toISOString(),
+    };
+  }
+
+  private async patchArtifact(
+    person: PersonEntry,
+    row: ThreadRow,
+    site: string,
+    request: Request,
+  ): Promise<Response> {
+    const store = this.deps.artifacts;
+    if (!store) return failed(503, STORE_DOWN);
+    const existing = await store.get(row.key, site);
+    if (!existing) return failed(404, 'no such artifact');
+    const patch = await this.body(request, ArtifactPatchBody);
+    if (
+      patch.visibility !== undefined &&
+      patch.visibility !== existing.visibility &&
+      this.deps.kthxSites
+    ) {
+      await this.deps.kthxSites.setVisibility(
+        {
+          ownerLogin: person.logins[0] ?? 'kthx-deployer',
+          role: this.deps.admin?.isAdmin(person) ? 'admin' : 'member',
+        },
+        site,
+        patch.visibility,
+      );
+    }
+    const updated = await store.patch(row.key, site, patch);
+    if (!updated) return failed(404, 'no such artifact');
+    const view = this.artifactView(updated);
+    this.deps.surface.bus(row.ref.id).emit('artifact', {
+      site: view.site,
+      url: view.url,
+      title: view.title,
+      visibility: view.visibility,
+      version: view.version,
+      pinnedToOps: view.pinnedToOps,
+      pinnedTitle: view.pinnedTitle,
+    });
+    return json({ artifact: view });
+  }
+
+  private async deleteArtifact(
+    person: PersonEntry,
+    row: ThreadRow,
+    site: string,
+  ): Promise<Response> {
+    const store = this.deps.artifacts;
+    if (!store) return failed(503, STORE_DOWN);
+    const existing = await store.get(row.key, site);
+    if (!existing) return failed(404, 'no such artifact');
+    if (this.deps.kthxSites) {
+      try {
+        await this.deps.kthxSites.deleteSite(
+          {
+            ownerLogin: person.logins[0] ?? 'kthx-deployer',
+            role: this.deps.admin?.isAdmin(person) ? 'admin' : 'member',
+          },
+          site,
+        );
+      } catch (error) {
+        const msg = error instanceof Error ? error.message.toLowerCase() : '';
+        if (!msg.includes('not found') && !msg.includes('not_found')) {
+          throw error;
+        }
+      }
+    }
+    await store.delete(row.key, site);
+    const view = this.artifactView(existing);
+    this.deps.surface.bus(row.ref.id).emit('artifact', {
+      site: view.site,
+      url: view.url,
+      title: view.title,
+      visibility: view.visibility,
+      version: view.version,
+      pinnedToOps: false,
+      deleted: true,
+    });
+    return json({ deleted: true, site });
+  }
+
   private async page(
     row: ThreadRow,
     params: URLSearchParams,
@@ -1018,6 +1176,7 @@ export class WebApi {
 
 export interface WebListener extends SurfaceListener {
   readonly port: number | null;
+  emitArtifact?(threadId: string, payload: ArtifactEventPayload): void;
 }
 
 export interface WebSideOptions {
@@ -1132,6 +1291,9 @@ export function webSide(options: WebSideOptions): WebSide {
       return {
         get port() {
           return server?.port ?? null;
+        },
+        emitArtifact(threadId, payload) {
+          surface.bus(threadId).emit('artifact', payload);
         },
         async start() {
           await core.threads.add(surface);

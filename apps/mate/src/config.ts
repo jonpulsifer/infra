@@ -9,6 +9,7 @@ import {
 import { TTL_MS } from './lease.ts';
 import { LEETIFY_API_DEFAULT } from './leetify.ts';
 import type { ProxyAuthConfig } from './oidc.ts';
+import type { KthxSitesConfig } from './site-tools.ts';
 import {
   isVoiceProfile,
   VOICE_PROFILES,
@@ -48,6 +49,7 @@ export interface Config {
   readonly dreamsChannel: 'web' | null;
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
+  readonly kthxSites?: KthxSitesConfig | null;
 }
 
 export interface LeetifyConfig {
@@ -735,6 +737,24 @@ export function readWebConfig(env: Env): WebConfig {
   };
 }
 
+function readKthxSitesConfig(env: Env): KthxSitesConfig | null {
+  const internalUrl = httpUrl(env, 'MATE_KTHX_INTERNAL_URL');
+  if (!internalUrl) return null;
+  const tokenFile = text(
+    env,
+    'MATE_KTHX_TOKEN_FILE',
+    '/var/run/mate/kthx-token/token',
+  );
+  const publicZone = text(env, 'MATE_KTHX_PUBLIC_ZONE', 'kthx.dev')
+    .replace(/^\.+/, '')
+    .toLowerCase();
+  return {
+    internalUrl: internalUrl.replace(/\/+$/, ''),
+    tokenFile,
+    publicZone,
+  };
+}
+
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
   const custodianChannel = jobDestination(env, 'MATE_CUSTODIAN_CHANNEL');
@@ -779,5 +799,6 @@ export function readConfig(env: Env): Config {
       '/var/run/mate/alertmanager/token',
     ),
     web: readWebConfig(env),
+    kthxSites: readKthxSitesConfig(env),
   };
 }
