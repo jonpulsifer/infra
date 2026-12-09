@@ -11,6 +11,7 @@ import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
+import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 
 type SiteRelease = SiteView['releases'][number];
@@ -75,17 +76,25 @@ function releaseColumns(site: SiteView): readonly Column<SiteRelease>[] {
   ];
 }
 
+export interface SitePrincipal {
+  readonly id?: string;
+  readonly displayName?: string;
+}
+
 export function SiteDetail({
   site,
   onReload,
   reloading = false,
+  principal = null,
 }: {
   readonly site: SiteView;
   readonly onReload?: () => void;
   readonly reloading?: boolean;
+  readonly principal?: SitePrincipal | null;
 }) {
   const href = appHref(site.url);
   const status = siteStatusWord(site);
+
   return (
     <Page width="reading">
       <PageHeader
@@ -95,7 +104,15 @@ export function SiteDetail({
         actions={
           href === null ? null : (
             <Button variant="outline" asChild>
-              <a href={href} target="_blank" rel="noopener noreferrer">
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => {
+                  if (principal?.id)
+                    openSiteWithHandoff(event, site.name, href);
+                }}
+              >
                 Open site{' '}
                 <ExternalLink aria-hidden="true" className="size-3.5" />
               </a>
@@ -211,9 +228,11 @@ export function SiteDetail({
 export function SiteScreen({
   name,
   onNavigate,
+  principal = null,
 }: {
   name: string;
   onNavigate: (path: string) => void;
+  principal?: SitePrincipal | null;
 }) {
   const read = useRead([['getSite', { name }]] as const, null, [name]);
 
@@ -251,6 +270,7 @@ export function SiteScreen({
       site={result.site}
       onReload={read.reload}
       reloading={read.pending}
+      principal={principal}
     />
   );
 }

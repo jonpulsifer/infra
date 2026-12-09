@@ -18,12 +18,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { cn } from '../../ui/utils.ts';
 import { api } from './lib/api.ts';
+import { openSiteWithHandoff } from './lib/links-handoff.ts';
 import type {
   Artifact,
   ArtifactVisibility,
@@ -191,6 +192,10 @@ export function ArtifactWorkbench({
   const [uploadsLoading, setUploadsLoading] = useState(false);
 
   const [consoleErrors, setConsoleErrors] = useState<ConsoleErrorEntry[]>([]);
+  const authRetryRef = useRef<{ key: string; count: number }>({
+    key: '',
+    count: 0,
+  });
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -206,16 +211,12 @@ export function ArtifactWorkbench({
     const next = previewPathWithBust(active.version, reloadNonce);
     const fallback = directPreviewUrl(active.url, active.version, reloadNonce);
     let cancelled = false;
-    setPreviewSrc(fallback);
-    if (active.visibility === 'household') {
+    setPreviewSrc(me.person.id ? '' : fallback);
+    if (me.person.id) {
       void api
-        .siteHandoff(active.site, {
-          personId: me.person.id,
-          personName: me.person.name,
-          next,
-        })
+        .siteHandoff(active.site, { next })
         .then((res) => {
-          if (!cancelled && res.url) setPreviewSrc(res.url);
+          if (!cancelled) setPreviewSrc(res.url || fallback);
         })
         .catch(() => {
           if (!cancelled) setPreviewSrc(fallback);
@@ -228,7 +229,6 @@ export function ArtifactWorkbench({
     active?.site,
     active?.url,
     active?.version,
-    active?.visibility,
     reloadNonce,
     me.person.id,
     me.person.name,
@@ -326,7 +326,27 @@ export function ArtifactWorkbench({
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object' || data.type !== 'kthx:error') {
+      if (!active || event.origin !== new URL(active.url).origin) return;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'kthx:auth-expired') {
+        if (
+          typeof data.site === 'string' &&
+          data.site &&
+          data.site !== active.site
+        ) {
+          return;
+        }
+        const key = `${active.site}:${active.version}`;
+        if (authRetryRef.current.key !== key) {
+          authRetryRef.current = { key, count: 0 };
+        }
+        if (authRetryRef.current.count < 2) {
+          authRetryRef.current.count += 1;
+          setReloadNonce((n) => n + 1);
+        }
+        return;
+      }
+      if (data.type !== 'kthx:error') {
         return;
       }
       const message =
@@ -349,7 +369,7 @@ export function ArtifactWorkbench({
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
-  }, [active?.site]);
+  }, [active?.site, active?.version]);
 
   if (!active) return null;
 
@@ -587,6 +607,10 @@ export function ArtifactWorkbench({
             href={active.url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(event) => {
+              if (me.person.id)
+                openSiteWithHandoff(event, active.site, active.url);
+            }}
             className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-2 font-mono text-[11px] text-foreground hover:border-primary"
           >
             <span>Open</span>

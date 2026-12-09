@@ -361,7 +361,14 @@ export function Screen({
   }
   const site = siteNameOf(path);
   if (site !== null) {
-    return <SiteScreen key={site} name={site} onNavigate={onNavigate} />;
+    return (
+      <SiteScreen
+        key={site}
+        name={site}
+        onNavigate={onNavigate}
+        principal={principal}
+      />
+    );
   }
   if (path === '/cli') return <CliScreen />;
   if (path === '/sdk') return <SdkScreen />;

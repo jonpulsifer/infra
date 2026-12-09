@@ -390,6 +390,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       for (const listener of msgListeners) {
         listener(
           new MessageEvent('message', {
+            origin: 'https://chores.kthx.dev',
             data: {
               type: 'kthx:error',
               site: 'chores',
@@ -414,6 +415,66 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     )[0];
     await act(async () => (reactProps(sendErrBtn!).onClick as () => void)?.());
     expect(sentPrompts[0]).toContain('TypeError: boom');
+
+    await act(async () => root.unmount());
+  });
+
+  test('mints handoff URLs for authenticated non-household sites and refreshes on kthx:auth-expired', async () => {
+    const handoffCalls: string[] = [];
+    let handoffCount = 0;
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/kthx-sites/chores/handoff') {
+        handoffCount += 1;
+        handoffCalls.push(url);
+        return Response.json({
+          token: `tok-${handoffCount}`,
+          url: `https://chores.kthx.dev/_kthx/handoff?token=tok-${handoffCount}`,
+        });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+
+    await act(async () => {
+      root.render(
+        <ArtifactWorkbench
+          artifacts={[ARTIFACT_V1]}
+          selectedSite="chores"
+          onSelectSite={() => undefined}
+          threadId="t1"
+          me={ME}
+          onUpdateArtifact={() => undefined}
+          onDeleteArtifact={() => undefined}
+          onSendPrompt={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    });
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+
+    expect(handoffCalls).toHaveLength(1);
+    const frame1 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
+    expect(frame1?.getAttribute('src')).toContain('token=tok-1');
+
+    await act(async () => {
+      for (const listener of msgListeners) {
+        listener(
+          new MessageEvent('message', {
+            origin: 'https://chores.kthx.dev',
+            data: { type: 'kthx:auth-expired', site: 'chores' },
+          }),
+        );
+      }
+    });
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+
+    expect(handoffCalls).toHaveLength(2);
+    const frame2 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
+    expect(frame2?.getAttribute('src')).toContain('token=tok-2');
 
     await act(async () => root.unmount());
   });

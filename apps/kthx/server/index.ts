@@ -436,7 +436,7 @@ async function siteApi(
 
   if (path === '/api/ws') {
     if (!read) return refuse('METHOD_NOT_ALLOWED', ctx.id);
-    return upgrade(request, ctx, name, me);
+    return upgrade(request, ctx, name, me, householdPerson);
   }
 
   if (path === '/api/mcp') {
@@ -500,6 +500,7 @@ function upgrade(
   ctx: Ctx,
   name: string,
   me: Me,
+  householdPerson: { id: string; name: string } | null = null,
 ): Response | undefined {
   const address = ctx.caller.bucket;
   if (socketsFull(name, me.id, address)) {
@@ -509,6 +510,9 @@ function upgrade(
     kind: 'kthx',
     site: name,
     me: me.id,
+    ...(householdPerson === null
+      ? {}
+      : { person: { id: householdPerson.id, name: householdPerson.name } }),
     address,
     rooms: new Set(),
     subscriptions: new Set(),

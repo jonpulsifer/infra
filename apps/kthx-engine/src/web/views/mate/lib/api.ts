@@ -296,10 +296,7 @@ export const api = {
       `/api/kthx-sites/${encodeURIComponent(site)}/uploads`,
     ),
 
-  siteHandoff: (
-    site: string,
-    body: { personId: string; personName: string; next?: string },
-  ) =>
+  siteHandoff: (site: string, body: { next?: string }) =>
     call<{ token: string; url: string }>(
       `/api/kthx-sites/${encodeURIComponent(site)}/handoff`,
       { method: 'POST', body },
