@@ -242,11 +242,16 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w: empty subject token", ErrUnauthorized)
 	}
 
+	exchangeScope := storageScope
+	if c.ext.ServiceAccountImpersonationURL != "" {
+		exchangeScope = "https://www.googleapis.com/auth/iam"
+	}
+
 	form := url.Values{
 		"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
 		"requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
 		"audience":             {c.ext.Audience},
-		"scope":                {storageScope},
+		"scope":                {exchangeScope},
 		"subject_token_type":   {c.ext.SubjectTokenType},
 		"subject_token":        {subjectToken},
 	}

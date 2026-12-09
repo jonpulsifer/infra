@@ -85,6 +85,9 @@ func TestExternalAccountTokenExchangeAndCache(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+			if r.Form.Get("scope") != "https://www.googleapis.com/auth/iam" {
+				t.Error("the exchange must authorize the IAM Credentials API")
+			}
 			if r.Form.Get("subject_token") != "proj-jwt-1" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
