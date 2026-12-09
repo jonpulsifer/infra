@@ -1,5 +1,49 @@
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 
+export type ArtifactVisibility = 'household' | 'unlisted' | 'public';
+
+export type Artifact = {
+  site: string;
+  threadId?: string;
+  threadKey?: string;
+  url: string;
+  title: string | null;
+  visibility: ArtifactVisibility;
+  version: number;
+  pinnedToOps: boolean;
+  pinnedTitle: string | null;
+  createdBy?: string | null;
+  updatedAt?: string;
+};
+
+export type ArtifactEvent = {
+  site: string;
+  url: string;
+  title: string | null;
+  visibility: ArtifactVisibility;
+  version: number;
+  pinnedToOps: boolean;
+  pinnedTitle?: string | null;
+  filesChanged?: readonly string[];
+  deleted?: boolean;
+};
+
+export type SiteFileItem = {
+  path: string;
+  content: string;
+  encoding: 'utf8' | 'base64';
+  size: number;
+  contentType: string;
+};
+
+export type SiteUploadItem = {
+  path: string;
+  url: string;
+  size: number;
+  type: string;
+  updated_at: string;
+};
+
 export type Thread = {
   id: string;
   title: string;

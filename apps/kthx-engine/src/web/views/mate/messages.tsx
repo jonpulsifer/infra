@@ -1,8 +1,15 @@
-import { ChevronDown, ChevronRight, ExternalLink, Wrench } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  PanelRightOpen,
+  Wrench,
+} from 'lucide-react';
 import { Children, isValidElement, type ReactNode, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Badge, Dot } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
 import {
   Collapsible,
   CollapsibleContent,
@@ -12,7 +19,7 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { cn } from '../../ui/utils.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Message, Outcome, ToolCall } from './lib/types.ts';
+import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
 
 function codeTextFrom(children: ReactNode): {
   readonly language: string;
@@ -185,24 +192,94 @@ function StepSummary({ steps }: { readonly steps: readonly string[] }) {
   );
 }
 
-function ReferenceChips({ text }: { readonly text: string }) {
+function ReferenceChips({
+  text,
+  artifacts,
+  onOpenArtifact,
+}: {
+  readonly text: string;
+  readonly artifacts?: readonly Artifact[];
+  readonly onOpenArtifact?: (site: string) => void;
+}) {
   const refs = messageReferences(text);
   if (refs.length === 0) return null;
+  const kthxRefs = refs.filter((ref) => ref.provider === 'kthx');
+  const otherRefs = refs.filter((ref) => ref.provider !== 'kthx');
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5">
-      {refs.map((ref) => (
-        <a
-          key={ref.href}
-          href={ref.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-secondary/70 px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary"
-        >
-          <span className="text-muted-foreground">{ref.provider}</span>
-          <span>{ref.label}</span>
-          <ExternalLink aria-hidden="true" className="size-3" />
-        </a>
-      ))}
+    <div className="mt-2 space-y-2">
+      {kthxRefs.map((ref) => {
+        const bound = artifacts?.find((a) => a.site === ref.label);
+        return (
+          <div
+            key={ref.href}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-accent-line bg-accent-soft/60 px-3 py-2"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-xs font-semibold text-foreground">
+                  {bound?.title || ref.label}
+                </span>
+                {bound && <Badge tone="idle">v{bound.version}</Badge>}
+                {bound && (
+                  <Badge
+                    tone={
+                      bound.visibility === 'public'
+                        ? 'success'
+                        : bound.visibility === 'unlisted'
+                          ? 'accent'
+                          : 'idle'
+                    }
+                  >
+                    {bound.visibility}
+                  </Badge>
+                )}
+              </div>
+              <p className="truncate font-mono text-[11px] text-muted-foreground">
+                {bound?.url ?? ref.href}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {onOpenArtifact && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  onClick={() => onOpenArtifact(ref.label)}
+                  className="h-7 px-2 text-xs"
+                >
+                  <PanelRightOpen aria-hidden="true" className="size-3.5" />
+                  Open in Workbench
+                </Button>
+              )}
+              <a
+                href={bound?.url ?? ref.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-2 font-mono text-[11px] text-foreground hover:border-primary"
+              >
+                <ExternalLink aria-hidden="true" className="size-3" />
+              </a>
+            </div>
+          </div>
+        );
+      })}
+      {otherRefs.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {otherRefs.map((ref) => (
+            <a
+              key={ref.href}
+              href={ref.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-secondary/70 px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary"
+            >
+              <span className="text-muted-foreground">{ref.provider}</span>
+              <span>{ref.label}</span>
+              <ExternalLink aria-hidden="true" className="size-3" />
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -251,12 +328,16 @@ function AssistantTurn({
   steps,
   status,
   outcome,
+  artifacts,
+  onOpenArtifact,
 }: {
   readonly tools: readonly ToolCall[];
   readonly text: string;
   readonly steps: readonly string[];
   readonly status: string | null;
   readonly outcome: Outcome | null;
+  readonly artifacts?: readonly Artifact[];
+  readonly onOpenArtifact?: (site: string) => void;
 }) {
   return (
     <article className="min-w-0 max-w-3xl">
@@ -268,7 +349,13 @@ function AssistantTurn({
           Thinking…
         </p>
       )}
-      {text && <ReferenceChips text={text} />}
+      {text && (
+        <ReferenceChips
+          text={text}
+          artifacts={artifacts}
+          onOpenArtifact={onOpenArtifact}
+        />
+      )}
       {status && (
         <p
           aria-live="polite"
@@ -298,9 +385,13 @@ function NoticeRow({ message }: { readonly message: Message }) {
 export function MessageList({
   view,
   emptyLabel,
+  artifacts,
+  onOpenArtifact,
 }: {
   readonly view: ThreadView;
   readonly emptyLabel: string;
+  readonly artifacts?: readonly Artifact[];
+  readonly onOpenArtifact?: (site: string) => void;
 }) {
   const { messages, turn, awaiting, notice } = view;
 
@@ -338,6 +429,8 @@ export function MessageList({
             steps={message.steps}
             status={null}
             outcome={message.outcome}
+            artifacts={artifacts}
+            onOpenArtifact={onOpenArtifact}
           />
         );
       })}
@@ -348,6 +441,8 @@ export function MessageList({
           steps={turn.steps}
           status={turn.status ?? 'Working…'}
           outcome={null}
+          artifacts={artifacts}
+          onOpenArtifact={onOpenArtifact}
         />
       )}
       {!turn && awaiting && (

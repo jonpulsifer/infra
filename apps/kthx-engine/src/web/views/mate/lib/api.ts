@@ -1,11 +1,15 @@
 import { asMessage } from './events.ts';
 import type {
   AdminOverview,
+  Artifact,
+  ArtifactVisibility,
   Attachment,
   CodexSnapshot,
   EditableAdminSettings,
   Me,
   Message,
+  SiteFileItem,
+  SiteUploadItem,
   Thread,
   UploadImage,
 } from './types.ts';
@@ -169,4 +173,72 @@ export const api = {
 
   eventsUrl: (thread: string) =>
     `/api/mate/threads/${encodeURIComponent(thread)}/events`,
+
+  artifacts: async (thread: string): Promise<Artifact[]> =>
+    (
+      await call<{ artifacts?: Artifact[] }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/artifacts`,
+      )
+    ).artifacts ?? [],
+
+  patchArtifact: async (
+    thread: string,
+    site: string,
+    patch: {
+      title?: string | null;
+      visibility?: ArtifactVisibility;
+      pinnedToOps?: boolean;
+      pinnedTitle?: string | null;
+    },
+  ): Promise<Artifact> =>
+    (
+      await call<{ artifact: Artifact }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/artifacts/${encodeURIComponent(site)}`,
+        { method: 'PATCH', body: patch },
+      )
+    ).artifact,
+
+  deleteArtifact: (thread: string, site: string) =>
+    call<{ deleted: boolean; site: string }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/artifacts/${encodeURIComponent(site)}`,
+      { method: 'DELETE' },
+    ),
+
+  siteFiles: (site: string) =>
+    call<{
+      name: string;
+      visibility: ArtifactVisibility;
+      generation: string;
+      files: SiteFileItem[];
+    }>(`/api/kthx-sites/${encodeURIComponent(site)}/files`),
+
+  siteDbQuery: (
+    site: string,
+    query: {
+      collection?: string;
+      where?: unknown;
+      orderBy?: string;
+      limit?: number;
+      offset?: number;
+      count?: boolean;
+    },
+  ) =>
+    call<unknown>(`/api/kthx-sites/${encodeURIComponent(site)}/db/query`, {
+      method: 'POST',
+      body: query,
+    }),
+
+  siteUploads: (site: string) =>
+    call<{ items: SiteUploadItem[] }>(
+      `/api/kthx-sites/${encodeURIComponent(site)}/uploads`,
+    ),
+
+  siteHandoff: (
+    site: string,
+    body: { personId: string; personName: string; next?: string },
+  ) =>
+    call<{ token: string; url: string }>(
+      `/api/kthx-sites/${encodeURIComponent(site)}/handoff`,
+      { method: 'POST', body },
+    ),
 };

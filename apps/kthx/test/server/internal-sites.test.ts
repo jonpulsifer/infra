@@ -333,6 +333,12 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       }),
     );
     expect(dbQuery.status).toBe(200);
+
+    const uploads = await kthx().fetch(
+      internalAsk('/api/internal/sites/vault-app/uploads', ALICE),
+    );
+    expect(uploads.status).toBe(200);
+    expect(await uploads.json()).toEqual({ items: [] });
   });
 
   test('routes internal calls on cluster service host and blocks tunnel headers', async () => {

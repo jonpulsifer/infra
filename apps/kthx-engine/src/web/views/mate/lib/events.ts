@@ -1,4 +1,9 @@
-import type { Message, ToolCall } from './types.ts';
+import type {
+  ArtifactEvent,
+  ArtifactVisibility,
+  Message,
+  ToolCall,
+} from './types.ts';
 
 export const EVENT_TYPES = [
   'message',
@@ -10,6 +15,7 @@ export const EVENT_TYPES = [
   'notice',
   'reset',
   'state',
+  'artifact',
 ] as const;
 
 export type ThreadEvent =
@@ -21,7 +27,8 @@ export type ThreadEvent =
   | { type: 'step'; text: string }
   | { type: 'final'; message: Message }
   | { type: 'notice'; text: string | null }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'artifact'; artifact: ArtifactEvent };
 
 export type LiveTurn = {
   text: string;
@@ -128,6 +135,8 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
       return { ...view, notice: event.text };
     case 'reset':
       return { ...view, stale: true };
+    case 'artifact':
+      return view;
   }
 }
 
@@ -224,6 +233,30 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
       return { type, text: text(v.text) };
     case 'notice':
       return { type, text: typeof v.text === 'string' ? v.text : null };
+    case 'artifact': {
+      if (typeof v.site !== 'string' || !v.site) return null;
+      const vis: ArtifactVisibility =
+        v.visibility === 'household' || v.visibility === 'public'
+          ? v.visibility
+          : 'unlisted';
+      const filesChanged = Array.isArray(v.filesChanged)
+        ? v.filesChanged.filter((f): f is string => typeof f === 'string')
+        : undefined;
+      return {
+        type: 'artifact',
+        artifact: {
+          site: v.site,
+          url: text(v.url),
+          title: typeof v.title === 'string' ? v.title : null,
+          visibility: vis,
+          version: typeof v.version === 'number' ? v.version : 1,
+          pinnedToOps: v.pinnedToOps === true,
+          pinnedTitle: typeof v.pinnedTitle === 'string' ? v.pinnedTitle : null,
+          ...(filesChanged ? { filesChanged } : {}),
+          ...(v.deleted === true ? { deleted: true } : {}),
+        },
+      };
+    }
     default:
       return null;
   }
