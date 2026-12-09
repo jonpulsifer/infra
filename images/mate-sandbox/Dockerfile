@@ -34,7 +34,7 @@ ARG FZF_VERSION=0.75.0
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.106.1
 # renovate: datasource=github-releases depName=helm/helm
-ARG HELM_VERSION=4.3.2
+ARG HELM_VERSION=4.3.3
 # renovate: datasource=github-releases depName=cilium/hubble
 ARG HUBBLE_VERSION=1.20.4
 # renovate: datasource=github-releases depName=jqlang/jq extractVersion=^jq-(?<version>.*)$
