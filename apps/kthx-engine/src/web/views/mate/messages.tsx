@@ -3,7 +3,6 @@ import {
   ChevronRight,
   ExternalLink,
   PanelRightOpen,
-  Wrench,
 } from 'lucide-react';
 import { Children, isValidElement, type ReactNode, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -17,6 +16,7 @@ import {
 } from '../../ui/collapsible.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { cn } from '../../ui/utils.ts';
+import { lifecycleSection, turnActivity } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
@@ -79,75 +79,121 @@ function MarkdownBody({ text }: { readonly text: string }) {
   );
 }
 
-function ToolActivity({ tools }: { readonly tools: readonly ToolCall[] }) {
-  const running = tools.filter((t) => t.state === 'in_progress').length;
-  const failed = tools.filter((t) => t.state === 'error').length;
-  const [open, setOpen] = useState(running > 0);
-  if (tools.length === 0) return null;
-
+function ActivitySection({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="mb-2 rounded-sm border border-border bg-secondary/40"
+    <section
+      aria-label={title}
+      className="mb-2 rounded-sm border border-border bg-secondary/40 px-3 py-2"
     >
-      <CollapsibleTrigger asChild>
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-caption text-muted-foreground hover:text-foreground"
-        >
-          {open ? (
-            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
-          )}
-          <Wrench aria-hidden="true" className="size-3.5 shrink-0" />
-          <span>
-            {tools.length} tool{tools.length === 1 ? '' : 's'}
-          </span>
-          {running > 0 ? (
-            <Badge tone="warning" className="ml-auto">
-              <Dot pulse />
-              {running} running
-            </Badge>
-          ) : failed > 0 ? (
-            <Badge tone="destructive" className="ml-auto">
-              <Dot />
-              {failed} error
-            </Badge>
-          ) : (
-            <Badge tone="success" className="ml-auto">
-              <Dot />
-              done
-            </Badge>
-          )}
-        </button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="border-t border-border px-2.5 py-2">
-        <ul className="flex flex-col gap-1">
-          {tools.map((tool) => (
-            <li
-              key={tool.id}
-              className="flex items-center justify-between gap-2 font-mono text-xs text-subtle"
-            >
-              <span className="min-w-0 truncate">{tool.title}</span>
-              <span
-                className={cn(
-                  'shrink-0 text-[11px] uppercase',
-                  tool.state === 'in_progress'
-                    ? 'text-warning'
-                    : tool.state === 'error'
-                      ? 'text-destructive'
-                      : 'text-success',
-                )}
+      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function CallStatus({
+  calls,
+  live,
+}: {
+  readonly calls: readonly ToolCall[];
+  readonly live: boolean;
+}) {
+  const errors = calls.filter((call) => call.state === 'error').length;
+  const running = calls.filter((call) => call.state === 'in_progress').length;
+  return (
+    <>
+      {errors > 0 && (
+        <Badge tone="destructive">
+          {errors} {errors === 1 ? 'error' : 'errors'}
+        </Badge>
+      )}
+      {running > 0 && (
+        <Badge tone="warning">
+          {running} {live ? 'running' : 'unfinished'}
+        </Badge>
+      )}
+    </>
+  );
+}
+
+function ToolActivity({
+  tools,
+  live,
+}: {
+  readonly tools: readonly ToolCall[];
+  readonly live: boolean;
+}) {
+  const { infrastructure, wakes, phases } = turnActivity(tools);
+  return (
+    <>
+      {(
+        [
+          ['Infrastructure', infrastructure],
+          ['Wake timer', wakes],
+        ] as const
+      ).map(
+        ([title, calls]) =>
+          calls.length > 0 && (
+            <ActivitySection key={title} title={title}>
+              {calls.map((call) => (
+                <div
+                  key={call.id}
+                  className="flex flex-wrap items-center gap-2 break-words text-caption text-muted-foreground"
+                >
+                  <span>
+                    {title === 'Wake timer' ? 'Follow-up request' : call.title}
+                  </span>
+                  <CallStatus calls={[call]} live={live} />
+                </div>
+              ))}
+            </ActivitySection>
+          ),
+      )}
+      {phases.length > 0 && (
+        <ActivitySection title="Steps">
+          <ol className={cn('mt-1', live && 'border-l border-primary/40 pl-3')}>
+            {phases.map(({ label, calls }, index) => (
+              <li
+                key={calls[0]?.id}
+                className="border-t border-border/60 py-1.5"
               >
-                {tool.state === 'in_progress' ? 'running' : tool.state}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
+                <details>
+                  <summary className="cursor-pointer text-sm text-foreground">
+                    {live && <>{index + 1}. </>}
+                    {label}
+                    <span className="mx-2 text-caption text-muted-foreground">
+                      {calls.length} {calls.length === 1 ? 'call' : 'calls'}
+                    </span>
+                    <CallStatus calls={calls} live={live} />
+                    {live &&
+                      calls.every((call) => call.state === 'complete') && (
+                        <Badge tone="success">Done</Badge>
+                      )}
+                  </summary>
+                  <ul className="space-y-1 pl-4 pt-1 font-mono text-xs text-muted-foreground">
+                    {calls.map((call) => (
+                      <li
+                        key={call.id}
+                        className="flex flex-wrap items-baseline gap-x-2"
+                      >
+                        <span className="min-w-0 break-all">{call.title}</span>
+                        <CallStatus calls={[call]} live={live} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            ))}
+          </ol>
+        </ActivitySection>
+      )}
+    </>
   );
 }
 
@@ -373,7 +419,7 @@ function AssistantTurn({
 }) {
   return (
     <article className="min-w-0 max-w-3xl">
-      <ToolActivity tools={tools} />
+      <ToolActivity tools={tools} live={status !== null} />
       {text ? (
         <MarkdownBody text={text} />
       ) : status ? null : (
@@ -404,6 +450,15 @@ function AssistantTurn({
 }
 
 function NoticeRow({ message }: { readonly message: Message }) {
+  const section = lifecycleSection(message.text);
+  if (section)
+    return (
+      <ActivitySection title={section}>
+        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+          {message.text}
+        </p>
+      </ActivitySection>
+    );
   return (
     <div
       role="note"
