@@ -23,6 +23,8 @@ A comment of `atlantis apply` applies the plans, and Atlantis then merges the PR
 
 `only-me.rego` and `appliers.rego` also list `clanky-bot[bot]`, the GitHub App of [Rowbutt](../apps/mate.md), so Rowbutt can plan and apply any PR. A plan runs the PR's code with Atlantis's credentials, so every identity in `only-me.rego` is trusted. The Atlantis ServiceAccount is `cluster-admin` on both clusters.
 
+Atlantis also runs drift detection, an experimental feature: a CronJob in `clusters/offsite/apps/atlantis/` POSTs the drift-detect API each day, and Atlantis plans every root outside a pull request. It reports drift to Slack with the `event: drift` webhook in the repo config. Drift results live in memory only, so they are lost when the Atlantis pod restarts; the Slack notification is the durable record. Drift detection does not apply, and it is authenticated by `ATLANTIS_API_SECRET`, so `plan-hook.sh` lets its synthetic non-PR plan through the conftest user gate.
+
 ## Rules
 
 - Apply before you merge. A merge without an apply changes nothing, and the next plan shows the change as pending.
@@ -34,6 +36,7 @@ A comment of `atlantis apply` applies the plans, and Atlantis then merges the PR
 ## Where it lives
 
 - `clusters/offsite/apps/atlantis/helm-release.yaml`: the autoplan list and repo config
+- `clusters/offsite/apps/atlantis/drift-detection-cronjob.yaml`: the daily drift-detection trigger
 - `atlantis.yaml`: the Talos roots and the files outside them that plan each one
 - `clusters/offsite/apps/atlantis/policies/only-me.rego`: `atlantis_users`, who can plan
 - `clusters/offsite/apps/atlantis/policies/appliers.rego`: `atlantis_appliers`, who can apply and import
