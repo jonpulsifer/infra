@@ -818,7 +818,8 @@ export interface TalkDeps {
 export interface TalkHandlers {
   readonly calls: WebCalls | null;
   available(): boolean;
-  readonly websocket: Bun.WebSocketHandler<TalkSocketData>;
+  readonly websocket: Bun.WebSocketHandler<TalkSocketData> &
+    Required<Pick<Bun.WebSocketHandler<TalkSocketData>, 'message'>>;
   upgrade(
     request: Request,
     server: Upgrader,
