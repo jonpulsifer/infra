@@ -3,7 +3,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: kthx-proxy
-  namespace: kthx-engine
+  namespace: kthx
   labels:
     app.kubernetes.io/name: kthx-proxy
     app.kubernetes.io/part-of: kthx
@@ -12,7 +12,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kthx-proxy
-  namespace: kthx-engine
+  namespace: kthx
   labels:
     app.kubernetes.io/name: kthx-proxy
     app.kubernetes.io/part-of: kthx
@@ -122,7 +122,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: kthx-proxy
-  namespace: kthx-engine
+  namespace: kthx
   labels:
     app.kubernetes.io/name: kthx-proxy
     app.kubernetes.io/part-of: kthx

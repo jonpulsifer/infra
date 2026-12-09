@@ -35,7 +35,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: mate
-      {{- with .Values.control.console }}
+      {{- with and (not .Values.identity.consoleService) .Values.control.console }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ required "control.console.namespace names the console Service's namespace" .namespace }}

@@ -33,10 +33,15 @@ spec:
     envFromSecret: kthx-env
     trustedProxies: ${K8S_NODE_CIDR},${CILIUM_POD_CIDR}
     identity:
+      consoleService: kthx-proxy
       host: kthx.pirate-musical.ts.net
       tag: tag:kthx-ingress
       proxies: ${CILIUM_POD_CIDR}
       admins: jonathan@pulsifer.ca
+    internalSubjects:
+      - system:serviceaccount:kthx-engine:kthx-engine
+      - system:serviceaccount:mate:mate
+      - system:serviceaccount:kthx:kthx-proxy
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
       audience: kthx

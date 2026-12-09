@@ -54,7 +54,7 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: kthx-engine
+            io.kubernetes.pod.namespace: kthx
             app.kubernetes.io/name: kthx-proxy
       toPorts:
         - ports:
