@@ -17,8 +17,8 @@ These are the constraints behind kthx quick sites and the engine's Cloudflare Pa
 - The gcsfuse sidecar runs privileged for `/dev/fuse` and shares its mount with nginx through Bidirectional propagation, so the namespace enforces privileged. `clusters/offsite/apps/kthx-sites/deployment.yaml`
 - A deletion without an unmount on stop leaves the mount, and the kubelet retries teardown forever. `clusters/offsite/apps/kthx-sites/deployment.yaml`
 - The sidecar unmounts its bucket on SIGTERM, because a mount left on the node's emptyDir path wedges the kubelet's volume teardown. `images/gcsfuse/entrypoint.sh`
-- The health check is ready while the gcsfuse mount answers. The directory has no index file, so a live mount returns 403 and a dead one returns 500. `clusters/offsite/apps/kthx-sites/nginx.conf`
-- The kthx server trusts `CF-Connecting-IP` from trusted proxies only. The gateway's load balancer address is reachable from the LAN, so the control host stays off the gateway. The chart's NetworkPolicy admits the tailnet proxy and the namespace's own pods. `clusters/offsite/apps/kthx-sites/proxy.conf`
+- The edge proxy serves health checks at `/healthz` while the mount and backend answer. `clusters/offsite/apps/kthx-sites/deployment.yaml`
+- The kthx server trusts `CF-Connecting-IP` from trusted proxies only, while the edge proxy enforces visibility and household handoff tokens. The gateway's load balancer address is reachable from the LAN, so the control host stays off the gateway. The chart's NetworkPolicy admits the tailnet proxy and the namespace's own pods. `apps/kthx-proxy/internal/edge/edge.go`
 
 ## Bucket access and cost
 
