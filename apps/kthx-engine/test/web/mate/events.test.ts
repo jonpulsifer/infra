@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { items, toThreadMessage } from '../src/lib/convert.ts';
 import {
   emptyView,
   isRunning,
@@ -9,8 +8,8 @@ import {
   refetched,
   type ThreadEvent,
   type ThreadView,
-} from '../src/lib/events.ts';
-import type { Message } from '../src/lib/types.ts';
+} from '../../../src/web/views/mate/lib/events.ts';
+import type { Message } from '../../../src/web/views/mate/lib/types.ts';
 
 const message = (over: Partial<Message> & { id: string }): Message => ({
   role: 'user',
@@ -190,57 +189,5 @@ describe('parseEvent', () => {
         createdAt: '',
       },
     } satisfies ThreadEvent);
-  });
-});
-
-describe('what the runtime renders', () => {
-  test('the turn in flight is a running assistant message with its status', () => {
-    const view = replay(emptyView(), [
-      ['message', message({ id: 'm1', text: 'hi' })],
-      ['working', {}],
-      ['tool', { id: 't1', title: 'search', state: 'in_progress' }],
-      ['live', { text: 'Looking', status: 'searching' }],
-    ]);
-    const rendered = items(view).map(toThreadMessage);
-    expect(rendered).toHaveLength(2);
-    const live = rendered[1];
-    expect(live?.role).toBe('assistant');
-    expect(live?.status).toEqual({ type: 'running' });
-    expect(live?.metadata?.custom).toMatchObject({
-      status: 'searching',
-      tools: [{ id: 't1', title: 'search', state: 'in_progress' }],
-    });
-    expect(live?.content).toEqual([{ type: 'text', text: 'Looking' }]);
-  });
-
-  test('completed tool calls stay in assistant metadata, not the message body', () => {
-    const rendered = toThreadMessage({
-      kind: 'message',
-      message: message({
-        id: 'a',
-        role: 'assistant',
-        text: 'Done.',
-        tools: [{ id: 't1', title: 'kubectl get nodes', state: 'complete' }],
-      }),
-    });
-    expect(rendered.content).toEqual([{ type: 'text', text: 'Done.' }]);
-    expect(rendered.metadata?.custom).toMatchObject({
-      tools: [{ id: 't1', title: 'kubectl get nodes', state: 'complete' }],
-    });
-  });
-
-  test('outcomes map to message status, and notices to system lines', () => {
-    const view = loaded(emptyView(), [
-      message({ id: 'a', role: 'assistant', outcome: 'stopped' }),
-      message({ id: 'b', role: 'assistant', outcome: 'failed' }),
-      message({ id: 'c', role: 'notice', text: 'Turn cap reached.' }),
-    ]);
-    const [stopped, failed, notice] = items(view).map(toThreadMessage);
-    expect(stopped?.status).toEqual({
-      type: 'incomplete',
-      reason: 'cancelled',
-    });
-    expect(failed?.status).toEqual({ type: 'incomplete', reason: 'error' });
-    expect(notice?.role).toBe('system');
   });
 });

@@ -7,12 +7,12 @@ description: Check which model answers Rowbutt, pause ChatGPT from the web app o
 
 ## Before you start
 
-- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to mate](add-a-person-to-mate.md)) and reach `https://mate.<tailnet>.ts.net` on the tailnet.
+- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to mate](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
 - For the log check, get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
 
 ## Check the route
 
-1. Open `https://mate.<tailnet>.ts.net`, open **Settings**, and choose **Connections**.
+1. Open `https://kthx.<tailnet>.ts.net/mate`, open **Settings**, and choose **Connections**.
 
    Result: the **Model routing** card shows **Primary** or **Fallback**, with the reason, next retry time, and request counts since boot.
 

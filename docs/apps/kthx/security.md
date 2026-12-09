@@ -38,6 +38,12 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 | GitHub App key | 1Password and `nix/secrets/bosun.sops.yaml`. Update all three before you delete an old key. | kthx has no GitHub App until the console creates one |
 | `KTHX_ENGINE_GITHUB_WEBHOOK_SECRET` | | The engine refuses every GitHub webhook |
 
+## Household console
+
+The Tailscale Ingress supplies the login to `kthx-proxy --mode=console`. The proxy looks up the person in Mate's registry. Admins can manage the platform. Members can use Mate and their quick sites within their grants.
+
+The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Mate and kthx verify the token issuer, audience and subject. Mate uses its own token with audience `kthx` for site tools.
+
 ## Quick-site trust
 
 Quick sites trust `Tailscale-User-Login` only on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host), where `KTHX_ADMIN_LOGINS` can delete every site and free its name. Names the engine reserves for built apps stay taken. Network policies `kthx` and `kthx-gateway` admit only the Tailscale proxy, Gateway, kubelet and namespace pods. Rate limits key reliably only on traffic that arrives through Cloudflare.

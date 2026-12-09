@@ -7,7 +7,7 @@ import {
   MAX_IMAGE_BYTES,
   mediaType,
   refusal,
-} from '../src/lib/attachments.ts';
+} from '../../../src/web/views/mate/lib/attachments.ts';
 
 const file = (name: string, type: string, size = 10) => ({ name, type, size });
 

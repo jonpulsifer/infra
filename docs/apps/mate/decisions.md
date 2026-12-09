@@ -9,7 +9,6 @@ These are the constraints behind Rowbutt, each with the file it governs. Break o
 
 - Renovate pins pi-durable, pi-ai and chord exactly and bumps them as one manual change, because `mate-db` holds sessions in pi-durable's storage format and an open run resumes on the new version. Merge a bump while no turn runs. `.github/renovate.json5`
 - The mate image copies the agent profile (persona, owner `AGENTS.md`, memory, skills) from the raw build context, because `turbo prune` leaves those files out. `apps/mate/Dockerfile`
-- The mate-web image builds with the repo root as its context, because `turbo prune` reads the root lockfile. The Ingress sends `/api` to mate and `/talk` to mate-voice. `apps/mate-web/Dockerfile`
 - The mate-voice image build runs a smoke check that loads the native DAVE and WASM Opus pieces, so an image whose `davey` binary does not load never ships. `apps/mate-voice/src/smoke.ts`
 - The backup image keeps the same Postgres major as the CNPG server, or `pg_dump` refuses the server. `clusters/offsite/apps/mate/database-backup.yaml`
 
@@ -42,9 +41,8 @@ These are the constraints behind Rowbutt, each with the file it governs. Break o
 
 ## Web identity
 
-- Only mate's web port believes the `Tailscale-User-Login` header, and only from the configured trusted proxies. With no trusted proxies the web surface stays off. `apps/mate/src/config.ts`
-- The port believes the header only from peers in the trusted proxy CIDR where the tailnet Ingress proxy runs. Without the people file or the CIDR the port stays closed. `clusters/offsite/apps/mate/deployment.yaml`
-- The tailscale operator's Ingress proxy overwrites any client copy of the header. A gateway route would let a LAN client forge it, and a Funnel request carries no login. `clusters/offsite/apps/mate/tailnet-ingress.yaml`
+- The console proxy supplies the household identity with a token scoped to Mate. The web port admits the proxy pod. `clusters/offsite/apps/mate/network-policy.yaml`
+- The bookmark listener accepts reads and redirects them to a fixed console URL. `clusters/offsite/apps/mate/deployment.yaml`
 
 ## Sandbox network and RBAC
 
@@ -79,12 +77,8 @@ These are the constraints behind Rowbutt, each with the file it governs. Break o
 
 ## Web app
 
-- The mate-web content security policy stops answers rendered from model output from loading anything off the origin, because an image URL alone is enough to carry a conversation away. `apps/mate-web/nginx.conf`
-- Vite names every mate-web asset by content hash, so assets get a year-long immutable cache. The headers carry `always` so a missing asset is not cached for a year. `apps/mate-web/nginx.conf`
-- nginx returns 404 for `/api/` and the talk path. The Ingress routes those to mate and mate-voice, so a request that lands here is misrouted and the SPA index would only hide it. `apps/mate-web/nginx.conf`
-- The composer input uses a 16px font size so iOS Safari does not zoom the page on focus. `apps/mate-web/src/styles.css`
-- A browser call is constructed inside the click handler, because Safari starts an `AudioContext` only from a user gesture. A muted gain node keeps the capture worklet running, since a worklet runs only while the audio graph pulls on it. `apps/mate-web/src/voice/call.ts`
-- The talk port judges what the browser has played from what it sent. The player hands only a short horizon of audio to the audio clock, so a barge-in has little to cut and nothing still queued has been heard. `apps/mate-web/src/voice/playback.ts`
+- A browser call starts from a user gesture so Safari can open the audio context. `apps/kthx-engine/src/web/views/mate/voice/call.ts`
+- The player queues only a short interval of audio, so it can stop promptly when the caller speaks. `apps/kthx-engine/src/web/views/mate/voice/playback.ts`
 
 ## Tests
 
