@@ -20,6 +20,10 @@ is the API reference a quick site's own code uses: `window.kthx`, `/api/db`,
 
 ## Quick sites
 
+Inside Mate, use the native `site_*` tools to create a site, update its files and set its visibility. The artifact workbench previews the site in its thread.
+
+Use `household` to require a household session, `unlisted` to share the internet URL privately, and `public` to list it in the public directory. Unlisted and public sites both admit anyone with the URL. After `await kthx.ready`, read `kthx.me.person` for the signed-in person. It is null for an anonymous visitor.
+
 A site is the folder `<name>/` in the `bluenose-kthx-sites` bucket, and the CLI
 writes it with the caller's Google Application Default Credentials. Their
 email owns the site. On the owner's workstation that is

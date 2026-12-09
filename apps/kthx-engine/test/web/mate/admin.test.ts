@@ -4,8 +4,11 @@ import {
   isAutomationThread,
   partitionThreads,
   routeSummary,
-} from '../src/lib/admin.ts';
-import type { CodexSnapshot, Thread } from '../src/lib/types.ts';
+} from '../../../src/web/views/mate/lib/admin.ts';
+import type {
+  CodexSnapshot,
+  Thread,
+} from '../../../src/web/views/mate/lib/types.ts';
 
 function baseCodex(overrides: Partial<CodexSnapshot> = {}): CodexSnapshot {
   return {

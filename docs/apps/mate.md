@@ -10,11 +10,11 @@ Rowbutt is a coding and operations assistant, code name mate, with its primary w
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Web (primary) | `https://mate.<tailnet>.ts.net` | People registered in `clusters/offsite/apps/mate/people.sops.yaml` |
+| Web (primary) | `https://kthx.<tailnet>.ts.net/mate` | People registered in `clusters/offsite/apps/mate/people.sops.yaml` |
 | Discord (channel) | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack (channel) | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 
-Open the web app to chat, start browser calls, view daily custodian and nightly dream threads, and manage settings. On Discord and Slack, mention Rowbutt in an allowed channel to open a thread, and reply in it with no mention. Rowbutt ignores messages from every other user.
+Open Mate in the kthx console to chat, join a shared thread or voice room, and view daily custodian and nightly dream threads. Select the builder profile to create a quick site and preview it beside the conversation. On Discord and Slack, mention Rowbutt in an allowed channel to open a thread, and reply in it with no mention. Rowbutt ignores messages from every other user.
 
 Rowbutt reacts 👀 on a message it has taken, and swaps the reaction for ✅, ⚠️ or ⏹️ when the turn ends, on both chat channels. On Slack the reaction needs the app's `reactions:write` scope.
 
@@ -56,6 +56,7 @@ A profile sets what a thread may do. `apps/mate/src/profiles.ts` declares them, 
 | Profile | Mode | Started by | Cluster identity | Other access | Budget |
 | --- | --- | --- | --- | --- | --- |
 | `operator` | interactive | The owner's mention | `mate-sandbox-admin` | Everything in [What the agent can do](#what-the-agent-can-do) | The process limits, and the shared interactive day |
+| `builder` | interactive | A household member within their profile grants | None | Native quick-site tools | See `apps/mate/src/profiles.ts` |
 | `custodian` | job | The daily check | `mate-sandbox-admin` | As `operator` | 10 turns a UTC day of its own |
 | `investigator` | interactive | A mention starting `+investigator` | `mate-sandbox-reader`, read-only on both clusters | GET on Prometheus and Alertmanager, Grafana queries, and the `weather_*` tools | 20-minute turns, 10 a thread, and the shared interactive day |
 | `responder` | job | An Alertmanager notification (inactive) | As `investigator` | As `investigator` | 20-minute turns, 10 a thread, 30 a UTC day of its own |

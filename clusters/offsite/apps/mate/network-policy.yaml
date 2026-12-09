@@ -50,7 +50,7 @@ spec:
             tailscale.com/parent-resource-ns: mate
       toPorts:
         - ports:
-            - port: "8081"
+            - port: "8082"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:

@@ -6,7 +6,7 @@ import {
   Framer,
   Resampler,
   S16leDecoder,
-} from '../src/voice/pcm.ts';
+} from '../../../src/web/views/mate/voice/pcm.ts';
 
 const sine = (rate: number, hz: number, seconds: number) =>
   Float32Array.from(

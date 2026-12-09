@@ -3,20 +3,20 @@ title: Sign Rowbutt in to ChatGPT
 description: Connect mate to the owner's ChatGPT Codex subscription from the web app, check the sign-in, and disconnect it.
 ---
 
-This runbook connects [Rowbutt](../apps/mate.md) to the owner's ChatGPT subscription with OpenAI's device code through mate's web app (`https://mate.<tailnet>.ts.net`). mate, the process behind Rowbutt, keeps the token in the `mate_credentials` table of mate-db, the [session store](../apps/mate/how-it-works.md#session-store). While `MATE_MODEL` is a ChatGPT model, it refreshes a token with fewer than two days left at boot and every six hours. Turns use ChatGPT first, and `MATE_FALLBACK_MODEL` when ChatGPT cannot answer. Use this runbook to connect Codex, when `MateChatGPTSignedOut` or `MateChatGPTTokenNotRefreshing` fires, or to cut mate off. [Operate the Rowbutt model fallback](operate-the-rowbutt-model-fallback.md) pauses ChatGPT and handles `MateModelPrimaryFailing`.
+This runbook connects [Rowbutt](../apps/mate.md) to the owner's ChatGPT subscription with OpenAI's device code through mate's web app (`https://kthx.<tailnet>.ts.net/mate`). mate, the process behind Rowbutt, keeps the token in the `mate_credentials` table of mate-db, the [session store](../apps/mate/how-it-works.md#session-store). While `MATE_MODEL` is a ChatGPT model, it refreshes a token with fewer than two days left at boot and every six hours. Turns use ChatGPT first, and `MATE_FALLBACK_MODEL` when ChatGPT cannot answer. Use this runbook to connect Codex, when `MateChatGPTSignedOut` or `MateChatGPTTokenNotRefreshing` fires, or to cut mate off. [Operate the Rowbutt model fallback](operate-the-rowbutt-model-fallback.md) pauses ChatGPT and handles `MateModelPrimaryFailing`.
 
 > [!WARNING]
 > This runbook changes live state by hand. It is an exception to the GitOps rule because OpenAI issues the token to mate, and git cannot hold it. The sandbox is `cluster-admin`, so the agent can read the token in mate-db and use the owner's ChatGPT account. The owner accepts this. The kill switch is [Sign out](#sign-out).
 
 ## Before you start
 
-- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to mate](add-a-person-to-mate.md)) and reach `https://mate.<tailnet>.ts.net` on the tailnet.
+- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to mate](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
 - Sign in to your own ChatGPT account in a browser.
 - For the log check, get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
 
 ## Sign in
 
-1. Open `https://mate.<tailnet>.ts.net`, open **Settings** in the sidebar, and choose **Connections**.
+1. Open `https://kthx.<tailnet>.ts.net/mate`, open **Settings** in the sidebar, and choose **Connections**.
 2. Click **Connect Codex** on the **OpenAI Codex (ChatGPT)** card.
 
    Result: mate requests a device code from OpenAI and displays the code and sign-in link in the card for 15 minutes.

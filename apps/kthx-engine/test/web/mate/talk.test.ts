@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { ago } from '../src/lib/time.ts';
+import { ago } from '../../../src/web/views/mate/lib/time.ts';
 import {
   emptyTranscript,
   parseTalk,
   talkUrl,
   transcribe,
-} from '../src/voice/talk.ts';
+} from '../../../src/web/views/mate/voice/talk.ts';
 
 describe('the talk socket', () => {
   test('dials wss on an https page, with the thread when there is one', () => {

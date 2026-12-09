@@ -3,7 +3,7 @@ import {
   PlaybackClock,
   PlaybackQueue,
   type Slice,
-} from '../src/voice/playback.ts';
+} from '../../../src/web/views/mate/voice/playback.ts';
 
 const CHUNK = 0.02;
 

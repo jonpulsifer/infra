@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { classifyReference, messageReferences } from '../src/lib/references.ts';
+import {
+  classifyReference,
+  messageReferences,
+} from '../../../src/web/views/mate/lib/references.ts';
 
 test('recognizes only approved HTTPS reference destinations', () => {
   for (const url of [

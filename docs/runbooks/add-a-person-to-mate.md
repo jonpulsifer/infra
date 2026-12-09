@@ -1,9 +1,9 @@
 ---
 title: Add a person to mate
-description: Give someone mate's web app at mate.<tailnet>, with their own profile, voice and daily turns.
+description: Give someone mate's workspace in the kthx console, with their own profile, voice and daily turns.
 ---
 
-This runbook adds a person to mate's people registry, so that they can use the web app and browser calls of [Rowbutt](../apps/mate.md) at `https://mate.<tailnet>.ts.net`. mate reads the person from the `Tailscale-User-Login` header that the tailnet Ingress `mate` sets. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.
+This runbook adds a person to mate's people registry, so that they can use the web app and browser calls of [Rowbutt](../apps/mate.md) at `https://kthx.<tailnet>.ts.net/mate`. The kthx console proxy reads the login from its Tailscale Ingress and passes the person's identity to Mate. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.
 
 > [!WARNING]
 > The tailnet invite is an exception to the GitOps rule: the Tailscale admin console holds tailnet membership, and git does not. The registry entry changes through a pull request, like any other change.
@@ -16,7 +16,7 @@ This runbook adds a person to mate's people registry, so that they can use the w
 
 ## Invite the person to the tailnet
 
-The grant in `terraform/network/tailscale/policy.hujson` lets `autogroup:members` reach `tag:mate-ingress` on 443, so a member needs no grant of their own.
+The grant in `terraform/network/tailscale/policy.hujson` lets `autogroup:members` reach `tag:kthx-ingress` on 443, so a member needs no grant of their own.
 
 1. In the Tailscale admin console, open Users, and invite the person.
 2. After they sign in, record the login that Users shows for them.
@@ -68,7 +68,7 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
 
    Result: The command prints `deployment "mate" successfully rolled out`.
 
-2. Ask the person to open `https://mate.<tailnet>.ts.net` on a device that is signed in to the tailnet.
+2. Ask the person to open `https://kthx.<tailnet>.ts.net/mate` on a device that is signed in to the tailnet.
 
    Result: The app shows their name and their turns for today.
 
