@@ -1,14 +1,66 @@
 (() => {
-  const me = { id: null };
+  const me = { id: null, person: null };
   const site = { name: null, url: null };
+  const embedded = () => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.parent &&
+        window.parent !== window &&
+        typeof window.parent.postMessage === 'function'
+      );
+    } catch {
+      return false;
+    }
+  };
+  const postToParent = (payload) => {
+    if (!embedded()) return;
+    try {
+      window.parent.postMessage(payload, '*');
+    } catch {}
+  };
+  if (typeof window.addEventListener === 'function' && embedded()) {
+    window.addEventListener('error', (event) => {
+      postToParent({
+        type: 'kthx:error',
+        site: site.name,
+        message: String(
+          event?.message || event?.error?.message || 'Uncaught error',
+        ),
+        stack: typeof event?.error?.stack === 'string' ? event.error.stack : '',
+      });
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      const reason = event?.reason;
+      const message =
+        reason instanceof Error
+          ? reason.message
+          : String(reason ?? 'Unhandled promise rejection');
+      const stack =
+        reason instanceof Error && typeof reason.stack === 'string'
+          ? reason.stack
+          : '';
+      postToParent({
+        type: 'kthx:error',
+        site: site.name,
+        message,
+        stack,
+      });
+    });
+  }
   const ready = fetch('/api/me')
     .then((response) => {
-      if (!response.ok)
+      if (!response.ok) {
+        if (response.status === 401) {
+          postToParent({ type: 'kthx:auth-expired', site: site.name });
+        }
         throw new Error(`kthx: /api/me answered ${response.status}`);
+      }
       return response.json();
     })
     .then((body) => {
       me.id = body.id;
+      me.person = body.person ?? null;
       site.name = body.site.name;
       site.url = body.site.url;
     });
@@ -16,6 +68,9 @@
   const JSON_BODY = { 'content-type': 'application/json' };
 
   async function failed(response) {
+    if (response.status === 401) {
+      postToParent({ type: 'kthx:auth-expired', site: site.name });
+    }
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.message || response.statusText);
     error.code = body.code;
@@ -232,16 +287,35 @@
     }
     const room = rooms.get(body.room);
     if (room === undefined) return;
-    if (body.t === 'peers') room.members = body.peers;
-    if (body.t === 'join' && !room.members.includes(body.peer)) {
-      room.members.push(body.peer);
+    if (body.t === 'peers') {
+      room.members = body.peers;
+      room.peerInfo.clear();
+      if (body.peerInfo && typeof body.peerInfo === 'object') {
+        for (const [id, person] of Object.entries(body.peerInfo)) {
+          if (person) room.peerInfo.set(id, person);
+        }
+      }
+    }
+    if (body.t === 'join') {
+      if (!room.members.includes(body.peer)) room.members.push(body.peer);
+      if (body.person) room.peerInfo.set(body.peer, body.person);
     }
     if (body.t === 'leave') {
       room.members = room.members.filter((peer) => peer !== body.peer);
+      room.peerInfo.delete(body.peer);
+    }
+    if (body.t === 'msg' && body.person) {
+      room.peerInfo.set(body.from, body.person);
     }
     const event = body.t === 'msg' ? 'message' : body.t;
+    const person =
+      body.t === 'msg'
+        ? (body.person ?? room.peerInfo.get(body.from) ?? null)
+        : (body.person ?? room.peerInfo.get(body.peer) ?? null);
     const payload =
-      body.t === 'msg' ? { from: body.from, data: body.data } : body.peer;
+      body.t === 'msg'
+        ? { from: body.from, data: body.data, ...(person ? { person } : {}) }
+        : body.peer;
     for (const handler of room.handlers[event] ?? []) {
       handler(body.t === 'peers' ? body.peers : payload);
     }
@@ -251,7 +325,7 @@
     join(name) {
       const existing = rooms.get(name);
       if (existing !== undefined) return existing.handle;
-      const room = { members: [], handlers: {} };
+      const room = { members: [], handlers: {}, peerInfo: new Map() };
       room.handle = {
         send: (data) => frame({ t: 'send', room: name, data }),
         on(event, handler) {
@@ -259,6 +333,7 @@
           return room.handle;
         },
         peers: () => [...room.members],
+        peerInfo: (id) => room.peerInfo.get(id) ?? null,
         leave() {
           rooms.delete(name);
           frame({ t: 'leave', room: name });

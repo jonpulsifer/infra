@@ -8,10 +8,16 @@ export const MAX_SOCKETS_PER_ADDRESS = 32;
 const FRAMES_PER_SECOND = 20;
 const MAX_ROOM_CHARS = 128;
 
+export interface SocketPerson {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface SocketData {
   readonly kind: 'kthx';
   readonly site: string;
   readonly me: string;
+  readonly person?: SocketPerson;
   readonly address: string | null;
   readonly rooms: Set<string>;
   readonly subscriptions: Set<string>;
@@ -25,6 +31,7 @@ const collectionTopic = (site: string, collection: string) =>
 const roomTopic = (site: string, room: string) => `kthx:${site}:r:${room}`;
 
 const presence = new Map<string, Map<string, number>>();
+const peerPeople = new Map<string, Map<string, SocketPerson>>();
 const sockets = new Map<string, number>();
 
 function bump(key: string, by: number): number {
@@ -121,7 +128,13 @@ export const websocket = {
     } else if (t === 'send' && state.rooms.has(room)) {
       socket.publish(
         roomTopic(state.site, room),
-        JSON.stringify({ t: 'msg', room, from: state.me, data }),
+        JSON.stringify({
+          t: 'msg',
+          room,
+          from: state.me,
+          data,
+          ...(state.person === undefined ? {} : { person: state.person }),
+        }),
       );
     }
   },
@@ -150,6 +163,11 @@ function join(socket: Socket, state: SocketData, room: string): void {
   const topic = roomTopic(state.site, room);
   const peers = presence.get(topic) ?? new Map<string, number>();
   presence.set(topic, peers);
+  if (state.person !== undefined) {
+    const people = peerPeople.get(topic) ?? new Map<string, SocketPerson>();
+    peerPeople.set(topic, people);
+    people.set(state.me, state.person);
+  }
   if (!state.rooms.has(room)) {
     if (peers.size >= MAX_ROOM_MEMBERS && !peers.has(state.me)) return;
     state.rooms.add(room);
@@ -159,11 +177,31 @@ function join(socket: Socket, state: SocketData, room: string): void {
     if (count === 1) {
       socket.publish(
         topic,
-        JSON.stringify({ t: 'join', room, peer: state.me }),
+        JSON.stringify({
+          t: 'join',
+          room,
+          peer: state.me,
+          ...(state.person === undefined ? {} : { person: state.person }),
+        }),
       );
     }
   }
-  socket.send(JSON.stringify({ t: 'peers', room, peers: [...peers.keys()] }));
+  const people = peerPeople.get(topic);
+  const peerInfo: Record<string, SocketPerson> = {};
+  if (people !== undefined) {
+    for (const peerId of peers.keys()) {
+      const person = people.get(peerId);
+      if (person !== undefined) peerInfo[peerId] = person;
+    }
+  }
+  socket.send(
+    JSON.stringify({
+      t: 'peers',
+      room,
+      peers: [...peers.keys()],
+      ...(Object.keys(peerInfo).length > 0 ? { peerInfo } : {}),
+    }),
+  );
 }
 
 function leave(socket: Socket, state: SocketData, room: string): void {
@@ -179,5 +217,10 @@ function leave(socket: Socket, state: SocketData, room: string): void {
   }
   peers.delete(state.me);
   if (peers.size === 0) presence.delete(topic);
+  const people = peerPeople.get(topic);
+  if (people !== undefined) {
+    people.delete(state.me);
+    if (people.size === 0) peerPeople.delete(topic);
+  }
   socket.publish(topic, JSON.stringify({ t: 'leave', room, peer: state.me }));
 }

@@ -99,12 +99,17 @@ function internalAsk(
     body?: unknown;
     role?: 'admin' | 'member';
     token?: string;
+    person?: { id: string; name: string };
   } = {},
 ): Request {
   const headers: Record<string, string> = {
     'x-kthx-proxy-auth': `Bearer ${options.token ?? MATE_TOKEN}`,
   };
   if (owner !== null) headers['x-kthx-owner-login'] = owner;
+  if (options.person) {
+    headers['x-kthx-person-id'] = options.person.id;
+    headers['x-kthx-person-name'] = options.person.name;
+  }
   if (options.role) headers['x-kthx-role'] = options.role;
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json';
@@ -288,7 +293,8 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     const handoffResp = await kthx().fetch(
       internalAsk('/api/internal/sites/vault-app/handoff', BOB, {
         method: 'POST',
-        body: { personId: BOB, personName: 'Bob', next: '/sub/' },
+        person: { id: BOB, name: 'Bob' },
+        body: { personId: 'ignored', personName: 'Ignored', next: '/sub/' },
       }),
     );
     expect(handoffResp.status).toBe(200);
