@@ -2,11 +2,13 @@ import { Link2, Paperclip, Send, Square, X } from 'lucide-react';
 import {
   type ClipboardEvent,
   type FormEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
 } from 'react';
 import { Button } from '../../ui/button.tsx';
+import { cn } from '../../ui/utils.ts';
 import {
   ACCEPT,
   countRefusal,
@@ -22,6 +24,11 @@ export function Composer({
   drafts,
   draftKey,
   prefill,
+  prefillNonce = 0,
+  variant = 'docked',
+  rows,
+  toolbarLeft,
+  toolbarRight,
   running,
   sending,
   disabled,
@@ -37,6 +44,11 @@ export function Composer({
   readonly drafts: Drafts;
   readonly draftKey: string;
   readonly prefill?: string | null;
+  readonly prefillNonce?: number;
+  readonly variant?: 'docked' | 'hero';
+  readonly rows?: number;
+  readonly toolbarLeft?: ReactNode;
+  readonly toolbarRight?: ReactNode;
   readonly running: boolean;
   readonly sending: boolean;
   readonly disabled: boolean;
@@ -67,6 +79,14 @@ export function Composer({
     setText(drafts.read(draftKey) ?? prefill ?? '');
     setItems([]);
   }, [drafts, draftKey, prefill]);
+
+  useEffect(() => {
+    if (prefillNonce > 0 && prefill) {
+      setText(prefill);
+      drafts.write(draftKey, prefill);
+      textarea.current?.focus();
+    }
+  }, [drafts, draftKey, prefill, prefillNonce]);
 
   const updateText = (next: string) => {
     setText(next);
@@ -164,7 +184,12 @@ export function Composer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-border bg-card p-3 shadow-sm focus-within:ring-1 focus-within:ring-ring"
+      className={cn(
+        'border border-border bg-card focus-within:border-accent-line focus-within:ring-1 focus-within:ring-ring',
+        variant === 'hero'
+          ? 'rounded-xl p-3.5 shadow-panel'
+          : 'rounded-2xl p-3 shadow-sm',
+      )}
     >
       {items.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
@@ -248,7 +273,7 @@ export function Composer({
         ref={textarea}
         value={text}
         disabled={disabled}
-        rows={2}
+        rows={rows ?? (variant === 'hero' ? 3 : 2)}
         placeholder={placeholder ?? 'Ask anything…'}
         aria-label="Message"
         onPaste={handlePaste}
@@ -267,8 +292,8 @@ export function Composer({
         className="w-full resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-50"
       />
 
-      <div className="mt-1.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1">
           <input
             ref={fileInput}
             type="file"
@@ -339,9 +364,11 @@ export function Composer({
               </button>
             </div>
           )}
+          {toolbarLeft}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {toolbarRight}
           {running && !disabled && (
             <Button
               type="button"

@@ -2,6 +2,7 @@ import { Check, CircleDashed, Loader2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Blame } from '../../adapters/deploy/contract.ts';
 import {
+  type AppListItem,
   type DeployPhase,
   deployPhaseWord,
   isInFlight,
@@ -9,6 +10,7 @@ import {
 } from '../../commands/views.ts';
 import { Badge, Dot } from '../ui/badge.tsx';
 import { cn } from '../ui/utils.ts';
+import type { Thread } from '../views/mate/lib/types.ts';
 
 export function toneFor(phase: DeployPhase, faulty: boolean) {
   if (faulty || phase === 'FAILED') return 'destructive' as const;
@@ -90,6 +92,169 @@ export function SiteDot({
   return (
     <Dot
       aria-hidden="true"
+      hollow={tone === 'idle'}
+      className={cn(APP_DOT_TONE[tone], className)}
+    />
+  );
+}
+
+export type SessionDotTone = 'active' | 'live' | 'quiet' | 'closed';
+
+const SESSION_LIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function sessionDotTone(
+  thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns'>,
+  nowMs = Date.now(),
+): SessionDotTone {
+  if (thread.state === 'running' || thread.state === 'queued') return 'active';
+  if ((thread.callPeers?.length ?? 0) > 0) return 'live';
+  if (thread.state === 'closed') return 'closed';
+  const updatedMs = Date.parse(thread.updatedAt);
+  if (
+    Number.isFinite(updatedMs) &&
+    nowMs - updatedMs < SESSION_LIVE_WINDOW_MS
+  ) {
+    return 'live';
+  }
+  return 'quiet';
+}
+
+export function sessionStatusWord(
+  thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns'>,
+): string {
+  if (thread.state === 'running') return 'Running';
+  if (thread.state === 'queued') return 'Queued';
+  if ((thread.callPeers?.length ?? 0) > 0) return 'On call';
+  if (thread.state === 'closed') return 'Closed';
+  return sessionDotTone(thread) === 'live' ? 'Active' : 'Idle';
+}
+
+const SESSION_DOT_TONE: Record<SessionDotTone, string> = {
+  active: 'text-status-building',
+  live: 'text-status-live',
+  quiet: 'text-status-idle',
+  closed: 'text-status-idle',
+};
+
+export function SessionDot({
+  thread,
+  className,
+}: {
+  readonly thread: Pick<Thread, 'state' | 'updatedAt' | 'callPeers' | 'turns'>;
+  readonly className?: string;
+}) {
+  const tone = sessionDotTone(thread);
+  return (
+    <Dot
+      aria-hidden="true"
+      pulse={tone === 'active' || (thread.callPeers?.length ?? 0) > 0}
+      hollow={tone === 'quiet'}
+      className={cn(SESSION_DOT_TONE[tone], className)}
+    />
+  );
+}
+
+export interface UsageLight {
+  readonly turnsToday?: number;
+  readonly dailyTurns?: number;
+  readonly fallback?: boolean;
+}
+
+export type UsageDotTone = 'live' | 'building' | 'failed' | 'idle';
+
+export function usageDotTone(usage: UsageLight): UsageDotTone {
+  if (usage.fallback) return 'building';
+  const turns = usage.turnsToday ?? 0;
+  const limit = usage.dailyTurns ?? 0;
+  if (limit > 0) {
+    const ratio = turns / limit;
+    if (ratio >= 0.9) return 'failed';
+    if (ratio >= 0.7) return 'building';
+    if (turns > 0) return 'live';
+    return 'idle';
+  }
+  return turns > 0 ? 'live' : 'idle';
+}
+
+export function UsageDot({
+  usage,
+  className,
+}: {
+  readonly usage: UsageLight;
+  readonly className?: string;
+}) {
+  const tone = usageDotTone(usage);
+  return (
+    <Dot
+      aria-hidden="true"
+      pulse={usage.fallback === true}
+      hollow={tone === 'idle'}
+      className={cn(APP_DOT_TONE[tone], className)}
+    />
+  );
+}
+
+export function appsSummary(apps: readonly AppListItem[] | undefined): {
+  readonly tone: AppDotTone;
+  readonly badge: string | null;
+  readonly detail: string;
+} {
+  if (!apps || apps.length === 0) {
+    return {
+      tone: 'idle',
+      badge: apps ? '0' : null,
+      detail: apps ? 'No apps deployed' : 'Loading apps',
+    };
+  }
+  let failed = 0;
+  let inFlight = 0;
+  let live = 0;
+  for (const app of apps) {
+    const tone = appDotTone(app);
+    if (tone === 'failed') failed += 1;
+    else if (tone === 'building') inFlight += 1;
+    else if (tone === 'live') live += 1;
+  }
+  if (failed > 0) {
+    return {
+      tone: 'failed',
+      badge: `${failed} err`,
+      detail: `${failed} failed of ${apps.length}`,
+    };
+  }
+  if (inFlight > 0) {
+    return {
+      tone: 'building',
+      badge: `${inFlight}`,
+      detail: `${inFlight} deploying of ${apps.length}`,
+    };
+  }
+  if (live > 0) {
+    return {
+      tone: 'live',
+      badge: `${apps.length}`,
+      detail: `${live} of ${apps.length} live`,
+    };
+  }
+  return {
+    tone: 'idle',
+    badge: `${apps.length}`,
+    detail: `${apps.length} pending`,
+  };
+}
+
+export function AppsSummaryDot({
+  apps,
+  className,
+}: {
+  readonly apps: readonly AppListItem[] | undefined;
+  readonly className?: string;
+}) {
+  const { tone } = appsSummary(apps);
+  return (
+    <Dot
+      aria-hidden="true"
+      pulse={tone === 'building'}
       hollow={tone === 'idle'}
       className={cn(APP_DOT_TONE[tone], className)}
     />

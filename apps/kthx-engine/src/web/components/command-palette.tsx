@@ -1,4 +1,11 @@
-import { Bot, Boxes, Hammer, Rocket, Search, Server } from 'lucide-react';
+import {
+  Boxes,
+  Hammer,
+  MessageSquare,
+  Rocket,
+  Search,
+  Server,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type {
   AppListItem,
@@ -191,7 +198,7 @@ export function filterPalette(
 }
 
 const GROUP_ICON: Record<string, typeof Boxes> = {
-  Mate: Bot,
+  Chat: MessageSquare,
   Apps: Boxes,
   Builds: Hammer,
   Deploys: Rocket,
@@ -337,8 +344,8 @@ export function CommandPalette({
                   setQuery(event.target.value);
                   setActive(0);
                 }}
-                aria-label="Search Apps, Deploys, Builds and Targets"
-                placeholder="Search Apps, Deploys, Builds and Targets…"
+                aria-label="Search Sessions, Apps, Deploys, Builds and Targets"
+                placeholder="Search Sessions, Apps, Deploys, Builds and Targets…"
                 className="w-full bg-transparent text-ui outline-none placeholder:text-muted-foreground"
               />
               <Kbd>Esc</Kbd>

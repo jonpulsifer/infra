@@ -37,10 +37,12 @@ describe('titleOf', () => {
   });
 });
 
-test('household home opens chat without moving the operations workspace or thread links', () => {
-  const principal = { id: 'p', displayName: 'Person', personId: 'p' };
-  expect(landingPath('/', principal)).toBe('/mate');
-  expect(landingPath('/overview', principal)).toBe('/overview');
-  expect(landingPath('/mate/thread-1', principal)).toBe('/mate/thread-1');
-  expect(landingPath('/', { id: 'admin', displayName: 'Admin' })).toBe('/');
+test('signed-in home opens chat while keeping /overview and thread links intact', () => {
+  const household = { id: 'p', displayName: 'Person', personId: 'p' };
+  const operator = { id: 'admin', displayName: 'Admin' };
+  expect(landingPath('/', household)).toBe('/mate');
+  expect(landingPath('/', operator)).toBe('/mate');
+  expect(landingPath('/overview', household)).toBe('/overview');
+  expect(landingPath('/mate/thread-1', household)).toBe('/mate/thread-1');
+  expect(landingPath('/', null)).toBe('/');
 });
