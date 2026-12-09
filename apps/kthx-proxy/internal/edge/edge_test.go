@@ -165,10 +165,12 @@ func TestEdgeStaticCacheAndPreview(t *testing.T) {
 		t.Fatalf("unexpected sub/ response: %d %q", rec.Code, rec.Body.String())
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/missing", nil))
-	if rec.Code != http.StatusNotFound || rec.Body.String() != "<h1>custom 404</h1>" {
-		t.Fatalf("expected custom 404, got %d %q", rec.Code, rec.Body.String())
+	for range 2 {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://demo.kthx.dev/missing", nil))
+		if rec.Code != http.StatusNotFound || rec.Body.String() != "<h1>custom 404</h1>" {
+			t.Fatalf("expected custom 404, got %d %q", rec.Code, rec.Body.String())
+		}
 	}
 }
 

@@ -242,7 +242,7 @@ func (h *Handler) lookupObject(r *http.Request, site, generation, rel string, by
 	obj, err := h.cfg.Store.Get(r.Context(), h.cfg.SitesBucket, site+"/"+rel)
 	if errors.Is(err, gcs.ErrNotFound) {
 		if !bypass && generation != "" {
-			h.cache.Set(cacheKey, (*gcs.Object)(nil), 64, 30*time.Second)
+			h.cache.Set(cacheKey, nil, 64, 30*time.Second)
 		}
 		return nil, false, nil
 	}
