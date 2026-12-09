@@ -328,7 +328,7 @@ describe('loadSystemPrompts', () => {
       `${OWNER_HEADING}\n\n# Owner\n\n## Protect\n\n- Guard.\n\n${OVERRIDES_HEADING}`,
     );
     expect(log.of('owner instructions section missing')).toEqual(
-      ['investigator', 'default', 'responder'].map((profile) => ({
+      ['investigator', 'default', 'builder', 'responder'].map((profile) => ({
         level: 'warn',
         msg: 'owner instructions section missing',
         fields: { profile, section: 'Communicate' },
@@ -382,6 +382,7 @@ describe('each profile', () => {
   test('has a prompt for every surface', async () => {
     const { all } = await load(REPO);
     expect(Object.keys(all).sort()).toEqual([
+      'builder',
       'custodian',
       'default',
       'dreamer',

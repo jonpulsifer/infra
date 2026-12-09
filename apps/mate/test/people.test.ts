@@ -116,6 +116,7 @@ describe('the people registry', () => {
       'operator',
       'investigator',
       'default',
+      'builder',
     ]);
     expect(profilesFor(people.get('kid') ?? kid)).toEqual([
       'investigator',
