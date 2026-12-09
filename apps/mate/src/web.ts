@@ -32,7 +32,22 @@ export type WebEventName =
   | 'final'
   | 'notice'
   | 'artifact'
+  | 'presence'
   | 'reset';
+
+export interface PresenceParticipant {
+  readonly personId: string;
+  readonly name: string;
+  readonly joinedAt: number;
+}
+
+export interface PresenceSnapshot {
+  readonly participants: readonly PresenceParticipant[];
+  readonly typing: readonly {
+    readonly personId: string;
+    readonly name: string;
+  }[];
+}
 
 export interface WebEvent {
   readonly id: number;
@@ -68,6 +83,11 @@ export class EventBus {
     if (this.ring.length > RING_SIZE) this.ring.shift();
     for (const listener of this.listeners) listener(sent);
     if (this.listeners.size === 0) this.quiet();
+  }
+
+  emitLive(event: WebEventName, data: unknown): void {
+    const sent: WebEvent = { id: 0, event, data };
+    for (const listener of this.listeners) listener(sent);
   }
 
   since(last: number): Catchup {
@@ -113,9 +133,101 @@ export class WebSurface implements Surface {
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string> = new Set([WEB_CHANNEL]);
   private readonly buses = new Map<string, Held>();
+  private readonly watchers = new Map<
+    string,
+    Map<
+      symbol,
+      { personId: string; name: string; joinedAt: number; typingUntil: number }
+    >
+  >();
+  private readonly typingState = new Map<
+    string,
+    Map<string, { name: string; until: number }>
+  >();
 
   constructor(private readonly deps: WebSurfaceDeps) {
     this.allowedUserIds = deps.people.ids;
+  }
+
+  presenceSnapshot(threadId: string): PresenceSnapshot {
+    const now = this.deps.clock.now();
+    const byPerson = new Map<string, PresenceParticipant>();
+    for (const entry of this.watchers.get(threadId)?.values() ?? []) {
+      const existing = byPerson.get(entry.personId);
+      if (!existing || entry.joinedAt < existing.joinedAt) {
+        byPerson.set(entry.personId, {
+          personId: entry.personId,
+          name: entry.name,
+          joinedAt: entry.joinedAt,
+        });
+      }
+    }
+    const typingMap = this.typingState.get(threadId);
+    const typing: { personId: string; name: string }[] = [];
+    if (typingMap) {
+      for (const [personId, info] of typingMap) {
+        if (info.until > now) typing.push({ personId, name: info.name });
+        else typingMap.delete(personId);
+      }
+    }
+    return { participants: [...byPerson.values()], typing };
+  }
+
+  emitPresence(threadId: string): void {
+    this.bus(threadId).emitLive('presence', this.presenceSnapshot(threadId));
+  }
+
+  watchPresence(
+    threadId: string,
+    person: { readonly id: string; readonly name: string },
+    emitInitial = true,
+  ): () => void {
+    const key = Symbol(person.id);
+    let room = this.watchers.get(threadId);
+    if (!room) {
+      room = new Map();
+      this.watchers.set(threadId, room);
+    }
+    room.set(key, {
+      personId: person.id,
+      name: person.name,
+      joinedAt: this.deps.clock.now(),
+      typingUntil: 0,
+    });
+    if (emitInitial || room.size > 1) {
+      this.emitPresence(threadId);
+    }
+    return () => {
+      const active = this.watchers.get(threadId);
+      if (!active) return;
+      active.delete(key);
+      if (active.size === 0) {
+        this.watchers.delete(threadId);
+      } else {
+        this.emitPresence(threadId);
+      }
+    };
+  }
+
+  setTyping(
+    threadId: string,
+    person: { readonly id: string; readonly name: string },
+    typing: boolean,
+  ): void {
+    let map = this.typingState.get(threadId);
+    if (!map) {
+      map = new Map();
+      this.typingState.set(threadId, map);
+    }
+    if (typing) {
+      map.set(person.id, {
+        name: person.name,
+        until: this.deps.clock.now() + 5_000,
+      });
+    } else {
+      map.delete(person.id);
+    }
+    this.emitPresence(threadId);
   }
 
   person(userId: string): Person | undefined {
@@ -195,10 +307,12 @@ export class WebSurface implements Surface {
       const mine = message.role !== 'user';
       return {
         id: message.id,
-        authorId: mine ? WEB_ME : message.author,
+        authorId: mine ? WEB_ME : (message.authorId ?? message.author),
         authorName: mine
           ? WEB_ME
-          : (this.deps.people.get(message.author)?.name ?? message.author),
+          : (message.authorName ??
+            this.deps.people.get(message.author)?.name ??
+            message.author),
         authorIsBot: mine,
         content: message.text,
       };

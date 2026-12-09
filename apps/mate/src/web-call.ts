@@ -42,11 +42,26 @@ export const PLAYOUT_SLACK_MS = 300;
 export const IDLE_CHECK_MS = 15_000;
 const BYTES_PER_MS = (TTS_OUTPUT_RATE * 2) / 1_000;
 
+export type CallMode = 'talk' | 'listen';
+
+export interface CallPeer {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: CallMode;
+}
+
 export type ToBrowser =
   | { type: 'ready'; thread: string }
-  | { type: 'heard'; text: string; final: boolean }
-  | { type: 'saying'; text: string }
+  | {
+      type: 'heard';
+      text: string;
+      final: boolean;
+      speakerId?: string;
+      speakerName?: string;
+    }
+  | { type: 'saying'; text: string; speakerName?: string }
   | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
+  | { type: 'call_peers'; peers: CallPeer[] }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -354,6 +369,10 @@ export class WebCall {
     return !this.ended;
   }
 
+  get thread(): string {
+    return this.options.thread;
+  }
+
   start(): void {
     const { person, thread, log } = this.options;
     log.info('web call: open', {
@@ -584,6 +603,7 @@ export interface WebCallsOptions {
 export interface CallRequest {
   person: TalkPerson;
   thread: string;
+  mode?: CallMode;
   history?: readonly Turn[];
   instructions?: PersonalInstructions;
   voiceProfile?: VoiceProfile | null;
@@ -595,8 +615,15 @@ export interface CallRequest {
 const connectWithHeaders: Connect = (url, headers) =>
   new WebSocket(url, { headers } as never);
 
+interface RoomPeer {
+  readonly person: TalkPerson;
+  readonly mode: CallMode;
+  readonly socket: CallSocket;
+}
+
 export class WebCalls {
   private readonly calls = new Map<string, WebCall>();
+  private readonly rooms = new Map<string, Set<RoomPeer>>();
   private lane: VoiceLane | null = null;
 
   constructor(private readonly options: WebCallsOptions) {}
@@ -607,6 +634,68 @@ export class WebCalls {
 
   of(personId: string): WebCall | undefined {
     return this.calls.get(personId);
+  }
+
+  peersFor(thread: string): CallPeer[] {
+    const set = this.rooms.get(thread);
+    if (!set) return [];
+    const seen = new Map<string, CallPeer>();
+    for (const peer of set) {
+      seen.set(peer.person.id, {
+        id: peer.person.id,
+        name: peer.person.name,
+        mode: peer.mode,
+      });
+    }
+    return [...seen.values()];
+  }
+
+  private broadcastPeers(thread: string): void {
+    const set = this.rooms.get(thread);
+    if (!set || set.size === 0) return;
+    const msg = JSON.stringify({
+      type: 'call_peers',
+      peers: this.peersFor(thread),
+    } satisfies ToBrowser);
+    for (const peer of set) {
+      try {
+        peer.socket.send(msg);
+      } catch {}
+    }
+  }
+
+  activeTalkerFor(thread: string): WebCall | undefined {
+    for (const call of this.calls.values()) {
+      if (call.thread === thread && call.open) return call;
+    }
+    return undefined;
+  }
+
+  joinListener(
+    thread: string,
+    person: TalkPerson,
+    socket: CallSocket,
+  ): () => void {
+    const peer: RoomPeer = { person, mode: 'listen', socket };
+    let set = this.rooms.get(thread);
+    if (!set) {
+      set = new Set();
+      this.rooms.set(thread, set);
+    }
+    set.add(peer);
+    try {
+      socket.send(
+        JSON.stringify({ type: 'ready', thread } satisfies ToBrowser),
+      );
+    } catch {}
+    this.broadcastPeers(thread);
+    return () => {
+      const room = this.rooms.get(thread);
+      if (!room) return;
+      room.delete(peer);
+      if (room.size === 0) this.rooms.delete(thread);
+      else this.broadcastPeers(thread);
+    };
   }
 
   get size(): number {
@@ -620,8 +709,47 @@ export class WebCalls {
     const readKey =
       this.options.readKey ??
       (async () => (await Bun.file(config.keyFile).text()).trim());
+    const fanoutSocket: CallSocket = {
+      send: (data) => {
+        request.socket.send(data);
+        const set = this.rooms.get(request.thread);
+        if (!set || set.size <= 1) return;
+        let outbound: string | Uint8Array = data;
+        if (typeof data === 'string') {
+          try {
+            const parsed = JSON.parse(data) as Record<string, unknown>;
+            if (parsed.type === 'heard' && !parsed.speakerId) {
+              outbound = JSON.stringify({
+                ...parsed,
+                speakerId: person.id,
+                speakerName: person.name,
+              });
+            }
+          } catch {}
+        }
+        for (const peer of set) {
+          if (peer.socket === request.socket) continue;
+          try {
+            peer.socket.send(outbound);
+          } catch {}
+        }
+      },
+      close: (code, reason) => request.socket.close(code, reason),
+    };
+    const peer: RoomPeer = {
+      person,
+      mode: request.mode ?? 'talk',
+      socket: request.socket,
+    };
+    let set = this.rooms.get(request.thread);
+    if (!set) {
+      set = new Set();
+      this.rooms.set(request.thread, set);
+    }
+    set.add(peer);
     const call: WebCall = new WebCall({
       ...request,
+      socket: fanoutSocket,
       config,
       connect: this.options.connect ?? connectWithHeaders,
       readKey,
@@ -632,11 +760,20 @@ export class WebCalls {
         this.calls.get(person.id)?.taskResult(request.thread, task, result),
       onEnd: () => {
         if (this.calls.get(person.id) === call) this.calls.delete(person.id);
+        const room = this.rooms.get(request.thread);
+        if (room) {
+          room.delete(peer);
+          if (room.size === 0) this.rooms.delete(request.thread);
+          else this.broadcastPeers(request.thread);
+        }
       },
       ...(timers ? { timers } : {}),
     });
     this.calls.set(person.id, call);
     call.start();
+    if ((this.rooms.get(request.thread)?.size ?? 0) > 1) {
+      this.broadcastPeers(request.thread);
+    }
     return call;
   }
 
@@ -650,8 +787,10 @@ export interface TalkSocketData {
   voiceProfile: VoiceProfile | null;
   person: TalkPerson;
   thread: string;
+  mode: CallMode;
   history: readonly Turn[];
   call: WebCall | null;
+  leaveListener?: (() => void) | null;
 }
 
 export interface Upgrader {
@@ -687,6 +826,7 @@ export interface TalkHandlers {
     thread: string,
     voiceProfile?: VoiceProfile | null,
     history?: readonly Turn[],
+    mode?: CallMode,
   ): Response | undefined;
 }
 
@@ -715,6 +855,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
       thread,
       voiceProfile = null,
       history = [],
+      mode = 'talk',
     ) {
       if (!available()) {
         return Response.json(
@@ -726,9 +867,11 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         kind: 'talk',
         person,
         thread,
+        mode,
         voiceProfile,
         history,
         call: null,
+        leaveListener: null,
       };
       return server.upgrade(request, { data })
         ? undefined
@@ -744,10 +887,20 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1011, 'off');
           return;
         }
-        const { person, thread, voiceProfile, history } = ws.data;
+        const { person, thread, mode, voiceProfile, history } = ws.data;
+        if (mode === 'listen') {
+          ws.data.leaveListener = calls.joinListener(thread, person, {
+            send: (data) => {
+              ws.send(data);
+            },
+            close: (code, reason) => ws.close(code, reason),
+          });
+          return;
+        }
         ws.data.call = calls.open({
           person,
           thread,
+          mode,
           voiceProfile,
           history,
           ...(deps.instructions ? { instructions: deps.instructions } : {}),
@@ -763,12 +916,26 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         });
       },
       message(ws, data) {
+        if (ws.data.mode === 'listen') {
+          if (typeof data === 'string') {
+            let parsed: unknown = null;
+            try {
+              parsed = JSON.parse(data);
+            } catch {}
+            if (FromBrowser.safeParse(parsed).success) {
+              ws.close(1000, 'hangup');
+            }
+          }
+          return;
+        }
         const call = ws.data.call;
         if (!call) return;
         if (typeof data === 'string') call.text(data);
         else call.audio(data);
       },
       close(ws) {
+        ws.data.leaveListener?.();
+        ws.data.leaveListener = null;
         const call = ws.data.call;
         ws.data.call = null;
         call?.end('closed');

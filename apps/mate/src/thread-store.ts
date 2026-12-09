@@ -3,6 +3,31 @@ import type { MessageRef, SurfaceName, ThreadRef } from './surface.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
+export type ThreadVisibility = 'private' | 'household' | 'space';
+export type SpaceId = 'ops' | 'household';
+export type ThreadMemberRole = 'owner' | 'editor' | 'viewer';
+
+export interface ThreadMember {
+  readonly threadKey: string;
+  readonly personId: string;
+  readonly role: ThreadMemberRole;
+  readonly addedBy: string;
+  readonly createdAt: number;
+}
+
+export interface MemberStore {
+  listForThread(threadKey: string): Promise<ThreadMember[]>;
+  get(threadKey: string, personId: string): Promise<ThreadMember | undefined>;
+  listThreadsForPerson(personId: string): Promise<ThreadMember[]>;
+  upsert(input: {
+    threadKey: string;
+    personId: string;
+    role: ThreadMemberRole;
+    addedBy: string;
+  }): Promise<ThreadMember>;
+  remove(threadKey: string, personId: string): Promise<boolean>;
+  countByThreads(threadKeys: readonly string[]): Promise<Map<string, number>>;
+}
 
 export interface TurnMark {
   readonly asker: string;
@@ -25,6 +50,8 @@ export interface ThreadRow {
   readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly person: string | null;
+  readonly visibility?: ThreadVisibility;
+  readonly spaceId?: SpaceId | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -37,6 +64,8 @@ export interface ThreadRowPatch {
   readonly workspaceReset?: SandboxGoneReason | null;
   readonly turns?: number;
   readonly turn?: TurnMark | null;
+  readonly visibility?: ThreadVisibility;
+  readonly spaceId?: SpaceId | null;
 }
 
 export interface ThreadListFilter {
@@ -57,6 +86,10 @@ export interface ThreadStore {
     profile: string,
     person: string,
     model?: string | null,
+    opts?: {
+      readonly visibility?: ThreadVisibility;
+      readonly spaceId?: SpaceId | null;
+    },
   ): Promise<boolean>;
   claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
   claimPersonTurn(person: string, day: string, cap: number): Promise<boolean>;
