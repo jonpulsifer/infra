@@ -3,11 +3,19 @@ import {
   Hash,
   Menu,
   MessageSquarePlus,
+  PanelRight,
   Phone,
   Settings,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Principal } from '../../../commands/types.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -20,11 +28,19 @@ import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning } from './lib/events.ts';
 import { ago } from './lib/time.ts';
-import type { Attachment, Me, Thread, UploadImage } from './lib/types.ts';
+import type {
+  Artifact,
+  ArtifactEvent,
+  Attachment,
+  Me,
+  Thread,
+  UploadImage,
+} from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
 import { MessageList } from './messages.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
+import { ArtifactWorkbench } from './workbench.tsx';
 
 type LoadState =
   | { readonly kind: 'loading' }
@@ -134,6 +150,12 @@ function MateWorkspace({
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [selectedSite, setSelectedSite] = useState<string | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
+  const [workbenchPct, setWorkbenchPct] = useState(48);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
 
@@ -166,11 +188,74 @@ function MateWorkspace({
     return () => callRef.current?.hangup();
   }, []);
 
+  const handleArtifactEvent = useCallback((event: ArtifactEvent) => {
+    setArtifacts((prev) => {
+      if (event.deleted) {
+        const next = prev.filter((item) => item.site !== event.site);
+        if (next.length === 0) setWorkbenchOpen(false);
+        return next;
+      }
+      const existing = prev.find((item) => item.site === event.site);
+      const merged: Artifact = {
+        site: event.site,
+        url: event.url || existing?.url || '',
+        title: event.title ?? existing?.title ?? null,
+        visibility: event.visibility,
+        version: event.version,
+        pinnedToOps: event.pinnedToOps,
+        pinnedTitle:
+          event.pinnedTitle !== undefined
+            ? event.pinnedTitle
+            : (existing?.pinnedTitle ?? null),
+      };
+      return [merged, ...prev.filter((item) => item.site !== event.site)];
+    });
+    if (!event.deleted) {
+      setSelectedSite(event.site);
+      setWorkbenchOpen(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!current || current.source) {
+      setArtifacts([]);
+      setSelectedSite(null);
+      setWorkbenchOpen(false);
+      setMobilePane('chat');
+      return;
+    }
+    let cancelled = false;
+    void api
+      .artifacts(current.id)
+      .then((list) => {
+        if (cancelled) return;
+        setArtifacts(list);
+        if (list.length > 0) {
+          setSelectedSite((prev) =>
+            prev && list.some((item) => item.site === prev)
+              ? prev
+              : list[0]!.site,
+          );
+          setWorkbenchOpen(true);
+        } else {
+          setSelectedSite(null);
+          setWorkbenchOpen(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setArtifacts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.id, current?.source]);
+
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
     current?.id ?? null,
     busy,
     () => void refreshThreads(),
     current?.source,
+    handleArtifactEvent,
   );
   const running = isRunning(view);
 
@@ -564,8 +649,62 @@ function MateWorkspace({
                 Call
               </Button>
             )}
+
+            {artifacts.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant={workbenchOpen ? 'default' : 'outline'}
+                onClick={() => setWorkbenchOpen((open) => !open)}
+              >
+                <PanelRight aria-hidden="true" className="size-3.5" />
+                Workbench ({artifacts.length})
+              </Button>
+            )}
           </div>
         </header>
+
+        {artifacts.length > 0 && (
+          <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
+            <div
+              role="tablist"
+              aria-label="Mobile view switcher"
+              className="inline-flex rounded-sm border border-border bg-background p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'chat'}
+                onClick={() => setMobilePane('chat')}
+                className={cn(
+                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  mobilePane === 'chat'
+                    ? 'bg-accent-soft text-foreground'
+                    : 'text-muted-foreground',
+                )}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'preview'}
+                onClick={() => {
+                  setWorkbenchOpen(true);
+                  setMobilePane('preview');
+                }}
+                className={cn(
+                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  mobilePane === 'preview'
+                    ? 'bg-accent-soft text-foreground'
+                    : 'text-muted-foreground',
+                )}
+              >
+                Preview ({artifacts.length})
+              </button>
+            </div>
+          </div>
+        )}
 
         {call && (
           <div className="shrink-0 border-b border-border px-4 py-2">
@@ -595,49 +734,141 @@ function MateWorkspace({
         )}
 
         <div
-          ref={viewportRef}
-          className="flex flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+          ref={splitContainerRef}
+          className="flex min-h-0 flex-1 flex-col lg:flex-row"
         >
-          {hasEarlier && (
-            <div className="mb-4 flex justify-center">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void loadEarlier()}
-              >
-                Load earlier messages
-              </Button>
+          <div
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col',
+              artifacts.length > 0 &&
+                mobilePane === 'preview' &&
+                'hidden lg:flex',
+            )}
+          >
+            <div
+              ref={viewportRef}
+              className="flex flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+            >
+              {hasEarlier && (
+                <div className="mb-4 flex justify-center">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadEarlier()}
+                  >
+                    Load earlier messages
+                  </Button>
+                </div>
+              )}
+              <MessageList
+                view={view}
+                emptyLabel={
+                  current
+                    ? current.title || 'Mate thread'
+                    : `Hi ${me.person.name.split(/\s+/)[0]}`
+                }
+                artifacts={artifacts}
+                onOpenArtifact={(site) => {
+                  setSelectedSite(site);
+                  setWorkbenchOpen(true);
+                  setMobilePane('preview');
+                }}
+              />
             </div>
-          )}
-          <MessageList
-            view={view}
-            emptyLabel={
-              current
-                ? current.title || 'Mate thread'
-                : `Hi ${me.person.name.split(/\s+/)[0]}`
-            }
-          />
-        </div>
 
-        <div className="shrink-0 border-t border-border bg-background/95 px-4 py-3 sm:px-6">
-          <Composer
-            drafts={drafts}
-            draftKey={draftKey}
-            running={running}
-            sending={sending}
-            disabled={readOnly}
-            placeholder={
-              readOnly
-                ? 'Discord channel history is read-only'
-                : current
-                  ? 'Reply to mate…'
-                  : 'Ask mate…'
-            }
-            onSend={handleSend}
-            onStop={() => void handleStop()}
-            onError={showFlash}
-          />
+            <div className="shrink-0 border-t border-border bg-background/95 px-4 py-3 sm:px-6">
+              <Composer
+                drafts={drafts}
+                draftKey={draftKey}
+                running={running}
+                sending={sending}
+                disabled={readOnly}
+                placeholder={
+                  readOnly
+                    ? 'Discord channel history is read-only'
+                    : current
+                      ? 'Reply to mate…'
+                      : 'Ask mate…'
+                }
+                onSend={handleSend}
+                onStop={() => void handleStop()}
+                onError={showFlash}
+              />
+            </div>
+          </div>
+
+          {current && artifacts.length > 0 && workbenchOpen && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize workbench"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  const container = splitContainerRef.current;
+                  if (!container) return;
+                  const move = (ev: MouseEvent) => {
+                    const rect = container.getBoundingClientRect();
+                    if (rect.width <= 0) return;
+                    const rightPct =
+                      ((rect.right - ev.clientX) / rect.width) * 100;
+                    setWorkbenchPct(Math.max(32, Math.min(68, rightPct)));
+                  };
+                  const up = () => {
+                    removeEventListener('mousemove', move);
+                    removeEventListener('mouseup', up);
+                  };
+                  addEventListener('mousemove', move);
+                  addEventListener('mouseup', up);
+                }}
+                className="hidden w-1.5 shrink-0 cursor-col-resize border-l border-border bg-secondary/40 hover:bg-primary/40 lg:block"
+              />
+              <div
+                style={{ '--wb-width': `${workbenchPct}%` } as CSSProperties}
+                className={cn(
+                  'min-h-0 w-full flex-1 lg:w-[var(--wb-width)] lg:flex-none',
+                  mobilePane === 'chat'
+                    ? 'hidden lg:flex lg:flex-col'
+                    : 'flex flex-col',
+                )}
+              >
+                <ArtifactWorkbench
+                  artifacts={artifacts}
+                  selectedSite={selectedSite}
+                  onSelectSite={setSelectedSite}
+                  threadId={current.id}
+                  me={me}
+                  onUpdateArtifact={(updated) => {
+                    setArtifacts((prev) =>
+                      prev.map((item) =>
+                        item.site === updated.site ? updated : item,
+                      ),
+                    );
+                  }}
+                  onDeleteArtifact={(site) => {
+                    setArtifacts((prev) => {
+                      const next = prev.filter((item) => item.site !== site);
+                      if (next.length === 0) {
+                        setWorkbenchOpen(false);
+                        setMobilePane('chat');
+                      } else {
+                        setSelectedSite(next[0]!.site);
+                      }
+                      return next;
+                    });
+                  }}
+                  onSendPrompt={(promptText) =>
+                    void handleSend({ text: promptText, attachments: [] })
+                  }
+                  onClose={() => {
+                    setWorkbenchOpen(false);
+                    setMobilePane('chat');
+                  }}
+                />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

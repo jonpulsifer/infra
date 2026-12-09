@@ -11,6 +11,7 @@ import {
   writeMarker,
 } from './bucket.ts';
 import { bodyOf, dbApi, isPlainObject } from './documents.ts';
+import { filesApi } from './files.ts';
 import { logCause, ok, refuse, siteUrl } from './http.ts';
 import { householdPersonOf, mintHandoffToken } from './me.ts';
 import { contentType } from './mime.ts';
@@ -348,6 +349,9 @@ export async function internalSitesApi(
   }
   if (segments.length === 6 && sub === 'handoff' && request.method === 'POST') {
     return createHandoff(request, ctx, name);
+  }
+  if (segments.length === 6 && sub === 'uploads' && request.method === 'GET') {
+    return listSiteUploads(request, ctx, name, login);
   }
   return refuse('NOT_FOUND', ctx.id);
 }
@@ -716,6 +720,27 @@ async function querySiteDb(
     ctx,
     name,
     ['', 'api', 'db', encodeURIComponent(collection), 'query'],
+    true,
+  );
+}
+
+async function listSiteUploads(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  if (!ownsOrAdmin(request, ctx, marker, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  return filesApi(
+    new Request(request.url, { method: 'GET' }),
+    ctx,
+    name,
+    '/api/files',
+    { id: 'internal', setCookie: null },
     true,
   );
 }

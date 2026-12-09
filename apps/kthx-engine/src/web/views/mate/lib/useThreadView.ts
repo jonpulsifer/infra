@@ -9,18 +9,21 @@ import {
   refetched,
   type ThreadView,
 } from './events.ts';
-import type { Message } from './types.ts';
+import type { ArtifactEvent, Message } from './types.ts';
 
 export function useThreadView(
   thread: string | null,
   busy: boolean,
   onTurnEnd: () => void,
   sourceKind?: 'slack' | 'discord',
+  onArtifact?: (event: ArtifactEvent) => void,
 ) {
   const [view, setView] = useState<ThreadView>(() => emptyView(busy));
   const [hasEarlier, setHasEarlier] = useState(false);
   const turnEnd = useRef(onTurnEnd);
   turnEnd.current = onTurnEnd;
+  const artifactRef = useRef(onArtifact);
+  artifactRef.current = onArtifact;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -56,6 +59,10 @@ export function useThreadView(
       source.addEventListener(type, (event) => {
         const parsed = parseEvent(type, (event as MessageEvent<string>).data);
         if (!parsed) return;
+        if (parsed.type === 'artifact') {
+          artifactRef.current?.(parsed.artifact);
+          return;
+        }
         setView((current) => reduce(current, parsed));
         if (parsed.type === 'final') turnEnd.current();
       });
