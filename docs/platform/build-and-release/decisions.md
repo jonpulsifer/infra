@@ -17,7 +17,7 @@ These are the constraints behind first-party builds, image delivery and Renovate
 
 ## Continuous delivery
 
-- CD rewrites an image digest by matching the full `ghcr.io` image string with its `sha256` suffix, so each image reference stays one literal in a manifest. `.github/containers.json` `clusters/folly/apps/pbx/switchboard.yaml` `clusters/offsite/apps/elevenlabs/switchboard.yaml` `clusters/offsite/apps/mate/voice-deployment.yaml`
+- CD rewrites an image digest by matching the full `ghcr.io` image string with its `sha256` suffix, so each image reference stays one literal in a manifest. `.github/containers.json` `clusters/offsite/apps/elevenlabs/switchboard.yaml` `clusters/offsite/apps/mate/voice-deployment.yaml`
 - The mate sandbox image is digest-pinned, because the agent's tool calls run in it with no approval step. `clusters/offsite/apps/mate/voice-deployment.yaml`
 - CD pushes without a persisted checkout token. Its merge carries `[skip ci]` and its branch commit does not, so the PR's required checks report. `.github/scripts/cd-digest-step_test.sh`
 - A digest PR for the agent image that HookOS pins merges without `[skip ci]`, because `talos-images` must run. `.github/scripts/cd-digest-step_test.sh`
