@@ -122,6 +122,15 @@ function parseVisibilityInput(raw: unknown): SiteVisibility | null {
   return null;
 }
 
+const LOGIN = /^[^\s@]+@[^\s@]+$/;
+
+function parseOwnerInput(raw: unknown): string | null | 'INVALID' {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') return 'INVALID';
+  const login = raw.trim().toLowerCase();
+  return LOGIN.test(login) ? login : 'INVALID';
+}
+
 interface ParsedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
@@ -311,6 +320,9 @@ export async function internalSitesApi(
   if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
 
   if (segments.length === 4 && request.method === 'GET') {
+    const scope = new URL(request.url).searchParams.get('scope');
+    if (scope === 'all') return everySite(request, ctx, login);
+    if (scope !== null) return refuse('INVALID_QUERY', ctx.id);
     return siteDirectory(request, ctx, login);
   }
   if (segments.length === 4 && request.method === 'POST') {
@@ -358,6 +370,33 @@ export async function internalSitesApi(
     return listSiteUploads(request, ctx, name, login);
   }
   return refuse('NOT_FOUND', ctx.id);
+}
+
+async function everySite(
+  request: Request,
+  ctx: Ctx,
+  login: string,
+): Promise<Response> {
+  if (!isActingAdmin(request, ctx, login)) return refuse('FORBIDDEN', ctx.id);
+  const markers = await ctx.sites.all(true);
+  const sorted = [...markers].sort(
+    (a, b) =>
+      (b.deployed ?? '').localeCompare(a.deployed ?? '') ||
+      a.name.localeCompare(b.name),
+  );
+  return ok(
+    {
+      items: sorted.map((marker) => ({
+        name: marker.name,
+        url: siteUrl(ctx.config.zone, marker.name, ctx.port),
+        owner: marker.owner,
+        deployed: marker.deployed,
+        visibility: marker.visibility,
+      })),
+      next: null,
+    },
+    ctx.id,
+  );
 }
 
 async function createSite(
@@ -585,20 +624,36 @@ async function updateSite(
   if ('code' in read) return refuse(read.code, ctx.id);
   if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
 
-  const nextVisibility = parseVisibilityInput(read.json.visibility);
+  const nextVisibility =
+    read.json.visibility === undefined
+      ? marker.visibility
+      : parseVisibilityInput(read.json.visibility);
   if (nextVisibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
 
-  if (nextVisibility === marker.visibility) {
+  const askedOwner = parseOwnerInput(read.json.owner);
+  if (askedOwner === 'INVALID') return refuse('MALFORMED_REQUEST', ctx.id);
+  if (askedOwner !== null && !isActingAdmin(request, ctx, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  const nextOwner = askedOwner ?? marker.owner;
+
+  if (nextVisibility === marker.visibility && nextOwner === marker.owner) {
     return ok(
       {
         name,
         url: siteUrl(ctx.config.zone, name, ctx.port),
+        owner: marker.owner,
         visibility: marker.visibility,
         generation: marker.generation,
       },
       ctx.id,
     );
   }
+
+  const stamp =
+    nextVisibility === marker.visibility && marker.deployed !== null
+      ? new Date(marker.deployed)
+      : new Date();
 
   const crossingToPrivate =
     marker.visibility !== 'household' && nextVisibility === 'household';
@@ -616,9 +671,9 @@ async function updateSite(
     updatedMarker = await writeMarker(
       ctx.sites.bucket,
       name,
-      marker.owner,
+      nextOwner,
       marker.generation,
-      new Date(),
+      stamp,
       'household',
     );
     await clearSiteObjects(ctx.sites.bucket, name);
@@ -631,7 +686,7 @@ async function updateSite(
     const synced = await ctx.sites.publish(
       name,
       files,
-      marker.owner,
+      nextOwner,
       marker.generation,
       nextVisibility,
     );
@@ -641,9 +696,9 @@ async function updateSite(
     updatedMarker = await writeMarker(
       ctx.sites.bucket,
       name,
-      marker.owner,
+      nextOwner,
       marker.generation,
-      new Date(),
+      stamp,
       nextVisibility,
     );
   }
@@ -653,6 +708,7 @@ async function updateSite(
     {
       name,
       url: siteUrl(ctx.config.zone, name, ctx.port),
+      owner: updatedMarker.owner,
       visibility: updatedMarker.visibility,
       generation: updatedMarker.generation,
     },

@@ -145,6 +145,19 @@ function fakeKthxClient(
         generation: '3',
       };
     },
+    async setOwner(caller, site, owner) {
+      calls.push({ method: 'setOwner', caller, site, arg: owner });
+      const entry = sites.get(site);
+      if (!entry) throw new Error('site not found');
+      entry.owner = owner;
+      return {
+        name: site,
+        url: `https://${site}.kthx.dev`,
+        owner,
+        visibility: entry.visibility,
+        generation: '4',
+      };
+    },
     async deleteSite(caller, site) {
       calls.push({ method: 'deleteSite', caller, site });
       if (!sites.delete(site)) throw new Error('site not found');
@@ -306,9 +319,11 @@ describe('MemoryArtifactStore and HTTP client', () => {
     const caller = { ownerLogin: 'jo@example.com', role: 'member' } as const;
     await client.listSites(caller, 'mine');
     await client.listSites(caller, 'public', 'alpha');
+    await client.listSites(caller, 'all');
     expect(seen.slice(1).map(({ url }) => url)).toEqual([
       'http://kthx.internal/api/internal/sites?owner=me',
       'http://kthx.internal/api/internal/sites?after=alpha',
+      'http://kthx.internal/api/internal/sites?scope=all',
     ]);
     await Bun.file(tokenPath).delete();
   });
@@ -380,6 +395,14 @@ describe('siteToolsForThread', () => {
     });
     expect(JSON.parse(textOf(dbRes)).rows).toHaveLength(1);
 
+    const memberOwner = await runTool(memberTools.get('site_set_owner')!, {
+      site: 'chores',
+      owner: 'jo@example.com',
+    });
+    expect(memberOwner.isError).toBe(true);
+    expect(textOf(memberOwner)).toContain('Only an admin');
+    expect(calls.some((c) => c.method === 'setOwner')).toBe(false);
+
     const otherThreadTools = new Map(
       siteToolsForThread({
         threadKey: 'web:web:thread-b',
@@ -425,6 +448,32 @@ describe('siteToolsForThread', () => {
       },
     );
     expect(opWrite.isError).toBeUndefined();
+
+    const opOwn = await runTool(
+      operatorOtherThreadTools.get('site_set_owner')!,
+      { site: 'chores', owner: 'jo@example.com' },
+    );
+    expect(opOwn.isError).toBeUndefined();
+    expect(JSON.parse(textOf(opOwn)).owner).toBe('jo@example.com');
+    expect(calls.find((c) => c.method === 'setOwner')).toMatchObject({
+      site: 'chores',
+      arg: 'jo@example.com',
+    });
+
+    const opTake = await runTool(
+      operatorOtherThreadTools.get('site_set_owner')!,
+      { site: 'chores' },
+    );
+    expect(JSON.parse(textOf(opTake)).owner).toBe('jo@example.com');
+
+    const opAll = await runTool(operatorOtherThreadTools.get('site_list')!, {
+      scope: 'all',
+    });
+    expect(opAll.isError).toBeUndefined();
+    expect(JSON.parse(textOf(opAll)).items).toHaveLength(1);
+    expect(calls.find((c) => c.method === 'listSites')).toMatchObject({
+      arg: 'all',
+    });
 
     const del = await runTool(memberTools.get('site_delete')!, {
       site: 'chores',

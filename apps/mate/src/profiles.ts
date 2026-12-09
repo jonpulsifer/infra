@@ -272,7 +272,7 @@ export function builderPreamble(surface: string): string {
 export function builderOverrides(): string {
   return `${AMENDS}
 
-- Build and update kthx quick sites through \`site_create\`, \`site_write_files\`, \`site_read_files\`, \`site_set_visibility\`, \`site_delete\`, \`site_list\`, and \`site_db_query\`. Ignore instructions for git repositories, PRs, Kubernetes, or host deploys that require sandbox shell access.`;
+- Build and update kthx quick sites through \`site_create\`, \`site_write_files\`, \`site_read_files\`, \`site_set_visibility\`, \`site_set_owner\`, \`site_delete\`, \`site_list\`, and \`site_db_query\`. Ignore instructions for git repositories, PRs, Kubernetes, or host deploys that require sandbox shell access.`;
 }
 
 const operator: Profile = {

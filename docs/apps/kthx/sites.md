@@ -19,6 +19,8 @@ kthx deploy my-site   # syncs the directory to the site's folder
 
 `kthx init` claims the name with a marker, `<name>/.kthx`, that names the credentials' email as the owner. Deploying over someone else's site asks first, and with no terminal needs `--force`. `kthx rm` frees the name.
 
+A site's marker also carries its owner, and a deploy by someone else overwrites it. An admin moves a site to another login without redeploying: Mate's `site_set_owner` takes a site and an owner, and leaves the files and visibility alone. `site_list` with scope `all` shows every site with its owner.
+
 In the Mate workbench, choose `household` for registered people, `unlisted` for anyone with the URL, or `public` to include the site in the public directory. Both internet options use the same site URL. On a household site, `kthx.me.person` identifies the person after the SDK loads their session.
 
 The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.dev/skill.md` has every quota.
