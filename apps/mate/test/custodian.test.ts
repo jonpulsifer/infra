@@ -49,6 +49,10 @@ describe('Atlantic schedule', () => {
     expect(prompt).toContain('"fix 2" or "skip 1"');
     expect(prompt).toContain('never claim an unavailable check passed');
     expect(prompt).toContain('the whole report is one line');
+    expect(prompt).toContain('read the earlier daily reports in this thread');
+    expect(prompt).toContain('Carry forward every "Needs you" item');
+    expect(prompt).toContain('oldest first');
+    expect(prompt).toContain('as "open 3 days"');
   });
 });
 
