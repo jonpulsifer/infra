@@ -115,7 +115,7 @@ function internalAsk(
     headers['content-type'] = 'application/json';
   }
   return ask(path, {
-    host: CONTROL,
+    host: 'kthx.kthx.svc.cluster.local',
     method: options.method ?? 'GET',
     headers,
     ...(options.body !== undefined
@@ -164,6 +164,30 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
       }),
     );
     expect(hh.status).toBe(201);
+
+    const personalList = '/api/internal/sites?owner=me';
+    const alice = await kthx().fetch(internalAsk(personalList, ALICE));
+    expect(alice.status).toBe(200);
+    const owned = (await alice.json()) as { items: { name: string }[] };
+    expect(owned.items.map((item) => item.name).sort()).toEqual([
+      'hh-demo',
+      'pub-demo',
+      'unlisted-demo',
+    ]);
+    const bob = await kthx().fetch(internalAsk(personalList, BOB));
+    expect(bob.status).toBe(200);
+    expect(await bob.json()).toMatchObject({ items: [] });
+    const visible = await kthx().fetch(internalAsk('/api/internal/sites', BOB));
+    expect(await visible.json()).toMatchObject({
+      items: [{ name: 'pub-demo', owner: null }],
+    });
+    expect(
+      (
+        await kthx().fetch(
+          internalAsk(personalList, ALICE, { token: 'invalid' }),
+        )
+      ).status,
+    ).toBe(403);
 
     const anonDir = await kthx().fetch(ask('/api/sites', { host: ZONE }));
     expect(anonDir.status).toBe(200);

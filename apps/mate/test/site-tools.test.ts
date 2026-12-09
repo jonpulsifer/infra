@@ -152,6 +152,7 @@ function fakeKthxClient(
     async listSites(caller, scope) {
       calls.push({ method: 'listSites', caller, arg: scope });
       return {
+        next: null,
         items: [...sites.entries()].map(([name, entry]) => ({
           name,
           url: `https://${name}.kthx.dev`,
@@ -302,6 +303,14 @@ describe('MemoryArtifactStore and HTTP client', () => {
     );
     expect(seen[0]!.headers.get('x-kthx-owner-login')).toBe('jo@example.com');
     expect(seen[0]!.headers.get('x-kthx-role')).toBe('admin');
+    const caller = { ownerLogin: 'jo@example.com', role: 'member' } as const;
+    await client.listSites(caller, 'mine');
+    await client.listSites(caller, 'public', 'alpha');
+    expect(seen.slice(1).map(({ url }) => url)).toEqual([
+      'http://kthx.internal/api/internal/sites?owner=me',
+      'http://kthx.internal/api/internal/sites?after=alpha',
+    ]);
+    await Bun.file(tokenPath).delete();
   });
 });
 

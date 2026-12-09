@@ -76,7 +76,7 @@ export async function sitesApi(
   segments: readonly string[],
 ): Promise<Response | null> {
   if (segments.length === 3) {
-    if (request.method === 'GET') return directory(request, ctx);
+    if (request.method === 'GET') return siteDirectory(request, ctx);
     if (request.method === 'DELETE') return nuke(request, ctx);
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
@@ -146,7 +146,11 @@ function limitOf(raw: string | null, fallback: number, most: number): number {
     : fallback;
 }
 
-async function directory(request: Request, ctx: Ctx): Promise<Response> {
+export async function siteDirectory(
+  request: Request,
+  ctx: Ctx,
+  verifiedOwner?: string,
+): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const owner = query.get('owner');
   if (owner !== null && owner !== 'me') return refuse('INVALID_QUERY', ctx.id);
@@ -158,7 +162,7 @@ async function directory(request: Request, ctx: Ctx): Promise<Response> {
   if (directoryReads.spend(ctx.caller.bucket)) {
     return refuse('RATE_LIMITED', ctx.id, retryAfter(60));
   }
-  const me = await whoami(ctx);
+  const me = verifiedOwner ?? (await whoami(ctx));
   if (owner === 'me' && me === null) return refuse('UNAUTHENTICATED', ctx.id);
 
   const markers = await ctx.sites.all();
