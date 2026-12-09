@@ -1,0 +1,64 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: atlantis-drift-detection
+  namespace: atlantis
+  labels:
+    app.kubernetes.io/name: atlantis
+    app.kubernetes.io/component: drift-detection
+    app.kubernetes.io/part-of: atlantis
+spec:
+  schedule: "0 6 * * *"
+  timeZone: ${TIMEZONE}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 604800
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: atlantis
+            app.kubernetes.io/component: drift-detection
+            app.kubernetes.io/part-of: atlantis
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: detect
+              image: docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  curl -fsS --max-time 6900 \
+                    -H 'Content-Type: application/json' \
+                    -H "X-Atlantis-Token: ${ATLANTIS_API_SECRET}" \
+                    -d '{"repository":"jonpulsifer/infra","ref":"main","type":"Github"}' \
+                    http://atlantis.atlantis.svc.cluster.local:80/api/drift/detect
+              env:
+                - name: ATLANTIS_API_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: atlantis-drift
+                      key: api_secret
+                - name: HOME
+                  value: /tmp
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
