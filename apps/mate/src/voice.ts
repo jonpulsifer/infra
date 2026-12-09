@@ -1483,7 +1483,8 @@ export interface VoiceSocketData {
 
 export function voiceHandlers(
   voice: Voice,
-): Bun.WebSocketHandler<VoiceSocketData> {
+): Bun.WebSocketHandler<VoiceSocketData> &
+  Required<Pick<Bun.WebSocketHandler<VoiceSocketData>, 'message'>> {
   return {
     open(ws) {
       const link: LinkSocket = {

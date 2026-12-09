@@ -330,7 +330,8 @@ export interface SpeechEngineSocketData {
 
 export function speechEngineHandlers(
   engine: SpeechEngine,
-): Bun.WebSocketHandler<SpeechEngineSocketData> {
+): Bun.WebSocketHandler<SpeechEngineSocketData> &
+  Required<Pick<Bun.WebSocketHandler<SpeechEngineSocketData>, 'message'>> {
   return {
     open(ws) {
       const socket: EngineSocket = {
