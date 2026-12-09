@@ -18,7 +18,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
@@ -191,6 +197,10 @@ export function ArtifactWorkbench({
   const [uploadsLoading, setUploadsLoading] = useState(false);
 
   const [consoleErrors, setConsoleErrors] = useState<ConsoleErrorEntry[]>([]);
+  const authRetryRef = useRef<{ key: string; count: number }>({
+    key: '',
+    count: 0,
+  });
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -207,7 +217,7 @@ export function ArtifactWorkbench({
     const fallback = directPreviewUrl(active.url, active.version, reloadNonce);
     let cancelled = false;
     setPreviewSrc(fallback);
-    if (active.visibility === 'household') {
+    if (me.person.id) {
       void api
         .siteHandoff(active.site, {
           personId: me.person.id,
@@ -228,7 +238,6 @@ export function ArtifactWorkbench({
     active?.site,
     active?.url,
     active?.version,
-    active?.visibility,
     reloadNonce,
     me.person.id,
     me.person.name,
@@ -326,7 +335,27 @@ export function ArtifactWorkbench({
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object' || data.type !== 'kthx:error') {
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'kthx:auth-expired') {
+        if (
+          !active ||
+          (typeof data.site === 'string' &&
+            data.site &&
+            data.site !== active.site)
+        ) {
+          return;
+        }
+        const key = `${active.site}:${active.version}`;
+        if (authRetryRef.current.key !== key) {
+          authRetryRef.current = { key, count: 0 };
+        }
+        if (authRetryRef.current.count < 2) {
+          authRetryRef.current.count += 1;
+          setReloadNonce((n) => n + 1);
+        }
+        return;
+      }
+      if (data.type !== 'kthx:error') {
         return;
       }
       const message =
@@ -349,7 +378,7 @@ export function ArtifactWorkbench({
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
-  }, [active?.site]);
+  }, [active?.site, active?.version]);
 
   if (!active) return null;
 
@@ -390,6 +419,28 @@ export function ArtifactWorkbench({
       setSaving(false);
       setConfirmDelete(false);
     }
+  };
+
+  const handleOpenExternal = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!me.person.id || typeof window === 'undefined') return;
+    const opener = window.open;
+    if (typeof opener !== 'function') return;
+    const tab = opener.call(window, '', '_blank');
+    if (!tab) return;
+    event.preventDefault();
+    tab.opener = null;
+    void api
+      .siteHandoff(active.site, {
+        personId: me.person.id,
+        personName: me.person.name,
+        next: '/',
+      })
+      .then((res) => {
+        tab.location.replace(res.url || active.url);
+      })
+      .catch(() => {
+        tab.location.replace(active.url);
+      });
   };
 
   return (
@@ -587,6 +638,7 @@ export function ArtifactWorkbench({
             href={active.url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={handleOpenExternal}
             className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-2 font-mono text-[11px] text-foreground hover:border-primary"
           >
             <span>Open</span>

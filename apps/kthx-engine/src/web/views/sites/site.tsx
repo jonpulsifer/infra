@@ -1,4 +1,5 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { type SiteView, siteStatusWord } from '../../../commands/views.ts';
 import { DefinitionGrid } from '../../components/object-explorer.tsx';
 import { SiteDot } from '../../components/status.tsx';
@@ -11,6 +12,7 @@ import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
+import { api } from '../mate/lib/api.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 
 type SiteRelease = SiteView['releases'][number];
@@ -75,17 +77,67 @@ function releaseColumns(site: SiteView): readonly Column<SiteRelease>[] {
   ];
 }
 
+export interface SitePrincipal {
+  readonly id?: string;
+  readonly displayName?: string;
+}
+
 export function SiteDetail({
   site,
   onReload,
   reloading = false,
+  principal = null,
 }: {
   readonly site: SiteView;
   readonly onReload?: () => void;
   readonly reloading?: boolean;
+  readonly principal?: SitePrincipal | null;
 }) {
   const href = appHref(site.url);
+  const [handoffHref, setHandoffHref] = useState<string | null>(null);
   const status = siteStatusWord(site);
+
+  useEffect(() => {
+    setHandoffHref(null);
+    if (!href || !principal?.id) return;
+    let cancelled = false;
+    void api
+      .siteHandoff(site.name, {
+        personId: principal.id,
+        personName: principal.displayName || principal.id,
+        next: '/',
+      })
+      .then((res) => {
+        if (!cancelled && res.url) setHandoffHref(res.url);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [href, site.name, principal?.id, principal?.displayName]);
+
+  const handleOpenExternal = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!href || !principal?.id || typeof window === 'undefined') return;
+    const opener = window.open;
+    if (typeof opener !== 'function') return;
+    const tab = opener.call(window, '', '_blank');
+    if (!tab) return;
+    event.preventDefault();
+    tab.opener = null;
+    void api
+      .siteHandoff(site.name, {
+        personId: principal.id,
+        personName: principal.displayName || principal.id,
+        next: '/',
+      })
+      .then((res) => {
+        tab.location.replace(res.url || href);
+      })
+      .catch(() => {
+        tab.location.replace(href);
+      });
+  };
+
   return (
     <Page width="reading">
       <PageHeader
@@ -95,7 +147,12 @@ export function SiteDetail({
         actions={
           href === null ? null : (
             <Button variant="outline" asChild>
-              <a href={href} target="_blank" rel="noopener noreferrer">
+              <a
+                href={handoffHref ?? href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleOpenExternal}
+              >
                 Open site{' '}
                 <ExternalLink aria-hidden="true" className="size-3.5" />
               </a>
@@ -211,9 +268,11 @@ export function SiteDetail({
 export function SiteScreen({
   name,
   onNavigate,
+  principal = null,
 }: {
   name: string;
   onNavigate: (path: string) => void;
+  principal?: SitePrincipal | null;
 }) {
   const read = useRead([['getSite', { name }]] as const, null, [name]);
 
@@ -251,6 +310,7 @@ export function SiteScreen({
       site={result.site}
       onReload={read.reload}
       reloading={read.pending}
+      principal={principal}
     />
   );
 }

@@ -22,7 +22,7 @@ configuration. On the apex the same bytes are at `/sdk.js`.
 ```js
 await kthx.ready; // resolves after GET /api/me; only kthx.me and kthx.site wait on it
 kthx.site; // {name, url}
-kthx.me; // {id} — a signed anonymous id, stable per browser per site
+kthx.me; // {id, person} — signed visitor id, plus {id, name} for household members (else null)
 
 const notes = kthx.db.collection('notes');
 await notes.create({ title: 'hi' }); // → {id, created_at, updated_at, etag, title}
@@ -45,11 +45,12 @@ await kthx.db.collections(); // → [{name, count}]
 
 const room = kthx.live.join('lobby');
 room.send({ hello: true });
-room.on('message', ({ from, data }) => {});
+room.on('message', ({ from, data, person }) => {});
 room.on('peers', (ids) => {}); // fires on join and after every reconnect
 room.on('join', (id) => {});
 room.on('leave', (id) => {});
 room.peers();
+room.peerInfo(id); // {id, name} | null for an authenticated household member
 room.leave();
 
 await kthx.ai.chat('summarise this'); // → string
@@ -108,7 +109,7 @@ The SDK is a convenience; the routes are the product. `<site>` is
 | Method | Path                          | Answers                                                                                   |
 | ------ | ----------------------------- | ----------------------------------------------------------------------------------------- |
 | GET    | `/api`                        | `{name, url, docs}`                                                                       |
-| GET    | `/api/me`                     | `{id, site}` — sets the visitor cookie                                                    |
+| GET    | `/api/me`                     | `{id, site, person?}` — sets the visitor cookie                                           |
 | GET    | `/api/db`                     | `{collections: [{name, count}]}`                                                          |
 | GET    | `/api/db/:collection`         | `{items}`; query `where`, `orderBy`, `limit`, `offset`                                    |
 | POST   | `/api/db/:collection/query`   | `{items}` or `{items, count}` with `count: true`                                          |
@@ -158,8 +159,8 @@ Websocket frames:
 c→s  {t:"sub",collection} {t:"unsub",collection}
      {t:"join",room} {t:"leave",room} {t:"send",room,data} {t:"ping"}
 s→c  {t:"create"|"update",collection,id,etag,doc?} {t:"delete",collection,id}
-     {t:"msg",room,from,data} {t:"join"|"leave",room,peer} {t:"peers",room,peers:[id]}
-     {t:"pong"}
+     {t:"msg",room,from,data,person?} {t:"join"|"leave",room,peer,person?}
+     {t:"peers",room,peers:[id],peerInfo?} {t:"pong"}
 ```
 
 ## Site files
