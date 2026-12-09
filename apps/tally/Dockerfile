@@ -24,7 +24,7 @@ COPY --from=pruner /app/out/full/ .
 RUN bun run --cwd apps/tally/web build \
   && test -f apps/tally/web/dist/index.html
 
-FROM python:3.15-slim-trixie@sha256:61aca6f3a67d6b3f77996c9fc0e370163fa6402857657f6de7f014ec681a66e9 AS python
+FROM python:3.15-slim-trixie@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381 AS python
 ENV PYTHONDONTWRITEBYTECODE=1 \
   PYTHONUNBUFFERED=1
 
