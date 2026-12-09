@@ -13,7 +13,7 @@ The site is the NixOS option `homelab.site`, declared in `nix/profiles/anchor.ni
 | --- | --- | --- |
 | `bootstrap` VLAN interface | Gives spore its `SPORE_BOOTSTRAP_IP`, tagged on `end0` | spore |
 | dnsmasq TFTP | Serves the signed iPXE, `talos/folly/ipxe-amd64-secureboot.efi`, from `/var/lib/tftpboot` | spore |
-| `netboot-not-allowed` links | Serve the same iPXE at `<mac>/netboot-not-allowed` for each MAC NetBox holds, the name Smee offers while `allowPXE` is off, for firmware that takes Smee's offer over UniFi's (riptide's does; shale's does not). Smee is off on spore, so nothing asks for them; [fleetd](../../apps/fleetd.md) still makes and removes them under `/var/lib/tftpboot` on each reconcile pass | spore |
+| `netboot-not-allowed` links | Serve the same iPXE at `<mac>/netboot-not-allowed` for each MAC NetBox holds, the name Smee offers while `allowPXE` is off, for firmware that takes Smee's offer over UniFi's (riptide's firmware does). Smee is off on spore, so nothing asks for them; [fleetd](../../apps/fleetd.md) still makes and removes them under `/var/lib/tftpboot` on each reconcile pass | spore |
 | nginx `talos-boot` | Serves the ISO, HookOS and fleet-boot on port 80 at `SPORE_BOOTSTRAP_IP` | spore |
 | HookOS syslog | rsyslog on UDP 514 at `SPORE_BOOTSTRAP_IP`, into spore's journal under the identifier `hookos` (`hookos-syslog.nix`). [Tinkerbell](tinkerbell.md#logs-and-pxe-state) says how to read it | spore |
 | `talos-boot-mirror` (the mirror) | Fetches and checks the release each hour | spore |

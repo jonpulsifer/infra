@@ -32,14 +32,6 @@ nodes:
     address: 10.3.0.10
     bmc: none
     disk_serial: "MJ7BN47031060B969"
-  shale:
-    model: hp-elitedesk-800-g2-dm-35w
-    serial: MXL6372537
-    class: worker-g2
-    switch_port: 4
-    address: 10.3.0.11
-    bmc: amt
-    disk_serial: "04082222U0024"
   riptide:
     model: hp-elitedesk-800-g5-desktop-mini
     serial: MXL0172Q6L
