@@ -8,10 +8,15 @@ import type { Instruments } from './metrics.ts';
 import { DEFAULT_PROFILE } from './profiles.ts';
 import { type SurfaceName, type ThreadRef, threadKey } from './surface.ts';
 import type {
+  MemberStore,
+  SpaceId,
   ThreadListFilter,
+  ThreadMember,
+  ThreadMemberRole,
   ThreadRow,
   ThreadRowPatch,
   ThreadStore,
+  ThreadVisibility,
   TurnMark,
 } from './thread-store.ts';
 import type { ThreadTopic } from './thread-topic.ts';
@@ -292,6 +297,24 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     CREATE INDEX mate_thread_artifacts_pinned ON mate_thread_artifacts (pinned_to_ops, updated_at)
       WHERE pinned_to_ops = TRUE`,
   ],
+  [
+    20,
+    `ALTER TABLE mate_threads ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';
+    ALTER TABLE mate_threads ADD COLUMN space_id TEXT NULL;
+    CREATE TABLE mate_thread_members (
+      thread_key TEXT COLLATE "C" NOT NULL
+        REFERENCES mate_threads(key) ON DELETE CASCADE,
+      person_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      added_by TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (thread_key, person_id)
+    );
+    CREATE INDEX mate_thread_members_person ON mate_thread_members (person_id, thread_key);
+    ALTER TABLE mate_web_messages ADD COLUMN author_id TEXT NULL;
+    ALTER TABLE mate_web_messages ADD COLUMN author_name TEXT NULL;
+    ALTER TABLE mate_web_messages ADD COLUMN kind TEXT NULL`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -335,6 +358,8 @@ interface Row {
   model: string | null;
   topic: ThreadTopic | null;
   person: string | null;
+  visibility?: string | null;
+  space_id?: string | null;
   created_at: string | number;
   updated_at: string | number;
 }
@@ -345,6 +370,16 @@ function int(value: string | number, column: string): number {
     throw new Error(`mate_threads.${column} is not a safe integer: ${value}`);
   }
   return number;
+}
+
+function asVisibility(raw: string | null | undefined): ThreadVisibility {
+  if (raw === 'household' || raw === 'space') return raw;
+  return 'private';
+}
+
+function asSpace(raw: string | null | undefined): SpaceId | null {
+  if (raw === 'ops' || raw === 'household') return raw;
+  return null;
 }
 
 function toRow(row: Row): ThreadRow {
@@ -378,6 +413,8 @@ function toRow(row: Row): ThreadRow {
     model: row.model,
     ...(row.topic ? { topic: row.topic } : {}),
     person: row.person,
+    visibility: asVisibility(row.visibility),
+    spaceId: asSpace(row.space_id),
     createdAt: int(row.created_at, 'created_at'),
     updatedAt: int(row.updated_at, 'updated_at'),
   };
@@ -395,6 +432,8 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
     set.workspace_reset = patch.workspaceReset;
   }
   if (patch.turns !== undefined) set.turns = patch.turns;
+  if (patch.visibility !== undefined) set.visibility = patch.visibility;
+  if (patch.spaceId !== undefined) set.space_id = patch.spaceId;
   if (patch.turn !== undefined) {
     const turn = patch.turn;
     set.turn_asker = turn?.asker ?? null;
@@ -442,14 +481,20 @@ export class PostgresThreadStore implements ThreadStore {
     profile: string,
     person: string,
     model: string | null = null,
+    opts?: {
+      readonly visibility?: ThreadVisibility;
+      readonly spaceId?: SpaceId | null;
+    },
   ): Promise<boolean> {
     const key = threadKey(ref);
     const now = this.clock.now();
+    const visibility = opts?.visibility ?? 'private';
+    const spaceId = opts?.spaceId ?? null;
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, model, created_at, updated_at)
+        session_id, profile, person, model, visibility, space_id, created_at, updated_at)
       VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
-        ${key}, ${profile}, ${person}, ${model}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${model}, ${visibility}, ${spaceId}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
     `;
@@ -591,6 +636,10 @@ export class MemoryThreadStore implements ThreadStore {
     profile: string,
     person: string,
     model: string | null = null,
+    opts?: {
+      readonly visibility?: ThreadVisibility;
+      readonly spaceId?: SpaceId | null;
+    },
   ): Promise<boolean> {
     const key = threadKey(ref);
     if (this.rows.has(key)) return false;
@@ -608,6 +657,8 @@ export class MemoryThreadStore implements ThreadStore {
       profile,
       model,
       person,
+      visibility: opts?.visibility ?? 'private',
+      spaceId: opts?.spaceId ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -753,4 +804,165 @@ export function isStoreUnavailable(error: unknown): boolean {
     if (code && CONNECTION_CODES.has(code)) return true;
   }
   return false;
+}
+
+interface MemberRow {
+  thread_key: string;
+  person_id: string;
+  role: string;
+  added_by: string;
+  created_at: string | number;
+}
+
+function asMemberRole(raw: string): ThreadMemberRole {
+  if (raw === 'owner' || raw === 'editor') return raw;
+  return 'viewer';
+}
+
+function toMember(row: MemberRow): ThreadMember {
+  return {
+    threadKey: row.thread_key,
+    personId: row.person_id,
+    role: asMemberRole(row.role),
+    addedBy: row.added_by,
+    createdAt: Number(row.created_at),
+  };
+}
+
+export class PostgresMemberStore implements MemberStore {
+  constructor(
+    private readonly sql: SQL,
+    private readonly clock: Clock = systemClock,
+  ) {}
+
+  async listForThread(threadKey: string): Promise<ThreadMember[]> {
+    const rows = (await this.sql`
+      SELECT * FROM mate_thread_members
+      WHERE thread_key = ${threadKey}
+      ORDER BY created_at, person_id
+    `) as MemberRow[];
+    return rows.map(toMember);
+  }
+
+  async get(
+    threadKey: string,
+    personId: string,
+  ): Promise<ThreadMember | undefined> {
+    const [row] = (await this.sql`
+      SELECT * FROM mate_thread_members
+      WHERE thread_key = ${threadKey} AND person_id = ${personId}
+    `) as MemberRow[];
+    return row ? toMember(row) : undefined;
+  }
+
+  async listThreadsForPerson(personId: string): Promise<ThreadMember[]> {
+    const rows = (await this.sql`
+      SELECT * FROM mate_thread_members
+      WHERE person_id = ${personId}
+    `) as MemberRow[];
+    return rows.map(toMember);
+  }
+
+  async upsert(input: {
+    threadKey: string;
+    personId: string;
+    role: ThreadMemberRole;
+    addedBy: string;
+  }): Promise<ThreadMember> {
+    const now = this.clock.now();
+    const [row] = (await this.sql`
+      INSERT INTO mate_thread_members (thread_key, person_id, role, added_by, created_at)
+      VALUES (${input.threadKey}, ${input.personId}, ${input.role}, ${input.addedBy}, ${now})
+      ON CONFLICT (thread_key, person_id) DO UPDATE SET
+        role = ${input.role},
+        added_by = ${input.addedBy}
+      RETURNING *
+    `) as MemberRow[];
+    return toMember(row!);
+  }
+
+  async remove(threadKey: string, personId: string): Promise<boolean> {
+    const rows = await this.sql`
+      DELETE FROM mate_thread_members
+      WHERE thread_key = ${threadKey} AND person_id = ${personId}
+      RETURNING person_id
+    `;
+    return rows.length > 0;
+  }
+
+  async countByThreads(
+    threadKeys: readonly string[],
+  ): Promise<Map<string, number>> {
+    if (threadKeys.length === 0) return new Map();
+    const rows = (await this.sql`
+      SELECT thread_key, COUNT(*)::int AS count
+      FROM mate_thread_members
+      WHERE thread_key IN ${this.sql([...threadKeys])}
+      GROUP BY thread_key
+    `) as { thread_key: string; count: number }[];
+    return new Map(rows.map((r) => [r.thread_key, Number(r.count)]));
+  }
+}
+
+export class MemoryMemberStore implements MemberStore {
+  private readonly rows = new Map<string, ThreadMember>();
+
+  constructor(private readonly clock: Clock = systemClock) {}
+
+  private key(threadKey: string, personId: string): string {
+    return `${threadKey}\0${personId}`;
+  }
+
+  async listForThread(threadKey: string): Promise<ThreadMember[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.threadKey === threadKey)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  async get(
+    threadKey: string,
+    personId: string,
+  ): Promise<ThreadMember | undefined> {
+    return this.rows.get(this.key(threadKey, personId));
+  }
+
+  async listThreadsForPerson(personId: string): Promise<ThreadMember[]> {
+    return [...this.rows.values()].filter((row) => row.personId === personId);
+  }
+
+  async upsert(input: {
+    threadKey: string;
+    personId: string;
+    role: ThreadMemberRole;
+    addedBy: string;
+  }): Promise<ThreadMember> {
+    const k = this.key(input.threadKey, input.personId);
+    const existing = this.rows.get(k);
+    const next: ThreadMember = {
+      threadKey: input.threadKey,
+      personId: input.personId,
+      role: input.role,
+      addedBy: input.addedBy,
+      createdAt: existing?.createdAt ?? this.clock.now(),
+    };
+    this.rows.set(k, next);
+    return next;
+  }
+
+  async remove(threadKey: string, personId: string): Promise<boolean> {
+    return this.rows.delete(this.key(threadKey, personId));
+  }
+
+  async countByThreads(
+    threadKeys: readonly string[],
+  ): Promise<Map<string, number>> {
+    const wanted = new Set(threadKeys);
+    const counts = new Map<string, number>();
+    for (const row of this.rows.values()) {
+      if (wanted.has(row.threadKey)) {
+        counts.set(row.threadKey, (counts.get(row.threadKey) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
 }

@@ -28,9 +28,17 @@ import type {
 } from './site-tools.ts';
 import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
+import { MemoryMemberStore } from './store.ts';
 import type { Inbound, Surface, SurfaceListener } from './surface.ts';
 import { threadKey } from './surface.ts';
-import type { ThreadRow, ThreadStore } from './thread-store.ts';
+import type {
+  MemberStore,
+  SpaceId,
+  ThreadMemberRole,
+  ThreadRow,
+  ThreadStore,
+  ThreadVisibility,
+} from './thread-store.ts';
 import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import {
@@ -42,7 +50,13 @@ import type { RepoReader } from './wakes.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
 import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
-import { TALK_PATH, talkHandlers, type WebCalls } from './web-call.ts';
+import {
+  type CallMode,
+  type CallPeer,
+  TALK_PATH,
+  talkHandlers,
+  type WebCalls,
+} from './web-call.ts';
 import { imageBytes, UploadImage, type WebImage } from './web-image.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
@@ -87,6 +101,7 @@ export interface WebCore {
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
   readonly artifacts?: ArtifactStore | null;
+  readonly members?: MemberStore | null;
   readonly kthxSites?: KthxSitesClient | null;
   readonly kthxPublicZone?: string;
 }
@@ -103,6 +118,7 @@ export interface WebApiDeps extends WebCore {
   readonly pingMs?: number;
   readonly defaultVoice?: () => boolean;
   readonly archive?: WebArchive;
+  readonly webCalls?: WebCalls | null;
 }
 
 export function busy(
@@ -123,6 +139,13 @@ export type ThreadView = {
   state: 'idle' | 'queued' | 'running' | 'closed';
   updatedAt: string;
   source?: 'slack' | 'discord';
+  visibility?: ThreadVisibility;
+  spaceId?: SpaceId | null;
+  ownerId?: string | null;
+  role?: ThreadMemberRole;
+  canDrive?: boolean;
+  memberCount?: number;
+  callPeers?: CallPeer[];
 };
 
 const Attachment = z.strictObject({
@@ -135,11 +158,33 @@ const Post = z.strictObject({
   text: z.string().max(TEXT_MAX),
   attachments: z.array(Attachment).max(ATTACHMENTS_MAX).optional(),
   image: UploadImage.optional(),
+  kind: z.enum(['prompt', 'note']).optional(),
+  triggerAgent: z.boolean().optional(),
 });
 
 const Create = Post.extend({
   profile: z.string().optional(),
   model: z.string().optional(),
+  visibility: z.enum(['private', 'household', 'space']).optional(),
+  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+});
+
+const ThreadPatchBody = z.strictObject({
+  visibility: z.enum(['private', 'household', 'space']).optional(),
+  spaceId: z.enum(['ops', 'household']).nullable().optional(),
+});
+
+const MemberPutBody = z.strictObject({
+  personId: z.string().min(1),
+  role: z.enum(['editor', 'viewer']).optional(),
+});
+
+const ForkBody = z.strictObject({
+  profile: z.string().optional(),
+});
+
+const TypingBody = z.strictObject({
+  typing: z.boolean(),
 });
 
 const PauseBody = z.strictObject({
@@ -276,7 +321,9 @@ function v4(raw: string): number | null {
 }
 
 function frame(event: WebEvent): string {
-  return `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
+  return event.id > 0
+    ? `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`
+    : `event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
 export function fromMate(request: Request): boolean {
@@ -289,18 +336,30 @@ export function fromMate(request: Request): boolean {
 }
 
 const IMAGE_PATH = /^\/api\/threads\/([0-9a-f-]{36})\/images\/(\d{1,15})$/i;
-const THREAD_PATH = /^\/api\/threads\/([^/]+)\/(messages|stop|events)$/;
+const THREAD_PATH =
+  /^\/api\/threads\/([^/]+)\/(messages|stop|events|fork|typing)$/;
+const THREAD_SINGLE_PATH = /^\/api\/threads\/([^/]+)$/;
+const THREAD_MEMBERS_PATH = /^\/api\/threads\/([^/]+)\/members$/;
+const THREAD_MEMBER_PATH = /^\/api\/threads\/([^/]+)\/members\/([^/]+)$/;
 const THREAD_ARTIFACTS_PATH = /^\/api\/threads\/([^/]+)\/artifacts$/;
 const THREAD_ARTIFACT_PATH = /^\/api\/threads\/([^/]+)\/artifacts\/([^/]+)$/;
 const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 
+interface ThreadAccess {
+  readonly row: ThreadRow;
+  readonly role: ThreadMemberRole;
+  readonly canDrive: boolean;
+}
+
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
+  private readonly members: MemberStore;
   private warned = false;
   private stopped = false;
 
   constructor(private readonly deps: WebApiDeps) {
     this.profiles = deps.profiles ?? PROFILES;
+    this.members = deps.members ?? new MemoryMemberStore(deps.clock);
   }
 
   stop(): void {
@@ -332,6 +391,16 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/people' && method === 'GET') {
+        return json({
+          people: this.deps.people.list().map((p) => ({
+            id: p.id,
+            name: p.name,
+            profile: p.profile,
+            admin: this.deps.admin?.isAdmin(p) ?? p.admin ?? false,
+          })),
+        });
+      }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
       }
@@ -370,7 +439,7 @@ export class WebApi {
         const [, encoded = ''] = threadArtifacts;
         const id = decodeSegment(encoded);
         if (id === null) return failed(404, 'no such thread');
-        const row = await this.owned(who, id);
+        const { row } = await this.accessible(who, id);
         const artifacts = await (this.deps.artifacts?.listForThread(row.key) ??
           []);
         return json({
@@ -384,18 +453,41 @@ export class WebApi {
         const site = decodeSegment(encodedSite);
         if (id === null || site === null)
           return failed(404, 'no such artifact');
-        const row = await this.owned(who, id);
+        const access = await this.accessible(who, id);
+        if (!access.canDrive) {
+          return failed(403, 'you do not have edit permission on this thread');
+        }
         if (method === 'PATCH') {
-          return await this.patchArtifact(who, row, site, request);
+          return await this.patchArtifact(who, access.row, site, request);
         }
         if (method === 'DELETE') {
-          return await this.deleteArtifact(who, row, site);
+          return await this.deleteArtifact(who, access.row, site);
         }
+      }
+      const threadMembers = THREAD_MEMBERS_PATH.exec(pathname);
+      if (threadMembers) {
+        const [, encoded = ''] = threadMembers;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const access = await this.accessible(who, id);
+        if (method === 'GET') return await this.listMembers(access);
+        if (method === 'POST')
+          return await this.addMember(who, access, request);
+      }
+      const threadMember = THREAD_MEMBER_PATH.exec(pathname);
+      if (threadMember && method === 'DELETE') {
+        const [, encodedThread = '', encodedPerson = ''] = threadMember;
+        const id = decodeSegment(encodedThread);
+        const personId = decodeSegment(encodedPerson);
+        if (id === null || personId === null)
+          return failed(404, 'no such member');
+        const access = await this.accessible(who, id);
+        return await this.removeMember(who, access, personId);
       }
       const imagePath = IMAGE_PATH.exec(pathname);
       if (method === 'GET' && imagePath) {
         const [, thread = '', id = ''] = imagePath;
-        await this.owned(who, thread);
+        await this.accessible(who, thread);
         const image = await this.deps.messages.image(thread, id);
         const bytes = image && imageBytes(image);
         if (!image || !bytes) return failed(404, 'no such image');
@@ -416,10 +508,16 @@ export class WebApi {
         } catch {
           return failed(404, 'no such thread');
         }
-        const row =
-          id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)
-            ? await this.ownedArchive(who, id)
-            : await this.owned(who, id);
+        const isArchive =
+          id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id);
+        const access = isArchive
+          ? {
+              row: await this.ownedArchive(who, id),
+              role: 'owner' as ThreadMemberRole,
+              canDrive: true,
+            }
+          : await this.accessible(who, id);
+        const { row } = access;
         if (
           row.ref.surface !== 'web' &&
           (action !== 'messages' ||
@@ -433,15 +531,34 @@ export class WebApi {
         if (action === 'messages' && method === 'POST') {
           return row.ref.surface === 'slack'
             ? await this.replySlack(who, row, request)
-            : await this.reply(who, row, request);
+            : await this.reply(who, access, request);
         }
         if (action === 'stop' && method === 'POST') {
+          if (!access.canDrive) {
+            return failed(403, 'viewer access cannot stop turns');
+          }
           await this.deps.threads.onStop(row.key, who.id, async () => {});
           return json({}, 202);
         }
         if (action === 'events' && method === 'GET') {
-          return this.events(id, request);
+          return await this.events(row, who, request);
         }
+        if (action === 'fork' && method === 'POST') {
+          return await this.forkThread(who, row, request);
+        }
+        if (action === 'typing' && method === 'POST') {
+          const body = await this.body(request, TypingBody);
+          this.deps.surface.setTyping(row.ref.id, who, body.typing);
+          return json({ ok: true });
+        }
+      }
+      const singleThread = THREAD_SINGLE_PATH.exec(pathname);
+      if (singleThread && method === 'PATCH') {
+        const [, encoded = ''] = singleThread;
+        const id = decodeSegment(encoded);
+        if (id === null) return failed(404, 'no such thread');
+        const access = await this.accessible(who, id);
+        return await this.patchThread(who, access, request);
       }
       return failed(404, 'no such route');
     } catch (error) {
@@ -595,18 +712,78 @@ export class WebApi {
     });
   }
 
+  private accessForRow(
+    person: PersonEntry,
+    row: ThreadRow,
+    membership?: { readonly role: ThreadMemberRole },
+  ): ThreadAccess | null {
+    const isOwner = row.person === person.id;
+    const vis = row.visibility ?? 'private';
+    const isAutomation =
+      row.profile === 'custodian' || row.profile === 'dreamer';
+    if (
+      !isOwner &&
+      !membership &&
+      !isAutomation &&
+      vis !== 'household' &&
+      vis !== 'space'
+    ) {
+      return null;
+    }
+    const threadProfile = this.profiles.get(row.profile);
+    const ceiling = this.profiles.get(person.profile);
+    const ceilingOk = Boolean(
+      threadProfile?.mode === 'interactive' &&
+        ceiling &&
+        grantsWithin(threadProfile.grants, ceiling.grants),
+    );
+    const rawRole: ThreadMemberRole = isOwner
+      ? 'owner'
+      : membership
+        ? membership.role
+        : ceilingOk
+          ? 'editor'
+          : 'viewer';
+    const role: ThreadMemberRole =
+      !ceilingOk && rawRole !== 'owner' ? 'viewer' : rawRole;
+    const canDrive =
+      row.ref.surface === 'web' &&
+      (role === 'owner' || role === 'editor') &&
+      ceilingOk;
+    return { row, role, canDrive };
+  }
+
   private async list(person: PersonEntry): Promise<Response> {
-    const rows = await this.deps.rows.list({
-      surface: 'web',
-      person: person.id,
-    });
-    const firsts = await this.deps.messages.firsts(rows.map((r) => r.ref.id));
-    const views = rows.map((row) => {
+    const [allWeb, personMemberships] = await Promise.all([
+      this.deps.rows.list({ surface: 'web' }),
+      this.members.listThreadsForPerson(person.id),
+    ]);
+    const membershipByKey = new Map(
+      personMemberships.map((m) => [m.threadKey, m]),
+    );
+    const accessible: { row: ThreadRow; access: ThreadAccess }[] = [];
+    for (const row of allWeb) {
+      const access = this.accessForRow(
+        person,
+        row,
+        membershipByKey.get(row.key),
+      );
+      if (access) accessible.push({ row, access });
+    }
+    const [firsts, counts] = await Promise.all([
+      this.deps.messages.firsts(accessible.map(({ row }) => row.ref.id)),
+      this.members.countByThreads(accessible.map(({ row }) => row.key)),
+    ]);
+    const views = accessible.map(({ row, access }) => {
       const first = firsts.get(row.ref.id) ?? '';
       const pending = this.queueTopic(row, first, () =>
         this.deps.messages.page(row.ref.id, { limit: 8 }),
       );
-      return this.view(row, first, pending);
+      return this.view(row, first, pending, {
+        role: access.role,
+        canDrive: access.canDrive,
+        memberCount: counts.get(row.key) ?? 0,
+      });
     });
     if (this.deps.discordCalls) {
       const calls = (
@@ -694,7 +871,17 @@ export class WebApi {
     );
   }
 
-  private view(row: ThreadRow, first: string, pending = false): ThreadView {
+  private view(
+    row: ThreadRow,
+    first: string,
+    pending = false,
+    access?: {
+      readonly role?: ThreadMemberRole;
+      readonly canDrive?: boolean;
+      readonly memberCount?: number;
+    },
+  ): ThreadView {
+    const callPeers = this.deps.webCalls?.peersFor(row.ref.id) ?? [];
     return {
       id: row.ref.id,
       title:
@@ -709,6 +896,21 @@ export class WebApi {
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
       updatedAt: new Date(row.updatedAt).toISOString(),
+      ...(row.ref.surface === 'web'
+        ? {
+            visibility: row.visibility ?? 'private',
+            spaceId: row.spaceId ?? null,
+            ownerId: row.person,
+            ...(access?.role ? { role: access.role } : {}),
+            ...(access?.canDrive !== undefined
+              ? { canDrive: access.canDrive }
+              : {}),
+            ...(access?.memberCount !== undefined
+              ? { memberCount: access.memberCount }
+              : {}),
+          }
+        : {}),
+      ...(callPeers.length > 0 ? { callPeers } : {}),
     };
   }
 
@@ -760,6 +962,12 @@ export class WebApi {
     if (this.stopped) throw new Refusal(503, 'mate is restarting');
     const body = await this.body(request, Create);
     checkFiles(body);
+    const spaceId = body.spaceId ?? null;
+    const visibility: ThreadVisibility =
+      body.visibility ?? (spaceId ? 'space' : 'private');
+    if (visibility === 'space' && !spaceId) {
+      throw new Refusal(400, 'spaceId is required when visibility is space');
+    }
     const tag = profileTag(body.text);
     if (body.profile && tag && tag.id !== body.profile) {
       throw new Refusal(
@@ -767,51 +975,112 @@ export class WebApi {
         `the message asks for +${tag.id} and the body for ${body.profile}`,
       );
     }
-    const { profile, refusal } = this.choose(
-      person,
-      body.profile ?? tag?.id ?? null,
-    );
+    let askedProfile = body.profile ?? tag?.id ?? null;
+    if (
+      !askedProfile &&
+      (visibility === 'space' || visibility === 'household')
+    ) {
+      const builder = this.profiles.get('builder');
+      const ceiling = this.profiles.get(person.profile);
+      if (builder && ceiling && grantsWithin(builder.grants, ceiling.grants)) {
+        askedProfile = 'builder';
+      }
+    }
+    const { profile, refusal } = this.choose(person, askedProfile);
     const id = crypto.randomUUID();
     const ref = webRef(id);
     if (body.model && !(this.deps.models ?? []).includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }
-    await this.deps.rows.create(ref, profile, person.id, body.model);
+    await this.deps.rows.create(ref, profile, person.id, body.model, {
+      visibility,
+      spaceId: visibility === 'space' ? spaceId : null,
+    });
     const content = withFiles(body);
     const message = await this.deps.surface.store(id, {
       role: 'user',
       author: person.id,
+      authorId: person.id,
+      authorName: person.name,
+      kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
     });
     this.deps.metrics.webMessage(person.id, 'thread');
+    const shared = visibility !== 'private';
+    const llmText =
+      shared && content ? `[${person.name}]: ${content}` : content;
     if (refusal) await this.deps.surface.post(ref, refusal);
-    else await this.deliver(person, id, message, content, body.image);
+    else await this.deliver(person, id, message, llmText, body.image);
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
     return json(
-      { thread: this.view(row, content || (body.image ? 'Screenshot' : '')) },
+      {
+        thread: this.view(
+          row,
+          content || (body.image ? 'Screenshot' : ''),
+          false,
+          {
+            role: 'owner',
+            canDrive: true,
+            memberCount: 0,
+          },
+        ),
+      },
       201,
     );
   }
 
   private async reply(
     person: PersonEntry,
-    row: ThreadRow,
+    access: ThreadAccess,
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'mate is restarting');
     const body = await this.body(request, Post);
     checkFiles(body);
     const content = withFiles(body);
+    const { row } = access;
+    const isNote = body.kind === 'note' || body.triggerAgent === false;
+    if (isNote) {
+      const message = await this.deps.surface.store(row.ref.id, {
+        role: 'user',
+        author: person.id,
+        authorId: person.id,
+        authorName: person.name,
+        kind: 'note',
+        text: content,
+        ...(body.image ? { image: body.image } : {}),
+      });
+      this.deps.surface.setTyping(row.ref.id, person, false);
+      return json({ message }, 202);
+    }
+    if (!access.canDrive && access.role !== 'owner') {
+      throw new Refusal(
+        403,
+        'this thread runs outside your profile ceiling or you have viewer access',
+      );
+    }
+    const membersCount =
+      (await this.members.countByThreads([row.key])).get(row.key) ?? 0;
+    const isShared =
+      (row.visibility ?? 'private') !== 'private' ||
+      membersCount > 0 ||
+      row.person !== person.id;
     const message = await this.deps.surface.store(row.ref.id, {
       role: 'user',
       author: person.id,
+      authorId: person.id,
+      authorName: person.name,
+      kind: 'prompt',
       text: content,
       ...(body.image ? { image: body.image } : {}),
     });
+    this.deps.surface.setTyping(row.ref.id, person, false);
     this.deps.metrics.webMessage(person.id, 'reply');
-    await this.deliver(person, row.ref.id, message, content, body.image);
+    const llmText =
+      isShared && content ? `[${person.name}]: ${content}` : content;
+    await this.deliver(person, row.ref.id, message, llmText, body.image);
     return json({ message }, 202);
   }
 
@@ -904,6 +1173,7 @@ export class WebApi {
       thread: string,
       voiceProfile: VoiceProfile | null,
       history: readonly Turn[],
+      mode: CallMode,
     ) => Response | undefined,
   ): Promise<Response | undefined> {
     const who = await this.identify(request, server);
@@ -920,12 +1190,21 @@ export class WebApi {
       const voiceProfile = params.get('voiceProfile');
       if (voiceProfile !== null && !isVoiceProfile(voiceProfile))
         return failed(400, 'invalid voice profile');
+      const modeParam = params.get('mode');
+      const mode: CallMode = modeParam === 'listen' ? 'listen' : 'talk';
       const raw = params.get('thread');
       if (raw && !/^[0-9a-f-]{36}$/i.test(raw))
         return failed(400, 'invalid thread');
       let thread = raw;
-      if (thread) await this.owned(who, thread);
-      else {
+      if (thread) {
+        const access = await this.accessible(who, thread);
+        if (mode === 'talk' && !access.canDrive) {
+          throw new Refusal(
+            403,
+            'viewer access can listen in on this call only',
+          );
+        }
+      } else {
         thread = crypto.randomUUID();
         await this.deps.rows.create(webRef(thread), who.profile, who.id);
       }
@@ -936,6 +1215,7 @@ export class WebApi {
               (line) =>
                 line.text.trim() &&
                 line.role !== 'notice' &&
+                line.kind !== 'note' &&
                 (line.role !== 'user' || line.author === who.id),
             )
             .map((line) => ({
@@ -943,7 +1223,7 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
-      return upgrade(who, thread, voiceProfile, history);
+      return upgrade(who, thread, voiceProfile, history, mode);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -970,12 +1250,216 @@ export class WebApi {
     return row;
   }
 
-  private async owned(person: PersonEntry, id: string): Promise<ThreadRow> {
+  private async accessible(
+    person: PersonEntry,
+    id: string,
+  ): Promise<ThreadAccess> {
     const row = await this.deps.rows.get(threadKey(webRef(id)));
-    if (!row || row.person !== person.id) {
-      throw new Refusal(404, 'no such thread');
+    if (!row) throw new Refusal(404, 'no such thread');
+    const membership = await this.members.get(row.key, person.id);
+    const access = this.accessForRow(person, row, membership);
+    if (!access) throw new Refusal(404, 'no such thread');
+    return access;
+  }
+
+  private async patchThread(
+    person: PersonEntry,
+    access: ThreadAccess,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
+    if (access.role !== 'owner' && !isAdmin) {
+      throw new Refusal(403, 'only the thread owner can change sharing');
     }
-    return row;
+    const patch = await this.body(request, ThreadPatchBody);
+    const nextVis =
+      patch.visibility ??
+      (patch.spaceId ? 'space' : (access.row.visibility ?? 'private'));
+    const nextSpace =
+      nextVis === 'space'
+        ? (patch.spaceId ?? access.row.spaceId ?? null)
+        : null;
+    if (nextVis === 'space' && !nextSpace) {
+      throw new Refusal(400, 'spaceId is required for space visibility');
+    }
+    await this.deps.rows.patch(access.row.key, {
+      visibility: nextVis,
+      spaceId: nextSpace,
+    });
+    const updated = await this.deps.rows.get(access.row.key);
+    if (!updated) throw new Refusal(404, 'no such thread');
+    const first =
+      (await this.deps.messages.firsts([updated.ref.id])).get(updated.ref.id) ??
+      '';
+    const counts = await this.members.countByThreads([updated.key]);
+    return json({
+      thread: this.view(updated, first, false, {
+        role: access.role,
+        canDrive: access.canDrive,
+        memberCount: counts.get(updated.key) ?? 0,
+      }),
+    });
+  }
+
+  private async listMembers(access: ThreadAccess): Promise<Response> {
+    const members = await this.members.listForThread(access.row.key);
+    const owner = access.row.person
+      ? this.deps.people.get(access.row.person)
+      : undefined;
+    return json({
+      owner: owner
+        ? { id: owner.id, name: owner.name, profile: owner.profile }
+        : null,
+      members: members.map((m) => {
+        const entry = this.deps.people.get(m.personId);
+        return {
+          personId: m.personId,
+          name: entry?.name ?? m.personId,
+          profile: entry?.profile ?? null,
+          role: m.role,
+          addedBy: m.addedBy,
+        };
+      }),
+      role: access.role,
+      canDrive: access.canDrive,
+    });
+  }
+
+  private async addMember(
+    person: PersonEntry,
+    access: ThreadAccess,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
+    if (access.role !== 'owner' && !isAdmin) {
+      throw new Refusal(403, 'only the thread owner can invite members');
+    }
+    const body = await this.body(request, MemberPutBody);
+    const target = this.deps.people.get(body.personId);
+    if (!target) throw new Refusal(404, 'no such person');
+    if (target.id === access.row.person) {
+      throw new Refusal(400, 'the owner already has access');
+    }
+    const threadProfile = this.profiles.get(access.row.profile);
+    const targetCeiling = this.profiles.get(target.profile);
+    const ceilingOk = Boolean(
+      threadProfile?.mode === 'interactive' &&
+        targetCeiling &&
+        grantsWithin(threadProfile.grants, targetCeiling.grants),
+    );
+    const requested = body.role ?? 'editor';
+    const role: ThreadMemberRole = ceilingOk ? requested : 'viewer';
+    const member = await this.members.upsert({
+      threadKey: access.row.key,
+      personId: target.id,
+      role,
+      addedBy: person.id,
+    });
+    return json({
+      member: {
+        personId: member.personId,
+        name: target.name,
+        profile: target.profile,
+        role: member.role,
+        addedBy: member.addedBy,
+      },
+    });
+  }
+
+  private async removeMember(
+    person: PersonEntry,
+    access: ThreadAccess,
+    personId: string,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
+    if (access.role !== 'owner' && !isAdmin && person.id !== personId) {
+      throw new Refusal(403, 'only the thread owner can remove members');
+    }
+    const removed = await this.members.remove(access.row.key, personId);
+    if (!removed) throw new Refusal(404, 'no such member');
+    return json({ deleted: true, personId });
+  }
+
+  private async forkThread(
+    person: PersonEntry,
+    source: ThreadRow,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const raw = await request.text();
+    let parsedJson: unknown = {};
+    if (raw.trim()) {
+      try {
+        parsedJson = JSON.parse(raw);
+      } catch {
+        throw new Refusal(400, 'the body is not JSON');
+      }
+    }
+    const parsed = ForkBody.safeParse(parsedJson);
+    if (!parsed.success) {
+      throw new Refusal(400, 'invalid fork request');
+    }
+    const builder = this.profiles.get('builder');
+    const ceiling = this.profiles.get(person.profile);
+    const defaultProfile =
+      builder && ceiling && grantsWithin(builder.grants, ceiling.grants)
+        ? 'builder'
+        : person.profile;
+    const { profile } = this.choose(
+      person,
+      parsed.data.profile ?? defaultProfile,
+    );
+    const id = crypto.randomUUID();
+    const ref = webRef(id);
+    await this.deps.rows.create(ref, profile, person.id, source.model, {
+      visibility: 'private',
+      spaceId: null,
+    });
+    const history = (
+      await this.deps.messages.page(source.ref.id, { limit: 40 })
+    ).reverse();
+    let firstTitle = '';
+    for (const msg of history) {
+      if (!firstTitle && msg.role === 'user') firstTitle = msg.text;
+      await this.deps.messages.add(id, {
+        role: msg.role,
+        author: msg.author,
+        ...(msg.authorId ? { authorId: msg.authorId } : {}),
+        ...(msg.authorName ? { authorName: msg.authorName } : {}),
+        ...(msg.kind ? { kind: msg.kind } : {}),
+        text: msg.text,
+        tools: msg.tools,
+        steps: msg.steps,
+        outcome: msg.outcome,
+      });
+    }
+    if (this.deps.artifacts) {
+      const bound = await this.deps.artifacts.listForThread(source.key);
+      for (const art of bound) {
+        await this.deps.artifacts.upsertOnWrite({
+          threadKey: threadKey(ref),
+          siteName: art.siteName,
+          title: art.title,
+          visibility: art.visibility,
+          createdBy: art.createdBy,
+        });
+      }
+    }
+    const created = await this.deps.rows.get(threadKey(ref));
+    if (!created) throw new Error('forked thread has no row');
+    return json(
+      {
+        thread: this.view(created, firstTitle || 'Forked thread', false, {
+          role: 'owner',
+          canDrive: true,
+          memberCount: 0,
+        }),
+      },
+      201,
+    );
   }
 
   private artifactView(artifact: ThreadArtifact) {
@@ -1114,16 +1598,25 @@ export class WebApi {
     return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
 
-  private events(id: string, request: Request): Response {
+  private async events(
+    row: ThreadRow,
+    person: PersonEntry,
+    request: Request,
+  ): Promise<Response> {
+    const id = row.ref.id;
     const { clock } = this.deps;
     const bus = this.deps.surface.bus(id);
     const header = request.headers.get('last-event-id');
     const encoder = new TextEncoder();
+    const shared =
+      (row.visibility ?? 'private') !== 'private' ||
+      (await this.members.countByThreads([row.key])).get(row.key)! > 0;
     let cleanup = () => {};
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {
         let ping: Handle | null = null;
         let unlisten = () => {};
+        let unwatch = () => {};
         let open = true;
         const write = (text: string) => {
           if (!open) return;
@@ -1137,6 +1630,7 @@ export class WebApi {
           if (!open) return;
           open = false;
           unlisten();
+          unwatch();
           if (ping) clock.cancel(ping);
         };
         const tick = () => {
@@ -1159,6 +1653,7 @@ export class WebApi {
           `event: state\ndata: ${JSON.stringify({ busy: busy(this.deps.threads, id) })}\n\n`,
         );
         unlisten = bus.listen((event) => write(frame(event)));
+        unwatch = this.deps.surface.watchPresence(id, person, shared);
         ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         request.signal.addEventListener('abort', () => cleanup());
       },
@@ -1282,6 +1777,7 @@ export function webSide(options: WebSideOptions): WebSide {
         clock,
         log,
         metrics,
+        webCalls: handlers.calls,
         defaultVoice: () => handlers.available(),
         ...(options.archive ? { archive: options.archive } : {}),
       });
@@ -1307,7 +1803,7 @@ export function webSide(options: WebSideOptions): WebSide {
                   ? api.call(
                       request,
                       served,
-                      (person, thread, voiceProfile, history) =>
+                      (person, thread, voiceProfile, history, mode) =>
                         handlers.upgrade(
                           request,
                           served,
@@ -1315,6 +1811,7 @@ export function webSide(options: WebSideOptions): WebSide {
                           thread,
                           voiceProfile,
                           history,
+                          mode,
                         ),
                     )
                   : Response.json(

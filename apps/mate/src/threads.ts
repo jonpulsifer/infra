@@ -1319,9 +1319,18 @@ export class Threads {
   private async withHistory(thread: Thread, prompt: Prompt): Promise<string> {
     if (!thread.replay) return prompt.text;
     thread.replay = false;
-    const skip = [prompt.text, prompt.raw.trim()];
-    for (const queued of thread.pending)
-      skip.push(queued.text, queued.raw.trim());
+    const skip = [
+      prompt.text,
+      prompt.raw.trim(),
+      prompt.raw.replace(/^\[[^\]]+\]:\s*/, '').trim(),
+    ];
+    for (const queued of thread.pending) {
+      skip.push(
+        queued.text,
+        queued.raw.trim(),
+        queued.raw.replace(/^\[[^\]]+\]:\s*/, '').trim(),
+      );
+    }
     try {
       const { commands } = this.deps;
       const me = thread.surface.me;

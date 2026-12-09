@@ -60,7 +60,9 @@ import type { VoiceLane } from './speech-engine.ts';
 import { opensshKey } from './ssh-key.ts';
 import {
   type Database,
+  MemoryMemberStore,
   MemoryThreadStore,
+  PostgresMemberStore,
   PostgresThreadStore,
 } from './store.ts';
 import { type SurfaceListener, threadKey } from './surface.ts';
@@ -353,6 +355,9 @@ export class Mate {
     const artifacts: ArtifactStore = db.sql
       ? new PostgresArtifactStore(db.sql, clock)
       : new MemoryArtifactStore(clock);
+    const members = db.sql
+      ? new PostgresMemberStore(db.sql, clock)
+      : new MemoryMemberStore(clock);
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -499,6 +504,7 @@ export class Mate {
         github: githubApp,
         leetify,
         artifacts,
+        members,
         kthxSites,
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,

@@ -4,11 +4,15 @@ import { type Outcome, type ToolCall, threadKey } from './surface.ts';
 import type { WebImage } from './web-image.ts';
 
 export type WebRole = 'user' | 'assistant' | 'notice';
+export type WebMessageKind = 'prompt' | 'note';
 
 export interface WebMessage {
   readonly id: string;
   readonly role: WebRole;
   readonly author: string;
+  readonly authorId?: string;
+  readonly authorName?: string;
+  readonly kind?: WebMessageKind;
   readonly text: string;
   readonly tools: readonly ToolCall[];
   readonly steps: readonly string[];
@@ -20,6 +24,9 @@ export interface WebMessage {
 export interface NewWebMessage {
   readonly role: WebRole;
   readonly author: string;
+  readonly authorId?: string;
+  readonly authorName?: string;
+  readonly kind?: WebMessageKind;
   readonly text: string;
   readonly tools?: readonly ToolCall[];
   readonly steps?: readonly string[];
@@ -44,6 +51,9 @@ interface Row {
   thread: string;
   role: string;
   author: string;
+  author_id?: string | null;
+  author_name?: string | null;
+  kind?: string | null;
   text: string;
   tools: string;
   steps: string;
@@ -57,6 +67,9 @@ function toMessage(row: Row): WebMessage {
     id: String(row.id),
     role: row.role as WebRole,
     author: row.author,
+    ...(row.author_id ? { authorId: row.author_id } : {}),
+    ...(row.author_name ? { authorName: row.author_name } : {}),
+    ...(row.kind === 'prompt' || row.kind === 'note' ? { kind: row.kind } : {}),
     text: row.text,
     tools: JSON.parse(row.tools) as ToolCall[],
     steps: JSON.parse(row.steps) as string[],
@@ -84,13 +97,14 @@ export class PostgresWebStore implements WebStore {
 
   async add(thread: string, message: NewWebMessage): Promise<WebMessage> {
     const [row]: Row[] = await this.sql`
-      INSERT INTO mate_web_messages (thread, role, author, text, tools, steps,
+      INSERT INTO mate_web_messages (thread, role, author, author_id, author_name, kind, text, tools, steps,
         outcome, created_at, image)
-      VALUES (${this.threadKeyOf(thread)}, ${message.role}, ${message.author}, ${message.text},
-        ${JSON.stringify(message.tools ?? [])},
+      VALUES (${this.threadKeyOf(thread)}, ${message.role}, ${message.author},
+        ${message.authorId ?? null}, ${message.authorName ?? null}, ${message.kind ?? null},
+        ${message.text}, ${JSON.stringify(message.tools ?? [])},
         ${JSON.stringify(message.steps ?? [])}, ${message.outcome ?? null},
         ${this.clock.now()}, ${message.image ? JSON.stringify(message.image) : null}::text::jsonb)
-      RETURNING id, thread, role, author, text, tools, steps, outcome, created_at, image->>'name' AS image_name
+      RETURNING id, thread, role, author, author_id, author_name, kind, text, tools, steps, outcome, created_at, image->>'name' AS image_name
     `;
     if (!row) throw new Error('mate_web_messages refused a message');
     return toMessage(row);
@@ -99,7 +113,7 @@ export class PostgresWebStore implements WebStore {
   async page(thread: string, query: WebPage): Promise<WebMessage[]> {
     const before = cursor(query.before);
     const rows: Row[] = await this.sql`
-      SELECT id, thread, role, author, text, tools, steps, outcome, created_at,
+      SELECT id, thread, role, author, author_id, author_name, kind, text, tools, steps, outcome, created_at,
         image->>'name' AS image_name FROM mate_web_messages
       WHERE thread = ${this.threadKeyOf(thread)}
         AND (${before}::bigint IS NULL OR id < ${before})
@@ -147,6 +161,9 @@ export class MemoryWebStore implements WebStore {
       id: String(++this.serial),
       role: message.role,
       author: message.author,
+      ...(message.authorId ? { authorId: message.authorId } : {}),
+      ...(message.authorName ? { authorName: message.authorName } : {}),
+      ...(message.kind ? { kind: message.kind } : {}),
       text: message.text,
       tools: message.tools ?? [],
       steps: message.steps ?? [],
