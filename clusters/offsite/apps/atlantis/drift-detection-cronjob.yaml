@@ -43,7 +43,7 @@ spec:
                   set -eu
                   curl -fsS --max-time 6900 \
                     -H 'Content-Type: application/json' \
-                    -H "X-Atlantis-Token: ${ATLANTIS_API_SECRET}" \
+                    -H "X-Atlantis-Token: $${ATLANTIS_API_SECRET}" \
                     -d '{"repository":"jonpulsifer/infra","ref":"main","type":"Github"}' \
                     http://atlantis.atlantis.svc.cluster.local:80/api/drift/detect
               env:
