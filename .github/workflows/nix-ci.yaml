@@ -44,7 +44,7 @@ jobs:
           extra-conf: |
             experimental-features = nix-command flakes
             accept-flake-config = true
-      - uses: DeterminateSystems/flake-checker-action@2004fe88e9f2484161d40d046c7bbdba6c64b3e9 # main
+      - uses: DeterminateSystems/flake-checker-action@104c5d52c4c52f3035df88794c5648305c4cbd92 # main
       - run: nix flake check
   nixos:
     runs-on: ubuntu-latest
