@@ -9,7 +9,7 @@ import {
   refetched,
   type ThreadView,
 } from './events.ts';
-import type { ArtifactEvent, Message } from './types.ts';
+import type { ArtifactEvent, Message, PresenceState } from './types.ts';
 
 export function useThreadView(
   thread: string | null,
@@ -17,6 +17,7 @@ export function useThreadView(
   onTurnEnd: () => void,
   sourceKind?: 'slack' | 'discord',
   onArtifact?: (event: ArtifactEvent) => void,
+  onPresence?: (presence: PresenceState) => void,
 ) {
   const [view, setView] = useState<ThreadView>(() => emptyView(busy));
   const [hasEarlier, setHasEarlier] = useState(false);
@@ -24,6 +25,8 @@ export function useThreadView(
   turnEnd.current = onTurnEnd;
   const artifactRef = useRef(onArtifact);
   artifactRef.current = onArtifact;
+  const presenceRef = useRef(onPresence);
+  presenceRef.current = onPresence;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -61,6 +64,10 @@ export function useThreadView(
         if (!parsed) return;
         if (parsed.type === 'artifact') {
           artifactRef.current?.(parsed.artifact);
+          return;
+        }
+        if (parsed.type === 'presence') {
+          presenceRef.current?.(parsed.presence);
           return;
         }
         setView((current) => reduce(current, parsed));

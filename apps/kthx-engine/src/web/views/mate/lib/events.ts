@@ -2,6 +2,7 @@ import type {
   ArtifactEvent,
   ArtifactVisibility,
   Message,
+  PresenceState,
   ToolCall,
 } from './types.ts';
 
@@ -16,6 +17,7 @@ export const EVENT_TYPES = [
   'reset',
   'state',
   'artifact',
+  'presence',
 ] as const;
 
 export type ThreadEvent =
@@ -28,7 +30,8 @@ export type ThreadEvent =
   | { type: 'final'; message: Message }
   | { type: 'notice'; text: string | null }
   | { type: 'reset' }
-  | { type: 'artifact'; artifact: ArtifactEvent };
+  | { type: 'artifact'; artifact: ArtifactEvent }
+  | { type: 'presence'; presence: PresenceState };
 
 export type LiveTurn = {
   text: string;
@@ -136,6 +139,7 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
     case 'reset':
       return { ...view, stale: true };
     case 'artifact':
+    case 'presence':
       return view;
   }
 }
@@ -187,6 +191,9 @@ export function asMessage(value: unknown): Message | null {
     id: v.id,
     role,
     author: text(v.author),
+    ...(typeof v.authorId === 'string' ? { authorId: v.authorId } : {}),
+    ...(typeof v.authorName === 'string' ? { authorName: v.authorName } : {}),
+    ...(v.kind === 'prompt' || v.kind === 'note' ? { kind: v.kind } : {}),
     text: text(v.text),
     ...(typeof v.imageName === 'string' ? { imageName: v.imageName } : {}),
     tools: Array.isArray(v.tools)
@@ -256,6 +263,32 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
           ...(v.deleted === true ? { deleted: true } : {}),
         },
       };
+    }
+    case 'presence': {
+      const participants = Array.isArray(v.participants)
+        ? v.participants
+            .map(record)
+            .filter((p): p is Record<string, unknown> => p !== null)
+            .map((p) => ({
+              personId: text(p.personId),
+              name: text(p.name),
+              ...(typeof p.joinedAt === 'number'
+                ? { joinedAt: p.joinedAt }
+                : {}),
+            }))
+            .filter((p) => Boolean(p.personId))
+        : [];
+      const typing = Array.isArray(v.typing)
+        ? v.typing
+            .map(record)
+            .filter((p): p is Record<string, unknown> => p !== null)
+            .map((p) => ({
+              personId: text(p.personId),
+              name: text(p.name),
+            }))
+            .filter((p) => Boolean(p.personId))
+        : [];
+      return { type: 'presence', presence: { participants, typing } };
     }
     default:
       return null;

@@ -29,12 +29,18 @@ export function CallPanel({
           <span>
             {state === 'connecting' ? 'Connecting…' : 'On a call with mate'}
           </span>
+          {(transcript.peers?.length ?? 0) > 0 && (
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">
+              ·{' '}
+              {transcript.peers?.map((p) => `${p.name} (${p.mode})`).join(', ')}
+            </span>
+          )}
         </div>
         <div className="space-y-0.5 text-xs text-subtle" aria-live="polite">
           {transcript.heard && (
             <p className={transcript.heardFinal ? 'text-foreground' : ''}>
               <span className="mr-1.5 font-mono text-caption uppercase text-muted-foreground">
-                You
+                {transcript.speakerName ?? 'You'}
               </span>
               {transcript.heard}
             </p>

@@ -1,8 +1,21 @@
+export type CallPeer = {
+  id: string;
+  name: string;
+  mode: 'talk' | 'listen';
+};
+
 export type TalkMessage =
   | { type: 'ready'; thread: string }
-  | { type: 'heard'; text: string; final: boolean }
-  | { type: 'saying'; text: string }
+  | {
+      type: 'heard';
+      text: string;
+      final: boolean;
+      speakerId?: string;
+      speakerName?: string;
+    }
+  | { type: 'saying'; text: string; speakerName?: string }
   | { type: 'tool'; name: string; state: 'running' | 'done' | 'error' }
+  | { type: 'call_peers'; peers: CallPeer[] }
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
@@ -22,14 +35,45 @@ export function parseTalk(data: string): TalkMessage | null {
         ? { type: 'ready', thread: v.thread }
         : null;
     case 'heard':
-      return { type: 'heard', text, final: v.final === true };
+      return {
+        type: 'heard',
+        text,
+        final: v.final === true,
+        ...(typeof v.speakerId === 'string' ? { speakerId: v.speakerId } : {}),
+        ...(typeof v.speakerName === 'string'
+          ? { speakerName: v.speakerName }
+          : {}),
+      };
     case 'saying':
-      return { type: 'saying', text };
+      return {
+        type: 'saying',
+        text,
+        ...(typeof v.speakerName === 'string'
+          ? { speakerName: v.speakerName }
+          : {}),
+      };
     case 'tool':
       return typeof v.name === 'string' &&
         (v.state === 'running' || v.state === 'done' || v.state === 'error')
         ? { type: 'tool', name: v.name, state: v.state }
         : null;
+    case 'call_peers':
+      return {
+        type: 'call_peers',
+        peers: Array.isArray(v.peers)
+          ? (v.peers as Record<string, unknown>[])
+              .filter(
+                (p) => typeof p?.id === 'string' && typeof p?.name === 'string',
+              )
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name),
+                mode: (p.mode === 'listen' ? 'listen' : 'talk') as
+                  | 'talk'
+                  | 'listen',
+              }))
+          : [],
+      };
     case 'hush':
       return { type: 'hush' };
     case 'ended':
@@ -46,6 +90,7 @@ export function talkUrl(
   location: { protocol: string; host: string },
   thread: string | null,
   voiceProfile = '',
+  mode: 'talk' | 'listen' = 'talk',
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const query = [];
@@ -53,14 +98,17 @@ export function talkUrl(
   if (voiceProfile) {
     query.push(`voiceProfile=${encodeURIComponent(voiceProfile)}`);
   }
+  if (mode === 'listen') query.push('mode=listen');
   return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
 }
 
 export type Transcript = {
   heard: string;
   heardFinal: boolean;
+  speakerName?: string;
   saying: string;
   tool: string | null;
+  peers?: CallPeer[];
 };
 
 export const emptyTranscript: Transcript = {
@@ -76,9 +124,16 @@ export function transcribe(
 ): Transcript {
   switch (message.type) {
     case 'heard':
-      return { ...current, heard: message.text, heardFinal: message.final };
+      return {
+        ...current,
+        heard: message.text,
+        heardFinal: message.final,
+        speakerName: message.speakerName,
+      };
     case 'saying':
       return { ...current, saying: message.text };
+    case 'call_peers':
+      return { ...current, peers: message.peers };
     case 'tool':
       return {
         ...current,
