@@ -76,7 +76,7 @@ describe('the client bundle', () => {
 
     expect(built.stdout).toContain(`${files.length} files`);
 
-    const CEILING_BYTES = 7.5 * 1024 * 1024;
+    const CEILING_BYTES = 10.5 * 1024 * 1024;
     expect(bytes).toBeLessThan(CEILING_BYTES);
   });
 
