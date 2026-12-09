@@ -66,11 +66,7 @@ func runConsole(logger *slog.Logger) {
 	defer stop()
 
 	if tailnetHost != "" {
-		refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		if err := peopleStore.Refresh(refreshCtx); err != nil {
-			logger.Warn("initial people refresh failed; will retry on request", "error", err)
-		}
-		cancel()
+		go loadPeople(ctx, peopleStore, logger, 10*time.Second)
 	}
 
 	handler := console.NewHandler(console.Config{
@@ -94,6 +90,21 @@ func runConsole(logger *slog.Logger) {
 
 	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost)
 	serveWithShutdown(ctx, srv, logger)
+}
+
+func loadPeople(ctx context.Context, store *people.Store, logger *slog.Logger, retry time.Duration) {
+	for {
+		if err := store.Refresh(ctx); err == nil {
+			return
+		} else if ctx.Err() == nil {
+			logger.Warn("people registry unavailable; retrying", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retry):
+		}
+	}
 }
 
 func runEdge(logger *slog.Logger) {

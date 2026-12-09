@@ -324,3 +324,19 @@ func TestWebSocketUpgradeOnTalk(t *testing.T) {
 		t.Fatalf("payload = %q, want hello-ws", string(payload))
 	}
 }
+
+func TestConsoleReservesInternalMateRoutes(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("internal route reached the upstream")
+	}))
+	defer upstream.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "https://kthx.tailnet.test/api/mate/internal/people", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Tailscale-User-Login", "bob@example.test")
+	resp := httptest.NewRecorder()
+	newTestHandler(t, upstream, upstream, upstream).ServeHTTP(resp, req)
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("internal route returned %d", resp.Code)
+	}
+}
