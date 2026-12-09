@@ -1,15 +1,19 @@
 import type { ReactNode } from 'react';
+import type { Principal } from '../../../commands/types.ts';
+import { isAdminPrincipal } from '../../role.ts';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
 import { IdentitySettings } from '../auth/settings.tsx';
+import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
 import { ArtifactRegistries, Builders, SourceBuckets } from './connections.tsx';
 
 export type SettingsSection =
   | 'connections'
+  | 'mate'
   | 'identity'
   | 'installation'
   | 'notifications'
@@ -17,6 +21,7 @@ export type SettingsSection =
 
 const SECTIONS = [
   { id: 'connections', label: 'Connections' },
+  { id: 'mate', label: 'Mate' },
   { id: 'identity', label: 'Identity' },
   { id: 'installation', label: 'Installation' },
   { id: 'notifications', label: 'Notifications' },
@@ -25,10 +30,12 @@ const SECTIONS = [
 
 export function SettingsLayout({
   section,
+  sections = SECTIONS,
   onNavigate,
   children,
 }: {
   readonly section: SettingsSection;
+  readonly sections?: readonly { id: SettingsSection; label: string }[];
   readonly onNavigate: (path: string) => void;
   readonly children: ReactNode;
 }) {
@@ -50,7 +57,7 @@ export function SettingsLayout({
           <Tabs
             variant="pill"
             label="Settings sections"
-            items={SECTIONS}
+            items={sections}
             current={section}
             onSelect={(id) => onNavigate(`/settings/${id}`)}
             className="overflow-x-auto lg:mt-3 lg:flex-col lg:flex-nowrap lg:items-stretch"
@@ -83,35 +90,44 @@ export function EmptySettingsSection({
 }
 
 export function SettingsScreen({
+  principal,
   path,
   onNavigate,
 }: {
-  path: string;
-  onNavigate: (path: string) => void;
+  readonly principal?: Principal;
+  readonly path: string;
+  readonly onNavigate: (path: string) => void;
 }) {
+  const admin = principal === undefined || isAdminPrincipal(principal);
+  const visibleSections = admin
+    ? SECTIONS
+    : SECTIONS.filter((item) => item.id === 'mate' || item.id === 'identity');
   const requested = path.replace(/^\/settings\/?/, '').split('/')[0] ?? '';
-  const section: SettingsSection = [
-    'connections',
-    'identity',
-    'installation',
-    'notifications',
-    'danger',
-  ].includes(requested)
+  const allowed = visibleSections.some((item) => item.id === requested);
+  const section: SettingsSection = allowed
     ? (requested as SettingsSection)
-    : 'connections';
+    : admin
+      ? 'connections'
+      : 'mate';
 
   return (
-    <SettingsLayout section={section} onNavigate={onNavigate}>
-      {section === 'connections' ? (
+    <SettingsLayout
+      section={section}
+      sections={visibleSections}
+      onNavigate={onNavigate}
+    >
+      {section === 'connections' && admin ? (
         <ConnectionsSettings onNavigate={onNavigate} />
+      ) : section === 'mate' ? (
+        <MateSettingsPanel principal={principal} onNavigate={onNavigate} />
       ) : section === 'identity' ? (
         <div className="flex flex-col gap-6">
           <IdentitySettings />
-          <AgentTokens />
+          {admin ? <AgentTokens /> : null}
         </div>
-      ) : section === 'installation' ? (
+      ) : section === 'installation' && admin ? (
         <InstallationSettings />
-      ) : section === 'notifications' ? (
+      ) : section === 'notifications' && admin ? (
         <EmptySettingsSection
           eyebrow="Settings / notifications"
           title="Notifications"

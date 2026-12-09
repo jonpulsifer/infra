@@ -426,6 +426,7 @@ export function AppList({
   loadError = null,
   onLoadMore,
   aside,
+  isAdmin = true,
 }: {
   view: AppRowsView;
   onNavigate: (path: string) => void;
@@ -437,6 +438,7 @@ export function AppList({
   loadError?: string | null;
   onLoadMore?: () => void;
   aside?: ReactNode;
+  isAdmin?: boolean;
 }) {
   const { rows } = view;
   const needle = filter.trim().toLowerCase();
@@ -450,9 +452,11 @@ export function AppList({
         title="Apps"
         description="Every App: built here from source, or published to kthx as a site. A built App shows the state of its worst Component."
         actions={
-          <Button onClick={() => onNavigate('/apps/new')}>
-            <Plus aria-hidden="true" className="size-4" /> New App
-          </Button>
+          isAdmin ? (
+            <Button onClick={() => onNavigate('/apps/new')}>
+              <Plus aria-hidden="true" className="size-4" /> New App
+            </Button>
+          ) : undefined
         }
       />
 
@@ -478,9 +482,14 @@ export function AppList({
                 No Apps yet. Create one to establish its first deployment
                 contract.
               </p>
-              <Button className="mt-4" onClick={() => onNavigate('/apps/new')}>
-                <Plus aria-hidden="true" className="size-4" /> Create App
-              </Button>
+              {isAdmin ? (
+                <Button
+                  className="mt-4"
+                  onClick={() => onNavigate('/apps/new')}
+                >
+                  <Plus aria-hidden="true" className="size-4" /> Create App
+                </Button>
+              ) : null}
             </div>
           ) : (
             <>
@@ -566,8 +575,10 @@ export function AppList({
 
 export function AppsScreen({
   onNavigate,
+  isAdmin = true,
 }: {
   onNavigate: (path: string) => void;
+  isAdmin?: boolean;
 }) {
   const [filter, setFilter] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
@@ -664,6 +675,7 @@ export function AppsScreen({
         loadError={loadError}
         onLoadMore={() => void loadMore()}
         aside={<AppsActivity onNavigate={onNavigate} />}
+        isAdmin={isAdmin}
       />
       <DeleteAppDialog deletion={deletion} />
     </>

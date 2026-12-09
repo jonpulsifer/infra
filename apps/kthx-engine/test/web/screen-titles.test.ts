@@ -6,6 +6,8 @@ describe('titleOf', () => {
   test.each([
     ['/', undefined],
     ['', undefined],
+    ['/mate', 'Mate'],
+    ['/mate/thread-1', 'Mate'],
     ['/apps', 'Apps'],
     ['/apps/hub', 'hub'],
     ['/hub', 'hub'],
