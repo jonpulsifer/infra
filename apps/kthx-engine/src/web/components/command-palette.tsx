@@ -29,18 +29,18 @@ export interface PaletteCatalogue {
 }
 
 const VERBS: readonly PaletteItem[] = [
-  { id: 'go:/', group: 'Go to', label: 'Overview', path: '/' },
+  { id: 'go:/', group: 'Go to', label: 'Overview', path: '/overview' },
   {
     id: 'go:/mate',
     group: 'Go to',
-    label: 'New Mate thread',
-    hint: 'Mate',
+    label: 'New chat',
+    hint: 'Chat',
     path: '/mate',
   },
   {
     id: 'go:/settings/mate',
     group: 'Go to',
-    label: 'Mate settings',
+    label: 'Chat settings',
     hint: 'Settings',
     path: '/settings/mate',
   },
@@ -122,7 +122,7 @@ export function paletteItems(
     ...verbs,
     ...(catalogue.threads ?? []).map((thread) => ({
       id: `mate:${thread.id}`,
-      group: 'Mate',
+      group: 'Chat',
       label: thread.title || 'Untitled thread',
       hint: thread.profile,
       path: `/mate/${encodeURIComponent(thread.id)}`,

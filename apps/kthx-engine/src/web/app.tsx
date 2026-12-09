@@ -58,9 +58,13 @@ export function App() {
   });
   const [version, setVersion] = useState<string | null>(null);
 
+  const screenPath = landingPath(
+    route.path,
+    gate.state === 'signed-in' ? gate.principal : null,
+  );
   useEffect(() => {
-    document.title = titleOf(route.path);
-  }, [route.path]);
+    document.title = titleOf(screenPath);
+  }, [screenPath]);
 
   useEffect(() => {
     let live = true;
@@ -145,7 +149,7 @@ export function App() {
       principal={gate.principal}
       installation={installation}
       version={version}
-      path={route.path}
+      path={screenPath}
       onNavigate={route.navigate}
       onConfigured={() => setInstallation({ state: 'configured' })}
       onSignOut={() => {
@@ -222,6 +226,10 @@ function siteNameOf(path: string): string | null {
   return path.match(/^\/sites\/(.+)$/)?.[1] ?? null;
 }
 
+export function landingPath(path: string, principal: Principal | null): string {
+  return path === '/' && principal?.personId ? '/mate' : path;
+}
+
 export function splitPath(raw: string): { pathname: string; search: string } {
   const index = raw.indexOf('?');
   if (index === -1) return { pathname: raw, search: '' };
@@ -230,7 +238,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
-  if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Mate');
+  if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
     path.startsWith('/targets') ||
@@ -255,7 +263,7 @@ export function titleOf(rawPath: string): string {
   if (site !== null) return pageTitle(site);
   const developer = DEVELOPER_TITLES[path];
   if (developer !== undefined) return pageTitle(developer);
-  if (path === '/' || path === '') return pageTitle();
+  if (path === '/' || path === '/overview' || path === '') return pageTitle();
   if (path === '/apps') return pageTitle('Apps');
   const appName = path.replace(/^\/apps\//, '').replace(/^\//, '');
   return pageTitle(appName);
@@ -410,7 +418,7 @@ export function Screen({
   if (path === '/cli') return <CliScreen />;
   if (path === '/sdk') return <SdkScreen />;
   if (path === '/mcp') return <McpScreen onNavigate={onNavigate} />;
-  if (path === '/' || path === '')
+  if (path === '/' || path === '/overview' || path === '')
     return (
       <OverviewScreen
         onNavigate={onNavigate}

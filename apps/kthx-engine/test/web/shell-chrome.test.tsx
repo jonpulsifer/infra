@@ -167,8 +167,7 @@ describe('exactly one row lights, in the desktop rail, for a sample of paths', (
 
   for (const path of [
     '/',
-    '/mate',
-    '/mate/thread-1',
+    '/overview',
     '/targets',
     '/settings/identity',
     '/settings/connections',
@@ -210,7 +209,7 @@ describe('a kthx site is under Apps', () => {
     ]);
   });
 
-  test('the phone bar keeps eight entries including Mate', () => {
+  test('the phone bar keeps eight entries including Chat', () => {
     expect(PHONE_NAV).toHaveLength(8);
     expect(PHONE_NAV.some((item) => item.key === 'mate')).toBe(true);
   });
@@ -381,3 +380,14 @@ describe('the palette searches what the installation has', () => {
     expect(filterPalette(paletteItems(catalogue), 'zzzzzz')).toEqual([]);
   });
 });
+
+test.each(['/mate', '/mate/thread-1'])(
+  'chat replaces operations navigation at %s',
+  (path) => {
+    const markup = shell(path);
+    expect(markup).toContain('chat-desk');
+    expect(markup).toContain('>Workspace<');
+    expect(markup).not.toContain('<aside');
+    expect(markup).not.toContain('Primary navigation (compact)');
+  },
+);

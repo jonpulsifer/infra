@@ -206,7 +206,7 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(memberMarkup).toContain('>Mate<');
+    expect(memberMarkup).toContain('>Chat<');
     expect(memberMarkup).toContain('>Identity<');
     expect(memberMarkup).not.toContain('>Connections<');
     expect(memberMarkup).not.toContain('>Installation<');
@@ -220,7 +220,7 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
       />,
     );
     expect(adminMarkup).toContain('>Connections<');
-    expect(adminMarkup).toContain('>Mate<');
+    expect(adminMarkup).toContain('>Chat<');
     expect(adminMarkup).toContain('>Installation<');
   });
 
