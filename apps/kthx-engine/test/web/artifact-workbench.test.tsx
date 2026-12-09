@@ -390,6 +390,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       for (const listener of msgListeners) {
         listener(
           new MessageEvent('message', {
+            origin: 'https://chores.kthx.dev',
             data: {
               type: 'kthx:error',
               site: 'chores',
@@ -463,6 +464,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       for (const listener of msgListeners) {
         listener(
           new MessageEvent('message', {
+            origin: 'https://chores.kthx.dev',
             data: { type: 'kthx:auth-expired', site: 'chores' },
           }),
         );

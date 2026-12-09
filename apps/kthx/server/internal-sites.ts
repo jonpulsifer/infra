@@ -757,14 +757,8 @@ async function createHandoff(
   if ('code' in read) return refuse(read.code, ctx.id);
   if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
 
-  const personId =
-    typeof read.json.personId === 'string'
-      ? read.json.personId.trim()
-      : (request.headers.get('x-kthx-person-id')?.trim() ?? '');
-  const personName =
-    typeof read.json.personName === 'string'
-      ? read.json.personName.trim()
-      : (request.headers.get('x-kthx-person-name')?.trim() ?? '');
+  const personId = request.headers.get('x-kthx-person-id')?.trim();
+  const personName = request.headers.get('x-kthx-person-name')?.trim();
   if (!personId || !personName) return refuse('MALFORMED_REQUEST', ctx.id);
 
   const next =
