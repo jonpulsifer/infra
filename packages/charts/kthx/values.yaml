@@ -11,7 +11,10 @@ idAudiences: ""
 
 trustedProxies: ""
 
+internalSubjects: []
+
 identity:
+  consoleService: ""
   host: ""
   tag: tag:kthx-ingress
   proxies: ""

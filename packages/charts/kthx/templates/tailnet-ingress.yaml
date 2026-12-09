@@ -16,11 +16,35 @@ metadata:
     external-dns.alpha.kubernetes.io/exclude: "true"
 spec:
   ingressClassName: tailscale
+  {{- if $.Values.identity.consoleService }}
+  rules:
+    - http:
+        paths:
+          {{- range list "/api" "/cli" "/sdk.js" "/skill.md" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "kthx.fullname" $ }}
+                port:
+                  number: {{ $.Values.port }}
+          {{- end }}
+          {{- range list "/" "/api/mate" "/api/kthx-sites" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Values.identity.consoleService }}
+                port:
+                  number: 8080
+          {{- end }}
+  {{- else }}
   defaultBackend:
     service:
       name: {{ include "kthx.fullname" $ }}
       port:
         number: {{ $.Values.port }}
+  {{- end }}
   tls:
     - hosts:
         - {{ splitList "." . | first | quote }}

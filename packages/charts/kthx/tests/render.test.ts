@@ -445,6 +445,31 @@ describe('the tailnet identity host', () => {
     expect(env.find((e) => e.name === 'KTHX_IDENTITY_HOST')?.value).toBe(host);
   });
 
+  test('routes the household console while preserving quick-site APIs and CLI downloads', async () => {
+    const objects = await render({
+      ...VALUES,
+      identity: {
+        host: 'kthx.example-tailnet.ts.net',
+        tag: 'tag:kthx-ingress',
+        proxies: '10.101.0.0/20',
+        consoleService: 'kthx-proxy',
+      },
+    });
+    const paths = one(objects, 'Ingress').spec.rules[0].http.paths;
+    const targets = Object.fromEntries(
+      paths.map((entry: any) => [entry.path, entry.backend.service.name]),
+    );
+    expect(targets).toEqual({
+      '/': 'kthx-proxy',
+      '/api/mate': 'kthx-proxy',
+      '/api/kthx-sites': 'kthx-proxy',
+      '/api': 'kthx',
+      '/cli': 'kthx',
+      '/sdk.js': 'kthx',
+      '/skill.md': 'kthx',
+    });
+  });
+
   test('refuses to render a host with no hop to believe', async () => {
     await expect(
       render({

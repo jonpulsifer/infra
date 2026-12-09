@@ -30,7 +30,7 @@ spec:
       - name: KTHX_ENGINE_PROXY_AUDIENCE
         value: kthx-engine
       - name: KTHX_ENGINE_PROXY_SUBJECT
-        value: system:serviceaccount:kthx-engine:kthx-proxy
+        value: system:serviceaccount:kthx:kthx-proxy
     envFromSecret: kthx-engine-env
     serviceAccount:
       token:

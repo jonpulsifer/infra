@@ -103,6 +103,10 @@ spec:
               value: {{ required "engine.subject is required with engine.issuer" $.Values.engine.subject | quote }}
             {{- $_ := required "control.host is required with engine.issuer: the engine surface answers there only" $.Values.control.host }}
             {{- end }}
+            {{- with .Values.internalSubjects }}
+            - name: KTHX_INTERNAL_SUBJECTS
+              value: {{ join "," . | quote }}
+            {{- end }}
             - name: KTHX_BUCKET
               value: {{ required "bucket is required: it is the depot `/api/files` objects are durable in" .Values.bucket | quote }}
             - name: KTHX_SITES_BUCKET

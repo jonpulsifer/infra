@@ -1,0 +1,25 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kthx-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kthx-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource-type: ingress
+              tailscale.com/parent-resource: kthx-tailnet
+              tailscale.com/parent-resource-ns: kthx
+      ports:
+        - port: 8080
+          protocol: TCP
