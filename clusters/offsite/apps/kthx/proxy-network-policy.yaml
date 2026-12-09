@@ -23,3 +23,20 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kthx-proxy-gateway
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: kthx-proxy
+  ingress:
+    - fromEntities:
+        - ingress
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

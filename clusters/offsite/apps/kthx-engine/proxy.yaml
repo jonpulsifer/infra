@@ -55,6 +55,8 @@ spec:
               value: ":8080"
             - name: TAILNET_HOST
               value: kthx.pirate-musical.ts.net
+            - name: CONTROL_HOST
+              value: kthx.${SECRET_DOMAIN}
             - name: TRUSTED_PROXIES
               value: ${CILIUM_POD_CIDR}
             - name: ENGINE_UPSTREAM

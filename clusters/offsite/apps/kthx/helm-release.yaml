@@ -24,9 +24,9 @@ spec:
       host: kthx.${SECRET_DOMAIN}
       listener: kthx-apps-tls-secret-domain
       console:
-        name: kthx-engine
-        namespace: kthx-engine
-        port: 3000
+        name: kthx-proxy
+        namespace: kthx
+        port: 8080
     bucket: bluenose-kthx
     sitesBucket: bluenose-kthx-sites
     idAudiences: https://kthx.dev,32555940559.apps.googleusercontent.com
