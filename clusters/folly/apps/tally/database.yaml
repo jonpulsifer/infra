@@ -2,10 +2,10 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: tally-db
+  name: tally-pg
   namespace: tally
   labels:
-    app.kubernetes.io/name: tally-db
+    app.kubernetes.io/name: tally-pg
     app.kubernetes.io/part-of: tally
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
@@ -19,15 +19,20 @@ spec:
       isWALArchiver: true
       parameters:
         barmanObjectName: garage
-        serverName: tally-db
+        serverName: tally-pg
   bootstrap:
-    initdb:
+    recovery:
+      source: tally-db
       database: tally
       owner: tally
-      encoding: UTF8
-      localeCollate: C
-      localeCType: C
-      dataChecksums: true
+      targetTime: "2026-11-06T06:30:00Z"
+  externalClusters:
+    - name: tally-db
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: garage
+          serverName: tally-db
   resources:
     requests:
       cpu: 25m
@@ -41,14 +46,14 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: tally-db
+  name: tally-pg
   namespace: tally
   labels:
     release: prom-stack
 spec:
   selector:
     matchLabels:
-      cnpg.io/cluster: tally-db
+      cnpg.io/cluster: tally-pg
       cnpg.io/podRole: instance
   podMetricsEndpoints:
     - port: metrics
@@ -75,7 +80,7 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: tally-db
+  name: tally-pg
   namespace: tally
 spec:
   schedule: "0 50 5 * * *"
@@ -83,6 +88,6 @@ spec:
   backupOwnerReference: self
   method: plugin
   cluster:
-    name: tally-db
+    name: tally-pg
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io

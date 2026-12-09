@@ -46,7 +46,7 @@ spec:
             - {port: "443", protocol: TCP}
     - toEndpoints:
         - matchLabels:
-            cnpg.io/cluster: tally-db
+            cnpg.io/cluster: tally-pg
       toPorts:
         - ports:
             - {port: "5432", protocol: TCP}

@@ -8,7 +8,7 @@ this directory from `clusters/folly/apps/kustomization.yaml`.
 | `namespace.yaml` | The namespace, at the `restricted` Pod Security level. |
 | `external-secret.yaml` | The Secret `tally`, from the 1Password item `tally`. |
 | `config.yaml` | `TALLY_OWNERS`, the tailnet logins that own a ledger. |
-| `database.yaml` | The CNPG Cluster `tally-db`, its WAL archive and nightly base backup to Garage, and the PodMonitor `CNPGBackupStale` reads. |
+| `database.yaml` | The CNPG Cluster `tally-pg`, its WAL archive and nightly base backup to Garage, and the PodMonitor `CNPGBackupStale` reads. |
 | `deployment.yaml` | The api pod: `tally serve` on 8080, with the web app. |
 | `ocr-worker.yaml` | The OCR worker, at zero replicas. |
 | `service.yaml` | The api's Service. |
@@ -30,7 +30,7 @@ untrusted PDFs, so it gets its own listener and token when its queue exists.
 ## What leaves the lab
 
 The api pod's egress is DNS for `cluster.local` and the provider names,
-`tally-db`, and port 443 on `api.openai.com`, `auth.openai.com` and
+`tally-pg`, and port 443 on `api.openai.com`, `auth.openai.com` and
 `chatgpt.com`. Only merchant descriptor strings go to those hosts, with
 number-shaped identifiers replaced first. No other name resolves, so a DNS
 query cannot carry data out. The OCR worker resolves names in this namespace
