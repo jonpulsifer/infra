@@ -253,7 +253,7 @@ async function readEvents(res: Response, count: number): Promise<Sse[]> {
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let cut = buffer.indexOf('\n\n');
-    while (cut >= 0) {
+    while (cut >= 0 && seen.length < count) {
       const block = buffer.slice(0, cut);
       buffer = buffer.slice(cut + 2);
       cut = buffer.indexOf('\n\n');
@@ -739,6 +739,15 @@ test('accepts follow-ups while busy and processes them in order after the curren
 });
 
 describe('the event stream', () => {
+  test('reads only the requested frames from a coalesced chunk', async () => {
+    const response = new Response(
+      'event: state\ndata: {"busy":false}\n\nevent: presence\ndata: {}\n\n',
+    );
+    expect(await readEvents(response, 1)).toEqual([
+      { id: null, event: 'state', data: { busy: false } },
+    ]);
+  });
+
   test('shows model changes as they happen and keeps them with the reply', async () => {
     const r = await rig();
     const thread = await opened(r, 'warm up');
