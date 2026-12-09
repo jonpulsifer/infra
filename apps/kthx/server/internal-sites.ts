@@ -23,6 +23,7 @@ import {
   ensureSite,
   nameStanding,
   opensZone,
+  siteDirectory,
 } from './sites.ts';
 
 const MAX_DEPLOY_FILES = 2000;
@@ -309,6 +310,9 @@ export async function internalSitesApi(
   const login = actingOwner(request);
   if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
 
+  if (segments.length === 4 && request.method === 'GET') {
+    return siteDirectory(request, ctx, login);
+  }
   if (segments.length === 4 && request.method === 'POST') {
     return createSite(request, ctx, login);
   }

@@ -393,7 +393,9 @@ export interface KthxSitesClient {
   listSites(
     caller: CallerIdentity,
     scope: 'mine' | 'public',
+    after?: string,
   ): Promise<{
+    next: string | null;
     items: {
       name: string;
       url: string;
@@ -496,9 +498,14 @@ export function createHttpKthxSitesClient(
         { method: 'DELETE' },
       );
     },
-    listSites: (caller, scope) => {
-      const suffix = scope === 'mine' ? '?owner=me' : '';
-      return requestJson(caller, `/api/sites${suffix}`);
+    listSites: (caller, scope, after) => {
+      const query = new URLSearchParams();
+      if (scope === 'mine') query.set('owner', 'me');
+      if (after) query.set('after', after);
+      return requestJson(
+        caller,
+        `/api/internal/sites${query.size ? `?${query}` : ''}`,
+      );
     },
     queryDb: (caller, site, query) =>
       requestJson(
@@ -714,14 +721,26 @@ export function siteToolsForThread(
     name: 'site_list',
     description: 'List quick sites owned by the caller or public sites.',
     parameters: Type.Object({
+      after: Type.Optional(
+        Type.String({
+          description: 'The next cursor from the preceding page.',
+        }),
+      ),
       scope: Type.Optional(
         Type.Union([Type.Literal('mine'), Type.Literal('public')]),
       ),
     }),
     execute: async (params) => {
       try {
-        const input = params as unknown as { scope?: 'mine' | 'public' };
-        const res = await deps.client.listSites(caller, input.scope ?? 'mine');
+        const input = params as unknown as {
+          scope?: 'mine' | 'public';
+          after?: string;
+        };
+        const res = await deps.client.listSites(
+          caller,
+          input.scope ?? 'mine',
+          input.after,
+        );
         return said(JSON.stringify(res));
       } catch (error) {
         return said(
