@@ -3,7 +3,7 @@ title: Rotate the cluster bootstrap token
 description: Replace folly's cluster-wide Kubernetes bootstrap token in the Talos secrets bundle, apply it to the nodes that carry it, and delete the old token.
 ---
 
-Use this runbook to replace folly's cluster-wide bootstrap token, the `secrets.bootstraptoken` of the Talos secrets bundle. The control plane and shale carry it as `cluster.token`, and the control plane's Talos creates it in `kube-system` as `bootstrap-token-<id>`. A disk, an image or a config written with the token can ask for a kubelet certificate until the token is rotated, and the owner decides whether to approve it. The workers that [fleetd](../apps/fleetd.md) installs carry `nojoin.0000000000000000` and do not change. Rotate the token when a disk, an image or a config that holds it leaves your control.
+Use this runbook to replace folly's cluster-wide bootstrap token, the `secrets.bootstraptoken` of the Talos secrets bundle. The control plane carries it as `cluster.token`, and the control plane's Talos creates it in `kube-system` as `bootstrap-token-<id>`. A disk, an image or a config written with the token can ask for a kubelet certificate until the token is rotated, and the owner decides whether to approve it. The workers that [fleetd](../apps/fleetd.md) installs carry `nojoin.0000000000000000` and do not change. Rotate the token when a disk, an image or a config that holds it leaves your control.
 
 > [!WARNING]
 > This procedure changes live state by hand. It is an exception to the GitOps rule because the bundle is a secret that git does not hold, and Talos never deletes a token it created.
@@ -52,7 +52,7 @@ Use this runbook to replace folly's cluster-wide bootstrap token, the `secrets.b
    atlantis plan -d clusters/folly/talos
    ```
 
-   Result: The plan updates the `talos_machine` of the control plane and shale. It changes no fleetd-installed worker.
+   Result: The plan updates the `talos_machine` of the control plane. It changes no fleetd-installed worker.
 
 2. Apply the plan.
 

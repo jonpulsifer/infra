@@ -57,7 +57,7 @@ A worker configuration contains a token for that node alone. fleetd approves onl
 
 fleetd deletes the token one minute after approval. Until then, anyone holding the configuration can join as that node.
 
-A cluster-wide bootstrap token requires the owner's approval, including for shale and control planes. fleetd journals the request. Follow [Install Talos on a node](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate).
+A cluster-wide bootstrap token requires the owner's approval, including for the control planes. fleetd journals the request. Follow [Install Talos on a node](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate).
 
 A copied cluster-wide token remains usable until [Rotate the cluster bootstrap token](../../runbooks/rotate-the-cluster-bootstrap-token.md) replaces it.
 

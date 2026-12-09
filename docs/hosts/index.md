@@ -11,7 +11,6 @@ NixOS hosts rebuild from `main` once a day. The Pi 4 hosts have no auto-upgrade,
 | --- | --- | --- | --- | --- | --- |
 | [optiplex](optiplex.md) | folly control plane | folly | Dell OptiPlex 3050 micro | Talos Linux | live |
 | [riptide](riptide.md) | folly worker with a GPU | folly | HP EliteDesk 800 G5 Desktop Mini | Talos Linux | live |
-| [shale](shale.md) | folly worker | folly | HP EliteDesk 800 G2 DM | Talos Linux | live |
 | [retrofit](retrofit.md) | offsite control plane | offsite | HP EliteDesk 800 G2 DM | Talos Linux | live |
 | [oldschool](oldschool.md) | offsite worker | offsite | HP EliteDesk 800 G3 DM | Talos Linux | live |
 | [hotrod](hotrod.md) | offsite sandbox node | offsite | HP mini, Intel Core i5-10500T | Talos Linux | live |

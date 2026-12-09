@@ -4,7 +4,6 @@ locals {
   shelved_nodes = {
     optiplex = { rack = "folly", shelf = "U6, right-hand side" }
     riptide  = { rack = "folly", shelf = "U5, left-hand side" }
-    shale    = { rack = "folly", shelf = "U5, right-hand side" }
   }
   mounted_devices = {
     folly_gateway = { rack = "folly", unit = 12 }

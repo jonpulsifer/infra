@@ -10,14 +10,14 @@ Every Kubernetes node runs Talos Linux. `clusters/<site>/talos/` is an OpenTofu 
 | Part | Job | Where it runs |
 | --- | --- | --- |
 | Image Factory installer | Installs a node from the cluster's schematic | Every offsite node |
-| Signed installer | `ghcr.io/jonpulsifer/talos-installer-folly`, a UKI signed with the lab's Secure Boot keys | [optiplex](../../hosts/optiplex.md), [riptide](../../hosts/riptide.md) and [shale](../../hosts/shale.md) |
+| Signed installer | `ghcr.io/jonpulsifer/talos-installer-folly`, a UKI signed with the lab's Secure Boot keys | [optiplex](../../hosts/optiplex.md) and [riptide](../../hosts/riptide.md)]
 | TPM disk encryption | A fresh install makes `STATE` and `EPHEMERAL` LUKS2 volumes whose key the TPM seals to PCR 7 and to a PCR 11 policy signed by the PCR signing key. Adds the `lolwtf.ca/tpm=true` label. | The install render of riptide. optiplex's TPM is off, so `tpm_off` in `clusters/folly/talos/nodes.tf` keeps it out. No running node yet. |
 | Render parity check | Renders folly's nodes with the provider and with `talosctl gen config`, and fails on any byte difference | `.github/workflows/talos-render-parity.yml` |
 | Static addresses | `static_addresses` in the module: a `LinkAliasConfig` names the node's one physical NIC `net0`, and its `LinkConfig` carries the node's address in `K8S_NODE_CIDR`, the default route through `ROUTER_IP`, and the anchors' DNS addresses as resolvers. Talos runs no DHCP on the NIC. fleetd renders the same from `node_network` in the class inputs. | Every folly node. offsite takes its addresses by DHCP. |
 
 The `ETCD` volume and the `data` user volume stay plain. Talos encrypts a volume only when it formats it, at install.
 
-optiplex, riptide and shale boot Image Factory systemd-boot UKI installs, with Secure Boot off and plain volumes. The signed installer and the encryption take effect when each is reinstalled.
+optiplex and riptide boot Image Factory systemd-boot UKI installs, with Secure Boot off and plain volumes. The signed installer and the encryption take effect when each is reinstalled.
 
 ## Rules
 
@@ -35,7 +35,7 @@ The `fleet_workers` installed by [fleetd](../../apps/fleetd.md) receive `nojoin.
 
 For each installation, fleetd creates a separate token and approves it for that node alone. The root's configuration leaves no lasting bootstrap credential on disk.
 
-The controller manager approves no bootstrap-token certificate request. A node that uses the bundle's token needs the owner's approval. This includes shale and control planes. See [Install Talos on a node](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate).
+The controller manager approves no bootstrap-token certificate request. A node that uses the bundle's token needs the owner's approval. This includes the control planes. See [Install Talos on a node](../../runbooks/install-talos-on-a-node.md#approve-the-nodes-first-certificate).
 
 A running kubelet uses its own client certificate to authenticate and renew. Changing the bootstrap token does not stop it.
 

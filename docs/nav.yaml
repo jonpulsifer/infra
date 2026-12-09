@@ -111,7 +111,7 @@ sections:
     index: hosts/index.md
     items:
       - group: Kubernetes nodes
-        items: [hosts/optiplex.md, hosts/riptide.md, hosts/shale.md, hosts/retrofit.md, hosts/oldschool.md, hosts/hotrod.md]
+        items: [hosts/optiplex.md, hosts/riptide.md, hosts/retrofit.md, hosts/oldschool.md, hosts/hotrod.md]
       - group: Raspberry Pis
         items:
           - hosts/spore.md
