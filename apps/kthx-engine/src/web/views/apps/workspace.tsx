@@ -47,6 +47,7 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { cn, normaliseUrl } from '../../ui/utils.ts';
 import { UPLOAD_PATH } from '../../upload-path.ts';
+import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import {
   ComponentUploadButton,
@@ -182,10 +183,12 @@ export function Workspace({
   onAttachDatastore,
   onFollowExecution,
   executionLines,
+  isAdmin = true,
   tab = 'overview',
   onStageArchive,
   onUploadArchive,
 }: {
+  isAdmin?: boolean;
   view: WorkspaceView;
   onStageArchive?: StageArchive;
   onUploadArchive?: SubmitUpload;
@@ -244,6 +247,25 @@ export function Workspace({
                 </a>
               </Button>
             )}
+            {onNavigate ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  onNavigate(
+                    askMateHref(
+                      `Inspect app "${view.app}" (currently ${view.phase})`,
+                      {
+                        space: 'ops',
+                        profile: 'operator',
+                        context: view.url || view.app,
+                      },
+                    ),
+                  )
+                }
+              >
+                Ask Mate
+              </Button>
+            ) : null}
             {onRebuild ? (
               <Button
                 variant="outline"
@@ -253,9 +275,11 @@ export function Workspace({
                 Rebuild
               </Button>
             ) : null}
-            <Button onClick={onDeploy} disabled={deploying}>
-              {deploying ? 'Deploying...' : 'Deploy'}
-            </Button>
+            {isAdmin && (
+              <Button onClick={onDeploy} disabled={deploying}>
+                {deploying ? 'Deploying...' : 'Deploy'}
+              </Button>
+            )}
           </>
         }
       />
@@ -285,7 +309,7 @@ export function Workspace({
       ) : null}
 
       <Tabs
-        items={TABS}
+        items={isAdmin ? TABS : TABS.filter((t) => t.id !== 'config')}
         current={current}
         onSelect={(id) => setCurrent(id as WorkspaceTab)}
         label="Views of this App"
@@ -339,7 +363,11 @@ export function Workspace({
             — a live workspace always carries it.
           </EmptyState>
         ) : (
-          <Releases app={view.appId} {...(onNavigate ? { onNavigate } : {})} />
+          <Releases
+            isAdmin={isAdmin}
+            app={view.appId}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
         )
       ) : null}
 
@@ -2663,7 +2691,9 @@ export function demandedKeys(failure: TransportFailure): readonly string[] {
 export function WorkspaceScreen({
   appName,
   onNavigate,
+  isAdmin = true,
 }: {
+  isAdmin?: boolean;
   appName: string;
   onNavigate: (path: string) => void;
 }) {
@@ -2676,13 +2706,17 @@ export function WorkspaceScreen({
       />
     );
   }
-  return <AppWorkspace appName={appName} onNavigate={onNavigate} />;
+  return (
+    <AppWorkspace isAdmin={isAdmin} appName={appName} onNavigate={onNavigate} />
+  );
 }
 
 function AppWorkspace({
   appName,
   onNavigate,
+  isAdmin = true,
 }: {
+  isAdmin?: boolean;
   appName: string;
   onNavigate: (path: string) => void;
 }) {
@@ -3140,6 +3174,16 @@ function AppWorkspace({
       };
     }
   };
+
+  if (!isAdmin)
+    return (
+      <Workspace
+        view={workspace}
+        isAdmin={false}
+        onSelectComponent={handleSelectComponent}
+        onNavigate={onNavigate}
+      />
+    );
 
   return (
     <>

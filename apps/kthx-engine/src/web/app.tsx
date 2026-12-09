@@ -194,7 +194,7 @@ export function SignedIn({
 
   return (
     <AppShell
-      path={path}
+      path={splitPath(path).pathname}
       onNavigate={onNavigate}
       principal={principal}
       version={version}
@@ -222,7 +222,14 @@ function siteNameOf(path: string): string | null {
   return path.match(/^\/sites\/(.+)$/)?.[1] ?? null;
 }
 
-export function titleOf(path: string): string {
+export function splitPath(raw: string): { pathname: string; search: string } {
+  const index = raw.indexOf('?');
+  if (index === -1) return { pathname: raw, search: '' };
+  return { pathname: raw.slice(0, index), search: raw.slice(index + 1) };
+}
+
+export function titleOf(rawPath: string): string {
+  const { pathname: path } = splitPath(rawPath);
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Mate');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
@@ -256,15 +263,17 @@ export function titleOf(path: string): string {
 
 export function Screen({
   principal = DEFAULT_PRINCIPAL,
-  path,
+  path: rawPath,
   onNavigate,
 }: {
   principal?: Principal;
   path: string;
   onNavigate: (path: string) => void;
 }) {
+  const { pathname: path, search } = splitPath(rawPath);
   if (path === '/mate' || path.startsWith('/mate/')) {
-    const rawThread = path.replace(/^\/mate\/?/, '');
+    const params = new URLSearchParams(search);
+    const rawThread = path.replace(/^\/mate\/?/, '') || (params.get('t') ?? '');
     let threadId: string | null = null;
     if (rawThread) {
       try {
@@ -273,11 +282,24 @@ export function Screen({
         threadId = rawThread;
       }
     }
+    const rawSpace = params.get('space');
+    const initialSpace =
+      rawSpace === 'ops' || rawSpace === 'household' ? rawSpace : null;
     return (
       <MateScreen
         principal={principal}
         threadId={threadId}
         onNavigate={onNavigate}
+        initialAsk={[params.get('ask'), params.get('context')]
+          .filter(Boolean)
+          .join('\n\n')}
+        initialSpace={initialSpace}
+        initialProfile={
+          params.get('profile') === 'operator' && !isAdminPrincipal(principal)
+            ? 'investigator'
+            : params.get('profile')
+        }
+        initialSite={params.get('site')}
       />
     );
   }
@@ -319,7 +341,10 @@ export function Screen({
         onNavigate={onNavigate}
       />
     ) : (
-      <DatastoresScreen onNavigate={onNavigate} />
+      <DatastoresScreen
+        isAdmin={isAdminPrincipal(principal)}
+        onNavigate={onNavigate}
+      />
     );
   }
   if (path.startsWith('/functions')) {
@@ -334,6 +359,8 @@ export function Screen({
     );
   }
   if (path.startsWith('/apps/new')) {
+    if (!isAdminPrincipal(principal))
+      return <AppsScreen isAdmin={false} onNavigate={onNavigate} />;
     const draftId = path.replace(/^\/apps\/new\/?/, '') || null;
     return (
       <NewAppScreen key="apps-new" draftId={draftId} onNavigate={onNavigate} />
@@ -345,16 +372,25 @@ export function Screen({
       <DeployScreen
         key={deployId}
         deployId={deployId}
+        isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}
       />
     ) : (
-      <DeploysScreen onNavigate={onNavigate} />
+      <DeploysScreen
+        isAdmin={isAdminPrincipal(principal)}
+        onNavigate={onNavigate}
+      />
     );
   }
   if (path.startsWith('/builds')) {
     const buildId = path.replace(/^\/builds\/?/, '');
     return buildId ? (
-      <BuildScreen key={buildId} buildId={buildId} onNavigate={onNavigate} />
+      <BuildScreen
+        key={buildId}
+        buildId={buildId}
+        isAdmin={isAdminPrincipal(principal)}
+        onNavigate={onNavigate}
+      />
     ) : (
       <BuildsScreen onNavigate={onNavigate} />
     );
@@ -367,6 +403,7 @@ export function Screen({
         name={site}
         onNavigate={onNavigate}
         principal={principal}
+        isAdmin={isAdminPrincipal(principal)}
       />
     );
   }
@@ -393,13 +430,19 @@ export function Screen({
       <WorkspaceScreen
         key={appName}
         appName={appName}
+        isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}
       />
     );
   }
   const appName = path.slice(1);
   return (
-    <WorkspaceScreen key={appName} appName={appName} onNavigate={onNavigate} />
+    <WorkspaceScreen
+      key={appName}
+      appName={appName}
+      isAdmin={isAdminPrincipal(principal)}
+      onNavigate={onNavigate}
+    />
   );
 }
 

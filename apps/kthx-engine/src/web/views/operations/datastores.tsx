@@ -19,6 +19,7 @@ import { EmptyState } from '../../ui/empty-state.tsx';
 import { Field } from '../../ui/field.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { askMateHref } from '../mate/lib/links.ts';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import { deployTone } from './deploys.tsx';
 
@@ -357,6 +358,7 @@ function NewDatastoreForm({
 }
 
 export function DatastoreLedger({
+  isAdmin = true,
   datastores,
   vessels,
   apps = [],
@@ -366,6 +368,7 @@ export function DatastoreLedger({
   onDetach,
   onDestroy,
 }: {
+  readonly isAdmin?: boolean;
   readonly datastores: readonly DatastoreListItem[];
   readonly vessels: readonly DatastoreVesselOption[];
   readonly apps?: readonly AppListItem[];
@@ -376,7 +379,7 @@ export function DatastoreLedger({
   readonly onDestroy: DatastoreAct;
 }) {
   const [adding, setAdding] = useState(false);
-  const canCreate = vessels.length > 0;
+  const canCreate = isAdmin && vessels.length > 0;
 
   return (
     <Page>
@@ -416,9 +419,11 @@ export function DatastoreLedger({
         inspectorLabel={(datastore) => `Datastore ${datastore.name}`}
         empty={
           <EmptyState icon={<Database />} title="No Datastores exist yet.">
-            {canCreate
-              ? 'Create one in any Vessel that serves the engine.'
-              : 'No connected Vessel serves Postgres or Valkey, so there is nowhere to create one yet.'}
+            {!isAdmin
+              ? 'No datastores are available.'
+              : canCreate
+                ? 'Create one in any Vessel that serves the engine.'
+                : 'No connected Vessel serves Postgres or Valkey, so there is nowhere to create one yet.'}
           </EmptyState>
         }
         renderInspector={(datastore) => (
@@ -469,6 +474,23 @@ export function DatastoreLedger({
               <Button onClick={() => onNavigate(`/datastores/${datastore.id}`)}>
                 Open Datastore
               </Button>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  onNavigate(
+                    askMateHref(
+                      `Inspect datastore "${datastore.name}" (${datastore.engine}, ${datastore.phase})`,
+                      {
+                        space: 'ops',
+                        profile: 'operator',
+                        context: `Datastore ID: ${datastore.id}`,
+                      },
+                    ),
+                  )
+                }
+              >
+                Ask Mate
+              </Button>
               {datastore.appId !== null ? (
                 <Button
                   variant="outline"
@@ -478,14 +500,16 @@ export function DatastoreLedger({
                 </Button>
               ) : null}
             </div>
-            <DatastoreRowActions
-              key={datastore.id}
-              datastore={datastore}
-              apps={apps}
-              onAttach={onAttach}
-              onDetach={onDetach}
-              onDestroy={onDestroy}
-            />
+            {isAdmin && (
+              <DatastoreRowActions
+                key={datastore.id}
+                datastore={datastore}
+                apps={apps}
+                onAttach={onAttach}
+                onDetach={onDetach}
+                onDestroy={onDestroy}
+              />
+            )}
           </>
         )}
       />
@@ -494,8 +518,10 @@ export function DatastoreLedger({
 }
 
 export function DatastoresScreen({
+  isAdmin = true,
   onNavigate,
 }: {
+  readonly isAdmin?: boolean;
   onNavigate: (path: string) => void;
 }) {
   const read = useRead(
@@ -583,6 +609,7 @@ export function DatastoresScreen({
   const [listed, apps] = read.value;
   return (
     <DatastoreLedger
+      isAdmin={isAdmin}
       datastores={listed.datastores}
       vessels={listed.vessels}
       apps={apps.apps}

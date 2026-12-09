@@ -8,6 +8,7 @@ import { Declaration } from '../../ui/declaration.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
+import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import { deployTone } from './deploys.tsx';
 
@@ -53,6 +54,23 @@ export function DatastoreDetail({
         }
         actions={
           <>
+            <Button
+              variant="outline"
+              onClick={() =>
+                onNavigate(
+                  askMateHref(
+                    `Inspect datastore "${datastore.name}" (${datastore.engine}, ${datastore.phase})`,
+                    {
+                      space: 'ops',
+                      profile: 'operator',
+                      context: `Datastore ID: ${datastore.id}`,
+                    },
+                  ),
+                )
+              }
+            >
+              Ask Mate
+            </Button>
             {datastore.appId !== null ? (
               <Button
                 variant="outline"

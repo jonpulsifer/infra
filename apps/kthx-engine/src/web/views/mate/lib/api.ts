@@ -244,6 +244,10 @@ export const api = {
       )
     ).artifacts ?? [],
 
+  pinnedArtifacts: async (): Promise<Artifact[]> =>
+    (await call<{ artifacts?: Artifact[] }>('/api/mate/artifacts/pinned'))
+      .artifacts ?? [],
+
   patchArtifact: async (
     thread: string,
     site: string,

@@ -598,7 +598,9 @@ describe('WebApi artifact routes', () => {
     const pinnedBody = (await pinnedRes.json()) as {
       artifacts: { site: string; pinnedTitle: string }[];
     };
-    expect(pinnedBody.artifacts.map((a) => a.site)).toEqual(['tracker']);
+    expect(pinnedBody.artifacts).toMatchObject([
+      { site: 'tracker', threadId: thread.id },
+    ]);
 
     const delRes = await req(`/api/threads/${thread.id}/artifacts/tracker`, {
       method: 'DELETE',

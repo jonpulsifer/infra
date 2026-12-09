@@ -43,6 +43,7 @@ import { Logo } from '../../ui/logo.tsx';
 import { Page } from '../../ui/page.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { cn, normaliseUrl } from '../../ui/utils.ts';
+import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 
 export interface AttemptActions {
@@ -133,6 +134,30 @@ function Chrome({
         <span className="mx-1.5 text-muted-foreground">/</span>
         <span className="text-subtle">{attemptName(view)}</span>
       </p>
+      {onNavigate && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            onNavigate(
+              askMateHref(`Inspect ${attemptName(view)} for ${view.app}.`, {
+                space: 'ops',
+                profile: 'operator',
+                context: [
+                  view.component,
+                  view.target,
+                  view.phase,
+                  sourceRef(view.source),
+                  view.url,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }),
+            )
+          }
+        >
+          Ask Mate
+        </Button>
+      )}
       <dl className="ml-auto flex flex-wrap gap-x-6 gap-y-1">
         <Meta label="Source" value={sourceRef(view.source)} />
         <Meta label="Target" value={view.target} />
@@ -820,7 +845,9 @@ export function deployRequestOf(
 export function DeployScreen({
   deployId,
   onNavigate,
+  isAdmin = true,
 }: {
+  isAdmin?: boolean;
   deployId: string;
   onNavigate: (path: string) => void;
 }) {
@@ -1018,12 +1045,16 @@ export function DeployScreen({
   return (
     <DeployDetail
       view={state.deploy}
-      actions={{
-        onRedeploy: handleRedeploy,
-        onRollback: handleRollback,
-        onCancelDeploy: () => void handleCancel(),
-        busy,
-      }}
+      actions={
+        isAdmin
+          ? {
+              onRedeploy: handleRedeploy,
+              onRollback: handleRollback,
+              onCancelDeploy: () => void handleCancel(),
+              busy,
+            }
+          : {}
+      }
       onNavigate={onNavigate}
     />
   );
@@ -1032,7 +1063,9 @@ export function DeployScreen({
 export function BuildScreen({
   buildId,
   onNavigate,
+  isAdmin = true,
 }: {
+  isAdmin?: boolean;
   buildId: string;
   onNavigate: (path: string) => void;
 }) {
@@ -1202,13 +1235,17 @@ export function BuildScreen({
       ) : null}
       <DeployDetail
         view={state.attempt}
-        actions={{
-          onDeployBuild: () => void act('deploy'),
-          onRedeploy: () => void act('redeploy'),
-          onCancel: () => void cancel(),
-          cancelRequested,
-          busy,
-        }}
+        actions={
+          isAdmin
+            ? {
+                onDeployBuild: () => void act('deploy'),
+                onRedeploy: () => void act('redeploy'),
+                onCancel: () => void cancel(),
+                cancelRequested,
+                busy,
+              }
+            : {}
+        }
         onNavigate={onNavigate}
       />
     </>
