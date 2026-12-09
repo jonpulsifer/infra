@@ -506,7 +506,7 @@ describe('threads', () => {
     const list = async () =>
       (await (await r.call('/api/threads')).json()).threads;
     expect(await list()).toMatchObject([
-      { id: thread.id, state: 'closed', model },
+      { id: thread.id, state: 'closed', model, turns: 1 },
     ]);
     const reply = await r.call(`/api/threads/${thread.id}/messages`, {
       body: { text: 'two' },
@@ -515,7 +515,7 @@ describe('threads', () => {
     await settle();
     expect(r.brain.prompts).toEqual(['one', 'two']);
     expect(await list()).toMatchObject([
-      { id: thread.id, state: 'idle', model },
+      { id: thread.id, state: 'idle', model, turns: 2 },
     ]);
   });
 

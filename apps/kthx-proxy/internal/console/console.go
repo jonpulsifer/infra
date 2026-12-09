@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/people"
 	"github.com/jonpulsifer/infra/apps/kthx-proxy/internal/tokens"
@@ -19,10 +20,12 @@ import (
 type PeopleLookup interface {
 	Ready() bool
 	Lookup(ctx context.Context, login string) (people.Person, bool, bool)
+	PrimaryAdmin(ctx context.Context) (people.Person, bool)
 }
 
 type Config struct {
 	TailnetHost    string
+	ControlHost    string
 	TrustedProxies []netip.Prefix
 	EngineUpstream *url.URL
 	MateUpstream   *url.URL
@@ -31,6 +34,7 @@ type Config struct {
 	EngineToken    tokens.Source
 	MateToken      tokens.Source
 	KthxToken      tokens.Source
+	SessionClient  *http.Client
 	Logger         *slog.Logger
 }
 
@@ -53,13 +57,15 @@ var strippedInboundHeaders = []string{
 }
 
 type Handler struct {
-	cfg         Config
-	engineProxy *httputil.ReverseProxy
-	mateProxy   *httputil.ReverseProxy
-	kthxProxy   *httputil.ReverseProxy
-	cliProxy    *httputil.ReverseProxy
-	tailnetHost string
-	logger      *slog.Logger
+	cfg           Config
+	engineProxy   *httputil.ReverseProxy
+	mateProxy     *httputil.ReverseProxy
+	kthxProxy     *httputil.ReverseProxy
+	cliProxy      *httputil.ReverseProxy
+	tailnetHost   string
+	controlHost   string
+	sessionClient *http.Client
+	logger        *slog.Logger
 }
 
 func NewHandler(cfg Config) *Handler {
@@ -67,10 +73,16 @@ func NewHandler(cfg Config) *Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	sessionClient := cfg.SessionClient
+	if sessionClient == nil {
+		sessionClient = &http.Client{Timeout: 5 * time.Second}
+	}
 	h := &Handler{
-		cfg:         cfg,
-		tailnetHost: strings.ToLower(strings.TrimSpace(cfg.TailnetHost)),
-		logger:      logger,
+		cfg:           cfg,
+		tailnetHost:   strings.ToLower(strings.TrimSpace(cfg.TailnetHost)),
+		controlHost:   strings.ToLower(strings.TrimSpace(cfg.ControlHost)),
+		sessionClient: sessionClient,
+		logger:        logger,
 	}
 	if cfg.EngineUpstream != nil {
 		h.engineProxy = newProxy(cfg.EngineUpstream, true, logger)
@@ -111,7 +123,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
 		return
 	case "/readyz":
-		if h.tailnetHost != "" && (h.cfg.People == nil || !h.cfg.People.Ready()) {
+		if (h.tailnetHost != "" || h.controlHost != "") && (h.cfg.People == nil || !h.cfg.People.Ready()) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("not ready\n"))
@@ -145,6 +157,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusServiceUnavailable, "mate upstream not configured")
 			return
 		}
+		if resolved == nil && h.isControlHost(req.Host) {
+			c, status, msg := h.authenticateControlSession(req)
+			if msg != "" {
+				writeJSONError(w, status, msg)
+				return
+			}
+			resolved = c
+		}
 		if resolved == nil {
 			writeJSONError(w, http.StatusForbidden, "household tailnet sign-in required")
 			return
@@ -176,6 +196,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.kthxProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
+		}
+		if resolved == nil && h.isControlHost(req.Host) {
+			c, status, msg := h.authenticateControlSession(req)
+			if msg != "" {
+				writeJSONError(w, status, msg)
+				return
+			}
+			resolved = c
 		}
 		if resolved == nil {
 			writeJSONError(w, http.StatusForbidden, "household tailnet sign-in required")
@@ -239,14 +267,77 @@ func (h *Handler) tokenFor(src tokens.Source) (string, error) {
 }
 
 func (h *Handler) isTailnetHost(hostHeader string) bool {
-	if h.tailnetHost == "" {
+	return matchHost(h.tailnetHost, hostHeader)
+}
+
+func (h *Handler) isControlHost(hostHeader string) bool {
+	return matchHost(h.controlHost, hostHeader)
+}
+
+func matchHost(expected, hostHeader string) bool {
+	if expected == "" {
 		return false
 	}
 	host := strings.ToLower(strings.TrimSpace(hostHeader))
 	if parsed, _, err := net.SplitHostPort(host); err == nil {
 		host = parsed
 	}
-	return host == h.tailnetHost
+	return host == expected
+}
+
+func (h *Handler) authenticateControlSession(r *http.Request) (*caller, int, string) {
+	if h.cfg.EngineUpstream == nil || h.cfg.People == nil {
+		return nil, http.StatusServiceUnavailable, "session verification is unavailable"
+	}
+	cookie := r.Header.Get("Cookie")
+	if !strings.Contains(cookie, "__Host-kthx_session=") {
+		return nil, http.StatusForbidden, "sign in to kthx to use chat"
+	}
+	sessionURL := *h.cfg.EngineUpstream
+	sessionURL.Path = strings.TrimRight(sessionURL.Path, "/") + "/internal/auth/session"
+	sessionURL.RawQuery = ""
+	authReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, sessionURL.String(), nil)
+	if err != nil {
+		return nil, http.StatusBadGateway, "session verification unavailable"
+	}
+	authReq.Host = h.controlHost
+	authReq.Header.Set("Cookie", cookie)
+	authReq.Header.Set("Accept", "application/json")
+	resp, err := h.sessionClient.Do(authReq)
+	if err != nil {
+		h.logger.Warn("control session lookup failed", "error", err)
+		return nil, http.StatusBadGateway, "session verification unavailable"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, http.StatusBadGateway, "session verification unavailable"
+	}
+	var payload struct {
+		OK    bool `json:"ok"`
+		Value struct {
+			Principal *struct {
+				ID          string `json:"id"`
+				DisplayName string `json:"displayName"`
+				Kind        string `json:"kind"`
+				Role        string `json:"role"`
+			} `json:"principal"`
+		} `json:"value"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, http.StatusBadGateway, "session verification unavailable"
+	}
+	if !payload.OK || payload.Value.Principal == nil || payload.Value.Principal.Kind != "human" {
+		return nil, http.StatusForbidden, "sign in to kthx to use chat"
+	}
+	person, ok := h.cfg.People.PrimaryAdmin(r.Context())
+	if !ok || len(person.Logins) == 0 {
+		return nil, http.StatusServiceUnavailable, "household registry has no admin"
+	}
+	return &caller{
+		person: person,
+		login:  strings.ToLower(strings.TrimSpace(person.Logins[0])),
+		role:   "admin",
+	}, 0, ""
 }
 
 func (h *Handler) authenticateTailnet(r *http.Request) (*caller, int, string) {
