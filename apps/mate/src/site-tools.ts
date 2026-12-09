@@ -14,6 +14,7 @@ export const SITE_TOOLS = [
   'site_read_files',
   'site_list',
   'site_set_visibility',
+  'site_set_owner',
   'site_delete',
   'site_db_query',
 ] as const;
@@ -389,10 +390,21 @@ export interface KthxSitesClient {
     visibility: ArtifactVisibility;
     generation: string;
   }>;
+  setOwner(
+    caller: CallerIdentity,
+    site: string,
+    owner: string,
+  ): Promise<{
+    name: string;
+    url: string;
+    owner: string;
+    visibility: ArtifactVisibility;
+    generation: string;
+  }>;
   deleteSite(caller: CallerIdentity, site: string): Promise<void>;
   listSites(
     caller: CallerIdentity,
-    scope: 'mine' | 'public',
+    scope: 'mine' | 'public' | 'all',
     after?: string,
   ): Promise<{
     next: string | null;
@@ -491,6 +503,11 @@ export function createHttpKthxSitesClient(
         method: 'PATCH',
         body: { visibility },
       }),
+    setOwner: (caller, site, owner) =>
+      requestJson(caller, `/api/internal/sites/${encodeURIComponent(site)}`, {
+        method: 'PATCH',
+        body: { owner },
+      }),
     deleteSite: async (caller, site) => {
       await requestJson(
         caller,
@@ -501,6 +518,7 @@ export function createHttpKthxSitesClient(
     listSites: (caller, scope, after) => {
       const query = new URLSearchParams();
       if (scope === 'mine') query.set('owner', 'me');
+      if (scope === 'all') query.set('scope', 'all');
       if (after) query.set('after', after);
       return requestJson(
         caller,
@@ -719,7 +737,8 @@ export function siteToolsForThread(
 
   const listTool: ToolRegistration = {
     name: 'site_list',
-    description: 'List quick sites owned by the caller or public sites.',
+    description:
+      'List quick sites: those the caller owns, the public directory, or (for an admin) every site with its owner.',
     parameters: Type.Object({
       after: Type.Optional(
         Type.String({
@@ -727,13 +746,17 @@ export function siteToolsForThread(
         }),
       ),
       scope: Type.Optional(
-        Type.Union([Type.Literal('mine'), Type.Literal('public')]),
+        Type.Union([
+          Type.Literal('mine'),
+          Type.Literal('public'),
+          Type.Literal('all'),
+        ]),
       ),
     }),
     execute: async (params) => {
       try {
         const input = params as unknown as {
-          scope?: 'mine' | 'public';
+          scope?: 'mine' | 'public' | 'all';
           after?: string;
         };
         const res = await deps.client.listSites(
@@ -792,6 +815,40 @@ export function siteToolsForThread(
           version: artifact.version,
           pinnedToOps: artifact.pinnedToOps,
         });
+        return said(JSON.stringify(res));
+      } catch (error) {
+        return said(
+          error instanceof Error ? error.message : String(error),
+          true,
+        );
+      }
+    },
+  };
+
+  const ownerTool: ToolRegistration = {
+    name: 'site_set_owner',
+    description:
+      'Hand a kthx quick site to another login, or take it back. An admin only. The owner is a login such as a person’s email; omit it to make the caller the owner.',
+    parameters: Type.Object({
+      site: Type.String({ minLength: 1 }),
+      owner: Type.Optional(
+        Type.String({
+          minLength: 3,
+          description: 'The login that owns the site; the caller when omitted.',
+        }),
+      ),
+    }),
+    execute: async (params) => {
+      try {
+        const input = params as unknown as { site: string; owner?: string };
+        if (caller.role !== 'admin') {
+          return said('Only an admin can change a site’s owner.', true);
+        }
+        const res = await deps.client.setOwner(
+          caller,
+          input.site,
+          input.owner ?? caller.ownerLogin,
+        );
         return said(JSON.stringify(res));
       } catch (error) {
         return said(
@@ -880,6 +937,7 @@ export function siteToolsForThread(
     readFilesTool,
     listTool,
     visibilityTool,
+    ownerTool,
     deleteTool,
     dbQueryTool,
   ];

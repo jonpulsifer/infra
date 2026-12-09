@@ -240,6 +240,87 @@ describe('internal site lifecycle, visibility, handoff, and private serving', ()
     expect(afterUpsert.files.map((f) => f.path)).toEqual(['app.js']);
   });
 
+  test('moves a site to another owner for an admin without touching its files', async () => {
+    await kthx().fetch(
+      internalAsk('/api/internal/sites', ALICE, {
+        method: 'POST',
+        body: {
+          name: 'handover-site',
+          visibility: 'unlisted',
+          files: [{ path: 'index.html', content: '<h1>handover</h1>' }],
+        },
+      }),
+    );
+    const before = kthx().gcs.get(kthx().bucket, 'handover-site/.kthx')
+      ?.metadata?.['kthx-deployed'];
+
+    const asMember = await kthx().fetch(
+      internalAsk('/api/internal/sites/handover-site', BOB, {
+        method: 'PATCH',
+        body: { owner: BOB },
+      }),
+    );
+    expect(asMember.status).toBe(403);
+
+    const byOwner = await kthx().fetch(
+      internalAsk('/api/internal/sites/handover-site', ALICE, {
+        method: 'PATCH',
+        body: { owner: BOB },
+      }),
+    );
+    expect(byOwner.status).toBe(403);
+
+    const asAdmin = await kthx().fetch(
+      internalAsk('/api/internal/sites/handover-site', ADMIN, {
+        method: 'PATCH',
+        body: { owner: BOB },
+        role: 'admin',
+      }),
+    );
+    expect(asAdmin.status).toBe(200);
+    expect(await asAdmin.json()).toMatchObject({ owner: BOB });
+    const marker = kthx().gcs.get(kthx().bucket, 'handover-site/.kthx');
+    expect(marker?.metadata?.['kthx-owner']).toBe(BOB);
+    expect(marker?.metadata?.['kthx-deployed']).toBe(before as string);
+    expect(
+      kthx().gcs.get(kthx().bucket, 'handover-site/index.html'),
+    ).toBeDefined();
+
+    const adminList = await kthx().fetch(
+      internalAsk('/api/internal/sites?scope=all', ADMIN, { role: 'admin' }),
+    );
+    expect(adminList.status).toBe(200);
+    expect(await adminList.json()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ name: 'handover-site', owner: BOB }),
+      ]),
+    });
+    const memberList = await kthx().fetch(
+      internalAsk('/api/internal/sites?scope=all', ALICE),
+    );
+    expect(memberList.status).toBe(403);
+
+    const aliceGone = await kthx().fetch(
+      internalAsk('/api/internal/sites?owner=me', ALICE),
+    );
+    expect(await aliceGone.json()).toMatchObject({ items: [] });
+    const bobOwns = await kthx().fetch(
+      internalAsk('/api/internal/sites?owner=me', BOB),
+    );
+    expect(await bobOwns.json()).toMatchObject({
+      items: [expect.objectContaining({ name: 'handover-site' })],
+    });
+
+    const badOwner = await kthx().fetch(
+      internalAsk('/api/internal/sites/handover-site', ADMIN, {
+        method: 'PATCH',
+        body: { owner: 'not a login' },
+        role: 'admin',
+      }),
+    );
+    expect(badOwner.status).toBe(400);
+  });
+
   test('moves objects cleanly when switching household <-> unlisted visibility', async () => {
     await kthx().fetch(
       internalAsk('/api/internal/sites', ALICE, {
