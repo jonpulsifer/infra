@@ -79,4 +79,48 @@ func TestStoreFetchesRemotePeopleWithToken(t *testing.T) {
 	if !ok || !admin || p.ID != "alice" {
 		t.Fatalf("unexpected lookup result: ok=%v admin=%v p=%+v", ok, admin, p)
 	}
+	primary, ok := store.PrimaryAdmin(context.Background())
+	if !ok || primary.ID != "alice" {
+		t.Fatalf("unexpected store primary admin: ok=%v p=%+v", ok, primary)
+	}
+}
+
+func TestRegistryPrimaryAdmin(t *testing.T) {
+	explicit, err := Parse([]byte(`{
+		"people": [
+			{"id": "co", "name": "Co", "logins": ["co@example.test"], "profile": "operator"},
+			{"id": "owner", "name": "Owner", "logins": ["owner@example.test"], "profile": "operator", "admin": true}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if p, ok := explicit.PrimaryAdmin(); !ok || p.ID != "owner" {
+		t.Fatalf("explicit PrimaryAdmin() = %+v, %v; want owner", p, ok)
+	}
+
+	implicit, err := Parse([]byte(`{
+		"people": [
+			{"id": "member", "name": "Member", "logins": ["member@example.test"], "profile": "builder"},
+			{"id": "owner", "name": "Owner", "logins": ["owner@example.test"], "profile": "operator"}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if p, ok := implicit.PrimaryAdmin(); !ok || p.ID != "owner" {
+		t.Fatalf("implicit PrimaryAdmin() = %+v, %v; want owner", p, ok)
+	}
+
+	none, err := Parse([]byte(`{
+		"people": [
+			{"id": "member", "name": "Member", "logins": ["member@example.test"], "profile": "builder"}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if p, ok := none.PrimaryAdmin(); ok {
+		t.Fatalf("expected no primary admin, got %+v", p)
+	}
 }

@@ -9,6 +9,7 @@ import {
   Phone,
   Plus,
   Settings,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -21,16 +22,25 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
+import { Roflcopter } from '../../components/roflcopter.tsx';
+import { SessionDot, UsageDot } from '../../components/status.tsx';
+import { Wordmark } from '../../components/wordmark.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
-import { groupThreads } from './lib/admin.ts';
+import { groupThreads, isAutomationThread } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning } from './lib/events.ts';
+import {
+  publishMateMe,
+  publishMateThreads,
+  upsertMateThread,
+  useSessionsDrawer,
+} from './lib/sessions-store.ts';
 import { ago } from './lib/time.ts';
 import type {
   Artifact,
@@ -174,7 +184,7 @@ function MateWorkspace({
 }) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [query, setQuery] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useSessionsDrawer();
   const [profile, setProfile] = useState(() =>
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
@@ -182,6 +192,8 @@ function MateWorkspace({
   );
   const [model, setModel] = useState('');
   const [voiceProfile, setVoiceProfile] = useState('');
+  const [starterText, setStarterText] = useState<string | null>(initialAsk);
+  const [starterNonce, setStarterNonce] = useState(0);
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -205,10 +217,18 @@ function MateWorkspace({
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
 
   useEffect(() => {
+    publishMateMe(me);
+  }, [me]);
+
+  useEffect(() => {
     if (initialSpace === 'ops' || initialSpace === 'household') {
       setTargetSpace(initialSpace);
     }
   }, [initialSpace]);
+
+  useEffect(() => {
+    setStarterText(initialAsk);
+  }, [initialAsk]);
 
   useEffect(() => {
     if (initialProfile && me.profiles.includes(initialProfile)) {
@@ -238,6 +258,7 @@ function MateWorkspace({
     try {
       const list = await api.threads();
       setThreads(list);
+      publishMateThreads(list);
     } catch {}
   }, []);
 
@@ -380,6 +401,7 @@ function MateWorkspace({
               : {}),
           });
           setTargetSpace(null);
+          upsertMateThread(created);
           setThreads((prev) => [
             created,
             ...prev.filter((item) => item.id !== created.id),
@@ -430,6 +452,7 @@ function MateWorkspace({
     setFlash(null);
     try {
       const forked = await api.forkThread(current.id);
+      upsertMateThread(forked);
       setThreads((prev) => [forked, ...prev]);
       onNavigate(`/mate/${encodeURIComponent(forked.id)}`);
     } catch (error) {
@@ -551,18 +574,22 @@ function MateWorkspace({
         )}
       >
         <div className="flex items-center gap-1.5">
-          {t.source && (
+          {t.source ? (
             <Hash
               aria-hidden="true"
               className="size-3 shrink-0 text-muted-foreground"
             />
+          ) : (
+            <SessionDot thread={t} />
           )}
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {t.title || 'Untitled'}
           </span>
-          {(t.state === 'running' || t.state === 'queued') && (
-            <Dot pulse className="text-warning" />
-          )}
+          {t.turns && t.turns > 0 ? (
+            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-muted-foreground">
+              {t.turns}t
+            </span>
+          ) : null}
         </div>
         {t.summary && (
           <p className="line-clamp-1 text-[11px] text-muted-foreground">
@@ -707,22 +734,81 @@ function MateWorkspace({
       ? `ask:${initialAsk}`
       : 'new';
 
-  return (
-    <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 overflow-hidden">
-      <aside className="hidden w-60 shrink-0 border-r border-border bg-muted/40 lg:flex lg:flex-col">
-        {threadRail}
-      </aside>
+  const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
+  const usage = {
+    turnsToday: me.turnsToday,
+    dailyTurns: me.dailyTurns,
+    fallback: me.fallback,
+  };
+  const recentSessions = threads
+    .filter(
+      (t) =>
+        !isAutomationThread(t) || t.state === 'running' || t.state === 'queued',
+    )
+    .slice(0, 3);
+  const starterPrompts = me.person.admin
+    ? ([
+        {
+          label: 'Check cluster health',
+          prompt: 'Check cluster health across pods, Flux, and active alerts.',
+        },
+        {
+          label: 'Build a quick site',
+          prompt: 'Build a quick site: ',
+          profile: 'builder',
+        },
+        {
+          label: 'Review recent deploys',
+          prompt: 'Summarize recent builds and deploys in kthx.',
+        },
+        {
+          label: 'Check network & weather',
+          prompt: 'How are the network and local weather looking today?',
+        },
+      ] as const)
+    : ([
+        {
+          label: 'Build a quick site',
+          prompt: 'Build a quick site: ',
+          profile: 'builder',
+        },
+        {
+          label: 'Check the weather',
+          prompt: 'What is the weather forecast today?',
+        },
+        {
+          label: 'Plan a project',
+          prompt: 'Help me plan a new project: ',
+        },
+        {
+          label: 'Summarize updates',
+          prompt: 'What is new across household spaces and widgets?',
+        },
+      ] as const);
 
+  const pickStarter = (item: {
+    readonly prompt: string;
+    readonly profile?: string;
+  }) => {
+    if (item.profile && me.profiles.includes(item.profile)) {
+      setProfile(item.profile);
+    }
+    setStarterText(item.prompt);
+    setStarterNonce((n) => n + 1);
+  };
+
+  return (
+    <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-panel">
+        <div className="fixed inset-0 z-50 flex">
+          <aside className="relative z-10 flex w-80 max-w-[88vw] flex-col border-r border-border bg-card shadow-panel">
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <span className="font-mono text-caption uppercase text-muted-foreground">
-                Conversations
+                Sessions
               </span>
               <button
                 type="button"
-                aria-label="Close threads"
+                aria-label="Close sessions"
                 onClick={() => setDrawerOpen(false)}
                 className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
               >
@@ -733,7 +819,7 @@ function MateWorkspace({
           </aside>
           <button
             type="button"
-            aria-label="Dismiss threads"
+            aria-label="Dismiss sessions"
             onClick={() => setDrawerOpen(false)}
             className="flex-1 bg-overlay"
           />
@@ -741,140 +827,126 @@ function MateWorkspace({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
-          <div className="flex min-w-0 items-center gap-2">
+        {current ? (
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Open sessions"
+                onClick={() => setDrawerOpen(true)}
+                className="size-8"
+              >
+                <Menu aria-hidden="true" className="size-4" />
+              </Button>
+              <SessionDot thread={current} />
+              <h1 className="truncate text-sm font-semibold">
+                {current.title || 'Untitled session'}
+              </h1>
+              <Badge tone="idle">{current.profile || me.person.profile}</Badge>
+              {current.visibility === 'space' && current.spaceId && (
+                <Badge tone="accent">#{current.spaceId}</Badge>
+              )}
+              {current.visibility === 'household' && (
+                <Badge tone="accent">
+                  <Globe aria-hidden="true" className="size-3" />
+                  Household
+                </Badge>
+              )}
+              {presence.participants.length > 1 && (
+                <div
+                  role="group"
+                  aria-label="Active participants"
+                  className="hidden items-center gap-1 sm:flex"
+                >
+                  {presence.participants.map((p) => (
+                    <span
+                      key={p.personId}
+                      title={p.name}
+                      className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 text-xs text-foreground"
+                    >
+                      {p.name.split(/\s+/)[0]}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {me.person.voice && (me.voiceProfiles?.length ?? 0) > 0 && (
+                <select
+                  aria-label="Voice profile"
+                  value={selectedVoiceProfile}
+                  onChange={(event) => setVoiceProfile(event.target.value)}
+                  className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
+                >
+                  <option value="">Default voice</option>
+                  {me.voiceProfiles?.map((vp) => (
+                    <option key={vp.id} value={vp.id}>
+                      {vp.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {me.person.voice && !call && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => startCall('talk')}
+                >
+                  <Phone aria-hidden="true" className="size-3.5" />
+                  Call
+                </Button>
+              )}
+
+              {!current.source && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShareOpen(true)}
+                >
+                  <Users aria-hidden="true" className="size-3.5" />
+                  Share
+                </Button>
+              )}
+
+              {artifacts.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={workbenchOpen ? 'default' : 'outline'}
+                  onClick={() => setWorkbenchOpen((open) => !open)}
+                >
+                  <PanelRight aria-hidden="true" className="size-3.5" />
+                  Workbench ({artifacts.length})
+                </Button>
+              )}
+            </div>
+          </header>
+        ) : (
+          <div className="flex shrink-0 items-center justify-between px-4 pt-3 sm:px-6 md:hidden">
             <Button
               type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Open threads"
+              size="sm"
+              variant="outline"
+              aria-label="Open sessions"
               onClick={() => setDrawerOpen(true)}
-              className="size-8 lg:hidden"
             >
-              <Menu aria-hidden="true" className="size-4" />
+              <Menu aria-hidden="true" className="size-3.5" />
+              Sessions
             </Button>
-            <h1 className="truncate text-sm font-semibold">
-              {current
-                ? current.title || 'Untitled thread'
-                : targetSpace
-                  ? `New #${targetSpace} thread`
-                  : 'New chat'}
-            </h1>
-            {current && (
-              <Badge tone="idle">{current.profile || me.person.profile}</Badge>
-            )}
-            {current?.visibility === 'space' && current.spaceId && (
-              <Badge tone="accent">#{current.spaceId}</Badge>
-            )}
-            {current?.visibility === 'household' && (
-              <Badge tone="accent">
-                <Globe aria-hidden="true" className="size-3" />
-                Household
-              </Badge>
-            )}
-            {presence.participants.length > 1 && (
-              <div
-                role="group"
-                aria-label="Active participants"
-                className="hidden items-center gap-1 sm:flex"
-              >
-                {presence.participants.map((p) => (
-                  <span
-                    key={p.personId}
-                    title={p.name}
-                    className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 text-xs text-foreground"
-                  >
-                    {p.name.split(/\s+/)[0]}
-                  </span>
-                ))}
-              </div>
+            {capped && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-caption text-muted-foreground">
+                <UsageDot usage={usage} />
+                {me.turnsToday}/{me.dailyTurns}
+              </span>
             )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!current && me.profiles.length > 0 && (
-              <select
-                aria-label="Profile"
-                value={profile}
-                onChange={(event) => setProfile(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
-              >
-                {me.profiles.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {!current && (me.models?.length ?? 0) > 0 && (
-              <select
-                aria-label="Model"
-                value={selectedModel}
-                onChange={(event) => setModel(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
-              >
-                {me.models?.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {me.person.voice && (me.voiceProfiles?.length ?? 0) > 0 && (
-              <select
-                aria-label="Voice profile"
-                value={selectedVoiceProfile}
-                onChange={(event) => setVoiceProfile(event.target.value)}
-                className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
-              >
-                <option value="">Default voice</option>
-                {me.voiceProfiles?.map((vp) => (
-                  <option key={vp.id} value={vp.id}>
-                    {vp.label}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {me.person.voice && !call && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => startCall('talk')}
-              >
-                <Phone aria-hidden="true" className="size-3.5" />
-                Call
-              </Button>
-            )}
-
-            {current && !current.source && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setShareOpen(true)}
-              >
-                <Users aria-hidden="true" className="size-3.5" />
-                Share
-              </Button>
-            )}
-
-            {artifacts.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant={workbenchOpen ? 'default' : 'outline'}
-                onClick={() => setWorkbenchOpen((open) => !open)}
-              >
-                <PanelRight aria-hidden="true" className="size-3.5" />
-                Workbench ({artifacts.length})
-              </Button>
-            )}
-          </div>
-        </header>
+        )}
 
         {artifacts.length > 0 && (
           <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
@@ -985,108 +1057,318 @@ function MateWorkspace({
           ref={splitContainerRef}
           className="flex min-h-0 flex-1 flex-col lg:flex-row"
         >
-          <div
-            className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col',
-              artifacts.length > 0 &&
-                mobilePane === 'preview' &&
-                'hidden lg:flex',
-            )}
-          >
+          {!current ? (
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+              <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+                <Roflcopter
+                  parked
+                  className="mb-3 text-[8px] text-subtle opacity-85 sm:text-[9px]"
+                />
+                <Wordmark
+                  setting="hero"
+                  className="text-[clamp(28px,4vw,42px)]"
+                />
+                <h1 className="mt-3 text-center text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                  Ready, {firstName}. What are we shipping?
+                </h1>
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-caption text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
+                    <UsageDot usage={usage} />
+                    <span>
+                      {capped
+                        ? `${me.turnsToday}/${me.dailyTurns} turns today`
+                        : `${threads.length} sessions`}
+                    </span>
+                  </span>
+                  <Badge tone="idle">{profile}</Badge>
+                  {selectedModel ? (
+                    <span className="rounded-sm border border-border bg-card px-2 py-0.5 text-subtle">
+                      {selectedModel}
+                    </span>
+                  ) : null}
+                  {me.fallback && (
+                    <Badge tone="warning">
+                      <Dot pulse />
+                      Fallback active
+                    </Badge>
+                  )}
+                  {targetSpace && (
+                    <button
+                      type="button"
+                      onClick={() => setTargetSpace(null)}
+                      title="Clear target space"
+                      className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-accent-foreground hover:opacity-80"
+                    >
+                      #{targetSpace}
+                      <X aria-hidden="true" className="size-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-6 w-full">
+                  <Composer
+                    variant="hero"
+                    drafts={drafts}
+                    draftKey={draftKey}
+                    prefill={starterText}
+                    prefillNonce={starterNonce}
+                    running={running}
+                    sending={sending}
+                    disabled={false}
+                    placeholder={
+                      targetSpace
+                        ? `Start a session in #${targetSpace}…`
+                        : 'Ask anything, debug a cluster, or build a quick site…'
+                    }
+                    toolbarLeft={
+                      <div className="ml-1 flex flex-wrap items-center gap-1.5">
+                        {me.profiles.length > 0 && (
+                          <select
+                            aria-label="Profile"
+                            value={profile}
+                            onChange={(event) => setProfile(event.target.value)}
+                            className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
+                          >
+                            {me.profiles.map((p) => (
+                              <option key={p} value={p}>
+                                {p}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {(me.models?.length ?? 0) > 0 && (
+                          <select
+                            aria-label="Model"
+                            value={selectedModel}
+                            onChange={(event) => setModel(event.target.value)}
+                            className="h-7 max-w-44 truncate rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
+                          >
+                            {me.models?.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <select
+                          aria-label="Space"
+                          value={targetSpace ?? ''}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            setTargetSpace(
+                              val === 'ops' || val === 'household' ? val : null,
+                            );
+                          }}
+                          className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
+                        >
+                          <option value="">Private</option>
+                          <option value="ops">#ops</option>
+                          <option value="household">#household</option>
+                        </select>
+                      </div>
+                    }
+                    toolbarRight={
+                      me.person.voice && !call ? (
+                        <div className="flex items-center gap-1">
+                          {(me.voiceProfiles?.length ?? 0) > 0 && (
+                            <select
+                              aria-label="Voice profile"
+                              value={selectedVoiceProfile}
+                              onChange={(event) =>
+                                setVoiceProfile(event.target.value)
+                              }
+                              className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
+                            >
+                              <option value="">Default voice</option>
+                              {me.voiceProfiles?.map((vp) => (
+                                <option key={vp.id} value={vp.id}>
+                                  {vp.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => startCall('talk')}
+                            className="h-7 px-2.5 text-xs"
+                          >
+                            <Phone aria-hidden="true" className="size-3" />
+                            Call
+                          </Button>
+                        </div>
+                      ) : null
+                    }
+                    onSend={handleSend}
+                    onStop={() => void handleStop()}
+                    onError={showFlash}
+                  />
+                </div>
+
+                <div className="mt-4 flex w-full flex-wrap items-center justify-center gap-2">
+                  {starterPrompts.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => pickStarter(item)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-subtle transition-colors hover:border-accent-line hover:bg-accent-soft hover:text-foreground"
+                    >
+                      <Sparkles
+                        aria-hidden="true"
+                        className="size-3 text-primary"
+                      />
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {recentSessions.length > 0 && (
+                  <section
+                    aria-label="Recent sessions"
+                    className="mt-8 w-full border-t border-border pt-4"
+                  >
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <h2 className="font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+                        Recent sessions
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerOpen(true)}
+                        className="font-mono text-caption text-muted-foreground hover:text-foreground"
+                      >
+                        Browse all sessions
+                      </button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {recentSessions.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => selectThread(t)}
+                          className="flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-accent-line hover:bg-secondary/40"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <SessionDot thread={t} />
+                            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                              {t.title || 'Untitled'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                            <span className="truncate">
+                              {t.spaceId ? `#${t.spaceId}` : t.profile}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                              {t.turns && t.turns > 0
+                                ? `${t.turns}t · ${ago(t.updatedAt)}`
+                                : ago(t.updatedAt)}
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            </div>
+          ) : (
             <div
-              ref={viewportRef}
-              className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+              className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col',
+                artifacts.length > 0 &&
+                  mobilePane === 'preview' &&
+                  'hidden lg:flex',
+              )}
             >
-              {hasEarlier && (
-                <div className="mb-4 flex justify-center">
+              <div
+                ref={viewportRef}
+                className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
+              >
+                {hasEarlier && (
+                  <div className="mb-4 flex justify-center">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadEarlier()}
+                    >
+                      Load earlier messages
+                    </Button>
+                  </div>
+                )}
+                <MessageList
+                  view={view}
+                  threadId={threadId}
+                  emptyLabel={current.title || 'Chat'}
+                  artifacts={artifacts}
+                  shared={isSharedThread}
+                  onOpenArtifact={(site) => {
+                    setSelectedSite(site);
+                    setWorkbenchOpen(true);
+                    setMobilePane('preview');
+                  }}
+                />
+              </div>
+
+              {!current.source && !canDrive && (
+                <div
+                  role="note"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
+                >
+                  <span>
+                    Read-only on operator turns — post a note for the room or
+                    Fork as Builder to drive your own copy
+                  </span>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => void loadEarlier()}
+                    disabled={sending}
+                    onClick={() => void handleFork()}
+                    className="h-7 px-2.5 text-xs"
                   >
-                    Load earlier messages
+                    <GitFork aria-hidden="true" className="size-3.5" />
+                    Fork as Builder
                   </Button>
                 </div>
               )}
-              <MessageList
-                view={view}
-                threadId={threadId}
-                emptyLabel={
-                  current ? current.title || 'Chat' : 'What can I help with?'
-                }
-                artifacts={artifacts}
-                shared={isSharedThread}
-                onOpenArtifact={(site) => {
-                  setSelectedSite(site);
-                  setWorkbenchOpen(true);
-                  setMobilePane('preview');
-                }}
-              />
-            </div>
 
-            {current && !current.source && !canDrive && (
-              <div
-                role="note"
-                className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
-              >
-                <span>
-                  Read-only on operator turns — post a note for the room or Fork
-                  as Builder to drive your own copy
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={sending}
-                  onClick={() => void handleFork()}
-                  className="h-7 px-2.5 text-xs"
-                >
-                  <GitFork aria-hidden="true" className="size-3.5" />
-                  Fork as Builder
-                </Button>
+              {presence.typing.some((t) => t.personId !== me.person.id) && (
+                <div className="border-t border-border/50 px-4 py-1 font-mono text-[11px] text-muted-foreground sm:px-6">
+                  {presence.typing
+                    .filter((t) => t.personId !== me.person.id)
+                    .map((t) => t.name)
+                    .join(', ')}{' '}
+                  is typing…
+                </div>
+              )}
+
+              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pb-5 pt-2 sm:px-6">
+                <Composer
+                  drafts={drafts}
+                  draftKey={draftKey}
+                  prefill={null}
+                  running={running}
+                  sending={sending}
+                  disabled={readOnly}
+                  sendKind={effectiveSendKind}
+                  canDrive={canDrive}
+                  onSendKindChange={!current.source ? setSendKind : undefined}
+                  onTyping={handleTyping}
+                  placeholder={
+                    readOnly
+                      ? 'Discord channel history is read-only'
+                      : effectiveSendKind === 'note'
+                        ? 'Post a note to household members…'
+                        : 'Reply…'
+                  }
+                  onSend={handleSend}
+                  onStop={() => void handleStop()}
+                  onError={showFlash}
+                />
               </div>
-            )}
-
-            {presence.typing.some((t) => t.personId !== me.person.id) && (
-              <div className="border-t border-border/50 px-4 py-1 font-mono text-[11px] text-muted-foreground sm:px-6">
-                {presence.typing
-                  .filter((t) => t.personId !== me.person.id)
-                  .map((t) => t.name)
-                  .join(', ')}{' '}
-                is typing…
-              </div>
-            )}
-
-            <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pb-5 pt-2 sm:px-6">
-              <Composer
-                drafts={drafts}
-                draftKey={draftKey}
-                prefill={current ? null : initialAsk}
-                running={running}
-                sending={sending}
-                disabled={readOnly}
-                sendKind={effectiveSendKind}
-                canDrive={canDrive}
-                onSendKindChange={
-                  current && !current.source ? setSendKind : undefined
-                }
-                onTyping={handleTyping}
-                placeholder={
-                  readOnly
-                    ? 'Discord channel history is read-only'
-                    : effectiveSendKind === 'note'
-                      ? 'Post a note to household members…'
-                      : current
-                        ? 'Reply…'
-                        : 'Ask anything…'
-                }
-                onSend={handleSend}
-                onStop={() => void handleStop()}
-                onError={showFlash}
-              />
             </div>
-          </div>
+          )}
 
           {current && artifacts.length > 0 && workbenchOpen && (
             <>
@@ -1168,6 +1450,7 @@ function MateWorkspace({
           meId={me.person.id}
           isAdmin={me.person.admin === true}
           onUpdated={(updated) => {
+            upsertMateThread(updated);
             setThreads((prev) =>
               prev.map((item) => (item.id === updated.id ? updated : item)),
             );

@@ -262,14 +262,16 @@ describe('the console on the private host', () => {
       rule.matches.map((m) => `${m.path.type} ${m.path.value}`),
     );
     expect(paths).toEqual([
+      'PathPrefix /api/mate',
+      'PathPrefix /api/kthx-sites',
+      'PathPrefix /',
       'PathPrefix /api',
       'PathPrefix /cli',
-      'PathPrefix /',
     ]);
 
     expect(rules.map((rule) => rule.backendRefs)).toEqual([
-      [{ name: 'kthx', port: 8080 }],
       [CONSOLE],
+      [{ name: 'kthx', port: 8080 }],
     ]);
   });
 

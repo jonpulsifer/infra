@@ -227,7 +227,7 @@ function siteNameOf(path: string): string | null {
 }
 
 export function landingPath(path: string, principal: Principal | null): string {
-  return path === '/' && principal?.personId ? '/mate' : path;
+  return path === '/' && principal !== null ? '/mate' : path;
 }
 
 export function splitPath(raw: string): { pathname: string; search: string } {

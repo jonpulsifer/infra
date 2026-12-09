@@ -137,6 +137,7 @@ export type ThreadView = {
   profile: string;
   model?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
+  turns?: number;
   updatedAt: string;
   source?: 'slack' | 'discord';
   visibility?: ThreadVisibility;
@@ -895,6 +896,7 @@ export class WebApi {
       profile: row.profile,
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       state: viewState(this.deps.threads.stateOf(row.key), row),
+      turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
       ...(row.ref.surface === 'web'
         ? {

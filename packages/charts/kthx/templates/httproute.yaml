@@ -48,14 +48,10 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /api
+            value: /api/mate
         - path:
             type: PathPrefix
-            value: /cli
-      backendRefs:
-        - name: {{ include "kthx.fullname" $ }}
-          port: {{ $.Values.port }}
-    - matches:
+            value: /api/kthx-sites
         - path:
             type: PathPrefix
             value: /
@@ -63,6 +59,16 @@ spec:
         - name: {{ required "control.console.name names the console Service" .name }}
           namespace: {{ required "control.console.namespace names the console Service's namespace" .namespace }}
           port: {{ required "control.console.port names the console Service's port" .port }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+        - path:
+            type: PathPrefix
+            value: /cli
+      backendRefs:
+        - name: {{ include "kthx.fullname" $ }}
+          port: {{ $.Values.port }}
   {{- else }}
     - backendRefs:
         - name: {{ include "kthx.fullname" $ }}

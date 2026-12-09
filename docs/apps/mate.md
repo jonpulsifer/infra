@@ -10,7 +10,7 @@ Rowbutt is a coding and operations assistant, code name mate, with its primary w
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| Web (primary) | `https://kthx.<tailnet>.ts.net/mate` | People registered in `clusters/offsite/apps/mate/people.sops.yaml` |
+| Web (primary) | `https://kthx.<tailnet>.ts.net` and `https://kthx.lolwtf.ca` | People registered in `clusters/offsite/apps/mate/people.sops.yaml`, and the enrolled operator on `kthx.lolwtf.ca` |
 | Discord (channel) | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack (channel) | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 

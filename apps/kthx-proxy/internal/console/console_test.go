@@ -32,6 +32,10 @@ func (s *stubPeople) Lookup(_ context.Context, login string) (people.Person, boo
 	return p, s.reg.IsAdmin(p), true
 }
 
+func (s *stubPeople) PrimaryAdmin(_ context.Context) (people.Person, bool) {
+	return s.reg.PrimaryAdmin()
+}
+
 func mustRegistry(t *testing.T) *people.Registry {
 	t.Helper()
 	reg, err := people.Parse([]byte(`{
@@ -59,6 +63,7 @@ func newTestHandler(t *testing.T, engine, mate, kthx *httptest.Server) *Handler 
 	t.Helper()
 	return NewHandler(Config{
 		TailnetHost:    "kthx.tailnet.test",
+		ControlHost:    "kthx.lolwtf.ca",
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
 		EngineUpstream: mustURL(t, engine.URL),
 		MateUpstream:   mustURL(t, mate.URL),
@@ -338,5 +343,168 @@ func TestConsoleReservesInternalMateRoutes(t *testing.T) {
 	newTestHandler(t, upstream, upstream, upstream).ServeHTTP(resp, req)
 	if resp.Code != http.StatusNotFound {
 		t.Fatalf("internal route returned %d", resp.Code)
+	}
+}
+
+func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
+	var sessionHosts []string
+	var sessionProxyAuth []string
+	var mateHeaders, kthxHeaders http.Header
+	var matePath, mateHost, kthxPath string
+
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/auth/session" {
+			sessionHosts = append(sessionHosts, r.Host)
+			sessionProxyAuth = append(sessionProxyAuth, r.Header.Get("X-Kthx-Proxy-Auth"))
+			cookie := r.Header.Get("Cookie")
+			if strings.Contains(cookie, "__Host-kthx_session=valid") {
+				_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":{"id":"usr_1","displayName":"Operator","kind":"human"}}}`))
+				return
+			}
+			if strings.Contains(cookie, "__Host-kthx_session=agent") {
+				_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":{"id":"usr_1","displayName":"Agent","kind":"agent"}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":null}}`))
+			return
+		}
+		_, _ = w.Write([]byte("engine-ok"))
+	}))
+	defer engine.Close()
+
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mateHeaders = r.Header.Clone()
+		matePath = r.URL.Path
+		mateHost = r.Host
+		if r.URL.Path == "/talk" {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nok")
+			_ = rw.Flush()
+			return
+		}
+		_, _ = w.Write([]byte("mate-ok"))
+	}))
+	defer mate.Close()
+
+	kthx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kthxHeaders = r.Header.Clone()
+		kthxPath = r.URL.Path
+		_, _ = w.Write([]byte("kthx-ok"))
+	}))
+	defer kthx.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, engine, mate, kthx))
+	defer proxy.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/mate/me", nil)
+	req.Host = "kthx.lolwtf.ca"
+	req.Header.Set("Cookie", "__Host-kthx_session=valid")
+	req.Header.Set("X-Mate-Person", "bob")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mate /me status = %d, want 200", resp.StatusCode)
+	}
+	if matePath != "/api/me" || mateHost != "kthx.lolwtf.ca" {
+		t.Fatalf("matePath=%q mateHost=%q", matePath, mateHost)
+	}
+	if mateHeaders.Get("X-Mate-Proxy-Auth") != "Bearer mate-tok" ||
+		mateHeaders.Get("X-Mate-Person") != "alice" ||
+		mateHeaders.Get("X-Mate-Login") != "alice@example.test" {
+		t.Fatalf("unexpected mate headers: %+v", mateHeaders)
+	}
+
+	reqSites, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/kthx-sites/demo/files", nil)
+	reqSites.Host = "kthx.lolwtf.ca"
+	reqSites.Header.Set("Cookie", "__Host-kthx_session=valid")
+	respSites, err := http.DefaultClient.Do(reqSites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respSites.Body.Close()
+	if respSites.StatusCode != http.StatusOK {
+		t.Fatalf("sites status = %d, want 200", respSites.StatusCode)
+	}
+	if kthxPath != "/api/internal/sites/demo/files" ||
+		kthxHeaders.Get("X-Kthx-Proxy-Auth") != "Bearer kthx-tok" ||
+		kthxHeaders.Get("X-Kthx-Owner-Login") != "alice@example.test" ||
+		kthxHeaders.Get("X-Kthx-Role") != "admin" {
+		t.Fatalf("unexpected kthx headers/path: %q %+v", kthxPath, kthxHeaders)
+	}
+
+	u := mustURL(t, proxy.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fmt.Fprintf(conn, "GET /talk HTTP/1.1\r\nHost: kthx.lolwtf.ca\r\nCookie: __Host-kthx_session=valid\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	_ = conn.Close()
+	if err != nil || !strings.Contains(statusLine, "101 Switching Protocols") {
+		t.Fatalf("control host ws status = %q err=%v", statusLine, err)
+	}
+
+	for _, host := range sessionHosts {
+		if host != "kthx.lolwtf.ca" {
+			t.Fatalf("session verification Host = %q, want kthx.lolwtf.ca", host)
+		}
+	}
+	for _, auth := range sessionProxyAuth {
+		if auth != "" {
+			t.Fatalf("expected no X-Kthx-Proxy-Auth on session lookup, got %q", auth)
+		}
+	}
+}
+
+func TestControlHostRejectsMissingNullOrAgentSessions(t *testing.T) {
+	mateCalled := false
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie := r.Header.Get("Cookie")
+		if strings.Contains(cookie, "__Host-kthx_session=agent") {
+			_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":{"id":"usr_1","displayName":"Agent","kind":"agent"}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"value":{"principal":null}}`))
+	}))
+	defer engine.Close()
+
+	mate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mateCalled = true
+	}))
+	defer mate.Close()
+
+	proxy := httptest.NewServer(newTestHandler(t, engine, mate, mate))
+	defer proxy.Close()
+
+	for _, cookie := range []string{"", "__Host-kthx_session=expired", "__Host-kthx_session=agent"} {
+		req, _ := http.NewRequest(http.MethodGet, proxy.URL+"/api/mate/me", nil)
+		req.Host = "kthx.lolwtf.ca"
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("cookie=%q status = %d, want 403", cookie, resp.StatusCode)
+		}
+	}
+	if mateCalled {
+		t.Fatal("mate upstream should not be called for unauthenticated control host requests")
 	}
 }

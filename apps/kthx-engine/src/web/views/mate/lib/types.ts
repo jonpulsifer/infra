@@ -62,6 +62,7 @@ export type Thread = {
   profile: string;
   model?: string | null;
   state: ThreadState;
+  turns?: number;
   updatedAt: string;
   source?: 'slack' | 'discord';
   visibility?: ThreadVisibility;

@@ -397,6 +397,85 @@ describe('MateScreen mounted interactions', () => {
       root.unmount();
     });
   });
+
+  test('renders kthx startup screen with usage telemetry, inline selectors, starter chips, and recent sessions', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/mate/me') {
+        return Response.json({
+          person: {
+            id: 'jon',
+            name: 'Jon',
+            profile: 'operator',
+            voice: true,
+            admin: true,
+          },
+          profiles: ['operator', 'builder'],
+          models: ['gpt-5', 'claude-4'],
+          turnsToday: 7,
+          dailyTurns: 400,
+        });
+      }
+      if (url === '/api/mate/threads') {
+        return Response.json({
+          threads: [
+            {
+              id: 't-recent',
+              title: 'DNS audit',
+              profile: 'operator',
+              state: 'idle',
+              turns: 3,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+
+    await act(async () => {
+      root.render(
+        <MateScreen
+          principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+          threadId={null}
+          onNavigate={() => undefined}
+        />,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(host.textContent).toContain('ROFL:ROFL:LOL:ROFL:ROFL');
+    expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
+    expect(host.textContent).toContain('7/400 turns today');
+    expect(host.textContent).toContain('Check cluster health');
+    expect(host.textContent).toContain('Recent sessions');
+    expect(host.textContent).toContain('DNS audit');
+
+    const findByAria = (
+      node: typeof host,
+      label: string,
+    ): typeof host | null => {
+      if (node.getAttribute?.('aria-label') === label) return node;
+      for (const child of node.childNodes) {
+        const hit = findByAria(child as typeof host, label);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    expect(findByAria(host, 'Profile')).not.toBeNull();
+    expect(findByAria(host, 'Model')).not.toBeNull();
+    expect(findByAria(host, 'Space')).not.toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
 });
 
 test('loads uploaded pictures from their thread and leaves Markdown pictures as text', () => {

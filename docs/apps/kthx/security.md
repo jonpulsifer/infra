@@ -40,7 +40,7 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 ## Household console
 
-The Tailscale Ingress supplies the login to `kthx-proxy --mode=console`. The proxy looks up the person in Mate's registry. Admins can manage the platform. Members can use Mate and their quick sites within their grants.
+`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. On the tailnet host, the Tailscale Ingress supplies the login, and the proxy looks up the person in Mate's registry. Admins manage the platform, and members use Mate and their quick sites within their grants. On `kthx.lolwtf.ca`, the proxy verifies the operator's `kthx-engine` browser session against `/internal/auth/session` on Mate and quick-site routes and maps a human session to the primary admin in Mate's registry.
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Mate and kthx verify the token issuer, audience and subject. Mate uses its own token with audience `kthx` for site tools.
 

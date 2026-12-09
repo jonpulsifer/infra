@@ -41,6 +41,7 @@ func main() {
 func runConsole(logger *slog.Logger) {
 	listenAddr := envOr("LISTEN_ADDR", ":8080")
 	tailnetHost := strings.TrimSpace(os.Getenv("TAILNET_HOST"))
+	controlHost := strings.TrimSpace(os.Getenv("CONTROL_HOST"))
 	trustedRaw := envOr("TRUSTED_PROXIES", "")
 	trusted, err := console.ParseCIDRs(trustedRaw)
 	if err != nil {
@@ -65,12 +66,13 @@ func runConsole(logger *slog.Logger) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	if tailnetHost != "" {
+	if tailnetHost != "" || controlHost != "" {
 		go loadPeople(ctx, peopleStore, logger, 10*time.Second)
 	}
 
 	handler := console.NewHandler(console.Config{
 		TailnetHost:    tailnetHost,
+		ControlHost:    controlHost,
 		TrustedProxies: trusted,
 		EngineUpstream: engineURL,
 		MateUpstream:   mateURL,
@@ -88,7 +90,7 @@ func runConsole(logger *slog.Logger) {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost)
+	logger.Info("kthx-proxy listening", "mode", "console", "addr", listenAddr, "tailnetHost", tailnetHost, "controlHost", controlHost)
 	serveWithShutdown(ctx, srv, logger)
 }
 

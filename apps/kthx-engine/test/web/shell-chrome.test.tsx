@@ -16,6 +16,8 @@ import {
   PHONE_NAV,
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
+import type { UsageLight } from '../../src/web/components/status.tsx';
+import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 
 const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
@@ -29,12 +31,16 @@ function shell(
   path: string,
   apps?: readonly AppListItem[],
   principal = OPERATOR,
+  sessions?: readonly Thread[],
+  mateUsage?: UsageLight | null,
 ): string {
   return renderToStaticMarkup(
     <AppShell
       path={path}
       principal={principal}
       apps={apps}
+      sessions={sessions}
+      mateUsage={mateUsage}
       onNavigate={() => undefined}
       onSignOut={() => undefined}
       themeControl={<span>theme</span>}
@@ -67,7 +73,13 @@ describe('the shell names where it goes', () => {
   test('every rail destination is a word, not only a glyph', () => {
     const markup = shell('/builds');
 
-    for (const label of ['Overview', 'All apps', 'Supply chain', 'Deploys']) {
+    for (const label of [
+      'Overview',
+      'Apps',
+      'All sessions',
+      'Supply chain',
+      'Deploys',
+    ]) {
       expect(markup).toContain(`>${label}</span>`);
     }
   });
@@ -76,7 +88,7 @@ describe('the shell names where it goes', () => {
     const markup = shell('/');
 
     for (const [id, label] of [
-      ['apps', 'Apps'],
+      ['sessions', 'Sessions'],
       ['workspace', 'Workspace'],
       ['developer', 'Developer'],
     ] as const) {
@@ -190,12 +202,12 @@ describe('a kthx site is under Apps', () => {
     return markup.slice(start, markup.indexOf('</aside>', start));
   }
 
-  test('its workspace lights All apps in the rail', () => {
+  test('its workspace lights Apps in the rail', () => {
     const aside = withinAside(shell('/sites/acme'));
     const lit = aside.slice(
       aside.lastIndexOf('<button', aside.indexOf('aria-current="page"')),
     );
-    expect(lit.slice(0, lit.indexOf('</button>'))).toContain('All apps');
+    expect(lit.slice(0, lit.indexOf('</button>'))).toContain('Apps');
   });
 
   test('and Apps on the phone bar', () => {
@@ -214,67 +226,82 @@ describe('a kthx site is under Apps', () => {
     expect(PHONE_NAV.some((item) => item.key === 'mate')).toBe(true);
   });
 
-  test('member principals do not see the admin New App rail button', () => {
-    expect(shell('/', undefined, OPERATOR)).toContain('New App');
-    expect(shell('/', undefined, MEMBER)).not.toContain('New App');
+  test('both admin and member principals see New chat at the top of the rail', () => {
+    expect(shell('/', undefined, OPERATOR)).toContain('New chat');
+    expect(shell('/', undefined, MEMBER)).toContain('New chat');
+    expect(shell('/', undefined, OPERATOR)).not.toContain('New App');
   });
 });
 
-describe('the Apps group draws the rows it is given', () => {
+describe('the Sessions group and Apps summary lights in the rail', () => {
+  const sessions: readonly Thread[] = [
+    {
+      id: 's-run',
+      title: 'Deploy triage',
+      profile: 'operator',
+      state: 'running',
+      turns: 4,
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 's-live',
+      title: 'Quick site widget',
+      profile: 'builder',
+      state: 'idle',
+      turns: 2,
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 's-quiet',
+      title: 'Old archive',
+      profile: 'investigator',
+      state: 'idle',
+      turns: 1,
+      updatedAt: '2025-01-01T00:00:00Z',
+    },
+  ];
+
   const rows: readonly AppListItem[] = [
     app({ id: 'a1', name: 'hub', phase: 'LIVE', deployId: 1 }),
     app({ id: 'a2', name: 'api', phase: 'APPLYING', deployId: 2 }),
     app({ id: 'a3', name: 'wiki', phase: 'FAILED', deployId: 3 }),
-    app({ id: 'a4', name: 'stale', phase: 'LIVE', faulty: true, deployId: 4 }),
-    app({ id: 'a5', name: 'fresh', phase: 'PENDING' }),
   ];
 
-  test('each row names its App and carries the tone its state derives to', () => {
-    const markup = shell('/', rows);
+  test('renders session lights, turn counts, usage light, and summarized Apps status', () => {
+    const markup = shell('/mate/s-run', rows, OPERATOR, sessions, {
+      turnsToday: 12,
+      dailyTurns: 400,
+      fallback: false,
+    });
 
-    for (const row of rows) expect(markup).toContain(row.name);
-    expect(markup).toContain('text-status-live');
+    for (const s of sessions) expect(markup).toContain(s.title);
+    expect(markup).toContain('12/400');
+    expect(markup).toContain('4t');
     expect(markup).toContain('text-status-building');
-    expect(markup).toContain('text-status-failed');
+    expect(markup).toContain('text-status-live');
     expect(markup).toContain('text-status-idle');
-    expect(markup).toContain('border border-current');
+    expect(markup).toContain('text-status-failed');
+    expect(markup).toContain('1 err');
   });
 
-  test('a faulty LIVE App reads as failed, the same rule the App list pill uses', () => {
-    const markup = shell('/', [
-      app({
-        id: 'a4',
-        name: 'stale',
-        phase: 'LIVE',
-        faulty: true,
-        deployId: 4,
-      }),
-    ]);
-    const rowStart = markup.lastIndexOf('<button', markup.indexOf('stale'));
-    const row = markup.slice(rowStart, markup.indexOf('</button>', rowStart));
+  test('caps sessions at 8 and prioritizes running sessions first', () => {
+    const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `id-${index}`,
+      title: `session-${index}`,
+      profile: 'operator',
+      state: index === 9 ? 'running' : 'idle',
+      updatedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+    }));
+    const markup = shell('/mate', undefined, OPERATOR, many);
 
-    expect(row).toContain('text-status-failed');
-    expect(row).not.toContain('text-status-live');
+    expect(markup).toContain('session-9');
+    expect(markup).not.toContain('session-0');
+    expect(markup).not.toContain('session-1');
   });
 
-  test('capped at 8, because nobody scans a ninth row in a rail', () => {
-    const many = Array.from({ length: 10 }, (_, index) =>
-      app({
-        id: `id-${index}`,
-        name: `app-${index}`,
-        phase: 'LIVE',
-        deployId: index,
-      }),
-    );
-    const markup = shell('/', many);
-
-    for (const row of many.slice(0, 8)) expect(markup).toContain(row.name);
-    for (const row of many.slice(8)) expect(markup).not.toContain(row.name);
-  });
-
-  test('an absent list renders the rail without it, not broken', () => {
+  test('an absent sessions list renders the rail without breaking', () => {
     expect(() => shell('/')).not.toThrow();
-    expect(shell('/')).toContain('All apps');
+    expect(shell('/')).toContain('All sessions');
   });
 });
 
@@ -382,12 +409,20 @@ describe('the palette searches what the installation has', () => {
 });
 
 test.each(['/mate', '/mate/thread-1'])(
-  'chat replaces operations navigation at %s',
+  'chat uses the unified kthx shell and keeps the rail at %s',
   (path) => {
-    const markup = shell(path);
-    expect(markup).toContain('chat-desk');
-    expect(markup).toContain('>Workspace<');
-    expect(markup).not.toContain('<aside');
-    expect(markup).not.toContain('Primary navigation (compact)');
+    const markup = shell(path, undefined, OPERATOR, [
+      {
+        id: 'thread-1',
+        title: 'Cluster check',
+        profile: 'operator',
+        state: 'idle',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    expect(markup).not.toContain('chat-desk');
+    expect(markup).toContain('<aside');
+    expect(markup).toContain('Primary navigation (compact)');
+    expect(markup).toContain('aria-current="page"');
   },
 );

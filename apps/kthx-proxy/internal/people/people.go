@@ -90,6 +90,18 @@ func (r *Registry) IsAdmin(p Person) bool {
 	return p.Profile == "operator"
 }
 
+func (r *Registry) PrimaryAdmin() (Person, bool) {
+	if r == nil {
+		return Person{}, false
+	}
+	for _, p := range r.people {
+		if r.IsAdmin(p) {
+			return p, true
+		}
+	}
+	return Person{}, false
+}
+
 func normalize(login string) string {
 	return strings.ToLower(strings.TrimSpace(login))
 }
@@ -199,6 +211,27 @@ func (s *Store) Lookup(ctx context.Context, login string) (Person, bool, bool) {
 		}
 	}
 	return Person{}, false, false
+}
+
+func (s *Store) PrimaryAdmin(ctx context.Context) (Person, bool) {
+	s.mu.RLock()
+	reg := s.registry
+	loadedAt := s.loadedAt
+	lastFetch := s.lastFetch
+	s.mu.RUnlock()
+
+	now := s.now()
+	if reg == nil || (s.url != "" && now.Sub(loadedAt) >= s.refreshTTL && now.Sub(lastFetch) >= s.missWait) {
+		if err := s.tryRefresh(ctx); err == nil {
+			s.mu.RLock()
+			reg = s.registry
+			s.mu.RUnlock()
+		}
+	}
+	if reg == nil {
+		return Person{}, false
+	}
+	return reg.PrimaryAdmin()
 }
 
 func (s *Store) tryRefresh(ctx context.Context) error {
