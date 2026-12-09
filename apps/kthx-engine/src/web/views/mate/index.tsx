@@ -1013,6 +1013,7 @@ function MateWorkspace({
               )}
               <MessageList
                 view={view}
+                threadId={threadId}
                 emptyLabel={
                   current
                     ? current.title || 'Mate thread'

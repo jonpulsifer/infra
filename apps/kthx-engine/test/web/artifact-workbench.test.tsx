@@ -98,6 +98,7 @@ describe('artifact workbench contracts and inline cards', () => {
   test('renders inline artifact cards inside assistant turns', () => {
     const markup = renderToStaticMarkup(
       <MessageList
+        threadId={null}
         emptyLabel="Mate"
         artifacts={[ARTIFACT_V1]}
         onOpenArtifact={() => undefined}

@@ -11,6 +11,7 @@ import { BundleMissingError, bundleRoutes } from '../../src/web/bundle.ts';
 import { pathFor } from '../../src/web/dispatch.ts';
 import { GITHUB_SETUP_PATH } from '../../src/web/github-setup-route.ts';
 import { MCP_PATH } from '../../src/web/mcp-route.ts';
+import { routePath } from '../../src/web/router.ts';
 import { HEALTH_PATH, READY_PATH, webRoutes } from '../../src/web/routes.ts';
 import {
   STATUS_PATH,
@@ -207,7 +208,7 @@ describe('the production client comes from a built bundle', () => {
     ).rejects.toThrow(BundleMissingError);
   });
 
-  test('every emitted file becomes exactly one route', async () => {
+  test('every emitted file has a route and /mate serves the client document', async () => {
     const dist = join(APP, 'dist');
     const entries = await readdir(dist, {
       withFileTypes: true,
@@ -222,9 +223,10 @@ describe('the production client comes from a built bundle', () => {
 
     const routes = await bundleRoutes(dist);
     expect(Object.keys(routes)).toHaveLength(
-      entries.filter((entry) => entry.isFile()).length,
+      entries.filter((entry) => entry.isFile()).length + 1,
     );
     expect(routes['/']).toBeDefined();
+    expect(await routes['/mate']?.text()).toBe(await routes['/']?.text());
     for (const file of files.filter((name) => name !== 'index.html')) {
       expect(routes[`/${file}`]).toBeDefined();
     }
@@ -245,7 +247,10 @@ describe('the production client comes from a built bundle', () => {
     const routes = await bundleRoutes(dist);
     expect(routes['/']!.headers.get('cache-control')).toBe('no-cache');
 
-    const asset = Object.entries(routes).find(([path]) => path !== '/');
+    expect(routes['/mate']?.headers.get('cache-control')).toBe('no-cache');
+    const asset = Object.entries(routes).find(
+      ([path]) => path !== '/' && path !== '/mate',
+    );
     expect(asset).toBeDefined();
     expect(asset![1].headers.get('cache-control')).toContain('immutable');
   });
@@ -310,4 +315,13 @@ describe('the production entry carries no build toolchain', () => {
     const entry = await Bun.file(join(APP, 'src/web/dev.ts')).text();
     expect(entry).toContain('client/index.html');
   });
+});
+
+test('Mate bookmarks keep threads and settings through the console redirect', () => {
+  expect(routePath('/mate', '')).toBe('/mate');
+  expect(routePath('/mate', '#abc')).toBe('/mate/abc');
+  expect(routePath('/mate', '#slack%3A123')).toBe('/mate/slack%3A123');
+  expect(routePath('/mate', '#settings/controls')).toBe('/settings/mate');
+  expect(routePath('/mate', '#/apps')).toBe('/apps');
+  expect(routePath('/', '')).toBe('/');
 });
