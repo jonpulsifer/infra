@@ -823,13 +823,13 @@ function MateWorkspace({
         >
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-              <Roflcopter hover />
-              <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+              <div className="contents max-sm:hidden"><Roflcopter hover /></div>
+              <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 py-5 sm:justify-center sm:px-6 sm:py-8">
                 <Wordmark
                   setting="hero"
-                  className="text-[clamp(28px,4vw,42px)]"
+                  className="text-xl sm:text-[clamp(28px,4vw,42px)]"
                 />
-                <h1 className="mt-3 text-center text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
                 <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-caption text-muted-foreground">
@@ -860,8 +860,8 @@ function MateWorkspace({
                   )}
                 </div>
 
-                <div className="mt-6 w-full">
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                <div className="mt-4 w-full sm:mt-6">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1">
                     <div className="ml-1 flex flex-wrap items-center gap-1.5">
                       {me.profiles.length > 0 && (
                         <OptionSelector
@@ -949,7 +949,7 @@ function MateWorkspace({
                     placeholder={
                       targetSpace
                         ? `Start a session in #${targetSpace}…`
-                        : 'Ask anything, debug a cluster, or build a quick site…'
+                        : 'Ask anything…'
                     }
                     toolbarLeft={
                       (me.models?.length ?? 0) > 0 ? (
@@ -1001,11 +1001,12 @@ function MateWorkspace({
                   />
                 </div>
 
-                <Suggestions className="mt-4 justify-center">
+                <Suggestions className="mt-3 max-sm:grid max-sm:grid-cols-2 sm:mt-4 sm:justify-center">
                   {starterPrompts.map((item) => (
                     <Suggestion
                       key={item.label}
                       suggestion={item.label}
+                      className="max-sm:min-h-11 max-sm:justify-start max-sm:whitespace-normal max-sm:rounded-xl max-sm:px-2 max-sm:text-left"
                       onClick={() => pickStarter(item)}
                     >
                       <Sparkles
@@ -1130,7 +1131,7 @@ function MateWorkspace({
                 </div>
               )}
 
-              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pb-5 pt-2 sm:px-6">
+              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
                 <Composer
                   drafts={drafts}
                   draftKey={draftKey}
