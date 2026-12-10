@@ -207,33 +207,45 @@ export interface SelectorOption {
   readonly value: string;
   readonly label: string;
   readonly meta?: string;
+  readonly disabled?: boolean;
 }
 
 export function OptionSelector({
+  id,
+  name,
   label,
   value,
   options,
   onValueChange,
   icon,
+  placeholder,
+  fullWidth = false,
   disabled = false,
   searchable,
   align = 'start',
   className,
 }: {
+  readonly id?: string;
+  readonly name?: string;
   readonly label: string;
   readonly value: string;
   readonly options: readonly SelectorOption[];
   readonly onValueChange: (next: string) => void;
   readonly icon?: ReactNode;
+  readonly placeholder?: string;
+  readonly fullWidth?: boolean;
   readonly disabled?: boolean;
   readonly searchable?: boolean;
   readonly align?: 'start' | 'center' | 'end';
   readonly className?: string;
 }) {
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const showSearch = searchable ?? options.length > 6;
-  const current =
-    options.find((option) => option.value === value) ?? options[0];
+  const matched = options.find((option) => option.value === value);
+  const current = matched ?? (value === '' ? undefined : options[0]);
+  const displayLabel = current?.label ?? placeholder ?? label;
+  const isPlaceholder = current === undefined;
 
   const visible = useMemo(() => {
     const trimmed = query.trim().toLocaleLowerCase();
@@ -247,51 +259,67 @@ export function OptionSelector({
 
   return (
     <ModelSelector
-      onOpenChange={(open) => {
-        if (!open) setQuery('');
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery('');
       }}
     >
+      {name ? <input type="hidden" name={name} value={value} /> : null}
       <ModelSelectorTrigger
+        id={id}
         aria-label={label}
         disabled={disabled || options.length === 0}
-        className={className}
+        className={cn(
+          fullWidth && 'h-9 w-full justify-between rounded-md px-3',
+          className,
+        )}
       >
         {icon}
-        <span className="max-w-36 truncate font-mono">
-          {current?.label ?? label}
+        <span
+          className={cn(
+            'truncate font-mono',
+            fullWidth ? 'min-w-0 flex-1 text-left' : 'max-w-36',
+            isPlaceholder && 'text-muted-foreground',
+          )}
+        >
+          {displayLabel}
         </span>
       </ModelSelectorTrigger>
-      <ModelSelectorContent align={align}>
-        {showSearch ? (
-          <ModelSelectorInput
-            value={query}
-            onValueChange={setQuery}
-            placeholder={`Filter ${label.toLowerCase()}…`}
-          />
-        ) : null}
-        <ModelSelectorList>
-          {visible.length === 0 ? (
-            <ModelSelectorEmpty />
-          ) : (
-            <ModelSelectorGroup label={label}>
-              {visible.map((option) => (
-                <ModelSelectorItem
-                  key={option.value}
-                  selected={option.value === value}
-                  onSelect={() => onValueChange(option.value)}
-                >
-                  <ModelSelectorName>{option.label}</ModelSelectorName>
-                  {option.meta ? (
-                    <ModelSelectorMeta className="ml-auto">
-                      {option.meta}
-                    </ModelSelectorMeta>
-                  ) : null}
-                </ModelSelectorItem>
-              ))}
-            </ModelSelectorGroup>
-          )}
-        </ModelSelectorList>
-      </ModelSelectorContent>
+      {open ? (
+        <ModelSelectorContent align={align}>
+          {showSearch ? (
+            <ModelSelectorInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder={`Filter ${label.toLowerCase()}…`}
+            />
+          ) : null}
+          <ModelSelectorList>
+            {visible.length === 0 ? (
+              <ModelSelectorEmpty />
+            ) : (
+              <ModelSelectorGroup label={label}>
+                {visible.map((option) => (
+                  <ModelSelectorItem
+                    key={option.value}
+                    disabled={option.disabled}
+                    selected={option.value === value}
+                    onSelect={() => onValueChange(option.value)}
+                  >
+                    <ModelSelectorName>{option.label}</ModelSelectorName>
+                    {option.meta ? (
+                      <ModelSelectorMeta className="ml-auto">
+                        {option.meta}
+                      </ModelSelectorMeta>
+                    ) : null}
+                  </ModelSelectorItem>
+                ))}
+              </ModelSelectorGroup>
+            )}
+          </ModelSelectorList>
+        </ModelSelectorContent>
+      ) : null}
     </ModelSelector>
   );
 }

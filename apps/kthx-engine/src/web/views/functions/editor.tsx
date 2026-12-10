@@ -24,6 +24,7 @@ import { command } from '../../client.ts';
 import { EmptyState, LogPane, Notice } from '../../components/log-pane.tsx';
 import { type Cadence, useRead } from '../../poll.ts';
 import { subscribeFunctionLog } from '../../stream-client.ts';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import {
@@ -106,20 +107,16 @@ function NativeSelect({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <select
+    <OptionSelector
       id={id}
       name={id}
+      label={id}
+      fullWidth
       value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      className="h-9 w-full rounded-sm border border-input bg-background px-3 font-mono text-body text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      {options.map((option) => (
-        <option key={option} value={option}>
-          {option}
-        </option>
-      ))}
-    </select>
+      disabled={disabled ?? false}
+      options={options.map((option) => ({ value: option, label: option }))}
+      onValueChange={onChange}
+    />
   );
 }
 
@@ -588,29 +585,19 @@ function FunctionEditor({
           Format
         </Button>
         <span className="text-caption text-muted-foreground">also on save</span>
-        <select
-          aria-label="Insert snippet"
+        <OptionSelector
+          label="Insert snippet"
+          placeholder="Insert snippet…"
           value=""
-          onChange={(event) => {
-            const { value } = event.currentTarget;
-            event.currentTarget.value = '';
-            if (value !== '') insertSnippet(value);
+          options={SNIPPETS.map((snippet) => ({
+            value: snippet.id,
+            label: snippet.label,
+            meta: snippet.description,
+          }))}
+          onValueChange={(next) => {
+            if (next !== '') insertSnippet(next);
           }}
-          className="h-9 rounded-sm border border-input bg-background px-3 font-mono text-body text-foreground"
-        >
-          <option value="" disabled>
-            Insert snippet…
-          </option>
-          {SNIPPETS.map((snippet) => (
-            <option
-              key={snippet.id}
-              value={snippet.id}
-              title={snippet.description}
-            >
-              {snippet.label}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       <div className="flex flex-col gap-3 rounded-md border border-border-soft p-4">

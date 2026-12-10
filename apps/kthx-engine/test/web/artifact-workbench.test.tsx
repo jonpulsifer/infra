@@ -333,18 +333,58 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       );
     });
 
-    const visibilitySelect = findNodes(
+    const visibilityTrigger = findNodes(
       host,
       (n) => n.getAttribute('aria-label') === 'Artifact visibility',
     )[0];
-    expect(
-      visibilitySelect?.options.map((o) => o.getAttribute('value')),
-    ).toEqual(['household', 'unlisted', 'public']);
+    expect(visibilityTrigger?.textContent).toContain('Public link (Unlisted)');
 
-    const onVisChange = reactProps(visibilitySelect!).onChange as
-      | ((ev: { target: { value: string } }) => void)
-      | undefined;
-    await act(async () => onVisChange?.({ target: { value: 'public' } }));
+    await act(async () => {
+      (
+        reactProps(visibilityTrigger!).onKeyDown as
+          | ((ev: {
+              key: string;
+              defaultPrevented: boolean;
+              preventDefault(): void;
+              stopPropagation(): void;
+            }) => void)
+          | undefined
+      )?.({
+        key: 'Enter',
+        defaultPrevented: false,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    });
+
+    const menuItems = findNodes(
+      dom.document.body,
+      (n) => n.getAttribute('role') === 'menuitem',
+    );
+    expect(menuItems.map((item) => item.textContent.trim())).toEqual([
+      'Household',
+      'Public link (Unlisted)',
+      'Public (Listed on kthx.dev)',
+    ]);
+
+    const publicItem = menuItems.find((item) =>
+      item.textContent.includes('Public (Listed on kthx.dev)'),
+    );
+    await act(async () => {
+      (
+        reactProps(publicItem!).onClick as
+          | ((ev: {
+              defaultPrevented: boolean;
+              preventDefault(): void;
+              currentTarget: FakeNode;
+            }) => void)
+          | undefined
+      )?.({
+        defaultPrevented: false,
+        preventDefault() {},
+        currentTarget: publicItem!,
+      });
+    });
     expect(patches[0]).toEqual({ visibility: 'public' });
 
     const pinBtn = findNodes(

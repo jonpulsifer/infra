@@ -20,6 +20,10 @@ export class FakeNode {
   readonly style = new FakeStyle();
   readonly tagName: string;
   private readonly attrs = new Map<string, string>();
+  private readonly listeners = new Map<
+    string,
+    Map<(event: Event) => void, boolean>
+  >();
   private text: string;
 
   constructor(
@@ -81,10 +85,35 @@ export class FakeNode {
     return this.attrs.has(name);
   }
 
-  addEventListener(): void {}
-  removeEventListener(): void {}
-  dispatchEvent(): boolean {
-    return true;
+  addEventListener(
+    type: string,
+    listener: ((event: Event) => void) | null,
+    options?: boolean | { once?: boolean },
+  ): void {
+    if (!listener) return;
+    const forType =
+      this.listeners.get(type) ?? new Map<(event: Event) => void, boolean>();
+    const once = typeof options === 'object' && options?.once === true;
+    forType.set(listener, once);
+    this.listeners.set(type, forType);
+  }
+
+  removeEventListener(
+    type: string,
+    listener: ((event: Event) => void) | null,
+  ): void {
+    if (!listener) return;
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  dispatchEvent(event: Event): boolean {
+    const forType = this.listeners.get(event.type);
+    if (!forType) return true;
+    for (const [fn, once] of [...forType.entries()]) {
+      if (once) forType.delete(fn);
+      fn(event);
+    }
+    return !event.defaultPrevented;
   }
 
   get clientWidth(): number {

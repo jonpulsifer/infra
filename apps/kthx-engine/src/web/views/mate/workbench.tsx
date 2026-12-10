@@ -13,12 +13,22 @@ import {
   PinOff,
   RefreshCw,
   Smartphone,
-  Terminal,
+  Terminal as TerminalIcon,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from '../../ui/ai-elements/code-block.tsx';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
+import { Terminal, TerminalContent } from '../../ui/ai-elements/terminal.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
@@ -420,18 +430,15 @@ export function ArtifactWorkbench({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {artifacts.length > 1 ? (
-            <select
-              aria-label="Artifact site"
+            <OptionSelector
+              label="Artifact site"
               value={active.site}
-              onChange={(event) => onSelectSite(event.target.value)}
-              className="h-7 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
-            >
-              {artifacts.map((item) => (
-                <option key={item.site} value={item.site}>
-                  {item.title ? `${item.title} (${item.site})` : item.site}
-                </option>
-              ))}
-            </select>
+              options={artifacts.map((item) => ({
+                value: item.site,
+                label: item.title ? `${item.title} (${item.site})` : item.site,
+              }))}
+              onValueChange={onSelectSite}
+            />
           ) : (
             <span className="truncate font-mono text-xs font-semibold text-foreground">
               {active.title || active.site}
@@ -536,21 +543,21 @@ export function ArtifactWorkbench({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Artifact visibility"
+          <OptionSelector
+            label="Artifact visibility"
             disabled={saving}
             value={active.visibility}
-            onChange={(event) =>
+            options={[
+              { value: 'household', label: 'Household' },
+              { value: 'unlisted', label: 'Public link (Unlisted)' },
+              { value: 'public', label: 'Public (Listed on kthx.dev)' },
+            ]}
+            onValueChange={(next) =>
               void patchSite({
-                visibility: event.target.value as ArtifactVisibility,
+                visibility: next as ArtifactVisibility,
               })
             }
-            className="h-7 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
-          >
-            <option value="household">Household</option>
-            <option value="unlisted">Public link (Unlisted)</option>
-            <option value="public">Public (Listed on kthx.dev)</option>
-          </select>
+          />
 
           <Button
             type="button"
@@ -697,7 +704,7 @@ export function ArtifactWorkbench({
                     consoleErrors.length > 0
                       ? `Console (${consoleErrors.length})`
                       : 'Console',
-                  Icon: Terminal,
+                  Icon: TerminalIcon,
                 },
               ] as const
             ).map(({ id, label, Icon }) => (
@@ -768,30 +775,37 @@ export function ArtifactWorkbench({
                 )}
               </div>
 
-              <div className="flex min-w-0 flex-1 flex-col bg-terminal text-terminal-ink">
+              <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-terminal text-terminal-ink">
                 {currentFile ? (
-                  <>
-                    <div className="flex items-center justify-between border-b border-border/60 px-3 py-1.5 font-mono text-xs text-terminal-dim">
-                      <span className="truncate">
-                        {currentFile.path} · {formatBytes(currentFile.size)}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => downloadFile(currentFile)}
-                        className="h-6 px-2 text-xs text-terminal-ink"
-                      >
-                        <Download aria-hidden="true" className="size-3" />
-                        Download
-                      </Button>
-                    </div>
-                    <pre className="flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed">
-                      {currentFile.encoding === 'base64'
+                  <CodeBlock
+                    code={
+                      currentFile.encoding === 'base64'
                         ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
-                        : currentFile.content}
-                    </pre>
-                  </>
+                        : currentFile.content
+                    }
+                    className="flex min-h-full min-w-0 flex-1 flex-col rounded-none border-0 shadow-none"
+                  >
+                    <CodeBlockHeader>
+                      <CodeBlockTitle className="min-w-0">
+                        <CodeBlockFilename className="truncate">
+                          {currentFile.path} · {formatBytes(currentFile.size)}
+                        </CodeBlockFilename>
+                      </CodeBlockTitle>
+                      <CodeBlockActions>
+                        <CodeBlockCopyButton />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => downloadFile(currentFile)}
+                          className="h-6 px-2 text-xs text-terminal-ink"
+                        >
+                          <Download aria-hidden="true" className="size-3" />
+                          Download
+                        </Button>
+                      </CodeBlockActions>
+                    </CodeBlockHeader>
+                  </CodeBlock>
                 ) : (
                   <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
                     Select a file to inspect
@@ -840,11 +854,22 @@ export function ArtifactWorkbench({
                   Refresh
                 </Button>
               </div>
-              <pre className="min-h-0 flex-1 overflow-auto rounded-sm border border-border bg-terminal p-3 font-mono text-xs text-terminal-ink">
-                {dbLoading
-                  ? 'Querying database…'
-                  : JSON.stringify(dbResult ?? {}, null, 2)}
-              </pre>
+              <CodeBlock
+                code={
+                  dbLoading
+                    ? 'Querying database…'
+                    : JSON.stringify(dbResult ?? {}, null, 2)
+                }
+                language="json"
+                className="min-h-0 flex-1 overflow-auto"
+              >
+                <CodeBlockHeader>
+                  <CodeBlockTitle>json</CodeBlockTitle>
+                  <CodeBlockActions>
+                    <CodeBlockCopyButton />
+                  </CodeBlockActions>
+                </CodeBlockHeader>
+              </CodeBlock>
             </div>
           )}
 
@@ -938,9 +963,9 @@ export function ArtifactWorkbench({
                         </span>
                       </div>
                       {err.detail && (
-                        <pre className="mt-1 overflow-x-auto font-mono text-[11px] text-muted-foreground">
-                          {err.detail}
-                        </pre>
+                        <Terminal output={err.detail} className="mt-2">
+                          <TerminalContent />
+                        </Terminal>
                       )}
                       <div className="mt-2">
                         <Button

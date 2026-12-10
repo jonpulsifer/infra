@@ -28,6 +28,7 @@ import {
 } from '../../../domain/target-onboarding.ts';
 import type { VesselKind } from '../../../domain/vessel.ts';
 import { command, type InputOf, type OutputOf } from '../../client.ts';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Declaration as SharedDeclaration } from '../../ui/declaration.tsx';
@@ -891,19 +892,15 @@ function Choice({
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={name}>{label}</Label>
-      <select
+      <OptionSelector
         id={name}
         name={name}
+        label={label}
+        fullWidth
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-sm text-foreground"
-      >
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
+        options={options.map((option) => ({ value: option, label: option }))}
+        onValueChange={onChange}
+      />
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );

@@ -1,5 +1,6 @@
 import { ChevronRight, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { OptionSelector } from '../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
 import {
@@ -557,25 +558,17 @@ function Select({
   onChange(value: string): void;
 }) {
   return (
-    <select
+    <OptionSelector
       id={id}
       name={id}
-      value={value}
+      label={id}
+      fullWidth
       disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      className={cn(
-        'h-9 w-full rounded-md border border-input bg-background px-3',
-        'font-mono text-sm text-foreground',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        className,
-      )}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+      value={value}
+      options={options}
+      onValueChange={onChange}
+      className={className}
+    />
   );
 }
 

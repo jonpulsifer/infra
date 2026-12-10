@@ -7,6 +7,14 @@ import {
   CheckpointTrigger,
 } from '../../src/web/ui/ai-elements/checkpoint.tsx';
 import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from '../../src/web/ui/ai-elements/code-block.tsx';
+import {
   Conversation,
   ConversationEmptyState,
 } from '../../src/web/ui/ai-elements/conversation.tsx';
@@ -228,6 +236,34 @@ describe('shadcn AI Elements', () => {
             </TestSuite>
           </TestResultsContent>
         </TestResults>
+        <OptionSelector
+          id="snippet-picker"
+          name="snippet"
+          label="Snippet"
+          placeholder="Insert snippet…"
+          fullWidth
+          value=""
+          options={[
+            { value: 'hello', label: 'Hello handler', meta: 'GET' },
+            {
+              value: 'locked',
+              label: 'Locked zone',
+              meta: 'disabled',
+              disabled: true,
+            },
+          ]}
+          onValueChange={() => undefined}
+        />
+        <CodeBlock code="echo hello">
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>deploy.sh</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </div>,
     );
 
@@ -235,6 +271,11 @@ describe('shadcn AI Elements', () => {
     expect(html).toContain('Sandbox checkpoint');
     expect(html).toContain('aria-label="Model"');
     expect(html).toContain('claude-4');
+    expect(html).toContain('id="snippet-picker"');
+    expect(html).toContain('name="snippet"');
+    expect(html).toContain('Insert snippet…');
+    expect(html).toContain('deploy.sh');
+    expect(html).toContain('echo hello');
     expect(html).toContain('data-slot="plan"');
     expect(html).toContain('Build container');
     expect(html).toContain('data-slot="terminal"');
