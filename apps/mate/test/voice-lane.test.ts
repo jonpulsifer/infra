@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import {
   type Api,
   type AssistantMessage,
@@ -144,7 +144,10 @@ describe('the model voice lane', () => {
       log: new RecordingLog(),
     });
     const signal = new AbortController().signal;
-    const words = await collect(
+    const now = spyOn(Date, "now").mockReturnValue(0);
+    let words: string[];
+    try {
+    words = await collect(
       lane.reply(
         [
           { role: 'user', content: 'hello' },
@@ -155,6 +158,9 @@ describe('the model voice lane', () => {
         'conv_1',
       ),
     );
+    } finally {
+      now.mockRestore();
+    }
     expect(words).toEqual(['all ', 'good']);
     const call = calls[0];
     expect(call?.options).toMatchObject({

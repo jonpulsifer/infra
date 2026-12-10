@@ -1240,6 +1240,7 @@ describe('a restart mid-turn', () => {
       id: 'c-bash',
       title: '$ sleep 30',
       state: 'error',
+      diagnostic: "The tool was interrupted and may have partially run. Check its effects before retrying.",
     });
     expect(second.hands.log[0]).toBe('warm');
     const said = await transcript(database().sql, row.sessionId);
