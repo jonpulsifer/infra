@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 @import "@fontsource-variable/dm-sans";
 @import "@fontsource/dm-mono/400.css";
@@ -12,11 +13,11 @@
   --surface-2: light-dark(#f1eaf8, #281a42);
   --inspector: light-dark(#f7f2fc, #190d28);
   --topbar: light-dark(#fbf8fe, #150b22);
-  --line: light-dark(#dccfe9, #48305f);
-  --line-soft: light-dark(#e9dff2, #38234f);
-  --ink: light-dark(#1a0e2a, #f7f0fc);
-  --ink-2: light-dark(#4a3860, #cdb9dd);
-  --ink-3: light-dark(#69577f, #a892bf);
+  --line: light-dark(#dcd1ea, #442d5b);
+  --line-soft: light-dark(#ebe2f5, #34204a);
+  --ink: light-dark(#170c26, #f7f1fd);
+  --ink-2: light-dark(#49375f, #d3c1e3);
+  --ink-3: light-dark(#67557d, #ad97c4);
   --accent: light-dark(#c2127c, #ff3fb5);
   --accent-soft: light-dark(#fce4f3, #3f1237);
   --accent-line: light-dark(#eaa6d0, #8a2f75);
@@ -101,6 +102,15 @@
   }
 }
 
+@keyframes shimmer-sweep {
+  from {
+    background-position: 100% center;
+  }
+  to {
+    background-position: 0% center;
+  }
+}
+
 @keyframes slip {
   0%,
   1.5% {
@@ -170,6 +180,7 @@
   --animate-rise: rise 220ms ease-out both;
   --animate-draw: draw 320ms ease-out both;
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-shimmer-sweep: shimmer-sweep 2s linear infinite;
 
   --animate-slip: slip 7s steps(1) 3s infinite;
   --animate-wink: wink 175ms steps(1);
@@ -229,29 +240,30 @@
 
   --shadow-panel: var(--panel-shadow);
 
-  --text-micro: 10px;
+  --text-micro: 10.5px;
   --text-micro--line-height: 1.4;
-  --text-caption: 11.5px;
+  --text-caption: 12px;
   --text-caption--line-height: 1.45;
-  --text-body: 13px;
+  --text-body: 14px;
   --text-body--line-height: 1.55;
-  --text-ui: 15px;
+  --text-ui: 14.5px;
   --text-ui--line-height: 1.5;
-  --text-title: 20px;
+  --text-title: 21px;
   --text-title--line-height: 1.3;
   --text-display: 28px;
   --text-display--line-height: 1.15;
   --text-verdict: clamp(30px, 4.2vw, 46px);
   --text-verdict--line-height: 1.05;
 
-  --tracking-eyebrow: 0.1em;
-  --tracking-display: -0.02em;
+  --tracking-eyebrow: 0.08em;
+  --tracking-display: -0.025em;
 
   --spacing: 4px;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 
   --font-sans:
     "DM Sans Variable", "Segoe UI Variable", "Segoe UI", ui-sans-serif,

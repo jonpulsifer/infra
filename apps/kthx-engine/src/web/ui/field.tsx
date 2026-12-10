@@ -8,8 +8,10 @@ export function Label({
 }: ComponentProps<typeof LabelRoot>) {
   return (
     <LabelRoot
+      data-slot="label"
       className={cn(
         'text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground',
+        'select-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50',
         className,
       )}
       {...props}
@@ -20,10 +22,31 @@ export function Label({
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   return (
     <input
+      data-slot="input"
       className={cn(
-        'h-9 w-full rounded-sm border border-input bg-background px-3',
-        'font-mono text-body text-foreground',
+        'h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1 shadow-xs',
+        'font-mono text-body text-foreground transition-[color,box-shadow]',
         'placeholder:text-muted-foreground',
+        'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'aria-invalid:border-destructive aria-invalid:ring-destructive/20',
+        'disabled:cursor-not-allowed disabled:opacity-60',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {
+  return (
+    <textarea
+      data-slot="textarea"
+      className={cn(
+        'flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-background px-3 py-2 shadow-xs',
+        'text-ui text-foreground transition-[color,box-shadow]',
+        'placeholder:text-muted-foreground',
+        'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'aria-invalid:border-destructive aria-invalid:ring-destructive/20',
         'disabled:cursor-not-allowed disabled:opacity-60',
         className,
       )}
@@ -48,7 +71,7 @@ export function Field({
   children?: ReactNode;
 }) {
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div data-slot="field" className={cn('flex flex-col gap-1.5', className)}>
       <Label htmlFor={name}>{label}</Label>
       {children ?? (
         <Input

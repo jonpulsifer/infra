@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import * as TabsPrimitive from '@radix-ui/react-tabs';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { type ComponentProps, useEffect, useRef } from 'react';
 import { cn } from './utils.ts';
 
 export interface TabItem {
@@ -42,12 +44,13 @@ export function Tabs({
 
   return (
     <div
+      data-slot="tabs"
       ref={strip}
       role="tablist"
       aria-label={label}
       className={cn(
         'flex flex-wrap items-center',
-        variant === 'line' ? 'gap-4 border-b border-border' : 'gap-1.5',
+        variant === 'line' ? 'gap-5 border-b border-border' : 'gap-1.5',
         className,
       )}
     >
@@ -77,7 +80,7 @@ export function Tabs({
               }
             }}
             className={cn(
-              'inline-flex items-center gap-1.5 text-body font-semibold transition-colors',
+              'inline-flex items-center gap-2 text-body font-semibold transition-colors',
               variant === 'line'
                 ? cn(
                     '-mb-px border-b-2 px-0.5 pb-2.5',
@@ -95,7 +98,14 @@ export function Tabs({
           >
             {item.label}
             {item.count === undefined ? null : (
-              <span className="tabular-nums text-muted-foreground">
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 text-micro font-mono font-medium tabular-nums leading-none',
+                  selected
+                    ? 'bg-accent text-accent-foreground'
+                    : 'bg-secondary text-muted-foreground',
+                )}
+              >
                 {item.count}
               </span>
             )}
@@ -105,3 +115,81 @@ export function Tabs({
     </div>
   );
 }
+
+export function TabsRoot({
+  className,
+  ...props
+}: ComponentProps<typeof TabsPrimitive.Root>) {
+  return (
+    <TabsPrimitive.Root
+      data-slot="tabs"
+      className={cn('flex flex-col gap-2', className)}
+      {...props}
+    />
+  );
+}
+
+const tabsListVariants = cva(
+  'inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground',
+  {
+    variants: {
+      variant: {
+        default: 'bg-secondary',
+        line: 'gap-1 rounded-none border-b border-border bg-transparent p-0',
+      },
+    },
+    defaultVariants: {
+      variant: 'default',
+    },
+  },
+);
+
+export function TabsList({
+  className,
+  variant = 'default',
+  ...props
+}: ComponentProps<typeof TabsPrimitive.List> &
+  VariantProps<typeof tabsListVariants>) {
+  return (
+    <TabsPrimitive.List
+      data-slot="tabs-list"
+      data-variant={variant}
+      className={cn(tabsListVariants({ variant }), className)}
+      {...props}
+    />
+  );
+}
+
+export function TabsTrigger({
+  className,
+  ...props
+}: ComponentProps<typeof TabsPrimitive.Trigger>) {
+  return (
+    <TabsPrimitive.Trigger
+      data-slot="tabs-trigger"
+      className={cn(
+        'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-body font-medium text-muted-foreground transition-all',
+        'hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'disabled:pointer-events-none disabled:opacity-50',
+        'data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function TabsContent({
+  className,
+  ...props
+}: ComponentProps<typeof TabsPrimitive.Content>) {
+  return (
+    <TabsPrimitive.Content
+      data-slot="tabs-content"
+      className={cn('flex-1 outline-none', className)}
+      {...props}
+    />
+  );
+}
+
+export { tabsListVariants };

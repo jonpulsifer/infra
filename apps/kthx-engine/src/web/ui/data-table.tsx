@@ -175,10 +175,13 @@ export function DataTable<T>({
     ));
 
   return (
-    <div className="overflow-x-auto rounded-sm border border-border bg-card">
+    <div
+      data-slot="data-table"
+      className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
+    >
       <table className="w-full border-collapse text-body">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
-        <thead className="sticky top-0 z-10 bg-card">
+        <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-xs">
           <tr className="border-b border-border">
             {expansion ? (
               <th scope="col" className="w-9 px-2 py-2">
@@ -248,8 +251,8 @@ export function DataTable<T>({
                       toggle();
                     }}
                     className={cn(
-                      'cursor-pointer border-b border-border-soft last:border-0 hover:bg-secondary/60',
-                      expanded && 'bg-secondary',
+                      'cursor-pointer border-b border-border-soft transition-colors last:border-0 hover:bg-secondary/45',
+                      expanded && 'bg-secondary/80',
                     )}
                   >
                     <td className="px-2 py-2 align-top">
@@ -282,7 +285,7 @@ export function DataTable<T>({
                     <tr id={detail} className="border-b border-border-soft">
                       <td
                         colSpan={columns.length + 1}
-                        className="bg-inspector p-5 sm:p-6"
+                        className="bg-inspector/90 p-5 sm:p-6"
                       >
                         <div className="w-0 min-w-full">
                           {expansion.render(row)}

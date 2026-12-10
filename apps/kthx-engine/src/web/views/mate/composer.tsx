@@ -1,4 +1,4 @@
-import { Link2, Paperclip, Send, Square, X } from 'lucide-react';
+import { Link2, Paperclip, Send, Square } from 'lucide-react';
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -7,7 +7,20 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  PromptInput,
+  PromptInputAttachment,
+  PromptInputAttachments,
+  PromptInputBody,
+  PromptInputButton,
+  PromptInputFooter,
+  PromptInputHeader,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputTools,
+} from '../../ui/ai-elements/prompt-input.tsx';
 import { Button } from '../../ui/button.tsx';
+import { Input } from '../../ui/field.tsx';
 import { cn } from '../../ui/utils.ts';
 import {
   ACCEPT,
@@ -182,44 +195,36 @@ export function Composer({
     !disabled && !sending && (text.trim().length > 0 || items.length > 0);
 
   return (
-    <form
+    <PromptInput
       onSubmit={handleSubmit}
       className={cn(
-        'border border-border bg-card focus-within:border-accent-line focus-within:ring-1 focus-within:ring-ring',
         variant === 'hero'
-          ? 'rounded-xl p-3.5 shadow-panel'
-          : 'rounded-2xl p-3 shadow-sm',
+          ? 'rounded-xl p-1 shadow-panel'
+          : 'rounded-2xl shadow-sm',
       )}
     >
       {items.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {items.map((item) => {
-            const label =
-              item.kind === 'image' ? item.image.name : item.attachment.name;
-            return (
-              <span
-                key={item.id}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-secondary px-2 py-0.5 font-mono text-caption text-foreground"
-              >
-                <span>{label}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${label}`}
-                  onClick={() =>
+        <PromptInputHeader>
+          <PromptInputAttachments>
+            {items.map((item) => {
+              const label =
+                item.kind === 'image' ? item.image.name : item.attachment.name;
+              return (
+                <PromptInputAttachment
+                  key={item.id}
+                  name={label}
+                  onRemove={() =>
                     setItems((prev) => prev.filter((one) => one.id !== item.id))
                   }
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X aria-hidden="true" className="size-3" />
-                </button>
-              </span>
-            );
-          })}
-        </div>
+                />
+              );
+            })}
+          </PromptInputAttachments>
+        </PromptInputHeader>
       )}
 
       {refOpen && (
-        <div className="mb-2 rounded-sm border border-border bg-secondary/50 p-2.5">
+        <div className="border-b border-border-soft bg-secondary/45 px-3.5 py-2.5">
           <label
             htmlFor="mate-reference-url"
             className="block font-mono text-caption text-muted-foreground"
@@ -227,7 +232,7 @@ export function Composer({
             Link to a kthx site, ChatGPT, or Gemini
           </label>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <input
+            <Input
               id="mate-reference-url"
               type="url"
               placeholder="https://"
@@ -244,7 +249,7 @@ export function Composer({
                   setRefOpen(false);
                 }
               }}
-              className="h-8 min-w-0 flex-1 rounded-sm border border-input bg-background px-2.5 text-xs text-foreground focus-visible:border-ring focus-visible:outline-none"
+              className="h-8 min-w-0 flex-1 text-caption"
             />
             <Button type="button" size="sm" onClick={insertReference}>
               Add
@@ -269,31 +274,32 @@ export function Composer({
         </div>
       )}
 
-      <textarea
-        ref={textarea}
-        value={text}
-        disabled={disabled}
-        rows={rows ?? (variant === 'hero' ? 3 : 2)}
-        placeholder={placeholder ?? 'Ask anything…'}
-        aria-label="Message"
-        onPaste={handlePaste}
-        onChange={(event) => updateText(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key !== 'Enter' ||
-            event.shiftKey ||
-            event.nativeEvent.isComposing
-          ) {
-            return;
-          }
-          event.preventDefault();
-          void submit();
-        }}
-        className="w-full resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-50"
-      />
+      <PromptInputBody>
+        <PromptInputTextarea
+          ref={textarea}
+          value={text}
+          disabled={disabled}
+          rows={rows ?? (variant === 'hero' ? 3 : 2)}
+          placeholder={placeholder ?? 'Ask anything…'}
+          aria-label="Message"
+          onPaste={handlePaste}
+          onChange={(event) => updateText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing
+            ) {
+              return;
+            }
+            event.preventDefault();
+            void submit();
+          }}
+        />
+      </PromptInputBody>
 
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
+      <PromptInputFooter>
+        <PromptInputTools>
           <input
             ref={fileInput}
             type="file"
@@ -307,34 +313,30 @@ export function Composer({
             }}
           />
           {!disabled && items.length < MAX_ATTACHMENTS && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
+            <PromptInputButton
+              size="icon-sm"
               aria-label="Attach files or screenshot"
               title="Attach text files or one image (up to 4 MiB)"
               onClick={() => fileInput.current?.click()}
             >
               <Paperclip aria-hidden="true" className="size-4" />
-            </Button>
+            </PromptInputButton>
           )}
           {!disabled && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
+            <PromptInputButton
+              size="icon-sm"
               aria-label="Add a reference"
               title="Add a reference link"
               onClick={() => setRefOpen((open) => !open)}
             >
               <Link2 aria-hidden="true" className="size-4" />
-            </Button>
+            </PromptInputButton>
           )}
           {onSendKindChange && (
             <div
               role="group"
               aria-label="Message mode"
-              className="ml-1 inline-flex rounded-sm border border-border bg-background p-0.5 text-[11px]"
+              className="ml-1 inline-flex rounded-full border border-border bg-secondary/50 p-0.5 text-[11px]"
             >
               {canDrive && (
                 <button
@@ -343,8 +345,8 @@ export function Composer({
                   onClick={() => onSendKindChange('prompt')}
                   className={
                     sendKind !== 'note'
-                      ? 'rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-foreground'
-                      : 'rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground'
+                      ? 'rounded-full bg-card px-2.5 py-0.5 font-medium text-foreground shadow-xs'
+                      : 'rounded-full px-2.5 py-0.5 text-muted-foreground hover:text-foreground'
                   }
                 >
                   Ask Mate
@@ -356,8 +358,8 @@ export function Composer({
                 onClick={() => onSendKindChange('note')}
                 className={
                   sendKind === 'note'
-                    ? 'rounded-sm bg-accent-soft px-2 py-0.5 font-medium text-foreground'
-                    : 'rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground'
+                    ? 'rounded-full bg-card px-2.5 py-0.5 font-medium text-foreground shadow-xs'
+                    : 'rounded-full px-2.5 py-0.5 text-muted-foreground hover:text-foreground'
                 }
               >
                 Post human note
@@ -365,7 +367,7 @@ export function Composer({
             </div>
           )}
           {toolbarLeft}
-        </div>
+        </PromptInputTools>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {toolbarRight}
@@ -376,22 +378,23 @@ export function Composer({
               variant="destructive"
               aria-label="Stop"
               onClick={onStop}
+              className="rounded-full"
             >
               <Square aria-hidden="true" className="size-3.5 fill-current" />
               Stop
             </Button>
           )}
-          <Button
-            type="submit"
+          <PromptInputSubmit
             size="sm"
+            status={sending ? 'submitted' : 'ready'}
             aria-label={running ? 'Queue message' : 'Send'}
             disabled={!canSubmit}
           >
             <Send aria-hidden="true" className="size-3.5" />
             {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
-          </Button>
+          </PromptInputSubmit>
         </div>
-      </div>
-    </form>
+      </PromptInputFooter>
+    </PromptInput>
   );
 }

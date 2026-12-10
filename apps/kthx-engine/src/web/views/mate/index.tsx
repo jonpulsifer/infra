@@ -25,9 +25,23 @@ import type { Principal } from '../../../commands/types.ts';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from '../../ui/ai-elements/conversation.tsx';
+import { Suggestion, Suggestions } from '../../ui/ai-elements/suggestion.tsx';
+import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { ScrollArea } from '../../ui/scroll-area.tsx';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '../../ui/sheet.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
@@ -799,32 +813,19 @@ function MateWorkspace({
 
   return (
     <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex">
-          <aside className="relative z-10 flex w-80 max-w-[88vw] flex-col border-r border-border bg-card shadow-panel">
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <span className="font-mono text-caption uppercase text-muted-foreground">
-                Sessions
-              </span>
-              <button
-                type="button"
-                aria-label="Close sessions"
-                onClick={() => setDrawerOpen(false)}
-                className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
-              >
-                <X aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-            {threadRail}
-          </aside>
-          <button
-            type="button"
-            aria-label="Dismiss sessions"
-            onClick={() => setDrawerOpen(false)}
-            className="flex-1 bg-overlay"
-          />
-        </div>
-      )}
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent
+          side="left"
+          className="w-80 max-w-[88vw] gap-0 p-0 [&>button]:top-2.5 [&>button]:right-2.5"
+        >
+          <SheetHeader className="px-3.5 py-2.5">
+            <SheetTitle className="font-mono text-caption uppercase tracking-eyebrow text-muted-foreground">
+              Sessions
+            </SheetTitle>
+          </SheetHeader>
+          <ScrollArea className="min-h-0 flex-1">{threadRail}</ScrollArea>
+        </SheetContent>
+      </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {current ? (
@@ -1037,11 +1038,13 @@ function MateWorkspace({
         )}
 
         {flash && (
-          <div
-            role="alert"
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/40 bg-destructive-soft px-4 py-2 text-xs text-destructive"
+          <Alert
+            variant="destructive"
+            className="flex shrink-0 items-center justify-between gap-2 rounded-none border-x-0 border-t-0 px-4 py-2"
           >
-            <span>{flash}</span>
+            <AlertDescription className="col-start-1 text-destructive">
+              {flash}
+            </AlertDescription>
             <button
               type="button"
               aria-label="Dismiss error"
@@ -1050,7 +1053,7 @@ function MateWorkspace({
             >
               <X aria-hidden="true" className="size-3.5" />
             </button>
-          </div>
+          </Alert>
         )}
 
         <div
@@ -1206,22 +1209,22 @@ function MateWorkspace({
                   />
                 </div>
 
-                <div className="mt-4 flex w-full flex-wrap items-center justify-center gap-2">
+                <Suggestions className="mt-4 justify-center">
                   {starterPrompts.map((item) => (
-                    <button
+                    <Suggestion
                       key={item.label}
-                      type="button"
+                      suggestion={item.label}
                       onClick={() => pickStarter(item)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-subtle transition-colors hover:border-accent-line hover:bg-accent-soft hover:text-foreground"
+                      className="hover:border-accent-line hover:bg-accent-soft"
                     >
                       <Sparkles
                         aria-hidden="true"
                         className="size-3 text-primary"
                       />
                       {item.label}
-                    </button>
+                    </Suggestion>
                   ))}
-                </div>
+                </Suggestions>
 
                 {recentSessions.length > 0 && (
                   <section
@@ -1240,13 +1243,13 @@ function MateWorkspace({
                         Browse all sessions
                       </button>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="grid gap-2.5 sm:grid-cols-3">
                       {recentSessions.map((t) => (
                         <button
                           key={t.id}
                           type="button"
                           onClick={() => selectThread(t)}
-                          className="flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-accent-line hover:bg-secondary/40"
+                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left shadow-xs transition-colors hover:border-accent-line hover:bg-secondary/45"
                         >
                           <div className="flex items-center gap-1.5">
                             <SessionDot thread={t} />
@@ -1280,35 +1283,35 @@ function MateWorkspace({
                   'hidden lg:flex',
               )}
             >
-              <div
-                ref={viewportRef}
-                className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6"
-              >
-                {hasEarlier && (
-                  <div className="mb-4 flex justify-center">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void loadEarlier()}
-                    >
-                      Load earlier messages
-                    </Button>
-                  </div>
-                )}
-                <MessageList
-                  view={view}
-                  threadId={threadId}
-                  emptyLabel={current.title || 'Chat'}
-                  artifacts={artifacts}
-                  shared={isSharedThread}
-                  onOpenArtifact={(site) => {
-                    setSelectedSite(site);
-                    setWorkbenchOpen(true);
-                    setMobilePane('preview');
-                  }}
-                />
-              </div>
+              <Conversation>
+                <ConversationContent ref={viewportRef}>
+                  {hasEarlier && (
+                    <div className="mb-2 flex justify-center">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void loadEarlier()}
+                      >
+                        Load earlier messages
+                      </Button>
+                    </div>
+                  )}
+                  <MessageList
+                    view={view}
+                    threadId={threadId}
+                    emptyLabel={current.title || 'Chat'}
+                    artifacts={artifacts}
+                    shared={isSharedThread}
+                    onOpenArtifact={(site) => {
+                      setSelectedSite(site);
+                      setWorkbenchOpen(true);
+                      setMobilePane('preview');
+                    }}
+                  />
+                </ConversationContent>
+                <ConversationScrollButton />
+              </Conversation>
 
               {!current.source && !canDrive && (
                 <div
