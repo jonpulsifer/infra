@@ -193,13 +193,9 @@ export function Overview({
     <Page>
       <section
         aria-label="The state of this installation"
-        className="relative overflow-hidden rounded-lg border border-border bg-card px-6 py-8 sm:px-9 sm:py-11"
+        className="rounded-lg border border-border bg-card px-6 py-8 sm:px-9 sm:py-11"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_150%_at_96%_-30%,var(--accent-soft),transparent_58%)] opacity-70"
-        />
-        <div className="relative flex flex-col gap-5">
+        <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-3">
             <p className="font-mono text-micro font-bold uppercase tracking-eyebrow text-muted-foreground">
               {apps.length} Apps · {targets.length} Targets

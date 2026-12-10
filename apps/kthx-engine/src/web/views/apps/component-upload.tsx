@@ -1,6 +1,7 @@
 import { Upload } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ComponentView } from '../../../commands/views.ts';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
 
@@ -169,20 +170,19 @@ function UploadForm({
       </div>
 
       {serving.length > 1 ? (
-        <label className="grid gap-1">
+        <div className="grid gap-1">
           <span className="text-muted-foreground text-xs">Target</span>
-          <select
-            className="rounded-sm border border-border bg-card p-1.5 text-sm"
+          <OptionSelector
+            label="Target"
+            fullWidth
             value={targetId}
-            onChange={(event) => setTargetId(event.target.value)}
-          >
-            {serving.map((pair) => (
-              <option key={pair.targetId} value={pair.targetId}>
-                {pair.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={serving.map((pair) => ({
+              value: pair.targetId,
+              label: pair.label,
+            }))}
+            onValueChange={setTargetId}
+          />
+        </div>
       ) : null}
 
       <fieldset className="grid gap-2">

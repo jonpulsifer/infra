@@ -19,9 +19,9 @@ import {
 } from '../../../commands/views.ts';
 import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
 import { command, type InputOf } from '../../client.ts';
-import { Checklist } from '../../components/checklist.tsx';
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
 import { LogPane, Notice } from '../../components/log-pane.tsx';
+import { EvidenceResults } from '../../components/pipeline-strip.tsx';
 import {
   type Stage as ProgressStage,
   StageProgress,
@@ -31,6 +31,18 @@ import { formatDuration, RunningTime } from '../../components/running-time.tsx';
 import { PhasePill, StepGlyph, statusWord } from '../../components/status.tsx';
 import { subscribeAttempt } from '../../stream-client.ts';
 import { ATTEMPT_LOG_TEXT_PATH } from '../../stream-path.ts';
+import {
+  Checkpoint,
+  CheckpointIcon,
+} from '../../ui/ai-elements/checkpoint.tsx';
+import {
+  Plan,
+  PlanAction,
+  PlanContent,
+  PlanHeader,
+  PlanTitle,
+  PlanTrigger,
+} from '../../ui/ai-elements/plan.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, Eyebrow } from '../../ui/card.tsx';
 import {
@@ -92,15 +104,16 @@ export function DeployDetail({
       <Provenance view={view} onNavigate={onNavigate} />
 
       {view.resources.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <Eyebrow>Resources on {view.target}</Eyebrow>
-          <Card>
-            <CardContent className="py-2">
-              <Checklist items={view.resources} />
-            </CardContent>
-          </Card>
-        </section>
+        <EvidenceResults
+          title={`Resources on ${view.target}`}
+          suites={[{ name: 'Resources', items: view.resources }]}
+        />
       ) : null}
+
+      <Checkpoint>
+        <CheckpointIcon />
+        <span>Delivery stages</span>
+      </Checkpoint>
 
       <BuildDrawer view={view} />
       {view.id !== null ? <DeployDrawer view={view} /> : null}
@@ -593,7 +606,10 @@ function BuildDrawer({ view }: { view: DeployView }) {
       open={open}
       onOpenChange={setOpen}
     >
-      <Checklist items={build.steps} />
+      <EvidenceResults
+        title="Build checkpoints"
+        suites={[{ name: 'Steps', items: build.steps }]}
+      />
       <BuildOutput view={view} />
     </Stage>
   );
@@ -619,31 +635,31 @@ function Stage({
   children: React.ReactNode;
 }) {
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <Card>
-        <CollapsibleTrigger className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left text-xs font-semibold uppercase tracking-[0.07em] text-subtle hover:text-foreground">
+    <Plan
+      open={open}
+      onOpenChange={onOpenChange}
+      isStreaming={status === 'running'}
+    >
+      <PlanHeader>
+        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-xs font-semibold uppercase tracking-[0.07em] text-subtle hover:text-foreground">
           <span className="font-mono text-[11px] text-muted-foreground">
             {ordinal}
           </span>
           <StepGlyph status={status} />
-          <span className="text-foreground">{name}</span>
+          <PlanTitle className="gap-1.5 text-xs uppercase tracking-[0.07em]">
+            {name}
+          </PlanTitle>
           <span>· {word}</span>
           {note ? (
             <span className="text-muted-foreground">· {note}</span>
           ) : null}
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'ml-auto size-4 transition-transform',
-              open && 'rotate-90',
-            )}
-          />
         </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="flex flex-col gap-3 px-3.5 pb-3.5">{children}</div>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
+        <PlanAction>
+          <PlanTrigger label={`Toggle ${name}`} />
+        </PlanAction>
+      </PlanHeader>
+      <PlanContent className="flex flex-col gap-3">{children}</PlanContent>
+    </Plan>
   );
 }
 

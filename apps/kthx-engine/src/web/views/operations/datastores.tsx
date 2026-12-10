@@ -11,6 +11,7 @@ import {
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
 import { useRead } from '../../poll.ts';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
@@ -219,20 +220,16 @@ function Select({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <select
+    <OptionSelector
       id={id}
       name={id}
+      label={id}
       value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      className="h-9 w-full rounded-sm border border-input bg-background px-3 font-mono text-body text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+      disabled={disabled ?? false}
+      fullWidth
+      options={options}
+      onValueChange={onChange}
+    />
   );
 }
 

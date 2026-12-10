@@ -1,9 +1,21 @@
-import { Bot, ExternalLink, Hash, PinOff, Sparkles } from 'lucide-react';
+import {
+  Bot,
+  ChevronRight,
+  ExternalLink,
+  Hash,
+  PinOff,
+  Sparkles,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePoll } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../../ui/collapsible.tsx';
 import { api } from '../mate/lib/api.ts';
 import { askMateHref } from '../mate/lib/links.ts';
 import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
@@ -365,10 +377,20 @@ export function HomeOpsSection({
         )}
         {runMessage && <p role="status">{runMessage}</p>}
         {report && (
-          <details>
-            <summary>Latest Custodian report and action items</summary>
-            <p className="whitespace-pre-wrap">{report}</p>
-          </details>
+          <Collapsible className="rounded-lg border border-border bg-card px-3.5 py-2.5">
+            <CollapsibleTrigger className="flex w-full items-center gap-2 text-left text-xs font-medium text-foreground [&[data-state=open]_svg]:rotate-90">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3.5 text-muted-foreground transition-transform"
+              />
+              <span>Latest Custodian report and action items</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="pt-2">
+              <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                {report}
+              </p>
+            </CollapsibleContent>
+          </Collapsible>
         )}
         {opsError ? (
           <p role="alert">Mate activity could not be loaded.</p>

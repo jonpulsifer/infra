@@ -34,9 +34,15 @@ import { PhasePill } from '../../components/status.tsx';
 import { Topology } from '../../components/topology.tsx';
 import { useRead } from '../../poll.ts';
 import { subscribeRuntime } from '../../stream-client.ts';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, Eyebrow } from '../../ui/card.tsx';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../../ui/collapsible.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import { Declaration } from '../../ui/declaration.tsx';
 import { Field, Input } from '../../ui/field.tsx';
@@ -734,30 +740,32 @@ function Prerequisites({
   }
 
   return (
-    <details className="text-right text-xs text-muted-foreground">
-      <summary className="cursor-pointer text-warning hover:text-foreground">
+    <Collapsible className="text-right text-xs text-muted-foreground">
+      <CollapsibleTrigger className="cursor-pointer text-warning hover:text-foreground">
         {unmet.length === 1
           ? '1 prerequisite unmet'
           : `${unmet.length} prerequisites unmet`}
-      </summary>
-      <ul className="mt-1.5 flex flex-col gap-1">
-        {unmet.map((row) => (
-          <li key={row.name}>
-            <span className="font-mono">{row.name}</span>
-            {row.detail ? <> — {row.detail}</> : null}
-          </li>
-        ))}
-      </ul>
-      {onOpenTarget ? (
-        <button
-          type="button"
-          onClick={onOpenTarget}
-          className="mt-1.5 underline hover:text-foreground"
-        >
-          Open the Target to clear these
-        </button>
-      ) : null}
-    </details>
+      </CollapsibleTrigger>
+      <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+        <ul className="mt-1.5 flex flex-col gap-1">
+          {unmet.map((row) => (
+            <li key={row.name}>
+              <span className="font-mono">{row.name}</span>
+              {row.detail ? <> — {row.detail}</> : null}
+            </li>
+          ))}
+        </ul>
+        {onOpenTarget ? (
+          <button
+            type="button"
+            onClick={onOpenTarget}
+            className="mt-1.5 underline hover:text-foreground"
+          >
+            Open the Target to clear these
+          </button>
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -1261,20 +1269,17 @@ function DatastoreLine({
         )}
         {onAttachDatastore && free.length > 0 ? (
           <span className="ml-auto flex items-center gap-2">
-            <select
+            <OptionSelector
               name="attach-datastore"
-              aria-label="Datastore to attach"
+              label="Datastore to attach"
               value={pick ?? ''}
               disabled={busy}
-              onChange={(event) => setChosen(event.currentTarget.value)}
-              className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
-            >
-              {free.map((datastore) => (
-                <option key={datastore.id} value={datastore.id}>
-                  {datastore.name} · {datastore.engine}
-                </option>
-              ))}
-            </select>
+              options={free.map((datastore) => ({
+                value: datastore.id,
+                label: `${datastore.name} · ${datastore.engine}`,
+              }))}
+              onValueChange={setChosen}
+            />
             <Button
               variant="outline"
               size="sm"
@@ -1987,26 +1992,24 @@ function ComponentDomainCard({
             label="Which domain"
             hint={`Only a domain that serves ${domain.reach} can name this Component.`}
           >
-            <select
+            <OptionSelector
               id={`zone-${domain.componentId}`}
+              label="Which domain"
+              fullWidth
               value={zone}
-              onChange={(event) => setZone(event.target.value)}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 font-mono text-sm"
-            >
-              <option value="">
-                The first that serves {domain.reach}
-                {domain.servingZones[0] ? ` — ${domain.servingZones[0]}` : ''}
-              </option>
-              {zones.map((option) => (
-                <option
-                  key={option.name}
-                  value={option.name}
-                  disabled={!domain.servingZones.includes(option.name)}
-                >
-                  {option.name} — reachable from {option.reaches.join(' and ')}
-                </option>
-              ))}
-            </select>
+              options={[
+                {
+                  value: '',
+                  label: `The first that serves ${domain.reach}${domain.servingZones[0] ? ` — ${domain.servingZones[0]}` : ''}`,
+                },
+                ...zones.map((option) => ({
+                  value: option.name,
+                  label: `${option.name} — reachable from ${option.reaches.join(' and ')}`,
+                  disabled: !domain.servingZones.includes(option.name),
+                })),
+              ]}
+              onValueChange={setZone}
+            />
           </Field>
         ) : null}
 

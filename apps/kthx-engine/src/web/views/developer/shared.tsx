@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react';
 import type { DeveloperSurfaces } from '../../../commands/developer/surfaces.ts';
 import { useRead } from '../../poll.ts';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from '../../ui/ai-elements/code-block.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
-import { CopyButton } from '../../ui/copy.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { DetailSkeleton, ScreenFailure } from '../screen.tsx';
 
@@ -14,16 +21,16 @@ export function Snippet({
   readonly text: string;
 }) {
   return (
-    <div className="relative min-w-0 rounded-sm border border-border bg-secondary/35">
-      <pre className="overflow-x-auto px-3.5 py-3 pr-10 font-mono text-caption leading-6 text-foreground">
-        {text}
-      </pre>
-      <CopyButton
-        value={text}
-        label={label}
-        className="absolute right-2.5 top-2.5"
-      />
-    </div>
+    <CodeBlock code={text}>
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockFilename>{label}</CodeBlockFilename>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   );
 }
 

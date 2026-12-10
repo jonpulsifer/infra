@@ -1,12 +1,16 @@
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { reasonCovers } from '../../adapters/deploy/contract.ts';
 import type { Diagnosis, DriftView } from '../../commands/views.ts';
+import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
+import { Card, CardContent, CardHeader } from '../ui/card.tsx';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '../ui/collapsible.tsx';
+import { cn } from '../ui/utils.ts';
 import { LogPane, Notice } from './log-pane.tsx';
 import { BlameChip } from './status.tsx';
 
@@ -22,18 +26,18 @@ export function DiagnosisPanel({
   const [open, setOpen] = useState(false);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-destructive">
-      <header className="flex flex-wrap items-center gap-2.5 bg-destructive-soft px-3.5 py-3">
-        <span className="font-mono text-[13px] font-semibold text-destructive">
+    <Card className="overflow-hidden border-destructive/60">
+      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-destructive-soft px-3.5 py-3">
+        <Badge tone="destructive" className="font-mono">
           {diagnosis.reason}
-        </span>
+        </Badge>
         <BlameChip blame={diagnosis.blame} />
         <span className="text-[12.5px] text-subtle">
           {reasonCovers(diagnosis.reason)}
         </span>
-      </header>
+      </CardHeader>
 
-      <div className="flex flex-col gap-3 bg-card px-3.5 py-3.5">
+      <CardContent className="flex flex-col gap-3 px-3.5 py-3.5">
         <p className="text-sm text-foreground">{diagnosis.detail}</p>
 
         {previousReleaseServing ? (
@@ -45,7 +49,14 @@ export function DiagnosisPanel({
 
         {diagnosis.evidence === null ? null : (
           <Collapsible open={open} onOpenChange={setOpen}>
-            <CollapsibleTrigger className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground hover:text-foreground">
+            <CollapsibleTrigger className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground hover:text-foreground">
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  'size-3.5 transition-transform',
+                  open && 'rotate-90',
+                )}
+              />
               {open ? 'Hide' : 'Show'} what kthx found
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-2">
@@ -55,8 +66,8 @@ export function DiagnosisPanel({
             </CollapsibleContent>
           </Collapsible>
         )}
-      </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -75,11 +86,11 @@ export function DriftPanel({
   const refused = drift.detail !== null;
 
   return (
-    <section className="overflow-hidden rounded-lg border border-warning/40">
-      <header className="flex flex-wrap items-center gap-2.5 bg-warning-soft px-3.5 py-3">
-        <span className="font-mono text-[13px] font-semibold text-warning">
+    <Card className="overflow-hidden border-warning/40">
+      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-warning-soft px-3.5 py-3">
+        <Badge tone="warning" className="font-mono">
           DRIFTED
-        </span>
+        </Badge>
         <span className="text-[12.5px] text-subtle">
           {refused
             ? 'the platform is refusing to apply this release'
@@ -88,9 +99,9 @@ export function DriftPanel({
         <span className="ml-auto text-[12.5px] text-subtle" title={drift.at}>
           since {drift.since}
         </span>
-      </header>
+      </CardHeader>
 
-      <div className="flex flex-col gap-3 bg-card px-3.5 py-3.5">
+      <CardContent className="flex flex-col gap-3 px-3.5 py-3.5">
         <p className="text-sm text-foreground">
           {refused ? (
             <>
@@ -117,7 +128,14 @@ export function DriftPanel({
 
         {drift.detail === null ? null : (
           <Collapsible open={open} onOpenChange={setOpen}>
-            <CollapsibleTrigger className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground hover:text-foreground">
+            <CollapsibleTrigger className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground hover:text-foreground">
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  'size-3.5 transition-transform',
+                  open && 'rotate-90',
+                )}
+              />
               {open ? 'Hide' : 'Show'} what the platform said
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-2">
@@ -135,7 +153,7 @@ export function DriftPanel({
             </Button>
           </div>
         )}
-      </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }

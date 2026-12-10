@@ -1,4 +1,4 @@
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { ChevronRight, KeyRound, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Principal } from '../../../commands/types.ts';
 import { CeremonyAbandonedError, enrol, signIn } from '../../auth-client.ts';
@@ -6,6 +6,11 @@ import { Roflcopter } from '../../components/roflcopter.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../../ui/collapsible.tsx';
 import { Field } from '../../ui/field.tsx';
 
 export interface GateProps {
@@ -164,44 +169,51 @@ function SignIn({
           {running ? 'Waiting for your passkey…' : 'Continue with a passkey'}
         </Button>
         <Ceremony running={running} />
-        <details className="rounded-md border border-border px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium text-foreground">
-            Recover with a rotated token
-          </summary>
-          <form
-            className="mt-3 flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(() => enrol(token.trim()));
-            }}
-          >
-            <p className="text-xs text-muted-foreground">
-              Rotate{' '}
-              <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>, or{' '}
-              <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
-              its old name, in this installation&apos;s Secret first. Enrolling
-              with the new value replaces every passkey and ends every existing
-              session.
-            </p>
-            <Field
-              name="recovery-token"
-              label="Rotated enrolment token"
-              type="password"
-              autoComplete="off"
-              value={token}
-              placeholder="the new KTHX_ENGINE_ENROLMENT_TOKEN"
-              onChange={(event) => setToken(event.currentTarget.value)}
+        <Collapsible className="rounded-md border border-border px-3 py-2">
+          <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-1.5 text-left text-xs font-medium text-foreground [&[data-state=open]_svg]:rotate-90">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 text-muted-foreground transition-transform"
             />
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={running || token.trim() === ''}
+            <span>Recover with a rotated token</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+            <form
+              className="mt-3 flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(() => enrol(token.trim()));
+              }}
             >
-              <ShieldCheck aria-hidden="true" />
-              {running ? 'Waiting for your passkey…' : 'Replace the passkey'}
-            </Button>
-          </form>
-        </details>
+              <p className="text-xs text-muted-foreground">
+                Rotate{' '}
+                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
+                or{' '}
+                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
+                its old name, in this installation&apos;s Secret first.
+                Enrolling with the new value replaces every passkey and ends
+                every existing session.
+              </p>
+              <Field
+                name="recovery-token"
+                label="Rotated enrolment token"
+                type="password"
+                autoComplete="off"
+                value={token}
+                placeholder="the new KTHX_ENGINE_ENROLMENT_TOKEN"
+                onChange={(event) => setToken(event.currentTarget.value)}
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={running || token.trim() === ''}
+              >
+                <ShieldCheck aria-hidden="true" />
+                {running ? 'Waiting for your passkey…' : 'Replace the passkey'}
+              </Button>
+            </form>
+          </CollapsibleContent>
+        </Collapsible>
       </CardContent>
     </Card>
   );
