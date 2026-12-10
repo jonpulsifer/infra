@@ -242,8 +242,12 @@ describe("the operator's overrides", () => {
     ).text();
     const set = /atlantis_appliers := \{([^}]*)\}/.exec(appliers)?.[1] ?? '';
     const users = /atlantis_users := \{([^}]*)\}/.exec(onlyMe)?.[1] ?? '';
-    expect(set).toContain('"clanky-bot[bot]"');
+    expect(set).toContain('"jonpulsifer[bot]"');
+    expect(set).not.toContain('"clanky-bot[bot]"');
     expect(set).not.toContain('"rowbutt"');
+    expect(users).toContain('"jonpulsifer[bot]"');
+    expect(users).toContain('"homelab-ng[bot]"');
+    expect(users).not.toContain('"clanky-bot[bot]"');
     expect(users).not.toContain('"rowbutt"');
   });
 });

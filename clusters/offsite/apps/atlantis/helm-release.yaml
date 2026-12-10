@@ -115,6 +115,7 @@ spec:
       annotations:
         backup.velero.io/backup-volumes: atlantis-data
         configmap.reloader.stakater.com/reload: kubeconfig-hook,plan-hook,apply-hook,policies
+        secret.reloader.stakater.com/reload: atlantis-github
     terminationGracePeriodSeconds: 600
     ingress:
       enabled: true

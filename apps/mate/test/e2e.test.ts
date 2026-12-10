@@ -89,13 +89,13 @@ class FakeGitHub {
       fetch(request) {
         const { pathname } = new URL(request.url);
         if (request.method === 'GET' && pathname.endsWith('/installation')) {
-          return Response.json({ id: 42, app_slug: 'clanky-bot' });
+          return Response.json({ id: 42, app_slug: 'jonpulsifer' });
         }
         if (
           request.method === 'GET' &&
-          pathname === `/users/${encodeURIComponent('clanky-bot[bot]')}`
+          pathname === `/users/${encodeURIComponent('jonpulsifer[bot]')}`
         ) {
-          return Response.json({ id: 332275392, login: 'clanky-bot[bot]' });
+          return Response.json({ id: 332275392, login: 'jonpulsifer[bot]' });
         }
         if (request.method === 'POST' && pathname.endsWith('/access_tokens')) {
           fake.minted += 1;
