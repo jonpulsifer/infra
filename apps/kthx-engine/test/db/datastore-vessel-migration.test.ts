@@ -135,7 +135,7 @@ describe('the datastore vessel-anchor migration', () => {
         phase: string;
       }[]
     >`SELECT id, vessel_id, ref, connection_ref, phase FROM datastores ORDER BY ref`;
-    expect(rows).toEqual([
+    expect([...rows]).toEqual([
       {
         id: thereId,
         vessel_id: thereVessel,
