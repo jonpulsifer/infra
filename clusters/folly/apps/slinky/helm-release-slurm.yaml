@@ -19,6 +19,9 @@ spec:
     clusterName: folly
     asciiArt: false
     controller:
+      metadata:
+        annotations:
+          backup.velero.io/backup-volumes: statesave
       extraConf: |
         ReturnToService=2
       slurmctld:
