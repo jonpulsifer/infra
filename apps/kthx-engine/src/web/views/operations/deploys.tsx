@@ -1,9 +1,14 @@
-import { AlertTriangle, CheckCircle2, Clock, Rocket } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Rocket,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DeployLedgerItem, DeployPhase } from '../../../commands/views.ts';
 import deployFlow from '../../client/diagrams/deploy.svg';
 import { command, type OutputOf } from '../../client.ts';
-import { Checklist } from '../../components/checklist.tsx';
 import { Flow } from '../../components/flow.tsx';
 import {
   DefinitionGrid,
@@ -14,17 +19,21 @@ import {
 } from '../../components/object-explorer.tsx';
 import {
   deployPipelineStages,
+  EvidenceResults,
   PipelineStrip,
 } from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
+import {
+  Checkpoint,
+  CheckpointIcon,
+} from '../../ui/ai-elements/checkpoint.tsx';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Card, CardContent, Eyebrow } from '../../ui/card.tsx';
+import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Metric } from '../../ui/metric.tsx';
 import { Page } from '../../ui/page.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
@@ -187,88 +196,54 @@ export function DeployLedger({
       {deploys.length > 0 ? (
         <section
           aria-label="Deploy posture"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
         >
-          <Metric
-            label="Now serving"
-            value={serving.length}
-            tone={serving.length > 0 ? 'success' : 'idle'}
-            footnote="Active placements across targets"
-          />
-          <Metric
-            label="In flight"
-            value={inFlight}
-            tone={inFlight > 0 ? 'warning' : 'idle'}
-            footnote="Applying or reconciling now"
-          />
-          <Metric
-            label="Faulty / failed"
-            value={faulty}
-            tone={faulty > 0 ? 'destructive' : 'idle'}
-            footnote={
-              faulty > 0 ? 'Needs operator inspection' : 'No broken placements'
-            }
-          />
-          <Metric
-            label="Live total"
-            value={liveCount}
-            tone="idle"
-            footnote={`Across ${deploys.length} loaded Deploys`}
-          />
+          <span className="font-medium text-muted-foreground">Posture</span>
+          <Badge tone={serving.length > 0 ? 'success' : 'idle'}>
+            {serving.length} now serving
+          </Badge>
+          <Badge tone={inFlight > 0 ? 'warning' : 'idle'}>
+            {inFlight} in flight
+          </Badge>
+          <Badge tone={faulty > 0 ? 'destructive' : 'idle'}>
+            {faulty} faulty
+          </Badge>
+          <Badge tone="idle">
+            {liveCount} live / {deploys.length} loaded
+          </Badge>
         </section>
       ) : null}
 
       {serving.length > 0 ? (
         <section
           aria-label="Serving placements"
-          className="flex flex-col gap-2"
+          className="flex flex-wrap items-center gap-2"
         >
-          <Eyebrow>Now serving</Eyebrow>
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {serving.slice(0, 6).map((deploy) => (
-              <Card
-                key={`serving:${deploy.id}`}
-                className="transition-colors hover:border-primary/40"
-              >
-                <CardContent className="flex items-start justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <CheckCircle2
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-success"
-                      />
-                      <span className="truncate font-semibold text-foreground">
-                        {deploy.app}
-                      </span>
-                      <span className="truncate font-mono text-caption text-muted-foreground">
-                        / {deploy.component}
-                      </span>
-                    </div>
-                    {deploy.commitMessage ? (
-                      <p className="mt-1 truncate text-caption text-muted-foreground">
-                        {deploy.commitMessage}
-                      </p>
-                    ) : null}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
-                      <span>{deploy.target}</span>
-                      <span>·</span>
-                      <span>Build #{deploy.buildId}</span>
-                      <span>·</span>
-                      <Timestamp at={deploy.at} when={deploy.when} />
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => onNavigate(`/deploys/${deploy.id}`)}
-                  >
-                    Inspect
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <span className="text-xs font-medium text-muted-foreground">
+            Now serving
+          </span>
+          {serving.slice(0, 6).map((deploy) => (
+            <button
+              key={`serving:${deploy.id}`}
+              type="button"
+              onClick={() => onNavigate(`/deploys/${deploy.id}`)}
+              className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs shadow-xs transition-colors hover:bg-accent/70"
+            >
+              <CheckCircle2
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-success"
+              />
+              <span className="font-medium text-foreground">
+                {deploy.app}/{deploy.component}
+              </span>
+              <span className="font-mono text-muted-foreground">
+                {deploy.target}
+              </span>
+              <span className="font-mono text-muted-foreground">
+                #{deploy.buildId}
+              </span>
+            </button>
+          ))}
         </section>
       ) : null}
 
@@ -519,8 +494,13 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
   }, [deployId]);
 
   return (
-    <section className="mt-6 border-t border-border pt-5">
-      <Eyebrow>Observed evidence</Eyebrow>
+    <section className="mt-5">
+      <Checkpoint className="mb-3">
+        <CheckpointIcon>
+          <Activity aria-hidden="true" className="size-3.5" />
+        </CheckpointIcon>
+        <span className="font-medium text-foreground">Observed evidence</span>
+      </Checkpoint>
       {state.type === 'loading' ? (
         <div className="mt-2">
           <p className="sr-only">Loading Deploy evidence…</p>
@@ -529,26 +509,24 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
       ) : state.type === 'error' ? (
         <p className="mt-2 text-body text-destructive">{state.message}</p>
       ) : (
-        <div className="mt-3 grid gap-5 lg:grid-cols-2">
-          <div className="rounded-lg border border-border-soft bg-card p-3.5">
-            <p className="mb-2 text-caption font-semibold text-muted-foreground">
-              Placement
-            </p>
-            <Checklist items={state.detail.deploy.resources} />
-          </div>
-          <div className="rounded-lg border border-border-soft bg-card p-3.5">
-            <p className="mb-2 text-caption font-semibold text-muted-foreground">
-              Artifact production
-            </p>
-            {state.detail.deploy.build === null ? (
-              <p className="py-2 text-body text-muted-foreground">
-                Supplied artifact; no builder ran.
-              </p>
-            ) : (
-              <Checklist items={state.detail.deploy.build.steps} />
-            )}
-          </div>
-        </div>
+        <EvidenceResults
+          title="Observed evidence"
+          suites={[
+            {
+              name: 'Placement',
+              items: state.detail.deploy.resources,
+            },
+            state.detail.deploy.build === null
+              ? {
+                  name: 'Artifact production',
+                  empty: 'Supplied artifact; no builder ran.',
+                }
+              : {
+                  name: 'Artifact production',
+                  items: state.detail.deploy.build.steps,
+                },
+          ]}
+        />
       )}
     </section>
   );

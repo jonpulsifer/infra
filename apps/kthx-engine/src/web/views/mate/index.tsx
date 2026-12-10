@@ -1,15 +1,18 @@
 import {
+  Cpu,
   GitFork,
   Globe,
   Hash,
   Headphones,
   Menu,
   MessageSquarePlus,
+  Mic,
   PanelRight,
   Phone,
   Plus,
   Settings,
   Sparkles,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -30,6 +33,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from '../../ui/ai-elements/conversation.tsx';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Suggestion, Suggestions } from '../../ui/ai-elements/suggestion.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
@@ -876,19 +880,24 @@ function MateWorkspace({
 
             <div className="flex flex-wrap items-center gap-2">
               {me.person.voice && (me.voiceProfiles?.length ?? 0) > 0 && (
-                <select
-                  aria-label="Voice profile"
+                <OptionSelector
+                  label="Voice profile"
                   value={selectedVoiceProfile}
-                  onChange={(event) => setVoiceProfile(event.target.value)}
-                  className="h-8 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
-                >
-                  <option value="">Default voice</option>
-                  {me.voiceProfiles?.map((vp) => (
-                    <option key={vp.id} value={vp.id}>
-                      {vp.label}
-                    </option>
-                  ))}
-                </select>
+                  icon={
+                    <Mic
+                      aria-hidden="true"
+                      className="size-3.5 text-muted-foreground"
+                    />
+                  }
+                  options={[
+                    { value: '', label: 'Default voice' },
+                    ...(me.voiceProfiles?.map((vp) => ({
+                      value: vp.id,
+                      label: vp.label,
+                    })) ?? []),
+                  ]}
+                  onValueChange={setVoiceProfile}
+                />
               )}
 
               {me.person.voice && !call && (
@@ -1123,76 +1132,93 @@ function MateWorkspace({
                     toolbarLeft={
                       <div className="ml-1 flex flex-wrap items-center gap-1.5">
                         {me.profiles.length > 0 && (
-                          <select
-                            aria-label="Profile"
+                          <OptionSelector
+                            label="Profile"
                             value={profile}
-                            onChange={(event) => setProfile(event.target.value)}
-                            className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
-                          >
-                            {me.profiles.map((p) => (
-                              <option key={p} value={p}>
-                                {p}
-                              </option>
-                            ))}
-                          </select>
+                            icon={
+                              <User
+                                aria-hidden="true"
+                                className="size-3.5 text-muted-foreground"
+                              />
+                            }
+                            options={me.profiles.map((p) => ({
+                              value: p,
+                              label: p,
+                            }))}
+                            onValueChange={setProfile}
+                          />
                         )}
                         {(me.models?.length ?? 0) > 0 && (
-                          <select
-                            aria-label="Model"
+                          <OptionSelector
+                            label="Model"
                             value={selectedModel}
-                            onChange={(event) => setModel(event.target.value)}
-                            className="h-7 max-w-44 truncate rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
-                          >
-                            {me.models?.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
+                            icon={
+                              <Cpu
+                                aria-hidden="true"
+                                className="size-3.5 text-muted-foreground"
+                              />
+                            }
+                            options={
+                              me.models?.map((m) => ({
+                                value: m,
+                                label: m,
+                              })) ?? []
+                            }
+                            onValueChange={setModel}
+                          />
                         )}
-                        <select
-                          aria-label="Space"
+                        <OptionSelector
+                          label="Space"
                           value={targetSpace ?? ''}
-                          onChange={(event) => {
-                            const val = event.target.value;
+                          icon={
+                            <Hash
+                              aria-hidden="true"
+                              className="size-3.5 text-muted-foreground"
+                            />
+                          }
+                          options={[
+                            { value: '', label: 'Private' },
+                            { value: 'ops', label: '#ops' },
+                            { value: 'household', label: '#household' },
+                          ]}
+                          onValueChange={(val) =>
                             setTargetSpace(
                               val === 'ops' || val === 'household' ? val : null,
-                            );
-                          }}
-                          className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
-                        >
-                          <option value="">Private</option>
-                          <option value="ops">#ops</option>
-                          <option value="household">#household</option>
-                        </select>
+                            )
+                          }
+                        />
                       </div>
                     }
                     toolbarRight={
                       me.person.voice && !call ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           {(me.voiceProfiles?.length ?? 0) > 0 && (
-                            <select
-                              aria-label="Voice profile"
+                            <OptionSelector
+                              label="Voice profile"
                               value={selectedVoiceProfile}
-                              onChange={(event) =>
-                                setVoiceProfile(event.target.value)
+                              icon={
+                                <Mic
+                                  aria-hidden="true"
+                                  className="size-3.5 text-muted-foreground"
+                                />
                               }
-                              className="h-7 rounded-sm border border-border bg-background px-2 font-mono text-xs text-foreground"
-                            >
-                              <option value="">Default voice</option>
-                              {me.voiceProfiles?.map((vp) => (
-                                <option key={vp.id} value={vp.id}>
-                                  {vp.label}
-                                </option>
-                              ))}
-                            </select>
+                              options={[
+                                { value: '', label: 'Default voice' },
+                                ...(me.voiceProfiles?.map((vp) => ({
+                                  value: vp.id,
+                                  label: vp.label,
+                                })) ?? []),
+                              ]}
+                              onValueChange={setVoiceProfile}
+                              align="end"
+                            />
                           )}
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
                             onClick={() => startCall('talk')}
-                            className="h-7 px-2.5 text-xs"
+                            className="h-7 rounded-full px-2.5 text-xs"
                           >
                             <Phone aria-hidden="true" className="size-3" />
                             Call
