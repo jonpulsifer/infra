@@ -249,7 +249,7 @@ export function Composer({
                   setRefOpen(false);
                 }
               }}
-              className="h-8 min-w-0 flex-1 text-caption"
+              className="h-10 min-w-0 flex-1 text-base sm:h-8 sm:text-caption"
             />
             <Button type="button" size="sm" onClick={insertReference}>
               Add
@@ -277,6 +277,7 @@ export function Composer({
       <PromptInputBody>
         <PromptInputTextarea
           ref={textarea}
+          className="max-sm:field-sizing-content max-sm:min-h-12 max-sm:max-h-[25dvh] max-sm:text-base pointer-coarse:text-base"
           value={text}
           disabled={disabled}
           rows={rows ?? (variant === 'hero' ? 3 : 2)}
@@ -288,6 +289,8 @@ export function Composer({
             if (
               event.key !== 'Enter' ||
               event.shiftKey ||
+              window.matchMedia('(max-width: 639px) and (pointer: coarse)')
+                .matches ||
               event.nativeEvent.isComposing
             ) {
               return;
@@ -298,8 +301,8 @@ export function Composer({
         />
       </PromptInputBody>
 
-      <PromptInputFooter>
-        <PromptInputTools>
+      <PromptInputFooter className="max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
+        <PromptInputTools className="max-sm:contents">
           <input
             ref={fileInput}
             type="file"
@@ -315,6 +318,7 @@ export function Composer({
           {!disabled && items.length < MAX_ATTACHMENTS && (
             <PromptInputButton
               size="icon-sm"
+              className="max-sm:size-11"
               aria-label="Attach files or screenshot"
               title="Attach text files or one image (up to 4 MiB)"
               onClick={() => fileInput.current?.click()}
@@ -325,6 +329,7 @@ export function Composer({
           {!disabled && (
             <PromptInputButton
               size="icon-sm"
+              className="max-sm:size-11"
               aria-label="Add a reference"
               title="Add a reference link"
               onClick={() => setRefOpen((open) => !open)}
@@ -366,10 +371,14 @@ export function Composer({
               </button>
             </div>
           )}
-          {toolbarLeft}
+          {toolbarLeft && (
+            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:order-first max-sm:w-full max-sm:border-b max-sm:border-border-soft max-sm:pb-1 sm:contents">
+              {toolbarLeft}
+            </div>
+          )}
         </PromptInputTools>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-sm:ml-auto">
           {toolbarRight}
           {running && !disabled && (
             <Button
@@ -389,6 +398,7 @@ export function Composer({
             status={sending ? 'submitted' : 'ready'}
             aria-label={running ? 'Queue message' : 'Send'}
             disabled={!canSubmit}
+            className="max-sm:min-h-11 max-sm:min-w-11"
           >
             <Send aria-hidden="true" className="size-3.5" />
             {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
