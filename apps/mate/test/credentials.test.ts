@@ -104,7 +104,7 @@ describe('the stamp', () => {
 
     expect(read(r, '.github-token')).toBe('ghs-token-1');
     expect(read(r, '.gitconfig')).toBe(
-      '[user]\n\tname = clanky-bot[bot]\n\temail = 332275392+clanky-bot[bot]@users.noreply.github.com\n',
+      '[user]\n\tname = jonpulsifer[bot]\n\temail = 332275392+jonpulsifer[bot]@users.noreply.github.com\n',
     );
     for (const file of [
       '.github-token',

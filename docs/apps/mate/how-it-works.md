@@ -217,7 +217,7 @@ A request leaves out the other model's reasoning where it sits beside an answer 
 | Database role | mate's environment `DATABASE_URL`, from Secret `mate-db-app` | Owner of database `mate` |
 | ChatGPT sign-in | Row `openai-codex` of table `mate_credentials` in mate-db, which mate alone writes and rotates about every eight days | The owner's ChatGPT subscription, through `chatgpt.com/backend-api` |
 | GitHub App private key | mate's pod, from Secret `mate-github-app` | Signs token requests |
-| GitHub installation token | The file in `$MATE_GITHUB_TOKEN_FILE` | `clanky-bot[bot]` on `jonpulsifer/infra`: contents and pull requests write, actions read |
+| GitHub installation token | The file in `$MATE_GITHUB_TOKEN_FILE` | `jonpulsifer[bot]` on `jonpulsifer/infra`: contents and pull requests write, actions read |
 | Cluster token | `$KUBECONFIG`, with the contexts `offsite` and `folly` | ServiceAccount `mate-sandbox-admin`, `cluster-admin` on both clusters, for `MATE_TURN_MINUTES` plus 5 minutes |
 | Cluster token (read-only) | `$KUBECONFIG`, with the contexts `offsite` and `folly` | ServiceAccount `mate-sandbox-reader`: `view` plus `clusters/base/apps/mate-sandbox-reader/` on both clusters, and GET on Prometheus and Alertmanager plus GET/POST on the Grafana query sidecar through the API server's service proxy (`clusters/base/monitoring/mate-sandbox-reader.yaml`), for 20 minutes plus 5 |
 | SSH key | `/home/agent/.ssh/id_ed25519`, from Secret `mate-sandbox-ssh` | `rowbutt` on every NixOS host (`nix/system/user.nix`), with passwordless sudo |
@@ -238,7 +238,7 @@ The 1Password item `SSH: rowbutt` holds the key as PKCS#8, and `apps/mate/src/ss
 
 An operator sandbox runs as ServiceAccount `mate-sandbox-kthx`, declared in `clusters/offsite/apps/mate/kthx-deployer.yaml`, through `serviceAccountName` in `apps/mate/src/sandboxes.ts`. The `MATE_KTHX_GCP_*` variables on the Deployment name the token's audience, the account and the ConfigMap. A sandbox without the kthx grant runs as the namespace default and gets none of this. The sandbox network reaches `sts.googleapis.com`, `iamcredentials.googleapis.com`, `oauth2.googleapis.com` and `storage.googleapis.com` through its web-port rule.
 
-`clanky-bot[bot]` is in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego` and in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`, so its comments can plan and apply.
+`jonpulsifer[bot]` is in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego` and in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`, so its comments can plan and apply.
 
 Grafana accepts the cluster identity through the query-only sidecar in `clusters/base/monitoring/grafana-mate/`. It supplies a Viewer identity to loopback-only auth proxy, without a password or session cookie. [Query Grafana as mate](../../runbooks/query-grafana-as-mate.md) gives the API commands and limits.
 

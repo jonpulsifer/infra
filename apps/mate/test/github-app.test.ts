@@ -37,7 +37,7 @@ class FakeGitHub {
   private readonly server: Server<never>;
   installationIds = [42];
   readonly gone = new Set<number>();
-  slug = 'clanky-bot';
+  slug = 'jonpulsifer';
   botUserId: number | null = 332275392;
   userStatus: number | null = null;
   minted = 0;
@@ -265,14 +265,14 @@ describe('a mint', () => {
         1,
       );
       expect(
-        github.of(`/users/${encodeURIComponent('clanky-bot[bot]')}`),
+        github.of(`/users/${encodeURIComponent('jonpulsifer[bot]')}`),
       ).toHaveLength(1);
       expect(github.minted).toBe(2);
-      expect(app.login).toBe('clanky-bot[bot]');
-      expect(app.botLogin).toBe('clanky-bot[bot]');
+      expect(app.login).toBe('jonpulsifer[bot]');
+      expect(app.botLogin).toBe('jonpulsifer[bot]');
       expect(app.author).toEqual({
-        name: 'clanky-bot[bot]',
-        email: '332275392+clanky-bot[bot]@users.noreply.github.com',
+        name: 'jonpulsifer[bot]',
+        email: '332275392+jonpulsifer[bot]@users.noreply.github.com',
       });
     } finally {
       github.stop();
@@ -418,7 +418,7 @@ describe('the log', () => {
     const { app, github, log } = build();
     try {
       const status = await app.preflight();
-      expect(status.login).toBe('clanky-bot[bot]');
+      expect(status.login).toBe('jonpulsifer[bot]');
       expect(status.installationId).toBe(42);
       expect(log.of('github app ready')).toHaveLength(0);
     } finally {
