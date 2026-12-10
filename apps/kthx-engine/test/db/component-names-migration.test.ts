@@ -89,7 +89,7 @@ async function insertComponent(
 }
 
 async function namesOf(client: SQL, app: string) {
-  return client<
+  const rows = await client<
     { name: string; vanity_label: string | null; zone: string | null }[]
   >`
     SELECT component.name, component.vanity_label, component.zone
@@ -97,6 +97,7 @@ async function namesOf(client: SQL, app: string) {
     JOIN apps AS app ON app.id = component.app_id
     WHERE app.name = ${app}
     ORDER BY component.name`;
+  return [...rows];
 }
 
 describe('the component names migration', () => {
@@ -179,6 +180,6 @@ describe('the component names migration', () => {
     const columns = await client<{ column_name: string }[]>`
       SELECT column_name FROM information_schema.columns
       WHERE table_name = 'apps' AND column_name IN ('vanity_domain', 'zone')`;
-    expect(columns).toEqual([]);
+    expect([...columns]).toEqual([]);
   });
 });
