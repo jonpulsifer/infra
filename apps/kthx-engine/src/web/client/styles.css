@@ -217,7 +217,8 @@
 }
 
 @keyframes copter-hover {
-  0%, 100% {
+  0%,
+  100% {
     transform: translate(-12px, 5px) rotate(-2deg);
   }
   50% {
