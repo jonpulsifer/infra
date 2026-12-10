@@ -454,8 +454,8 @@ function toolFailureDiagnostic(
   content: readonly { type: string; text?: string }[],
 ): string {
   const text = content.map((block) => block.text ?? '').join('\n');
-  if (text.includes("was interrupted and may have partially run")) {
-    return "The tool was interrupted and may have partially run. Check its effects before retrying.";
+  if (text.includes('was interrupted and may have partially run')) {
+    return 'The tool was interrupted and may have partially run. Check its effects before retrying.';
   }
   const exit = /\bexit(?:ed with)? (?:code|status)[: ]+(\d{1,3})\b/i.exec(
     text,

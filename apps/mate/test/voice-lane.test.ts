@@ -144,20 +144,20 @@ describe('the model voice lane', () => {
       log: new RecordingLog(),
     });
     const signal = new AbortController().signal;
-    const now = spyOn(Date, "now").mockReturnValue(0);
+    const now = spyOn(Date, 'now').mockReturnValue(0);
     let words: string[];
     try {
-    words = await collect(
-      lane.reply(
-        [
-          { role: 'user', content: 'hello' },
-          { role: 'agent', content: 'hi' },
-          { role: 'user', content: 'all good?' },
-        ],
-        signal,
-        'conv_1',
-      ),
-    );
+      words = await collect(
+        lane.reply(
+          [
+            { role: 'user', content: 'hello' },
+            { role: 'agent', content: 'hi' },
+            { role: 'user', content: 'all good?' },
+          ],
+          signal,
+          'conv_1',
+        ),
+      );
     } finally {
       now.mockRestore();
     }
