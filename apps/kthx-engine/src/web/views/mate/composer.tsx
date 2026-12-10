@@ -289,7 +289,8 @@ export function Composer({
             if (
               event.key !== 'Enter' ||
               event.shiftKey ||
-              window.matchMedia("(max-width: 639px) and (pointer: coarse)").matches ||
+              window.matchMedia('(max-width: 639px) and (pointer: coarse)')
+                .matches ||
               event.nativeEvent.isComposing
             ) {
               return;
