@@ -103,7 +103,15 @@ describe('the stamp', () => {
     expect((await t.env.exec('true', undefined, C)).ok).toBe(true);
 
     expect(read(r, '.github-token')).toBe('ghs-token-1');
-    for (const file of ['.github-token', '.kube/config', '.ssh/id_ed25519']) {
+    expect(read(r, '.gitconfig')).toBe(
+      '[user]\n\tname = clanky-bot[bot]\n\temail = 332275392+clanky-bot[bot]@users.noreply.github.com\n',
+    );
+    for (const file of [
+      '.github-token',
+      '.gitconfig',
+      '.kube/config',
+      '.ssh/id_ed25519',
+    ]) {
       expect(mode(home(r, file))).toBe(0o600);
     }
     for (const dir of ['.kube', '.ssh']) expect(mode(home(r, dir))).toBe(0o700);
@@ -370,6 +378,7 @@ describe('the retire', () => {
     expect(summary.stamped).toBe(true);
     for (const file of [
       '.github-token',
+      '.gitconfig',
       '.kube/config',
       '.ssh/id_ed25519',
       '.ssh/config',
@@ -379,6 +388,21 @@ describe('the retire', () => {
     }
     expect(r.app?.revoked).toEqual(['ghs-token-1']);
     expect(writes(r)).toHaveLength(2);
+  });
+
+  test('stamps the configured bot author from FakeApp into .gitconfig', async () => {
+    const app = new FakeApp();
+    app.author = {
+      name: 'custom-bot[bot]',
+      email: '999+custom-bot[bot]@users.noreply.github.com',
+    };
+    const r = credentialled({ app });
+    await turn(r, () => {
+      expect(read(r, '.gitconfig')).toBe(
+        '[user]\n\tname = custom-bot[bot]\n\temail = 999+custom-bot[bot]@users.noreply.github.com\n',
+      );
+    });
+    expect(read(r, '.gitconfig')).toBe('');
   });
 
   test('with the link gone, a one-shot command blanks them with no secret in argv', async () => {
@@ -394,7 +418,7 @@ describe('the retire', () => {
       e.command.some((word) => word.includes('printf %s')),
     );
     expect(blank?.command.slice(0, 2)).toEqual(['/bin/sh', '-c']);
-    expect(blank?.command.slice(4)).toEqual(['', '', '', '', '']);
+    expect(blank?.command.slice(4)).toEqual(['', '', '', '', '', '']);
     for (const exec of r.fake.execs) {
       const argv = exec.command.join(' ');
       expect(argv).not.toContain('ghs-token');
@@ -404,6 +428,7 @@ describe('the retire', () => {
     }
     for (const file of [
       '.github-token',
+      '.gitconfig',
       '.kube/config',
       '.ssh/id_ed25519',
       '.talos/config',
@@ -486,6 +511,7 @@ describe('a read-only turn', () => {
       r,
       () => {
         expect(read(r, '.github-token')).toBe('');
+        expect(read(r, '.gitconfig')).toBe('');
         expect(read(r, '.ssh/id_ed25519')).toBe('');
         expect(read(r, '.ssh/config')).toBe('');
         const parsed = Bun.YAML.parse(

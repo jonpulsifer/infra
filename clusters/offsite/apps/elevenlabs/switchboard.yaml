@@ -17,7 +17,7 @@ spec:
       labels:
         app.kubernetes.io/name: switchboard
       annotations:
-        secret.reloader.stakater.com/reload: switchboard-config,switchboard-mission,switchboard-persona,switchboard-github-app,elevenlabs-write-key
+        secret.reloader.stakater.com/reload: switchboard-config,switchboard-mission,switchboard-persona,elevenlabs-write-key
     spec:
       automountServiceAccountToken: false
       dnsConfig:
@@ -76,10 +76,6 @@ spec:
                   name: switchboard-persona
                   key: token
                   optional: true
-            - name: SWITCHBOARD_GITHUB_APP_ID
-              value: "5027196"
-            - name: SWITCHBOARD_GITHUB_APP_KEY_FILE
-              value: /var/run/switchboard/github-app/private-key
             - name: SWITCHBOARD_PORT
               value: "8080"
             - name: TMPDIR
@@ -91,9 +87,6 @@ spec:
               mountPath: /tmp
             - name: targets
               mountPath: /targets
-              readOnly: true
-            - name: github-app
-              mountPath: /var/run/switchboard/github-app
               readOnly: true
           readinessProbe:
             httpGet:
@@ -120,10 +113,6 @@ spec:
         - name: targets
           secret:
             secretName: switchboard-mission
-            optional: true
-        - name: github-app
-          secret:
-            secretName: switchboard-github-app
             optional: true
 ---
 apiVersion: v1
@@ -182,10 +171,8 @@ spec:
           rules:
             dns:
               - matchName: api.elevenlabs.io
-              - matchName: api.github.com
     - toFQDNs:
         - matchName: api.elevenlabs.io
-        - matchName: api.github.com
       toPorts:
         - ports:
             - {port: "443", protocol: TCP}
@@ -241,22 +228,3 @@ spec:
   data:
     - secretKey: token
       remoteRef: {key: switchboard personas, property: token}
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: switchboard-github-app
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: onepassword-connect
-  target:
-    name: switchboard-github-app
-    creationPolicy: Owner
-  data:
-    - secretKey: private-key
-      remoteRef:
-        key: c6cjx25kepz7yojdt3h7mcp6ka
-        property: pem (base64)
-        decodingStrategy: Base64

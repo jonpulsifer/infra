@@ -65,23 +65,22 @@ A lost workstation also holds the admin certificates and the talosconfig, which 
 2. Issue a new talosconfig, as [Issue a talosconfig](issue-a-talosconfig.md) describes.
 
 > [!NOTE]
-> `nix/system/user.nix` gives the `jawn` user the keys of `https://github.com/jonpulsifer.keys` (the `keys` flake input). It gives the `rowbutt` user, the host user for [Rowbutt](../apps/mate.md), the keys of `https://github.com/rowbutt.keys` (`rowbuttkeys`). Both users are in `wheel`, and `nix/profiles/` gives `wheel` sudo without a password.
+> `nix/system/user.nix` gives the `jawn` user the keys of `https://github.com/jonpulsifer.keys` (the `keys` flake input). It pins the `rowbutt` host user's SSH public key directly in `nix/system/user.nix`. Both users are in `wheel`, and `nix/profiles/` gives `wheel` sudo without a password.
 
-3. Remove the lost SSH key from the GitHub account that holds it.
-4. Update the `keys` and `rowbuttkeys` flake inputs.
+3. For `jawn`, remove the lost SSH key from GitHub and update the `keys` flake input; for `rowbutt`, replace the pinned key in `nix/system/user.nix`.
 
    ```bash
-   nix flake update keys rowbuttkeys
+   nix flake update keys
    ```
 
-   Result: `• Updated input` for each input whose keys changed.
+   Result: `• Updated input` when `keys` changes.
 
-5. Merge the change through a pull request.
+4. Merge the change through a pull request.
 
 > [!NOTE]
 > The NixOS hosts remove the key at their next auto-upgrade from `main`. A host that sets `system.autoUpgrade.enable = false` keeps the key until you deploy it.
 
-6. Deploy each host that sets `system.autoUpgrade.enable = false`, as [Deploy a NixOS host](deploy-a-nixos-host.md) describes.
+5. Deploy each host that sets `system.autoUpgrade.enable = false`, as [Deploy a NixOS host](deploy-a-nixos-host.md) describes.
 
 ## When to switch to the passthrough
 

@@ -6,7 +6,6 @@ atlantis_users := {
     "jonpulsifer",
     "jonpulsifer[bot]",
     "clanky-bot[bot]",
-    "rowbutt",
     "renovate[bot]",
     "dependabot[bot]",
     "github-actions[bot]",

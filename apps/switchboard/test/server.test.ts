@@ -34,10 +34,6 @@ const baseConfig: ResolvedConfig = {
   port: 8080,
   personaToken: 'persona-secret',
   personaAgentNames: ['pbx-troll', 'pbx-mission'],
-  personaDir: 'clusters/offsite/apps/elevenlabs/desired/agents',
-  githubOwner: 'jonpulsifer',
-  githubRepo: 'infra',
-  githubBase: 'main',
 };
 
 function fakeLog(): { log: Log; lines: string[] } {
@@ -772,8 +768,6 @@ describe('/mission/rehearse', () => {
 });
 
 describe('/persona', () => {
-  type Loose = Record<string, Record<string, unknown>>;
-  const json = (res: Response) => res.json() as Promise<Loose>;
   const liveAgent = {
     agent_id: 'agent_troll',
     conversation_config: {
@@ -784,35 +778,6 @@ describe('/persona', () => {
       tts: { voice_id: 'B3MaEpg3jVTwjxbDmLJE', stability: 0.5 },
     },
   };
-  const fileInGit = {
-    name: 'pbx-troll',
-    conversation_config: {
-      agent: {
-        first_message: 'Yeah. Who is this?',
-        prompt: { prompt: 'You are Jonathan.', llm: 'gemini-3.5-flash-lite' },
-      },
-      tts: { voice_id: 'B3MaEpg3jVTwjxbDmLJE', stability: 0.5 },
-    },
-    platform_settings: { data_collection: {} },
-  };
-
-  function fakeGithub(content = `${JSON.stringify(fileInGit, null, 2)}\n`) {
-    const opened: unknown[] = [];
-    return {
-      opened,
-      github: {
-        readFile: async () => ({ content, sha: 'blob1' }),
-        openSnapshot: async (snapshot: unknown) => {
-          opened.push(snapshot);
-          return {
-            url: 'https://github.com/o/r/pull/9',
-            number: 9,
-            autoMerge: true,
-          };
-        },
-      },
-    };
-  }
 
   function mockAgent(start: Record<string, unknown>) {
     let agent = structuredClone(start);
@@ -859,11 +824,8 @@ describe('/persona', () => {
     };
   }
 
-  const persona = (github?: ReturnType<typeof fakeGithub>['github']) => ({
+  const persona = () => ({
     agents: new Map([['pbx-troll', 'agent_troll']]),
-    github,
-    dir: 'clusters/offsite/apps/elevenlabs/desired/agents',
-    base: 'main',
   });
   const auth = {
     authorization: 'Bearer persona-secret',
@@ -901,12 +863,11 @@ describe('/persona', () => {
     const app = createApp({
       config: baseConfig,
       log,
-      persona: persona(fakeGithub().github),
+      persona: persona(),
     });
     const list = await app.request('/persona', { headers: auth });
     expect(await list.json()).toEqual({
       agents: [{ name: 'pbx-troll', agentId: 'agent_troll' }],
-      snapshot: true,
     });
     const read = await app.request('/persona/pbx-troll', { headers: auth });
     expect(read.status).toBe(200);
@@ -923,15 +884,13 @@ describe('/persona', () => {
     ).toBe(404);
   });
 
-  test('a patch writes only persona leaves live, then snapshots the file', async () => {
+  test('a patch writes only persona leaves live', async () => {
     const live = mockAgent(liveAgent);
-    const gh = fakeGithub();
     const { log, lines } = fakeLog();
     const app = createApp({
       config: baseConfig,
       log,
-      persona: persona(gh.github),
-      now: () => new Date('2026-10-10T21:04:05Z').getTime(),
+      persona: persona(),
     });
     const res = await app.request('/persona/pbx-troll', {
       method: 'PATCH',
@@ -942,16 +901,14 @@ describe('/persona', () => {
       }),
     });
     expect(res.status).toBe(200);
-    const answer = await json(res);
-    expect(answer.persona).toEqual({
-      first_message: 'Yeah. Who is this?',
-      prompt: 'You are Jonathan, and grumpy.',
-      tts: { voice_id: 'B3MaEpg3jVTwjxbDmLJE', stability: 0.6 },
-    });
-    expect(answer.snapshot).toEqual({
-      status: 'opened',
-      url: 'https://github.com/o/r/pull/9',
-      autoMerge: true,
+    expect(await res.json()).toEqual({
+      ok: true,
+      name: 'pbx-troll',
+      persona: {
+        first_message: 'Yeah. Who is this?',
+        prompt: 'You are Jonathan, and grumpy.',
+        tts: { voice_id: 'B3MaEpg3jVTwjxbDmLJE', stability: 0.6 },
+      },
     });
 
     const patch = live.calls.find((c) => c.method === 'PATCH');
@@ -961,26 +918,6 @@ describe('/persona', () => {
         tts: { stability: 0.6 },
       },
     });
-    expect(gh.opened).toHaveLength(1);
-    const snapshot = gh.opened[0] as {
-      path: string;
-      branch: string;
-      content: string;
-      base: string;
-    };
-    expect(snapshot.path).toBe(
-      'clusters/offsite/apps/elevenlabs/desired/agents/pbx-troll.json',
-    );
-    expect(snapshot.branch).toBe('persona/pbx-troll-20261010210405');
-    expect(snapshot.base).toBe('main');
-    const written = JSON.parse(snapshot.content);
-    expect(written.conversation_config.agent.prompt).toEqual({
-      prompt: 'You are Jonathan, and grumpy.',
-      llm: 'gemini-3.5-flash-lite',
-    });
-    expect(written.conversation_config.tts.stability).toBe(0.6);
-    expect(written.platform_settings).toEqual({ data_collection: {} });
-    expect(snapshot.content.endsWith('\n')).toBe(true);
     const logged = lines.find((l) => l.includes('persona patched'));
     expect(logged).toContain('"leaves":["prompt","tts.stability"]');
     expect(logged).not.toContain('grumpy');
@@ -1003,97 +940,6 @@ describe('/persona', () => {
       error: 'unknown key platform_settings',
     });
     expect(live.calls).toHaveLength(0);
-  });
-
-  test('without the github app the edit stands and the snapshot is skipped', async () => {
-    mockAgent(liveAgent);
-    const { log } = fakeLog();
-    const app = createApp({ config: baseConfig, log, persona: persona() });
-    const res = await app.request('/persona/pbx-troll', {
-      method: 'PATCH',
-      headers: auth,
-      body: JSON.stringify({ first_message: 'What.' }),
-    });
-    expect(res.status).toBe(200);
-    expect((await json(res)).snapshot).toEqual({
-      status: 'skipped',
-      reason: 'no github app',
-    });
-  });
-
-  test('a snapshot of a live persona that matches git opens nothing', async () => {
-    mockAgent(liveAgent);
-    const gh = fakeGithub();
-    const { log } = fakeLog();
-    const app = createApp({
-      config: baseConfig,
-      log,
-      persona: persona(gh.github),
-    });
-    const res = await app.request('/persona/pbx-troll/snapshot', {
-      method: 'POST',
-      headers: auth,
-    });
-    expect(res.status).toBe(200);
-    expect((await json(res)).snapshot).toEqual({ status: 'unchanged' });
-    expect(gh.opened).toHaveLength(0);
-  });
-
-  test('a snapshot after a dashboard edit opens the pull request', async () => {
-    mockAgent({
-      ...liveAgent,
-      conversation_config: {
-        ...liveAgent.conversation_config,
-        agent: {
-          ...liveAgent.conversation_config.agent,
-          first_message: 'Edited in the dashboard.',
-        },
-      },
-    });
-    const gh = fakeGithub();
-    const { log } = fakeLog();
-    const app = createApp({
-      config: baseConfig,
-      log,
-      persona: persona(gh.github),
-    });
-    const res = await app.request('/persona/pbx-troll/snapshot', {
-      method: 'POST',
-      headers: auth,
-    });
-    expect((await json(res)).snapshot?.status).toBe('opened');
-    const written = JSON.parse((gh.opened[0] as { content: string }).content);
-    expect(written.conversation_config.agent.first_message).toBe(
-      'Edited in the dashboard.',
-    );
-  });
-
-  test('a failed github call leaves the live edit and reports the failure', async () => {
-    mockAgent(liveAgent);
-    const { log, lines } = fakeLog();
-    const app = createApp({
-      config: baseConfig,
-      log,
-      persona: persona({
-        readFile: async () => {
-          throw new Error('read: HTTP 500');
-        },
-        openSnapshot: async () => {
-          throw new Error('never');
-        },
-      }),
-    });
-    const res = await app.request('/persona/pbx-troll', {
-      method: 'PATCH',
-      headers: auth,
-      body: JSON.stringify({ first_message: 'What.' }),
-    });
-    expect(res.status).toBe(200);
-    expect((await json(res)).snapshot).toEqual({
-      status: 'failed',
-      reason: 'read: HTTP 500',
-    });
-    expect(lines.some((l) => l.includes('persona snapshot failed'))).toBe(true);
   });
 
   test('a rehearsal answers the transcript and the tags the agent used', async () => {

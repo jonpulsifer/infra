@@ -52,10 +52,6 @@
       url = "https://github.com/jonpulsifer.keys";
       flake = false;
     };
-    rowbuttkeys = {
-      url = "https://github.com/rowbutt.keys";
-      flake = false;
-    };
   };
 
   outputs =

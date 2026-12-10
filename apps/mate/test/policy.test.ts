@@ -237,7 +237,13 @@ describe("the operator's overrides", () => {
     const appliers = await Bun.file(
       new URL('clusters/offsite/apps/atlantis/policies/appliers.rego', ROOT),
     ).text();
+    const onlyMe = await Bun.file(
+      new URL('clusters/offsite/apps/atlantis/policies/only-me.rego', ROOT),
+    ).text();
     const set = /atlantis_appliers := \{([^}]*)\}/.exec(appliers)?.[1] ?? '';
+    const users = /atlantis_users := \{([^}]*)\}/.exec(onlyMe)?.[1] ?? '';
     expect(set).toContain('"clanky-bot[bot]"');
+    expect(set).not.toContain('"rowbutt"');
+    expect(users).not.toContain('"rowbutt"');
   });
 });

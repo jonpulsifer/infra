@@ -5,6 +5,7 @@ import type { HandsTarget } from './hands-env.ts';
 import type { ExecClose, Kube } from './kube.ts';
 import {
   AGENT_HOME,
+  type GitAuthor,
   type HandsInstruments,
   type TokenSource,
 } from './lease.ts';
@@ -16,12 +17,21 @@ const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 
 export const TOKEN_PATH = '.github-token';
+export const GITCONFIG_PATH = '.gitconfig';
 export const KUBECONFIG_PATH = '.kube/config';
 export const TALOSCONFIG_PATH = '.talos/config';
 const SSH_DIR = '.ssh';
 const SSH_KEY_PATH = `${SSH_DIR}/id_ed25519`;
 const SSH_CONFIG_PATH = `${SSH_DIR}/config`;
 const OUTPUT_LIMIT_BYTES = 64 * 1024;
+
+function stripNewlines(value: string): string {
+  return value.replaceAll(/[\r\n]+/g, ' ').trim();
+}
+
+export function gitUserConfig(author: GitAuthor): string {
+  return `[user]\n\tname = ${stripNewlines(author.name)}\n\temail = ${stripNewlines(author.email)}\n`;
+}
 
 const LAB_NET_HOSTS = ['spore', 'capsule', 'forge', 'cloudpi4', 'homepi4'];
 const LAB_DOMAIN = 'lolwtf.ca';
@@ -194,12 +204,14 @@ export class Credentials {
         'umask 077',
         `mkdir -p ${home}/${SSH_DIR} "$(dirname ${home}/${KUBECONFIG_PATH})" "$(dirname ${home}/${TALOSCONFIG_PATH})"`,
         `printf %s "$1" > ${home}/${TOKEN_PATH}`,
-        `printf %s "$2" > ${home}/${KUBECONFIG_PATH}`,
-        `printf %s "$3" > ${home}/${SSH_KEY_PATH}`,
-        `printf %s "$4" > ${home}/${SSH_CONFIG_PATH}`,
-        `printf %s "$5" > ${home}/${TALOSCONFIG_PATH}`,
+        `printf %s "$2" > ${home}/${GITCONFIG_PATH}`,
+        `printf %s "$3" > ${home}/${KUBECONFIG_PATH}`,
+        `printf %s "$4" > ${home}/${SSH_KEY_PATH}`,
+        `printf %s "$5" > ${home}/${SSH_CONFIG_PATH}`,
+        `printf %s "$6" > ${home}/${TALOSCONFIG_PATH}`,
       ].join('; '),
       'mate',
+      '',
       '',
       '',
       '',
@@ -286,6 +298,8 @@ export class TurnCredentials {
           : '';
         const ssh = grants.ssh ? (creds.deps.sshKey ?? '') : '';
         const talos = grants.talos ? (creds.deps.talosconfig ?? '') : '';
+        const gitconfig =
+          github && githubApp?.author ? gitUserConfig(githubApp.author) : '';
         if (this.sealed) return;
         await client.call(
           'writeFiles',
@@ -293,6 +307,7 @@ export class TurnCredentials {
             files: [
               ...credentialFiles(home, {
                 github: github ?? '',
+                gitconfig,
                 kube,
                 ssh,
                 sshConfig: ssh
@@ -334,6 +349,7 @@ export class TurnCredentials {
               files: [
                 ...credentialFiles(home, {
                   github: '',
+                  gitconfig: '',
                   kube: '',
                   ssh: '',
                   sshConfig: '',
@@ -468,6 +484,7 @@ export class TurnCredentials {
 
 interface CredentialValues {
   github: string;
+  gitconfig: string;
   kube: string;
   ssh: string;
   sshConfig: string;
@@ -481,6 +498,7 @@ function file(path: string, content: string) {
 function credentialFiles(home: string, values: CredentialValues) {
   return [
     file(`${home}/${TOKEN_PATH}`, values.github),
+    file(`${home}/${GITCONFIG_PATH}`, values.gitconfig),
     file(`${home}/${KUBECONFIG_PATH}`, values.kube),
     file(`${home}/${SSH_KEY_PATH}`, values.ssh),
     file(`${home}/${SSH_CONFIG_PATH}`, values.sshConfig),

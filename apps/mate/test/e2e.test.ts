@@ -91,6 +91,12 @@ class FakeGitHub {
         if (request.method === 'GET' && pathname.endsWith('/installation')) {
           return Response.json({ id: 42, app_slug: 'clanky-bot' });
         }
+        if (
+          request.method === 'GET' &&
+          pathname === `/users/${encodeURIComponent('clanky-bot[bot]')}`
+        ) {
+          return Response.json({ id: 332275392, login: 'clanky-bot[bot]' });
+        }
         if (request.method === 'POST' && pathname.endsWith('/access_tokens')) {
           fake.minted += 1;
           return Response.json({

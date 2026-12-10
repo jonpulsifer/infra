@@ -40,6 +40,7 @@ export interface ModelSetup {
 
 export interface ProfileOptions {
   readonly memory?: () => string;
+  readonly githubLogin?: () => string | null;
   readonly root: string;
   readonly workspace: string;
   readonly checkoutRef: string;

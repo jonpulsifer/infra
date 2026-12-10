@@ -220,22 +220,6 @@ export function toAgentPatch(persona: Persona): Json {
   return { conversation_config: config };
 }
 
-export function applyPersona(file: unknown, persona: Persona): Json {
-  const out = structuredClone(obj(file));
-  const config = obj(out.conversation_config);
-  const agent = obj(config.agent);
-  for (const key of PERSONA_AGENT_KEYS) {
-    if (persona[key] !== undefined) agent[key] = persona[key];
-  }
-  if (persona.prompt !== undefined) {
-    agent.prompt = { ...obj(agent.prompt), prompt: persona.prompt };
-  }
-  config.agent = agent;
-  if (persona.tts) config.tts = { ...obj(config.tts), ...persona.tts };
-  out.conversation_config = config;
-  return out;
-}
-
 export function tagsUsed(transcript: readonly ConversationTurn[]): string[] {
   const used: string[] = [];
   for (const turn of transcript) {
@@ -245,8 +229,4 @@ export function tagsUsed(transcript: readonly ConversationTurn[]): string[] {
     }
   }
   return used;
-}
-
-export function renderAgentFile(file: Json): string {
-  return `${JSON.stringify(file, null, 2)}\n`;
 }

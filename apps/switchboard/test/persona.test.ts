@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  applyPersona,
   pickPersona,
-  renderAgentFile,
   tagsUsed,
   toAgentPatch,
   validatePersona,
@@ -144,45 +142,6 @@ describe('toAgentPatch', () => {
     expect(toAgentPatch({ tts: { speed: 0.9 } })).toEqual({
       conversation_config: { tts: { speed: 0.9 } },
     });
-  });
-});
-
-describe('applyPersona', () => {
-  test('writes the persona into the file and leaves the rest alone', () => {
-    const file = {
-      name: 'pbx-troll',
-      conversation_config: {
-        agent: {
-          first_message: 'old',
-          prompt: { prompt: 'old prompt', llm: 'gemini-3.5-flash-lite' },
-        },
-        tts: { voice_id: 'old', stability: 0.4 },
-        turn: { turn_timeout: 10 },
-      },
-      platform_settings: { data_collection: {} },
-    };
-    const next = applyPersona(file, {
-      first_message: 'new',
-      prompt: 'new prompt',
-      tts: { stability: 0.6, speed: 0.9 },
-    });
-    expect(next).toEqual({
-      name: 'pbx-troll',
-      conversation_config: {
-        agent: {
-          first_message: 'new',
-          prompt: { prompt: 'new prompt', llm: 'gemini-3.5-flash-lite' },
-        },
-        tts: { voice_id: 'old', stability: 0.6, speed: 0.9 },
-        turn: { turn_timeout: 10 },
-      },
-      platform_settings: { data_collection: {} },
-    });
-    expect(file.conversation_config.agent.first_message).toBe('old');
-  });
-
-  test('renders two-space JSON with a trailing newline', () => {
-    expect(renderAgentFile({ a: 1 })).toBe('{\n  "a": 1\n}\n');
   });
 });
 

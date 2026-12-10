@@ -277,21 +277,8 @@
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_3",
         "rex": "rex",
-        "rowbuttkeys": "rowbuttkeys",
         "sops-nix": "sops-nix",
         "unstable": "unstable"
-      }
-    },
-    "rowbuttkeys": {
-      "flake": false,
-      "locked": {
-        "narHash": "sha256-LIpUornd6ZKBN8naC0wwMS1WQB8js/zpWOoIvMR8OPA=",
-        "type": "file",
-        "url": "https://github.com/rowbutt.keys"
-      },
-      "original": {
-        "type": "file",
-        "url": "https://github.com/rowbutt.keys"
       }
     },
     "sops-nix": {

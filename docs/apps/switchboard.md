@@ -16,7 +16,7 @@ Switchboard rings the owner's cell for mate and Alertmanager: ElevenLabs dials i
 | `GET /mission/:conversationId` | The same Service | The same callers, with the mission token |
 | `POST /mission/rehearse` | The same Service | The same callers, with the mission token |
 | `GET /persona`, `GET /persona/:name`, `PATCH /persona/:name` | The same Service | mate's sandbox pods, with the persona token |
-| `POST /persona/:name/snapshot`, `POST /persona/:name/rehearse` | The same Service | The same callers, with the persona token |
+| `POST /persona/:name/rehearse` | The same Service | The same callers, with the persona token |
 
 A mission sends `{target, keyword}` and optionally `name`, `objective`, `scenario` and `wait`. The `pbx-mission` agent phones the target with a secret objective: get them to say the keyword. `scenario` is the cover story the call stands on, a few sentences at most; without one the agent invents a reason to call.
 
@@ -26,19 +26,15 @@ A rehearsal takes the same body plus an optional `callee`, the simulated callee'
 
 ## Personas
 
-The persona routes edit the character of each agent live, which [ElevenLabs](elevenlabs.md) says is the first message, the closing message, the prompt text and the `tts` block. `GET /persona` lists the agents the routes may edit, by name, and whether a snapshot is possible. `GET /persona/:name` answers the live persona as one flat object: `first_message`, `max_conversation_duration_message`, `prompt` and `tts` with `voice_id`, `model_id`, `stability`, `similarity_boost`, `speed`, `expressive_mode` and `suggested_audio_tags`.
+The persona routes edit the character of each agent live, which [ElevenLabs](elevenlabs.md) says is the first message, the closing message, the prompt text and the `tts` block. `GET /persona` lists the agents the routes may edit, by name. `GET /persona/:name` answers the live persona as one flat object: `first_message`, `max_conversation_duration_message`, `prompt` and `tts` with `voice_id`, `model_id`, `stability`, `similarity_boost`, `speed`, `expressive_mode` and `suggested_audio_tags`.
 
-`PATCH /persona/:name` takes any subset of that object, refuses the whole body on any other key with 400, writes the leaves to the agent and answers the live persona. The prompt is replaced whole, so a caller reads, edits and writes it.
-
-Each write is then snapshotted: the pod reads the agent's file from `main`, sets the persona leaves in it to what is live, and opens a pull request from a `persona/<name>-<stamp>` branch with auto-merge armed, as the GitHub App mate pushes as. The answer's `snapshot` is `opened` with the pull request's URL, `unchanged` when the file already matches, `skipped` when the pod has no App key, or `failed` with the step that failed; the live edit stands in every case.
-
-`POST /persona/:name/snapshot` does the same for an edit made in the ElevenLabs dashboard. The reconciler never patches these leaves, so merging the snapshot changes nothing live.
+`PATCH /persona/:name` takes any subset of that object, refuses the whole body on any other key with 400, writes the leaves to the agent and answers the live persona. The prompt is replaced whole, so a caller reads, edits and writes it. The reconciler never patches these leaves, so live edits stand across reconciler runs.
 
 `POST /persona/:name/rehearse` plays any agent against a simulated caller in text, `{caller, first_message?, turns?, dynamic_variables?}`, and answers the transcript and the audio tags the agent wrote, so a persona edit can be judged without a call. Nothing is dialled and no limit applies.
 
 ## Limits
 
-- A persona write goes to one agent at a time; a second write to the same agent waits for the first's snapshot.
+- A persona write goes to one agent at a time; a second write to the same agent waits for the first to finish.
 - Each caller class rings at most three times a day, ten minutes apart. Alerts ring for a firing `critical` alert other than `Watchdog`, outside 23:00 to 08:00 America/Halifax.
 - The agent takes one call at a time, ten a day, 180 seconds each, and hangs up after 15 seconds of silence.
 - It dials `SWITCHBOARD_TO_NUMBER` and no other number.
@@ -52,7 +48,7 @@ Switchboard runs in offsite's `elevenlabs` namespace with the write key the [Ele
 
 Each request carries its class's bearer token. A call goes to the outbound-call endpoint, bounded by a timeout and never retried; the daily cap counts attempts, and `/alertmanager` dedupes by fingerprint until the alert resolves or the pod restarts. The log has each outcome and never a number, URL, body or token. A CiliumNetworkPolicy admits the two callers; the pod reaches nothing but `api.elevenlabs.io`.
 
-The persona routes are on only when the Secret `switchboard-persona` holds a `token`; the pod then resolves each agent `SWITCHBOARD_PERSONA_AGENTS` names (the three in `desired/agents/` by default) and skips, with a `persona agent skipped` line, one it cannot. The snapshot needs the App's private key at `SWITCHBOARD_GITHUB_APP_KEY_FILE` (Secret `switchboard-github-app`, the item mate's own `mate-github-app` reads) and `SWITCHBOARD_GITHUB_APP_ID`; the boot line `personas on` says whether it has them.
+The persona routes are on only when the Secret `switchboard-persona` holds a `token`; the pod then resolves each agent `SWITCHBOARD_PERSONA_AGENTS` names (the three in `desired/agents/` by default) and skips, with a `persona agent skipped` line, one it cannot. The boot line `personas on` records the count of resolved agents.
 
 A persona write logs the agent and the leaf names, never the text. Missions are on only when the Secret `switchboard-mission` holds a `token` and at least one target. The pod then resolves the agent named `SWITCHBOARD_MISSION_AGENT_NAME` (`pbx-mission`) at boot; without them it skips the lookup and `POST /mission` answers 503.
 
@@ -84,7 +80,7 @@ Two callers on offsite are declared for it. mate gives each Rowbutt sandbox `SWI
 
 - Source: `apps/switchboard/`
 - Manifest: `clusters/offsite/apps/elevenlabs/switchboard.yaml`
-- Agent: `clusters/offsite/apps/elevenlabs/desired/agents/pbx-switchboard.json`; the mission agent is `pbx-mission` in the same directory, and a persona snapshot writes to these files
-- Items in the `homelab` vault: `switchboard`, `mission targets`, `switchboard personas` (field `token`), and the GitHub App key mate's ExternalSecret names
+- Agent: `clusters/offsite/apps/elevenlabs/desired/agents/pbx-switchboard.json`; the mission agent is `pbx-mission` in the same directory
+- Items in the `homelab` vault: `switchboard`, `mission targets` and `switchboard personas` (field `token`)
 - Image: `ghcr.io/jonpulsifer/switchboard`
 - Decisions: [Switchboard decisions](switchboard/decisions.md)

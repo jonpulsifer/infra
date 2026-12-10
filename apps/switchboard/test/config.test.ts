@@ -137,7 +137,7 @@ describe('config from the environment', () => {
 });
 
 describe('persona config', () => {
-  test('defaults the agents, the directory and the repository', () => {
+  test('defaults the persona agents', () => {
     const config = readConfig(minimal);
     expect(config.personaToken).toBeUndefined();
     expect(config.personaAgentNames).toEqual([
@@ -145,15 +145,9 @@ describe('persona config', () => {
       'pbx-switchboard',
       'pbx-mission',
     ]);
-    expect(config.personaDir).toBe(
-      'clusters/offsite/apps/elevenlabs/desired/agents',
-    );
-    expect(config.githubOwner).toBe('jonpulsifer');
-    expect(config.githubRepo).toBe('infra');
-    expect(config.githubBase).toBe('main');
   });
 
-  test('reads a custom agent list and refuses a bad name or repository', () => {
+  test('reads a custom agent list and refuses a bad name', () => {
     expect(
       readConfig({ ...minimal, SWITCHBOARD_PERSONA_AGENTS: 'a, b,a' })
         .personaAgentNames,
@@ -161,8 +155,5 @@ describe('persona config', () => {
     expect(() =>
       readConfig({ ...minimal, SWITCHBOARD_PERSONA_AGENTS: 'Bad Name' }),
     ).toThrow('bad agent name');
-    expect(() =>
-      readConfig({ ...minimal, SWITCHBOARD_GITHUB_REPO: 'infra' }),
-    ).toThrow('owner/repo');
   });
 });
