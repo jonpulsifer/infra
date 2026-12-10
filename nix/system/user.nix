@@ -7,7 +7,9 @@
 }:
 let
   sshKeys = lib.splitString "\n" (builtins.readFile inputs.keys);
-  rowbuttKeys = lib.splitString "\n" (builtins.readFile inputs.rowbuttkeys);
+  rowbuttKeys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKhYENJ/NOSUFerGNB5eIxjxeMNhmosbX62hLgZKNbUp"
+  ];
   consolePasswordHash = "$6$MyfHzd0UhaiNWR2.$e3CjotacfdkRzNBs/AyIGLkneJCeIZcIVd2zLm5cEoJbSCpKB2ilEAIBtqZQl6xiNgngoFH6dyqyabhwjYVQU/";
 in
 {
