@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
 import { PRODUCT_NAME, WORDMARK } from '../../src/web/brand.ts';
@@ -13,12 +15,12 @@ import {
   activeKey,
   DEVELOPER,
   FOOTER_SETTINGS,
-  PHONE_NAV,
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
 import type { UsageLight } from '../../src/web/components/status.tsx';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
+import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
 const MEMBER = {
@@ -76,7 +78,7 @@ describe('the shell names where it goes', () => {
     for (const label of [
       'Overview',
       'Apps',
-      'All sessions',
+      'New chat',
       'Supply chain',
       'Deploys',
     ]) {
@@ -98,13 +100,12 @@ describe('the shell names where it goes', () => {
     }
   });
 
-  test('the two navigations are two landmarks with two names', () => {
+  test('renders a unified shadcn Sidebar landmark and header trigger without a bottom bar', () => {
     const markup = shell('/');
 
     expect(occurrences(markup, 'aria-label="Primary navigation"')).toBe(1);
-    expect(
-      occurrences(markup, 'aria-label="Primary navigation (compact)"'),
-    ).toBe(1);
+    expect(occurrences(markup, 'aria-label="Toggle Sidebar"')).toBe(1);
+    expect(markup).not.toContain('Primary navigation (compact)');
   });
 
   test('the operator is a control, not a title attribute', () => {
@@ -161,16 +162,6 @@ describe('the active-entry rule: the most specific matching root wins', () => {
   });
 });
 
-describe('the phone bar answers for every workspace destination', () => {
-  test('every WORKSPACE root lights some phone-bar entry', () => {
-    for (const entry of WORKSPACE) {
-      for (const root of entry.roots) {
-        expect(activeKey(root, PHONE_NAV)).toBeDefined();
-      }
-    }
-  });
-});
-
 describe('exactly one row lights, in the desktop rail, for a sample of paths', () => {
   function withinAside(markup: string): string {
     const start = markup.indexOf('<aside');
@@ -210,20 +201,11 @@ describe('a kthx site is under Apps', () => {
     expect(lit.slice(0, lit.indexOf('</button>'))).toContain('Apps');
   });
 
-  test('and Apps on the phone bar', () => {
-    expect(activeKey('/sites/acme', PHONE_NAV)).toBe('apps');
-  });
-
   test('the crumbs go through Apps to the site', () => {
     expect(crumbsFor('/sites/acme')).toEqual([
       { label: 'Apps', path: '/apps' },
       { label: 'acme' },
     ]);
-  });
-
-  test('the phone bar keeps eight entries including Chat', () => {
-    expect(PHONE_NAV).toHaveLength(8);
-    expect(PHONE_NAV.some((item) => item.key === 'mate')).toBe(true);
   });
 
   test('both admin and member principals see New chat at the top of the rail', () => {
@@ -284,7 +266,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('1 err');
   });
 
-  test('caps sessions at 8 and prioritizes running sessions first', () => {
+  test('caps sessions at 8 with inline Show all + search and prioritizes running sessions first', () => {
     const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
@@ -297,11 +279,14 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('session-9');
     expect(markup).not.toContain('session-0');
     expect(markup).not.toContain('session-1');
+    expect(markup).toContain('Show all (10)');
+    expect(markup).toContain('aria-label="Search sessions"');
   });
 
   test('an absent sessions list renders the rail without breaking', () => {
     expect(() => shell('/')).not.toThrow();
-    expect(shell('/')).toContain('All sessions');
+    expect(shell('/')).toContain('New chat');
+    expect(shell('/')).toContain('aria-labelledby="rail-group-sessions"');
   });
 });
 
@@ -421,8 +406,96 @@ test.each(['/mate', '/mate/thread-1'])(
       },
     ]);
     expect(markup).not.toContain('chat-desk');
-    expect(markup).toContain('<aside');
-    expect(markup).toContain('Primary navigation (compact)');
+    expect(markup).toContain('data-slot="sidebar"');
+    expect(markup).toContain('Toggle Sidebar');
+    expect(markup).not.toContain('Primary navigation (compact)');
     expect(markup).toContain('aria-current="page"');
   },
 );
+
+function findNodes(
+  root: FakeNode,
+  pred: (node: FakeNode) => boolean,
+  out: FakeNode[] = [],
+): FakeNode[] {
+  if (pred(root)) out.push(root);
+  for (const child of root.childNodes) findNodes(child, pred, out);
+  return out;
+}
+
+function reactProps(node: FakeNode): Record<string, unknown> {
+  const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+  return key
+    ? ((node as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
+    : {};
+}
+
+describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the same sidebar', () => {
+  test('toggles desktop sidebar and opens mobile sheet on narrow viewports', async () => {
+    let mobile = false;
+    const dom = installDomShim({
+      matchMedia: () => ({ matches: mobile }),
+    });
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+
+    try {
+      await act(async () => {
+        root.render(
+          <AppShell
+            path="/mate/s-1"
+            principal={OPERATOR}
+            apps={[]}
+            sessions={[
+              {
+                id: 's-1',
+                title: 'Deploy triage',
+                profile: 'operator',
+                state: 'running',
+                updatedAt: new Date().toISOString(),
+              },
+            ]}
+            mateUsage={{ turnsToday: 3, dailyTurns: 400, fallback: false }}
+            onNavigate={() => undefined}
+            onSignOut={() => undefined}
+            themeControl={<span>theme</span>}
+          >
+            <p>screen</p>
+          </AppShell>,
+        );
+      });
+
+      const aside = () =>
+        findNodes(host, (n) => n.getAttribute('data-slot') === 'sidebar')[0];
+      const trigger = () =>
+        findNodes(
+          host,
+          (n) => n.getAttribute('aria-label') === 'Toggle Sidebar',
+        )[0];
+
+      expect(aside()?.getAttribute('data-state')).toBe('expanded');
+      await act(async () => {
+        (reactProps(trigger()!).onClick as () => void)?.();
+      });
+      expect(aside()?.getAttribute('data-state')).toBe('collapsed');
+
+      mobile = true;
+      await act(async () => {
+        (reactProps(trigger()!).onClick as () => void)?.();
+      });
+
+      const mobileDrawer = findNodes(
+        dom.document.body,
+        (n) => n.getAttribute('data-slot') === 'sidebar-mobile',
+      )[0];
+      expect(mobileDrawer).toBeDefined();
+      expect(mobileDrawer?.textContent).toContain('Deploy triage');
+      expect(mobileDrawer?.textContent).toContain('Sessions');
+      expect(mobileDrawer?.textContent).toContain('Workspace');
+      expect(mobileDrawer?.textContent).toContain('Developer');
+    } finally {
+      await act(async () => root.unmount());
+      dom.restore();
+    }
+  });
+});
