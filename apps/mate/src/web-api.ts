@@ -426,7 +426,10 @@ export class WebApi {
         }
       }
       if (pathname === '/api/threads') {
-        if (method === 'GET') return await this.list(who);
+        if (method === 'GET') {
+          const scope = new URL(request.url).searchParams.get('scope');
+          return await this.list(who, scope);
+        }
         if (method === 'POST') return await this.create(who, request);
       }
       if (pathname === '/api/artifacts/pinned' && method === 'GET') {
@@ -754,7 +757,7 @@ export class WebApi {
     return { row, role, canDrive };
   }
 
-  private async list(person: PersonEntry): Promise<Response> {
+  private async listWeb(person: PersonEntry): Promise<ThreadView[]> {
     const [allWeb, personMemberships] = await Promise.all([
       this.deps.rows.list({ surface: 'web' }),
       this.members.listThreadsForPerson(person.id),
@@ -775,7 +778,7 @@ export class WebApi {
       this.deps.messages.firsts(accessible.map(({ row }) => row.ref.id)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
     ]);
-    const views = accessible.map(({ row, access }) => {
+    return accessible.map(({ row, access }) => {
       const first = firsts.get(row.ref.id) ?? '';
       const pending = this.queueTopic(row, first, () =>
         this.deps.messages.page(row.ref.id, { limit: 8 }),
@@ -786,6 +789,17 @@ export class WebApi {
         memberCount: counts.get(row.key) ?? 0,
       });
     });
+  }
+
+  private async list(
+    person: PersonEntry,
+    scope: string | null,
+  ): Promise<Response> {
+    const views = scope === 'external' ? [] : await this.listWeb(person);
+    if (scope === 'web') {
+      views.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return json({ threads: views });
+    }
     if (this.deps.discordCalls) {
       const calls = (
         await this.deps.rows.list({ surface: 'discord', person: person.id })

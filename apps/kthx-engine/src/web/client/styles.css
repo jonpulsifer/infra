@@ -216,6 +216,15 @@
   }
 }
 
+@keyframes copter-hover {
+  0%, 100% {
+    transform: translate(-12px, 5px) rotate(-2deg);
+  }
+  50% {
+    transform: translate(12px, -9px) rotate(2deg);
+  }
+}
+
 @keyframes copter-pass {
   from {
     transform: translateX(-30vw);
@@ -234,6 +243,7 @@
   --animate-slip: slip 8s steps(1) 3s infinite;
   --animate-wink: wink 175ms steps(1);
   --animate-register: register 600ms ease-out both;
+  --animate-copter-hover: copter-hover 9s ease-in-out infinite;
   --animate-copter-drift: copter-drift 36s linear infinite;
   --animate-copter-pass: copter-pass 6s linear both;
 

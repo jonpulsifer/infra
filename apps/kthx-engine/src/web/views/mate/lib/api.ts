@@ -128,8 +128,12 @@ export const api = {
       { method: 'POST' },
     ),
 
-  threads: async (): Promise<Thread[]> =>
-    (await call<{ threads?: Thread[] }>('/api/mate/threads')).threads ?? [],
+  threads: async (scope?: 'web' | 'external'): Promise<Thread[]> =>
+    (
+      await call<{ threads?: Thread[] }>(
+        scope ? `/api/mate/threads?scope=${scope}` : '/api/mate/threads',
+      )
+    ).threads ?? [],
 
   createThread: async (body: {
     text: string;
