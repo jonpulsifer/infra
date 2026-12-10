@@ -29,6 +29,7 @@ import {
   chatgptModel,
   createModelSetup,
   profileModel,
+  webModelEfforts,
   webModels,
 } from './model.ts';
 import { primaryAdmin } from './people.ts';
@@ -511,6 +512,7 @@ export class Mate {
         voicePrompt: () => settings.get().voicePrompt,
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
+        modelEfforts: webModelEfforts(setup, availableWebModels),
         modelFor: (id) => {
           const profile = profiles.get(id);
           return profile ? `${profile.model.provider}/${profile.model.id}` : '';

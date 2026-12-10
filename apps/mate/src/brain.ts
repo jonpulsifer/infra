@@ -1190,14 +1190,17 @@ export class PiBrain implements Brain {
     }
     const selected =
       row.model &&
-      setup.direct.getModel(...(row.model.split('/') as [string, string]));
+      setup.direct.getModel(
+        row.model.slice(0, row.model.indexOf('/')),
+        row.model.slice(row.model.indexOf('/') + 1),
+      );
     const choice =
       selected &&
       profileModel(
         setup,
         'thread model',
         row.model!,
-        clampThinkingLevel(selected, base.thinking),
+        clampThinkingLevel(selected, row.effort ?? base.thinking),
       );
     const profile = choice ? { ...base, ...choice } : base;
     const known = this.threads.get(row.key);

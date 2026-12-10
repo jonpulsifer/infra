@@ -98,6 +98,7 @@ interface RigOptions {
   archive?: WebArchive;
   discordCalls?: MemoryWebStore;
   models?: string[];
+  modelEfforts?: { [model: string]: ('low' | 'high')[] };
   modelFor?: (profile: string) => string;
 }
 
@@ -154,6 +155,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     fallback: () => state.fallback,
     instructions,
     models: opts.models,
+    modelEfforts: opts.modelEfforts,
     modelFor: opts.modelFor,
     surface,
     people,
@@ -382,6 +384,7 @@ describe('GET /api/me', () => {
       },
       profiles: ['operator', 'investigator', 'default', 'builder'],
       models: [],
+      modelEfforts: {},
       turnsToday: 1,
       dailyTurns: 50,
       fallback: true,
@@ -496,13 +499,21 @@ describe('threads', () => {
 
   test('a reply reopens a quiet web thread without changing its model', async () => {
     const model = 'opencode-go/gpt-6-luna';
-    const r = await rig({ models: [model] });
+    const r = await rig({
+      models: [model],
+      modelEfforts: { [model]: ['high'] },
+    });
+    const rejected = await r.call('/api/threads', {
+      body: { text: 'unsupported', model, effort: 'low' },
+    });
+    expect(rejected.status).toBe(400);
     const created = await r.call('/api/threads', {
-      body: { text: 'one', model },
+      body: { text: 'one', model, effort: 'high' },
     });
     const { thread } = await created.json();
     await settle();
     await clock.advance(30 * 60_000 + 1);
+    expect((await r.rows.list({ surface: 'web' }))[0]?.effort).toBe('high');
     const list = async () =>
       (await (await r.call('/api/threads')).json()).threads;
     expect(await list()).toMatchObject([

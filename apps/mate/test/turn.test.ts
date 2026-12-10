@@ -74,6 +74,7 @@ const toolEnd = (
   id: string,
   toolName: string,
   isError: boolean | null = false,
+  text?: string,
 ) =>
   event({
     type: 'tool_execution_end',
@@ -91,7 +92,7 @@ const toolEnd = (
                 role: 'toolResult',
                 toolCallId: id,
                 toolName,
-                content: [],
+                content: text ? [{ type: 'text', text }] : [],
                 isError,
               },
             ],
@@ -352,12 +353,20 @@ describe('the translator', () => {
     turn.seed('c9', 'bash', { command: `curl -H "x: ${key}" && sleep 30` });
     turn.seed('c10', 'read', { path: '/workspace/notes.txt' });
     expect(sink.updates).toEqual([]);
-    turn.event(toolEnd('c9', 'bash', true));
+    turn.event(
+      toolEnd(
+        'c9',
+        'bash',
+        true,
+        'Process exited with code 2. password=sample',
+      ),
+    );
     turn.event(toolStart('c10', 'read', { path: '/workspace/other.txt' }));
     expect(sink.cards).toEqual([
       {
         id: 'c9',
         title: '$ curl -H "x: [redacted]" && sleep 30',
+        diagnostic: 'Process exited with code 2.',
         state: 'error',
       },
       { id: 'c10', title: 'read other.txt', state: 'in_progress' },

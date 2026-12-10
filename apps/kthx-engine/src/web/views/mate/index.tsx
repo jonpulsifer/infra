@@ -195,6 +195,7 @@ function MateWorkspace({
       : me.person.profile,
   );
   const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
   const [voiceProfile, setVoiceProfile] = useState('');
   const [starterText, setStarterText] = useState<string | null>(initialAsk);
   const [starterNonce, setStarterNonce] = useState(0);
@@ -366,6 +367,9 @@ function MateWorkspace({
       ? model
       : (me.profileModels?.[profile] ?? me.models?.[0] ?? '');
 
+  const efforts = me.modelEfforts?.[selectedModel] ?? [];
+  const selectedEffort = efforts.includes(effort) ? effort : '';
+
   const selectedVoiceProfile = me.voiceProfiles?.some(
     ({ id }) => id === voiceProfile,
   )
@@ -400,6 +404,7 @@ function MateWorkspace({
             ...body,
             ...(profile ? { profile } : {}),
             ...(selectedModel ? { model: selectedModel } : {}),
+            ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(targetSpace
               ? { visibility: 'space' as const, spaceId: targetSpace }
               : {}),
@@ -438,6 +443,7 @@ function MateWorkspace({
       current,
       profile,
       selectedModel,
+      selectedEffort,
       targetSpace,
       effectiveSendKind,
       onNavigate,
@@ -835,12 +841,6 @@ function MateWorkspace({
                         : `${threads.length} sessions`}
                     </span>
                   </span>
-                  <Badge tone="idle">{profile}</Badge>
-                  {selectedModel ? (
-                    <span className="rounded-sm border border-border bg-card px-2 py-0.5 text-subtle">
-                      {selectedModel}
-                    </span>
-                  ) : null}
                   {me.fallback && (
                     <Badge tone="warning">
                       <Dot pulse />
@@ -861,6 +861,82 @@ function MateWorkspace({
                 </div>
 
                 <div className="mt-6 w-full">
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                    <div className="ml-1 flex flex-wrap items-center gap-1.5">
+                      {me.profiles.length > 0 && (
+                        <OptionSelector
+                          label="Profile"
+                          value={profile}
+                          icon={
+                            <User
+                              aria-hidden="true"
+                              className="size-3.5 text-muted-foreground"
+                            />
+                          }
+                          options={me.profiles.map((p) => ({
+                            value: p,
+                            label: p,
+                          }))}
+                          onValueChange={setProfile}
+                        />
+                      )}
+                      <OptionSelector
+                        label="Space"
+                        value={targetSpace ?? ''}
+                        icon={
+                          <Hash
+                            aria-hidden="true"
+                            className="size-3.5 text-muted-foreground"
+                          />
+                        }
+                        options={[
+                          { value: '', label: 'Private' },
+                          { value: 'ops', label: '#ops' },
+                          { value: 'household', label: '#household' },
+                        ]}
+                        onValueChange={(val) =>
+                          setTargetSpace(
+                            val === 'ops' || val === 'household' ? val : null,
+                          )
+                        }
+                      />
+                    </div>
+                    {me.person.voice && !call ? (
+                      <div className="flex items-center gap-1.5">
+                        {(me.voiceProfiles?.length ?? 0) > 0 && (
+                          <OptionSelector
+                            label="Voice profile"
+                            value={selectedVoiceProfile}
+                            icon={
+                              <Mic
+                                aria-hidden="true"
+                                className="size-3.5 text-muted-foreground"
+                              />
+                            }
+                            options={[
+                              { value: '', label: 'Default voice' },
+                              ...(me.voiceProfiles?.map((vp) => ({
+                                value: vp.id,
+                                label: vp.label,
+                              })) ?? []),
+                            ]}
+                            onValueChange={setVoiceProfile}
+                            align="end"
+                          />
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => startCall('talk')}
+                          className="h-7 rounded-full px-2.5 text-xs"
+                        >
+                          <Phone aria-hidden="true" className="size-3" />
+                          Call
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                   <Composer
                     variant="hero"
                     drafts={drafts}
@@ -876,27 +952,12 @@ function MateWorkspace({
                         : 'Ask anything, debug a cluster, or build a quick site…'
                     }
                     toolbarLeft={
-                      <div className="ml-1 flex flex-wrap items-center gap-1.5">
-                        {me.profiles.length > 0 && (
-                          <OptionSelector
-                            label="Profile"
-                            value={profile}
-                            icon={
-                              <User
-                                aria-hidden="true"
-                                className="size-3.5 text-muted-foreground"
-                              />
-                            }
-                            options={me.profiles.map((p) => ({
-                              value: p,
-                              label: p,
-                            }))}
-                            onValueChange={setProfile}
-                          />
-                        )}
-                        {(me.models?.length ?? 0) > 0 && (
+                      (me.models?.length ?? 0) > 0 ? (
+                        <>
                           <OptionSelector
                             label="Model"
+                            searchable
+                            className="h-6 px-1.5 text-xs"
                             value={selectedModel}
                             icon={
                               <Cpu
@@ -907,69 +968,31 @@ function MateWorkspace({
                             options={
                               me.models?.map((m) => ({
                                 value: m,
-                                label: m,
+                                label: m.slice(m.indexOf('/') + 1),
+                                meta: m.split('/')[0],
                               })) ?? []
                             }
-                            onValueChange={setModel}
+                            onValueChange={(value) => {
+                              setModel(value);
+                              setEffort('');
+                            }}
                           />
-                        )}
-                        <OptionSelector
-                          label="Space"
-                          value={targetSpace ?? ''}
-                          icon={
-                            <Hash
-                              aria-hidden="true"
-                              className="size-3.5 text-muted-foreground"
-                            />
-                          }
-                          options={[
-                            { value: '', label: 'Private' },
-                            { value: 'ops', label: '#ops' },
-                            { value: 'household', label: '#household' },
-                          ]}
-                          onValueChange={(val) =>
-                            setTargetSpace(
-                              val === 'ops' || val === 'household' ? val : null,
-                            )
-                          }
-                        />
-                      </div>
-                    }
-                    toolbarRight={
-                      me.person.voice && !call ? (
-                        <div className="flex items-center gap-1.5">
-                          {(me.voiceProfiles?.length ?? 0) > 0 && (
+                          {efforts.length > 0 && (
                             <OptionSelector
-                              label="Voice profile"
-                              value={selectedVoiceProfile}
-                              icon={
-                                <Mic
-                                  aria-hidden="true"
-                                  className="size-3.5 text-muted-foreground"
-                                />
-                              }
+                              label="Effort"
+                              value={selectedEffort}
                               options={[
-                                { value: '', label: 'Default voice' },
-                                ...(me.voiceProfiles?.map((vp) => ({
-                                  value: vp.id,
-                                  label: vp.label,
-                                })) ?? []),
+                                { value: '', label: 'Default' },
+                                ...efforts.map((level) => ({
+                                  value: level,
+                                  label: level,
+                                })),
                               ]}
-                              onValueChange={setVoiceProfile}
-                              align="end"
+                              onValueChange={setEffort}
+                              className="h-6 px-1.5 text-xs"
                             />
                           )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => startCall('talk')}
-                            className="h-7 rounded-full px-2.5 text-xs"
-                          >
-                            <Phone aria-hidden="true" className="size-3" />
-                            Call
-                          </Button>
-                        </div>
+                        </>
                       ) : null
                     }
                     onSend={handleSend}

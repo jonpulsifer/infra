@@ -97,6 +97,7 @@ export interface ToolCall {
   readonly id: string;
   readonly title: string;
   readonly state: ToolState;
+  readonly diagnostic?: string;
 }
 
 export interface Canvas {

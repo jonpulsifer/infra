@@ -70,14 +70,15 @@ describe('createModelSetup', () => {
     expect(made.thinking).toBe(config.thinking);
   });
 
-  test('offers the curated Go models and Codex, not Luna or the fallback', () => {
+  test('offers the registered model catalog', () => {
     const made = setup({ spec: CODEX, fallbackSpec: SPEC });
-    expect(webModels(made)).toEqual([
-      'opencode-go/deepseek-v4.1-flash',
-      'opencode-go/deepseek-v4-pro',
-      'opencode-go/glm-5.4',
-      CODEX,
-    ]);
+    const choices = webModels(made);
+    expect(choices).toContain(CODEX);
+    for (const provider of made.direct.getProviders()) {
+      for (const model of made.direct.getModels(provider.id)) {
+        expect(choices).toContain(`${model.provider}/${model.id}`);
+      }
+    }
     const glm = profileModel(made, 'choice', 'opencode-go/glm-5.4', 'low');
     expect(glm.model.api).toBe('openai-completions');
     expect(glm.model.input).toContain('image');

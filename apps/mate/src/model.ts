@@ -26,11 +26,6 @@ export { CHATGPT_PROVIDER } from './route.ts';
 
 export const MODEL_KEY_ENV = 'OPENCODE_API_KEY';
 export const CHATGPT_MODEL = 'gpt-6-sol';
-const GO_MODELS = [
-  'opencode-go/deepseek-v4.1-flash',
-  'opencode-go/deepseek-v4-pro',
-  'opencode-go/glm-5.4',
-];
 
 const glm54: Model<'openai-completions'> = {
   id: 'glm-5.4',
@@ -211,10 +206,29 @@ function keyReader(file: string, log: Log): () => Promise<string | undefined> {
 
 export function webModels(setup: ModelSetup, chat?: string | null): string[] {
   const codex = chatgptModel(setup);
-  const choices = [chat, ...GO_MODELS, spec(setup.model), codex && spec(codex)];
+  const choices = [
+    chat,
+    ...setup.direct
+      .getProviders()
+      .flatMap(({ id }) => setup.direct.getModels(id).map(spec)),
+    spec(setup.model),
+    codex && spec(codex),
+  ];
   return [...new Set(choices)].filter((choice): choice is string => {
     if (!choice) return false;
-    const [provider, id] = choice.split('/');
-    return !!setup.direct.getModel(provider ?? '', id ?? '');
+    const slash = choice.indexOf('/');
+    return (
+      slash > 0 &&
+      !!setup.direct.getModel(choice.slice(0, slash), choice.slice(slash + 1))
+    );
   });
+}
+
+export function webModelEfforts(setup: ModelSetup, models: readonly string[]) {
+  return Object.fromEntries(
+    models.map((name) => {
+      const model = lookup(setup.direct, 'web model', name);
+      return [name, getSupportedThinkingLevels(model)];
+    }),
+  );
 }

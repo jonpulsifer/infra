@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import type { McpBridge } from './brain-inputs.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
@@ -93,6 +94,9 @@ export interface WebCore {
   readonly admin?: AdminControl;
   fallback(): boolean;
   readonly models?: readonly string[];
+  readonly modelEfforts?: Readonly<
+    Record<string, readonly ModelThinkingLevel[]>
+  >;
   readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
@@ -166,6 +170,9 @@ const Post = z.strictObject({
 const Create = Post.extend({
   profile: z.string().optional(),
   model: z.string().optional(),
+  effort: z
+    .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+    .optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
   spaceId: z.enum(['ops', 'household']).nullable().optional(),
 });
@@ -697,6 +704,7 @@ export class WebApi {
         : {}),
       profiles: profilesFor(person, this.profiles),
       models: this.deps.models ?? [],
+      modelEfforts: this.deps.modelEfforts ?? {},
       ...(this.deps.modelFor
         ? {
             profileModels: Object.fromEntries(
@@ -994,7 +1002,18 @@ export class WebApi {
     if (body.model && !(this.deps.models ?? []).includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }
+    if (
+      body.effort &&
+      (!body.model ||
+        !this.deps.modelEfforts?.[body.model]?.includes(body.effort))
+    ) {
+      throw new Refusal(
+        400,
+        'this effort is not available for the selected model',
+      );
+    }
     await this.deps.rows.create(ref, profile, person.id, body.model, {
+      effort: body.effort,
       visibility,
       spaceId: visibility === 'space' ? spaceId : null,
     });
@@ -1417,6 +1436,7 @@ export class WebApi {
     const id = crypto.randomUUID();
     const ref = webRef(id);
     await this.deps.rows.create(ref, profile, person.id, source.model, {
+      effort: source.effort,
       visibility: 'private',
       spaceId: null,
     });

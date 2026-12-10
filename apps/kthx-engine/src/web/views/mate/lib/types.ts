@@ -104,6 +104,7 @@ export type ToolCall = {
   id: string;
   title: string;
   state: 'in_progress' | 'complete' | 'error';
+  diagnostic?: string;
 };
 
 export type Outcome = 'done' | 'stopped' | 'failed';
@@ -138,6 +139,7 @@ export type Me = {
   profiles: string[];
   voiceProfiles?: { id: string; label: string }[];
   models?: string[];
+  modelEfforts?: Record<string, string[]>;
   profileModels?: Record<string, string>;
   turnsToday?: number;
   dailyTurns?: number;

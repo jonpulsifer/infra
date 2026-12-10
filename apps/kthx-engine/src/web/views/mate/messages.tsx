@@ -22,14 +22,6 @@ import {
   MessageToolbar,
 } from '../../ui/ai-elements/message.tsx';
 import {
-  Plan,
-  PlanAction,
-  PlanContent,
-  PlanHeader,
-  PlanTitle,
-  PlanTrigger,
-} from '../../ui/ai-elements/plan.tsx';
-import {
   Reasoning,
   ReasoningContent,
   ReasoningTrigger,
@@ -41,22 +33,7 @@ import {
   SourcesContent,
   SourcesTrigger,
 } from '../../ui/ai-elements/sources.tsx';
-import {
-  Terminal,
-  TerminalActions,
-  TerminalContent,
-  TerminalCopyButton,
-  TerminalHeader,
-  TerminalStatus,
-  TerminalTitle,
-} from '../../ui/ai-elements/terminal.tsx';
-import {
-  Tool,
-  ToolContent,
-  ToolHeader,
-  ToolOutput,
-  type ToolState,
-} from '../../ui/ai-elements/tool.tsx';
+import { StackTrace } from '../../ui/ai-elements/stack-trace.tsx';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -91,14 +68,6 @@ function CallStatus({
   );
 }
 
-function phaseToolState(calls: readonly ToolCall[]): ToolState {
-  if (calls.some((call) => call.state === 'error')) return 'output-error';
-  if (calls.some((call) => call.state === 'in_progress')) {
-    return 'input-available';
-  }
-  return 'output-available';
-}
-
 function ToolActivity({
   tools,
   live,
@@ -107,10 +76,6 @@ function ToolActivity({
   readonly live: boolean;
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
-  const completedPhases = phases.filter(
-    ({ calls }) => phaseToolState(calls) === 'output-available',
-  ).length;
-
   return (
     <div className="flex w-full flex-col gap-2">
       {(
@@ -141,77 +106,37 @@ function ToolActivity({
             </section>
           ),
       )}
-      {phases.length > 0 && (
-        <Plan isStreaming={live} defaultOpen={live}>
-          <PlanHeader>
-            <PlanTitle>
-              {live ? 'Working through execution steps…' : 'Execution plan'}
-            </PlanTitle>
-            <PlanAction>
-              <Badge tone={live ? 'warning' : 'idle'}>
-                {completedPhases}/{phases.length}
-              </Badge>
-              <PlanTrigger />
-            </PlanAction>
-          </PlanHeader>
-          <PlanContent className="flex flex-col gap-2">
-            {phases.map(({ label, calls }, index) => (
-              <Tool
-                key={calls[0]?.id ?? `${label}-${index}`}
-                defaultOpen={live}
-              >
-                <ToolHeader
-                  title={live ? `${index + 1}. ${label}` : label}
-                  state={phaseToolState(calls)}
-                  summary={`${calls.length} ${calls.length === 1 ? 'call' : 'calls'}`}
-                />
-                <ToolContent>
-                  <ToolOutput
-                    output={
-                      <ul className="space-y-2 font-mono text-caption text-muted-foreground">
-                        {calls.map((call) =>
-                          call.title.startsWith('$ ') ? (
-                            <li key={call.id}>
-                              <Terminal
-                                output={call.title}
-                                isStreaming={
-                                  live && call.state === 'in_progress'
-                                }
-                              >
-                                <TerminalHeader className="py-1.5">
-                                  <TerminalTitle>Command</TerminalTitle>
-                                  <TerminalActions>
-                                    {live && call.state === 'in_progress' ? (
-                                      <TerminalStatus label="Running" />
-                                    ) : null}
-                                    <CallStatus calls={[call]} live={live} />
-                                    <TerminalCopyButton />
-                                  </TerminalActions>
-                                </TerminalHeader>
-                                <TerminalContent className="py-2 text-xs" />
-                              </Terminal>
-                            </li>
-                          ) : (
-                            <li
-                              key={call.id}
-                              className="flex flex-wrap items-center justify-between gap-2"
-                            >
-                              <span className="min-w-0 break-all text-foreground">
-                                {call.title}
-                              </span>
-                              <CallStatus calls={[call]} live={live} />
-                            </li>
-                          ),
-                        )}
-                      </ul>
+      {phases.map(({ label, calls }) => (
+        <details
+          key={calls[0]?.id}
+          className="border-l border-border pl-3 text-sm"
+        >
+          <summary className="cursor-pointer py-1 text-muted-foreground">
+            <span className="ml-1 inline-flex flex-wrap items-center gap-2">
+              <span className="text-foreground">{label}</span>
+              <span>
+                {calls.length} {calls.length === 1 ? 'call' : 'calls'}
+              </span>
+              <CallStatus calls={calls} live={live} />
+            </span>
+          </summary>
+          <ul className="space-y-1 py-1 font-mono text-caption">
+            {calls.map((call) => (
+              <li key={call.id} className="break-all">
+                {call.title}
+                {call.state === 'error' && (
+                  <StackTrace
+                    trace={
+                      call.diagnostic ??
+                      'The tool reported a failure without a diagnostic.'
                     }
                   />
-                </ToolContent>
-              </Tool>
+                )}
+              </li>
             ))}
-          </PlanContent>
-        </Plan>
-      )}
+          </ul>
+        </details>
+      ))}
     </div>
   );
 }

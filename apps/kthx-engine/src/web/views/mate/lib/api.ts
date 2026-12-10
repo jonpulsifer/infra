@@ -135,6 +135,7 @@ export const api = {
     text: string;
     profile?: string;
     model?: string;
+    effort?: string;
     visibility?: ThreadVisibility;
     spaceId?: SpaceId | null;
     attachments?: Attachment[];
