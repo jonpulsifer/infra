@@ -307,6 +307,11 @@
     outline-offset: 2px;
   }
 
+  input[aria-invalid="true"],
+  textarea[aria-invalid="true"] {
+    border-color: var(--color-destructive);
+  }
+
   ::selection {
     background-color: color-mix(in srgb, var(--brand) 35%, transparent);
   }
