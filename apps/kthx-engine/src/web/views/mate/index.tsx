@@ -4,13 +4,9 @@ import {
   Globe,
   Hash,
   Headphones,
-  Menu,
-  MessageSquarePlus,
   Mic,
   PanelRight,
   Phone,
-  Plus,
-  Settings,
   Sparkles,
   User,
   Users,
@@ -39,17 +35,10 @@ import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
-import { ScrollArea } from '../../ui/scroll-area.tsx';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '../../ui/sheet.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
-import { groupThreads, isAutomationThread } from './lib/admin.ts';
+import { isAutomationThread } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning } from './lib/events.ts';
@@ -57,7 +46,6 @@ import {
   publishMateMe,
   publishMateThreads,
   upsertMateThread,
-  useSessionsDrawer,
 } from './lib/sessions-store.ts';
 import { ago } from './lib/time.ts';
 import type {
@@ -201,8 +189,6 @@ function MateWorkspace({
   readonly initialSite?: string | null;
 }) {
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [query, setQuery] = useState('');
-  const [drawerOpen, setDrawerOpen] = useSessionsDrawer();
   const [profile, setProfile] = useState(() =>
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
@@ -547,204 +533,7 @@ function MateWorkspace({
     [current?.id, selectedVoiceProfile, onNavigate, refreshThreads, showFlash],
   );
 
-  const matches = threads.filter((t) =>
-    [t.title || 'Untitled', t.summary, t.profile, t.source, t.spaceId]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
-  const { spaces, shared, mine, automation } = groupThreads(
-    matches,
-    me.person.id,
-  );
   const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
-
-  const openNewInSpace = (space: SpaceId) => {
-    setTargetSpace(space);
-    const spaceDefault = me.profiles.includes('builder')
-      ? 'builder'
-      : me.profiles.includes('investigator')
-        ? 'investigator'
-        : me.person.profile;
-    setProfile(spaceDefault);
-    setDrawerOpen(false);
-    onNavigate('/mate');
-  };
-
-  const selectThread = (t: Thread) => {
-    setDrawerOpen(false);
-    onNavigate(`/mate/${encodeURIComponent(t.id)}`);
-  };
-
-  const renderThreadButton = (t: Thread) => {
-    const active = t.id === current?.id;
-    return (
-      <button
-        key={t.id}
-        type="button"
-        aria-current={active ? 'page' : undefined}
-        onClick={() => selectThread(t)}
-        className={cn(
-          'flex w-full flex-col gap-0.5 rounded-sm border px-2.5 py-2 text-left transition-colors',
-          active
-            ? 'border-border bg-accent text-accent-foreground'
-            : 'border-transparent hover:bg-secondary/60 text-subtle hover:text-foreground',
-        )}
-      >
-        <div className="flex items-center gap-1.5">
-          {t.source ? (
-            <Hash
-              aria-hidden="true"
-              className="size-3 shrink-0 text-muted-foreground"
-            />
-          ) : (
-            <SessionDot thread={t} />
-          )}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {t.title || 'Untitled'}
-          </span>
-          {t.turns && t.turns > 0 ? (
-            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-muted-foreground">
-              {t.turns}t
-            </span>
-          ) : null}
-        </div>
-        {t.summary && (
-          <p className="line-clamp-1 text-[11px] text-muted-foreground">
-            {t.summary}
-          </p>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {t.profile} · {ago(t.updatedAt)}
-        </span>
-      </button>
-    );
-  };
-
-  const threadRail = (
-    <div className="flex h-full flex-col bg-card">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
-        <span className="font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
-          Threads
-        </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setDrawerOpen(false);
-            onNavigate('/mate');
-          }}
-        >
-          <MessageSquarePlus aria-hidden="true" className="size-3.5" />
-          New chat
-        </Button>
-      </div>
-
-      <div className="p-2">
-        <input
-          type="search"
-          aria-label="Search threads"
-          placeholder="Search threads…"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none"
-        />
-      </div>
-
-      <nav
-        aria-label="Conversations"
-        className="flex-1 space-y-3 overflow-y-auto px-2 pb-3"
-      >
-        <div className="space-y-1.5">
-          <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
-            Spaces
-          </h2>
-          {(['ops', 'household'] as const).map((spaceKey) => {
-            const list = spaces[spaceKey];
-            return (
-              <div key={spaceKey} className="space-y-0.5">
-                <div className="flex items-center justify-between px-2 py-0.5">
-                  <span className="inline-flex items-center gap-1 text-sm font-medium text-foreground">
-                    <Hash aria-hidden="true" className="size-3 text-primary" />
-                    {spaceKey}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`New thread in #${spaceKey}`}
-                    onClick={() => openNewInSpace(spaceKey)}
-                    className="inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  >
-                    <Plus aria-hidden="true" className="size-3" />
-                    New
-                  </button>
-                </div>
-                {list.map(renderThreadButton)}
-              </div>
-            );
-          })}
-        </div>
-
-        {shared.length > 0 && (
-          <div className="space-y-1">
-            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
-              Shared with me
-            </h2>
-            {shared.map(renderThreadButton)}
-          </div>
-        )}
-
-        {mine.length > 0 && (
-          <div className="space-y-1">
-            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
-              My threads
-            </h2>
-            {mine.map(renderThreadButton)}
-          </div>
-        )}
-
-        {automation.length > 0 && (
-          <div className="space-y-1">
-            <h2 className="px-2 text-xs font-semibold uppercase tracking-eyebrow text-muted-foreground">
-              Automations
-            </h2>
-            {automation.map(renderThreadButton)}
-          </div>
-        )}
-
-        {threads.length > 0 && matches.length === 0 && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">
-            No matching threads.
-          </p>
-        )}
-      </nav>
-
-      <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-        <button
-          type="button"
-          onClick={() => onNavigate('/settings/mate')}
-          className="inline-flex items-center gap-1.5 hover:text-foreground"
-        >
-          <Settings aria-hidden="true" className="size-3.5" />
-          <span>Chat settings</span>
-          {me.person.admin && me.fallback && (
-            <Dot
-              className="text-warning"
-              aria-label="Fallback routing active"
-            />
-          )}
-        </button>
-        {capped && (
-          <span
-            className="font-mono text-[11px]"
-            title="Turns used today (UTC)"
-          >
-            {me.turnsToday}/{me.dailyTurns}
-          </span>
-        )}
-      </div>
-    </div>
-  );
 
   const draftKey = current
     ? `thread:${current.id}`
@@ -817,34 +606,10 @@ function MateWorkspace({
 
   return (
     <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent
-          side="left"
-          className="w-80 max-w-[88vw] gap-0 p-0 [&>button]:top-2.5 [&>button]:right-2.5"
-        >
-          <SheetHeader className="px-3.5 py-2.5">
-            <SheetTitle className="font-mono text-caption uppercase tracking-eyebrow text-muted-foreground">
-              Sessions
-            </SheetTitle>
-          </SheetHeader>
-          <ScrollArea className="min-h-0 flex-1">{threadRail}</ScrollArea>
-        </SheetContent>
-      </Sheet>
-
       <div className="flex min-w-0 flex-1 flex-col">
         {current ? (
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label="Open sessions"
-                onClick={() => setDrawerOpen(true)}
-                className="size-8"
-              >
-                <Menu aria-hidden="true" className="size-4" />
-              </Button>
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
                 {current.title || 'Untitled session'}
@@ -937,26 +702,7 @@ function MateWorkspace({
               )}
             </div>
           </header>
-        ) : (
-          <div className="flex shrink-0 items-center justify-between px-4 pt-3 sm:px-6 md:hidden">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              aria-label="Open sessions"
-              onClick={() => setDrawerOpen(true)}
-            >
-              <Menu aria-hidden="true" className="size-3.5" />
-              Sessions
-            </Button>
-            {capped && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-caption text-muted-foreground">
-                <UsageDot usage={usage} />
-                {me.turnsToday}/{me.dailyTurns}
-              </span>
-            )}
-          </div>
-        )}
+        ) : null}
 
         {artifacts.length > 0 && (
           <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
@@ -1253,24 +999,17 @@ function MateWorkspace({
                     aria-label="Recent sessions"
                     className="mt-8 w-full border-t border-border pt-4"
                   >
-                    <div className="mb-2.5 flex items-center justify-between">
-                      <h2 className="font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
-                        Recent sessions
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setDrawerOpen(true)}
-                        className="font-mono text-caption text-muted-foreground hover:text-foreground"
-                      >
-                        Browse all sessions
-                      </button>
-                    </div>
+                    <h2 className="mb-2.5 font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+                      Recent sessions
+                    </h2>
                     <div className="grid gap-2.5 sm:grid-cols-3">
                       {recentSessions.map((t) => (
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => selectThread(t)}
+                          onClick={() =>
+                            onNavigate(`/mate/${encodeURIComponent(t.id)}`)
+                          }
                           className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left shadow-xs transition-colors hover:bg-accent/70"
                         >
                           <div className="flex items-center gap-1.5">

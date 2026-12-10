@@ -8,7 +8,6 @@ export interface SessionsState {
   readonly threads: readonly Thread[];
   readonly loading: boolean;
   readonly unavailable: boolean;
-  readonly drawerOpen: boolean;
 }
 
 const INITIAL_STATE: SessionsState = {
@@ -16,7 +15,6 @@ const INITIAL_STATE: SessionsState = {
   threads: [],
   loading: true,
   unavailable: false,
-  drawerOpen: false,
 };
 
 let state: SessionsState = INITIAL_STATE;
@@ -73,27 +71,9 @@ export function upsertMateThread(thread: Thread): void {
   }));
 }
 
-export function setSessionsDrawerOpen(open: boolean): void {
-  setState((prev) =>
-    prev.drawerOpen === open ? prev : { ...prev, drawerOpen: open },
-  );
-}
-
 export function resetSessionsStore(): void {
   state = INITIAL_STATE;
   emit();
-}
-
-export function useSessionsDrawer(): readonly [
-  boolean,
-  (open: boolean) => void,
-] {
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  );
-  return [snapshot.drawerOpen, setSessionsDrawerOpen] as const;
 }
 
 export function hasActiveSession(threads: readonly Thread[]): boolean {
