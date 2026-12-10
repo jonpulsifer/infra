@@ -1,5 +1,6 @@
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
 import type { Clock } from './clock.ts';
+import type { GitAuthor } from './lease.ts';
 import { type Log, plain } from './log.ts';
 
 const GITHUB_API = 'https://api.github.com';
@@ -59,6 +60,10 @@ interface TokenResponse {
   expires_at?: string;
 }
 
+interface UserResponse {
+  id?: number;
+}
+
 function base64url(value: object): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
 }
@@ -70,6 +75,7 @@ export class GithubApp {
   private readonly reuseFloorMs: number;
   private installationId: number | null = null;
   private slug: string | null = null;
+  private botUserId: number | null = null;
   private held: InstallationToken | null = null;
 
   constructor(private readonly options: GithubAppOptions) {
@@ -85,6 +91,20 @@ export class GithubApp {
 
   get login(): string {
     return this.slug ? `${this.slug}[bot]` : 'unknown[bot]';
+  }
+
+  get botLogin(): string | null {
+    return this.slug ? `${this.slug}[bot]` : null;
+  }
+
+  get author(): GitAuthor | null {
+    if (!this.slug) return null;
+    const name = `${this.slug}[bot]`;
+    const email =
+      this.botUserId !== null
+        ? `${this.botUserId}+${name}@users.noreply.github.com`
+        : `${name}@users.noreply.github.com`;
+    return { name, email };
   }
 
   async token(): Promise<InstallationToken> {
@@ -171,12 +191,47 @@ export class GithubApp {
         'mint token: answer has no token',
       );
     }
+    if (this.slug !== null && this.botUserId === null) {
+      await this.resolveBotUserId(payload.token);
+    }
     this.options.log.info('github token minted', {
       installationId: id,
       login: this.login,
       expiresAt: new Date(expiresAt).toISOString(),
     });
     return { token: payload.token, expiresAt };
+  }
+
+  private async resolveBotUserId(token: string): Promise<void> {
+    if (!this.slug) return;
+    const login = `${this.slug}[bot]`;
+    try {
+      const response = await this.call(
+        `/users/${encodeURIComponent(login)}`,
+        token,
+      );
+      if (!response.ok) {
+        const failure = await this.failure(response, `lookup ${login}`);
+        this.options.log.warn('could not resolve github bot user id', {
+          login,
+          error: failure.message,
+        });
+        return;
+      }
+      const payload = (await response.json()) as UserResponse;
+      if (
+        typeof payload.id === 'number' &&
+        Number.isInteger(payload.id) &&
+        payload.id > 0
+      ) {
+        this.botUserId = payload.id;
+      }
+    } catch (error) {
+      this.options.log.warn('could not resolve github bot user id', {
+        login,
+        error: plain(error),
+      });
+    }
   }
 
   private async installation(): Promise<number> {

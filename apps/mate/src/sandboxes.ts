@@ -83,8 +83,6 @@ export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
 
 export const CHECKOUT_CONTAINER = 'checkout';
 export const AGENT_UID = 1337;
-const GIT_USER = 'clanky-bot[bot]';
-const GIT_EMAIL = '332275392+clanky-bot[bot]@users.noreply.github.com';
 const GIT_HTTPS_USER = 'x-access-token';
 const CHECKOUT_DEPTH = 50;
 const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
@@ -220,11 +218,7 @@ function pullPolicy(image: string): string {
 }
 
 export function gitEnv(github: boolean): { name: string; value: string }[] {
-  const settings: [string, string][] = [
-    ['safe.directory', WORKSPACE],
-    ['user.name', GIT_USER],
-    ['user.email', GIT_EMAIL],
-  ];
+  const settings: [string, string][] = [['safe.directory', WORKSPACE]];
   if (github) {
     settings.push([CREDENTIAL_KEY, ''], [CREDENTIAL_KEY, CREDENTIAL_HELPER]);
   }

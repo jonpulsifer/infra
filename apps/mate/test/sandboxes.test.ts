@@ -364,19 +364,21 @@ describe('the manifest', () => {
       const env = envOf(container);
       expect(env.GIT_CONFIG_KEY_0.value).toBe('safe.directory');
       expect(env.GIT_CONFIG_VALUE_0.value).toBe(WORKSPACE);
-      expect(env.GIT_CONFIG_KEY_1.value).toBe('user.name');
-      expect(env.GIT_CONFIG_VALUE_1.value).toBe('clanky-bot[bot]');
-      expect(env.GIT_CONFIG_KEY_2.value).toBe('user.email');
-      expect(env.GIT_CONFIG_VALUE_2.value).toBe(
-        '332275392+clanky-bot[bot]@users.noreply.github.com',
-      );
-      expect(env.GIT_CONFIG_VALUE_1.value).not.toBe('x-access-token');
     }
     const checkout = envOf(pod.initContainers[0]);
-    expect(checkout.GIT_CONFIG_COUNT.value).toBe('3');
+    expect(checkout.GIT_CONFIG_COUNT.value).toBe('1');
     expect(checkout.OP_CONNECT_TOKEN).toBeUndefined();
     expect(checkout.SWITCHBOARD_URL).toBeUndefined();
     expect(checkout.SWITCHBOARD_RING_TOKEN).toBeUndefined();
+    const harness = envOf(pod.containers[0]);
+    expect(harness.GIT_CONFIG_COUNT.value).toBe('3');
+    expect(harness.GIT_CONFIG_KEY_1.value).toBe(
+      'credential.https://github.com.helper',
+    );
+    expect(harness.GIT_CONFIG_VALUE_1.value).toBe('');
+    expect(harness.GIT_CONFIG_KEY_2.value).toBe(
+      'credential.https://github.com.helper',
+    );
   });
 
   test('hands the harness the switchboard address and an optional ring token', async () => {
@@ -598,7 +600,7 @@ describe('the manifest', () => {
     await mint(r);
     const env = envOf(podTemplate(r).containers[0]);
 
-    expect(env.GIT_CONFIG_COUNT.value).toBe('3');
+    expect(env.GIT_CONFIG_COUNT.value).toBe('1');
     expect(env.OP_CONNECT_HOST).toBeUndefined();
     expect(env.OP_CONNECT_TOKEN).toBeUndefined();
     expect(env.MATE_GITHUB_TOKEN_FILE).toBeUndefined();
@@ -1058,10 +1060,6 @@ describe('profiles', () => {
       'GIT_CONFIG_VALUE_1',
       'GIT_CONFIG_KEY_2',
       'GIT_CONFIG_VALUE_2',
-      'GIT_CONFIG_KEY_3',
-      'GIT_CONFIG_VALUE_3',
-      'GIT_CONFIG_KEY_4',
-      'GIT_CONFIG_VALUE_4',
       'GIT_TERMINAL_PROMPT',
       'MATE_GITHUB_TOKEN_FILE',
       'KUBECONFIG',
@@ -1097,7 +1095,7 @@ describe('profiles', () => {
     }
     expect(env.KTHX_ORIGIN).toBeUndefined();
     expect(env.MATE_GITHUB_TOKEN_FILE).toBeUndefined();
-    expect(env.GIT_CONFIG_COUNT.value).toBe('3');
+    expect(env.GIT_CONFIG_COUNT.value).toBe('1');
     expect(env.KUBECONFIG.value).toBe('/home/agent/.kube/config');
 
     const without = sandboxManifest({

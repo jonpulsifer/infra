@@ -70,7 +70,7 @@ export async function loadSystemPrompts(
         'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
-        `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured))}`,
+        `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
         profile.grants.kthxSites && KTHX_SITE_GUIDANCE,
         agents && `# Repository instructions (AGENTS.md)\n\n${agents}`,
         currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,

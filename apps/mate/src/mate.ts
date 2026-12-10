@@ -276,6 +276,7 @@ export class Mate {
       {
         root: profileRoot,
         memory: () => settings.get().dreamMemory,
+        githubLogin: () => githubApp?.botLogin ?? null,
         workspace: WORKSPACE,
         checkoutRef: sandbox.checkoutRef,
         configured: {

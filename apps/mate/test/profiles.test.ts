@@ -372,17 +372,26 @@ Your tools run in this thread's own sandbox, a Kata microVM on the offsite clust
 });
 
 describe('the overrides', () => {
-  test("operator's are built from its grants", () => {
-    const text = operator.overrides(operator.grants);
+  test("operator's are built from its grants and configured GitHub login", () => {
+    const fallback = operator.overrides(operator.grants);
     for (const claim of [
-      'pull requests you opened as clanky-bot[bot]',
+      'pull requests you opened as the configured GitHub App',
+      'Commits are authored as the configured GitHub App',
       '`atlantis apply`',
       'cluster-admin',
       '`op` reaches 1Password',
     ]) {
-      expect(text).toContain(claim);
+      expect(fallback).toContain(claim);
     }
-    expect(custodian.overrides(custodian.grants)).toBe(text);
+    expect(custodian.overrides(custodian.grants)).toBe(fallback);
+
+    const resolved = operator.overrides(operator.grants, 'clanky-bot[bot]');
+    expect(resolved).toContain('pull requests you opened as clanky-bot[bot]');
+    expect(resolved).toContain('Commits are authored as clanky-bot[bot]');
+
+    const custom = operator.overrides(operator.grants, 'my-bot[bot]');
+    expect(custom).toContain('pull requests you opened as my-bot[bot]');
+    expect(custom).toContain('Commits are authored as my-bot[bot]');
   });
 
   test("custodian's let an assignment's merge rule replace the own-PR limit", () => {

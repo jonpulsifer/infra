@@ -15,6 +15,7 @@ import {
   Kube,
 } from '../src/kube.ts';
 import type {
+  GitAuthor,
   HandsCallResult,
   HandsConnectResult,
   HandsConnectSample,
@@ -349,6 +350,10 @@ export class FakeApp implements TokenSource {
   minted = 0;
   asked = 0;
   readonly revoked: string[] = [];
+  author: GitAuthor | null = {
+    name: 'clanky-bot[bot]',
+    email: '332275392+clanky-bot[bot]@users.noreply.github.com',
+  };
   failMint: Error | null = null;
   hold: Promise<void> | null = null;
   async token(): Promise<{ token: string }> {

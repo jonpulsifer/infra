@@ -100,34 +100,24 @@ If the `clanky-bot` App is deleted or unusable, do this procedure. `<slug>` is t
 2. Give it these repository permissions: Contents read and write, Pull requests read and write, Actions read-only.
 3. Record the App ID.
 4. Install the App on the `jonpulsifer` account, for the `infra` repository only.
-5. Get the user ID of the App's bot.
-
-   ```bash
-   gh api 'users/<slug>[bot]' --jq .id
-   ```
-
-   Result: The command prints `<bot-id>`.
-
-6. Open a pull request that sets these values:
+5. Open a pull request that sets these values (mate resolves the App's `<slug>[bot]` login and noreply address from GitHub automatically):
 
    - `MATE_GITHUB_APP_ID` in `clusters/offsite/apps/mate/deployment.yaml`: the App ID
-   - `GIT_USER` in `apps/mate/src/sandboxes.ts`: `<slug>[bot]`
-   - `GIT_EMAIL` in the same file: `<bot-id>+<slug>[bot]@users.noreply.github.com`
    - `clanky-bot[bot]` in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego`: `<slug>[bot]`
    - `clanky-bot[bot]` in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`: `<slug>[bot]`
 
 > [!CAUTION]
-> mate cannot make tokens from step 7 until it restarts with the new App ID.
+> mate cannot make tokens from step 6 until it restarts with the new App ID.
 
-7. In the new App settings, do steps 2 to 4 of [Rotate the private key](#rotate-the-private-key).
-8. Merge the pull request.
-9. Wait until the CD pull request for the `mate` image digest merges.
-10. Do [Resync the Secret](#resync-the-secret).
+6. In the new App settings, do steps 2 to 4 of [Rotate the private key](#rotate-the-private-key).
+7. Merge the pull request.
+8. Wait until the CD pull request for the `mate` image digest merges.
+9. Do [Resync the Secret](#resync-the-secret).
 
-    Result: The log shows `github app ready`, with the login `<slug>[bot]`.
+   Result: The log shows `github app ready`, with the login `<slug>[bot]`.
 
-11. Delete the old App.
-12. Delete `<key>.pem` and `<key>.b64`.
+10. Delete the old App.
+11. Delete `<key>.pem` and `<key>.b64`.
 
 ## If something goes wrong
 

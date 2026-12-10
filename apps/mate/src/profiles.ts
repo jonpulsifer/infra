@@ -71,7 +71,7 @@ export interface Profile {
   readonly mode: Mode;
   readonly preamble: (surface: string, options: PreambleOptions) => string;
   readonly ownerSections: readonly string[] | null;
-  readonly overrides: (grants: Grants) => string;
+  readonly overrides: (grants: Grants, githubLogin?: string | null) => string;
   readonly model: {
     readonly spec: string;
     readonly thinking: ThinkingLevel;
@@ -162,12 +162,16 @@ export function responderPreamble(
 const AMENDS =
   "These amend the owner's rules above where this deployment differs.";
 
-export function operatorOverrides(grants: Grants): string {
+export function operatorOverrides(
+  grants: Grants,
+  githubLogin: string | null = null,
+): string {
   const { github, kube, vault } = grants;
+  const actor = githubLogin ?? 'the configured GitHub App';
   const authorization = [
     "Authorization. Every message comes from the owner's allowlist, and you run commands without per-action approval.",
     github &&
-      'The project authorizes the following, so the rule that merges and production deploys need authorization is satisfied: you may merge pull requests you opened as clanky-bot[bot] once their required checks pass and no review blocks them, and you may comment `atlantis apply` on a pull request you opened after you have read its plan.',
+      `The project authorizes the following, so the rule that merges and production deploys need authorization is satisfied: you may merge pull requests you opened as ${actor} once their required checks pass and no review blocks them, and you may comment \`atlantis apply\` on a pull request you opened after you have read its plan.`,
     'Never bypass branch protection, never run `tofu apply`, and never `kubectl apply` to author state.',
     github &&
       "A task that forbids a merge or an apply wins; the daily check forbids an apply without the owner's approval. An assignment's own merge rule replaces the limit to pull requests you opened.",
@@ -177,7 +181,7 @@ export function operatorOverrides(grants: Grants): string {
     kube === 'admin' &&
       'Access. You are cluster-admin on offsite and folly. Use it to inspect and to force syncs. Durable changes still go through git.',
     `Where work lives. The sandbox's checkout is your worktree: branch there and do not add worktrees. It is deleted when the thread goes quiet${github ? ', so push to keep work' : ''}. Put follow-ups and reports in your reply, not in \`.agent/plans/\`. \`.agent/\` is not gitignored here, so stage files by path and never commit it.`,
-    `Git. Commits are authored as clanky-bot[bot] and are unsigned, so omit -S and any signing flag a skill names. The clone is shallow: \`git fetch origin main\` and rebase, and \`git fetch --deepen=200\` if no merge base appears.${github ? ' Force-push only with --force-with-lease on your own branch.' : ''}`,
+    `Git. Commits are authored as ${actor} and are unsigned, so omit -S and any signing flag a skill names. The clone is shallow: \`git fetch origin main\` and rebase, and \`git fetch --deepen=200\` if no merge base appears.${github ? ' Force-push only with --force-with-lease on your own branch.' : ''}`,
     vault &&
       'Secrets. `op` reaches 1Password through Connect in this sandbox. Never print secret values or the token files.',
     'Tools. Tools are baked into the image and mise runs tasks offline. A missing tool is a change to the repo, not an install.',

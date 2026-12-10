@@ -91,7 +91,13 @@ export interface Hands {
   shutdown(): Promise<void>;
 }
 
+export interface GitAuthor {
+  readonly name: string;
+  readonly email: string;
+}
+
 export interface TokenSource {
+  readonly author?: GitAuthor | null;
   token(): Promise<{ token: string }>;
   revoke(token: string): Promise<void>;
 }

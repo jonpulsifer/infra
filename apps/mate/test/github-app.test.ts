@@ -38,6 +38,8 @@ class FakeGitHub {
   installationIds = [42];
   readonly gone = new Set<number>();
   slug = 'clanky-bot';
+  botUserId: number | null = 332275392;
+  userStatus: number | null = null;
   minted = 0;
   revoked: string[] = [];
   hang = false;
@@ -101,6 +103,18 @@ class FakeGitHub {
     }
     if (path === '/repos/jonpulsifer/infra/pulls/1' && method === 'GET') {
       return Response.json({ number: 1 });
+    }
+    if (
+      method === 'GET' &&
+      path === `/users/${encodeURIComponent(`${this.slug}[bot]`)}`
+    ) {
+      if (this.userStatus !== null) {
+        return Response.json({ message: 'error' }, { status: this.userStatus });
+      }
+      if (this.botUserId === null) {
+        return Response.json({ message: 'Not Found' }, { status: 404 });
+      }
+      return Response.json({ id: this.botUserId, login: `${this.slug}[bot]` });
     }
     return Response.json({ message: 'nope' }, { status: 418 });
   }
@@ -243,13 +257,41 @@ describe('a mint', () => {
   test('discovers the installation once and reuses the id', async () => {
     const { app, github } = build();
     try {
+      expect(app.botLogin).toBeNull();
+      expect(app.author).toBeNull();
       await app.token();
       await app.preflight();
       expect(github.of('/repos/jonpulsifer/infra/installation')).toHaveLength(
         1,
       );
+      expect(
+        github.of(`/users/${encodeURIComponent('clanky-bot[bot]')}`),
+      ).toHaveLength(1);
       expect(github.minted).toBe(2);
       expect(app.login).toBe('clanky-bot[bot]');
+      expect(app.botLogin).toBe('clanky-bot[bot]');
+      expect(app.author).toEqual({
+        name: 'clanky-bot[bot]',
+        email: '332275392+clanky-bot[bot]@users.noreply.github.com',
+      });
+    } finally {
+      github.stop();
+    }
+  });
+
+  test('falls back to the unprefixed noreply address if the bot user lookup fails', async () => {
+    const { app, github, log } = build();
+    try {
+      github.slug = 'other-bot';
+      github.userStatus = 500;
+      const token = await app.token();
+      expect(token.token).toBe('ghs_token_1');
+      expect(app.botLogin).toBe('other-bot[bot]');
+      expect(app.author).toEqual({
+        name: 'other-bot[bot]',
+        email: 'other-bot[bot]@users.noreply.github.com',
+      });
+      expect(log.of('could not resolve github bot user id')).toHaveLength(1);
     } finally {
       github.stop();
     }
