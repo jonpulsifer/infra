@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PipelineStrip } from '../../src/web/components/pipeline-strip.tsx';
 import {
+  Checkpoint,
+  CheckpointIcon,
+  CheckpointTrigger,
+} from '../../src/web/ui/ai-elements/checkpoint.tsx';
+import {
   Conversation,
   ConversationEmptyState,
 } from '../../src/web/ui/ai-elements/conversation.tsx';
@@ -12,6 +17,15 @@ import {
   MessageContent,
   MessageResponse,
 } from '../../src/web/ui/ai-elements/message.tsx';
+import { OptionSelector } from '../../src/web/ui/ai-elements/model-selector.tsx';
+import {
+  Plan,
+  PlanContent,
+  PlanFooter,
+  PlanHeader,
+  PlanStep,
+  PlanTitle,
+} from '../../src/web/ui/ai-elements/plan.tsx';
 import {
   PromptInput,
   PromptInputBody,
@@ -35,6 +49,29 @@ import {
   Suggestion,
   Suggestions,
 } from '../../src/web/ui/ai-elements/suggestion.tsx';
+import {
+  Terminal,
+  TerminalActions,
+  TerminalContent,
+  TerminalCopyButton,
+  TerminalHeader,
+  TerminalStatus,
+  TerminalTitle,
+} from '../../src/web/ui/ai-elements/terminal.tsx';
+import {
+  Test,
+  TestDuration,
+  TestError,
+  TestResults,
+  TestResultsContent,
+  TestResultsHeader,
+  TestResultsProgress,
+  TestResultsSummary,
+  TestSuite,
+  TestSuiteContent,
+  TestSuiteName,
+  TestSuiteStats,
+} from '../../src/web/ui/ai-elements/test-results.tsx';
 import {
   Tool,
   ToolContent,
@@ -125,5 +162,86 @@ describe('shadcn AI Elements', () => {
     expect(html).toContain('Check health');
     expect(html).toContain('aria-label="Stop"');
     expect(html).toContain('aria-label="Delivery pipeline"');
+  });
+
+  test('renders Checkpoint, OptionSelector, Plan, Terminal, and TestResults', () => {
+    const html = renderToStaticMarkup(
+      <div>
+        <Checkpoint>
+          <CheckpointIcon />
+          <span>Sandbox checkpoint</span>
+          <CheckpointTrigger>Restore</CheckpointTrigger>
+        </Checkpoint>
+        <OptionSelector
+          label="Model"
+          value="claude-4"
+          options={[
+            { value: 'claude-4', label: 'claude-4', meta: 'fast' },
+            { value: 'gpt-5', label: 'gpt-5', meta: 'reasoning' },
+          ]}
+          onValueChange={() => undefined}
+        />
+        <Plan defaultOpen isStreaming>
+          <PlanHeader>
+            <PlanTitle>Rollout plan</PlanTitle>
+          </PlanHeader>
+          <PlanContent>
+            <ol>
+              <PlanStep index={1} title="Build container" status="done" />
+              <PlanStep index={2} title="Apply manifest" status="active" />
+            </ol>
+          </PlanContent>
+          <PlanFooter>1 of 2 finished</PlanFooter>
+        </Plan>
+        <Terminal output="deploy succeeded" isStreaming>
+          <TerminalHeader>
+            <TerminalTitle>Deploy log</TerminalTitle>
+            <TerminalActions>
+              <TerminalStatus label="Streaming" />
+              <TerminalCopyButton />
+            </TerminalActions>
+          </TerminalHeader>
+          <TerminalContent />
+        </Terminal>
+        <TestResults
+          summary={{ passed: 1, failed: 1, total: 2, duration: '1.4s' }}
+        >
+          <TestResultsHeader>
+            <span>Verification</span>
+            <TestResultsSummary />
+          </TestResultsHeader>
+          <TestResultsProgress />
+          <TestResultsContent>
+            <TestSuite defaultOpen>
+              <TestSuiteName
+                name="Placement"
+                stats={<TestSuiteStats passed={1} failed={1} total={2} />}
+              />
+              <TestSuiteContent>
+                <Test name="healthz" status="passed">
+                  <TestDuration>12ms</TestDuration>
+                </Test>
+                <Test name="readyz" status="failed">
+                  <TestError message="HTTP 503" />
+                </Test>
+              </TestSuiteContent>
+            </TestSuite>
+          </TestResultsContent>
+        </TestResults>
+      </div>,
+    );
+
+    expect(html).toContain('data-slot="checkpoint"');
+    expect(html).toContain('Sandbox checkpoint');
+    expect(html).toContain('aria-label="Model"');
+    expect(html).toContain('claude-4');
+    expect(html).toContain('data-slot="plan"');
+    expect(html).toContain('Build container');
+    expect(html).toContain('data-slot="terminal"');
+    expect(html).toContain('deploy succeeded');
+    expect(html).toContain('data-slot="test-results"');
+    expect(html).toContain('1 passed');
+    expect(html).toContain('1 failed');
+    expect(html).toContain('HTTP 503');
   });
 });

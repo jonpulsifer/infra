@@ -1,51 +1,40 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
 import type { LogLine } from '../../commands/views.ts';
+import {
+  Terminal,
+  TerminalActions,
+  TerminalContent,
+  TerminalCopyButton,
+  TerminalHeader,
+  TerminalStatus,
+  TerminalTitle,
+} from '../ui/ai-elements/terminal.tsx';
 import { cn } from '../ui/utils.ts';
-
-const TONE = {
-  error: 'text-terminal-destructive',
-  muted: 'text-terminal-muted',
-} as const;
-
-const FOLLOW_SLACK_PX = 120;
 
 export function LogPane({
   lines,
   follow = false,
+  title,
   className,
 }: {
   lines: readonly LogLine[];
   follow?: boolean;
+  title?: string;
   className?: string;
 }) {
-  const pane = useRef<HTMLPreElement>(null);
-
-  useEffect(() => {
-    const node = pane.current;
-    if (!follow || node === null) return;
-    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    if (distance > FOLLOW_SLACK_PX) return;
-    node.scrollTop = node.scrollHeight;
-  }, [follow, lines]);
-
   return (
-    <pre
-      ref={pane}
-      className={cn(
-        'overflow-x-auto rounded-lg bg-terminal px-3.5 py-3',
-        'text-[12.5px] leading-[1.65] text-terminal-foreground',
-        follow && 'max-h-[420px] overflow-y-auto scroll-smooth',
-        className,
-      )}
-    >
-      {lines.map((line, index) => (
-        <span key={index} className={line.tone ? TONE[line.tone] : undefined}>
-          {line.text}
-          {'\n'}
-        </span>
-      ))}
-    </pre>
+    <Terminal lines={lines} isStreaming={follow} className={className}>
+      {title ? (
+        <TerminalHeader>
+          <TerminalTitle>{title}</TerminalTitle>
+          <TerminalActions>
+            {follow ? <TerminalStatus label="Streaming" /> : null}
+            <TerminalCopyButton />
+          </TerminalActions>
+        </TerminalHeader>
+      ) : null}
+      <TerminalContent lines={lines} follow={follow} />
+    </Terminal>
   );
 }
 

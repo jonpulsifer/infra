@@ -17,7 +17,6 @@ import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Metric } from '../../ui/metric.tsx';
 import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
@@ -163,32 +162,15 @@ export function ArtifactLedger({
       {artifacts.length > 0 ? (
         <section
           aria-label="Artifact posture"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
         >
-          <Metric
-            label="Loaded artifacts"
-            value={artifacts.length}
-            tone="idle"
-            footnote="Immutable content-addressed outputs"
-          />
-          <Metric
-            label="Placed"
-            value={placed}
-            tone={placed > 0 ? 'success' : 'idle'}
-            footnote="Admitted to a Target"
-          />
-          <Metric
-            label="Never placed"
-            value={unplaced}
-            tone="idle"
-            footnote="Built or uploaded, awaiting Deploy"
-          />
-          <Metric
-            label="Signed"
-            value={signed}
-            tone={signed === artifacts.length ? 'success' : 'warning'}
-            footnote="With cosign / provenance attestation"
-          />
+          <span className="font-medium text-muted-foreground">Posture</span>
+          <Badge tone="idle">{artifacts.length} loaded</Badge>
+          <Badge tone={placed > 0 ? 'success' : 'idle'}>{placed} placed</Badge>
+          <Badge tone="idle">{unplaced} never placed</Badge>
+          <Badge tone={signed === artifacts.length ? 'success' : 'warning'}>
+            {signed} signed
+          </Badge>
         </section>
       ) : null}
 

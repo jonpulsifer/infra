@@ -1,8 +1,7 @@
-import { AlertTriangle, Clock, Hammer } from 'lucide-react';
+import { Activity, AlertTriangle, Clock, Hammer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BuildListItem } from '../../../commands/views.ts';
 import { command, type OutputOf } from '../../client.ts';
-import { Checklist } from '../../components/checklist.tsx';
 import {
   DefinitionGrid,
   ExplorerPageHeader,
@@ -12,9 +11,14 @@ import {
 } from '../../components/object-explorer.tsx';
 import {
   buildPipelineStages,
+  EvidenceResults,
   PipelineStrip,
 } from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
+import {
+  Checkpoint,
+  CheckpointIcon,
+} from '../../ui/ai-elements/checkpoint.tsx';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -22,7 +26,6 @@ import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Metric } from '../../ui/metric.tsx';
 import { Page } from '../../ui/page.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
@@ -198,32 +201,17 @@ export function BuildLedger({
       {builds.length > 0 ? (
         <section
           aria-label="Build posture"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
         >
-          <Metric
-            label="Active"
-            value={active}
-            tone={active > 0 ? 'warning' : 'idle'}
-            footnote="Pending dispatch or building"
-          />
-          <Metric
-            label="Succeeded"
-            value={succeeded}
-            tone={succeeded > 0 ? 'success' : 'idle'}
-            footnote="Produced verifiable output"
-          />
-          <Metric
-            label="Failed"
-            value={failed}
-            tone={failed > 0 ? 'destructive' : 'idle'}
-            footnote={failed > 0 ? 'Inspect failed steps' : 'No build failures'}
-          />
-          <Metric
-            label="Placed"
-            value={placed}
-            tone="idle"
-            footnote={`Across ${builds.length} loaded Builds`}
-          />
+          <span className="font-medium text-muted-foreground">Posture</span>
+          <Badge tone={active > 0 ? 'warning' : 'idle'}>{active} active</Badge>
+          <Badge tone={succeeded > 0 ? 'success' : 'idle'}>
+            {succeeded} succeeded
+          </Badge>
+          <Badge tone={failed > 0 ? 'destructive' : 'idle'}>
+            {failed} failed
+          </Badge>
+          <Badge tone="idle">{placed} placed</Badge>
         </section>
       ) : null}
 
@@ -425,8 +413,13 @@ function BuildEvidence({ buildId }: { readonly buildId: number }) {
   }, [buildId]);
 
   return (
-    <section className="mt-6 border-t border-border pt-5">
-      <Eyebrow>Observed steps</Eyebrow>
+    <section className="mt-5">
+      <Checkpoint className="mb-3">
+        <CheckpointIcon>
+          <Activity aria-hidden="true" className="size-3.5" />
+        </CheckpointIcon>
+        <span className="font-medium text-foreground">Observed steps</span>
+      </Checkpoint>
       {state.type === 'loading' ? (
         <div className="mt-2">
           <p className="sr-only">Loading Build evidence…</p>
@@ -439,9 +432,15 @@ function BuildEvidence({ buildId }: { readonly buildId: number }) {
           This was a supplied artifact; no builder ran.
         </p>
       ) : (
-        <div className="mt-2 rounded-lg border border-border-soft bg-card p-3.5">
-          <Checklist items={state.detail.attempt.build.steps} />
-        </div>
+        <EvidenceResults
+          title="Observed steps"
+          suites={[
+            {
+              name: state.detail.attempt.build.runner ?? 'Builder steps',
+              items: state.detail.attempt.build.steps,
+            },
+          ]}
+        />
       )}
     </section>
   );

@@ -1,5 +1,6 @@
 import { Globe, Hash, Lock, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -206,27 +207,30 @@ export function ShareModal({
 
             {visibility === 'space' && (
               <div className="flex items-center gap-2 pt-1">
-                <label
-                  htmlFor="share-space-select"
-                  className="font-mono text-caption text-muted-foreground"
-                >
+                <span className="font-mono text-caption text-muted-foreground">
                   Channel
-                </label>
-                <select
-                  id="share-space-select"
-                  aria-label="Share space channel"
-                  disabled={!canManage || saving}
+                </span>
+                <OptionSelector
+                  label="Share space channel"
                   value={spaceId}
-                  onChange={(event) => {
-                    const next = event.target.value as SpaceId;
-                    setSpaceId(next);
-                    void applyVisibility('space', next);
+                  disabled={!canManage || saving}
+                  icon={
+                    <Hash
+                      aria-hidden="true"
+                      className="size-3.5 text-muted-foreground"
+                    />
+                  }
+                  options={[
+                    { value: 'household', label: '#household' },
+                    { value: 'ops', label: '#ops' },
+                  ]}
+                  onValueChange={(next) => {
+                    const channel = next as SpaceId;
+                    setSpaceId(channel);
+                    void applyVisibility('space', channel);
                   }}
-                  className="h-8 flex-1 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground"
-                >
-                  <option value="household">#household</option>
-                  <option value="ops">#ops</option>
-                </select>
+                  className="flex-1 justify-between"
+                />
               </div>
             )}
           </div>
@@ -281,36 +285,35 @@ export function ShareModal({
             </ul>
 
             {canManage && candidates.length > 0 && (
-              <div className="flex items-center gap-1.5 pt-1">
-                <select
-                  aria-label="Invite household member"
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <OptionSelector
+                  label="Invite household member"
                   value={inviteId || candidates[0]?.id || ''}
-                  onChange={(event) => setInviteId(event.target.value)}
-                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                >
-                  {candidates.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.profile})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Member role"
+                  options={candidates.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    meta: p.profile,
+                  }))}
+                  onValueChange={setInviteId}
+                  className="min-w-0 flex-1 justify-between"
+                />
+                <OptionSelector
+                  label="Member role"
                   value={inviteRole}
-                  onChange={(event) =>
-                    setInviteRole(event.target.value as 'editor' | 'viewer')
+                  options={[
+                    { value: 'editor', label: 'editor' },
+                    { value: 'viewer', label: 'viewer' },
+                  ]}
+                  onValueChange={(role) =>
+                    setInviteRole(role as 'editor' | 'viewer')
                   }
-                  className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground"
-                >
-                  <option value="editor">editor</option>
-                  <option value="viewer">viewer</option>
-                </select>
+                />
                 <Button
                   type="button"
                   size="sm"
                   disabled={saving}
                   onClick={() => void handleInvite()}
-                  className="h-8 px-2.5 text-xs"
+                  className="h-7 rounded-full px-3 text-xs"
                 >
                   <UserPlus aria-hidden="true" className="size-3.5" />
                   Invite

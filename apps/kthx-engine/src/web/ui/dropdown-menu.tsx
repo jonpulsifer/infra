@@ -26,7 +26,13 @@ export function DropdownMenuContent({
   ...props
 }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal
+      container={
+        typeof document !== 'undefined'
+          ? (document.body ?? undefined)
+          : undefined
+      }
+    >
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}

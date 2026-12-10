@@ -14,7 +14,6 @@ import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Metric } from '../../ui/metric.tsx';
 import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
@@ -158,36 +157,17 @@ export function SourceLedger({
       {sources.length > 0 ? (
         <section
           aria-label="Source posture"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
         >
-          <Metric
-            label="Durable"
-            value={durable}
-            tone={durable > 0 ? 'success' : 'idle'}
-            footnote="Fetchable by any builder"
-          />
-          <Metric
-            label="Unfetchable"
-            value={warnings}
-            tone={warnings > 0 ? 'warning' : 'idle'}
-            footnote={
-              warnings > 0
-                ? 'No builder can fetch this'
-                : 'All sources readable'
-            }
-          />
-          <Metric
-            label="Supplied"
-            value={supplied}
-            tone="idle"
-            footnote="Uploaded finished outputs"
-          />
-          <Metric
-            label="Total builds"
-            value={totalBuilds}
-            tone="idle"
-            footnote={`Across ${sources.length} loaded Sources`}
-          />
+          <span className="font-medium text-muted-foreground">Posture</span>
+          <Badge tone={durable > 0 ? 'success' : 'idle'}>
+            {durable} durable
+          </Badge>
+          <Badge tone={warnings > 0 ? 'warning' : 'idle'}>
+            {warnings} unfetchable
+          </Badge>
+          <Badge tone="idle">{supplied} supplied</Badge>
+          <Badge tone="idle">{totalBuilds} builds</Badge>
         </section>
       ) : null}
 

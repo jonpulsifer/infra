@@ -1,11 +1,17 @@
 import {
   Check,
+  Clock,
   Copy,
   ExternalLink,
   PanelRightOpen,
+  Server,
   Sparkles,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
+import {
+  Checkpoint,
+  CheckpointIcon,
+} from '../../ui/ai-elements/checkpoint.tsx';
 import { ConversationEmptyState } from '../../ui/ai-elements/conversation.tsx';
 import {
   Message as AIMessage,
@@ -15,6 +21,14 @@ import {
   MessageResponse,
   MessageToolbar,
 } from '../../ui/ai-elements/message.tsx';
+import {
+  Plan,
+  PlanAction,
+  PlanContent,
+  PlanHeader,
+  PlanTitle,
+  PlanTrigger,
+} from '../../ui/ai-elements/plan.tsx';
 import {
   Reasoning,
   ReasoningContent,
@@ -27,6 +41,15 @@ import {
   SourcesContent,
   SourcesTrigger,
 } from '../../ui/ai-elements/sources.tsx';
+import {
+  Terminal,
+  TerminalActions,
+  TerminalContent,
+  TerminalCopyButton,
+  TerminalHeader,
+  TerminalStatus,
+  TerminalTitle,
+} from '../../ui/ai-elements/terminal.tsx';
 import {
   Tool,
   ToolContent,
@@ -42,26 +65,6 @@ import { lifecycleSection, turnActivity } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
-
-function ActivitySection({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={title}
-      className="mb-2 rounded-lg border border-border-soft bg-secondary/40 px-3.5 py-2.5"
-    >
-      <h3 className="text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
-        {title}
-      </h3>
-      <div className="mt-1.5 flex flex-col gap-1.5">{children}</div>
-    </section>
-  );
-}
 
 function CallStatus({
   calls,
@@ -104,6 +107,10 @@ function ToolActivity({
   readonly live: boolean;
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
+  const completedPhases = phases.filter(
+    ({ calls }) => phaseToolState(calls) === 'output-available',
+  ).length;
+
   return (
     <div className="flex w-full flex-col gap-2">
       {(
@@ -114,52 +121,96 @@ function ToolActivity({
       ).map(
         ([title, calls]) =>
           calls.length > 0 && (
-            <ActivitySection key={title} title={title}>
+            <section key={title} aria-label={title} className="w-full">
               {calls.map((call) => (
-                <div
-                  key={call.id}
-                  className="flex flex-wrap items-center gap-2 break-words text-caption text-muted-foreground"
-                >
+                <Checkpoint key={call.id}>
+                  <CheckpointIcon>
+                    {title === 'Wake timer' ? (
+                      <Clock aria-hidden="true" className="size-3.5" />
+                    ) : (
+                      <Server aria-hidden="true" className="size-3.5" />
+                    )}
+                  </CheckpointIcon>
+                  <span className="font-medium text-foreground">{title}</span>
                   <span>
                     {title === 'Wake timer' ? 'Follow-up request' : call.title}
                   </span>
                   <CallStatus calls={[call]} live={live} />
-                </div>
+                </Checkpoint>
               ))}
-            </ActivitySection>
+            </section>
           ),
       )}
       {phases.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          {phases.map(({ label, calls }, index) => (
-            <Tool key={calls[0]?.id ?? `${label}-${index}`} defaultOpen={live}>
-              <ToolHeader
-                title={live ? `${index + 1}. ${label}` : label}
-                state={phaseToolState(calls)}
-                summary={`${calls.length} ${calls.length === 1 ? 'call' : 'calls'}`}
-              />
-              <ToolContent>
-                <ToolOutput
-                  output={
-                    <ul className="space-y-1.5 font-mono text-caption text-muted-foreground">
-                      {calls.map((call) => (
-                        <li
-                          key={call.id}
-                          className="flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <span className="min-w-0 break-all text-foreground">
-                            {call.title}
-                          </span>
-                          <CallStatus calls={[call]} live={live} />
-                        </li>
-                      ))}
-                    </ul>
-                  }
+        <Plan isStreaming={live} defaultOpen={live}>
+          <PlanHeader>
+            <PlanTitle>
+              {live ? 'Working through execution steps…' : 'Execution plan'}
+            </PlanTitle>
+            <PlanAction>
+              <Badge tone={live ? 'warning' : 'idle'}>
+                {completedPhases}/{phases.length}
+              </Badge>
+              <PlanTrigger />
+            </PlanAction>
+          </PlanHeader>
+          <PlanContent className="flex flex-col gap-2">
+            {phases.map(({ label, calls }, index) => (
+              <Tool
+                key={calls[0]?.id ?? `${label}-${index}`}
+                defaultOpen={live}
+              >
+                <ToolHeader
+                  title={live ? `${index + 1}. ${label}` : label}
+                  state={phaseToolState(calls)}
+                  summary={`${calls.length} ${calls.length === 1 ? 'call' : 'calls'}`}
                 />
-              </ToolContent>
-            </Tool>
-          ))}
-        </div>
+                <ToolContent>
+                  <ToolOutput
+                    output={
+                      <ul className="space-y-2 font-mono text-caption text-muted-foreground">
+                        {calls.map((call) =>
+                          call.title.startsWith('$ ') ? (
+                            <li key={call.id}>
+                              <Terminal
+                                output={call.title}
+                                isStreaming={
+                                  live && call.state === 'in_progress'
+                                }
+                              >
+                                <TerminalHeader className="py-1.5">
+                                  <TerminalTitle>Command</TerminalTitle>
+                                  <TerminalActions>
+                                    {live && call.state === 'in_progress' ? (
+                                      <TerminalStatus label="Running" />
+                                    ) : null}
+                                    <CallStatus calls={[call]} live={live} />
+                                    <TerminalCopyButton />
+                                  </TerminalActions>
+                                </TerminalHeader>
+                                <TerminalContent className="py-2 text-xs" />
+                              </Terminal>
+                            </li>
+                          ) : (
+                            <li
+                              key={call.id}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="min-w-0 break-all text-foreground">
+                                {call.title}
+                              </span>
+                              <CallStatus calls={[call]} live={live} />
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    }
+                  />
+                </ToolContent>
+              </Tool>
+            ))}
+          </PlanContent>
+        </Plan>
       )}
     </div>
   );
@@ -443,11 +494,19 @@ function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
   if (section)
     return (
-      <ActivitySection title={section}>
-        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
-          {message.text}
-        </p>
-      </ActivitySection>
+      <section aria-label={section} className="w-full">
+        <Checkpoint>
+          <CheckpointIcon>
+            {section === 'Wake timer' ? (
+              <Clock aria-hidden="true" className="size-3.5" />
+            ) : (
+              <Server aria-hidden="true" className="size-3.5" />
+            )}
+          </CheckpointIcon>
+          <span className="font-medium text-foreground">{section}</span>
+          <span className="truncate">{message.text}</span>
+        </Checkpoint>
+      </section>
     );
   return (
     <div

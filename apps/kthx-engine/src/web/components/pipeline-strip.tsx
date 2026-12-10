@@ -1,8 +1,36 @@
-import { CheckCircle2, Circle, Clock, Minus, XCircle } from 'lucide-react';
-import type { BuildListItem, DeployLedgerItem } from '../../commands/views.ts';
-import { cn } from '../ui/utils.ts';
+import type {
+  BuildListItem,
+  ChecklistItem,
+  DeployLedgerItem,
+  StepStatus,
+} from '../../commands/views.ts';
+import {
+  Plan,
+  PlanAction,
+  PlanContent,
+  PlanHeader,
+  PlanStep,
+  type PlanStepStatus,
+  PlanTitle,
+  PlanTrigger,
+} from '../ui/ai-elements/plan.tsx';
+import {
+  Test,
+  type TestItemStatus,
+  TestResults,
+  TestResultsContent,
+  TestResultsHeader,
+  TestResultsProgress,
+  TestResultsSummary,
+  TestSuite,
+  TestSuiteContent,
+  TestSuiteName,
+  TestSuiteStats,
+} from '../ui/ai-elements/test-results.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { CardTitle } from '../ui/card.tsx';
 
-export type StageState = 'done' | 'active' | 'failed' | 'pending' | 'skipped';
+export type StageState = PlanStepStatus;
 
 export interface PipelineStage {
   readonly id: 'source' | 'build' | 'verify' | 'place';
@@ -16,30 +44,100 @@ function shortRef(value: string | null | undefined, length = 8): string {
   return value.length > length ? value.slice(0, length) : value;
 }
 
-function StageGlyph({ state }: { readonly state: StageState }) {
-  switch (state) {
+function toTestStatus(status: StepStatus): TestItemStatus {
+  switch (status) {
     case 'done':
-      return (
-        <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
-      );
-    case 'active':
-      return (
-        <Clock
-          className="size-4 text-warning motion-safe:animate-pulse"
-          aria-hidden="true"
-        />
-      );
+      return 'passed';
     case 'failed':
-      return <XCircle className="size-4 text-destructive" aria-hidden="true" />;
-    case 'skipped':
-      return (
-        <Minus className="size-4 text-muted-foreground" aria-hidden="true" />
-      );
-    case 'pending':
-      return (
-        <Circle className="size-4 text-muted-foreground" aria-hidden="true" />
-      );
+      return 'failed';
+    case 'running':
+      return 'running';
+    case 'waiting':
+      return 'waiting';
   }
+}
+
+export interface EvidenceSuite {
+  readonly name: string;
+  readonly items?: readonly ChecklistItem[];
+  readonly empty?: string;
+}
+
+export function EvidenceResults({
+  title,
+  suites,
+}: {
+  readonly title: string;
+  readonly suites: readonly EvidenceSuite[];
+}) {
+  const all = suites.flatMap((suite) => suite.items ?? []);
+  const passed = all.filter((item) => item.status === 'done').length;
+  const failed = all.filter((item) => item.status === 'failed').length;
+  const running = all.filter((item) => item.status === 'running').length;
+  const skipped = all.filter((item) => item.status === 'waiting').length;
+
+  return (
+    <TestResults
+      summary={{
+        passed,
+        failed,
+        running,
+        skipped,
+        total: all.length,
+      }}
+    >
+      <TestResultsHeader>
+        <CardTitle className="text-sm">{title}</CardTitle>
+        <TestResultsSummary />
+      </TestResultsHeader>
+      <TestResultsProgress />
+      <TestResultsContent>
+        {suites.map((suite) => {
+          if (!suite.items) {
+            return (
+              <div
+                key={suite.name}
+                className="rounded-md border border-border-soft bg-background/60 px-3 py-2 text-xs text-muted-foreground"
+              >
+                <p className="font-medium text-foreground">{suite.name}</p>
+                {suite.empty ? <p className="mt-1">{suite.empty}</p> : null}
+              </div>
+            );
+          }
+          const suitePassed = suite.items.filter(
+            (item) => item.status === 'done',
+          ).length;
+          const suiteFailed = suite.items.filter(
+            (item) => item.status === 'failed',
+          ).length;
+          return (
+            <TestSuite key={suite.name} defaultOpen>
+              <TestSuiteName
+                name={suite.name}
+                stats={
+                  <TestSuiteStats
+                    passed={suitePassed}
+                    failed={suiteFailed}
+                    total={suite.items.length}
+                  />
+                }
+              />
+              <TestSuiteContent>
+                {suite.items.map((item) => (
+                  <Test
+                    key={item.name}
+                    name={item.name}
+                    status={toTestStatus(item.status)}
+                    detail={item.detail}
+                  />
+                ))}
+              </TestSuiteContent>
+            </TestSuite>
+          );
+        })}
+      </TestResultsContent>
+    </TestResults>
+  );
 }
 
 export function PipelineStrip({
@@ -49,44 +147,37 @@ export function PipelineStrip({
   readonly stages: readonly PipelineStage[];
   readonly className?: string;
 }) {
+  const doneCount = stages.filter((stage) => stage.state === 'done').length;
+  const active = stages.some((stage) => stage.state === 'active');
+
   return (
-    <ol
-      aria-label="Delivery pipeline"
-      className={cn(
-        'grid grid-cols-2 gap-2 rounded-lg border border-border-soft bg-card p-3 sm:grid-cols-4',
-        className,
-      )}
-    >
-      {stages.map((stage, index) => (
-        <li
-          key={stage.id}
-          className={cn(
-            'relative flex items-start gap-2.5 rounded-md px-2 py-1.5',
-            stage.state === 'active' && 'bg-warning-soft/35',
-            stage.state === 'failed' && 'bg-destructive-soft/35',
-          )}
+    <Plan defaultOpen isStreaming={active} className={className}>
+      <PlanHeader>
+        <PlanTitle>Delivery pipeline</PlanTitle>
+        <PlanAction>
+          <Badge tone={active ? 'warning' : 'idle'}>
+            {doneCount}/{stages.length}
+          </Badge>
+          <PlanTrigger />
+        </PlanAction>
+      </PlanHeader>
+      <PlanContent>
+        <ol
+          aria-label="Delivery pipeline"
+          className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4"
         >
-          <div className="mt-0.5 shrink-0">
-            <StageGlyph state={stage.state} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-micro font-mono text-muted-foreground tabular-nums">
-                {index + 1}.
-              </span>
-              <span className="text-caption font-semibold text-foreground">
-                {stage.label}
-              </span>
-            </div>
-            {stage.detail ? (
-              <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {stage.detail}
-              </p>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
+          {stages.map((stage, index) => (
+            <PlanStep
+              key={stage.id}
+              index={index + 1}
+              title={stage.label}
+              detail={stage.detail}
+              status={stage.state}
+            />
+          ))}
+        </ol>
+      </PlanContent>
+    </Plan>
   );
 }
 
