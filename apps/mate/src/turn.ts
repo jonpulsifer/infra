@@ -291,7 +291,11 @@ export class TurnTranslator {
         return;
       case 'tool_execution_end': {
         const known = this.tools.get(event.toolCallId);
-        const result = event.entry?.model?.[0];
+        const result = event.entry?.model?.find(
+          (message) =>
+            message.role === 'toolResult' &&
+            message.toolCallId === event.toolCallId,
+        );
         const isError =
           event.result?.isError ??
           (result?.role !== 'toolResult' || result.isError);
@@ -303,6 +307,9 @@ export class TurnTranslator {
             this.seeded.get(event.toolCallId) ??
             toolTitle(event.toolName, undefined),
           state: isError ? 'error' : 'complete',
+          ...(isError && result?.role === 'toolResult'
+            ? { diagnostic: toolFailureDiagnostic(result.content) }
+            : {}),
         });
         return;
       }
@@ -441,4 +448,24 @@ export class TurnTranslator {
   private send(update: Update): void {
     if (!this.stopped) this.sink.update(update);
   }
+}
+
+function toolFailureDiagnostic(
+  content: readonly { type: string; text?: string }[],
+): string {
+  const text = content.map((block) => block.text ?? '').join('\n');
+  if (text.includes('was interrupted and may have partially run')) {
+    return 'The tool was interrupted and may have partially run. Check its effects before retrying.';
+  }
+  const exit = /\bexit(?:ed with)? (?:code|status)[: ]+(\d{1,3})\b/i.exec(
+    text,
+  )?.[1];
+  if (exit) return `Process exited with code ${exit}.`;
+  const error =
+    /^(Error|TypeError|RangeError|ReferenceError|SyntaxError|TimeoutError|AbortError):/m.exec(
+      text,
+    )?.[1];
+  if (error)
+    return `${error}: the tool failed. Raw output is not shown in chat.`;
+  return 'The tool failed. Raw output is not shown in chat.';
 }

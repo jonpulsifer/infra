@@ -315,6 +315,7 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     ALTER TABLE mate_web_messages ADD COLUMN author_name TEXT NULL;
     ALTER TABLE mate_web_messages ADD COLUMN kind TEXT NULL`,
   ],
+  [21, 'ALTER TABLE mate_threads ADD COLUMN effort TEXT'],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -356,6 +357,7 @@ interface Row {
   turn_resumes: number | null;
   profile: string | null;
   model: string | null;
+  effort: ThreadRow['effort'] | null;
   topic: ThreadTopic | null;
   person: string | null;
   visibility?: string | null;
@@ -411,6 +413,7 @@ function toRow(row: Row): ThreadRow {
     turn,
     profile: row.profile ?? DEFAULT_PROFILE,
     model: row.model,
+    ...(row.effort ? { effort: row.effort } : {}),
     ...(row.topic ? { topic: row.topic } : {}),
     person: row.person,
     visibility: asVisibility(row.visibility),
@@ -482,6 +485,7 @@ export class PostgresThreadStore implements ThreadStore {
     person: string,
     model: string | null = null,
     opts?: {
+      readonly effort?: ThreadRow['effort'];
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
     },
@@ -492,9 +496,9 @@ export class PostgresThreadStore implements ThreadStore {
     const spaceId = opts?.spaceId ?? null;
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, model, visibility, space_id, created_at, updated_at)
+        session_id, profile, person, model, effort, visibility, space_id, created_at, updated_at)
       VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
-        ${key}, ${profile}, ${person}, ${model}, ${visibility}, ${spaceId}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${model}, ${opts?.effort ?? null}, ${visibility}, ${spaceId}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
     `;
@@ -637,6 +641,7 @@ export class MemoryThreadStore implements ThreadStore {
     person: string,
     model: string | null = null,
     opts?: {
+      readonly effort?: ThreadRow['effort'];
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
     },
@@ -656,6 +661,7 @@ export class MemoryThreadStore implements ThreadStore {
       turn: null,
       profile,
       model,
+      ...(opts?.effort ? { effort: opts.effort } : {}),
       person,
       visibility: opts?.visibility ?? 'private',
       spaceId: opts?.spaceId ?? null,

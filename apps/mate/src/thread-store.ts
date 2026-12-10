@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { SandboxGoneReason } from './lease.ts';
 import type { MessageRef, SurfaceName, ThreadRef } from './surface.ts';
 import type { ThreadTopic } from './thread-topic.ts';
@@ -49,6 +50,7 @@ export interface ThreadRow {
   readonly profile: string;
   readonly topic?: ThreadTopic;
   readonly model: string | null;
+  readonly effort?: ModelThinkingLevel;
   readonly person: string | null;
   readonly visibility?: ThreadVisibility;
   readonly spaceId?: SpaceId | null;
@@ -87,6 +89,7 @@ export interface ThreadStore {
     person: string,
     model?: string | null,
     opts?: {
+      readonly effort?: ModelThinkingLevel;
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
     },
