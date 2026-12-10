@@ -385,9 +385,9 @@ describe('the overrides', () => {
     }
     expect(custodian.overrides(custodian.grants)).toBe(fallback);
 
-    const resolved = operator.overrides(operator.grants, 'clanky-bot[bot]');
-    expect(resolved).toContain('pull requests you opened as clanky-bot[bot]');
-    expect(resolved).toContain('Commits are authored as clanky-bot[bot]');
+    const resolved = operator.overrides(operator.grants, 'jonpulsifer[bot]');
+    expect(resolved).toContain('pull requests you opened as jonpulsifer[bot]');
+    expect(resolved).toContain('Commits are authored as jonpulsifer[bot]');
 
     const custom = operator.overrides(operator.grants, 'my-bot[bot]');
     expect(custom).toContain('pull requests you opened as my-bot[bot]');
@@ -456,7 +456,7 @@ describe('the overrides', () => {
   test("investigator's grant nothing", () => {
     const text = investigator.overrides(investigator.grants);
     expect(text).toContain('You are read-only');
-    expect(text).not.toContain('clanky-bot[bot]');
+    expect(text).not.toContain('jonpulsifer[bot]');
     expect(text).not.toContain('atlantis apply');
     expect(text).not.toContain('cluster-admin');
   });

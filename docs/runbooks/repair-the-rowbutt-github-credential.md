@@ -3,7 +3,7 @@ title: Repair the Rowbutt GitHub credential
 description: Check, resync, rotate and replace the GitHub App credential that Rowbutt's sandboxes push with.
 ---
 
-This runbook repairs the GitHub credential of [Rowbutt](../apps/mate.md). mate, the process that runs Rowbutt, makes a GitHub token for each turn (one prompt and the agent's answer) from the private key of the `clanky-bot` GitHub App. Use it when `MateGitHubCredentialBroken` or `MateGitHubTokenMintFailing` fires, or when a sandbox cannot push.
+This runbook repairs the GitHub credential of [Rowbutt](../apps/mate.md). mate, the process that runs Rowbutt, makes a GitHub token for each turn (one prompt and the agent's answer) from the private key of the `jonpulsifer` GitHub App. Use it when `MateGitHubCredentialBroken` or `MateGitHubTokenMintFailing` fires, or when a sandbox cannot push.
 
 > [!WARNING]
 > This runbook changes the GitHub App, the 1Password item and an ExternalSecret annotation by hand. It is an exception to the GitOps rule because git does not hold the private key or the App settings. Do not edit the `mate-github-app` Secret. External Secrets overwrites it within the hour.
@@ -25,7 +25,7 @@ mate tests the key at start and every 15 minutes.
    kubectl --context offsite -n mate logs deploy/mate | grep -i -E 'github|credentials' | tail -5
    ```
 
-   Result: The log shows `github app ready`, with the login `clanky-bot[bot]` and a future `expiresAt`.
+   Result: The log shows `github app ready`, with the login `jonpulsifer[bot]` and a future `expiresAt`.
 
 2. Read the ExternalSecret status.
 
@@ -66,7 +66,7 @@ Do this procedure to apply a 1Password change now. Reloader, a controller that r
 
 ## Rotate the private key
 
-1. In GitHub, open Settings > Developer settings > GitHub Apps > `clanky-bot`.
+1. In GitHub, open Settings > Developer settings > GitHub Apps > `jonpulsifer`.
 2. Select Generate a private key.
 
    Result: The browser downloads a `.pem` file. The old key stays valid.
@@ -94,7 +94,7 @@ Do this procedure to apply a 1Password change now. Reloader, a controller that r
 
 ## Replace the App
 
-If the `clanky-bot` App is deleted or unusable, do this procedure. `<slug>` is the name of the new App in its URL.
+If the `jonpulsifer` App is deleted or unusable, do this procedure. `<slug>` is the name of the new App in its URL.
 
 1. In Settings > Developer settings > GitHub Apps, create an App with no webhook.
 2. Give it these repository permissions: Contents read and write, Pull requests read and write, Actions read-only.
@@ -103,8 +103,8 @@ If the `clanky-bot` App is deleted or unusable, do this procedure. `<slug>` is t
 5. Open a pull request that sets these values (mate resolves the App's `<slug>[bot]` login and noreply address from GitHub automatically):
 
    - `MATE_GITHUB_APP_ID` in `clusters/offsite/apps/mate/deployment.yaml`: the App ID
-   - `clanky-bot[bot]` in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego`: `<slug>[bot]`
-   - `clanky-bot[bot]` in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`: `<slug>[bot]`
+   - `jonpulsifer[bot]` in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego`: `<slug>[bot]`
+   - `jonpulsifer[bot]` in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`: `<slug>[bot]`
 
 > [!CAUTION]
 > mate cannot make tokens from step 6 until it restarts with the new App ID.

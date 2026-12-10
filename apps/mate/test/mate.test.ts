@@ -483,7 +483,7 @@ describe('a degraded start', () => {
 
   test.each([
     ['an unreadable key', '5027196', 'no such file'],
-    ['an App id that is not a number', 'clanky-bot', 'not a numeric app id'],
+    ['an App id that is not a number', 'jonpulsifer', 'not a numeric app id'],
   ])('runs without the GitHub App given %s', async (_, appId, error) => {
     const one = await boot({
       config: {

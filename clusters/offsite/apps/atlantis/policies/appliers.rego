@@ -4,7 +4,7 @@ import rego.v1
 
 atlantis_appliers := {
     "jonpulsifer",
-    "clanky-bot[bot]",
+    "jonpulsifer[bot]",
 }
 
 allowed if input.user in atlantis_appliers

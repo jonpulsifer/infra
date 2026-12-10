@@ -5,7 +5,7 @@ import rego.v1
 atlantis_users := {
     "jonpulsifer",
     "jonpulsifer[bot]",
-    "clanky-bot[bot]",
+    "homelab-ng[bot]",
     "renovate[bot]",
     "dependabot[bot]",
     "github-actions[bot]",
