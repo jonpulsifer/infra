@@ -1,83 +1,47 @@
 import {
-  ChevronDown,
-  ChevronRight,
+  Check,
+  Copy,
   ExternalLink,
   PanelRightOpen,
+  Sparkles,
 } from 'lucide-react';
-import { Children, isValidElement, type ReactNode, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { type ReactNode, useState } from 'react';
+import { ConversationEmptyState } from '../../ui/ai-elements/conversation.tsx';
+import {
+  Message as AIMessage,
+  MessageAction,
+  MessageActions,
+  MessageContent,
+  MessageResponse,
+  MessageToolbar,
+} from '../../ui/ai-elements/message.tsx';
+import {
+  Reasoning,
+  ReasoningContent,
+  ReasoningTrigger,
+} from '../../ui/ai-elements/reasoning.tsx';
+import { Shimmer } from '../../ui/ai-elements/shimmer.tsx';
+import {
+  Source,
+  Sources,
+  SourcesContent,
+  SourcesTrigger,
+} from '../../ui/ai-elements/sources.tsx';
+import {
+  Tool,
+  ToolContent,
+  ToolHeader,
+  ToolOutput,
+  type ToolState,
+} from '../../ui/ai-elements/tool.tsx';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../../ui/collapsible.tsx';
-import { CopyButton } from '../../ui/copy.tsx';
 import { cn } from '../../ui/utils.ts';
 import { lifecycleSection, turnActivity } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
-
-function codeTextFrom(children: ReactNode): {
-  readonly language: string;
-  readonly code: string;
-} {
-  for (const child of Children.toArray(children)) {
-    if (!isValidElement<{ className?: string; children?: ReactNode }>(child)) {
-      continue;
-    }
-    const cls = child.props.className ?? '';
-    const match = /language-([^\s]+)/.exec(cls);
-    const raw = Children.toArray(child.props.children)
-      .map((item) => (typeof item === 'string' ? item : ''))
-      .join('');
-    return {
-      language: match?.[1] ?? 'text',
-      code: raw.replace(/\n$/, ''),
-    };
-  }
-  return { language: 'text', code: '' };
-}
-
-function CodeBlock({ children }: { readonly children?: ReactNode }) {
-  const { language, code } = codeTextFrom(children);
-  return (
-    <div className="my-3 overflow-hidden rounded-sm border border-border bg-terminal text-terminal-ink">
-      <div className="flex items-center justify-between border-b border-border/60 px-3 py-1.5 font-mono text-caption text-terminal-dim">
-        <span>{language}</span>
-        <CopyButton value={code} label={`${language} snippet`} />
-      </div>
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-        {children}
-      </pre>
-    </div>
-  );
-}
-
-function MarkdownBody({ text }: { readonly text: string }) {
-  return (
-    <div className="prose-kthx min-w-0 break-words text-base leading-7 text-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-sm [&_code]:bg-secondary [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.85em] [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-secondary/60 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
-}
 
 function ActivitySection({
   title,
@@ -89,10 +53,12 @@ function ActivitySection({
   return (
     <section
       aria-label={title}
-      className="mb-2 rounded-sm border border-border bg-secondary/40 px-3 py-2"
+      className="mb-2 rounded-lg border border-border-soft bg-secondary/40 px-3.5 py-2.5"
     >
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      {children}
+      <h3 className="text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+        {title}
+      </h3>
+      <div className="mt-1.5 flex flex-col gap-1.5">{children}</div>
     </section>
   );
 }
@@ -122,6 +88,14 @@ function CallStatus({
   );
 }
 
+function phaseToolState(calls: readonly ToolCall[]): ToolState {
+  if (calls.some((call) => call.state === 'error')) return 'output-error';
+  if (calls.some((call) => call.state === 'in_progress')) {
+    return 'input-available';
+  }
+  return 'output-available';
+}
+
 function ToolActivity({
   tools,
   live,
@@ -131,7 +105,7 @@ function ToolActivity({
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
   return (
-    <>
+    <div className="flex w-full flex-col gap-2">
       {(
         [
           ['Infrastructure', infrastructure],
@@ -156,84 +130,71 @@ function ToolActivity({
           ),
       )}
       {phases.length > 0 && (
-        <ActivitySection title="Steps">
-          <ol className={cn('mt-1', live && 'border-l border-primary/40 pl-3')}>
-            {phases.map(({ label, calls }, index) => (
-              <li
-                key={calls[0]?.id}
-                className="border-t border-border/60 py-1.5"
-              >
-                <details>
-                  <summary className="cursor-pointer text-sm text-foreground">
-                    {live && <>{index + 1}. </>}
-                    {label}
-                    <span className="mx-2 text-caption text-muted-foreground">
-                      {calls.length} {calls.length === 1 ? 'call' : 'calls'}
-                    </span>
-                    <CallStatus calls={calls} live={live} />
-                    {live &&
-                      calls.every((call) => call.state === 'complete') && (
-                        <Badge tone="success">Done</Badge>
-                      )}
-                  </summary>
-                  <ul className="space-y-1 pl-4 pt-1 font-mono text-xs text-muted-foreground">
-                    {calls.map((call) => (
-                      <li
-                        key={call.id}
-                        className="flex flex-wrap items-baseline gap-x-2"
-                      >
-                        <span className="min-w-0 break-all">{call.title}</span>
-                        <CallStatus calls={[call]} live={live} />
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            ))}
-          </ol>
-        </ActivitySection>
+        <div className="flex flex-col gap-1.5">
+          {phases.map(({ label, calls }, index) => (
+            <Tool key={calls[0]?.id ?? `${label}-${index}`} defaultOpen={live}>
+              <ToolHeader
+                title={live ? `${index + 1}. ${label}` : label}
+                state={phaseToolState(calls)}
+                summary={`${calls.length} ${calls.length === 1 ? 'call' : 'calls'}`}
+              />
+              <ToolContent>
+                <ToolOutput
+                  output={
+                    <ul className="space-y-1.5 font-mono text-caption text-muted-foreground">
+                      {calls.map((call) => (
+                        <li
+                          key={call.id}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="min-w-0 break-all text-foreground">
+                            {call.title}
+                          </span>
+                          <CallStatus calls={[call]} live={live} />
+                        </li>
+                      ))}
+                    </ul>
+                  }
+                />
+              </ToolContent>
+            </Tool>
+          ))}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
 function StepSummary({ steps }: { readonly steps: readonly string[] }) {
   const models = steps.filter((s) => s.startsWith('Model: '));
   const detail = steps.filter((s) => !s.startsWith('Model: '));
-  const [open, setOpen] = useState(false);
 
   if (models.length === 0 && detail.length === 0) return null;
 
   return (
-    <div className="mt-2 flex flex-col gap-1 font-mono text-caption text-muted-foreground">
+    <div className="mt-1 flex w-full flex-col gap-1.5">
       {models.length > 0 && (
-        <p>{models.join(' → ').replaceAll(' → Model: ', ' → ')}</p>
+        <p className="font-mono text-caption text-muted-foreground">
+          {models.join(' → ').replaceAll(' → Model: ', ' → ')}
+        </p>
       )}
-      {detail.length === 1 && <p>{detail[0]}</p>}
+      {detail.length === 1 && (
+        <p className="font-mono text-caption text-muted-foreground">
+          {detail[0]}
+        </p>
+      )}
       {detail.length > 1 && (
-        <Collapsible open={open} onOpenChange={setOpen}>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-left hover:text-foreground"
-            >
-              {open ? (
-                <ChevronDown aria-hidden="true" className="size-3" />
-              ) : (
-                <ChevronRight aria-hidden="true" className="size-3" />
-              )}
-              <span>{detail.at(-1)}</span>
-              <span className="text-subtle">({detail.length} steps)</span>
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 pl-4">
-            <ol className="flex list-decimal flex-col gap-0.5 pl-4">
-              {detail.slice(0, -1).map((step, index) => (
-                <li key={index}>{step}</li>
-              ))}
-            </ol>
-          </CollapsibleContent>
-        </Collapsible>
+        <Reasoning>
+          <ReasoningTrigger
+            label={`${detail.at(-1)} (${detail.length} steps)`}
+          />
+          <ReasoningContent>
+            {detail
+              .slice(0, -1)
+              .map((step, index) => `${index + 1}. ${step}`)
+              .join('\n')}
+          </ReasoningContent>
+        </Reasoning>
       )}
     </div>
   );
@@ -253,17 +214,17 @@ function ReferenceChips({
   const kthxRefs = refs.filter((ref) => ref.provider === 'kthx');
   const otherRefs = refs.filter((ref) => ref.provider !== 'kthx');
   return (
-    <div className="mt-2 space-y-2">
+    <div className="mt-1 space-y-2">
       {kthxRefs.map((ref) => {
         const bound = artifacts?.find((a) => a.site === ref.label);
         return (
           <div
             key={ref.href}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-accent-line bg-accent-soft/60 px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent-line bg-accent-soft/60 px-3.5 py-2.5 shadow-xs"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-xs font-semibold text-foreground">
+                <span className="truncate text-caption font-semibold text-foreground">
                   {bound?.title || ref.label}
                 </span>
                 {bound && <Badge tone="idle">v{bound.version}</Badge>}
@@ -289,10 +250,9 @@ function ReferenceChips({
               {onOpenArtifact && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   variant="default"
                   onClick={() => onOpenArtifact(ref.label)}
-                  className="h-7 px-2 text-xs"
                 >
                   <PanelRightOpen aria-hidden="true" className="size-3.5" />
                   Open in Workbench
@@ -302,7 +262,7 @@ function ReferenceChips({
                 href={bound?.url ?? ref.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-2 font-mono text-[11px] text-foreground hover:border-primary"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 font-mono text-[11px] text-foreground transition-colors hover:border-primary"
               >
                 <ExternalLink aria-hidden="true" className="size-3" />
               </a>
@@ -311,21 +271,18 @@ function ReferenceChips({
         );
       })}
       {otherRefs.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {otherRefs.map((ref) => (
-            <a
-              key={ref.href}
-              href={ref.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-secondary/70 px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary"
-            >
-              <span className="text-muted-foreground">{ref.provider}</span>
-              <span>{ref.label}</span>
-              <ExternalLink aria-hidden="true" className="size-3" />
-            </a>
-          ))}
-        </div>
+        <Sources defaultOpen>
+          <SourcesTrigger count={otherRefs.length} />
+          <SourcesContent>
+            {otherRefs.map((ref) => (
+              <Source
+                key={ref.href}
+                href={ref.href}
+                title={`${ref.provider}: ${ref.label}`}
+              />
+            ))}
+          </SourcesContent>
+        </Sources>
       )}
     </div>
   );
@@ -334,19 +291,45 @@ function ReferenceChips({
 function OutcomeBadge({ outcome }: { readonly outcome: Outcome | null }) {
   if (outcome === 'stopped') {
     return (
-      <div className="mt-2">
+      <div className="mt-1">
         <Badge tone="warning">Stopped</Badge>
       </div>
     );
   }
   if (outcome === 'failed') {
     return (
-      <div className="mt-2">
-        <Badge tone="destructive">This turn failed</Badge>
-      </div>
+      <Alert variant="destructive" className="mt-1 py-2">
+        <AlertTitle className="text-caption">This turn failed</AlertTitle>
+      </Alert>
     );
   }
   return null;
+}
+
+function CopyTextAction({ text }: { readonly text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {}
+  };
+
+  return (
+    <MessageAction
+      label={copied ? 'Copied response' : 'Copy response'}
+      tooltip={copied ? 'Copied' : 'Copy'}
+      onClick={() => void copy()}
+    >
+      {copied ? (
+        <Check className="size-3.5 text-success" />
+      ) : (
+        <Copy className="size-3.5" />
+      )}
+    </MessageAction>
+  );
 }
 
 function UserBubble({
@@ -361,29 +344,29 @@ function UserBubble({
   const speaker = message.authorName || message.author;
   const isNote = message.kind === 'note';
   return (
-    <article className="flex justify-end">
-      <div
+    <AIMessage from="user">
+      <MessageContent
+        from="user"
         className={cn(
-          'max-w-[82%] rounded-2xl border px-4 py-3 text-base text-foreground',
           isNote
-            ? 'border-border bg-secondary/70'
+            ? 'border-border bg-secondary/75'
             : 'border-accent-line bg-accent-soft',
         )}
       >
         {(showAuthor || isNote || message.authorName) && speaker && (
-          <div className="mb-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
             <span className="font-semibold text-foreground">{speaker}</span>
             {isNote && <Badge tone="idle">Note</Badge>}
           </div>
         )}
         {message.imageName && (
-          <div className="mb-1.5">
+          <div className="flex flex-col gap-1.5">
             {threadId && (
               <img
                 src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
                 alt={message.imageName}
                 loading="lazy"
-                className="mb-1 max-h-72 max-w-full rounded-sm object-contain"
+                className="max-h-72 max-w-full rounded-md object-contain"
               />
             )}
             <Badge tone="accent">{message.imageName}</Badge>
@@ -395,8 +378,8 @@ function UserBubble({
           </p>
         )}
         <ReferenceChips text={message.text} />
-      </div>
-    </article>
+      </MessageContent>
+    </AIMessage>
   );
 }
 
@@ -418,15 +401,15 @@ function AssistantTurn({
   readonly onOpenArtifact?: (site: string) => void;
 }) {
   return (
-    <article className="min-w-0 max-w-3xl">
+    <AIMessage from="assistant" className="max-w-3xl">
       <ToolActivity tools={tools} live={status !== null} />
-      {text ? (
-        <MarkdownBody text={text} />
-      ) : status ? null : (
-        <p className="font-mono text-caption text-muted-foreground">
-          Thinking…
-        </p>
-      )}
+      <MessageContent from="assistant">
+        {text ? (
+          <MessageResponse>{text}</MessageResponse>
+        ) : status ? null : (
+          <Shimmer className="font-mono text-caption">Thinking…</Shimmer>
+        )}
+      </MessageContent>
       {text && (
         <ReferenceChips
           text={text}
@@ -437,15 +420,22 @@ function AssistantTurn({
       {status && (
         <p
           aria-live="polite"
-          className="mt-1.5 flex items-center gap-2 font-mono text-caption text-muted-foreground"
+          className="mt-1 flex items-center gap-2 font-mono text-caption text-muted-foreground"
         >
           <Dot pulse className="text-warning" />
-          <span>{status}</span>
+          <Shimmer duration={1.5}>{status}</Shimmer>
         </p>
       )}
       <StepSummary steps={steps} />
+      {text && !status ? (
+        <MessageToolbar>
+          <MessageActions>
+            <CopyTextAction text={text} />
+          </MessageActions>
+        </MessageToolbar>
+      ) : null}
       <OutcomeBadge outcome={outcome} />
-    </article>
+    </AIMessage>
   );
 }
 
@@ -462,7 +452,7 @@ function NoticeRow({ message }: { readonly message: Message }) {
   return (
     <div
       role="note"
-      className="mx-auto max-w-xl rounded-sm border border-border bg-secondary/50 px-3 py-1.5 text-center font-mono text-caption text-muted-foreground"
+      className="mx-auto max-w-xl rounded-full border border-border-soft bg-secondary/55 px-4 py-1.5 text-center font-mono text-caption text-muted-foreground"
     >
       {message.text}
     </div>
@@ -488,19 +478,20 @@ export function MessageList({
 
   if (messages.length === 0 && !turn && !awaiting) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-        <h2 className="text-4xl font-semibold sm:text-5xl tracking-tight text-foreground">
-          {emptyLabel}
-        </h2>
-        <p className="mt-4 max-w-md text-base text-muted-foreground">
-          Start with a question, a rough idea, or something you want to make.
-        </p>
-      </div>
+      <ConversationEmptyState
+        icon={<Sparkles className="size-7 text-primary" />}
+        title={
+          <span className="text-3xl tracking-tight sm:text-4xl">
+            {emptyLabel}
+          </span>
+        }
+        description="Start with a question, a rough idea, or something you want to make."
+      />
     );
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {messages.map((message) => {
         if (message.role === 'user') {
           return (
@@ -542,16 +533,13 @@ export function MessageList({
       {!turn && awaiting && (
         <div className="flex items-center gap-2 font-mono text-caption text-muted-foreground">
           <Dot pulse className="text-warning" />
-          <span>Waiting for mate…</span>
+          <Shimmer>Waiting for mate…</Shimmer>
         </div>
       )}
       {notice && (
-        <div
-          role="status"
-          className="rounded-sm border border-warning/40 bg-warning-soft px-3 py-1.5 font-mono text-caption text-warning"
-        >
-          {notice}
-        </div>
+        <Alert variant="warning" role="status" className="py-2 font-mono">
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
       )}
     </div>
   );

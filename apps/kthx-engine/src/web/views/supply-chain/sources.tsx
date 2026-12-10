@@ -1,17 +1,21 @@
-import { PackageOpen } from 'lucide-react';
+import { AlertTriangle, PackageOpen } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
 import {
   DefinitionGrid,
+  ExplorerPageHeader,
+  type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
 import { useRead } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Metric } from '../../ui/metric.tsx';
+import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import { SupplyChainTabs } from './tabs.tsx';
@@ -34,43 +38,55 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
   },
   {
     id: 'app',
-    header: 'App / component',
+    header: 'App',
     sortable: true,
     sortValue: (source) => `${source.app}/${source.component}`,
     cell: (source) => (
-      <span className="truncate">
-        {source.app} <span className="text-muted-foreground">/</span>{' '}
-        {source.component}
-      </span>
+      <div className="min-w-0">
+        <div className="truncate font-semibold text-foreground">
+          {source.app}
+        </div>
+        <div className="truncate font-mono text-caption text-muted-foreground">
+          {source.component}
+        </div>
+      </div>
     ),
   },
   {
-    id: 'origin',
-    header: 'Origin',
+    id: 'kind',
+    header: 'Kind',
     sortable: true,
-    sortValue: (source) => `${source.origin} ${source.repository ?? ''}`,
-    cell: (source) =>
-      source.origin === 'repo' ? (
-        <span className="truncate">{source.repository ?? 'repository'}</span>
-      ) : (
-        <span className="text-muted-foreground">upload</span>
-      ),
+    sortValue: (source) =>
+      `${source.supplied ? 'supplied artifact' : source.origin} ${source.retention}`,
+    cell: (source) => (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={source.supplied ? 'accent' : 'idle'}>
+          {source.supplied ? 'supplied artifact' : source.origin}
+        </Badge>
+        <Badge tone={source.fetchable ? 'success' : 'warning'}>
+          <Dot />
+          {source.retention}
+        </Badge>
+      </div>
+    ),
   },
   {
     id: 'commit',
     header: 'Commit',
-    sortable: true,
-    sortValue: (source) => source.commit ?? '',
-    cell: (source) =>
-      source.commit ? (
-        <Ref
-          value={source.commit}
-          kind="commit"
-          headline={source.commitMessage}
-        />
-      ) : (
-        <span className="text-muted-foreground">none</span>
-      ),
+    cell: (source) => (
+      <div className="min-w-0 max-w-xs">
+        {source.commitMessage ? (
+          <p className="truncate text-body font-medium text-foreground">
+            {source.commitMessage}
+          </p>
+        ) : null}
+        {source.commit ? (
+          <Ref value={source.commit} kind="commit" />
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </div>
+    ),
   },
   {
     id: 'builds',
@@ -82,37 +98,31 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
     cell: (source) => source.builds,
   },
   {
-    id: 'retention',
-    header: 'Retention',
-    sortable: true,
-    sortValue: (source) => source.retention,
-    cell: (source) => (
-      <Badge tone={source.retention === 'durable' ? 'success' : 'idle'}>
-        {source.retention}
-      </Badge>
-    ),
-  },
-  {
-    id: 'fetchable',
-    header: 'Fetchable',
-    sortable: true,
-    sortValue: (source) => (source.fetchable ? 1 : 0),
-    cell: (source) =>
-      source.fetchable ? (
-        <span className="text-muted-foreground">yes</span>
-      ) : (
-        <Badge tone="warning">unfetchable</Badge>
-      ),
-  },
-  {
-    id: 'age',
-    header: 'Staged',
+    id: 'at',
+    header: 'At',
     align: 'end',
     sortable: true,
     sortValue: (source) => source.at,
-    cell: (source) => (
-      <Timestamp at={source.at} className="font-mono text-muted-foreground" />
-    ),
+    cell: (source) => <Timestamp at={source.at} />,
+  },
+];
+
+const LANES: readonly FilterLane<SourceListItem>[] = [
+  { id: 'all', label: 'All', matches: () => true },
+  {
+    id: 'durable',
+    label: 'Durable',
+    matches: (source) => source.retention === 'durable' && source.fetchable,
+  },
+  {
+    id: 'warnings',
+    label: 'Unfetchable',
+    matches: (source) => !source.fetchable,
+  },
+  {
+    id: 'supplied',
+    label: 'Supplied',
+    matches: (source) => source.supplied,
   },
 ];
 
@@ -125,112 +135,165 @@ export function SourceLedger({
   readonly limit: number;
   readonly onNavigate: (path: string) => void;
 }) {
+  const durable = sources.filter(
+    (source) => source.retention === 'durable' && source.fetchable,
+  ).length;
+  const warnings = sources.filter((source) => !source.fetchable).length;
+  const supplied = sources.filter((source) => source.supplied).length;
+  const totalBuilds = sources.reduce((sum, source) => sum + source.builds, 0);
+
   return (
-    <Page>
-      <SupplyChainTabs current="sources" onNavigate={onNavigate} />
-      <PageHeader
-        eyebrow="Source ledger"
+    <Page width="wide" className="gap-5">
+      <ExplorerPageHeader
+        eyebrow="Supply chain / Sources"
         title="Sources"
-        description="Every immutable bundle staged before a builder could fetch it, newest first. A Source plus a Build is an Artifact; the one Source that deploys as-is is an uploaded archive of finished output."
+        description="Distinct archive and supplied digests seen across builds. A Source stays immutable while the Builds that consume it record execution details."
       />
+      <SupplyChainTabs
+        current="sources"
+        counts={{ sources: sources.length }}
+        onNavigate={onNavigate}
+      />
+
+      {sources.length > 0 ? (
+        <section
+          aria-label="Source posture"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Metric
+            label="Durable"
+            value={durable}
+            tone={durable > 0 ? 'success' : 'idle'}
+            footnote="Fetchable by any builder"
+          />
+          <Metric
+            label="Unfetchable"
+            value={warnings}
+            tone={warnings > 0 ? 'warning' : 'idle'}
+            footnote={
+              warnings > 0
+                ? 'No builder can fetch this'
+                : 'All sources readable'
+            }
+          />
+          <Metric
+            label="Supplied"
+            value={supplied}
+            tone="idle"
+            footnote="Uploaded finished outputs"
+          />
+          <Metric
+            label="Total builds"
+            value={totalBuilds}
+            tone="idle"
+            footnote={`Across ${sources.length} loaded Sources`}
+          />
+        </section>
+      ) : null}
+
       <LedgerExplorer
         columns={COLUMNS}
         rows={sources}
-        rowKey={(source) => source.digest}
-        rowSearch={(source) =>
-          `${source.digest} ${source.app} ${source.component} ${source.origin} ${source.repository ?? ''} ${source.commit ?? ''} ${source.location ?? ''} ${source.retention} ${source.fetchable ? 'fetchable' : 'unfetchable'} ${source.commitMessage ?? ''} ${source.commitAuthor ?? ''}`
+        rowKey={(source) =>
+          `source:${source.digest}:${source.app}:${source.component}`
         }
-        filterPlaceholder={`Filter ${sources.length} Sources…`}
-        caption="Sources, newest first"
-        inspectorLabel={(source) => `Source ${shortDigest(source.digest)}`}
+        rowSearch={(source) =>
+          `${source.digest} ${source.app} ${source.component} ${source.origin} ${source.retention} ${source.commit} ${source.repository ?? ''} ${source.commitMessage ?? ''}`
+        }
+        filterPlaceholder="Filter Sources by digest, app, repo or commit…"
+        caption="Source ledger"
+        lanes={LANES}
         empty={
-          <EmptyState icon={<PackageOpen />} title="Nothing has been staged.">
-            Uploading an archive or connecting a repository is what stages the
-            first Source.
+          <EmptyState
+            icon={<PackageOpen />}
+            title="No Sources yet."
+            action={
+              <Button variant="outline" onClick={() => onNavigate('/apps')}>
+                Open Apps
+              </Button>
+            }
+          >
+            Sources appear as soon as an App builds or uploads an artifact.
           </EmptyState>
         }
+        inspectorLabel={(source) => `Source ${shortDigest(source.digest)}`}
         renderInspector={(source) => (
-          <>
-            <Eyebrow>Source / {shortDigest(source.digest)}</Eyebrow>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h2 className="text-title font-semibold tracking-tight">
-                {source.app} / {source.component}
-              </h2>
-              <Badge tone={source.retention === 'durable' ? 'success' : 'idle'}>
-                {source.retention}
-              </Badge>
-              {source.supplied ? (
-                <Badge tone="accent">supplied artifact</Badge>
-              ) : null}
-              {!source.fetchable ? (
-                <Badge tone="warning">no builder can fetch this</Badge>
-              ) : null}
+          <div>
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <Eyebrow>Source / {shortDigest(source.digest)}</Eyebrow>
+                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                  {source.app} / {source.component}
+                </h2>
+                {source.commitMessage ? (
+                  <p className="mt-1 text-body text-muted-foreground">
+                    {source.commitMessage}
+                  </p>
+                ) : null}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Badge tone={source.supplied ? 'accent' : 'idle'}>
+                  {source.supplied ? 'supplied artifact' : source.origin}
+                </Badge>
+                <Badge tone={source.fetchable ? 'success' : 'warning'}>
+                  <Dot />
+                  {source.retention}
+                </Badge>
+              </div>
             </div>
-            <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
-              {source.origin === 'repo'
-                ? `Fetched once from ${source.repository ?? 'its repository'} and staged whole.`
-                : 'Uploaded and staged whole.'}{' '}
-              {source.supplied
-                ? 'It is finished output: no builder ran over it, and it deploys as it stands.'
-                : 'Every Build dispatched from it was handed these exact bytes.'}
-            </p>
+
+            {!source.fetchable ? (
+              <Alert variant="warning" className="mt-4">
+                <AlertTriangle aria-hidden="true" />
+                <AlertTitle>Source cannot be fetched</AlertTitle>
+                <AlertDescription>
+                  No remote store is reachable or configured, so no builder can
+                  fetch this Source right now.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             <DefinitionGrid
               entries={[
                 {
                   label: 'Digest',
                   value: <Ref value={source.digest} kind="digest" />,
                   title: source.digest,
-                  mono: true,
                 },
-                { label: 'Origin', value: source.origin },
                 {
                   label: 'Commit',
                   value: source.commit ? (
                     <Ref value={source.commit} kind="commit" />
                   ) : (
-                    'no commit'
+                    'none'
                   ),
                   title: source.commit ?? undefined,
-                  mono: true,
                 },
-                ...(source.commitMessage
-                  ? [{ label: 'Message', value: source.commitMessage }]
-                  : []),
-                ...(source.commitAuthor
-                  ? [
-                      {
-                        label: 'Author',
-                        value: source.commitAuthoredAt ? (
-                          <>
-                            {source.commitAuthor},{' '}
-                            <Timestamp at={source.commitAuthoredAt} />
-                          </>
-                        ) : (
-                          source.commitAuthor
-                        ),
-                        title: source.commitAuthoredAt ?? undefined,
-                      },
-                    ]
-                  : []),
-                {
-                  label: 'Staged',
-                  value: <Timestamp at={source.at} />,
-                  title: source.at,
-                  mono: true,
-                },
+                { label: 'Origin', value: source.origin },
+                { label: 'Retention', value: source.retention },
                 {
                   label: 'Location',
-                  value: source.location ?? 'none recorded',
-                  mono: true,
+                  value: source.location ?? 'inline / unavailable',
+                  mono: Boolean(source.location),
                 },
-                { label: 'Builds', value: String(source.builds) },
+                { label: 'Builds', value: source.builds, mono: true },
+                {
+                  label: 'Repository',
+                  value: source.repository ?? 'none',
+                  mono: Boolean(source.repository),
+                },
+                {
+                  label: 'Author',
+                  value: source.commitAuthor ?? 'unknown',
+                },
               ]}
             />
+
             <div className="mt-6 flex flex-wrap gap-2">
               <Button
                 onClick={() => onNavigate(`/builds/${source.latestBuildId}`)}
               >
-                Latest Build
+                Open latest Build #{source.latestBuildId}
               </Button>
               <Button
                 variant="outline"
@@ -239,13 +302,14 @@ export function SourceLedger({
                 Open App
               </Button>
             </div>
-          </>
+          </div>
         )}
       />
+
       {sources.length === limit ? (
-        <p className="text-center text-caption text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Showing the newest {limit} Sources. Older ones are reachable from the
-          App they belong to.
+          App or Build that consumed them.
         </p>
       ) : null}
     </Page>

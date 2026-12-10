@@ -63,21 +63,30 @@ function FilterField({
   readonly placeholder: string;
 }) {
   return (
-    <label className="relative block border-b border-border p-3">
+    <label className="relative block min-w-56 flex-1">
       <span className="sr-only">Filter objects</span>
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-6 size-3.5 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
       />
       <input
         type="search"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         placeholder={placeholder}
-        className="h-9 w-full rounded-sm border border-input bg-background pr-3 pl-9 text-body text-foreground placeholder:text-muted-foreground"
+        className={cn(
+          'h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-body text-foreground shadow-xs transition-[color,box-shadow]',
+          'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        )}
       />
     </label>
   );
+}
+
+export interface FilterLane<T> {
+  readonly id: string;
+  readonly label: string;
+  readonly matches: (row: T) => boolean;
 }
 
 function NoMatch({ filter, onClear }: { filter: string; onClear: () => void }) {
@@ -156,16 +165,18 @@ export function ObjectExplorer({
   if (items.length === 0) return <>{empty}</>;
 
   return (
-    <div className="grid overflow-hidden rounded-sm border border-border bg-card shadow-panel md:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+    <div className="grid overflow-hidden rounded-lg border border-border bg-card shadow-xs md:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
       <section
         aria-label="Objects"
         className="min-w-0 border-b border-border md:border-r md:border-b-0"
       >
-        <FilterField
-          value={filter}
-          onChange={setFilter}
-          placeholder={filterPlaceholder}
-        />
+        <div className="border-b border-border p-3">
+          <FilterField
+            value={filter}
+            onChange={setFilter}
+            placeholder={filterPlaceholder}
+          />
+        </div>
         <div
           ref={list}
           className="max-h-[70dvh] overflow-y-auto md:max-h-[calc(70dvh-3.5rem)]"
@@ -258,6 +269,7 @@ export function LedgerExplorer<T>({
   inspectorLabel,
   renderInspector,
   detail = 'inspector',
+  lanes,
 }: {
   readonly columns: readonly Column<T>[];
   readonly rows: readonly T[];
@@ -269,20 +281,66 @@ export function LedgerExplorer<T>({
   readonly inspectorLabel: (row: T) => string;
   readonly renderInspector: (row: T) => ReactNode;
   readonly detail?: 'inspector' | 'inline';
+  readonly lanes?: readonly FilterLane<T>[];
 }) {
   const [filter, setFilter] = useState('');
+  const [laneId, setLaneId] = useState(lanes?.[0]?.id ?? 'all');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState(() =>
     rows[0] ? rowKey(rows[0]) : '',
   );
 
+  const activeLane = lanes?.find((lane) => lane.id === laneId) ?? null;
+
   const visible = useMemo(() => {
     const query = filter.trim().toLocaleLowerCase();
-    if (!query) return rows;
-    return rows.filter((row) =>
-      rowSearch(row).toLocaleLowerCase().includes(query),
-    );
-  }, [filter, rows, rowSearch]);
+    return rows.filter((row) => {
+      if (activeLane && !activeLane.matches(row)) return false;
+      if (!query) return true;
+      return rowSearch(row).toLocaleLowerCase().includes(query);
+    });
+  }, [activeLane, filter, rows, rowSearch]);
+
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2.5 border-b border-border bg-card p-3">
+      <FilterField
+        value={filter}
+        onChange={setFilter}
+        placeholder={filterPlaceholder}
+      />
+      {lanes && lanes.length > 0 ? (
+        <div
+          role="group"
+          aria-label="Quick filters"
+          className="flex flex-wrap items-center gap-1"
+        >
+          {lanes.map((lane) => {
+            const count = rows.filter(lane.matches).length;
+            const active = lane.id === (activeLane?.id ?? laneId);
+            return (
+              <button
+                key={lane.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setLaneId(lane.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors',
+                  active
+                    ? 'border-accent-line bg-accent text-accent-foreground'
+                    : 'border-border-soft bg-secondary/45 text-muted-foreground hover:border-border hover:text-foreground',
+                )}
+              >
+                <span>{lane.label}</span>
+                <span className="font-mono text-micro tabular-nums opacity-80">
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
 
   const selected =
     rows.find((row) => rowKey(row) === selectedKey) ?? visible[0] ?? null;
@@ -296,15 +354,17 @@ export function LedgerExplorer<T>({
     return (
       <section
         aria-label="Objects"
-        className="min-w-0 overflow-hidden rounded-sm border border-border bg-card shadow-panel"
+        className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-xs"
       >
-        <FilterField
-          value={filter}
-          onChange={setFilter}
-          placeholder={filterPlaceholder}
-        />
+        {toolbar}
         {visible.length === 0 ? (
-          <NoMatch filter={filter} onClear={() => setFilter('')} />
+          <NoMatch
+            filter={filter}
+            onClear={() => {
+              setFilter('');
+              if (lanes?.[0]) setLaneId(lanes[0].id);
+            }}
+          />
         ) : (
           <DataTable
             columns={columns}
@@ -327,18 +387,20 @@ export function LedgerExplorer<T>({
   }
 
   return (
-    <div className="grid overflow-hidden rounded-sm border border-border bg-card shadow-panel xl:grid-cols-[minmax(0,1fr)_minmax(320px,26rem)]">
+    <div className="grid overflow-hidden rounded-lg border border-border bg-card shadow-xs xl:grid-cols-[minmax(0,1fr)_minmax(320px,26rem)]">
       <section
         aria-label="Objects"
         className="min-w-0 border-b border-border xl:border-r xl:border-b-0"
       >
-        <FilterField
-          value={filter}
-          onChange={setFilter}
-          placeholder={filterPlaceholder}
-        />
+        {toolbar}
         {visible.length === 0 ? (
-          <NoMatch filter={filter} onClear={() => setFilter('')} />
+          <NoMatch
+            filter={filter}
+            onClear={() => {
+              setFilter('');
+              if (lanes?.[0]) setLaneId(lanes[0].id);
+            }}
+          />
         ) : (
           <div className="max-h-[70dvh] overflow-y-auto">
             <DataTable
@@ -387,7 +449,7 @@ export function DefinitionGrid({
   }[];
 }) {
   return (
-    <dl className="mt-6 grid overflow-hidden rounded-sm border border-border sm:grid-cols-2">
+    <dl className="mt-5 grid overflow-hidden rounded-lg border border-border sm:grid-cols-2">
       {entries.map((entry) => (
         <div
           key={entry.label}

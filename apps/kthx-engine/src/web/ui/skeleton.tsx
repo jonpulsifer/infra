@@ -3,9 +3,10 @@ import { cn } from './utils.ts';
 export function Skeleton({ className }: { className?: string }) {
   return (
     <div
+      data-slot="skeleton"
       aria-hidden="true"
       className={cn(
-        'motion-safe:animate-pulse rounded-sm bg-secondary',
+        'motion-safe:animate-pulse rounded-md bg-secondary',
         'h-4 w-full',
         className,
       )}

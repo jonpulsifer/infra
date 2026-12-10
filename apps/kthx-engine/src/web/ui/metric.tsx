@@ -43,19 +43,24 @@ export function Metric({
     </>
   );
 
-  const frame = 'rounded-sm border border-border bg-card px-4 py-3.5';
+  const frame = 'rounded-lg border border-border bg-card px-4 py-3.5 shadow-xs';
 
   if (!onClick) {
-    return <div className={cn(frame, className)}>{body}</div>;
+    return (
+      <div data-slot="metric" className={cn(frame, className)}>
+        {body}
+      </div>
+    );
   }
 
   return (
     <button
+      data-slot="metric"
       type="button"
       onClick={onClick}
       className={cn(
         frame,
-        'text-start transition-colors hover:border-primary',
+        'text-start transition-colors hover:border-primary/60',
         className,
       )}
     >
