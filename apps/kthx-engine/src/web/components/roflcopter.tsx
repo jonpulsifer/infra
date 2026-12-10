@@ -88,11 +88,11 @@ function useRotor(active: boolean): RotorFrame {
 
 export function Roflcopter({
   flyover: flies = false,
-  parked = false,
+  hover = false,
   className,
 }: {
   readonly flyover?: boolean;
-  readonly parked?: boolean;
+  readonly hover?: boolean;
   readonly className?: string;
 }): ReactNode {
   const [passing, setPassing] = useState(false);
@@ -107,7 +107,7 @@ export function Roflcopter({
     return () => window.removeEventListener(FLYOVER_EVENT, onFlyover);
   }, [flies]);
 
-  const frame = useRotor(parked ? false : flies ? passing : true);
+  const frame = useRotor(!flies || passing);
 
   if (flies) {
     if (!passing) return null;
@@ -125,7 +125,7 @@ export function Roflcopter({
     );
   }
 
-  if (parked) {
+  if (hover) {
     return (
       <div
         aria-hidden="true"
@@ -134,7 +134,7 @@ export function Roflcopter({
         <Art
           frame={frame}
           className={cn(
-            'text-[clamp(18px,3.2vw,36px)] text-foreground opacity-[0.045]',
+            'text-[clamp(18px,3.2vw,36px)] text-foreground opacity-[0.065] motion-safe:animate-copter-hover',
             className,
           )}
         />

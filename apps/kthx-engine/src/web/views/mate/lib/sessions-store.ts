@@ -48,8 +48,6 @@ export function publishMateMe(me: Me): void {
   setState((prev) => ({
     ...prev,
     me,
-    loading: false,
-    unavailable: false,
   }));
 }
 
@@ -92,44 +90,58 @@ export function useRailSessions(enabled = true): SessionsState {
     getServerSnapshot,
   );
 
-  const pollMs = !enabled
-    ? null
-    : snapshot.unavailable
-      ? null
-      : hasActiveSession(snapshot.threads)
-        ? 3_000
-        : 20_000;
+  const polling = enabled && !snapshot.unavailable;
 
   usePoll(
     async (signal) => {
+      if (!polling) return;
+      const me = await api.me();
+      if (!signal.aborted) publishMateMe(me);
+    },
+    polling ? 60_000 : null,
+  );
+
+  usePoll(
+    async (signal) => {
+      if (!polling) return;
       try {
-        const [me, threads] = await Promise.all([api.me(), api.threads()]);
+        const threads = await api.threads('web');
         if (signal.aborted) return;
         setState((prev) => ({
           ...prev,
-          me,
-          threads,
+          threads: [
+            ...threads.filter((item) => !item.source),
+            ...prev.threads.filter((item) => item.source),
+          ],
           loading: false,
           unavailable: false,
         }));
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof ApiError && error.status === 403) {
-          setState((prev) => ({
-            ...prev,
-            loading: false,
-            unavailable: true,
-          }));
-        } else {
-          setState((prev) => ({
-            ...prev,
-            loading: false,
-          }));
-        }
+        setState((prev) => ({
+          ...prev,
+          loading: false,
+          unavailable: error instanceof ApiError && error.status === 403,
+        }));
       }
     },
-    pollMs,
-    [enabled],
+    polling ? (hasActiveSession(snapshot.threads) ? 3_000 : 5_000) : null,
+  );
+
+  usePoll(
+    async (signal) => {
+      if (!polling) return;
+      const threads = await api.threads('external');
+      if (signal.aborted) return;
+      setState((prev) => ({
+        ...prev,
+        threads: [
+          ...prev.threads.filter((item) => !item.source),
+          ...threads.filter((item) => item.source),
+        ],
+      }));
+    },
+    polling ? 20_000 : null,
   );
 
   return snapshot;

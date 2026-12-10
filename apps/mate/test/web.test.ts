@@ -1155,7 +1155,13 @@ test('archive listing bounds platform lookups to the newest interactive rows', a
       { surface: 'slack', channelId: 'C1', id: `${1760000000 + i}.000001` },
       'operator',
     );
-  const listed = await (await r.call('/api/threads')).json();
+  const web = await opened(r, 'hello');
+  const local = await (await r.call('/api/threads?scope=web')).json();
+  expect(local.threads.map((thread: { id: string }) => thread.id)).toEqual([
+    web.id,
+  ]);
+  expect(checked).toBe(0);
+  const listed = await (await r.call('/api/threads?scope=external')).json();
   expect(checked).toBe(25);
   expect(listed.threads).toHaveLength(25);
 });

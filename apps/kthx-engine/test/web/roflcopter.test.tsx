@@ -82,8 +82,9 @@ describe('Roflcopter', () => {
     expect(renderToStaticMarkup(<Roflcopter flyover />)).toBe('');
   });
 
-  test('parked draws the same art, at rest, beside whatever it is given', () => {
-    const markup = renderToStaticMarkup(<Roflcopter parked />);
+  test('the inline hover respects reduced motion', () => {
+    const markup = renderToStaticMarkup(<Roflcopter hover />);
+    expect(markup).toContain('motion-safe:animate-copter-hover');
     expect(markup).toContain('ROFL:ROFL:LOL:ROFL:ROFL');
   });
 });
