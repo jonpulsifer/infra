@@ -1,6 +1,6 @@
 import supplyChainFlow from '../../client/diagrams/supply-chain.svg';
 import { Flow } from '../../components/flow.tsx';
-import { Tabs } from '../../ui/tabs.tsx';
+import { type TabItem, Tabs } from '../../ui/tabs.tsx';
 
 export type SupplyChainTab = 'sources' | 'builds' | 'artifacts';
 
@@ -16,15 +16,23 @@ const TABS = [
 
 export function SupplyChainTabs({
   current,
+  counts,
   onNavigate,
 }: {
   readonly current: SupplyChainTab;
+  readonly counts?: Partial<Record<SupplyChainTab, number>>;
   readonly onNavigate: (path: string) => void;
 }) {
+  const items: TabItem[] = TABS.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    ...(counts?.[tab.id] !== undefined ? { count: counts[tab.id] } : {}),
+  }));
+
   return (
     <Tabs
       label="Supply chain"
-      items={TABS}
+      items={items}
       current={current}
       onSelect={(id) => {
         const tab = TABS.find((candidate) => candidate.id === id);

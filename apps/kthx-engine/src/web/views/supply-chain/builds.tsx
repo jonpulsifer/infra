@@ -1,20 +1,29 @@
+import { AlertTriangle, Clock, Hammer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BuildListItem } from '../../../commands/views.ts';
 import { command, type OutputOf } from '../../client.ts';
 import { Checklist } from '../../components/checklist.tsx';
 import {
   DefinitionGrid,
+  ExplorerPageHeader,
   type ExplorerTone,
+  type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
+import {
+  buildPipelineStages,
+  PipelineStrip,
+} from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Metric } from '../../ui/metric.tsx';
+import { Page } from '../../ui/page.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, mergeLedger, ScreenFailure } from '../screen.tsx';
@@ -29,91 +38,123 @@ export function buildTone(
   return 'accent';
 }
 
+function buildWord(
+  build: Pick<BuildListItem, 'status' | 'dispatchWaitingOn'>,
+): string {
+  if (build.dispatchWaitingOn !== null && build.status === 'PENDING') {
+    return 'waiting';
+  }
+  return build.status.toLowerCase();
+}
+
 const COLUMNS: readonly Column<BuildListItem>[] = [
   {
     id: 'id',
     header: '#',
     mono: true,
-    width: '5.5rem',
     sortable: true,
     sortValue: (build) => build.id,
     cell: (build) => `#${build.id}`,
   },
   {
     id: 'app',
-    header: 'App / component',
+    header: 'App',
     sortable: true,
     sortValue: (build) => `${build.app}/${build.component}`,
     cell: (build) => (
-      <span className="truncate">
-        {build.app} <span className="text-muted-foreground">/</span>{' '}
-        {build.component}
-      </span>
+      <div className="min-w-0">
+        <div className="truncate font-semibold text-foreground">
+          {build.app}
+        </div>
+        <div className="truncate font-mono text-caption text-muted-foreground">
+          {build.component}
+        </div>
+      </div>
     ),
   },
   {
-    id: 'commit',
-    header: 'Commit',
+    id: 'status',
+    header: 'Status',
     sortable: true,
-    sortValue: (build) => build.commit,
+    sortValue: (build) => buildWord(build),
     cell: (build) => (
-      <Ref value={build.commit} kind="commit" headline={build.commitMessage} />
+      <Badge tone={buildTone(build)}>
+        {build.status === 'RUNNING' || build.status === 'PENDING' ? (
+          <Dot pulse />
+        ) : (
+          <Dot />
+        )}
+        {buildWord(build)}
+      </Badge>
     ),
   },
   {
     id: 'runner',
     header: 'Runner',
     sortable: true,
-    sortValue: (build) => build.runner ?? '',
+    sortValue: (build) => build.runner ?? 'supplied',
     cell: (build) =>
-      build.runner ?? (
-        <span className="text-muted-foreground">supplied artifact</span>
-      ),
+      build.runner ?? <span className="text-muted-foreground">supplied</span>,
   },
   {
     id: 'shape',
     header: 'Shape',
     mono: true,
+    sortable: true,
+    sortValue: (build) => build.targetShape,
     cell: (build) => build.targetShape,
   },
   {
     id: 'artifact',
     header: 'Artifact',
     cell: (build) =>
-      build.dispatchWaitingOn !== null ? (
-        <span className="text-warning">{build.dispatchWaitingOn}</span>
-      ) : build.artifactDigest ? (
+      build.artifactDigest ? (
         <Ref value={build.artifactDigest} kind="digest" />
       ) : (
-        <span className="text-muted-foreground">not produced</span>
+        <span className="text-muted-foreground">—</span>
       ),
   },
   {
-    id: 'status',
-    header: 'State',
-    sortable: true,
-    sortValue: (build) => build.status,
+    id: 'commit',
+    header: 'Commit',
     cell: (build) => (
-      <Badge tone={buildTone(build)}>
-        {build.dispatchWaitingOn !== null
-          ? 'waiting'
-          : build.status.toLowerCase()}
-      </Badge>
+      <div className="min-w-0 max-w-xs">
+        {build.commitMessage ? (
+          <p className="truncate text-body font-medium text-foreground">
+            {build.commitMessage}
+          </p>
+        ) : null}
+        <Ref value={build.commit} kind="commit" />
+      </div>
     ),
   },
   {
-    id: 'age',
-    header: 'Created',
+    id: 'at',
+    header: 'At',
     align: 'end',
     sortable: true,
     sortValue: (build) => build.at,
-    cell: (build) => (
-      <Timestamp
-        at={build.at}
-        when={build.when}
-        className="font-mono text-muted-foreground"
-      />
-    ),
+    cell: (build) => <Timestamp at={build.at} when={build.when} />,
+  },
+];
+
+const LANES: readonly FilterLane<BuildListItem>[] = [
+  { id: 'all', label: 'All', matches: () => true },
+  {
+    id: 'active',
+    label: 'Active',
+    matches: (build) =>
+      build.status === 'PENDING' || build.status === 'RUNNING',
+  },
+  {
+    id: 'failed',
+    label: 'Failed',
+    matches: (build) => build.status === 'FAILED',
+  },
+  {
+    id: 'succeeded',
+    label: 'Succeeded',
+    matches: (build) => build.status === 'SUCCEEDED',
   },
 ];
 
@@ -132,101 +173,172 @@ export function BuildLedger({
   readonly loadError?: string | null;
   readonly onLoadMore?: () => void;
 }) {
+  const active = builds.filter(
+    (build) => build.status === 'PENDING' || build.status === 'RUNNING',
+  ).length;
+  const failed = builds.filter((build) => build.status === 'FAILED').length;
+  const succeeded = builds.filter(
+    (build) => build.status === 'SUCCEEDED',
+  ).length;
+  const placed = builds.filter((build) => build.deployId !== null).length;
+
   return (
-    <Page>
-      <SupplyChainTabs current="builds" onNavigate={onNavigate} />
-      <PageHeader
-        eyebrow="Build ledger"
+    <Page width="wide" className="gap-5">
+      <ExplorerPageHeader
+        eyebrow="Supply chain / Builds"
         title="Builds"
-        description="The act between the two nouns: a Source becomes an Artifact here. Placement remains a separate Deploy, with its own state and evidence."
+        description="Build attempts turn Source into a verifiable Artifact. Pick a row to read its pipeline progress, builder, and recorded step log."
       />
+      <SupplyChainTabs
+        current="builds"
+        counts={{ builds: builds.length }}
+        onNavigate={onNavigate}
+      />
+
+      {builds.length > 0 ? (
+        <section
+          aria-label="Build posture"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Metric
+            label="Active"
+            value={active}
+            tone={active > 0 ? 'warning' : 'idle'}
+            footnote="Pending dispatch or building"
+          />
+          <Metric
+            label="Succeeded"
+            value={succeeded}
+            tone={succeeded > 0 ? 'success' : 'idle'}
+            footnote="Produced verifiable output"
+          />
+          <Metric
+            label="Failed"
+            value={failed}
+            tone={failed > 0 ? 'destructive' : 'idle'}
+            footnote={failed > 0 ? 'Inspect failed steps' : 'No build failures'}
+          />
+          <Metric
+            label="Placed"
+            value={placed}
+            tone="idle"
+            footnote={`Across ${builds.length} loaded Builds`}
+          />
+        </section>
+      ) : null}
+
       <LedgerExplorer
         columns={COLUMNS}
         rows={builds}
         rowKey={(build) => `build:${build.id}`}
         rowSearch={(build) =>
-          `${build.id} ${build.app} ${build.component} ${build.commit} ${build.status} ${build.runner ?? ''} ${build.targetShape} ${build.artifactType} ${build.artifactDigest ?? ''} ${build.dispatchWaitingOn ?? ''} ${build.commitMessage ?? ''} ${build.commitAuthor ?? ''}`
+          `${build.id} ${build.app} ${build.component} ${build.commit} ${build.status} ${build.runner ?? ''} ${build.targetShape} ${build.artifactDigest ?? ''} ${build.commitMessage ?? ''}`
         }
-        filterPlaceholder={`Filter ${builds.length} Builds…`}
-        caption="Builds, newest first"
-        inspectorLabel={(build) => `Build ${build.id}`}
+        filterPlaceholder="Filter Builds by app, commit, runner or digest…"
+        caption="Build ledger"
+        lanes={LANES}
         empty={
-          <EmptyState title="No Builds exist yet.">
-            Creating and deploying an App starts the first one.
+          <EmptyState
+            icon={<Hammer />}
+            title="No Builds yet."
+            action={
+              <Button variant="outline" onClick={() => onNavigate('/apps')}>
+                Open Apps
+              </Button>
+            }
+          >
+            Deploy an App to start the first Build.
           </EmptyState>
         }
+        inspectorLabel={(build) => `Build ${build.id}`}
         renderInspector={(build) => (
-          <>
-            <Eyebrow>Build / {build.id}</Eyebrow>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h2 className="text-title font-semibold tracking-tight">
-                {build.app} / {build.component}
-              </h2>
-              <Badge tone={buildTone(build)}>
-                {build.status.toLowerCase()}
-              </Badge>
+          <div>
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <Eyebrow>Build / #{build.id}</Eyebrow>
+                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                  {build.app} / {build.component}
+                </h2>
+                {build.commitMessage ? (
+                  <p className="mt-1 text-body text-muted-foreground">
+                    {build.commitMessage}
+                  </p>
+                ) : null}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Badge tone={buildTone(build)}>{buildWord(build)}</Badge>
+                <Timestamp
+                  at={build.at}
+                  when={build.when}
+                  className="text-caption text-muted-foreground"
+                />
+              </div>
             </div>
-            {build.dispatchWaitingOn !== null ? (
-              <p className="mt-3 rounded-sm border border-warning/50 px-3 py-2 text-body text-warning">
-                Waiting: {build.dispatchWaitingOn}
-              </p>
+
+            <PipelineStrip
+              stages={buildPipelineStages(build)}
+              className="mt-4"
+            />
+
+            {build.dispatchWaitingOn ? (
+              <Alert variant="warning" className="mt-4">
+                <Clock aria-hidden="true" />
+                <AlertTitle>Waiting on dispatch</AlertTitle>
+                <AlertDescription>{build.dispatchWaitingOn}</AlertDescription>
+              </Alert>
+            ) : build.status === 'FAILED' ? (
+              <Alert variant="destructive" className="mt-4">
+                <AlertTriangle aria-hidden="true" />
+                <AlertTitle>
+                  Build failed before producing an artifact
+                </AlertTitle>
+                <AlertDescription>
+                  Check observed steps below or open the Build detail page for
+                  full logs.
+                </AlertDescription>
+              </Alert>
             ) : null}
-            <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
-              Turning commit <span className="font-mono">{build.commit}</span>{' '}
-              into a {build.artifactType} artifact for {build.targetShape}.
+
+            <p className="mt-4 text-body leading-6 text-subtle">
+              {build.runner
+                ? `Running on ${build.runner} (${build.targetShape}).`
+                : 'Supplied artifact — no builder ran.'}{' '}
+              {build.artifactDigest
+                ? 'Recorded output digest below.'
+                : 'Did not produce a recorded artifact digest.'}
             </p>
+
             <DefinitionGrid
               entries={[
-                { label: 'State', value: build.status.toLowerCase() },
+                { label: 'App', value: build.app },
+                { label: 'Component', value: build.component, mono: true },
+                { label: 'Runner', value: build.runner ?? 'supplied' },
+                { label: 'Shape', value: build.targetShape, mono: true },
+                { label: 'Output kind', value: build.artifactType },
                 {
-                  label: 'Created',
-                  value: <Timestamp at={build.at} when={build.when} />,
-                  title: build.at,
-                  mono: true,
-                },
-                {
-                  label: 'Runner',
-                  value: build.runner ?? 'supplied artifact',
+                  label: 'Commit',
+                  value: <Ref value={build.commit} kind="commit" />,
+                  title: build.commit,
                 },
                 {
                   label: 'Artifact',
                   value: build.artifactDigest ? (
                     <Ref value={build.artifactDigest} kind="digest" />
                   ) : (
-                    'not produced'
+                    'none'
                   ),
                   title: build.artifactDigest ?? undefined,
-                  mono: true,
                 },
-                { label: 'Shape', value: build.targetShape, mono: true },
                 {
-                  label: 'Commit',
-                  value: <Ref value={build.commit} kind="commit" />,
-                  title: build.commit,
-                  mono: true,
+                  label: 'Deploy',
+                  value: build.deployId ? `#${build.deployId}` : 'none yet',
+                  mono: build.deployId !== null,
                 },
-                ...(build.commitMessage
-                  ? [{ label: 'Message', value: build.commitMessage }]
-                  : []),
-                ...(build.commitAuthor
-                  ? [
-                      {
-                        label: 'Author',
-                        value: build.commitAuthoredAt ? (
-                          <>
-                            {build.commitAuthor},{' '}
-                            <Timestamp at={build.commitAuthoredAt} />
-                          </>
-                        ) : (
-                          build.commitAuthor
-                        ),
-                        title: build.commitAuthoredAt ?? undefined,
-                      },
-                    ]
-                  : []),
               ]}
             />
+
             <BuildEvidence buildId={build.id} />
+
             <div className="mt-6 flex flex-wrap gap-2">
               <Button onClick={() => onNavigate(`/builds/${build.id}`)}>
                 Open Build
@@ -236,7 +348,7 @@ export function BuildLedger({
                   variant="outline"
                   onClick={() => onNavigate(`/deploys/${build.deployId}`)}
                 >
-                  Related Deploy
+                  Open Deploy #{build.deployId}
                 </Button>
               ) : null}
               <Button
@@ -245,24 +357,36 @@ export function BuildLedger({
               >
                 Open App
               </Button>
+              <Button variant="ghost" onClick={() => onNavigate('/artifacts')}>
+                Artifacts
+              </Button>
             </div>
-          </>
+          </div>
         )}
       />
-      {loadError ? (
-        <p className="text-body text-destructive">{loadError}</p>
-      ) : null}
-      {hasMore ? (
-        <div className="flex justify-center">
+
+      {hasMore && onLoadMore ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-body text-muted-foreground shadow-xs">
+          <span>
+            {loadError ? (
+              <span className="text-destructive">{loadError}</span>
+            ) : (
+              `Showing the newest ${builds.length} Builds.`
+            )}
+          </span>
           <Button variant="outline" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? 'Loading older Builds…' : 'Load older Builds'}
+            {loadingMore ? (
+              <>
+                <Clock className="size-3.5 animate-spin" aria-hidden="true" />
+                Loading older Builds…
+              </>
+            ) : (
+              'Load older Builds'
+            )}
           </Button>
         </div>
-      ) : builds.length > 0 ? (
-        <p className="text-center text-caption text-muted-foreground">
-          Entire Build ledger loaded.
-        </p>
       ) : null}
+
       <SupplyChainFlow />
     </Page>
   );
@@ -315,7 +439,7 @@ function BuildEvidence({ buildId }: { readonly buildId: number }) {
           This was a supplied artifact; no builder ran.
         </p>
       ) : (
-        <div className="mt-2">
+        <div className="mt-2 rounded-lg border border-border-soft bg-card p-3.5">
           <Checklist items={state.detail.attempt.build.steps} />
         </div>
       )}

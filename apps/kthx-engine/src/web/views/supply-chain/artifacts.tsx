@@ -1,17 +1,24 @@
-import { Boxes } from 'lucide-react';
+import { Boxes, ShieldCheck } from 'lucide-react';
 import type { OutputOf } from '../../client.ts';
 import {
   DefinitionGrid,
+  ExplorerPageHeader,
+  type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
+import {
+  artifactPipelineStages,
+  PipelineStrip,
+} from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Metric } from '../../ui/metric.tsx';
+import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import { shortDigest } from './sources.tsx';
@@ -29,75 +36,99 @@ const COLUMNS: readonly Column<ArtifactListItem>[] = [
   },
   {
     id: 'app',
-    header: 'App / component',
+    header: 'App',
     sortable: true,
     sortValue: (artifact) => `${artifact.app}/${artifact.component}`,
     cell: (artifact) => (
-      <span className="truncate">
-        {artifact.app} <span className="text-muted-foreground">/</span>{' '}
-        {artifact.component}
-      </span>
+      <div className="min-w-0">
+        <div className="truncate font-semibold text-foreground">
+          {artifact.app}
+        </div>
+        <div className="truncate font-mono text-caption text-muted-foreground">
+          {artifact.component}
+        </div>
+      </div>
     ),
   },
   {
-    id: 'type',
-    header: 'Type',
+    id: 'trust',
+    header: 'Trust',
     sortable: true,
-    sortValue: (artifact) => artifact.type,
+    sortValue: (artifact) =>
+      artifact.provenanceLevel !== null
+        ? `SLSA L${artifact.provenanceLevel}`
+        : artifact.signed
+          ? 'signed'
+          : 'unsigned',
     cell: (artifact) => (
-      <span className="truncate">
-        {artifact.type}
-        {artifact.supplied ? (
-          <span className="text-muted-foreground"> · supplied</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {artifact.signed ? (
+          <Badge tone="success">
+            <ShieldCheck aria-hidden="true" />
+            signed
+          </Badge>
+        ) : (
+          <Badge tone="idle">unsigned</Badge>
+        )}
+        {artifact.provenanceLevel !== null ? (
+          <Badge tone="accent">{`SLSA L${artifact.provenanceLevel}`}</Badge>
         ) : null}
-      </span>
+      </div>
     ),
   },
   {
-    id: 'provenance',
-    header: 'Provenance',
-    sortable: true,
-    sortValue: (artifact) => artifact.provenanceLevel ?? -1,
+    id: 'refs',
+    header: 'Image ref',
     cell: (artifact) =>
-      artifact.provenanceLevel === null ? (
-        <span className="text-muted-foreground">not verified</span>
+      artifact.refs[0] ? (
+        <span className="block max-w-64 truncate font-mono text-caption text-subtle">
+          {artifact.refs[0]}
+        </span>
       ) : (
-        `SLSA L${artifact.provenanceLevel}`
-      ),
-  },
-  {
-    id: 'signed',
-    header: 'Signature',
-    sortable: true,
-    sortValue: (artifact) => (artifact.signed ? 0 : 1),
-    cell: (artifact) =>
-      artifact.signed ? (
-        <Badge tone="success">signed</Badge>
-      ) : (
-        <Badge tone="warning">unsigned</Badge>
+        <span className="text-muted-foreground">—</span>
       ),
   },
   {
     id: 'deploys',
-    header: 'Placed',
+    header: 'Placement',
     sortable: true,
     sortValue: (artifact) => artifact.deploys,
     cell: (artifact) =>
       artifact.deploys > 0 ? (
-        `${artifact.deploys} deploy${artifact.deploys === 1 ? '' : 's'}`
+        <Badge tone="success">
+          <Dot />
+          {artifact.deploys} {artifact.deploys === 1 ? 'deploy' : 'deploys'}
+        </Badge>
       ) : (
         <span className="text-muted-foreground">never placed</span>
       ),
   },
   {
-    id: 'age',
-    header: 'Produced',
+    id: 'at',
+    header: 'At',
     align: 'end',
     sortable: true,
     sortValue: (artifact) => artifact.at,
-    cell: (artifact) => (
-      <Timestamp at={artifact.at} className="font-mono text-muted-foreground" />
-    ),
+    cell: (artifact) => <Timestamp at={artifact.at} />,
+  },
+];
+
+const LANES: readonly FilterLane<ArtifactListItem>[] = [
+  { id: 'all', label: 'All', matches: () => true },
+  {
+    id: 'placed',
+    label: 'Placed',
+    matches: (artifact) => artifact.deploys > 0,
+  },
+  {
+    id: 'unplaced',
+    label: 'Never placed',
+    matches: (artifact) => artifact.deploys === 0,
+  },
+  {
+    id: 'signed',
+    label: 'Signed',
+    matches: (artifact) => artifact.signed,
   },
 ];
 
@@ -110,109 +141,178 @@ export function ArtifactLedger({
   readonly limit: number;
   readonly onNavigate: (path: string) => void;
 }) {
+  const placed = artifacts.filter((artifact) => artifact.deploys > 0).length;
+  const unplaced = artifacts.filter(
+    (artifact) => artifact.deploys === 0,
+  ).length;
+  const signed = artifacts.filter((artifact) => artifact.signed).length;
+
   return (
-    <Page>
-      <SupplyChainTabs current="artifacts" onNavigate={onNavigate} />
-      <PageHeader
-        eyebrow="Artifact ledger"
+    <Page width="wide" className="gap-5">
+      <ExplorerPageHeader
+        eyebrow="Supply chain / Artifacts"
         title="Artifacts"
         description="What a Build produced, newest first. An Artifact is immutable and outlives the attempt that made it — the same digest is what every Deploy of it places."
       />
+      <SupplyChainTabs
+        current="artifacts"
+        counts={{ artifacts: artifacts.length }}
+        onNavigate={onNavigate}
+      />
+
+      {artifacts.length > 0 ? (
+        <section
+          aria-label="Artifact posture"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Metric
+            label="Loaded artifacts"
+            value={artifacts.length}
+            tone="idle"
+            footnote="Immutable content-addressed outputs"
+          />
+          <Metric
+            label="Placed"
+            value={placed}
+            tone={placed > 0 ? 'success' : 'idle'}
+            footnote="Admitted to a Target"
+          />
+          <Metric
+            label="Never placed"
+            value={unplaced}
+            tone="idle"
+            footnote="Built or uploaded, awaiting Deploy"
+          />
+          <Metric
+            label="Signed"
+            value={signed}
+            tone={signed === artifacts.length ? 'success' : 'warning'}
+            footnote="With cosign / provenance attestation"
+          />
+        </section>
+      ) : null}
+
       <LedgerExplorer
         columns={COLUMNS}
         rows={artifacts}
         rowKey={(artifact) => `artifact:${artifact.buildId}`}
         rowSearch={(artifact) =>
-          `${artifact.digest} ${artifact.app} ${artifact.component} ${artifact.type} ${artifact.commit} ${artifact.refs.join(' ')} ${artifact.signed ? 'signed' : 'unsigned'} ${artifact.deploys === 0 ? 'never placed' : 'placed'}`
+          `${artifact.digest} ${artifact.app} ${artifact.component} ${artifact.type} ${artifact.commit} ${artifact.refs.join(' ')} ${artifact.provenanceLevel !== null ? `SLSA L${artifact.provenanceLevel}` : ''} ${artifact.signed ? 'signed' : 'unsigned'} ${artifact.deploys === 0 ? 'never placed' : 'placed'}`
         }
-        filterPlaceholder={`Filter ${artifacts.length} Artifacts…`}
-        caption="Artifacts, newest first"
+        filterPlaceholder="Filter Artifacts by digest, ref, app or provenance…"
+        caption="Artifact ledger"
+        lanes={LANES}
+        empty={
+          <EmptyState
+            icon={<Boxes />}
+            title="No Artifacts yet."
+            action={
+              <Button variant="outline" onClick={() => onNavigate('/builds')}>
+                Open Builds
+              </Button>
+            }
+          >
+            Artifacts appear once a Build finishes producing a digest or an
+            archive is supplied.
+          </EmptyState>
+        }
         inspectorLabel={(artifact) =>
           `Artifact ${shortDigest(artifact.digest)}`
         }
-        empty={
-          <EmptyState icon={<Boxes />} title="No Artifact exists yet.">
-            A Build that succeeds produces the first one.
-          </EmptyState>
-        }
         renderInspector={(artifact) => (
-          <>
-            <Eyebrow>Artifact / {shortDigest(artifact.digest)}</Eyebrow>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h2 className="text-title font-semibold tracking-tight">
-                {artifact.app} / {artifact.component}
-              </h2>
-              <Badge tone="idle">{artifact.type}</Badge>
-              {artifact.signed ? <Badge tone="success">signed</Badge> : null}
-              {artifact.supplied ? <Badge tone="accent">supplied</Badge> : null}
-              {artifact.deploys === 0 ? (
-                <Badge tone="idle">never placed</Badge>
-              ) : null}
+          <div>
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <Eyebrow>Artifact / {shortDigest(artifact.digest)}</Eyebrow>
+                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                  {artifact.app} / {artifact.component}
+                </h2>
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {artifact.signed ? (
+                  <Badge tone="success">
+                    <ShieldCheck aria-hidden="true" />
+                    signed
+                  </Badge>
+                ) : (
+                  <Badge tone="idle">unsigned</Badge>
+                )}
+                {artifact.provenanceLevel !== null ? (
+                  <Badge tone="accent">{`SLSA L${artifact.provenanceLevel}`}</Badge>
+                ) : null}
+                {artifact.deploys === 0 ? (
+                  <Badge tone="idle">never placed</Badge>
+                ) : null}
+              </div>
             </div>
-            <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
+
+            <PipelineStrip
+              stages={artifactPipelineStages(artifact)}
+              className="mt-4"
+            />
+
+            <p className="mt-4 text-body leading-6 text-subtle">
               {artifact.supplied
                 ? 'Uploaded finished output: no builder ran, and the staged digest is the artifact.'
                 : `Built from commit ${artifact.commit.slice(0, 12)} by Build #${artifact.buildId}.`}{' '}
               {artifact.deploys > 0
-                ? `Placed by ${artifact.deploys} Deploy${artifact.deploys === 1 ? '' : 's'}.`
+                ? `${artifact.deploys} Deploy${artifact.deploys === 1 ? '' : 's'} placed this digest.`
                 : 'Nothing has placed it.'}
             </p>
+
             <DefinitionGrid
               entries={[
                 {
                   label: 'Digest',
                   value: <Ref value={artifact.digest} kind="digest" />,
                   title: artifact.digest,
-                  mono: true,
                 },
                 { label: 'Type', value: artifact.type },
                 {
-                  label: 'Source',
+                  label: 'Source digest',
                   value: artifact.sourceDigest ? (
                     <Ref value={artifact.sourceDigest} kind="digest" />
                   ) : (
-                    'none recorded'
+                    'none'
                   ),
                   title: artifact.sourceDigest ?? undefined,
+                },
+                {
+                  label: 'Commit',
+                  value: <Ref value={artifact.commit} kind="commit" />,
+                  title: artifact.commit,
+                },
+                {
+                  label: 'Build',
+                  value: `#${artifact.buildId}`,
                   mono: true,
                 },
                 {
                   label: 'Provenance',
                   value:
-                    artifact.provenanceLevel === null
-                      ? 'not verified'
-                      : `SLSA L${artifact.provenanceLevel}`,
-                },
-                {
-                  label: 'Signature',
-                  value: artifact.signed ? 'signed by core' : 'none',
-                },
-                {
-                  label: 'Produced',
-                  value: <Timestamp at={artifact.at} />,
-                  title: artifact.at,
-                  mono: true,
+                    artifact.provenanceLevel !== null
+                      ? `SLSA L${artifact.provenanceLevel}`
+                      : 'none',
                 },
               ]}
             />
+
             {artifact.refs.length > 0 ? (
-              <section className="mt-6 border-t border-border pt-5">
-                <Eyebrow>Pushed to</Eyebrow>
-                <ul className="mt-2 flex flex-col gap-1">
+              <div className="mt-4 rounded-lg border border-border-soft bg-card p-3.5">
+                <Eyebrow>Registry references</Eyebrow>
+                <ul className="mt-2 space-y-1 font-mono text-caption text-foreground">
                   {artifact.refs.map((ref) => (
-                    <li
-                      key={ref}
-                      className="font-mono text-caption text-subtle"
-                    >
+                    <li key={ref} className="truncate" title={ref}>
                       {ref}
                     </li>
                   ))}
                 </ul>
-              </section>
+              </div>
             ) : null}
+
             <div className="mt-6 flex flex-wrap gap-2">
               <Button onClick={() => onNavigate(`/builds/${artifact.buildId}`)}>
-                Open Build
+                Open Build #{artifact.buildId}
               </Button>
               <Button
                 variant="outline"
@@ -221,13 +321,14 @@ export function ArtifactLedger({
                 Open App
               </Button>
             </div>
-          </>
+          </div>
         )}
       />
+
       {artifacts.length === limit ? (
-        <p className="text-center text-caption text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Showing the newest {limit} Artifacts. Older ones are reachable from
-          the App they belong to.
+          the App or Build that made them.
         </p>
       ) : null}
     </Page>

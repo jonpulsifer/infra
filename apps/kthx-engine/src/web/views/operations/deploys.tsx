@@ -1,3 +1,4 @@
+import { AlertTriangle, CheckCircle2, Clock, Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DeployLedgerItem, DeployPhase } from '../../../commands/views.ts';
 import deployFlow from '../../client/diagrams/deploy.svg';
@@ -6,17 +7,25 @@ import { Checklist } from '../../components/checklist.tsx';
 import { Flow } from '../../components/flow.tsx';
 import {
   DefinitionGrid,
+  ExplorerPageHeader,
   type ExplorerTone,
+  type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
+import {
+  deployPipelineStages,
+  PipelineStrip,
+} from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Eyebrow } from '../../ui/card.tsx';
+import { Card, CardContent, Eyebrow } from '../../ui/card.tsx';
 import { Ref } from '../../ui/copy.tsx';
 import type { Column } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Metric } from '../../ui/metric.tsx';
+import { Page } from '../../ui/page.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
@@ -32,26 +41,41 @@ export function deployWord(phase: DeployPhase, faulty = false): string {
   return faulty ? 'faulty' : phase.toLowerCase();
 }
 
+function isDeployInFlight(deploy: DeployLedgerItem): boolean {
+  return !deploy.faulty && deploy.phase !== 'LIVE' && deploy.phase !== 'FAILED';
+}
+
 const COLUMNS: readonly Column<DeployLedgerItem>[] = [
   {
     id: 'id',
     header: '#',
     mono: true,
-    width: '5.5rem',
     sortable: true,
     sortValue: (deploy) => deploy.id,
     cell: (deploy) => `#${deploy.id}`,
   },
   {
     id: 'app',
-    header: 'App / component',
+    header: 'App',
     sortable: true,
     sortValue: (deploy) => `${deploy.app}/${deploy.component}`,
     cell: (deploy) => (
-      <span className="truncate">
-        {deploy.app} <span className="text-muted-foreground">/</span>{' '}
-        {deploy.component}
-      </span>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate font-semibold text-foreground">
+            {deploy.app}
+          </span>
+          {deploy.current ? (
+            <Badge tone="success">
+              <Dot />
+              now serving
+            </Badge>
+          ) : null}
+        </div>
+        <div className="truncate font-mono text-caption text-muted-foreground">
+          {deploy.component}
+        </div>
+      </div>
     ),
   },
   {
@@ -59,7 +83,11 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
     header: 'Target',
     sortable: true,
     sortValue: (deploy) => deploy.target,
-    cell: (deploy) => deploy.target,
+    cell: (deploy) => (
+      <span className="inline-flex items-center rounded-md border border-border-soft bg-secondary/45 px-2 py-0.5 text-caption text-foreground">
+        {deploy.target}
+      </span>
+    ),
   },
   {
     id: 'build',
@@ -73,49 +101,54 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
     id: 'commit',
     header: 'Commit',
     cell: (deploy) => (
-      <Ref
-        value={deploy.commit}
-        kind="commit"
-        headline={deploy.commitMessage}
-      />
+      <div className="min-w-0 max-w-xs">
+        {deploy.commitMessage ? (
+          <p className="truncate text-body font-medium text-foreground">
+            {deploy.commitMessage}
+          </p>
+        ) : null}
+        <Ref value={deploy.commit} kind="commit" />
+      </div>
     ),
-  },
-  {
-    id: 'current',
-    header: 'Serving',
-    sortable: true,
-    sortValue: (deploy) => (deploy.current ? 0 : 1),
-    cell: (deploy) =>
-      deploy.current ? (
-        <Badge tone="success">current</Badge>
-      ) : (
-        <span className="text-muted-foreground">superseded</span>
-      ),
   },
   {
     id: 'phase',
     header: 'Phase',
     sortable: true,
-    sortValue: (deploy) => deploy.phase,
+    sortValue: (deploy) => deployWord(deploy.phase, deploy.faulty),
     cell: (deploy) => (
       <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
+        {isDeployInFlight(deploy) ? <Dot pulse /> : <Dot />}
         {deployWord(deploy.phase, deploy.faulty)}
       </Badge>
     ),
   },
   {
-    id: 'age',
-    header: 'Started',
+    id: 'at',
+    header: 'At',
     align: 'end',
     sortable: true,
     sortValue: (deploy) => deploy.at,
-    cell: (deploy) => (
-      <Timestamp
-        at={deploy.at}
-        when={deploy.when}
-        className="font-mono text-muted-foreground"
-      />
-    ),
+    cell: (deploy) => <Timestamp at={deploy.at} when={deploy.when} />,
+  },
+];
+
+const LANES: readonly FilterLane<DeployLedgerItem>[] = [
+  { id: 'all', label: 'All', matches: () => true },
+  {
+    id: 'live',
+    label: 'Now serving',
+    matches: (deploy) => deploy.current || deploy.phase === 'LIVE',
+  },
+  {
+    id: 'active',
+    label: 'In flight',
+    matches: isDeployInFlight,
+  },
+  {
+    id: 'faulty',
+    label: 'Faulty',
+    matches: (deploy) => Boolean(deploy.faulty) || deploy.phase === 'FAILED',
   },
 ];
 
@@ -136,82 +169,220 @@ export function DeployLedger({
   readonly loadError?: string | null;
   readonly onLoadMore?: () => void;
 }) {
+  const serving = deploys.filter((deploy) => deploy.current);
+  const inFlight = deploys.filter(isDeployInFlight).length;
+  const faulty = deploys.filter(
+    (deploy) => Boolean(deploy.faulty) || deploy.phase === 'FAILED',
+  ).length;
+  const liveCount = deploys.filter((deploy) => deploy.phase === 'LIVE').length;
+
   return (
-    <Page>
-      <PageHeader
-        eyebrow="Placement ledger"
+    <Page width="wide" className="gap-5">
+      <ExplorerPageHeader
+        eyebrow="Operations / Deploys"
         title="Deploys"
         description="Verified artifacts are placed and observed here. Build failures stay in Builds; runtime and rollout evidence stays with the Deploy."
       />
+
+      {deploys.length > 0 ? (
+        <section
+          aria-label="Deploy posture"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Metric
+            label="Now serving"
+            value={serving.length}
+            tone={serving.length > 0 ? 'success' : 'idle'}
+            footnote="Active placements across targets"
+          />
+          <Metric
+            label="In flight"
+            value={inFlight}
+            tone={inFlight > 0 ? 'warning' : 'idle'}
+            footnote="Applying or reconciling now"
+          />
+          <Metric
+            label="Faulty / failed"
+            value={faulty}
+            tone={faulty > 0 ? 'destructive' : 'idle'}
+            footnote={
+              faulty > 0 ? 'Needs operator inspection' : 'No broken placements'
+            }
+          />
+          <Metric
+            label="Live total"
+            value={liveCount}
+            tone="idle"
+            footnote={`Across ${deploys.length} loaded Deploys`}
+          />
+        </section>
+      ) : null}
+
+      {serving.length > 0 ? (
+        <section
+          aria-label="Serving placements"
+          className="flex flex-col gap-2"
+        >
+          <Eyebrow>Now serving</Eyebrow>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {serving.slice(0, 6).map((deploy) => (
+              <Card
+                key={`serving:${deploy.id}`}
+                className="transition-colors hover:border-accent-line"
+              >
+                <CardContent className="flex items-start justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-success"
+                      />
+                      <span className="truncate font-semibold text-foreground">
+                        {deploy.app}
+                      </span>
+                      <span className="truncate font-mono text-caption text-muted-foreground">
+                        / {deploy.component}
+                      </span>
+                    </div>
+                    {deploy.commitMessage ? (
+                      <p className="mt-1 truncate text-caption text-muted-foreground">
+                        {deploy.commitMessage}
+                      </p>
+                    ) : null}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
+                      <span>{deploy.target}</span>
+                      <span>·</span>
+                      <span>Build #{deploy.buildId}</span>
+                      <span>·</span>
+                      <Timestamp at={deploy.at} when={deploy.when} />
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onNavigate(`/deploys/${deploy.id}`)}
+                  >
+                    Inspect
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <LedgerExplorer
+        detail="inline"
         columns={COLUMNS}
         rows={deploys}
         rowKey={(deploy) => `deploy:${deploy.id}`}
         rowSearch={(deploy) =>
           `${deploy.id} ${deploy.app} ${deploy.component} ${deploy.target} ${deploy.buildId} ${deploy.commit} ${deploy.phase} ${deploy.configVersion ?? ''} ${deploy.requestedBy ?? ''} ${deploy.commitMessage ?? ''}`
         }
-        filterPlaceholder={`Filter ${deploys.length} Deploys…`}
-        caption="Deploys, newest first"
-        detail="inline"
-        inspectorLabel={(deploy) => `Deploy ${deploy.id}`}
+        filterPlaceholder="Filter Deploys by app, target, Build, commit or config…"
+        caption="Placement ledger"
+        lanes={LANES}
         empty={
-          <EmptyState title="No Deploys exist yet.">
-            A successful Build becomes placeable here.
+          <EmptyState
+            icon={<Rocket />}
+            title="No Deploys yet."
+            action={
+              <Button variant="outline" onClick={() => onNavigate('/apps')}>
+                Open Apps
+              </Button>
+            }
+          >
+            An App has not placed an Artifact on a Target yet.
           </EmptyState>
         }
+        inspectorLabel={(deploy) => `Deploy ${deploy.id}`}
         renderInspector={(deploy) => (
-          <>
-            <Eyebrow>Deploy / {deploy.id}</Eyebrow>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h2 className="text-title font-semibold tracking-tight">
-                {deploy.app} / {deploy.component}
-              </h2>
-              <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
-                {deployWord(deploy.phase, deploy.faulty)}
-              </Badge>
-              {deploy.current ? <Badge tone="success">current</Badge> : null}
+          <div>
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <Eyebrow>Deploy / #{deploy.id}</Eyebrow>
+                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                  {deploy.app} / {deploy.component} on {deploy.target}
+                </h2>
+                {deploy.commitMessage ? (
+                  <p className="mt-1 text-body text-muted-foreground">
+                    {deploy.commitMessage}
+                  </p>
+                ) : null}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {deploy.current ? <Badge tone="success">serving</Badge> : null}
+                <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
+                  {deployWord(deploy.phase, deploy.faulty)}
+                </Badge>
+                <Timestamp
+                  at={deploy.at}
+                  when={deploy.when}
+                  className="text-caption text-muted-foreground"
+                />
+              </div>
             </div>
-            <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
+
+            <PipelineStrip
+              stages={deployPipelineStages(deploy)}
+              className="mt-4"
+            />
+
+            {deploy.faulty || deploy.phase === 'FAILED' ? (
+              <Alert variant="destructive" className="mt-4">
+                <AlertTriangle aria-hidden="true" />
+                <AlertTitle>
+                  {deploy.faulty
+                    ? 'Runtime placement is faulty'
+                    : 'Deployment attempt failed'}
+                </AlertTitle>
+                <AlertDescription>
+                  Open the Deploy detail view for diagnostics and logs, or roll
+                  back to the previous healthy release.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            <p className="mt-4 text-body leading-6 text-subtle">
               Placing Build {deploy.buildId} on {deploy.target}. This attempt
-              pins commit <span className="font-mono">{deploy.commit}</span>.
+              was requested by {deploy.requestedBy ?? 'an automatic sync'} at
+              commit <Ref value={deploy.commit} kind="commit" />.
             </p>
+
             <DefinitionGrid
               entries={[
+                { label: 'App', value: deploy.app },
+                { label: 'Component', value: deploy.component, mono: true },
+                { label: 'Target', value: deploy.target },
                 {
-                  label: 'State',
+                  label: 'Phase',
                   value: deployWord(deploy.phase, deploy.faulty),
                 },
                 { label: 'Build', value: `#${deploy.buildId}`, mono: true },
-                { label: 'Target', value: deploy.target },
                 {
-                  label: 'Started',
-                  value: <Timestamp at={deploy.at} when={deploy.when} />,
-                  title: deploy.at,
-                  mono: true,
+                  label: 'Commit',
+                  value: <Ref value={deploy.commit} kind="commit" />,
+                  title: deploy.commit,
                 },
                 {
-                  label: 'Config',
+                  label: 'Requested by',
+                  value: deploy.requestedBy ?? 'automatic',
+                },
+                {
+                  label: 'Config digest',
                   value: deploy.configVersion ? (
                     <Ref value={deploy.configVersion} kind="digest" />
                   ) : (
                     'none'
                   ),
                   title: deploy.configVersion ?? undefined,
-                  mono: true,
-                },
-                {
-                  label: 'Serving',
-                  value: deploy.current
-                    ? 'yes — this is desired'
-                    : 'superseded',
-                },
-                {
-                  label: 'Requested by',
-                  value: deploy.requestedBy ?? 'not recorded',
                 },
               ]}
             />
+
             <DeployEvidence deployId={deploy.id} />
+
             <div className="mt-6 flex flex-wrap gap-2">
               <Button onClick={() => onNavigate(`/deploys/${deploy.id}`)}>
                 Open Deploy
@@ -222,31 +393,40 @@ export function DeployLedger({
               >
                 Open App
               </Button>
-              {isAdmin && (
+              {isAdmin ? (
                 <RollbackControl deploy={deploy} onNavigate={onNavigate} />
-              )}
+              ) : null}
             </div>
-          </>
+          </div>
         )}
       />
-      {loadError ? (
-        <p className="text-body text-destructive">{loadError}</p>
-      ) : null}
-      {hasMore ? (
-        <div className="flex justify-center">
+
+      {hasMore && onLoadMore ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-body text-muted-foreground shadow-xs">
+          <span>
+            {loadError ? (
+              <span className="text-destructive">{loadError}</span>
+            ) : (
+              `Showing the newest ${deploys.length} Deploys.`
+            )}
+          </span>
           <Button variant="outline" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? 'Loading older Deploys…' : 'Load older Deploys'}
+            {loadingMore ? (
+              <>
+                <Clock className="size-3.5 animate-spin" aria-hidden="true" />
+                Loading older Deploys…
+              </>
+            ) : (
+              'Load older Deploys'
+            )}
           </Button>
         </div>
-      ) : deploys.length > 0 ? (
-        <p className="text-center text-caption text-muted-foreground">
-          Entire Deploy ledger loaded.
-        </p>
       ) : null}
+
       <Flow
         src={deployFlow}
-        label="What happens between pressing Deploy and a workload existing"
-        alt="The intent commits under a locking read on the one Component-and-Target row; the reconciler claims it with SKIP LOCKED and lets the lock go, applies through the deploy adapter, and records the phases the platform reported. A failure never touches exposure — the previous release is still serving."
+        label="How a Deploy moves from pending to live"
+        alt="An Artifact plus pinned config becomes a Deploy; admitting verifies the signature, then applying renders manifests and watches health to live or faulty, leaving rollback to the last live Build."
       />
     </Page>
   );
@@ -349,15 +529,15 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
       ) : state.type === 'error' ? (
         <p className="mt-2 text-body text-destructive">{state.message}</p>
       ) : (
-        <div className="mt-2 grid gap-5">
-          <div>
-            <p className="mb-1 text-caption font-semibold text-muted-foreground">
+        <div className="mt-3 grid gap-5 lg:grid-cols-2">
+          <div className="rounded-lg border border-border-soft bg-card p-3.5">
+            <p className="mb-2 text-caption font-semibold text-muted-foreground">
               Placement
             </p>
             <Checklist items={state.detail.deploy.resources} />
           </div>
-          <div>
-            <p className="mb-1 text-caption font-semibold text-muted-foreground">
+          <div className="rounded-lg border border-border-soft bg-card p-3.5">
+            <p className="mb-2 text-caption font-semibold text-muted-foreground">
               Artifact production
             </p>
             {state.detail.deploy.build === null ? (
@@ -379,7 +559,7 @@ export function DeploysScreen({
   onNavigate,
 }: {
   readonly isAdmin?: boolean;
-  onNavigate: (path: string) => void;
+  readonly onNavigate: (path: string) => void;
 }) {
   const read = useRead(
     [['listAllDeploys', {}]],
