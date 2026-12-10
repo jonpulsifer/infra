@@ -125,7 +125,7 @@ export function ToolContent({
     <CollapsibleContent
       data-slot="tool-content"
       className={cn(
-        'flex flex-col gap-3 border-t border-border-soft bg-inspector/65 p-3.5 text-body',
+        'flex flex-col gap-3 border-t border-border bg-muted/40 p-3.5 text-body',
         className,
       )}
       {...props}

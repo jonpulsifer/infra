@@ -1,3 +1,4 @@
+import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './utils.ts';
@@ -47,12 +48,38 @@ export function onToastChange(listener: () => void): () => void {
   };
 }
 
-const TONE = {
-  success: 'border-l-success text-success',
-  warning: 'border-l-warning text-warning',
-  destructive: 'border-l-destructive text-destructive',
-  accent: 'border-l-primary text-accent-foreground',
-} as const satisfies Record<Tone, string>;
+function ToastIcon({ tone }: { tone: Tone }) {
+  switch (tone) {
+    case 'success':
+      return (
+        <CheckCircle2
+          aria-hidden="true"
+          className="size-4 shrink-0 text-success"
+        />
+      );
+    case 'warning':
+      return (
+        <AlertTriangle
+          aria-hidden="true"
+          className="size-4 shrink-0 text-warning"
+        />
+      );
+    case 'destructive':
+      return (
+        <XCircle
+          aria-hidden="true"
+          className="size-4 shrink-0 text-destructive"
+        />
+      );
+    case 'accent':
+      return (
+        <Info
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      );
+  }
+}
 
 export function ToastHost() {
   const items = useSyncExternalStore(onToastChange, activeToasts, () => NONE);
@@ -85,17 +112,24 @@ function ToastRow({ toast }: { toast: Toast }) {
   return (
     <div
       className={cn(
-        'pointer-events-auto w-full max-w-sm rounded-sm border border-border border-l-2 bg-card px-3.5 py-3',
-        'shadow-panel',
+        'pointer-events-auto w-full max-w-sm rounded-lg border border-border bg-card px-4 py-3 text-card-foreground shadow-lg',
         'motion-safe:animate-rise',
-        TONE[toast.tone],
       )}
     >
-      <p className="text-body font-semibold">{toast.title}</p>
-      {toast.detail ? (
-        <p className="mt-1 text-body text-muted-foreground">{toast.detail}</p>
-      ) : null}
-      <div className="mt-2 flex items-center gap-2">
+      <div className="flex items-start gap-2.5">
+        <div className="mt-0.5">
+          <ToastIcon tone={toast.tone} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground">{toast.title}</p>
+          {toast.detail ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {toast.detail}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
         {toast.action ? (
           <Button
             size="sm"

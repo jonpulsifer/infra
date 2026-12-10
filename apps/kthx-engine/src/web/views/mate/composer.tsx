@@ -199,7 +199,7 @@ export function Composer({
       onSubmit={handleSubmit}
       className={cn(
         variant === 'hero'
-          ? 'rounded-xl p-1 shadow-panel'
+          ? 'rounded-xl p-1 shadow-md'
           : 'rounded-2xl shadow-sm',
       )}
     >

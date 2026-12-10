@@ -83,6 +83,41 @@ export class FakeNode {
 
   addEventListener(): void {}
   removeEventListener(): void {}
+  dispatchEvent(): boolean {
+    return true;
+  }
+
+  get clientWidth(): number {
+    return 1024;
+  }
+  get clientHeight(): number {
+    return 768;
+  }
+
+  get children(): FakeNode[] {
+    return this.childNodes.filter((child) => child.nodeType === ELEMENT_NODE);
+  }
+  get firstElementChild(): FakeNode | null {
+    return this.children[0] ?? null;
+  }
+  get lastElementChild(): FakeNode | null {
+    return this.children.at(-1) ?? null;
+  }
+
+  insertAdjacentElement(position: string, element: FakeNode): FakeNode {
+    if (position === 'afterbegin') {
+      return this.insertBefore(element, this.childNodes[0] ?? null);
+    }
+    return this.appendChild(element);
+  }
+
+  querySelectorAll(): FakeNode[] {
+    return [];
+  }
+
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
 
   get options(): FakeNode[] {
     return this.childNodes.filter((child) => child.tagName === 'OPTION');
@@ -126,9 +161,19 @@ export class FakeDocument {
   readonly nodeType = 9;
   defaultView: typeof globalThis | undefined;
   readonly activeElement: null = null;
-  readonly body: null = null;
+  readonly body: FakeNode;
+  readonly head: FakeNode;
+  readonly documentElement: FakeNode;
 
   private readonly listeners = new Map<string, Set<() => void>>();
+
+  constructor() {
+    this.documentElement = this.createElement('html');
+    this.head = this.createElement('head');
+    this.body = this.createElement('body');
+    this.documentElement.appendChild(this.head);
+    this.documentElement.appendChild(this.body);
+  }
 
   addEventListener(type: string, listener: () => void): void {
     const forType = this.listeners.get(type) ?? new Set();
@@ -142,6 +187,18 @@ export class FakeDocument {
 
   dispatch(type: string): void {
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener();
+  }
+
+  dispatchEvent(): boolean {
+    return true;
+  }
+
+  querySelectorAll(): FakeNode[] {
+    return [];
+  }
+
+  createTreeWalker() {
+    return { nextNode: () => null };
   }
 
   createElement(tag: string): FakeNode {
@@ -163,11 +220,23 @@ export interface DomShim {
   restore(): void;
 }
 
+class FakeMutationObserver {
+  observe(): void {}
+  disconnect(): void {}
+  takeRecords(): unknown[] {
+    return [];
+  }
+}
+
 export function installDomShim(extras: Record<string, unknown> = {}): DomShim {
   const document = new FakeDocument();
   const values: Record<string, unknown> = {
     document,
     window: globalThis,
+    innerWidth: 1024,
+    innerHeight: 768,
+    MutationObserver: FakeMutationObserver,
+    NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
     getComputedStyle: (node: FakeNode) => node.style,
     requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),

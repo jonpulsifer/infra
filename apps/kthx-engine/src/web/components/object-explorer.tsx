@@ -202,8 +202,8 @@ export function ObjectExplorer({
                     'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-border-soft px-4 py-3.5 text-left transition-colors',
                     'focus-visible:-outline-offset-2',
                     isSelected
-                      ? 'bg-accent text-foreground shadow-[inset_3px_0_var(--accent)]'
-                      : 'text-subtle hover:bg-secondary hover:text-foreground',
+                      ? 'bg-accent font-medium text-accent-foreground'
+                      : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                   )}
                 >
                   <strong className="truncate text-body font-semibold">
@@ -239,7 +239,7 @@ export function ObjectExplorer({
       </section>
       <article
         aria-label={selected ? `${selected.title} inspector` : 'Inspector'}
-        className="min-w-0 bg-inspector p-5 sm:p-7"
+        className="min-w-0 bg-muted/25 p-5 sm:p-7"
       >
         {hidden ? (
           <p className="mb-4 rounded-sm border border-warning/50 px-3 py-2 text-caption text-warning">
@@ -326,7 +326,7 @@ export function LedgerExplorer<T>({
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors',
                   active
-                    ? 'border-accent-line bg-accent text-accent-foreground'
+                    ? 'border-border bg-accent text-accent-foreground'
                     : 'border-border-soft bg-secondary/45 text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
@@ -418,7 +418,7 @@ export function LedgerExplorer<T>({
         aria-label={
           selected ? `${inspectorLabel(selected)} inspector` : 'Inspector'
         }
-        className="min-w-0 bg-inspector p-5 sm:p-6"
+        className="min-w-0 bg-muted/25 p-5 sm:p-6"
       >
         {hidden ? (
           <p className="mb-4 rounded-sm border border-warning/50 px-3 py-2 text-caption text-warning">

@@ -228,7 +228,7 @@ export function DeployLedger({
             {serving.slice(0, 6).map((deploy) => (
               <Card
                 key={`serving:${deploy.id}`}
-                className="transition-colors hover:border-accent-line"
+                className="transition-colors hover:border-primary/40"
               >
                 <CardContent className="flex items-start justify-between gap-3 py-3">
                   <div className="min-w-0">

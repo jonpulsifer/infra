@@ -16,10 +16,10 @@ export function CallPanel({
   return (
     <section
       aria-label="Voice call"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-accent-line bg-accent-soft px-4 py-2.5"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/70 px-4 py-2.5"
     >
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center gap-2 font-mono text-caption font-semibold uppercase tracking-eyebrow text-foreground">
+        <div className="flex items-center gap-2 text-xs font-medium text-foreground">
           <Dot
             pulse
             className={

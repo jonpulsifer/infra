@@ -5,8 +5,8 @@ export type EmptyTone = 'idle' | 'accent' | 'warning' | 'success';
 
 const TONE = {
   idle: 'border-border text-foreground',
-  accent: 'border-primary/40 text-accent-foreground',
-  warning: 'border-warning/50 text-warning',
+  accent: 'border-border text-foreground',
+  warning: 'border-warning/40 text-warning',
   success: 'border-success/40 text-success',
 } as const satisfies Record<EmptyTone, string>;
 
@@ -27,22 +27,28 @@ export function EmptyState({
 }) {
   return (
     <div
+      data-slot="empty-state"
       className={cn(
-        'flex flex-col items-center rounded-lg border border-dashed px-4 py-6 text-center',
+        'flex flex-col items-center rounded-lg border border-dashed bg-card/50 px-6 py-10 text-center',
         TONE[tone],
         className,
       )}
     >
       {icon ? (
-        <span aria-hidden="true" className="mb-2 [&_svg]:size-5 opacity-70">
+        <span
+          aria-hidden="true"
+          className="mb-3 flex size-10 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground [&_svg]:size-5"
+        >
           {icon}
         </span>
       ) : null}
-      <p className="text-ui font-semibold">{title}</p>
+      <p className="text-sm font-semibold text-foreground">{title}</p>
       {children ? (
-        <p className="mt-1 text-body text-muted-foreground">{children}</p>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          {children}
+        </p>
       ) : null}
-      {action ? <div className="mt-3">{action}</div> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
 }

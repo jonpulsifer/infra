@@ -286,7 +286,7 @@ function AccountMenu({
       <div
         id="account-menu"
         popover="auto"
-        className="fixed inset-auto right-4 top-[44px] m-0 w-56 rounded-lg border border-border bg-card p-1.5 shadow-panel"
+        className="fixed inset-auto right-4 top-[44px] m-0 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
       >
         <p className="truncate px-2 py-1.5 text-caption text-muted-foreground">
           Signed in as{' '}
@@ -331,7 +331,7 @@ function RailToggle({
       title={collapsed ? 'Expand the rail' : 'Collapse the rail'}
       onClick={onToggle}
       className={cn(
-        'flex size-8 shrink-0 items-center justify-center rounded-sm text-rail-muted transition-colors hover:bg-rail-active/60 hover:text-rail-foreground',
+        'flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         className,
       )}
     >
@@ -377,17 +377,11 @@ function RailRow({
         'group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-left text-body transition-colors',
         collapsed && 'justify-center px-0',
         active
-          ? 'bg-rail-active text-rail-foreground'
-          : 'text-rail-muted hover:bg-rail-active/60 hover:text-rail-foreground',
+          ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+          : 'text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground',
         className,
       )}
     >
-      {active ? (
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"
-        />
-      ) : null}
       <span className="flex size-4 shrink-0 items-center justify-center">
         {leading}
       </span>
@@ -427,7 +421,7 @@ function RailGroup({
       >
         <h2
           id={headingId}
-          className="text-caption font-medium uppercase tracking-eyebrow text-rail-muted"
+          className="text-xs font-medium text-muted-foreground"
         >
           {label}
         </h2>
@@ -463,8 +457,8 @@ function NewChatRow({
       className={cn(
         'flex h-8 items-center gap-2.5 rounded-md border px-2.5 text-left text-body transition-colors',
         active
-          ? 'border-accent-line bg-rail-active text-rail-foreground'
-          : 'border-dashed border-rail-line text-rail-muted hover:border-solid hover:border-accent-line hover:text-rail-foreground',
+          ? 'border-border bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+          : 'border-dashed border-sidebar-border text-muted-foreground hover:border-solid hover:border-border hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
         collapsed && 'justify-center px-0',
       )}
     >
@@ -477,8 +471,8 @@ function NewChatRow({
 function RailSessionSkeleton() {
   return (
     <div aria-hidden="true" className="flex h-8 items-center gap-2.5 px-2.5">
-      <Skeleton className="size-[7px] shrink-0 rounded-full bg-rail-active" />
-      <Skeleton className="h-3 w-24 bg-rail-active" />
+      <Skeleton className="size-[7px] shrink-0 rounded-full bg-sidebar-accent" />
+      <Skeleton className="h-3 w-24 bg-sidebar-accent" />
     </div>
   );
 }
@@ -635,18 +629,18 @@ export function AppShell({
             : 'md:grid-cols-[240px_minmax(0,1fr)]',
         )}
       >
-        <aside className="sticky top-0 hidden h-dvh flex-col border-r border-rail-line bg-rail md:flex">
-          <div className="flex h-12 shrink-0 items-center border-b border-rail-line px-2">
+        <aside className="sticky top-0 hidden h-dvh flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex">
+          <div className="flex h-12 shrink-0 items-center border-b border-sidebar-border px-2">
             {collapsed ? null : (
               <button
                 type="button"
                 aria-label={`${PRODUCT_NAME} home`}
                 onClick={() => onNavigate('/mate')}
-                className="group flex min-w-0 flex-1 items-center rounded-sm px-1.5 py-1 hover:bg-rail-active/60"
+                className="group flex min-w-0 flex-1 items-center rounded-md px-1.5 py-1 hover:bg-sidebar-accent/70"
               >
                 <Wordmark
                   setting="rail"
-                  className="truncate text-rail-foreground"
+                  className="truncate text-sidebar-foreground"
                 />
               </button>
             )}
@@ -690,7 +684,7 @@ export function AppShell({
                 usage || usageLabel ? (
                   <span
                     title={usageTitle || 'Session usage'}
-                    className="inline-flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-rail-muted"
+                    className="inline-flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-muted-foreground"
                   >
                     {usage ? <UsageDot usage={usage} /> : null}
                     {usageLabel ? <span>{usageLabel}</span> : null}
@@ -718,7 +712,7 @@ export function AppShell({
                         leading={<SessionDot thread={session} />}
                         trailing={
                           badge ? (
-                            <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-rail-muted">
+                            <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-muted-foreground">
                               {badge}
                             </span>
                           ) : null
@@ -740,7 +734,7 @@ export function AppShell({
               />
             </RailGroup>
 
-            <Separator className="my-1 bg-rail-line" />
+            <Separator className="my-1 bg-sidebar-border" />
 
             <RailGroup id="workspace" label="Workspace" collapsed={collapsed}>
               {WORKSPACE.map(
@@ -761,7 +755,7 @@ export function AppShell({
                     }
                     trailing={
                       key === 'apps' && appsMeta.badge ? (
-                        <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-rail-muted">
+                        <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-muted-foreground">
                           {appsMeta.badge}
                         </span>
                       ) : null
@@ -771,7 +765,7 @@ export function AppShell({
               )}
             </RailGroup>
 
-            <Separator className="my-1 bg-rail-line" />
+            <Separator className="my-1 bg-sidebar-border" />
 
             <RailGroup id="developer" label="Developer" collapsed={collapsed}>
               {DEVELOPER.map(
@@ -789,7 +783,7 @@ export function AppShell({
             </RailGroup>
           </nav>
 
-          <div className="shrink-0 border-t border-rail-line p-2">
+          <div className="shrink-0 border-t border-sidebar-border p-2">
             <div
               className={cn('flex items-center gap-1', collapsed && 'flex-col')}
             >
@@ -818,7 +812,7 @@ export function AppShell({
         </aside>
 
         <div className="relative flex min-h-dvh min-w-0 flex-col">
-          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-4 border-b border-border bg-topbar/90 px-4 backdrop-blur sm:px-6">
+          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-4 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
             <Roflcopter flyover />
             <Breadcrumbs path={path} onNavigate={onNavigate} />
             <div className="ml-auto flex items-center gap-2">
@@ -872,7 +866,7 @@ export function AppShell({
 
         <nav
           aria-label="Primary navigation (compact)"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-8 border-t border-rail-line bg-rail/95 p-1.5 backdrop-blur md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-8 border-t border-sidebar-border bg-sidebar/95 p-1.5 backdrop-blur md:hidden"
         >
           {PHONE_NAV.map(({ key, label, icon: Icon, path: destination }) => {
             const current = key === phoneWinner;
@@ -885,10 +879,10 @@ export function AppShell({
                 aria-current={current ? 'page' : undefined}
                 onClick={() => onNavigate(destination)}
                 className={cn(
-                  'group flex min-w-0 flex-col items-center justify-center gap-1 rounded-sm px-1 py-2 text-micro font-semibold tracking-wide transition-colors',
+                  'group flex min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-2 text-micro font-medium transition-colors',
                   current
-                    ? 'bg-rail-active text-rail-foreground'
-                    : 'text-rail-muted hover:bg-rail-active/60 hover:text-rail-foreground',
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground',
                 )}
               >
                 <Icon aria-hidden="true" className="size-[18px] shrink-0" />

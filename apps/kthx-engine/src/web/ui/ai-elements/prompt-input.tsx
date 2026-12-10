@@ -21,8 +21,8 @@ export function PromptInput({
       data-slot="prompt-input"
       onSubmit={onSubmit}
       className={cn(
-        'flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-panel transition-[border-color,box-shadow]',
-        'focus-within:border-accent-line focus-within:ring-[3px] focus-within:ring-ring/20',
+        'flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-[border-color,box-shadow]',
+        'focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30',
         className,
       )}
       {...props}

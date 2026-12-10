@@ -10,7 +10,7 @@ export function Label({
     <LabelRoot
       data-slot="label"
       className={cn(
-        'text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground',
+        'text-xs font-medium text-foreground',
         'select-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50',
         className,
       )}

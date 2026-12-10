@@ -163,7 +163,7 @@ export function ConversationScrollButton({
       aria-label="Scroll to bottom"
       onClick={scrollToBottom}
       className={cn(
-        'absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 shadow-panel backdrop-blur-xs',
+        'absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 shadow-md backdrop-blur-xs',
         className,
       )}
       {...props}

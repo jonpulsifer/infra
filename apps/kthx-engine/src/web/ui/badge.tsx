@@ -5,7 +5,7 @@ import { cn } from './utils.ts';
 const badgeVariants = cva(
   cn(
     'inline-flex w-fit shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full',
-    'px-2.5 py-0.5 text-[11px] font-semibold uppercase leading-4 tracking-[0.04em] transition-colors',
+    'px-2.5 py-0.5 text-xs font-medium leading-4 transition-colors',
     '[&>svg]:pointer-events-none [&>svg]:size-3',
   ),
   {
@@ -15,8 +15,8 @@ const badgeVariants = cva(
         warning: 'border border-warning/25 bg-warning-soft text-warning',
         destructive:
           'border border-destructive/25 bg-destructive-soft text-destructive',
-        idle: 'border border-border-soft bg-secondary text-muted-foreground',
-        accent: 'border border-accent-line/50 bg-accent text-accent-foreground',
+        idle: 'border border-border bg-secondary text-muted-foreground',
+        accent: 'border border-border bg-accent text-accent-foreground',
       },
       variant: {
         default: '',

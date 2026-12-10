@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import {
   Collapsible,
@@ -5,6 +6,7 @@ import {
   CollapsibleTrigger,
 } from './collapsible.tsx';
 import { CopyButton } from './copy.tsx';
+import { cn } from './utils.ts';
 
 export function Declaration({
   title = 'Declaration',
@@ -22,16 +24,25 @@ export function Declaration({
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="flex w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-        {title}
-        <span className="ml-auto font-mono">{open ? 'hide' : label}</span>
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+        <span>{title}</span>
+        <span className="ml-auto inline-flex items-center gap-1 font-mono">
+          {open ? 'hide' : label}
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'size-3.5 transition-transform duration-150',
+              open && 'rotate-180',
+            )}
+          />
+        </span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-2 flex flex-col gap-1.5">
-        {note ? <p className="text-[11px] text-subtle">{note}</p> : null}
-        <pre className="overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[11px]">
+      <CollapsibleContent className="mt-2 flex flex-col gap-2">
+        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+        <pre className="overflow-x-auto rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs text-foreground">
           {text}
         </pre>
-        {caveat ? <p className="text-[11px] text-warning">{caveat}</p> : null}
+        {caveat ? <p className="text-xs text-warning">{caveat}</p> : null}
         <div>
           <CopyButton value={text} label={label} />
         </div>

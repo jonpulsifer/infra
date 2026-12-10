@@ -52,12 +52,11 @@ function Art({
       aria-hidden="true"
       onAnimationEnd={onAnimationEnd}
       className={cn(
-        'pointer-events-none select-none font-mono',
+        'pointer-events-none select-none font-mono leading-[1.15]',
         className,
-        'leading-[1.15]',
       )}
     >
-      <span className="text-brand">{frame.rotor}</span>
+      <span className="text-brand/75">{frame.rotor}</span>
       {'\n         ___^___ _\n'}
       <span>{frame.tail[0]}</span>
       {'   __/      [] \\\n'}
@@ -120,7 +119,7 @@ export function Roflcopter({
         <Art
           frame={frame}
           onAnimationEnd={() => setPassing(false)}
-          className="absolute top-1 text-[10px] opacity-70 motion-safe:animate-copter-pass"
+          className="absolute top-1 text-[10px] text-muted-foreground opacity-25 motion-safe:animate-copter-pass"
         />
       </div>
     );
@@ -128,20 +127,30 @@ export function Roflcopter({
 
   if (parked) {
     return (
-      <Art frame={frame} className={cn('text-[9px] opacity-70', className)} />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex select-none items-center justify-center overflow-hidden"
+      >
+        <Art
+          frame={frame}
+          className={cn(
+            'text-[clamp(18px,3.2vw,36px)] text-foreground opacity-[0.045]',
+            className,
+          )}
+        />
+      </div>
     );
   }
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden contain-strict"
+      className="pointer-events-none fixed inset-0 -z-10 flex select-none items-center justify-center overflow-hidden contain-strict"
     >
       <Art
         frame={frame}
         className={cn(
-          'absolute bottom-[58vh] left-0 text-[clamp(8px,1.4vw,12px)] opacity-45',
-          'motion-safe:animate-copter-drift motion-reduce:translate-x-[64vw]',
+          'text-[clamp(22px,4vw,42px)] text-foreground opacity-[0.04] motion-safe:animate-copter-drift motion-reduce:translate-x-0',
           className,
         )}
       />

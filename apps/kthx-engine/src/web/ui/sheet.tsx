@@ -46,12 +46,18 @@ export function SheetContent({
   side?: 'top' | 'right' | 'bottom' | 'left';
 }) {
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal
+      container={
+        typeof document !== 'undefined'
+          ? (document.body ?? undefined)
+          : undefined
+      }
+    >
       <SheetOverlay />
       <DialogPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          'fixed z-50 flex flex-col gap-4 border-border bg-card text-card-foreground shadow-panel transition ease-in-out',
+          'fixed z-50 flex flex-col gap-4 border-border bg-card text-card-foreground shadow-lg transition ease-in-out',
           'data-[state=open]:animate-in data-[state=open]:duration-250',
           'data-[state=closed]:animate-out data-[state=closed]:duration-200',
           side === 'right' &&

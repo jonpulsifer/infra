@@ -220,7 +220,7 @@ function ReferenceChips({
         return (
           <div
             key={ref.href}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent-line bg-accent-soft/60 px-3.5 py-2.5 shadow-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/60 px-3.5 py-2.5 shadow-xs"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -350,7 +350,7 @@ function UserBubble({
         className={cn(
           isNote
             ? 'border-border bg-secondary/75'
-            : 'border-accent-line bg-accent-soft',
+            : 'border-border bg-secondary',
         )}
       >
         {(showAuthor || isNote || message.authorName) && speaker && (
