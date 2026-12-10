@@ -6,7 +6,7 @@ import {
   Search,
   Server,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   AppListItem,
   BuildListItem,
@@ -14,6 +14,12 @@ import type {
   TargetListItem,
 } from '../../commands/views.ts';
 import { command } from '../client.ts';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../ui/dialog.tsx';
 import { Kbd } from '../ui/kbd.tsx';
 import { cn } from '../ui/utils.ts';
 import { api } from '../views/mate/lib/api.ts';
@@ -277,6 +283,13 @@ export function CommandPalette({
 
   const shown = filterPalette(paletteItems(catalogue, isAdmin), query);
   const selected = shown[Math.min(active, shown.length - 1)];
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      queueMicrotask(() => inputRef.current?.focus());
+    }
+  }, [open]);
 
   const choose = (item: PaletteItem | undefined) => {
     if (item === undefined) return;
@@ -285,12 +298,12 @@ export function CommandPalette({
   };
 
   return (
-    <>
+    <Dialog open={open} onOpenChange={setOpen}>
       <button
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          'flex items-center gap-2 rounded-sm border border-border px-2.5 py-1.5 text-body text-muted-foreground hover:text-foreground',
+          'flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-body text-muted-foreground transition-colors hover:text-foreground',
           triggerClassName,
         )}
       >
@@ -302,104 +315,93 @@ export function CommandPalette({
         </span>
       </button>
 
-      {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[12vh]">
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Close the command palette"
-            onMouseDown={() => setOpen(false)}
-            className="absolute inset-0 bg-overlay"
+      <DialogContent
+        showCloseButton={false}
+        aria-label="Command palette"
+        className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setActive((index) => Math.min(index + 1, shown.length - 1));
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActive((index) => Math.max(index - 1, 0));
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            choose(selected);
+          }
+        }}
+      >
+        <DialogTitle className="sr-only">Command palette</DialogTitle>
+        <DialogDescription className="sr-only">
+          Search sessions, apps, deploys, builds, and targets
+        </DialogDescription>
+        <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
+          <Search
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
           />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Command palette"
-            className="relative w-full max-w-xl overflow-hidden rounded-lg border border-border bg-card shadow-panel"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setOpen(false);
-              } else if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                setActive((index) => Math.min(index + 1, shown.length - 1));
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                setActive((index) => Math.max(index - 1, 0));
-              } else if (event.key === 'Enter') {
-                event.preventDefault();
-                choose(selected);
-              }
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
             }}
-          >
-            <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
-              <Search
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <input
-                // biome-ignore lint/a11y/noAutofocus: see above
-                autoFocus
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setActive(0);
-                }}
-                aria-label="Search Sessions, Apps, Deploys, Builds and Targets"
-                placeholder="Search Sessions, Apps, Deploys, Builds and Targets…"
-                className="w-full bg-transparent text-ui outline-none placeholder:text-muted-foreground"
-              />
-              <Kbd>Esc</Kbd>
-            </div>
-            <ul className="max-h-[50vh] overflow-y-auto py-1">
-              {shown.length === 0 ? (
-                <li className="px-3.5 py-6 text-center text-body text-muted-foreground">
-                  Nothing matches “{query}”.
-                </li>
-              ) : (
-                shown.map((item, index) => {
-                  const Icon = GROUP_ICON[item.group];
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={item === selected ? 'true' : undefined}
-                        onMouseEnter={() => setActive(index)}
-                        onClick={() => choose(item)}
-                        className={cn(
-                          'flex w-full items-center gap-2.5 px-3.5 py-2 text-left',
-                          item === selected
-                            ? 'bg-secondary text-foreground'
-                            : 'text-subtle',
-                        )}
-                      >
-                        {Icon ? (
-                          <Icon
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 text-muted-foreground"
-                          />
-                        ) : (
-                          <span aria-hidden="true" className="size-3.5" />
-                        )}
-                        <span className="truncate text-body font-medium">
-                          {item.label}
-                        </span>
-                        {item.hint ? (
-                          <span className="truncate font-mono text-caption text-muted-foreground">
-                            {item.hint}
-                          </span>
-                        ) : null}
-                        <span className="ml-auto shrink-0 text-caption text-muted-foreground">
-                          {item.group}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })
-              )}
-            </ul>
-          </div>
+            aria-label="Search Sessions, Apps, Deploys, Builds and Targets"
+            placeholder="Search Sessions, Apps, Deploys, Builds and Targets…"
+            className="w-full bg-transparent text-ui outline-none placeholder:text-muted-foreground"
+          />
+          <Kbd>Esc</Kbd>
         </div>
-      ) : null}
-    </>
+        <ul className="max-h-[50vh] overflow-y-auto py-1">
+          {shown.length === 0 ? (
+            <li className="px-3.5 py-6 text-center text-body text-muted-foreground">
+              Nothing matches “{query}”.
+            </li>
+          ) : (
+            shown.map((item, index) => {
+              const Icon = GROUP_ICON[item.group];
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={item === selected ? 'true' : undefined}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => choose(item)}
+                    className={cn(
+                      'flex w-full items-center gap-2.5 px-3.5 py-2 text-left',
+                      item === selected
+                        ? 'bg-accent text-accent-foreground'
+                        : 'text-subtle',
+                    )}
+                  >
+                    {Icon ? (
+                      <Icon
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="size-3.5" />
+                    )}
+                    <span className="truncate text-body font-medium">
+                      {item.label}
+                    </span>
+                    {item.hint ? (
+                      <span className="truncate font-mono text-caption text-muted-foreground">
+                        {item.hint}
+                      </span>
+                    ) : null}
+                    <span className="ml-auto shrink-0 text-caption text-muted-foreground">
+                      {item.group}
+                    </span>
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }

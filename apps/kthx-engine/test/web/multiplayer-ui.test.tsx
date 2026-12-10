@@ -344,6 +344,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     }) as typeof fetch;
 
     const host = dom.document.createElement('div');
+    dom.document.body.appendChild(host);
     const root = createRoot(host as unknown as Element);
 
     await act(async () => {
@@ -369,7 +370,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     await act(async () => new Promise((r) => setTimeout(r, 20)));
 
     const householdBtn = findNodes(
-      host,
+      dom.document.body,
       (n) => n.tagName === 'BUTTON' && n.textContent.includes('Household'),
     )[0];
     await act(async () =>
@@ -385,7 +386,7 @@ describe('multiplayer workspace & ShareModal integration', () => {
     ).toBe(true);
 
     const inviteBtn = findNodes(
-      host,
+      dom.document.body,
       (n) => n.tagName === 'BUTTON' && n.textContent.includes('Invite'),
     )[0];
     await act(async () => (reactProps(inviteBtn!).onClick as () => void)?.());
@@ -399,5 +400,6 @@ describe('multiplayer workspace & ShareModal integration', () => {
     ).toBe(true);
 
     await act(async () => root.unmount());
+    host.remove();
   });
 });

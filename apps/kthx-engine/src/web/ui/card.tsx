@@ -84,10 +84,7 @@ export function Eyebrow({ className, ...props }: ComponentProps<'span'>) {
   return (
     <span
       data-slot="eyebrow"
-      className={cn(
-        'text-micro font-semibold uppercase tracking-eyebrow text-muted-foreground',
-        className,
-      )}
+      className={cn('text-xs font-medium text-muted-foreground', className)}
       {...props}
     />
   );

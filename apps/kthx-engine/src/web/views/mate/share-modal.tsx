@@ -1,7 +1,15 @@
 import { Globe, Hash, Lock, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.tsx';
 import { api } from './lib/api.ts';
 import type {
   PersonSummary,
@@ -124,20 +132,27 @@ export function ShareModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share thread"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div className="w-full max-w-md rounded-sm border border-border bg-card shadow-panel">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      <DialogContent
+        aria-label="Share thread"
+        showCloseButton={false}
+        className="gap-0 overflow-hidden p-0 sm:max-w-md"
+      >
+        <DialogHeader className="flex-row items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
-            <Users aria-hidden="true" className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">
+            <Users aria-hidden="true" className="size-4 text-foreground" />
+            <DialogTitle className="text-sm font-semibold">
               Share thread
-            </h2>
+            </DialogTitle>
           </div>
+          <DialogDescription className="sr-only">
+            Manage visibility and collaborators for this session
+          </DialogDescription>
           <Button
             type="button"
             size="icon"
@@ -148,20 +163,19 @@ export function ShareModal({
           >
             <X aria-hidden="true" className="size-4" />
           </Button>
-        </div>
+        </DialogHeader>
 
         <div className="space-y-4 p-4 text-xs">
           {error && (
-            <p
-              role="alert"
-              className="rounded-sm border border-destructive/40 bg-destructive-soft px-3 py-2 text-destructive"
-            >
-              {error}
-            </p>
+            <Alert variant="destructive" className="py-2">
+              <AlertDescription className="col-start-1 text-destructive">
+                {error}
+              </AlertDescription>
+            </Alert>
           )}
 
           <div className="space-y-2">
-            <p className="font-mono text-caption uppercase text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Thread access
             </p>
             <div className="grid grid-cols-3 gap-1.5">
@@ -180,8 +194,8 @@ export function ShareModal({
                   onClick={() => void applyVisibility(id)}
                   className={
                     visibility === id
-                      ? 'flex items-center justify-center gap-1.5 rounded-sm border border-accent-line bg-accent-soft px-2.5 py-2 font-medium text-foreground'
-                      : 'flex items-center justify-center gap-1.5 rounded-sm border border-border bg-background px-2.5 py-2 text-muted-foreground hover:text-foreground'
+                      ? 'flex items-center justify-center gap-1.5 rounded-md border border-primary bg-secondary px-2.5 py-2 font-medium text-foreground shadow-xs'
+                      : 'flex items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-2 text-muted-foreground hover:text-foreground'
                   }
                 >
                   <Icon aria-hidden="true" className="size-3.5" />
@@ -208,7 +222,7 @@ export function ShareModal({
                     setSpaceId(next);
                     void applyVisibility('space', next);
                   }}
-                  className="h-8 flex-1 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+                  className="h-8 flex-1 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground"
                 >
                   <option value="household">#household</option>
                   <option value="ops">#ops</option>
@@ -218,10 +232,10 @@ export function ShareModal({
           </div>
 
           <div className="space-y-2">
-            <p className="font-mono text-caption uppercase text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Collaborators
             </p>
-            <ul className="divide-y divide-border rounded-sm border border-border">
+            <ul className="divide-y divide-border rounded-md border border-border">
               {owner && (
                 <li className="flex items-center justify-between px-3 py-2">
                   <span className="font-medium text-foreground">
@@ -272,7 +286,7 @@ export function ShareModal({
                   aria-label="Invite household member"
                   value={inviteId || candidates[0]?.id || ''}
                   onChange={(event) => setInviteId(event.target.value)}
-                  className="h-8 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
+                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                   {candidates.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -286,7 +300,7 @@ export function ShareModal({
                   onChange={(event) =>
                     setInviteRole(event.target.value as 'editor' | 'viewer')
                   }
-                  className="h-8 rounded-sm border border-input bg-background px-2 font-mono text-xs text-foreground"
+                  className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground"
                 >
                   <option value="editor">editor</option>
                   <option value="viewer">viewer</option>
@@ -305,7 +319,7 @@ export function ShareModal({
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

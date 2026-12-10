@@ -96,7 +96,7 @@ export function MessageContent({
       className={cn(
         'flex max-w-full flex-col gap-2.5 text-body leading-relaxed',
         from === 'user'
-          ? 'max-w-[85%] rounded-2xl rounded-br-sm border border-accent-line/60 bg-accent/65 px-4 py-2.5 text-foreground shadow-xs'
+          ? 'max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-4 py-2.5 text-secondary-foreground shadow-xs'
           : 'w-full text-foreground',
         className,
       )}

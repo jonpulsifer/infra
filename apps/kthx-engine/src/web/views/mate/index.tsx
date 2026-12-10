@@ -583,7 +583,7 @@ function MateWorkspace({
         className={cn(
           'flex w-full flex-col gap-0.5 rounded-sm border px-2.5 py-2 text-left transition-colors',
           active
-            ? 'border-accent-line bg-accent-soft text-foreground'
+            ? 'border-border bg-accent text-accent-foreground'
             : 'border-transparent hover:bg-secondary/60 text-subtle hover:text-foreground',
         )}
       >
@@ -865,7 +865,7 @@ function MateWorkspace({
                     <span
                       key={p.personId}
                       title={p.name}
-                      className="inline-flex h-5 items-center rounded-sm border border-accent-line bg-accent-soft px-1.5 text-xs text-foreground"
+                      className="inline-flex h-5 items-center rounded-md border border-border bg-secondary px-1.5 text-xs text-foreground"
                     >
                       {p.name.split(/\s+/)[0]}
                     </span>
@@ -964,7 +964,7 @@ function MateWorkspace({
                 className={cn(
                   'rounded-sm px-3 py-1 text-xs font-medium',
                   mobilePane === 'chat'
-                    ? 'bg-accent-soft text-foreground'
+                    ? 'bg-accent text-accent-foreground'
                     : 'text-muted-foreground',
                 )}
               >
@@ -981,7 +981,7 @@ function MateWorkspace({
                 className={cn(
                   'rounded-sm px-3 py-1 text-xs font-medium',
                   mobilePane === 'preview'
-                    ? 'bg-accent-soft text-foreground'
+                    ? 'bg-accent text-accent-foreground'
                     : 'text-muted-foreground',
                 )}
               >
@@ -992,7 +992,7 @@ function MateWorkspace({
         )}
 
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-accent-line bg-accent-soft px-4 py-2 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/70 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
               <Dot pulse className="text-status-live" />
               <span className="font-medium text-foreground">
@@ -1061,12 +1061,9 @@ function MateWorkspace({
           className="flex min-h-0 flex-1 flex-col lg:flex-row"
         >
           {!current ? (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
-                <Roflcopter
-                  parked
-                  className="mb-3 text-[8px] text-subtle opacity-85 sm:text-[9px]"
-                />
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+              <Roflcopter parked />
+              <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
                 <Wordmark
                   setting="hero"
                   className="text-[clamp(28px,4vw,42px)]"
@@ -1100,7 +1097,7 @@ function MateWorkspace({
                       type="button"
                       onClick={() => setTargetSpace(null)}
                       title="Clear target space"
-                      className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-accent-foreground hover:opacity-80"
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80"
                     >
                       #{targetSpace}
                       <X aria-hidden="true" className="size-3" />
@@ -1215,11 +1212,10 @@ function MateWorkspace({
                       key={item.label}
                       suggestion={item.label}
                       onClick={() => pickStarter(item)}
-                      className="hover:border-accent-line hover:bg-accent-soft"
                     >
                       <Sparkles
                         aria-hidden="true"
-                        className="size-3 text-primary"
+                        className="size-3 text-muted-foreground"
                       />
                       {item.label}
                     </Suggestion>
@@ -1249,7 +1245,7 @@ function MateWorkspace({
                           key={t.id}
                           type="button"
                           onClick={() => selectThread(t)}
-                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left shadow-xs transition-colors hover:border-accent-line hover:bg-secondary/45"
+                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left shadow-xs transition-colors hover:bg-accent/70"
                         >
                           <div className="flex items-center gap-1.5">
                             <SessionDot thread={t} />

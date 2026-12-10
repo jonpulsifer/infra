@@ -13,7 +13,7 @@ export function Kbd({
       className={cn(
         'inline-flex h-5 min-w-5 items-center justify-center rounded-sm',
         'border border-border bg-secondary px-1.5',
-        'text-micro font-semibold text-muted-foreground',
+        'text-xs font-medium text-muted-foreground',
         className,
       )}
     >

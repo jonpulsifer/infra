@@ -1,12 +1,19 @@
 import { AlertTriangle, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type {
   DeleteAppEffects,
   StrandedWorkload,
 } from '../../commands/apps/delete.ts';
 import { command } from '../client.ts';
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Eyebrow } from '../ui/card.tsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../ui/dialog.tsx';
 
 export interface AppIdentity {
   readonly id: string;
@@ -166,33 +173,24 @@ export function DeleteAppDialog({
   deletion: AppDeletionControls;
 }) {
   const { state, confirm, dismiss } = deletion;
-  const ref = useRef<HTMLDialogElement>(null);
   const open = state.kind !== 'idle';
 
-  useEffect(() => {
-    const node = ref.current;
-    if (node === null) return;
-    if (open && !node.open) node.showModal();
-    if (!open && node.open) node.close();
-  }, [open]);
-
   return (
-    <dialog
-      ref={ref}
-      className={
-        'm-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-border ' +
-        'bg-card p-0 text-foreground backdrop:bg-black/50'
-      }
-      onCancel={(event) => {
-        if (state.kind === 'deleting') event.preventDefault();
-        else dismiss();
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && state.kind !== 'deleting') dismiss();
       }}
     >
-      <div className="flex flex-col gap-4 p-5">
+      <DialogContent showCloseButton={false} className="gap-4 p-5 sm:max-w-lg">
+        <DialogTitle className="sr-only">Delete App</DialogTitle>
+        <DialogDescription className="sr-only">
+          Review deletion effects before removing an App
+        </DialogDescription>
         <Body state={state} />
         <Actions state={state} onConfirm={confirm} onDismiss={dismiss} />
-      </div>
-    </dialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -272,19 +270,21 @@ function Body({ state }: { state: AppDeletion }) {
       </p>
 
       {effects.stranded.length > 0 ? (
-        <div className="mt-3 rounded-md border border-destructive/50 bg-destructive/10 p-3">
-          <p className="flex items-center gap-2 text-sm font-medium text-destructive">
-            <AlertTriangle aria-hidden="true" className="size-4" />
+        <Alert variant="destructive" className="mt-3">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>
             {effects.stranded.length === 1
               ? 'One workload is live and will be torn down'
               : `${effects.stranded.length} workloads are live and will be torn down`}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Deleting the App stops them. Anything the Target refuses to tear
-            down is named afterwards, to remove by hand.
-          </p>
-          <Stranded stranded={effects.stranded} />
-        </div>
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              Deleting the App stops them. Anything the Target refuses to tear
+              down is named afterwards, to remove by hand.
+            </p>
+            <Stranded stranded={effects.stranded} />
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {effects.detachedDatastores.length > 0 ? (
