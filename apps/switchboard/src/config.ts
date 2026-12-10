@@ -23,12 +23,6 @@ export interface Config {
   readonly port: number;
   readonly personaToken?: string;
   readonly personaAgentNames: readonly string[];
-  readonly personaDir: string;
-  readonly githubAppId?: string;
-  readonly githubAppKeyFile?: string;
-  readonly githubOwner: string;
-  readonly githubRepo: string;
-  readonly githubBase: string;
 }
 
 export type ResolvedConfig = Config & { readonly agentId: string };
@@ -116,13 +110,6 @@ export function readConfig(env: Env): Config {
       'SWITCHBOARD_PERSONA_AGENTS',
       'pbx-troll,pbx-switchboard,pbx-mission',
     ),
-    personaDir:
-      optional(env, 'SWITCHBOARD_PERSONA_DIR') ??
-      'clusters/offsite/apps/elevenlabs/desired/agents',
-    githubAppId: optional(env, 'SWITCHBOARD_GITHUB_APP_ID'),
-    githubAppKeyFile: optional(env, 'SWITCHBOARD_GITHUB_APP_KEY_FILE'),
-    ...repository(env, 'SWITCHBOARD_GITHUB_REPO', 'jonpulsifer/infra'),
-    githubBase: optional(env, 'SWITCHBOARD_GITHUB_BASE') ?? 'main',
   };
 }
 
@@ -139,13 +126,4 @@ function names(env: Env, key: string, fallback: string): string[] {
     }
   }
   return [...new Set(list)];
-}
-
-const REPOSITORY = /^([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+)$/;
-
-function repository(env: Env, key: string, fallback: string) {
-  const value = env[key]?.trim() || fallback;
-  const match = REPOSITORY.exec(value);
-  if (!match) throw new ConfigError(`${key} must be owner/repo, got ${value}`);
-  return { githubOwner: match[1] as string, githubRepo: match[2] as string };
 }

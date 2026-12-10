@@ -117,11 +117,11 @@ curl -sS --max-time 480 -w '\n%{http_code}\n' -X POST "$SWITCHBOARD_URL/mission"
 
 When the owner asks to change how a phone agent sounds, talks or behaves
 ("make Jonathan grumpier", "less chuckling", "give the mission caller a shorter
-opener"), edit its persona live and let the snapshot put it in git. The
-agents are `pbx-troll` (Jonathan, who answers screened callers), `pbx-mission`
-(the mission caller) and `pbx-switchboard` (the ringer). The owner's own
-voice is on the first two. Jonathan is easygoing and conversational, not
-chirpy: no `laughs`, `excited` or `surprised` tags unless asked.
+opener"), edit its persona live. The agents are `pbx-troll` (Jonathan, who
+answers screened callers), `pbx-mission` (the mission caller) and
+`pbx-switchboard` (the ringer). The owner's own voice is on the first two.
+Jonathan is easygoing and conversational, not chirpy: no `laughs`, `excited` or
+`surprised` tags unless asked.
 
 1. Read the persona: `GET "$SWITCHBOARD_URL/persona/<name>"` with the
    persona bearer. It answers `first_message`,
@@ -132,8 +132,8 @@ chirpy: no `laughs`, `excited` or `surprised` tags unless asked.
    sentences, in the mood that tests the change), `turns` and, for Jonathan,
    `dynamic_variables: {"sip_pbx_mode": "troll"}`. Read the transcript and
    the `tags` list. Edit again if it is not right.
-4. Report the pull request the answer's `snapshot` names, with two or three
-   lines from the rehearsal; never paste the whole prompt or transcript.
+4. Report the updated leaves and two or three lines from the rehearsal; never
+   paste the whole prompt or transcript.
 
 ```bash
 curl -sS --max-time 60 -w '\n%{http_code}\n' -X PATCH "$SWITCHBOARD_URL/persona/pbx-troll" \
@@ -142,18 +142,12 @@ curl -sS --max-time 60 -w '\n%{http_code}\n' -X PATCH "$SWITCHBOARD_URL/persona/
   -d '{"tts":{"stability":0.5},"prompt":"<the whole prompt>"}'
 ```
 
-- `200`: written. `persona` is what is live now; `snapshot.status` is
-  `opened` (say the URL), `unchanged`, `skipped` (no App key on the pod; the
-  edit is live and git has not got it, say so) or `failed` (the same, with
-  the step that failed).
+- `200`: written. `persona` is what is live now.
 - `400`: a key outside the persona, or a leaf of the wrong shape; the body
   names it. Nothing was written.
 - `404`: no such agent. Name the three.
 - `503`: the persona routes are off. `401` and `000`: as for a ring, with the
   persona token.
-
-An edit made in the ElevenLabs dashboard is put in git the same way with
-`POST /persona/<name>/snapshot`.
 
 ## Notes
 

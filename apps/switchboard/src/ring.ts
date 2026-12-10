@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { type ResolveAgentOptions, resolveAgentId } from './agent.ts';
 import { type Config, ConfigError, readConfig } from './config.ts';
-import { GithubApp } from './github.ts';
 import type { Log } from './log.ts';
 import { createApp, type MissionDeps, type PersonaDeps } from './server.ts';
 import { readTargets } from './targets.ts';
@@ -33,9 +31,7 @@ export async function resolveMission(
 export async function resolvePersona(
   config: Config,
   log: Log,
-  opts: Pick<ResolveAgentOptions, 'attempts' | 'delayMs' | 'sleep'> & {
-    readonly readKey?: (file: string) => string;
-  } = {},
+  opts: Pick<ResolveAgentOptions, 'attempts' | 'delayMs' | 'sleep'> = {},
 ): Promise<PersonaDeps | undefined> {
   if (!config.personaToken) return undefined;
   const agents = new Map<string, string>();
@@ -55,36 +51,8 @@ export async function resolvePersona(
     log.error('personas off', { reason: 'no agent resolved' });
     return undefined;
   }
-  let github: GithubApp | undefined;
-  if (config.githubAppId && config.githubAppKeyFile) {
-    const read = opts.readKey ?? ((file: string) => readFileSync(file, 'utf8'));
-    let privateKey: string;
-    try {
-      privateKey = read(config.githubAppKeyFile);
-    } catch {
-      throw new ConfigError('SWITCHBOARD_GITHUB_APP_KEY_FILE cannot be read');
-    }
-    try {
-      github = new GithubApp({
-        appId: config.githubAppId,
-        privateKey,
-        owner: config.githubOwner,
-        repo: config.githubRepo,
-        log,
-      });
-    } catch (error) {
-      throw new ConfigError(
-        error instanceof Error ? error.message : 'github app key is bad',
-      );
-    }
-  }
-  log.info('personas on', { agents: agents.size, snapshot: Boolean(github) });
-  return {
-    agents,
-    github,
-    dir: config.personaDir,
-    base: config.githubBase,
-  };
+  log.info('personas on', { agents: agents.size });
+  return { agents };
 }
 
 export async function startRing(

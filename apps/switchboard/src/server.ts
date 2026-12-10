@@ -11,7 +11,6 @@ import {
   placeOutboundCall,
   simulateConversation,
 } from './elevenlabs.ts';
-import type { GithubApp } from './github.ts';
 import { Limiter } from './limiter.ts';
 import type { Log } from './log.ts';
 import {
@@ -31,11 +30,9 @@ import {
   scoreConversation,
 } from './mission.ts';
 import {
-  applyPersona,
   MESSAGE_MAX_LEN,
   type Persona,
   pickPersona,
-  renderAgentFile,
   tagsUsed,
   toAgentPatch,
   validatePersona,
@@ -50,20 +47,7 @@ export interface MissionDeps {
 
 export interface PersonaDeps {
   readonly agents: ReadonlyMap<string, string>;
-  readonly github?: Pick<GithubApp, 'readFile' | 'openSnapshot'>;
-  readonly dir: string;
-  readonly base: string;
 }
-
-export type SnapshotOutcome =
-  | {
-      readonly status: 'opened';
-      readonly url: string;
-      readonly autoMerge: boolean;
-    }
-  | { readonly status: 'unchanged' }
-  | { readonly status: 'skipped'; readonly reason: string }
-  | { readonly status: 'failed'; readonly reason: string };
 
 export interface ServerDeps {
   readonly config: ResolvedConfig;
@@ -412,68 +396,15 @@ export function createApp(deps: ServerDeps) {
     return { status: 200 as const, persona: deps.persona };
   }
 
-  const snapshotQueue = new Map<string, Promise<unknown>>();
+  const personaQueue = new Map<string, Promise<unknown>>();
   function queued<T>(name: string, work: () => Promise<T>): Promise<T> {
-    const previous = snapshotQueue.get(name) ?? Promise.resolve();
+    const previous = personaQueue.get(name) ?? Promise.resolve();
     const next = previous.then(work, work);
-    snapshotQueue.set(
+    personaQueue.set(
       name,
       next.catch(() => undefined),
     );
     return next;
-  }
-
-  async function snapshot(
-    persona: PersonaDeps,
-    name: string,
-    live: Persona,
-  ): Promise<SnapshotOutcome> {
-    const { github } = persona;
-    if (!github) {
-      return { status: 'skipped', reason: 'no github app' };
-    }
-    const path = `${persona.dir}/${name}.json`;
-    try {
-      const current = await github.readFile(path, persona.base);
-      let file: unknown;
-      try {
-        file = JSON.parse(current.content);
-      } catch {
-        return { status: 'failed', reason: `${path} is not JSON` };
-      }
-      const next = renderAgentFile(applyPersona(file, live));
-      if (
-        JSON.stringify(pickPersona(file)) === JSON.stringify(live) ||
-        next === current.content
-      ) {
-        return { status: 'unchanged' };
-      }
-      const stamp = new Date(now())
-        .toISOString()
-        .replace(/[-:.TZ]/g, '')
-        .slice(0, 14);
-      const changed = Object.keys(live).join(', ');
-      const opened = await github.openSnapshot({
-        path,
-        content: next,
-        base: persona.base,
-        branch: `persona/${name}-${stamp}`,
-        title: `chore(elevenlabs): snapshot the ${name} persona`,
-        body:
-          `The live persona of \`${name}\` changed, and this writes it into its file so git holds what is live. ` +
-          `Leaves in the snapshot: ${changed}.\n\nThe reconciler never patches these leaves, so merging changes nothing live.`,
-      });
-      log.info('persona snapshot opened', {
-        name,
-        number: opened.number,
-        autoMerge: opened.autoMerge,
-      });
-      return { status: 'opened', url: opened.url, autoMerge: opened.autoMerge };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown';
-      log.error('persona snapshot failed', { name, reason });
-      return { status: 'failed', reason };
-    }
   }
 
   app.get('/persona', (c) => {
@@ -484,7 +415,7 @@ export function createApp(deps: ServerDeps) {
       name,
       agentId,
     }));
-    return c.json({ agents, snapshot: Boolean(gate.persona.github) });
+    return c.json({ agents });
   });
 
   app.get('/persona/:name', async (c) => {
@@ -532,7 +463,6 @@ export function createApp(deps: ServerDeps) {
       return {
         status: 200 as const,
         live,
-        snapshot: await snapshot(gate.persona, name, live),
       };
     });
     if (outcome.status !== 200) {
@@ -543,29 +473,6 @@ export function createApp(deps: ServerDeps) {
       ok: true,
       name,
       persona: outcome.live,
-      snapshot: outcome.snapshot,
-    });
-  });
-
-  app.post('/persona/:name/snapshot', async (c) => {
-    const gate = personaGate(c.req.header('authorization'));
-    if (gate.status === 503) return c.json({ error: 'personas off' }, 503);
-    if (gate.status === 401) return c.json({ error: 'unauthorized' }, 401);
-    const name = c.req.param('name');
-    const agentId = gate.persona.agents.get(name);
-    if (!agentId) return c.json({ error: 'unknown agent' }, 404);
-    const outcome = await queued(name, async () => {
-      const agent = await fetchAgent(config.elevenlabsApiKey, agentId);
-      if (!agent) return null;
-      const live = pickPersona(agent);
-      return { live, snapshot: await snapshot(gate.persona, name, live) };
-    });
-    if (!outcome) return c.json({ error: 'agent not read' }, 502);
-    return c.json({
-      ok: true,
-      name,
-      persona: outcome.live,
-      snapshot: outcome.snapshot,
     });
   });
 
