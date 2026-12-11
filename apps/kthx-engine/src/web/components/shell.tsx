@@ -18,7 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Principal } from '../../commands/types.ts';
 import { type AppListItem, isInFlight } from '../../commands/views.ts';
 import { PRODUCT_NAME } from '../brand.ts';
@@ -191,27 +191,30 @@ function AccountMenu({
   readonly onNavigate: (path: string) => void;
   readonly onSignOut: () => void;
 }) {
+  const menuId = useId();
+  const { state, inMobileSheet } = useSidebar();
+  const collapsed = state === 'collapsed' && !inMobileSheet;
   return (
     <>
       <button
         type="button"
-        popoverTarget="account-menu"
+        popoverTarget={menuId}
         aria-label={`Account: ${principal.displayName}`}
-        className="flex items-center gap-2 rounded-md border border-border bg-card py-1 pl-1 pr-2.5 text-body shadow-xs transition-colors hover:bg-secondary"
+        className="flex items-center gap-2 rounded-md p-1 text-body hover:bg-sidebar-accent"
       >
         <Avatar className="size-7 rounded-sm">
           <AvatarFallback className="rounded-sm font-mono text-caption font-bold">
             {initials(principal.displayName)}
           </AvatarFallback>
         </Avatar>
-        <span className="hidden max-w-40 truncate lg:inline">
+        <span className={cn('max-w-40 truncate', collapsed && 'hidden')}>
           {principal.displayName}
         </span>
       </button>
       <div
-        id="account-menu"
+        id={menuId}
         popover="auto"
-        className="fixed inset-auto right-4 top-[44px] m-0 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
+        className="fixed inset-auto left-3 bottom-16 m-0 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
       >
         <p className="truncate px-2 py-1.5 text-caption text-muted-foreground">
           Signed in as{' '}
@@ -220,6 +223,8 @@ function AccountMenu({
         <Separator className="my-1" />
         <button
           type="button"
+          popoverTarget={menuId}
+          popoverTargetAction="hide"
           onClick={() => onNavigate('/settings/identity')}
           className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-body hover:bg-secondary"
         >
@@ -296,6 +301,7 @@ function AppSidebarContents({
   usageLabel,
   usageTitle,
   themeControl,
+  onSignOut,
   onNavigate,
 }: {
   readonly path: string;
@@ -307,6 +313,7 @@ function AppSidebarContents({
   readonly usageLabel: string | null;
   readonly usageTitle: string;
   readonly themeControl: ReactNode;
+  readonly onSignOut: () => void;
   readonly onNavigate: (path: string) => void;
 }) {
   const { state, inMobileSheet, setOpenMobile } = useSidebar();
@@ -589,6 +596,11 @@ function AppSidebarContents({
           </SidebarMenuButton>
           {collapsed ? null : themeControl}
         </div>
+        <AccountMenu
+          principal={principal}
+          onNavigate={navigateAndClose}
+          onSignOut={onSignOut}
+        />
       </SidebarFooter>
     </>
   );
@@ -681,6 +693,7 @@ export function AppShell({
           usage={usage}
           usageLabel={usageLabel}
           usageTitle={usageTitle}
+          onSignOut={onSignOut}
           themeControl={themeControl}
           onNavigate={onNavigate}
         />
@@ -698,11 +711,6 @@ export function AppShell({
               onNavigate={onNavigate}
               open={paletteOpen}
               onOpenChange={setPaletteOpen}
-            />
-            <AccountMenu
-              principal={principal}
-              onNavigate={onNavigate}
-              onSignOut={onSignOut}
             />
           </div>
         </header>

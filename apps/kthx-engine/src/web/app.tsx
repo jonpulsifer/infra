@@ -295,6 +295,7 @@ export function Screen({
       rawSpace === 'ops' || rawSpace === 'household' ? rawSpace : null;
     return (
       <MateScreen
+        inspect={params.get('trace') === '1'}
         principal={principal}
         threadId={threadId}
         onNavigate={onNavigate}
