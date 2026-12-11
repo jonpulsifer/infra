@@ -1,3 +1,4 @@
+import { command } from '../../../client.ts';
 import { asMessage } from './events.ts';
 import type {
   AdminOverview,
@@ -140,9 +141,9 @@ export const api = {
     ].slice(0, 200);
     if (!urls.length) return threads;
     try {
-      const rows = await call<
-        { url: string; state: string; updatedAt: string }[]
-      >('/api/session-pull-states', { method: 'POST', body: urls });
+      const result = await command('listPullStates', { urls });
+      if (!result.ok) return threads;
+      const rows = result.value;
       const byUrl = new Map(rows.map((row) => [row.url, row]));
       return threads.map((thread) => {
         const states = { ...thread.pullStates };

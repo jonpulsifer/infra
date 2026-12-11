@@ -126,6 +126,10 @@ import {
   listRepositories,
   listRepositoriesInput,
 } from './repositories/list.ts';
+import {
+  listPullStates,
+  listPullStatesInput,
+} from './repositories/pull-states.ts';
 import { getSite, getSiteInput } from './sites/get.ts';
 import { listSources, listSourcesInput } from './sources/list.ts';
 import {
@@ -218,6 +222,7 @@ export const commandRegistry = {
   },
   listDeploys: { input: listDeploysInput, handler: listDeploys },
   listTargets: { input: listTargetsInput, handler: listTargets },
+  listPullStates: { input: listPullStatesInput, handler: listPullStates },
   listRepositories: {
     input: listRepositoriesInput,
     handler: listRepositories,
