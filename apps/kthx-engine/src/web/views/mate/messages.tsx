@@ -54,7 +54,12 @@ function CallStatus({
   readonly calls: readonly ToolCall[];
   readonly live: boolean;
 }) {
-  const errors = calls.filter((call) => call.state === 'error').length;
+  const errors = calls.filter(
+    (call) => call.state === 'error' && call.diagnostic,
+  ).length;
+  const unknown = calls.filter(
+    (call) => call.state === 'error' && !call.diagnostic,
+  ).length;
   const running = calls.filter((call) => call.state === 'in_progress').length;
   return (
     <>
@@ -63,6 +68,7 @@ function CallStatus({
           {errors} {errors === 1 ? 'error' : 'errors'}
         </Badge>
       )}
+      {unknown > 0 && <Badge tone="idle">{unknown} unknown</Badge>}
       {running > 0 && (
         <Badge tone="warning">
           {running} {live ? 'running' : 'unfinished'}
@@ -143,7 +149,7 @@ function ToolActivity({
                         aria-hidden="true"
                         className="size-3 shrink-0 text-success"
                       />
-                    ) : call.state === 'error' ? (
+                    ) : call.state === 'error' && call.diagnostic ? (
                       <CircleAlert
                         aria-hidden="true"
                         className="size-3 shrink-0 text-destructive"
@@ -151,7 +157,11 @@ function ToolActivity({
                     ) : (
                       <CircleDot
                         aria-hidden="true"
-                        className="size-3 shrink-0 text-warning"
+                        className={
+                          call.state === 'error'
+                            ? 'size-3 shrink-0 text-muted-foreground'
+                            : 'size-3 shrink-0 text-warning'
+                        }
                       />
                     )}
                     <span className="sr-only">
@@ -159,18 +169,18 @@ function ToolActivity({
                         ? live
                           ? 'Running'
                           : 'Unfinished'
-                        : call.state}
+                        : call.state === 'error' && !call.diagnostic
+                          ? 'Outcome unknown'
+                          : call.state}
                       :
                     </span>
                     {call.title}
+                    {call.state === 'error' && !call.diagnostic && (
+                      <span aria-hidden="true">Outcome unknown</span>
+                    )}
                   </span>
-                  {call.state === 'error' && (
-                    <StackTrace
-                      trace={
-                        call.diagnostic ??
-                        'The tool reported a failure without a diagnostic.'
-                      }
-                    />
+                  {call.state === 'error' && call.diagnostic && (
+                    <StackTrace trace={call.diagnostic} />
                   )}
                 </li>
               ))}
