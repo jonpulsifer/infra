@@ -83,13 +83,12 @@ export function hasActiveSession(threads: readonly Thread[]): boolean {
   );
 }
 
-export function useRailSessions(enabled = true): SessionsState {
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  );
+export function useSessionSnapshot(): SessionsState {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
 
+export function useRailSessions(enabled = true): SessionsState {
+  const snapshot = useSessionSnapshot();
   const polling = enabled && !snapshot.unavailable;
 
   usePoll(

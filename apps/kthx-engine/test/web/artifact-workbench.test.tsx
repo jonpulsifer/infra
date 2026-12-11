@@ -154,7 +154,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     dom.restore();
   });
 
-  test('auto-opens workbench and bumps preview version when artifact SSE arrives', async () => {
+  test('keeps workbench collapsed until opened and bumps preview version when artifact SSE arrives', async () => {
     const sources: { emit: (type: string, data: unknown) => void }[] = [];
 
     class FakeEventSource {
@@ -241,6 +241,16 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       });
     });
 
+    expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
+    const toggle = findNodes(
+      host,
+      (n) =>
+        n.tagName === 'BUTTON' &&
+        n.getAttribute('aria-expanded') === 'false' &&
+        n.textContent.includes('Workbench'),
+    )[0];
+    expect(toggle).toBeDefined();
+    await act(async () => (reactProps(toggle!).onClick as () => void)());
     const iframe1 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(host.textContent).toContain('2 files');
     expect(host.textContent).toContain('+14');
