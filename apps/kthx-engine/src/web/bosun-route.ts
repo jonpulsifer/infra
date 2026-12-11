@@ -72,10 +72,9 @@ function claimantFromQuery(url: URL, call: string): string | undefined {
 }
 
 function idFromPath(pathname: string): string | null {
-  const match =
-    /^\/internal\/bosun\/requests\/([^/]+)\/(?:heartbeat|result)$/.exec(
-      pathname,
-    );
+  const match = /^\/v1\/requests\/([^/]+)\/(?:heartbeat|result)$/.exec(
+    pathname,
+  );
   return match?.[1] ?? null;
 }
 
