@@ -45,12 +45,11 @@ describe('the apex', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('id="arena"');
     expect(html).toContain('const SKY_PATH = "/api/sky"');
-    expect(html).toContain('const API = "/api/sites"');
+    expect(html).not.toContain('/api/sites');
+    expect(html).not.toContain('id="dir"');
     expect(html).toContain('og:image');
     expect(html).toContain(`https://${ZONE}/og.png`);
     expect(html).toContain('twitter:card');
-    expect(html).toContain('pulsifer.ca');
-    expect(html).toContain('docs.kthx.dev');
     expect(html).not.toContain('bun add -g');
     expect(html).not.toContain('gcloud auth');
     expect(html).not.toContain('"/api/sdk.js"');
