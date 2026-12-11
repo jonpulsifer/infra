@@ -535,15 +535,27 @@ test('collapses phase history into one trace and only shows transcript JSON on r
       },
     },
   );
+  const withUnknown = reduce(view, {
+    type: 'tool',
+    tool: { id: '3', title: 'search files', state: 'error' },
+  });
   const render = (inspect: boolean) =>
     renderToStaticMarkup(
-      <MessageList inspect={inspect} view={view} threadId="t1" emptyLabel="" />,
+      <MessageList
+        inspect={inspect}
+        view={withUnknown}
+        threadId="t1"
+        emptyLabel=""
+      />,
     );
   const normal = render(false);
   const summary = normal.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1];
   expect(summary).toContain('Tool activity');
-  expect(summary).toContain('1 of 2 done');
+  expect(summary).toContain('1 of 3 done');
   expect(summary).toContain('1 error');
+  expect(summary).toContain('1 unknown');
+  expect(normal).toContain('Outcome unknown');
+  expect(normal.match(/Failure details/g)).toHaveLength(1);
   expect(normal).toContain('File moved');
   expect(normal).not.toContain('agent.toolcall');
   expect(render(true)).toContain('agent.toolcall');
