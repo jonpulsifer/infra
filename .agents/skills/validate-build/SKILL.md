@@ -7,7 +7,7 @@ description: >-
   docs/, and before opening a PR.
 metadata:
   runbook: docs/runbooks/test-a-change.md
-  wiki: https://wiki.lolwtf.ca/runbooks/test-a-change/
+  wiki: https://docs.kthx.dev/runbooks/test-a-change/
 ---
 
 # Validate a build

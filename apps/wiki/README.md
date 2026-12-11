@@ -1,9 +1,9 @@
 # wiki
 
-wiki is the Bun static site generator for [wiki.lolwtf.ca](https://wiki.lolwtf.ca).
+wiki is the Bun static site generator for [docs.kthx.dev](https://docs.kthx.dev).
 It renders the `docs/` tree of the repo into `dist/`. See
-[Wiki](https://wiki.lolwtf.ca/apps/wiki/), and the
-[Style guide](https://wiki.lolwtf.ca/reference/style-guide/) for the page
+[Wiki](https://docs.kthx.dev/apps/wiki/), and the
+[Style guide](https://docs.kthx.dev/reference/style-guide/) for the page
 rules.
 
 ## Run and test

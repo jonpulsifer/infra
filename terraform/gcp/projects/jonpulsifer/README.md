@@ -1,6 +1,6 @@
 # jonpulsifer
 
-OpenTofu root for the `jonpulsifer` GCP project: its APIs, its IAM policy, a storage bucket and the `dotfiles` source repository. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `jonpulsifer` GCP project: its APIs, its IAM policy, a storage bucket and the `dotfiles` source repository. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 `google_project_iam_policy.explicit` in `iam.tf` is authoritative. A project binding that this root does not declare is removed on the next apply.
 

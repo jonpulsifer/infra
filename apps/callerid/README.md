@@ -2,7 +2,7 @@
 
 callerid is a [Pixlet][pixlet] app for the [Tronbyt][tronbyt] that shows an
 incoming call: a name or number while it rings, a red SPAM screen, or a
-playful troll screen. See [Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/).
+playful troll screen. See [Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/).
 
 Unlike rackstat and tempest, callerid does not fetch anything: whatever calls
 Tronbyt's `push_app` API supplies `name`, `number` and `verdict` in the push,

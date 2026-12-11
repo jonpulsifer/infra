@@ -7,7 +7,7 @@ description: >-
   forecasts and Nova Scotia burn bans. Use when anyone asks about the weather,
   rain, wind, frost, storms, or whether to burn, even with no place named.
 metadata:
-  wiki: https://wiki.lolwtf.ca/apps/weather/
+  wiki: https://docs.kthx.dev/apps/weather/
 ---
 
 # Weather

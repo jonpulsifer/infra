@@ -1,6 +1,6 @@
 # lolcorp
 
-OpenTofu root for the `lolcorp` GCP project. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `lolcorp` GCP project. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 `policy.tf` sets the org policies a Google Workspace BigQuery export needs, and `services.tf` enables the project's APIs. Nothing runs in the project.
 

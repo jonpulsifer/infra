@@ -1,6 +1,6 @@
 # gce-vpc
 
-Module for a Compute Engine VPC: the network, one subnet, and an SSH firewall rule that allows the Identity-Aware Proxy range, or any source when `external_ssh` is true. `terraform/gcp/projects/homelab-ng/compute.tf` calls it for `oldboy`. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+Module for a Compute Engine VPC: the network, one subnet, and an SSH firewall rule that allows the Identity-Aware Proxy range, or any source when `external_ssh` is true. `terraform/gcp/projects/homelab-ng/compute.tf` calls it for `oldboy`. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

@@ -3,7 +3,7 @@
 tempest is a [Pixlet][pixlet] app for the [Tronbyt][tronbyt] that shows the
 weather from a [WeatherFlow Tempest](https://tempestwx.com) station: current
 conditions, a 3-day forecast and the next 24 hours. See
-[Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/).
+[Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/).
 
 ![tempest](./tempest.webp)
 

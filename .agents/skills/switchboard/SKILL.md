@@ -8,7 +8,7 @@ description: >-
   mission, a prank call, or to make someone say a word, or asks to change how
   an agent sounds, talks or behaves on the phone.
 metadata:
-  wiki: https://wiki.lolwtf.ca/apps/switchboard/
+  wiki: https://docs.kthx.dev/apps/switchboard/
 ---
 
 # Switchboard

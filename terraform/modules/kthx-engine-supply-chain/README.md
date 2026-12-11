@@ -1,6 +1,6 @@
 # kthx-engine-supply-chain
 
-Module for the kthx supply chain in one artifacts project. See [kthx security](https://wiki.lolwtf.ca/apps/kthx/security/) on the wiki.
+Module for the kthx supply chain in one artifacts project. See [kthx security](https://docs.kthx.dev/apps/kthx/security/) on the wiki.
 
 It declares the KMS signing key, the Binary Authorization attestor and its Container Analysis note, and grants on them and on an Artifact Registry repository that the caller passes in. `terraform/gcp/projects/trusted-builds/supply-chain.tf` calls it.
 

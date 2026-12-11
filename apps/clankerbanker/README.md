@@ -3,7 +3,7 @@
 clankerbanker is a Bun and Hono service at https://clankerbanker.ca whose paid
 routes use [x402](https://x402.org) v2: a client pays USDC on Base or Solana,
 and the PayAI facilitator verifies and settles the payment. See
-[clankerbanker](https://wiki.lolwtf.ca/apps/clankerbanker/).
+[clankerbanker](https://docs.kthx.dev/apps/clankerbanker/).
 
 ## Run
 

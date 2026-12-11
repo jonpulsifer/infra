@@ -12,7 +12,7 @@ afterAll(() => s.cleanup());
 
 const rpc = async (method: string, params?: unknown) => {
   const res = await onRequest({
-    request: new Request("https://wiki.lolwtf.ca/mcp", {
+    request: new Request("https://docs.kthx.dev/mcp", {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }),
@@ -41,7 +41,7 @@ test("list_pages is in nav order, grouped by section, with descriptions", async 
 });
 
 test("read_page accepts a path, a URL or a title, in any case", async () => {
-  for (const page of ["apps/mate", "/apps/mate/", "https://wiki.lolwtf.ca/apps/mate/", "ROWBUTT", "docs/apps/mate.md"]) {
+  for (const page of ["apps/mate", "/apps/mate/", "https://docs.kthx.dev/apps/mate/", "ROWBUTT", "docs/apps/mate.md"]) {
     const { text, isError } = await tool("read_page", { page });
     expect(isError).toBe(false);
     expect(text.split("\n")[0]).toBe("# Rowbutt");
@@ -55,7 +55,7 @@ test("read_page follows the links a page's Markdown carries", async () => {
     "kthx/built-apps.md": "# Built apps",
     "./mate.md": "# Rowbutt",
     "../../runbooks/deploy-a-nixos-host.md": "# Deploy a NixOS host",
-    "https://wiki.lolwtf.ca/platform/network/#two-sites": "# Network",
+    "https://docs.kthx.dev/platform/network/#two-sites": "# Network",
     "/apps/mate/?ref=x": "# Rowbutt",
   };
   for (const [page, title] of Object.entries(cases)) expect((await tool("read_page", { page })).text).toStartWith(title);
@@ -63,7 +63,7 @@ test("read_page follows the links a page's Markdown carries", async () => {
 
 test("read_page returns the Markdown source, commands intact", async () => {
   const { text } = await tool("read_page", { page: "kthx" });
-  expect(text).toContain("https://wiki.lolwtf.ca/apps/kthx/");
+  expect(text).toContain("https://docs.kthx.dev/apps/kthx/");
   expect(text).toContain("nix run .#<hostname> -- switch");
   expect(text).toContain("| jq '.result.tools | length'");
   expect(text).toContain("## Before you start");

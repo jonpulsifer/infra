@@ -1,6 +1,6 @@
 # bluenose
 
-OpenTofu root for `bluenose`, the GCP project that kthx runs in and deploys built apps to by default. See [kthx security](https://wiki.lolwtf.ca/apps/kthx/security/) on the wiki.
+OpenTofu root for `bluenose`, the GCP project that kthx runs in and deploys built apps to by default. See [kthx security](https://docs.kthx.dev/apps/kthx/security/) on the wiki.
 
 A vessel is a boundary that kthx deploys into, and `bluenose` is the home vessel. This root owns the boundary, and kthx owns what it deploys inside it. Build artifacts and signing keys are in `terraform/gcp/projects/trusted-builds/`.
 

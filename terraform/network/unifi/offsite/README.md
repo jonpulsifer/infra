@@ -1,6 +1,6 @@
 # offsite UniFi
 
-OpenTofu root for the offsite UniFi gateway: networks, WANs, WLANs, the Kubernetes nodes' DHCP reservations and the gateway's BGP config. See [Network](https://wiki.lolwtf.ca/platform/network/) on the wiki, and [Routing and firewall](https://wiki.lolwtf.ca/platform/network/routing-and-firewall/) for the BGP routes and zone policies.
+OpenTofu root for the offsite UniFi gateway: networks, WANs, WLANs, the Kubernetes nodes' DHCP reservations and the gateway's BGP config. See [Network](https://docs.kthx.dev/platform/network/) on the wiki, and [Routing and firewall](https://docs.kthx.dev/platform/network/routing-and-firewall/) for the BGP routes and zone policies.
 
 `topology.tf` reads `clusters/offsite/config/cluster-topology.json`. `k8s.tf` reserves each node's `NODE_ADDRESSES` value on the MAC that `clients.yaml` holds for it. `bgp.conf` is the FRR config for the gateway. This root declares no firewall policies, because the offsite Kubernetes network is in the built-in `Internal` zone. If that network moves to a custom zone, copy folly's cross-site policies from `terraform/network/unifi/folly/firewall.tf`.
 

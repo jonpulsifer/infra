@@ -1,6 +1,6 @@
 # k6-scripts
 
-Type definitions and a typecheck for the k6 load-test scripts in `clusters/folly/apps/k6/scripts/`. [Observability](https://wiki.lolwtf.ca/platform/observability/) covers what the tests check and how a failure alerts.
+Type definitions and a typecheck for the k6 load-test scripts in `clusters/folly/apps/k6/scripts/`. [Observability](https://docs.kthx.dev/platform/observability/) covers what the tests check and how a failure alerts.
 
 ## Develop
 

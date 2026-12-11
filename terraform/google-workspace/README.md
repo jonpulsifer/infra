@@ -1,6 +1,6 @@
 # google-workspace
 
-OpenTofu root for the `pulsifer.ca` Google Workspace: the domain and its `pulsifer.dev` alias, the users, and the `cloud` group. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `pulsifer.ca` Google Workspace: the domain and its `pulsifer.dev` alias, the users, and the `cloud` group. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

@@ -2,7 +2,7 @@
 
 `apps/kthx-engine` is the engine behind kthx built apps. It connects a GitHub
 repository, builds each app in it, deploys the build to a Target, and returns a
-URL. See [Built apps](https://wiki.lolwtf.ca/apps/kthx/built-apps/).
+URL. See [Built apps](https://docs.kthx.dev/apps/kthx/built-apps/).
 
 One image runs two processes. `web` serves the console and the API behind it,
 and `reconciler` runs the loops in `src/reconciler/`. Both need Postgres in
@@ -77,4 +77,4 @@ The tests enforce these rules:
 chart runs the migrations as a Job. The engine deploys each app on a Kubernetes
 Target with the chart in `packages/charts/kthx-app/`. The installation
 manifest is a row in the database, and no file in git holds it. See
-[Install kthx](https://wiki.lolwtf.ca/runbooks/install-kthx/).
+[Install kthx](https://docs.kthx.dev/runbooks/install-kthx/).

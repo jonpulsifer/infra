@@ -6,7 +6,7 @@ description: >-
   files, reading a plan, or when a change needs an Atlantis apply.
 metadata:
   runbook: docs/runbooks/apply-an-opentofu-change.md
-  wiki: https://wiki.lolwtf.ca/runbooks/apply-an-opentofu-change/
+  wiki: https://docs.kthx.dev/runbooks/apply-an-opentofu-change/
 ---
 
 # OpenTofu

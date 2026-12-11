@@ -2,7 +2,7 @@
 
 netbench is a Go web page that runs [`iperf3`](https://iperf.fr/) tests from the
 folly cluster to named targets and shows the results. See
-[netbench](https://wiki.lolwtf.ca/apps/netbench/).
+[netbench](https://docs.kthx.dev/apps/netbench/).
 
 ## Run
 

@@ -22,13 +22,13 @@ The organization root declares folders, projects, budgets, policies, custom role
 
 ## Cloudflare
 
-The Cloudflare root declares the zones, the Cloudflare Tunnels that [Ingress and DNS](network/ingress-and-dns.md) describes, and the Pages projects of `wiki.lolwtf.ca` and `oidc.lolwtf.ca`.
+The Cloudflare root declares the zones, the Cloudflare Tunnels that [Ingress and DNS](network/ingress-and-dns.md) describes, and the Pages projects of `docs.kthx.dev` and `oidc.lolwtf.ca`.
 
 | Zone | What it is for |
 | --- | --- |
-| `lolwtf.ca` | Lab hosts, cluster services and API servers, the wiki, and the cluster OIDC documents |
+| `lolwtf.ca` | Lab hosts, cluster services and API servers, the wiki redirect, and the cluster OIDC documents |
 | `lolwtf.dev` | The default zone for App names (`KTHX_ENGINE_DOMAIN`) |
-| `kthx.dev` | [kthx](../apps/kthx.md) at the apex, and its quick sites at `<name>.kthx.dev` |
+| `kthx.dev` | [kthx](../apps/kthx.md) at the apex, [the wiki](../apps/wiki.md) at `docs.kthx.dev`, and quick sites at `<name>.kthx.dev` |
 | `clankerbanker.ca` | [clankerbanker](../apps/clankerbanker.md) |
 | `embarrassing.ca` | App names |
 | `pulsifer.ca` | [pulsifer.ca](../apps/pulsifer-ca.md) on GitHub Pages, and mail on Google Workspace |

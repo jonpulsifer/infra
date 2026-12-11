@@ -6,7 +6,7 @@ description: >-
   finding why a merged manifest has not taken effect.
 metadata:
   runbook: docs/runbooks/apply-a-kubernetes-change.md
-  wiki: https://wiki.lolwtf.ca/runbooks/apply-a-kubernetes-change/
+  wiki: https://docs.kthx.dev/runbooks/apply-a-kubernetes-change/
 ---
 
 # Kubernetes GitOps

@@ -1,6 +1,6 @@
 # @repo/kthx
 
-The static files a [kthx](https://wiki.lolwtf.ca/apps/kthx/sites/) host serves: the landing page on the zone apex, the browser SDK (`window.kthx`), the agent reference, and the default favicon.
+The static files a [kthx](https://docs.kthx.dev/apps/kthx/sites/) host serves: the landing page on the zone apex, the browser SDK (`window.kthx`), the agent reference, and the default favicon.
 
 The `apps/kthx` server reads `landing.html`, `sdk.js` and `skill.md` from disk at run time through `assets.ts`. `kthx init` writes `skill.md` into a new site as `SKILL.md`. The subpath exports in `package.json` are the public modules.
 

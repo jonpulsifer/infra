@@ -23,9 +23,9 @@ test('preserves every narrative paragraph and comparison cell', () => {
   expect(contents.length).toBeGreaterThan(0);
   for (const [, , content] of contents) {
     const resolved = content
-      .replaceAll(/(href|src)="(\/[^"]*)"/g, '$1="https://wiki.lolwtf.ca$2"')
+      .replaceAll(/(href|src)="(\/[^"]*)"/g, '$1="https://docs.kthx.dev$2"')
       .replaceAll(
-        'https://wiki.lolwtf.ca/assets/purchase-to-identity.svg',
+        'https://docs.kthx.dev/assets/purchase-to-identity.svg',
         'purchase-to-identity.svg',
       );
     expect(html).toContain(resolved);
@@ -37,7 +37,7 @@ test('preserves every narrative paragraph and comparison cell', () => {
 test('keeps canonical headings, evidence links and responsive table labels', () => {
   for (const heading of page.headings)
     expect(html).toContain(`id="${heading.id}"`);
-  expect(html).toContain('https://wiki.lolwtf.ca/runbooks/provision-a-node/');
+  expect(html).toContain('https://docs.kthx.dev/runbooks/provision-a-node/');
   expect(html).not.toMatch(/(?:href|src)="\//);
   expect(html).toContain('src="purchase-to-identity.svg"');
   expect(html).toContain(

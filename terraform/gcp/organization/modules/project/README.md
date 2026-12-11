@@ -1,6 +1,6 @@
 # project
 
-Module that creates one GCP project in a folder with a deletion lien, and turns on Compute Engine and OS Login metadata when `compute` is true. `terraform/gcp/organization/projects.tf` calls it for each project. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+Module that creates one GCP project in a folder with a deletion lien, and turns on Compute Engine and OS Login metadata when `compute` is true. `terraform/gcp/organization/projects.tf` calls it for each project. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

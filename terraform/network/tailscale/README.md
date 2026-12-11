@@ -1,6 +1,6 @@
 # tailscale
 
-OpenTofu root for the Tailscale tailnet: its settings, DNS, access policy, device authorization and tags, the GitHub Actions identity, and OAuth clients. See [Remote access](https://wiki.lolwtf.ca/platform/network/remote-access/) on the wiki.
+OpenTofu root for the Tailscale tailnet: its settings, DNS, access policy, device authorization and tags, the GitHub Actions identity, and OAuth clients. See [Remote access](https://docs.kthx.dev/platform/network/remote-access/) on the wiki.
 
 `fleet.tf.json` names the tailnet and the public DNS zone, and `nix/lib/fleet.nix` reads the same file. `policy.hujson` is the access policy.
 

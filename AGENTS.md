@@ -3,7 +3,7 @@
 This repository is a homelab managed as code. It holds the NixOS hosts, two
 Kubernetes clusters, OpenTofu for the cloud and the network, and first-party
 apps and images. `folly` is the cluster at home, and `offsite` is the cluster at
-a remote site. The wiki at [wiki.lolwtf.ca](https://wiki.lolwtf.ca) is built
+a remote site. The wiki at [docs.kthx.dev](https://docs.kthx.dev) is built
 from `docs/`.
 
 This file holds the rules to know before your first edit and points to the

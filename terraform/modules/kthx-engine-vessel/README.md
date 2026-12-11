@@ -1,6 +1,6 @@
 # kthx-engine-vessel
 
-Module that makes one GCP project a kthx vessel, a boundary that kthx deploys into: its APIs, the runtime identity, the controller's grants, and the Binary Authorization admission policy. `terraform/gcp/projects/bluenose/vessel.tf` calls it. See [kthx built apps](https://wiki.lolwtf.ca/apps/kthx/built-apps/) on the wiki.
+Module that makes one GCP project a kthx vessel, a boundary that kthx deploys into: its APIs, the runtime identity, the controller's grants, and the Binary Authorization admission policy. `terraform/gcp/projects/bluenose/vessel.tf` calls it. See [kthx built apps](https://docs.kthx.dev/apps/kthx/built-apps/) on the wiki.
 
 - Declare `services` and `controller_roles` as locals in the calling root's `services.tf` and `iam.tf`. kthx proposes Terraform for unmet prerequisites into those files and reads them to skip what they already declare.
 - Pass `attestor` from the `kthx-engine-supply-chain` module's `attestor` output, or an existing `projects/*/attestors/*` ID.

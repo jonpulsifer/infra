@@ -1,6 +1,6 @@
 # Lab NetBox
 
-OpenTofu root for the lab at folly and oldschool (the `offsite` cluster). It applies folly's nodes file, `clusters/folly/inventory/nodes.yaml`, into NetBox on capsule. See [Hardware inventory](https://wiki.lolwtf.ca/reference/inventory/) on the wiki.
+OpenTofu root for the lab at folly and oldschool (the `offsite` cluster). It applies folly's nodes file, `clusters/folly/inventory/nodes.yaml`, into NetBox on capsule. See [Hardware inventory](https://docs.kthx.dev/reference/inventory/) on the wiki.
 
 For each node it declares the device with its site, role, platform, device type and serial, the address as an IP address on the interface the device type's template makes, that address as the primary IPv4, the cable to the declared switch port, and the declared custom fields. It also declares the node models' device types and interface templates, every custom field on `dcim.device` with its choice sets, and the fleet-controller webhook and its event rule. `nodes.tf` reads the file and `catalog.tf` checks it before the plan reads NetBox, among other things that no two nodes share a serial or approve the same EK and that every approved EK hash is 64 lowercase hex characters. `tofu test` runs `inventory.tftest.hcl`, which plans the fixtures in `testdata/` against mocked providers.
 

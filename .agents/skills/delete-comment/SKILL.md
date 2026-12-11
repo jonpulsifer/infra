@@ -6,7 +6,7 @@ description: >-
   onto its wiki page. Use when the comment ratchet fails, when asked to delete or
   audit comments, or on /delete-comment <path>.
 metadata:
-  wiki: https://wiki.lolwtf.ca/reference/style-guide/#code-comments
+  wiki: https://docs.kthx.dev/reference/style-guide/#code-comments
 ---
 
 # Delete comments

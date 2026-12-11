@@ -3,7 +3,7 @@
 fml-derive-rs is a second, independent Rust implementation of the FML
 derivation spec, `../fml-ceremony/SPEC.md`. A differential test compares it
 with the Go ceremony tool, so a bug in either one shows up as a disagreement.
-See [PKI](https://wiki.lolwtf.ca/platform/pki/).
+See [PKI](https://docs.kthx.dev/platform/pki/).
 
 ## Rule
 

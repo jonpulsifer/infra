@@ -3,9 +3,9 @@
 smiirl is a Go service that answers as `api.smiirl.com`, so the Smiirl
 split-flap counter (firmware `smiirl-2.0.7-1`) runs without Smiirl's cloud. Its
 web page sets what the counter shows. The product page is
-[Smiirl counter](https://wiki.lolwtf.ca/apps/smiirl/), and the operator
+[Smiirl counter](https://docs.kthx.dev/apps/smiirl/), and the operator
 procedures are in
-[Operate the Smiirl counter](https://wiki.lolwtf.ca/runbooks/operate-the-smiirl-counter/).
+[Operate the Smiirl counter](https://docs.kthx.dev/runbooks/operate-the-smiirl-counter/).
 
 ## Run
 

@@ -1,7 +1,7 @@
 # pulsifer.ca
 
 The personal website at https://pulsifer.ca: a Hugo site styled with Tailwind
-CSS v4. See [pulsifer.ca](https://wiki.lolwtf.ca/apps/pulsifer-ca/).
+CSS v4. See [pulsifer.ca](https://docs.kthx.dev/apps/pulsifer-ca/).
 
 ## Run
 
