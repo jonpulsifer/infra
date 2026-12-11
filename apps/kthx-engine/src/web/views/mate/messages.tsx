@@ -1,8 +1,12 @@
 import {
   Check,
+  ChevronRight,
+  CircleAlert,
+  CircleDot,
   Clock,
   Copy,
   ExternalLink,
+  ListTree,
   PanelRightOpen,
   Server,
   Sparkles,
@@ -76,68 +80,105 @@ function ToolActivity({
   readonly live: boolean;
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
+  if (!tools.length) return null;
+  const complete = tools.filter((call) => call.state === 'complete').length;
   return (
-    <div className="flex w-full flex-col gap-2">
-      {(
-        [
-          ['Infrastructure', infrastructure],
-          ['Wake timer', wakes],
-        ] as const
-      ).map(
-        ([title, calls]) =>
-          calls.length > 0 && (
-            <section key={title} aria-label={title} className="w-full">
+    <details className="group/trace w-full rounded-lg border border-border bg-card/60 text-caption text-muted-foreground">
+      <summary className="flex flex-wrap cursor-pointer list-none items-center gap-2 px-3 py-2 hover:text-foreground">
+        <ListTree aria-hidden="true" className="size-4 shrink-0" />
+        <span className="font-medium text-foreground">Tool activity</span>
+        <span>
+          {complete} of {tools.length} done
+        </span>
+        <CallStatus calls={tools} live={live} />
+        <ChevronRight
+          aria-hidden="true"
+          className="ml-auto size-3.5 group-open/trace:rotate-90"
+        />
+      </summary>
+      <div className="mx-3 flex flex-col gap-1 border-t border-border py-2">
+        {(
+          [
+            ['Infrastructure', infrastructure],
+            ['Wake timer', wakes],
+          ] as const
+        ).map(
+          ([title, calls]) =>
+            calls.length > 0 && (
+              <section key={title} aria-label={title} className="w-full">
+                {calls.map((call) => (
+                  <Checkpoint key={call.id}>
+                    <CheckpointIcon>
+                      {title === 'Wake timer' ? (
+                        <Clock aria-hidden="true" className="size-3.5" />
+                      ) : (
+                        <Server aria-hidden="true" className="size-3.5" />
+                      )}
+                    </CheckpointIcon>
+                    <span className="font-medium text-foreground">{title}</span>
+                    <span>
+                      {title === 'Wake timer'
+                        ? 'Follow-up request'
+                        : call.title}
+                    </span>
+                    <CallStatus calls={[call]} live={live} />
+                  </Checkpoint>
+                ))}
+              </section>
+            ),
+        )}
+        {phases.map(({ label, calls }) => (
+          <section
+            key={calls[0]?.id}
+            aria-label={label}
+            className="ml-2 border-l border-border pl-3"
+          >
+            <h3 className="font-medium text-foreground">{label}</h3>
+            <ul className="space-y-1 py-1 font-mono text-caption">
               {calls.map((call) => (
-                <Checkpoint key={call.id}>
-                  <CheckpointIcon>
-                    {title === 'Wake timer' ? (
-                      <Clock aria-hidden="true" className="size-3.5" />
+                <li key={call.id} className="break-all">
+                  <span className="inline-flex items-baseline gap-2">
+                    {call.state === 'complete' ? (
+                      <Check
+                        aria-hidden="true"
+                        className="size-3 shrink-0 text-success"
+                      />
+                    ) : call.state === 'error' ? (
+                      <CircleAlert
+                        aria-hidden="true"
+                        className="size-3 shrink-0 text-destructive"
+                      />
                     ) : (
-                      <Server aria-hidden="true" className="size-3.5" />
+                      <CircleDot
+                        aria-hidden="true"
+                        className="size-3 shrink-0 text-warning"
+                      />
                     )}
-                  </CheckpointIcon>
-                  <span className="font-medium text-foreground">{title}</span>
-                  <span>
-                    {title === 'Wake timer' ? 'Follow-up request' : call.title}
+                    <span className="sr-only">
+                      {call.state === 'in_progress'
+                        ? live
+                          ? 'Running'
+                          : 'Unfinished'
+                        : call.state}
+                      :
+                    </span>
+                    {call.title}
                   </span>
-                  <CallStatus calls={[call]} live={live} />
-                </Checkpoint>
+                  {call.state === 'error' && (
+                    <StackTrace
+                      trace={
+                        call.diagnostic ??
+                        'The tool reported a failure without a diagnostic.'
+                      }
+                    />
+                  )}
+                </li>
               ))}
-            </section>
-          ),
-      )}
-      {phases.map(({ label, calls }) => (
-        <details
-          key={calls[0]?.id}
-          className="border-l border-border pl-3 text-sm"
-        >
-          <summary className="cursor-pointer py-1 text-muted-foreground">
-            <span className="ml-1 inline-flex flex-wrap items-center gap-2">
-              <span className="text-foreground">{label}</span>
-              <span>
-                {calls.length} {calls.length === 1 ? 'call' : 'calls'}
-              </span>
-              <CallStatus calls={calls} live={live} />
-            </span>
-          </summary>
-          <ul className="space-y-1 py-1 font-mono text-caption">
-            {calls.map((call) => (
-              <li key={call.id} className="break-all">
-                {call.title}
-                {call.state === 'error' && (
-                  <StackTrace
-                    trace={
-                      call.diagnostic ??
-                      'The tool reported a failure without a diagnostic.'
-                    }
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
-    </div>
+            </ul>
+          </section>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -360,6 +401,7 @@ function UserBubble({
 }
 
 function AssistantTurn({
+  inspect,
   tools,
   text,
   steps,
@@ -369,6 +411,7 @@ function AssistantTurn({
   onOpenArtifact,
 }: {
   readonly tools: readonly ToolCall[];
+  readonly inspect: boolean;
   readonly text: string;
   readonly steps: readonly string[];
   readonly status: string | null;
@@ -410,6 +453,20 @@ function AssistantTurn({
           </MessageActions>
         </MessageToolbar>
       ) : null}
+      {inspect && (
+        <details className="max-w-full text-caption text-muted-foreground">
+          <summary className="cursor-pointer font-mono">
+            agent.turn · inspect transcript data
+          </summary>
+          <pre className="overflow-auto whitespace-pre-wrap break-all">
+            {JSON.stringify(
+              { status, outcome, text, steps, 'agent.toolcall': tools },
+              null,
+              2,
+            )}
+          </pre>
+        </details>
+      )}
       <OutcomeBadge outcome={outcome} />
     </AIMessage>
   );
@@ -444,6 +501,8 @@ function NoticeRow({ message }: { readonly message: Message }) {
 }
 
 export function MessageList({
+  queued = false,
+  inspect = false,
   view,
   threadId,
   emptyLabel,
@@ -451,6 +510,8 @@ export function MessageList({
   onOpenArtifact,
   shared = false,
 }: {
+  readonly queued?: boolean;
+  readonly inspect?: boolean;
   readonly view: ThreadView;
   readonly threadId: string | null;
   readonly emptyLabel: string;
@@ -492,6 +553,7 @@ export function MessageList({
         }
         return (
           <AssistantTurn
+            inspect={inspect}
             key={message.id}
             tools={message.tools}
             text={message.text}
@@ -505,6 +567,7 @@ export function MessageList({
       })}
       {turn && (
         <AssistantTurn
+          inspect={inspect}
           tools={turn.tools}
           text={turn.text}
           steps={turn.steps}
@@ -517,7 +580,9 @@ export function MessageList({
       {!turn && awaiting && (
         <div className="flex items-center gap-2 font-mono text-caption text-muted-foreground">
           <Dot pulse className="text-warning" />
-          <Shimmer>Waiting for mate…</Shimmer>
+          <Shimmer>
+            {queued ? 'Queued · waiting to start' : 'Waiting for mate…'}
+          </Shimmer>
         </div>
       )}
       {notice && (

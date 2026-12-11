@@ -37,7 +37,6 @@ export function Composer({
   drafts,
   draftKey,
   prefill,
-  prefillNonce = 0,
   variant = 'docked',
   rows,
   toolbarLeft,
@@ -57,7 +56,6 @@ export function Composer({
   readonly drafts: Drafts;
   readonly draftKey: string;
   readonly prefill?: string | null;
-  readonly prefillNonce?: number;
   readonly variant?: 'docked' | 'hero';
   readonly rows?: number;
   readonly toolbarLeft?: ReactNode;
@@ -92,14 +90,6 @@ export function Composer({
     setText(drafts.read(draftKey) ?? prefill ?? '');
     setItems([]);
   }, [drafts, draftKey, prefill]);
-
-  useEffect(() => {
-    if (prefillNonce > 0 && prefill) {
-      setText(prefill);
-      drafts.write(draftKey, prefill);
-      textarea.current?.focus();
-    }
-  }, [drafts, draftKey, prefill, prefillNonce]);
 
   const updateText = (next: string) => {
     setText(next);

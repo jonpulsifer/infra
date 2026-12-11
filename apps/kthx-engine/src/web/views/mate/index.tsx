@@ -7,7 +7,6 @@ import {
   Mic,
   PanelRight,
   Phone,
-  Sparkles,
   User,
   Users,
   X,
@@ -30,7 +29,6 @@ import {
   ConversationScrollButton,
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
-import { Suggestion, Suggestions } from '../../ui/ai-elements/suggestion.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -38,7 +36,6 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { cn } from '../../ui/utils.ts';
 import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
-import { isAutomationThread } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
 import { isRunning } from './lib/events.ts';
@@ -47,7 +44,6 @@ import {
   publishMateThreads,
   upsertMateThread,
 } from './lib/sessions-store.ts';
-import { ago } from './lib/time.ts';
 import type {
   Artifact,
   ArtifactEvent,
@@ -92,6 +88,7 @@ export function MateScreen({
   principal,
   threadId,
   onNavigate,
+  inspect = false,
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
@@ -100,6 +97,7 @@ export function MateScreen({
   readonly principal: Principal;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
+  readonly inspect?: boolean;
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
@@ -163,6 +161,7 @@ export function MateScreen({
       me={load.me}
       threadId={threadId}
       onNavigate={onNavigate}
+      inspect={inspect}
       initialAsk={initialAsk}
       initialSpace={initialSpace}
       initialProfile={initialProfile}
@@ -175,6 +174,7 @@ function MateWorkspace({
   me,
   threadId,
   onNavigate,
+  inspect = false,
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
@@ -183,6 +183,7 @@ function MateWorkspace({
   readonly me: Me;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
+  readonly inspect?: boolean;
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
@@ -197,8 +198,6 @@ function MateWorkspace({
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [voiceProfile, setVoiceProfile] = useState('');
-  const [starterText, setStarterText] = useState<string | null>(initialAsk);
-  const [starterNonce, setStarterNonce] = useState(0);
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -230,10 +229,6 @@ function MateWorkspace({
       setTargetSpace(initialSpace);
     }
   }, [initialSpace]);
-
-  useEffect(() => {
-    setStarterText(initialAsk);
-  }, [initialAsk]);
 
   useEffect(() => {
     if (initialProfile && me.profiles.includes(initialProfile)) {
@@ -553,63 +548,6 @@ function MateWorkspace({
     dailyTurns: me.dailyTurns,
     fallback: me.fallback,
   };
-  const recentSessions = threads
-    .filter(
-      (t) =>
-        !isAutomationThread(t) || t.state === 'running' || t.state === 'queued',
-    )
-    .slice(0, 3);
-  const starterPrompts = me.person.admin
-    ? ([
-        {
-          label: 'Check cluster health',
-          prompt: 'Check cluster health across pods, Flux, and active alerts.',
-        },
-        {
-          label: 'Build a quick site',
-          prompt: 'Build a quick site: ',
-          profile: 'builder',
-        },
-        {
-          label: 'Review recent deploys',
-          prompt: 'Summarize recent builds and deploys in kthx.',
-        },
-        {
-          label: 'Check network & weather',
-          prompt: 'How are the network and local weather looking today?',
-        },
-      ] as const)
-    : ([
-        {
-          label: 'Build a quick site',
-          prompt: 'Build a quick site: ',
-          profile: 'builder',
-        },
-        {
-          label: 'Check the weather',
-          prompt: 'What is the weather forecast today?',
-        },
-        {
-          label: 'Plan a project',
-          prompt: 'Help me plan a new project: ',
-        },
-        {
-          label: 'Summarize updates',
-          prompt: 'What is new across household spaces and widgets?',
-        },
-      ] as const);
-
-  const pickStarter = (item: {
-    readonly prompt: string;
-    readonly profile?: string;
-  }) => {
-    if (item.profile && me.profiles.includes(item.profile)) {
-      setProfile(item.profile);
-    }
-    setStarterText(item.prompt);
-    setStarterNonce((n) => n + 1);
-  };
-
   return (
     <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -943,8 +881,7 @@ function MateWorkspace({
                     variant="hero"
                     drafts={drafts}
                     draftKey={draftKey}
-                    prefill={starterText}
-                    prefillNonce={starterNonce}
+                    prefill={initialAsk}
                     running={running}
                     sending={sending}
                     disabled={false}
@@ -1002,63 +939,6 @@ function MateWorkspace({
                     onError={showFlash}
                   />
                 </div>
-
-                <Suggestions className="mt-3 max-sm:grid max-sm:grid-cols-2 sm:mt-4 sm:justify-center">
-                  {starterPrompts.map((item) => (
-                    <Suggestion
-                      key={item.label}
-                      suggestion={item.label}
-                      className="max-sm:min-h-11 max-sm:justify-start max-sm:whitespace-normal max-sm:rounded-xl max-sm:px-2 max-sm:text-left"
-                      onClick={() => pickStarter(item)}
-                    >
-                      <Sparkles
-                        aria-hidden="true"
-                        className="size-3 text-muted-foreground"
-                      />
-                      {item.label}
-                    </Suggestion>
-                  ))}
-                </Suggestions>
-
-                {recentSessions.length > 0 && (
-                  <section
-                    aria-label="Recent sessions"
-                    className="mt-8 w-full border-t border-border pt-4"
-                  >
-                    <h2 className="mb-2.5 font-mono text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
-                      Recent sessions
-                    </h2>
-                    <div className="grid gap-2.5 sm:grid-cols-3">
-                      {recentSessions.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() =>
-                            onNavigate(`/mate/${encodeURIComponent(t.id)}`)
-                          }
-                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-left shadow-xs transition-colors hover:bg-accent/70"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <SessionDot thread={t} />
-                            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
-                              {t.title || 'Untitled'}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
-                            <span className="truncate">
-                              {t.spaceId ? `#${t.spaceId}` : t.profile}
-                            </span>
-                            <span className="shrink-0 tabular-nums">
-                              {t.turns && t.turns > 0
-                                ? `${t.turns}t · ${ago(t.updatedAt)}`
-                                : ago(t.updatedAt)}
-                            </span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
               </div>
             </div>
           ) : (
@@ -1085,6 +965,8 @@ function MateWorkspace({
                     </div>
                   )}
                   <MessageList
+                    queued={current.state === 'queued'}
+                    inspect={inspect}
                     view={view}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}

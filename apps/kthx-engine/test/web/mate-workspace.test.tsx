@@ -398,7 +398,7 @@ describe('MateScreen mounted interactions', () => {
     });
   });
 
-  test('renders kthx startup screen with usage telemetry, inline selectors, starter chips, and recent sessions', async () => {
+  test('renders kthx startup screen with usage telemetry, inline selectors and no duplicate session or suggestion buttons', async () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === '/api/mate/me') {
@@ -452,9 +452,9 @@ describe('MateScreen mounted interactions', () => {
     expect(host.textContent).toContain('ROFL:ROFL:LOL:ROFL:ROFL');
     expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
     expect(host.textContent).toContain('7/400 turns today');
-    expect(host.textContent).toContain('Check cluster health');
-    expect(host.textContent).toContain('Recent sessions');
-    expect(host.textContent).toContain('DNS audit');
+    expect(host.textContent).not.toContain('Check cluster health');
+    expect(host.textContent).not.toContain('Recent sessions');
+    expect(host.textContent).not.toContain('DNS audit');
 
     const findByAria = (
       node: typeof host,
@@ -507,4 +507,34 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).toContain('src="/api/mate/threads/thread%2Fone/images/1"');
   expect(markup).toContain('report chart');
   expect(markup).not.toContain('example.com');
+});
+
+test('collapses phase history into one trace and only shows transcript JSON on request', () => {
+  const view = reduce(
+    reduce(emptyView(), {
+      type: 'tool',
+      tool: { id: '1', title: 'read file', state: 'complete' },
+    }),
+    {
+      type: 'tool',
+      tool: {
+        id: '2',
+        title: 'edit file',
+        state: 'error',
+        diagnostic: 'File moved',
+      },
+    },
+  );
+  const render = (inspect: boolean) =>
+    renderToStaticMarkup(
+      <MessageList inspect={inspect} view={view} threadId="t1" emptyLabel="" />,
+    );
+  const normal = render(false);
+  const summary = normal.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1];
+  expect(summary).toContain('Tool activity');
+  expect(summary).toContain('1 of 2 done');
+  expect(summary).toContain('1 error');
+  expect(normal).toContain('File moved');
+  expect(normal).not.toContain('agent.toolcall');
+  expect(render(true)).toContain('agent.toolcall');
 });
