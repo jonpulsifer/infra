@@ -36,7 +36,7 @@ ARG GH_VERSION=2.106.1
 # renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=4.3.3
 # renovate: datasource=github-releases depName=cilium/hubble
-ARG HUBBLE_VERSION=1.20.4
+ARG HUBBLE_VERSION=1.20.5
 # renovate: datasource=github-releases depName=jqlang/jq extractVersion=^jq-(?<version>.*)$
 ARG JQ_VERSION=1.8.2
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
