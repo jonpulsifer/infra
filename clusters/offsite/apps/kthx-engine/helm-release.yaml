@@ -12,7 +12,7 @@ spec:
     kind: OCIRepository
     name: kthx-engine
   values:
-    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:96f8dc0b0fe234ee23e710496c6571d18767c8632671f3af5ee86662a8d0fae9
+    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:e499e62a99db4049057adec7c09c120e1bc26988e0ad4342587be92392cc65cb
     hostname: kthx.${SECRET_DOMAIN}
     env:
       - name: KTHX_ENGINE_PUBLIC_HOSTNAME
