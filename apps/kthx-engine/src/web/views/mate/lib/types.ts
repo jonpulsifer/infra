@@ -57,6 +57,10 @@ export type CallPeer = {
 export type Thread = {
   id: string;
   title: string;
+  pullDiffs?: Record<
+    string,
+    { files: number; additions: number; deletions: number }
+  >;
   pullStates?: Record<string, string>;
   pullLinks?: string[];
   summary?: string;

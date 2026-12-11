@@ -48,6 +48,7 @@ import {
   useSidebar,
 } from '../ui/sidebar.tsx';
 import { ToastHost } from '../ui/toast.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx';
 import { cn } from '../ui/utils.ts';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
@@ -269,12 +270,10 @@ function sortSessions(threads: readonly Thread[]): readonly Thread[] {
 function sessionDetail(thread: Thread): string {
   const parts = [sessionStatusWord(thread)];
   if (thread.profile) parts.push(thread.profile);
-  if (thread.turns && thread.turns > 0) parts.push(`${thread.turns}t`);
   return parts.join(' · ');
 }
 
 function sessionTrailing(thread: Thread): string | null {
-  if (thread.turns && thread.turns > 0) return `${thread.turns}t`;
   if (thread.spaceId) return `#${thread.spaceId}`;
   return null;
 }
@@ -439,34 +438,59 @@ function AppSidebarContents({
                     const badge = sessionTrailing(session);
                     return (
                       <SidebarMenuItem key={session.id}>
-                        <SidebarMenuButton
-                          isActive={winner === `mate:${session.id}`}
-                          tooltip={`${label}, ${detail}`}
-                          aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
-                          onClick={() =>
-                            navigateAndClose(
-                              `/mate/${encodeURIComponent(session.id)}`,
-                            )
-                          }
-                          icon={<SessionDot thread={session} />}
-                          badge={
-                            badge ? (
-                              <SidebarMenuBadge>{badge}</SidebarMenuBadge>
-                            ) : null
-                          }
-                        >
-                          {session.pullLinks?.length ? (
-                            <span title="Linked pull requests">
-                              <PullMark
-                                state={
-                                  session.pullStates?.[session.pullLinks[0]!]
-                                }
-                              />{' '}
-                              #{session.pullLinks[0]?.split('/').pop()}
-                            </span>
-                          ) : null}
-                          {label}
-                        </SidebarMenuButton>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <SidebarMenuButton
+                              isActive={winner === `mate:${session.id}`}
+                              className="h-auto min-h-8 py-1 text-[11px]"
+                              aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
+                              onClick={() =>
+                                navigateAndClose(
+                                  `/mate/${encodeURIComponent(session.id)}`,
+                                )
+                              }
+                              icon={<SessionDot thread={session} />}
+                              badge={
+                                badge ? (
+                                  <SidebarMenuBadge>{badge}</SidebarMenuBadge>
+                                ) : null
+                              }
+                            >
+                              <span className="block truncate">{label}</span>
+                              {session.pullLinks?.length ? (
+                                <span
+                                  className="block text-[11px] text-muted-foreground"
+                                  title="Linked pull requests"
+                                >
+                                  <PullMark
+                                    state={
+                                      session.pullStates?.[
+                                        session.pullLinks[0]!
+                                      ]
+                                    }
+                                  />{' '}
+                                  #{session.pullLinks[0]?.split('/').pop()}{' '}
+                                  {session.pullLinks.length > 1 &&
+                                    `+${session.pullLinks.length - 1}`}
+                                </span>
+                              ) : null}
+                            </SidebarMenuButton>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="right"
+                            className="max-h-[70dvh] overflow-y-auto"
+                          >
+                            <strong>{label}</strong>
+                            <div>{detail}</div>
+                            {session.pullLinks?.map((url) => (
+                              <div key={url}>
+                                <PullMark state={session.pullStates?.[url]} />{' '}
+                                {url.slice(19).replace('/pull/', ' #')}{' '}
+                                {session.pullStates?.[url]}
+                              </div>
+                            ))}
+                          </TooltipContent>
+                        </Tooltip>
                       </SidebarMenuItem>
                     );
                   })}
@@ -715,7 +739,7 @@ export function AppShell({
           </div>
         ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
-        {version ? (
+        {version && !path.startsWith('/mate/') ? (
           <footer className="px-4 pb-3 pt-2 text-[11px] text-muted-foreground sm:px-6">
             <span className="font-mono" title={`Running ${version}`}>
               {PRODUCT_NAME} {version}

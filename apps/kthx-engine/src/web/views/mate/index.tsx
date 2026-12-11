@@ -87,6 +87,7 @@ function placeholderThread(id: string): Thread {
 }
 
 export function MateScreen({
+  version,
   principal,
   threadId,
   onNavigate,
@@ -97,6 +98,7 @@ export function MateScreen({
   initialSite = null,
 }: {
   readonly principal: Principal;
+  readonly version?: string | null;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
   readonly inspect?: boolean;
@@ -160,6 +162,7 @@ export function MateScreen({
 
   return (
     <MateWorkspace
+      version={version}
       me={load.me}
       threadId={threadId}
       onNavigate={onNavigate}
@@ -173,6 +176,7 @@ export function MateScreen({
 }
 
 function MateWorkspace({
+  version,
   me,
   threadId,
   onNavigate,
@@ -183,6 +187,7 @@ function MateWorkspace({
   initialSite = null,
 }: {
   readonly me: Me;
+  readonly version?: string | null;
   readonly threadId: string | null;
   readonly onNavigate: (path: string) => void;
   readonly inspect?: boolean;
@@ -205,7 +210,7 @@ function MateWorkspace({
   const [call, setCall] = useState<CallView | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
-  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchOpen, setWorkbenchOpen] = useState(true);
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState(48);
   const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
@@ -304,7 +309,6 @@ function MateWorkspace({
 
   useEffect(() => {
     setArtifacts([]);
-    setWorkbenchOpen(false);
     setMobilePane('chat');
     if (!current || current.source) {
       setSelectedSite(null);
@@ -349,6 +353,16 @@ function MateWorkspace({
     setPresence,
   );
   const running = isRunning(view);
+  const newestFirst = useMemo(
+    () => [...view.messages].reverse(),
+    [view.messages],
+  );
+  const lastRequest = newestFirst.find(
+    (message) => message.role === 'user' && message.text.trim(),
+  );
+  const lastReply = newestFirst.find(
+    (message) => message.role === 'assistant' && message.text.trim(),
+  );
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -567,7 +581,7 @@ function MateWorkspace({
               <h1 className="truncate text-sm font-semibold">
                 {current.title || 'Untitled session'}
               </h1>
-              <Badge tone="idle">{current.profile || me.person.profile}</Badge>
+
               {current.visibility === 'space' && current.spaceId && (
                 <Badge tone="accent">#{current.spaceId}</Badge>
               )}
@@ -1075,17 +1089,59 @@ function MateWorkspace({
               <div
                 style={{ '--wb-width': `${workbenchPct}%` } as CSSProperties}
                 className={cn(
-                  'min-h-0 w-full flex-1 lg:w-[var(--wb-width)] lg:flex-none',
+                  'sticky top-0 min-h-0 max-h-full w-full flex-1 overflow-y-auto overscroll-contain lg:w-[var(--wb-width)] lg:flex-none',
                   mobilePane === 'chat'
                     ? 'hidden lg:flex lg:flex-col'
                     : 'flex flex-col',
                 )}
               >
-                <section className="border-b border-border p-3">
+                <section className="shrink-0 space-y-3 border-b border-border p-4 text-xs">
                   <h2 className="text-sm font-semibold">Session summary</h2>
                   <p>
                     {current.summary || current.title || 'Untitled session'}
                   </p>
+                  {[
+                    ['Latest request', lastRequest?.text],
+                    ['Latest reply', lastReply?.text],
+                  ].map(([label, text]) =>
+                    text ? (
+                      <div key={label}>
+                        <h3 className="font-semibold">{label}</h3>
+                        <p className="line-clamp-4 whitespace-pre-line break-words">
+                          {text.slice(0, 600)}
+                        </p>
+                      </div>
+                    ) : null,
+                  )}
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                    {Object.entries({
+                      Profile: current.profile,
+                      Model: current.model,
+                      Source: current.source ?? 'Web',
+                      Status: current.state,
+                      Turns: current.turns,
+                      Updated:
+                        current.updatedAt &&
+                        new Date(current.updatedAt).toLocaleString(),
+                      'Engine build': version,
+                      'Session ID': current.id,
+                    })
+                      .filter(
+                        ([, value]) =>
+                          value !== undefined && value !== null && value !== '',
+                      )
+                      .map(([key, value]) => (
+                        <div className="contents" key={key}>
+                          <dt className="text-muted-foreground">{key}</dt>
+                          <dd className="break-all">{value}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                  {current.pullLinks?.length ? (
+                    <h3 className="font-semibold">
+                      Pull requests ({current.pullLinks.length})
+                    </h3>
+                  ) : null}
                   {current.pullLinks?.map((url) => (
                     <a
                       key={url}
@@ -1097,42 +1153,60 @@ function MateWorkspace({
                       <PullMark state={current.pullStates?.[url]} />{' '}
                       {current.pullStates?.[url]}
                       {url.slice(19).replace('/pull/', ' #')}
+                      {current.pullDiffs?.[url] && (
+                        <span className="text-xs tabular-nums">
+                          {current.pullDiffs[url].files} files ·{' '}
+                          <span className="text-green-500">
+                            +{current.pullDiffs[url].additions}
+                          </span>{' '}
+                          /{' '}
+                          <span className="text-red-500">
+                            −{current.pullDiffs[url].deletions}
+                          </span>
+                        </span>
+                      )}
                     </a>
                   ))}
                 </section>
-                <ArtifactWorkbench
-                  artifacts={artifacts}
-                  selectedSite={selectedSite}
-                  onSelectSite={setSelectedSite}
-                  threadId={current.id}
-                  me={me}
-                  onUpdateArtifact={(updated) => {
-                    setArtifacts((prev) =>
-                      prev.map((item) =>
-                        item.site === updated.site ? updated : item,
-                      ),
-                    );
-                  }}
-                  onDeleteArtifact={(site) => {
-                    setArtifacts((prev) => {
-                      const next = prev.filter((item) => item.site !== site);
-                      if (next.length === 0) {
+                {artifacts.length > 0 && (
+                  <div className="min-h-[22rem] flex-1">
+                    <ArtifactWorkbench
+                      artifacts={artifacts}
+                      selectedSite={selectedSite}
+                      onSelectSite={setSelectedSite}
+                      threadId={current.id}
+                      me={me}
+                      onUpdateArtifact={(updated) => {
+                        setArtifacts((prev) =>
+                          prev.map((item) =>
+                            item.site === updated.site ? updated : item,
+                          ),
+                        );
+                      }}
+                      onDeleteArtifact={(site) => {
+                        setArtifacts((prev) => {
+                          const next = prev.filter(
+                            (item) => item.site !== site,
+                          );
+                          if (next.length === 0) {
+                            setWorkbenchOpen(false);
+                            setMobilePane('chat');
+                          } else {
+                            setSelectedSite(next[0]!.site);
+                          }
+                          return next;
+                        });
+                      }}
+                      onSendPrompt={(promptText) =>
+                        void handleSend({ text: promptText, attachments: [] })
+                      }
+                      onClose={() => {
                         setWorkbenchOpen(false);
                         setMobilePane('chat');
-                      } else {
-                        setSelectedSite(next[0]!.site);
-                      }
-                      return next;
-                    });
-                  }}
-                  onSendPrompt={(promptText) =>
-                    void handleSend({ text: promptText, attachments: [] })
-                  }
-                  onClose={() => {
-                    setWorkbenchOpen(false);
-                    setMobilePane('chat');
-                  }}
-                />
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </>
           )}
