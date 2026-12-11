@@ -57,6 +57,7 @@ export type CallPeer = {
 export type Thread = {
   id: string;
   title: string;
+  pullLinks?: string[];
   summary?: string;
   topicPending?: boolean;
   profile: string;

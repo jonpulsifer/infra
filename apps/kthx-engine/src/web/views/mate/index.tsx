@@ -1,6 +1,7 @@
 import {
   Cpu,
   GitFork,
+  GitPullRequest,
   Globe,
   Hash,
   Headphones,
@@ -1082,6 +1083,7 @@ function MateWorkspace({
                 <section className="border-b border-border p-3">
                   <h2 className="text-sm font-semibold">Session summary</h2>
                   <p>{current.summary || current.title || "Untitled session"}</p>
+                  {current.pullLinks?.map(url => <a key={url} className="flex items-center gap-1 underline" href={url} target="_blank" rel="noreferrer"><GitPullRequest className="size-4" />{url.slice(19).replace('/pull/', ' #')}</a>)}
                 </section>
                 <ArtifactWorkbench
                   artifacts={artifacts}

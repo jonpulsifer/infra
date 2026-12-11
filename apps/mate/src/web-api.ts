@@ -781,20 +781,21 @@ export class WebApi {
       );
       if (access) accessible.push({ row, access });
     }
-    const [firsts, counts] = await Promise.all([
+    const [firsts, counts, links] = await Promise.all([
       this.deps.messages.firsts(accessible.map(({ row }) => row.ref.id)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
+      this.deps.messages.pullLinks?.(accessible.map(({ row }) => row.ref.id)),
     ]);
     return accessible.map(({ row, access }) => {
       const first = firsts.get(row.ref.id) ?? '';
       const pending = this.queueTopic(row, first, () =>
         this.deps.messages.page(row.ref.id, { limit: 8 }),
       );
-      return this.view(row, first, pending, {
+      return { pullLinks: links?.get(row.ref.id), ...this.view(row, first, pending, {
         role: access.role,
         canDrive: access.canDrive,
         memberCount: counts.get(row.key) ?? 0,
-      });
+      }) };
     });
   }
 

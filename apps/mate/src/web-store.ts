@@ -43,6 +43,7 @@ export interface WebStore {
   add(thread: string, message: NewWebMessage): Promise<WebMessage>;
   page(thread: string, query: WebPage): Promise<WebMessage[]>;
   image(thread: string, id: string): Promise<WebImage | null>;
+  pullLinks?(threads: readonly string[]): Promise<Map<string, string[]>>;
   firsts(threads: readonly string[]): Promise<Map<string, string>>;
 }
 
@@ -128,6 +129,24 @@ export class PostgresWebStore implements WebStore {
       SELECT image FROM mate_web_messages WHERE thread = ${this.threadKeyOf(thread)} AND id = ${id}::bigint
     `;
     return row?.image ?? null;
+  }
+
+  async pullLinks(threads: readonly string[]): Promise<Map<string, string[]>> {
+    const ids = new Map(threads.map(id => [this.threadKeyOf(id), id]));
+    const links = new Map<string, string[]>();
+    if (!ids.size) return links;
+    const rows: { thread: string; url: string }[] = await this.sql`
+      SELECT DISTINCT thread, hit[1] AS url FROM mate_web_messages
+      CROSS JOIN LATERAL regexp_matches(text, 'https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*', 'g') AS hit
+      WHERE thread IN ${this.sql([...ids.keys()])} AND text LIKE '%/pull/%'
+      ORDER BY thread, url`;
+    for (const row of rows) {
+      const id = ids.get(row.thread)!;
+      const list = links.get(id) ?? [];
+      list.push(row.url);
+      links.set(id, list);
+    }
+    return links;
   }
 
   async firsts(threads: readonly string[]): Promise<Map<string, string>> {

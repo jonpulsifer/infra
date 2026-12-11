@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Code,
   Database,
+  GitPullRequest,
   Hammer,
   LayoutDashboard,
   LogOut,
@@ -454,6 +455,7 @@ function AppSidebarContents({
                             ) : null
                           }
                         >
+                          {session.pullLinks?.length ? <span title="Linked pull requests"><GitPullRequest className="inline size-3" /> #{session.pullLinks[0]?.split('/').pop()}</span> : null}
                           {label}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
