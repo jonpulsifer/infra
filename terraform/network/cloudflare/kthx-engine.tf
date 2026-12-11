@@ -6,24 +6,26 @@ module "tunnel_kthx_engine" {
   config = {
     ingress = [
       {
-        hostname = "kthx-engine.${cloudflare_zone.lolwtf_dev.name}"
-        path     = "^/internal/bosun/"
-        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        hostname       = "hooks.${cloudflare_zone.kthx_dev.name}"
+        path           = "^/github$"
+        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        publish_record = false
       },
       {
-        hostname = "kthx-engine.${cloudflare_zone.lolwtf_dev.name}"
-        path     = "^/internal/github/webhook$"
-        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        hostname       = "hooks.${cloudflare_zone.kthx_dev.name}"
+        service        = "http_status:404"
+        publish_record = false
       },
       {
-        hostname = "spindrift-control.${cloudflare_zone.lolwtf_dev.name}"
-        path     = "^/internal/bosun/"
-        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        hostname       = "builds.${cloudflare_zone.kthx_dev.name}"
+        path           = "^/v1/(claim|requests/[^/]+/(heartbeat|result))$"
+        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        publish_record = false
       },
       {
-        hostname = "spindrift-control.${cloudflare_zone.lolwtf_dev.name}"
-        path     = "^/internal/github/webhook$"
-        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        hostname       = "builds.${cloudflare_zone.kthx_dev.name}"
+        service        = "http_status:404"
+        publish_record = false
       },
       {
         hostname = "*.${cloudflare_zone.lolwtf_dev.name}"
