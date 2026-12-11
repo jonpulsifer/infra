@@ -42,14 +42,12 @@
 }
 
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow:hidden}
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;color:inherit}
 :focus-visible{outline:2px solid var(--hot);outline-offset:2px;border-radius:3px}
 h1,h2,h3{font-family:var(--sans);margin:0;text-wrap:balance;font-optical-sizing:auto}
 a{color:inherit}
-
-.col{position:relative;z-index:2;max-width:760px;margin:0 auto;padding:0 22px 90px}
 
 .bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 0,color-mix(in srgb,var(--paper) 52%,transparent) 56%,var(--paper) 100%)}
@@ -66,7 +64,7 @@ body.overdrive .scanlines{opacity:.22}
 body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
 @keyframes roll{to{transform:perspective(420px) rotateX(62deg) translateY(44px)}}
 
-.hero{position:relative;z-index:2;height:clamp(410px,60vh,560px);overflow:hidden;border-bottom:1px solid var(--line-soft)}
+.hero{position:relative;z-index:2;height:100vh;height:100dvh;overflow:hidden}
 #arena{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
 
 .herotop{position:relative;z-index:2;pointer-events:none;padding:24px 20px 0;text-align:center;display:grid;gap:8px;justify-items:center}
@@ -121,66 +119,13 @@ body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
 
 .keyhint{font-size:11px;color:var(--ink-3);letter-spacing:.03em}
 @media (max-width:620px){
-  .hero{height:clamp(380px,56vh,480px)}
   .keyhint{display:none}
 }
-
-.sec{margin-top:26px;display:grid;gap:10px}
-.sechead{
-  display:flex;align-items:center;gap:10px;padding-bottom:4px;
-  font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);
-  font-variant-numeric:tabular-nums;
-}
-.sechead .sp{flex:1;height:1px;background:var(--line)}
-
-.filter{
-  width:100%;padding:10px 13px;outline:0;
-  background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-sm);
-  font-family:var(--mono);font-size:13px;
-}
-.filter::placeholder{color:var(--ink-3)}
-.filter:focus{border-color:var(--hot-line)}
-
-.feed{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
-.item{
-  display:grid;gap:6px;padding:15px 18px;border-bottom:1px solid var(--line-soft);
-  text-decoration:none;transition:background-color .13s;
-}
-.item:last-child{border-bottom:0}
-.item:hover{background:var(--sunk)}
-.item-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.item-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-width:0}
-.item-title{font-size:16px;font-weight:600;letter-spacing:-.01em;color:var(--ink);transition:color .13s}
-.item:hover .item-title{color:var(--hot)}
-.item-host{font-family:var(--mono);font-size:13px;color:var(--ink-3);word-break:break-all}
-.item-host .lb{color:var(--ink-2)}
-.item-meta{display:flex;align-items:center;gap:8px;flex:none;font-family:var(--mono);font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
-.item-meta .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
-.item-meta .dot.off{background:var(--line)}
-.item-desc{margin:0;font-size:14px;line-height:1.5;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-@media (max-width:560px){
-  .item{padding:13px 14px}
-  .item-top{flex-direction:column;gap:4px}
-  .item-meta .date{display:none}
-}
-
-.tiny{border:1px solid var(--line);border-radius:var(--r-sm);padding:5px 11px;font-size:12.5px;font-family:var(--mono);color:var(--ink-2);background:var(--card);text-decoration:none;transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
-.tiny:hover{color:var(--ink);border-color:var(--ink-3)}
-.tiny:active{transform:scale(.97)}
-.tiny:disabled{opacity:.45;cursor:default}
-
-.hint{font-size:13px;color:var(--ink-2);text-align:center;padding:28px 16px}
-.more{padding:14px 16px;text-align:center;border-top:1px solid var(--line-soft)}
-
-.foot{margin-top:42px;display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
-.foot .sp{flex:1}
-.foot a{color:var(--ink-2);text-decoration:none;border-bottom:1px solid var(--line)}
-.foot a:hover{color:var(--hot);border-bottom-color:var(--hot-line)}
 
 @media (prefers-reduced-motion: reduce){
   .big .l,.bdot{animation:fade .2s ease both}
   .big,.hero.launch .big,.hero.launch .bdot,.jack .dots::after,.gridfloor{animation:none}
-  .tiny:active,.pill:active{transform:none}
+  .pill:active{transform:none}
   @keyframes fade{from{opacity:0}to{opacity:1}}
 }
 </style>
@@ -193,7 +138,7 @@ body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
   <div class="scanlines"></div>
 </div>
 
-<section class="hero" id="hero" aria-label="ROFLcopter lunar lander sky">
+<main class="hero" id="hero" aria-label="ROFLcopter lunar lander sky">
   <canvas id="arena"></canvas>
   <div class="herotop">
     <p class="jack" id="jack">&gt; <span id="jackText">linking airspace</span><span class="dots"></span></p>
@@ -209,7 +154,7 @@ body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
       <span class="stat">PILOTS <b id="pilots">1</b></span>
     </div>
     <div class="hud-group">
-      <span class="keyhint">WASD / Arrows / Space</span>
+      <span class="keyhint">A / D / Arrows / Space</span>
       <button type="button" class="pill padbtn" id="btnLeft" aria-label="Rotate left">&#9664;</button>
       <button type="button" class="pill padbtn" id="btnThrust" aria-label="Thrust">&#9650;</button>
       <button type="button" class="pill padbtn" id="btnRight" aria-label="Rotate right">&#9654;</button>
@@ -217,108 +162,22 @@ body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
       <button type="button" class="pill" id="overdrive" aria-pressed="false">Overdrive</button>
     </div>
   </div>
-</section>
-
-<main class="col">
-  <section class="sec" id="every">
-    <div class="sechead">
-      <span>Fresh off the lab</span>
-      <span class="sp"></span>
-      <span id="dircount"></span>
-      <button type="button" class="tiny" id="warp" disabled>Random site &#8599;</button>
-    </div>
-    <input class="filter" id="filter" autocomplete="off" spellcheck="false" placeholder="Filter by name, title, or blurb" aria-label="Filter public sites" hidden>
-    <div class="feed" id="dir"></div>
-  </section>
-
-  <footer class="foot">
-    <span>Public sites on <code id="footzone"></code>.</span>
-    <span class="sp"></span>
-    <a href="https://pulsifer.ca">pulsifer.ca</a>
-    <a href="https://docs.kthx.dev">docs.kthx.dev</a>
-  </footer>
 </main>
 
 <script>
 "use strict";
-const ZONE = document.documentElement.dataset.zone || location.hostname;
-const API = "/api/sites";
 const SKY_PATH = "/api/sky";
 const $ = (s, r = document) => r.querySelector(s);
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)");
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const ago = t => {
-  const s = (Date.now() - t) / 1000;
-  return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
-};
-const shortDate = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-$("#footzone").textContent = ZONE;
-
-let listed = null;
-let more = null;
 let skyConnected = false;
 let pilotCount = 1;
-const count = n => `${n}${more ? "+" : ""} site${n === 1 && !more ? "" : "s"}`;
-
 function updateJack() {
   const parts = [skyConnected ? "sky live" : "solo flight"];
   parts.push(`${pilotCount} pilot${pilotCount === 1 ? "" : "s"}`);
-  if (listed !== null) parts.push(count(listed.length));
   $("#jackText").textContent = parts.join(" · ");
   $("#jack").classList.add("on");
   $("#pilots").textContent = String(pilotCount);
 }
-
-async function loadDir(after) {
-  const r = await fetch(after ? `${API}?after=${encodeURIComponent(after)}` : API);
-  if (!r.ok) throw new Error(r.statusText);
-  const page = await r.json();
-  listed = after && listed ? [...listed, ...page.items] : page.items;
-  more = page.next;
-  renderDir();
-  updateJack();
-}
-
-function renderDir() {
-  if (listed === null) return;
-  const q = $("#filter").value.trim().toLowerCase();
-  const rows = listed.filter(s =>
-    s.name.toLowerCase().includes(q) ||
-    (s.title || "").toLowerCase().includes(q) ||
-    (s.description || "").toLowerCase().includes(q)
-  );
-  $("#filter").hidden = listed.length === 0;
-  $("#warp").disabled = listed.length === 0;
-  $("#dircount").textContent = listed.length === 0 ? "" : q ? `${rows.length} of ${listed.length}` : count(listed.length);
-  $("#dir").innerHTML = (rows.length ? rows.map(s => {
-    const ts = s.deployed ? Date.parse(s.deployed) : null;
-    const headline = s.title
-      ? `<span class="item-title">${esc(s.title)}</span><span class="item-host"><span class="lb">${esc(s.name)}</span>.${esc(ZONE)}</span>`
-      : `<span class="item-title item-host"><span class="lb">${esc(s.name)}</span>.${esc(ZONE)}</span>`;
-    return `<a class="item" href="${esc(s.url)}" target="_blank" rel="noopener">
-      <div class="item-top">
-        <div class="item-head">${headline}</div>
-        <span class="item-meta" title="${ts ? esc(s.deployed) : "not deployed"}">
-          <span class="dot${ts ? "" : " off"}"></span>
-          <span>${ts ? ago(ts) : "unlisted"}</span>
-          ${ts ? `<span class="date">&middot; ${esc(shortDate(ts))}</span>` : ""}
-        </span>
-      </div>
-      ${s.description ? `<p class="item-desc">${esc(s.description)}</p>` : ""}
-    </a>`;
-  }).join("") : `<div class="hint">${q ? "No site matches." : "No public sites yet."}</div>`)
-    + (more && !q ? `<div class="more"><button type="button" class="tiny" id="dirmore">Show more</button></div>` : "");
-}
-
-$("#filter").addEventListener("input", renderDir);
-$("#warp").addEventListener("click", () => {
-  if (!listed || listed.length === 0) return;
-  const pick = listed[Math.floor(Math.random() * listed.length)];
-  window.open(pick.url, "_blank", "noopener");
-});
-document.addEventListener("click", e => {
-  if (e.target.id === "dirmore") loadDir(more).catch(() => {});
-});
 
 /* ==== Multiplayer ROFLcopter Lunar Lander ================================== */
 const COLORS = ["#ff3fb5", "#b6ff3b", "#3bf5ff", "#ffb84d", "#c77dff", "#ff5e7e"];
@@ -350,6 +209,7 @@ try { bestScore = Math.max(0, Number(localStorage.getItem(BEST_KEY) || 0) || 0);
 $("#best").textContent = String(bestScore);
 
 const ROT = "ROFL:ROFL:LOL:ROFL:ROFL:";
+const RAIL = "         ----------/";
 const TAIL = [[" L ", "LoL", " L "], ["L L", " o ", "L L"]];
 const DEBRIS_CHARS = ["R", "O", "F", "L", "!", "*", "L", "o", "L", ":"];
 
@@ -362,8 +222,8 @@ let dpr = 1;
 function resizeArena() {
   const rect = canvas.getBoundingClientRect();
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  cw = Math.max(320, Math.round(rect.width));
-  ch = Math.max(260, Math.round(rect.height));
+  cw = Math.max(1, Math.round(rect.width));
+  ch = Math.max(1, Math.round(rect.height));
   canvas.width = Math.round(cw * dpr);
   canvas.height = Math.round(ch * dpr);
   ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -831,28 +691,34 @@ function drawCopter(x, y, a, th, color, label, isRemote, st) {
   ctx2d.rotate(a);
   ctx2d.globalAlpha = isRemote ? 0.85 : 1;
   ctx2d.font = `500 ${fontSize}px "DM Mono", ui-monospace, monospace`;
-  ctx2d.textAlign = "center";
+  ctx2d.textAlign = "left";
   ctx2d.textBaseline = "middle";
+  const rail = ctx2d.measureText(RAIL);
+  const artX = ctx2d.measureText(RAIL.trimStart()).width / 2 - rail.width;
+  const railY = SKID_H * ch - rail.actualBoundingBoxDescent;
+  const bodyY = railY - lh * 3;
+  const drawRow = (text, row) => ctx2d.fillText(text, artX, bodyY + row * lh);
 
   if (!isRemote) {
     ctx2d.shadowColor = color;
     ctx2d.shadowBlur = 10;
   }
   ctx2d.fillStyle = color;
-  ctx2d.fillText(rotorText, 0, -lh * 2.8);
+  drawRow(rotorText, -3);
   ctx2d.shadowBlur = 0;
 
   ctx2d.fillStyle = isRemote ? "#cdb9dd" : "#f7f0fc";
-  ctx2d.fillText("         ___^___ _", 0, -lh * 1.9);
-  ctx2d.fillText(`${t[0]}   __/      [] \\`, 0, -lh * 1.0);
-  ctx2d.fillText(`${t[1]}===__           \\`, 0, 0);
-  ctx2d.fillText(`${t[2]}     \\___ ___ ___]`, 0, lh * 1.0);
-  ctx2d.fillText("             I   I", 0, lh * 1.9);
-  ctx2d.fillText("         ----------/", 0, lh * 2.8);
+  drawRow("         ___^___ _", -2);
+  drawRow(`${t[0]}   __/      [] \\`, -1);
+  drawRow(`${t[1]}===__           \\`, 0);
+  drawRow(`${t[2]}     \\___ ___ ___]`, 1);
+  drawRow("             I   I", 2);
+  drawRow(RAIL, 3);
 
   if (th) {
     ctx2d.fillStyle = Math.random() > 0.5 ? "#ff3fb5" : "#b6ff3b";
-    ctx2d.fillText(Math.random() > 0.5 ? "  ^^^  " : "  ***  ", 0, lh * 3.8);
+    ctx2d.textAlign = "center";
+    ctx2d.fillText(Math.random() > 0.5 ? "  ^^^  " : "  ***  ", 0, railY + lh);
   }
   ctx2d.restore();
 
@@ -862,7 +728,7 @@ function drawCopter(x, y, a, th, color, label, isRemote, st) {
     ctx2d.textAlign = "center";
     ctx2d.fillStyle = color;
     ctx2d.globalAlpha = 0.85;
-    ctx2d.fillText(label, px, py - lh * 3.9);
+    ctx2d.fillText(label, px, py + bodyY - lh * 4);
     ctx2d.restore();
   }
 }
@@ -994,13 +860,9 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+updateJack();
 connectSky();
 requestAnimationFrame(loop);
-
-loadDir().catch(() => {
-  $("#dir").innerHTML = `<div class="hint">The list of sites is not available right now.</div>`;
-  updateJack();
-});
 </script>
 </body>
 </html>
