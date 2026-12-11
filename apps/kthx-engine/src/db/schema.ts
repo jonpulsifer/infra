@@ -765,6 +765,19 @@ export const appsRelations = relations(apps, ({ one, many }) => ({
   }),
 }));
 
+export const githubPullStates = pgTable(
+  'github_pull_states',
+  {
+    repositoryId: uuid('repository_id')
+      .notNull()
+      .references(() => repositories.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    state: text('state').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.repositoryId, t.number] })],
+);
+
 export const repositoriesRelations = relations(repositories, ({ many }) => ({
   apps: many(apps),
 }));

@@ -255,7 +255,7 @@ export class GitHubAppAuth {
         : {
             hook_attributes: { url: this.options.webhookUrl, active: true },
           }),
-      default_events: ['push'],
+      default_events: ['push', 'pull_request'],
       default_permissions: {
         contents: 'write',
         pull_requests: 'write',

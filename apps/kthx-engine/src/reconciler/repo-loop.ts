@@ -417,6 +417,14 @@ export async function applyWebhookDelivery(
   delivery: WebhookDelivery,
 ): Promise<readonly RepositoryReconciliation[]> {
   if (delivery.kind === 'ignored') return [];
+  if (delivery.kind === 'pull') {
+    await context.db.execute(sql`INSERT INTO github_pull_states (repository_id, number, state, updated_at)
+      SELECT id, ${delivery.number}, ${delivery.state}, ${delivery.updatedAt}::timestamptz FROM repositories
+      WHERE full_name = ${delivery.repository} AND installation_id = ${delivery.installationId} AND access = 'active'
+      ON CONFLICT (repository_id, number) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at
+      WHERE github_pull_states.updated_at < excluded.updated_at`);
+    return [];
+  }
 
   if (delivery.kind === 'push') {
     if (delivery.ref !== `refs/heads/${delivery.defaultBranch}`) return [];

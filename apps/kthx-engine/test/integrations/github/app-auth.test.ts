@@ -325,7 +325,7 @@ describe('the manifest-flow setup', () => {
         url: 'https://control.example.test/internal/github/webhook',
         active: true,
       },
-      default_events: ['push'],
+      default_events: ['push', 'pull_request'],
     });
     expect(manifest.hook_attributes.url).not.toContain(
       'spindrift.example.test',
