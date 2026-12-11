@@ -25,6 +25,30 @@ describe('the public apex', () => {
       `<html lang="en" data-zone="${ZONE}" data-readonly>`,
     );
   });
+
+  test('refuses mutating methods on the public apex while the private host still deletes', async () => {
+    const site = await kthx().site('readonly');
+    for (const [method, path, token] of [
+      ['POST', '/api/sites', undefined],
+      ['DELETE', '/api/sites', site.token],
+      ['DELETE', `/api/sites/${site.name}`, site.token],
+    ] as const) {
+      const refused = await kthx().fetch(
+        ask(path, { host: ZONE, method, token }),
+      );
+      expect([method, path, refused.status]).toEqual([method, path, 405]);
+      expect((await refused.json()).code).toBe('METHOD_NOT_ALLOWED');
+    }
+
+    const removed = await kthx().fetch(
+      ask(`/api/sites/${site.name}`, {
+        host: PRIVATE,
+        method: 'DELETE',
+        token: site.token,
+      }),
+    );
+    expect(removed.status).toBe(204);
+  });
 });
 
 describe('the private host', () => {
@@ -57,15 +81,16 @@ describe('the Console link', () => {
   const CONSOLE = `https://${PRIVATE}/`;
   const linked = withServer({ controlHost: PRIVATE, consoleUrl: CONSOLE });
 
-  test('is named on every door when the installation has a console', async () => {
+  test('is never exposed on the landing page on any door', async () => {
     for (const [host, readonly] of [
       [ZONE, ' data-readonly'],
       [PRIVATE, ''],
     ] as const) {
       const page = await linked().fetch(ask('/', { host }));
-      expect(await page.text()).toContain(
-        `<html lang="en" data-zone="${ZONE}"${readonly} data-console="${CONSOLE}">`,
-      );
+      const html = await page.text();
+      expect(html).toContain(`<html lang="en" data-zone="${ZONE}"${readonly}>`);
+      expect(html).not.toContain('data-console');
+      expect(html).not.toContain(PRIVATE);
     }
   });
 

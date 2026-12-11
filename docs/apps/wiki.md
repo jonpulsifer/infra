@@ -26,7 +26,7 @@ To change a page, edit its file in `docs/` and merge a pull request. The [style 
 
 ## How it works
 
-The renderer writes one HTML page for each Markdown file. It also writes `search.json` for search, `graph.json` for the graph, and `pages.json`, which holds the Markdown of every page in nav order.
+The renderer writes one HTML page for each Markdown file. It also writes `search.json` for search, `graph.json` for the graph, and `pages.json`, which holds the Markdown of every page in nav order. `terraform/network/cloudflare/wiki.tf` also attaches `docs.kthx.dev` to the `infra-wiki` Pages project.
 
 `.github/workflows/wiki.yml` runs on a change to `docs/`, `apps/wiki/` or any Markdown file in the repository. It runs the docs contract (`.github/scripts/docs-contract.sh`), the renderer tests and the build. On `main`, it deploys `dist/` to the Cloudflare Pages project `infra-wiki` with `wrangler`. The contract also rejects history words and checks links into the wiki from other files.
 

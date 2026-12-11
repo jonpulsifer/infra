@@ -1,4 +1,4 @@
-import { listGcsObjects } from '@repo/archive/gcs';
+import { listGcsObjects, openGcsObject } from '@repo/archive/gcs';
 import {
   type Bucket,
   claimMarker,
@@ -12,16 +12,25 @@ import {
   type Synced,
   syncSite,
 } from './bucket.ts';
+import { parseSitePreview, type SitePreview } from './preview.ts';
 
 export const MARKER_TTL_MS = 5_000;
+const PREVIEW_MAX_BYTES = 32_768;
+const EMPTY_PREVIEW: SitePreview = { title: null, description: null };
 
 interface Held<T> {
   readonly value: Promise<T>;
   readonly at: number;
 }
 
+interface HeldPreview {
+  readonly generation: string;
+  readonly value: Promise<SitePreview>;
+}
+
 export class Sites {
   readonly #markers = new Map<string, Held<Marker | null>>();
+  readonly #previews = new Map<string, HeldPreview>();
   #all: Held<Marker[]> | null = null;
   readonly rows = new Set<string>();
   readonly databases = new Set<string>();
@@ -59,7 +68,59 @@ export class Sites {
 
   forget(name: string): void {
     this.#markers.delete(name);
+    this.#previews.delete(name);
     this.#all = null;
+  }
+
+  preview(marker: Marker): Promise<SitePreview> {
+    const held = this.#previews.get(marker.name);
+    if (held !== undefined && held.generation === marker.generation) {
+      return held.value;
+    }
+    const value = this.#readPreview(marker.name).catch(() => {
+      const latest = this.#previews.get(marker.name);
+      if (latest?.value === value) this.#previews.delete(marker.name);
+      return EMPTY_PREVIEW;
+    });
+    if (this.#previews.size > 10_000) this.#previews.clear();
+    this.#previews.set(marker.name, { generation: marker.generation, value });
+    return value;
+  }
+
+  async #readPreview(name: string): Promise<SitePreview> {
+    const stream = await openGcsObject({
+      bucketName: this.bucket.bucketName,
+      objectName: `${name}/index.html`,
+      auth: this.bucket.auth,
+    });
+    if (stream === null) return EMPTY_PREVIEW;
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const remaining = PREVIEW_MAX_BYTES - total;
+        if (value.byteLength >= remaining) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return parseSitePreview(new TextDecoder().decode(bytes));
   }
 
   dropped(name: string): void {

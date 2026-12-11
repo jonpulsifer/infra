@@ -35,6 +35,8 @@ describe('names', () => {
     expect(nameProblem('www')).toBe('RESERVED');
     expect(nameProblem('postgres')).toBe('RESERVED');
     expect(nameProblem('template0')).toBe('RESERVED');
+    expect(nameProblem('docs')).toBe('RESERVED');
+    expect(nameProblem('wiki')).toBe('RESERVED');
   });
 
   test('a name is free until a marker or the engine holds it', async () => {
@@ -399,5 +401,44 @@ describe('the directory', () => {
     expect(names((await directory()).body.items, [smuggled])).toEqual([
       smuggled,
     ]);
+  });
+
+  test('includes site title and description from index.html and updates when marker generation changes', async () => {
+    const site = await kthx().site('titled');
+    kthx().gcs.put(
+      kthx().bucket,
+      `${site.name}/index.html`,
+      '<!doctype html><head><title>First Title</title><meta name="description" content="First blurb"></head><body>hi</body>',
+    );
+
+    const first = (await directory()).body.items.find(
+      (item) => item.name === site.name,
+    );
+    expect(first).toMatchObject({
+      name: site.name,
+      title: 'First Title',
+      description: 'First blurb',
+    });
+
+    kthx().gcs.put(
+      kthx().bucket,
+      `${site.name}/index.html`,
+      '<!doctype html><head><title>Second Title</title><meta property="og:description" content="Second blurb"></head><body>hi</body>',
+    );
+    kthx().gcs.put(kthx().bucket, `${site.name}/.kthx`, '{}', {
+      metadata: {
+        'kthx-owner': OWNER,
+        'kthx-deployed': new Date().toISOString(),
+      },
+    });
+
+    const second = (await directory()).body.items.find(
+      (item) => item.name === site.name,
+    );
+    expect(second).toMatchObject({
+      name: site.name,
+      title: 'Second Title',
+      description: 'Second blurb',
+    });
   });
 });
