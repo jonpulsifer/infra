@@ -1,6 +1,6 @@
 # modules
 
-Reusable OpenTofu modules that roots call by relative `source` path. See [OpenTofu and Atlantis](https://wiki.lolwtf.ca/platform/opentofu/) on the wiki.
+Reusable OpenTofu modules that roots call by relative `source` path. See [OpenTofu and Atlantis](https://docs.kthx.dev/platform/opentofu/) on the wiki.
 
 Each subdirectory is one module. A module has no `backend` block and no state. CI validates a changed module in its own directory:
 

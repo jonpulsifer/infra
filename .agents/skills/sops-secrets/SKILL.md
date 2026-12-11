@@ -7,7 +7,7 @@ description: >-
   age identities", "no matching creation rules" or decryption error.
 metadata:
   runbook: docs/runbooks/manage-sops-secrets.md
-  wiki: https://wiki.lolwtf.ca/runbooks/manage-sops-secrets/
+  wiki: https://docs.kthx.dev/runbooks/manage-sops-secrets/
 ---
 
 # SOPS secrets

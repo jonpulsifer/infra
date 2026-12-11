@@ -2,7 +2,7 @@
 
 wishin is a [Pixlet][pixlet] app for the [Tronbyt][tronbyt] that shows stats
 from [wishin.app](https://wishin.app). See
-[Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/).
+[Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/).
 
 ![wishin](./wishin.webp)
 

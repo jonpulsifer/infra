@@ -51,7 +51,7 @@
     <text class="small" x="500" y="337" text-anchor="middle">The answer must match the identity we intended to admit.</text>
   </svg></figure><p class="aside">A TPM proves possession of a key. <b>A human still has to decide which keys belong to invited machines.</b></p>
   <details class="notes"><summary>Speaker notes · 1:05</summary><p>TPM means Trusted Platform Module. It can protect a private key so the computer doesn't have to hand the key to anyone. We send a new random question; the chip signs an answer, and we check it. A recording of yesterday's answer won't work because today's question is different. This establishes that we're talking to hardware holding the expected key, but someone still has to decide which machine is supposed to be here. In my lab that's tied to the inventory and, where available, proof from the hardware manufacturer.</p></details>
-  <p class="source">Lab example: <a href="https://wiki.lolwtf.ca/apps/fleetd/attestation/">how fleetd checks a machine</a></p>
+  <p class="source">Lab example: <a href="https://docs.kthx.dev/apps/fleetd/attestation/">how fleetd checks a machine</a></p>
 </section>
 <section class="slide" id="slide-4" aria-label="Slide 4 of 9">
   <p class="kicker">04 / Boot state</p><h2>Who are you is only half the question.</h2><p class="dek">The computer may be the right one but start with the wrong software. Its boot leaves a record we can check.</p>
@@ -66,7 +66,7 @@
     <rect x="650" y="266" width="300" height="89" rx="5" class="stop"/><text class="small" x="676" y="302">Not a promise that all future</text><text class="small" x="676" y="330">behavior is safe.</text>
   </svg></figure>
   <details class="notes"><summary>Speaker notes · 1:05</summary><p>There are two ideas people often mix up. Secure Boot checks signatures when software starts. Attestation later asks the chip for a signed report of the boot measurements, and a verifier compares the boot log and measurements against an allowed recipe. That gives useful evidence of how the machine started. It does not prove there are no bugs, or tell us everything it does after boot. Keeping that limit in view matters.</p></details>
-  <p class="source">Lab example: <a href="https://wiki.lolwtf.ca/platform/node-lifecycle/">boot policy and node lifecycle</a></p>
+  <p class="source">Lab example: <a href="https://docs.kthx.dev/platform/node-lifecycle/">boot policy and node lifecycle</a></p>
 </section>
 <section class="slide" id="slide-5" aria-label="Slide 5 of 9">
   <p class="kicker">05 / Admission</p><h2>Proof comes before a job.</h2><p class="dek">In my lab, a new machine doesn’t get installation instructions just because it appeared on the network.</p>
@@ -81,7 +81,7 @@
   </svg></figure>
   <p class="aside">A passing check earns a narrow next step. It isn’t a lifetime certificate of goodness.</p>
   <details class="notes"><summary>Speaker notes · 0:55</summary><p>Here is what this looks like in my own lab. I declare a machine in an inventory. When it boots, it sends hardware and boot evidence to a service called fleetd. The service checks that evidence against what we expected. Only after a pass does it give the machine the code it needs to install itself and join the group. If it cannot prove its identity, it waits rather than getting installation instructions. This is a practical example, not an ElevenLabs architecture diagram.</p></details>
-  <p class="source">Lab example: <a href="https://wiki.lolwtf.ca/platform/node-lifecycle/">the admission sequence</a></p>
+  <p class="source">Lab example: <a href="https://docs.kthx.dev/platform/node-lifecycle/">the admission sequence</a></p>
 </section>
 <section class="slide" id="slide-6" aria-label="Slide 6 of 9">
   <p class="kicker">06 / Permission</p><h2>Admitted does not mean all-access.</h2><p class="dek">A trusted machine runs many programs. Each program needs <strong>its own identity</strong> and only the permission its job requires.</p>
@@ -95,7 +95,7 @@
   </svg></figure>
   <p class="aside">Short-lived credentials make it possible to keep asking “do you still belong here?”</p>
   <details class="notes"><summary>Speaker notes · 1:00</summary><p>Even a correctly admitted computer shouldn't be a master key. My lab gives identities to individual workloads — the little programs that run on that machine. A backup program can use its identity to request access to backup storage; a website on the same computer shouldn't get that permission. The credentials expire and can be renewed when the machine and workload are still eligible. The rule deciding access is separate from proving identity.</p></details>
-  <p class="source">Lab example: <a href="https://wiki.lolwtf.ca/platform/identity/">node and workload identity</a></p>
+  <p class="source">Lab example: <a href="https://docs.kthx.dev/platform/identity/">node and workload identity</a></p>
 </section>
 <section class="slide" id="slide-7" aria-label="Slide 7 of 9">
   <p class="kicker">07 / Time</p><h2>Trust has to be checked again.</h2><p class="dek">A machine that passed on Monday might fail on Tuesday. The response has stages, not a magic off-switch.</p>
@@ -110,7 +110,7 @@
   </svg></figure>
   <p class="aside">In the lab, an authenticated boot-policy failure quarantines a <b>worker</b>; a control-plane failure alerts without an automatic cordon.</p>
   <details class="notes"><summary>Speaker notes · 1:05</summary><p>My lab periodically checks its running machines. If a worker produces authenticated evidence that fails the boot policy, it gets quarantined and its credentials stop renewing. That doesn't mean every credential it already has vanishes immediately. Some may remain usable until their expiry, so the expiry time and separate access controls matter. For machines that keep the cluster itself running, the lab reports and alerts instead of automatically cordoning them. That tradeoff is part of security engineering too.</p></details>
-  <p class="source">Lab example: <a href="https://wiki.lolwtf.ca/apps/fleetd/attestation/">re-checking a running node</a></p>
+  <p class="source">Lab example: <a href="https://docs.kthx.dev/apps/fleetd/attestation/">re-checking a running node</a></p>
 </section>
 <section class="slide" id="slide-8" aria-label="Slide 8 of 9">
   <div class="cols"><div><p class="kicker">08 / My work</p><h2>Make the decision repeatable.</h2><p class="dek">My work is helping teams build infrastructure where access follows evidence and policy, not a hopeful assumption.</p><p class="aside">The examples here are from my personal lab. They describe the problem I care about, <b>not ElevenLabs’ internal design.</b></p></div>

@@ -7,7 +7,7 @@ description: >-
   state with terraform/network/unifi/.
 metadata:
   runbook: docs/runbooks/inspect-the-unifi-network.md
-  wiki: https://wiki.lolwtf.ca/runbooks/inspect-the-unifi-network/
+  wiki: https://docs.kthx.dev/runbooks/inspect-the-unifi-network/
 ---
 
 # UniFi network

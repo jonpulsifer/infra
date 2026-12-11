@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build, defaults, type Page } from '../build';
 
-const canonical = 'https://wiki.lolwtf.ca';
+const canonical = 'https://docs.kthx.dev';
 const source = 'reference/purchase-to-identity.md';
 const escapeHtml = (value: string) => Bun.escapeHTML(value);
 

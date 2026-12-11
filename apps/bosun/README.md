@@ -2,7 +2,7 @@
 
 bosun is a Go daemon that keeps a warm pool of skiffs: cloud-hypervisor
 microVMs that each run one GitHub Actions job and then halt. It is parked, and
-no host enables it. See [Bosun](https://wiki.lolwtf.ca/apps/bosun/).
+no host enables it. See [Bosun](https://docs.kthx.dev/apps/bosun/).
 
 ## Build and test
 

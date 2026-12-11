@@ -40,7 +40,7 @@ tests:
               username: "sip:168847_elevenlabs@montreal10.voip.ms"
             exp_annotations:
               message: "Trunk sip:168847_elevenlabs@montreal10.voip.ms is not registered"
-              description: "Registration status is 2 (0 unregistered, 2 rejected by the carrier) and has been for five minutes, so voip.ms has no contact to deliver the troll line's calls to. 2 means the carrier refused the credentials — check the 168847_elevenlabs field of 1Password item \"voip.ms sub accounts\". 0 is usually the network or the egress policy. https://wiki.lolwtf.ca/runbooks/operate-the-offsite-pbx/"
+              description: "Registration status is 2 (0 unregistered, 2 rejected by the carrier) and has been for five minutes, so voip.ms has no contact to deliver the troll line's calls to. 2 means the carrier refused the credentials — check the 168847_elevenlabs field of 1Password item \"voip.ms sub accounts\". 0 is usually the network or the egress policy. https://docs.kthx.dev/runbooks/operate-the-offsite-pbx/"
 
   - interval: 1m
     input_series:
@@ -59,7 +59,7 @@ tests:
               job: pbx-metrics
             exp_annotations:
               message: The offsite PBX is down — the troll line has no host
-              description: "Prometheus has had no metrics from the offsite PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://wiki.lolwtf.ca/runbooks/operate-the-offsite-pbx/"
+              description: "Prometheus has had no metrics from the offsite PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://docs.kthx.dev/runbooks/operate-the-offsite-pbx/"
 
   - interval: 1m
     input_series:
@@ -75,4 +75,4 @@ tests:
               job: pbx-metrics
             exp_annotations:
               message: The offsite PBX is down — the troll line has no host
-              description: "Prometheus has had no metrics from the offsite PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://wiki.lolwtf.ca/runbooks/operate-the-offsite-pbx/"
+              description: "Prometheus has had no metrics from the offsite PBX for five minutes. PBXTrunkNotRegistered cannot fire while this does, because its series come from the PBX itself, and voip.ms has nowhere to deliver a call on 168847_elevenlabs. Check the pbx Deployment with kubectl --context offsite -n pbx; the render-config and asterisk logs say why it stopped. https://docs.kthx.dev/runbooks/operate-the-offsite-pbx/"

@@ -1,6 +1,6 @@
 # organization
 
-OpenTofu root for the Google Cloud organization: folders, org policies, custom roles, the org IAM policy, the billing budget, and the projects. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the Google Cloud organization: folders, org policies, custom roles, the org IAM policy, the billing budget, and the projects. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 `projects.tf` calls `modules/project` once for each project. A project that needs more resources also has a root under `terraform/gcp/projects/`.
 

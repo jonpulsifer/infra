@@ -1,6 +1,6 @@
 # cloudflare
 
-OpenTofu root for the lab's Cloudflare account. See [Ingress and DNS](https://wiki.lolwtf.ca/platform/network/ingress-and-dns/) on the wiki.
+OpenTofu root for the lab's Cloudflare account. See [Ingress and DNS](https://docs.kthx.dev/platform/network/ingress-and-dns/) on the wiki.
 
 Each zone has its own file with its DNS records, settings and rules. The root also declares the Cloudflare Tunnels through `modules/tunnel/`, the Pages projects that serve the wiki and the OIDC issuer, and account lists. `topology.tf` reads each cluster's `cluster-topology.json`.
 
@@ -70,7 +70,6 @@ Atlantis plans this root on a pull request that changes it. Comment `atlantis ap
 | [cloudflare_dns_record.www_wishin_app](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/dns_record) | resource |
 | [cloudflare_list.github_webhook_addresses](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/list) | resource |
 | [cloudflare_pages_domain.oidc](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/pages_domain) | resource |
-| [cloudflare_pages_domain.wiki](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/pages_domain) | resource |
 | [cloudflare_pages_domain.wiki_docs](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/pages_domain) | resource |
 | [cloudflare_pages_project.oidc](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/pages_project) | resource |
 | [cloudflare_pages_project.wiki](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/pages_project) | resource |
@@ -78,6 +77,7 @@ Atlantis plans this root on a pull request that changes it. Comment `atlantis ap
 | [cloudflare_ruleset.embarrassing_ca_redirects](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/ruleset) | resource |
 | [cloudflare_ruleset.kthx_dev_cache](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/ruleset) | resource |
 | [cloudflare_ruleset.kthx_dev_redirects](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/ruleset) | resource |
+| [cloudflare_ruleset.lolwtf_ca_redirects](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/ruleset) | resource |
 | [cloudflare_zone.clankerbanker_ca](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/zone) | resource |
 | [cloudflare_zone.embarrassing_ca](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/zone) | resource |
 | [cloudflare_zone.kthx_dev](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/zone) | resource |

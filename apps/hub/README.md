@@ -2,7 +2,7 @@
 
 Weather Hub is a React Router app that shows the latest readings of the
 TempestWx weather stations. It serves the 800×480 kiosk displays and phones
-from one layout. See [Weather Hub](https://wiki.lolwtf.ca/apps/hub/).
+from one layout. See [Weather Hub](https://docs.kthx.dev/apps/hub/).
 
 ## Run
 

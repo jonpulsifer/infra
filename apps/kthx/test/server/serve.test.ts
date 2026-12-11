@@ -50,6 +50,7 @@ describe('the apex', () => {
     expect(html).toContain(`https://${ZONE}/og.png`);
     expect(html).toContain('twitter:card');
     expect(html).toContain('pulsifer.ca');
+    expect(html).toContain('docs.kthx.dev');
     expect(html).not.toContain('bun add -g');
     expect(html).not.toContain('gcloud auth');
     expect(html).not.toContain('"/api/sdk.js"');

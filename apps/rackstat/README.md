@@ -3,7 +3,7 @@
 rackstat is the rack status display on the [Tronbyt][tronbyt]: a Go aggregator
 that condenses Prometheus, Flux and TCP probes into one JSON snapshot, and a
 [Pixlet][pixlet] app, `rackstat.star`, that renders it. See
-[Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/).
+[Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/).
 
 ![rackstat](./rackstat.webp)
 

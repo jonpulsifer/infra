@@ -1,6 +1,6 @@
 # offsite bootstrap
 
-The OpenTofu root that installs CoreDNS and Flux on the offsite cluster. [Kubernetes](https://wiki.lolwtf.ca/platform/kubernetes/) describes what it creates.
+The OpenTofu root that installs CoreDNS and Flux on the offsite cluster. [Kubernetes](https://docs.kthx.dev/platform/kubernetes/) describes what it creates.
 
 It calls `terraform/modules/flux-bootstrap` with `flux-values.yaml`, which points Flux at `clusters/offsite/flux-system`. Talos labels the nodes, so `node-labels.tf` only removes the old node labels from state. State is in `gs://homelab-ng/clusters/offsite/bootstrap`.
 
@@ -16,7 +16,7 @@ tofu -chdir=clusters/offsite/bootstrap test
 
 ## Deploy
 
-Atlantis applies this root from the PR, as [Apply an OpenTofu change](https://wiki.lolwtf.ca/runbooks/apply-an-opentofu-change/) describes. A change to `flux-values.yaml` alone does not autoplan, so comment `atlantis plan -d clusters/offsite/bootstrap` on the PR. Comment `atlantis apply` before you merge. A merge without an apply does not change the cluster.
+Atlantis applies this root from the PR, as [Apply an OpenTofu change](https://docs.kthx.dev/runbooks/apply-an-opentofu-change/) describes. A change to `flux-values.yaml` alone does not autoplan, so comment `atlantis plan -d clusters/offsite/bootstrap` on the PR. Comment `atlantis apply` before you merge. A merge without an apply does not change the cluster.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

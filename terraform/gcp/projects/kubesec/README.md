@@ -1,6 +1,6 @@
 # kubesec
 
-OpenTofu root for the `kubesec` GCP project, which holds the `cloud-lab` static website bucket. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `kubesec` GCP project, which holds the `cloud-lab` static website bucket. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

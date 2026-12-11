@@ -5,7 +5,7 @@ description: >-
   Use when rebuilding a host, adding one, or building a host image.
 metadata:
   runbook: docs/runbooks/deploy-a-nixos-host.md
-  wiki: https://wiki.lolwtf.ca/runbooks/deploy-a-nixos-host/
+  wiki: https://docs.kthx.dev/runbooks/deploy-a-nixos-host/
 ---
 
 # NixOS deploy

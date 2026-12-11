@@ -118,7 +118,7 @@ spec:
             severity: warning
           annotations:
             message: "mate is failing to reach its session store"
-            description: "mate recorded more than two session-store failures in the last thirty minutes, so threads are told mate cannot reach its memory, or lose a turn mid-run. `op` says where: `open` and `rows` are mate-db unreachable or slow, `migrate` is mate retrying its schema at boot, `fault` a commit that failed mid-turn, `quarantine` a thread whose stored session mate set aside as corrupt and keeps for inspection, and `credentials` the ChatGPT sign-in, which mate keeps in memory and retries until it saves. Check MateDatabaseDown first, then `kubectl cnpg status mate-db -n mate --context offsite` and mate's log: `kubectl --context offsite logs -n mate deploy/mate`. The runbook at https://wiki.lolwtf.ca/runbooks/operate-postgres/ has the database checks."
+            description: "mate recorded more than two session-store failures in the last thirty minutes, so threads are told mate cannot reach its memory, or lose a turn mid-run. `op` says where: `open` and `rows` are mate-db unreachable or slow, `migrate` is mate retrying its schema at boot, `fault` a commit that failed mid-turn, `quarantine` a thread whose stored session mate set aside as corrupt and keeps for inspection, and `credentials` the ChatGPT sign-in, which mate keeps in memory and retries until it saves. Check MateDatabaseDown first, then `kubectl cnpg status mate-db -n mate --context offsite` and mate's log: `kubectl --context offsite logs -n mate deploy/mate`. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the database checks."
 
         - alert: MateGitHubCredentialBroken
           expr: |
@@ -130,7 +130,7 @@ spec:
             severity: critical
           annotations:
             message: "mate cannot mint a GitHub token"
-            description: "mate has held an unusable GitHub App credential for ten minutes, so every sandbox it stamps gets a token that cannot push and every turn meant to end in a pull request ends one step short instead. mate says which half failed on the way up: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. A key that does not parse is the `mate-github-app` Secret and the ExternalSecret that fills it; a key that parses and is refused is the App — MATE_GITHUB_APP_ID on the Deployment, or the installation on `jonpulsifer/infra` having been removed. The runbook at https://wiki.lolwtf.ca/runbooks/repair-the-rowbutt-github-credential/ walks both."
+            description: "mate has held an unusable GitHub App credential for ten minutes, so every sandbox it stamps gets a token that cannot push and every turn meant to end in a pull request ends one step short instead. mate says which half failed on the way up: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. A key that does not parse is the `mate-github-app` Secret and the ExternalSecret that fills it; a key that parses and is refused is the App — MATE_GITHUB_APP_ID on the Deployment, or the installation on `jonpulsifer/infra` having been removed. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ walks both."
 
         - alert: MateGitHubTokenMintFailing
           expr: |
@@ -145,7 +145,7 @@ spec:
             severity: warning
           annotations:
             message: "mate is failing to mint GitHub tokens"
-            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox pod — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://wiki.lolwtf.ca/runbooks/repair-the-rowbutt-github-credential/ has the checks."
+            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox pod — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
 
         - alert: MateChatGPTSignedOut
           expr: |
@@ -157,7 +157,7 @@ spec:
             severity: warning
           annotations:
             message: "mate is not signed in to ChatGPT"
-            description: "mate has held no working ChatGPT sign-in for thirty minutes: nobody has signed it in, someone disconnected it, OpenAI refused the token refresh, or chatgpt.com refused a fresh token too. Until the owner signs it in again, mate cannot use ChatGPT, so a turn that would use it runs on MATE_FALLBACK_MODEL. Open Settings > Connections in mate's web app to see why and connect Codex, or check mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. The runbook at https://wiki.lolwtf.ca/runbooks/sign-rowbutt-in-to-chatgpt/ has the steps."
+            description: "mate has held no working ChatGPT sign-in for thirty minutes: nobody has signed it in, someone disconnected it, OpenAI refused the token refresh, or chatgpt.com refused a fresh token too. Until the owner signs it in again, mate cannot use ChatGPT, so a turn that would use it runs on MATE_FALLBACK_MODEL. Open Settings > Connections in mate's web app to see why and connect Codex, or check mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the steps."
 
         - alert: MateChatGPTTokenNotRefreshing
           expr: |
@@ -169,7 +169,7 @@ spec:
             severity: warning
           annotations:
             message: "mate's ChatGPT token is not refreshing"
-            description: "mate's ChatGPT access token has less than a day left, or chatgpt.com refused it over an hour ago. mate rotates the token once two days are left, or at once when chatgpt.com refuses it, and tries a failed rotation again every 15 minutes, so every rotation since then has failed without OpenAI refusing it: auth.openai.com out of reach, which is mate's CiliumNetworkPolicy or DNS, or mate-db failing the write. Read why: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. Past its expiry, or once chatgpt.com refuses it, mate's ChatGPT requests fail until a rotation gets through. The runbook at https://wiki.lolwtf.ca/runbooks/sign-rowbutt-in-to-chatgpt/ has the checks."
+            description: "mate's ChatGPT access token has less than a day left, or chatgpt.com refused it over an hour ago. mate rotates the token once two days are left, or at once when chatgpt.com refuses it, and tries a failed rotation again every 15 minutes, so every rotation since then has failed without OpenAI refusing it: auth.openai.com out of reach, which is mate's CiliumNetworkPolicy or DNS, or mate-db failing the write. Read why: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. Past its expiry, or once chatgpt.com refuses it, mate's ChatGPT requests fail until a rotation gets through. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the checks."
 
         - alert: MateModelPrimaryFailing
           expr: |
@@ -190,7 +190,7 @@ spec:
             severity: warning
           annotations:
             message: "ChatGPT is failing mate's requests"
-            description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the slower model. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://wiki.lolwtf.ca/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
+            description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the slower model. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://docs.kthx.dev/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
 
         - alert: MateWarmPoolShort
           expr: |
@@ -243,7 +243,7 @@ spec:
             severity: warning
           annotations:
             message: "mate's session database is not reporting"
-            description: "`cnpg_collector_up` for the mate-db cluster is 0 or missing: the instance is down, or the PodMonitor it exports through is not being scraped, so nothing can read or write the session store. `kubectl cnpg status mate-db -n mate --context offsite` shows which. The runbook at https://wiki.lolwtf.ca/runbooks/operate-postgres/ has the checks."
+            description: "`cnpg_collector_up` for the mate-db cluster is 0 or missing: the instance is down, or the PodMonitor it exports through is not being scraped, so nothing can read or write the session store. `kubectl cnpg status mate-db -n mate --context offsite` shows which. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the checks."
 
         - alert: MateDatabaseVolumeFilling
           expr: |

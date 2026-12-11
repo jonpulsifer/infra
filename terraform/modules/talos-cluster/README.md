@@ -1,6 +1,6 @@
 # talos-cluster
 
-Module for the Talos Linux machine configuration of one cluster: an Image Factory schematic, one `talos_machine` per node, and the `talos_cluster` that bootstraps etcd on the control plane at `API_SERVER_IP` and runs Kubernetes upgrades. Every other control plane joins that one, after `talos_cluster`, as `talos_machine.joining`. A root in `clusters/<site>/talos/` calls it with `site`, the version pins and the node map. See [OpenTofu and Atlantis](https://wiki.lolwtf.ca/platform/opentofu/) on the wiki.
+Module for the Talos Linux machine configuration of one cluster: an Image Factory schematic, one `talos_machine` per node, and the `talos_cluster` that bootstraps etcd on the control plane at `API_SERVER_IP` and runs Kubernetes upgrades. Every other control plane joins that one, after `talos_cluster`, as `talos_machine.joining`. A root in `clusters/<site>/talos/` calls it with `site`, the version pins and the node map. See [OpenTofu and Atlantis](https://docs.kthx.dev/platform/opentofu/) on the wiki.
 
 The module has no Kubernetes provider and no data source that contacts a node, so a plan succeeds while the cluster is down. The secrets bundle is a 1Password Secure Note whose note is the cluster's `secrets.yaml` in the `talosctl gen secrets` shape. It is read with an ephemeral resource and passed through write-only attributes, so no secret reaches the plan or the state. In that mode the provider skips its live refresh: a plan does not notice a node changed by hand.
 

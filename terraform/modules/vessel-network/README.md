@@ -1,6 +1,6 @@
 # vessel-network
 
-Module for a vessel's private network: a VPC, a subnet, and Private Service Connect policies that let Cloud SQL and Memorystore for Valkey create endpoints in the subnet. `terraform/gcp/projects/bluenose/vessel.tf` calls it. See [kthx built apps](https://wiki.lolwtf.ca/apps/kthx/built-apps/) on the wiki.
+Module for a vessel's private network: a VPC, a subnet, and Private Service Connect policies that let Cloud SQL and Memorystore for Valkey create endpoints in the subnet. `terraform/gcp/projects/bluenose/vessel.tf` calls it. See [kthx built apps](https://docs.kthx.dev/apps/kthx/built-apps/) on the wiki.
 
 A vessel that serves only Cloud Run and Firebase Hosting does not need this module. The two outputs are the vessel's `location.network` block in the kthx installation manifest.
 

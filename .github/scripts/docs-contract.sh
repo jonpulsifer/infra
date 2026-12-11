@@ -48,7 +48,7 @@ while IFS= read -r u; do [[ -n "$u" ]] && served[$u]=1; done <"$manifest"
 }
 
 url_resolves() {
-  local u="${1#*://wiki.lolwtf.ca}" frag="" fn
+  local u="${1#*://docs.kthx.dev}" frag="" fn
   if [[ "$u" == *"#"* ]]; then frag="#${u#*#}" u="${u%%#*}"; fi
   u="${u%%\?*}"
   u="/${u#/}"
@@ -75,7 +75,7 @@ path_resolves() {
   [[ -n "${served[$u$frag]:-}" ]]
 }
 
-url_re='https?://wiki\.lolwtf\.ca(/[A-Za-z0-9._~/%#-]*)?'
+url_re='https?://docs\.kthx\.dev(/[A-Za-z0-9._~/%#-]*)?'
 path_re='(^|[^A-Za-z0-9_./-])(\.\.?/)*docs/[A-Za-z0-9_./-]*\.md(#[A-Za-z0-9_-]*)?'
 gone_re='(^|[^A-Za-z0-9_./-])(\.\.?/)*docs/(pages|journals|logseq)([^A-Za-z0-9_-]|$)'
 logseq_re='\[\[(Home|Architecture|Fleet|Runbooks)(/[^]]*)?\]\]|\b(Architecture|Fleet|Runbooks)/[A-Z][A-Za-z]*( [A-Z][A-Za-z]*)*'

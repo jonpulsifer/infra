@@ -8,7 +8,7 @@ export interface Doc {
   markdown: string;
 }
 
-const SITE = "https://wiki.lolwtf.ca";
+const SITE = "https://docs.kthx.dev";
 
 const TOOLS = [
   {

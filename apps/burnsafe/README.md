@@ -2,7 +2,7 @@
 
 burnsafe is a [Pixlet][pixlet] app for the [Tronbyt][tronbyt] that shows
 today's Nova Scotia fire restriction from [BurnSafe][burnsafe] for up to two
-counties. See [Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/).
+counties. See [Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/).
 
 ![burnsafe](./burnsafe.webp)
 

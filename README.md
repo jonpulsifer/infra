@@ -2,7 +2,7 @@
 
 Infrastructure as code for a homelab: NixOS hosts, two Kubernetes clusters,
 OpenTofu for the cloud and the network, and first-party apps. The
-[wiki](https://wiki.lolwtf.ca) documents it. Its source is [`docs/`](./docs),
+[wiki](https://docs.kthx.dev) documents it. Its source is [`docs/`](./docs),
 and each merge to `main` publishes it.
 
 ## Layout
@@ -40,7 +40,7 @@ mise run ts:check                # typecheck and lint the Bun workspace
 mise run docs:check              # build the wiki and check links into it
 ```
 
-[Test a change](https://wiki.lolwtf.ca/runbooks/test-a-change/) has the rest.
+[Test a change](https://docs.kthx.dev/runbooks/test-a-change/) has the rest.
 
 ## How changes ship
 
@@ -54,6 +54,6 @@ Change the desired state in git. Do not change live infrastructure by hand.
 
 Auto-upgrade rebuilds a host from `main` and removes a configuration deployed
 from a branch, so merge a deployed branch promptly.
-[How changes ship](https://wiki.lolwtf.ca/platform/how-changes-ship/) has the
-detail, and [Secrets](https://wiki.lolwtf.ca/platform/secrets/) explains the
+[How changes ship](https://docs.kthx.dev/platform/how-changes-ship/) has the
+detail, and [Secrets](https://docs.kthx.dev/platform/secrets/) explains the
 SOPS files. Agents read [`AGENTS.md`](./AGENTS.md) first.

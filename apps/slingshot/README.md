@@ -2,7 +2,7 @@
 
 Slingshot is a Next.js app that captures webhooks and lets you inspect, compare
 and replay them. It stores them in Google Cloud Firestore. See
-[Slingshot](https://wiki.lolwtf.ca/apps/slingshot/).
+[Slingshot](https://docs.kthx.dev/apps/slingshot/).
 
 ## Run and test
 

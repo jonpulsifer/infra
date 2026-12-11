@@ -4,7 +4,7 @@ import { join, posix, relative } from "node:path";
 import { codeToHtml } from "shiki";
 
 const REPO = "https://github.com/jonpulsifer/infra";
-const SITE = "https://wiki.lolwtf.ca";
+const SITE = "https://docs.kthx.dev";
 const ROOT = join(import.meta.dir, "..", "..");
 const KEYS = ["title", "description", "status", "cards", "specs"];
 const STATUSES = ["live", "parked", "experiment", "unplugged", "off-git", "unverified"];

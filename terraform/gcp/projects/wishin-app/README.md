@@ -1,6 +1,6 @@
 # wishin-app
 
-OpenTofu root for the `wishin-app` GCP project: its Firebase project, the project org policy overrides from `terraform/modules/firebase-project-policies`, and service accounts for Firebase and its client emulators. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `wishin-app` GCP project: its Firebase project, the project org policy overrides from `terraform/modules/firebase-project-policies`, and service accounts for Firebase and its client emulators. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

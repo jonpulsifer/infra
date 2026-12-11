@@ -4,9 +4,9 @@ flameboss is a Prometheus exporter for a Flame Boss barbecue controller, and a
 [Pixlet][pixlet] app, `flameboss.star`, that shows the cook on the
 [Tronbyt][tronbyt]. The exporter reads the controller from the Flame Boss cloud
 MQTT brokers and never sends it a command. See
-[Flame Boss exporter](https://wiki.lolwtf.ca/apps/flameboss/),
-[Tidbyt apps](https://wiki.lolwtf.ca/apps/tidbyt/) and
-[Operate the Flame Boss exporter](https://wiki.lolwtf.ca/runbooks/operate-the-flame-boss-exporter/).
+[Flame Boss exporter](https://docs.kthx.dev/apps/flameboss/),
+[Tidbyt apps](https://docs.kthx.dev/apps/tidbyt/) and
+[Operate the Flame Boss exporter](https://docs.kthx.dev/runbooks/operate-the-flame-boss-exporter/).
 
 ## Run
 

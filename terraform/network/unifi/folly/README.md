@@ -1,6 +1,6 @@
 # folly UniFi
 
-OpenTofu root for the folly UniFi gateway. See [Network](https://wiki.lolwtf.ca/platform/network/) on the wiki, and [Routing and firewall](https://wiki.lolwtf.ca/platform/network/routing-and-firewall/) for the BGP routes and zone policies.
+OpenTofu root for the folly UniFi gateway. See [Network](https://docs.kthx.dev/platform/network/) on the wiki, and [Routing and firewall](https://docs.kthx.dev/platform/network/routing-and-firewall/) for the BGP routes and zone policies.
 
 It declares the networks and VLANs, WLANs, WAN, client QoS, DHCP reservations, DNS records, the `Lab` firewall zone and its policies, and the gateway's BGP config.
 

@@ -1,6 +1,6 @@
 # firebees
 
-OpenTofu root for the `firebees` GCP project: its Firebase project and the project org policy overrides from `terraform/modules/firebase-project-policies`. See [Cloud](https://wiki.lolwtf.ca/platform/cloud/) on the wiki.
+OpenTofu root for the `firebees` GCP project: its Firebase project and the project org policy overrides from `terraform/modules/firebase-project-policies`. See [Cloud](https://docs.kthx.dev/platform/cloud/) on the wiki.
 
 ## Develop
 

@@ -6,7 +6,7 @@ description: >-
   list, restore or delete a site on kthx.dev, or to build and deploy an app
   through kthx.
 metadata:
-  wiki: https://wiki.lolwtf.ca/apps/kthx/sites/
+  wiki: https://docs.kthx.dev/apps/kthx/sites/
 ---
 
 # Publish on kthx
