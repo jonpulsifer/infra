@@ -129,12 +129,12 @@ export function Roflcopter({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex select-none items-center justify-center overflow-hidden"
+        className="pointer-events-none absolute inset-x-0 top-0 flex select-none justify-center overflow-hidden pt-4 sm:pt-6"
       >
         <Art
           frame={frame}
           className={cn(
-            'text-[clamp(18px,3.2vw,36px)] text-foreground opacity-[0.065] motion-safe:animate-copter-hover',
+            'text-[clamp(9px,1.5vw,16px)] text-foreground opacity-[0.09] motion-safe:animate-copter-hover',
             className,
           )}
         />
