@@ -5,6 +5,7 @@ import {
   builds,
   components,
   deploys,
+  githubPullStates,
   repositories,
   targets,
 } from '../../src/db/schema.ts';
@@ -946,4 +947,31 @@ describe('a push the API has not caught up to', () => {
     expect(waits).toEqual([]);
     expect(passes.map((pass) => pass.outcome)).toEqual(['unavailable']);
   });
+});
+
+test('pull deliveries stay within an active installation and stale replays cannot reopen a merged PR', async () => {
+  const fake = new FakeGitHub();
+  await connect(fake);
+  const loop = await context(fake);
+  const pull = {
+    kind: 'pull',
+    repository: fake.fullName,
+    installationId: fake.installationId,
+    number: 4,
+    state: 'merged',
+    updatedAt: '2026-12-11T12:00:00Z',
+  } as const;
+  await applyWebhookDelivery(loop, { ...pull, installationId: 'other' });
+  expect(await loop.db.select().from(githubPullStates)).toHaveLength(0);
+  for (const event of [
+    pull,
+    pull,
+    { ...pull, state: 'open' as const, updatedAt: '2026-12-11T11:00:00Z' },
+  ])
+    expect(await applyWebhookDelivery(loop, event)).toEqual([]);
+  expect(
+    await loop.db
+      .select({ state: githubPullStates.state })
+      .from(githubPullStates),
+  ).toEqual([{ state: 'merged' }]);
 });
