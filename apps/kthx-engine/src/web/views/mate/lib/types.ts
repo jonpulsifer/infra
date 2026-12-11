@@ -61,6 +61,7 @@ export type Thread = {
     string,
     { files: number; additions: number; deletions: number }
   >;
+  pullObserved?: Record<string, number>;
   pullStates?: Record<string, string>;
   pullLinks?: string[];
   summary?: string;
