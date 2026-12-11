@@ -223,6 +223,10 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
       profile: 'operator',
       state: 'running',
       turns: 4,
+      pullLinks: [
+        'https://github.com/example/demo/pull/42',
+        'https://github.com/example/demo/pull/43',
+      ],
       updatedAt: new Date().toISOString(),
     },
     {
@@ -249,7 +253,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     app({ id: 'a3', name: 'wiki', phase: 'FAILED', deployId: 3 }),
   ];
 
-  test('renders session lights, turn counts, usage light, and summarized Apps status', () => {
+  test('renders session lights, compact PR counts, usage light, and summarized Apps status', () => {
     const markup = shell('/mate/s-run', rows, OPERATOR, sessions, {
       turnsToday: 12,
       dailyTurns: 400,
@@ -258,7 +262,9 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
 
     for (const s of sessions) expect(markup).toContain(s.title);
     expect(markup).toContain('12/400');
-    expect(markup).toContain('4t');
+    expect(markup).not.toContain('4t');
+    expect(markup).toContain('2 linked pull requests');
+    expect(markup).toContain('+1');
     expect(markup).toContain('text-status-building');
     expect(markup).toContain('text-status-live');
     expect(markup).toContain('text-status-idle');

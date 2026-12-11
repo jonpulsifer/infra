@@ -205,7 +205,12 @@ export function SignedIn({
       themeControl={<ThemeToggle />}
       onSignOut={onSignOut}
     >
-      <Screen principal={principal} path={path} onNavigate={onNavigate} />
+      <Screen
+        version={version}
+        principal={principal}
+        path={path}
+        onNavigate={onNavigate}
+      />
     </AppShell>
   );
 }
@@ -270,10 +275,12 @@ export function titleOf(rawPath: string): string {
 }
 
 export function Screen({
+  version,
   principal = DEFAULT_PRINCIPAL,
   path: rawPath,
   onNavigate,
 }: {
+  readonly version?: string | null;
   principal?: Principal;
   path: string;
   onNavigate: (path: string) => void;
@@ -295,6 +302,7 @@ export function Screen({
       rawSpace === 'ops' || rawSpace === 'household' ? rawSpace : null;
     return (
       <MateScreen
+        version={version}
         inspect={params.get('trace') === '1'}
         principal={principal}
         threadId={threadId}
