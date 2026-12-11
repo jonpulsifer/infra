@@ -279,7 +279,6 @@ function MateWorkspace({
     setArtifacts((prev) => {
       if (event.deleted) {
         const next = prev.filter((item) => item.site !== event.site);
-        if (next.length === 0) setWorkbenchOpen(false);
         return next;
       }
       const existing = prev.find((item) => item.site === event.site);
@@ -309,8 +308,6 @@ function MateWorkspace({
     setMobilePane('chat');
     if (!current || current.source) {
       setSelectedSite(null);
-      setWorkbenchOpen(false);
-      setMobilePane('chat');
       return;
     }
     let cancelled = false;
