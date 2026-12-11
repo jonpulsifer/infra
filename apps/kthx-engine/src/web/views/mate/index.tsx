@@ -978,6 +978,20 @@ function MateWorkspace({
                     </div>
                   )}
                   <MessageList
+                    onRetry={
+                      canDrive &&
+                      !current.source &&
+                      !busy &&
+                      !running &&
+                      !sending &&
+                      effectiveSendKind === 'prompt'
+                        ? () =>
+                            void handleSend({
+                              text: 'Retry the last failed turn. Check for partial work before repeating any actions.',
+                              attachments: [],
+                            })
+                        : undefined
+                    }
                     queued={current.state === 'queued'}
                     inspect={inspect}
                     view={view}
