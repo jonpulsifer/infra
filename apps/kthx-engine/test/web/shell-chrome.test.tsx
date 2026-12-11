@@ -266,7 +266,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('1 err');
   });
 
-  test('caps sessions at 8 with inline Show all + search and prioritizes running sessions first', () => {
+  test('caps sessions at 8 with inline Show all and prioritizes running sessions first', () => {
     const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
@@ -280,7 +280,10 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).not.toContain('session-0');
     expect(markup).not.toContain('session-1');
     expect(markup).toContain('Show all (10)');
-    expect(markup).toContain('aria-label="Search sessions"');
+    expect(markup).not.toContain('aria-label="Search sessions"');
+    expect(markup).toMatch(
+      /aria-label="New chat".*aria-label="Search".*id="rail-group-sessions"/s,
+    );
   });
 
   test('an absent sessions list renders the rail without breaking', () => {
@@ -386,6 +389,22 @@ describe('the palette searches what the installation has', () => {
 
   test('the list is capped, because nobody reads the thirteenth row', () => {
     expect(filterPalette(paletteItems(catalogue), '').length).toBeLessThan(13);
+  });
+
+  test('finds older sessions by summary', () => {
+    const threads: Thread[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `id-${index}`,
+      title: `Session ${index}`,
+      summary: index === 9 ? 'certificate renewal' : undefined,
+      profile: 'operator',
+      state: 'idle',
+      updatedAt: '',
+    }));
+    const [match] = filterPalette(
+      paletteItems({ ...catalogue, threads }),
+      'certificate renewal',
+    );
+    expect(match?.path).toBe('/mate/id-9');
   });
 
   test('a query that matches nothing matches nothing', () => {

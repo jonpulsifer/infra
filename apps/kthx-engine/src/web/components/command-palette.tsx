@@ -20,15 +20,14 @@ import {
   DialogDescription,
   DialogTitle,
 } from '../ui/dialog.tsx';
-import { Kbd } from '../ui/kbd.tsx';
 import { cn } from '../ui/utils.ts';
-import { api } from '../views/mate/lib/api.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 
 export interface PaletteItem {
   readonly id: string;
   readonly group: string;
   readonly label: string;
+  readonly searchText?: string;
   readonly hint?: string;
   readonly path: string;
 }
@@ -138,6 +137,7 @@ export function paletteItems(
       group: 'Chat',
       label: thread.title || 'Untitled thread',
       hint: thread.profile,
+      searchText: `${thread.summary ?? ''} ${thread.spaceId ?? ''}`,
       path: `/mate/${encodeURIComponent(thread.id)}`,
     })),
     ...catalogue.apps.map((app) => ({
@@ -195,7 +195,10 @@ export function filterPalette(
   return items
     .map((item) => ({
       item,
-      score: rank(`${item.label} ${item.hint ?? ''}`, needle),
+      score: rank(
+        `${item.label} ${item.hint ?? ''} ${item.searchText ?? ''}`,
+        needle,
+      ),
     }))
     .filter(({ score }) => score !== -1)
     .sort((left, right) => left.score - right.score)
@@ -220,23 +223,19 @@ export function metaKeyGlyph(): string {
 export function CommandPalette({
   isAdmin = true,
   onNavigate,
-  open: openProp,
-  onOpenChange,
-  triggerClassName,
+  open,
+  onOpenChange: setOpen,
+  threads,
 }: {
   readonly isAdmin?: boolean;
   readonly onNavigate: (path: string) => void;
-  readonly open?: boolean;
-  readonly onOpenChange?: (open: boolean) => void;
-  readonly triggerClassName?: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly threads: readonly Thread[];
 }) {
-  const [openState, setOpenState] = useState(false);
-  const open = openProp ?? openState;
-  const setOpen = onOpenChange ?? setOpenState;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [catalogue, setCatalogue] = useState<PaletteCatalogue | null>(null);
-  const [glyph] = useState(metaKeyGlyph);
 
   useEffect(() => {
     if (!open) return;
@@ -263,16 +262,14 @@ export function CommandPalette({
       command('listBuilds', { limit: 25 }),
       command('listAllDeploys', { limit: 25 }),
       command('listTargets', {}),
-      api.threads().catch(() => [] as Thread[]),
     ])
-      .then(([apps, builds, deploys, targets, threads]) => {
+      .then(([apps, builds, deploys, targets]) => {
         if (!live) return;
         setCatalogue({
           apps: apps.ok ? apps.value.apps : [],
           builds: builds.ok ? builds.value.builds : [],
           deploys: deploys.ok ? deploys.value.deploys : [],
           targets: targets.ok ? targets.value.targets : [],
-          threads: threads.slice(0, 8),
         });
       })
       .catch(() => {});
@@ -281,7 +278,13 @@ export function CommandPalette({
     };
   }, [open, catalogue]);
 
-  const shown = filterPalette(paletteItems(catalogue, isAdmin), query);
+  const shown = filterPalette(
+    paletteItems(
+      { apps: [], builds: [], deploys: [], targets: [], ...catalogue, threads },
+      isAdmin,
+    ),
+    query,
+  );
   const selected = shown[Math.min(active, shown.length - 1)];
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -299,22 +302,6 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          'flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-body text-muted-foreground transition-colors hover:text-foreground',
-          triggerClassName,
-        )}
-      >
-        <Search aria-hidden="true" className="size-3.5" />
-        <span className="hidden sm:inline">Search</span>
-        <span className="hidden sm:flex items-center gap-0.5">
-          <Kbd>{glyph}</Kbd>
-          <Kbd>K</Kbd>
-        </span>
-      </button>
-
       <DialogContent
         showCloseButton={false}
         aria-label="Command palette"
