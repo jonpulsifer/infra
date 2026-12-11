@@ -20,6 +20,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '../ui/dialog.tsx';
+import { Kbd } from '../ui/kbd.tsx';
 import { cn } from '../ui/utils.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 
