@@ -188,6 +188,14 @@ describe('ArtifactWorkbench and live SSE integration', () => {
             {
               id: 't1',
               title: 'Build app',
+              pullLinks: ['https://github.com/example/demo/pull/3'],
+              pullDiffs: {
+                'https://github.com/example/demo/pull/3': {
+                  files: 2,
+                  additions: 14,
+                  deletions: 0,
+                },
+              },
               profile: 'builder',
               state: 'idle',
               updatedAt: '2026-12-08T00:00:00Z',
@@ -234,6 +242,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     });
 
     const iframe1 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
+    expect(host.textContent).toContain('2 files');
+    expect(host.textContent).toContain('+14');
+    expect(host.textContent).toContain('−0');
     expect(iframe1).toBeDefined();
     expect(iframe1?.getAttribute('src')).toContain('?_preview=1');
     expect(iframe1?.getAttribute('sandbox')).toBe(ARTIFACT_IFRAME_SANDBOX);
