@@ -173,3 +173,18 @@ test('Discord call messages use their own thread key and follow row retention', 
   expect(await rows.deleteClosed(threadKey(ref), clock.now())).toBeDefined();
   expect(await calls.page(ref.id, { limit: 10 })).toEqual([]);
 });
+
+test('indexes each pull URL once and scopes lookup to the requested threads', async () => {
+  const store = new PostgresWebStore(database().sql);
+  const thread = await webThread();
+  const other = await webThread();
+  const url = 'https://github.com/example/project/pull/42';
+  for (const id of [thread, thread, other]) {
+    await store.add(id, {
+      role: 'assistant',
+      author: 'mate',
+      text: `[change](${url})`,
+    });
+  }
+  expect(await store.pullLinks([thread])).toEqual(new Map([[thread, [url]]]));
+});
