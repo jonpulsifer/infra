@@ -177,6 +177,7 @@ Do this once, before the first agent attests. spore's `k8sbundle` notifier then 
 | The pod shows `ImagePullBackOff` | The GHCR package is private, or the DaemonSet pins no built digest | Make the package public, or merge the digest pull request. |
 | The agent fails to start with a trust bundle error | `spire-bundle` is empty, because the notifier is off | Turn on the bundle notifier. |
 | The first attestation fails with `x509: certificate signed by unknown authority` | The notifier missed a rotation while folly's API server was down | On spore, run `systemctl restart spire-server`. The notifier writes the bundle at startup. |
+| The agent never reaches `Node attestation was successful`, and it logs `could not open attestation stream` with `x509: certificate signed by unknown authority` | The node's data directory holds an SVID and a bundle from an earlier server CA. The agent bootstraps with the bundle it stored there, so it cannot verify the certificate the server presents now | Back up and move aside `agent-data.json` and `keys.json` in `/var/lib/spire-agent/` and in each `/var/lib/spire-agent/<attestor>/` directory, then delete the node's `spire-agent` pod so the agent attests afresh. [A node that carries an old identity](#a-node-that-carries-an-old-identity) has the commands. |
 | `spire-server` restarts every 30 seconds, and its journal shows `Notifier failed to handle event` | The server cannot write the bundle at startup, and it exits | If the error is `401`, the Secret is new: store its token again. Otherwise, make sure that spore reaches folly's API server. |
 | The server rejects the attestation | The hash is not in `ekHashes` of `nix/hosts/spore.nix`, or spore runs an older configuration | Add the hash, and deploy spore. |
 | `devid-init` logs `no usable LDevID` | The attest service is unreachable, holds no LDevID for the serial, or serves one for another node, serial or key | Read the reason in the log. Attest the node again, or fix `ATTEST_URL`. |
@@ -190,3 +191,32 @@ Do this once, before the first agent attests. spore's `k8sbundle` notifier then 
 | The smoke Job runs no pod | The Job is suspended | Remove `suspend: true` from `clusters/folly/apps/spire/smoke.yaml`. |
 | The smoke Job prints `no identity issued` | No entry for `spire-smoke/smoke` has the node's alias as parent | Add the pair to `workloads` in `nix/hosts/spore.nix`, and deploy spore. |
 | The agent logs `403` from the kubelet | The `spire-agent` ClusterRole lacks `nodes/pods` | Read `clusters/folly/apps/spire/rbac.yaml`. |
+
+## A node that carries an old identity
+
+> [!WARNING]
+> This procedure changes live state by hand. It is an exception to the GitOps rule because the stored identity lives on the node, outside Kubernetes. The agent keeps its backup in `/var/lib/spire-agent/old`.
+
+The agent stores the identity it attested with and the bundle it trusts in its host directory, `/var/lib/spire-agent`, so a node whose disk carries an identity from an earlier server CA fails every later attestation: the certificate the server presents now does not chain to the bundle the agent keeps. The agent logs `could not open attestation stream` with `x509: certificate signed by unknown authority`, and the server's journal shows no request from the node at all.
+
+1. Back up and move the stored identity aside. `kubectl debug` puts the node's root at `/host`.
+
+   ```bash
+   kubectl --context folly -n spire debug node/<name> -it --image=docker.io/library/alpine:3.21 --profile=sysadmin -- sh
+   ```
+
+   ```bash
+   mkdir -p /host/var/lib/spire-agent/old && mv /host/var/lib/spire-agent/agent-data.json \
+     /host/var/lib/spire-agent/keys.json /host/var/lib/spire-agent/*/agent-data.json \
+     /host/var/lib/spire-agent/*/keys.json /host/var/lib/spire-agent/old/
+   ```
+
+2. Delete the node's agent pod so the DaemonSet starts a fresh one, and watch it attest.
+
+   ```bash
+   kubectl --context folly -n spire delete pod -l app.kubernetes.io/name=spire-agent --field-selector spec.nodeName=<name>
+   kubectl --context folly -n spire logs -f $(kubectl --context folly -n spire get pod \
+     -l app.kubernetes.io/name=spire-agent --field-selector spec.nodeName=<name> -o name)
+   ```
+
+   Result: `Node attestation was successful`, then `Starting agent APIs`. The agent ID changes, since a fresh LDevID attestation issues a new one.
