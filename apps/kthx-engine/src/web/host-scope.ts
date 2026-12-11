@@ -15,6 +15,8 @@ export interface ServedHosts {
   readonly controlPlane: string;
   readonly tailnet?: string | null;
   readonly public: string | null;
+  readonly hooks?: string;
+  readonly builds?: string;
   readonly inCluster: readonly string[];
 }
 
@@ -58,7 +60,9 @@ export function scopeToHost<T extends Record<string, unknown>>(
 
   const answers = (path: string, host: string | null) =>
     host !== null &&
-    (host === controlPlane ||
+    ((host === hosts.hooks && path === WEBHOOK_PATH) ||
+      (host === hosts.builds && BOSUN_PATHS.some((p) => p === path)) ||
+      host === controlPlane ||
       (tailnet !== null && host === tailnet) ||
       (MACHINE_PATHS.has(path) && machine.has(host)) ||
       (PROBE_PATHS.has(path) && isAddress(host)));

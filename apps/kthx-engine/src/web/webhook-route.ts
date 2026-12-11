@@ -12,7 +12,7 @@ import {
 import { dispatchAutoDeploys } from '../reconciler/auto-deploy.ts';
 import { applyWebhookDelivery } from '../reconciler/repo-loop.ts';
 
-export const WEBHOOK_PATH = '/internal/github/webhook';
+export const WEBHOOK_PATH = '/github';
 
 export interface WebhookRouteDeps {
   readonly db: Database;

@@ -154,7 +154,7 @@ The roots `terraform/gcp/projects/bluenose/` and `terraform/gcp/projects/trusted
 1. If Repositories shows "Create the App on GitHub", select it. Create the App on GitHub.
 2. If you adopt an App, select "Active" under Webhook in its GitHub settings.
 
-   Use `https://<public-hostname>/internal/github/webhook` and `KTHX_ENGINE_GITHUB_WEBHOOK_SECRET`.
+   Use `https://hooks.kthx.dev/github` and `KTHX_ENGINE_GITHUB_WEBHOOK_SECRET`.
 
 > [!CAUTION]
 > A private GitHub App installs only on its owner account. A public App cannot become private while another account has it installed.

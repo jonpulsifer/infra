@@ -341,7 +341,8 @@ in
           options = {
             url = mkOption {
               type = types.str;
-              description = "Base URL of the kthx engine whose outbox this host claims builds from.";
+              default = "https://builds.kthx.dev";
+              description = "Base URL for kthx builds.";
             };
             tokenFile = mkOption {
               type = types.path;

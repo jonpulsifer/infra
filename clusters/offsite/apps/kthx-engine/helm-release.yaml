@@ -17,8 +17,12 @@ spec:
     env:
       - name: KTHX_ENGINE_PUBLIC_HOSTNAME
         value: kthx-engine.${KTHX_ENGINE_DOMAIN}
+      - name: KTHX_HOOKS_HOSTNAME
+        value: hooks.kthx.dev
+      - name: KTHX_BUILDS_HOSTNAME
+        value: builds.kthx.dev
       - name: KTHX_ENGINE_RESERVED_HOSTNAMES
-        value: spindrift.${SECRET_DOMAIN},kthx.${SECRET_DOMAIN},kthx.dev,spindrift-control.${KTHX_ENGINE_DOMAIN}
+        value: kthx.${SECRET_DOMAIN},kthx.dev,hooks.kthx.dev,builds.kthx.dev
       - name: KTHX_ENGINE_KTHX_URL
         value: https://kthx.${SECRET_DOMAIN}
       - name: KTHX_ENGINE_KTHX_ZONE

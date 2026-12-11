@@ -147,7 +147,7 @@ describe('heartbeat', () => {
     const response = await post(
       BOSUN_HEARTBEAT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${id}/heartbeat`),
+      request(`/v1/requests/${id}/heartbeat`),
     );
     expect(response.status).toBe(204);
   });
@@ -156,7 +156,7 @@ describe('heartbeat', () => {
     const response = await post(
       BOSUN_HEARTBEAT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${crypto.randomUUID()}/heartbeat`),
+      request(`/v1/requests/${crypto.randomUUID()}/heartbeat`),
     );
     expect(response.status).toBe(404);
   });
@@ -170,7 +170,7 @@ describe('heartbeat', () => {
       post(
         BOSUN_HEARTBEAT_PATH,
         deps(),
-        request(`/internal/bosun/requests/${id}/heartbeat${query}`),
+        request(`/v1/requests/${id}/heartbeat${query}`),
       );
 
     expect((await beat(`?claimant=${claimed!.claimant}`)).status).toBe(204);
@@ -188,7 +188,7 @@ describe('result', () => {
     const response = await post(
       BOSUN_RESULT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${id}/result`, {
+      request(`/v1/requests/${id}/result`, {
         status: 'SUCCEEDED',
         log: 'the build finished',
       }),
@@ -201,7 +201,7 @@ describe('result', () => {
     const response = await post(
       BOSUN_RESULT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${crypto.randomUUID()}/result`, {
+      request(`/v1/requests/${crypto.randomUUID()}/result`, {
         status: 'FAILED',
         log: '',
       }),
@@ -218,7 +218,7 @@ describe('result', () => {
     const response = await post(
       BOSUN_RESULT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${id}/result`, {
+      request(`/v1/requests/${id}/result`, {
         status: 'FAILED',
         log: 'second, too late',
       }),
@@ -234,7 +234,7 @@ describe('result', () => {
     const response = await post(
       BOSUN_RESULT_PATH,
       deps(),
-      request(`/internal/bosun/requests/${id}/result`, {
+      request(`/v1/requests/${id}/result`, {
         status: 'SUCCEEDED',
         log: 'x'.repeat(2 * 1024 * 1024 + 1),
       }),
