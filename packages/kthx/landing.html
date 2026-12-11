@@ -29,7 +29,7 @@
   --paper:#150b22; --card:#1e1130; --sunk:#281a42; --line:#48305f; --line-soft:#38234f;
   --ink:#f7f0fc; --ink-2:#cdb9dd; --ink-3:#9a86b0;
   --hot:#ff3fb5; --hot-ink:#0d0716; --hot-soft:#3f1237; --hot-line:#8a2f75;
-  --cool:#b6ff3b;
+  --cool:#b6ff3b; --cyan:#3bf5ff;
   --ok:#b6ff3b;
   --shade:0 1px 0 rgb(255 255 255 / 5%) inset, 0 24px 60px -30px rgb(0 0 0 / 90%);
   --r:14px; --r-sm:8px;
@@ -37,7 +37,6 @@
   --sans:"DM Sans",system-ui,-apple-system,sans-serif;
   --mono:"DM Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --ease-out:cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out:cubic-bezier(0.77, 0, 0.175, 1);
   --spring:linear(0 0%, 0.056 4%, 0.186 8%, 0.35 12%, 0.516 15%, 0.668 19%, 0.794 23%, 0.893 27%, 0.964 31%, 1.011 35%, 1.039 38%, 1.052 42%, 1.054 46%, 1.05 50%, 1.043 54%, 1.034 58%, 1.025 62%, 1.017 65%, 1.01 69%, 1.005 73%, 1.001 77%, 0.999 81%, 0.998 85%, 0.997 88%, 0.997 92%, 0.998 96%, 1 100%);
   color-scheme:dark;
 }
@@ -50,53 +49,36 @@ button{background:none;border:0;cursor:pointer;color:inherit}
 h1,h2,h3{font-family:var(--sans);margin:0;text-wrap:balance;font-optical-sizing:auto}
 a{color:inherit}
 
-.col{position:relative;z-index:2;max-width:740px;margin:0 auto;padding:0 22px 90px}
+.col{position:relative;z-index:2;max-width:760px;margin:0 auto;padding:0 22px 90px}
 
 .bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
-.bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 0,color-mix(in srgb,var(--paper) 55%,transparent) 55%,var(--paper) 100%)}
+.bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 0,color-mix(in srgb,var(--paper) 52%,transparent) 56%,var(--paper) 100%)}
 .gridfloor{position:absolute;left:-40%;right:-40%;bottom:-2px;height:38vh;transform-origin:50% 0;opacity:.16;
   background:linear-gradient(transparent 0 calc(100% - 2px),var(--cool) calc(100% - 2px)) 0 0/100% 44px,linear-gradient(90deg,transparent 0 calc(100% - 2px),var(--cool) calc(100% - 2px)) 0 0/64px 100%;
   transform:perspective(420px) rotateX(62deg);animation:roll 6s linear infinite;will-change:transform}
 .scanlines{position:absolute;inset:0;opacity:0;transition:opacity .25s var(--ease-out);
   background:repeating-linear-gradient(180deg,rgb(0 0 0 / 0) 0 2px,rgb(0 0 0 / 42%) 2px 4px)}
+.horizon{position:absolute;left:0;right:0;bottom:0;height:40vh;background:linear-gradient(180deg,var(--paper) 0,transparent 45%)}
+.sun{position:absolute;left:50%;top:30vh;width:min(40vw,340px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;opacity:.36;
+  background:linear-gradient(var(--hot),var(--cool));mask:repeating-linear-gradient(180deg,#000 0 14px,transparent 14px 19px);transition:opacity .25s,transform .3s var(--ease-out)}
 body.overdrive .gridfloor{opacity:.3;animation-duration:1.3s}
 body.overdrive .scanlines{opacity:.22}
-.horizon{position:absolute;left:0;right:0;bottom:0;height:40vh;background:linear-gradient(180deg,var(--paper) 0,transparent 45%)}
+body.overdrive .sun{opacity:.52;transform:translateX(-50%) scale(1.04)}
 @keyframes roll{to{transform:perspective(420px) rotateX(62deg) translateY(44px)}}
-.sun{position:absolute;left:50%;top:36vh;width:min(38vw,320px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;opacity:.34;
-  background:linear-gradient(var(--hot),var(--cool));mask:repeating-linear-gradient(180deg,#000 0 14px,transparent 14px 19px);transition:opacity .25s,transform .3s var(--ease-out)}
-body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
 
-.sky{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
-.copter{position:absolute;left:0;bottom:var(--alt,58vh);margin:0;padding:6px;font-family:var(--mono);font-size:clamp(8px,1.4vw,12px);line-height:1.15;color:var(--ink);opacity:.48;white-space:pre;transform:translateX(-40vw);will-change:transform;pointer-events:auto;cursor:crosshair;user-select:none}
-.copter.cool{opacity:.58}
-.copter.fly{animation:flyby var(--dur,28s) linear infinite}
-.copter.sortie{animation:sortie var(--dur,11s) linear forwards}
-.copter .body{display:block;animation:bob 2.4s var(--ease-in-out) infinite;transform-origin:50% 50%}
-.copter .rotor{color:var(--hot)}
-.copter.cool .rotor{color:var(--cool)}
-.copter.roll .body{animation:barrel .68s var(--ease-out) forwards;filter:drop-shadow(-3px 0 0 var(--cool)) drop-shadow(3px 0 0 var(--hot))}
-@keyframes flyby{0%{transform:translateX(-40vw)}55%{transform:translateX(140vw)}100%{transform:translateX(140vw)}}
-@keyframes sortie{0%{transform:translateX(-40vw)}100%{transform:translateX(135vw)}}
-@keyframes bob{50%{transform:translateY(-6px) rotate(-1.5deg)}}
-@keyframes barrel{0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(180deg) scale(1.12)}100%{transform:rotate(360deg) scale(1)}}
+.hero{position:relative;z-index:2;height:clamp(410px,60vh,560px);overflow:hidden;border-bottom:1px solid var(--line-soft)}
+#arena{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
 
-.tiny{border:1px solid var(--line);border-radius:var(--r-sm);padding:5px 11px;font-size:12.5px;font-family:var(--mono);color:var(--ink-2);background:var(--card);text-decoration:none;transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
-.tiny:hover{color:var(--ink);border-color:var(--ink-3)}
-.tiny:active{transform:scale(.97)}
-.tiny:disabled{opacity:.45;cursor:default}
-
-.hero{position:relative;z-index:2;min-height:min(38vh,320px);display:grid;cursor:crosshair}
-.herobox{max-width:820px;margin:auto;padding:44px 22px 26px;text-align:center;display:grid;gap:12px;justify-items:center}
-.jack{margin:0;font-family:var(--mono);font-size:12.5px;color:var(--cool);letter-spacing:.1em;text-transform:uppercase}
+.herotop{position:relative;z-index:2;pointer-events:none;padding:24px 20px 0;text-align:center;display:grid;gap:8px;justify-items:center}
+.jack{margin:0;font-family:var(--mono);font-size:12px;color:var(--cool);letter-spacing:.1em;text-transform:uppercase}
 .jack .dots::after{content:"";display:inline-block;width:3ch;text-align:left;animation:dots 1.2s steps(4,end) infinite}
 .jack.on .dots::after{animation:none;content:""}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
-.big{font-family:var(--disp);font-weight:900;font-size:clamp(28px,6.25vw,76px);line-height:.95;letter-spacing:.02em;text-transform:uppercase;display:flex;align-items:baseline;justify-content:center;flex-wrap:nowrap;white-space:nowrap;animation:slip 7s steps(1) 3s infinite;will-change:transform,filter}
+.big{font-family:var(--disp);font-weight:900;font-size:clamp(28px,5.6vw,64px);line-height:.95;letter-spacing:.02em;text-transform:uppercase;display:flex;align-items:baseline;justify-content:center;flex-wrap:nowrap;white-space:nowrap;animation:slip 7s steps(1) 3s infinite;will-change:transform,filter}
 .big .l{display:inline-block;animation:popin .7s var(--spring) calc(var(--i) * 70ms) both;will-change:transform}
 .big .dev{color:var(--ink-2)}
 .bdot{display:inline-block;width:.22em;height:.22em;border-radius:50%;background:var(--hot);margin:0 .06em;transform-origin:50% 100%;animation:dropin .8s var(--ease-out) .42s both}
-.hero.launch .big{animation:slip .6s steps(1) infinite}
+.hero.launch .big{animation:slip .55s steps(1) infinite}
 .hero.launch .bdot{animation:hop .6s var(--spring)}
 @keyframes popin{from{opacity:0;transform:translateY(.35em) rotate(-6deg)}to{opacity:1;transform:none}}
 @keyframes dropin{0%{opacity:0;transform:translateY(-1.6em)}55%{opacity:1;transform:translateY(0) scale(1.3,.7)}75%{transform:scale(.9,1.1)}100%{transform:none}}
@@ -107,12 +89,41 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
   2.5%,100%{filter:none;transform:none}
 }
 
-.tagline{margin:0;font-size:15px;color:var(--ink-2);max-width:34rem}
-.toybar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}
-.pill{border:1px solid var(--line);border-radius:999px;padding:6px 13px;font-family:var(--mono);font-size:12px;color:var(--ink-2);background:color-mix(in srgb,var(--card) 86%,transparent);transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
+.hud{
+  position:absolute;left:0;right:0;bottom:10px;z-index:3;
+  max-width:760px;margin:0 auto;padding:0 16px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;
+  pointer-events:none;
+}
+.hud-group{
+  pointer-events:auto;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--card) 82%,transparent);
+  border:1px solid var(--line);border-radius:999px;padding:5px 12px;
+  font-family:var(--mono);font-size:11.5px;color:var(--ink-2);
+  font-variant-numeric:tabular-nums;
+  backdrop-filter:blur(6px);
+}
+.stat{display:flex;align-items:center;gap:5px}
+.stat b{color:var(--ink);font-weight:500}
+.stat b.ok{color:var(--cool)}
+.stat b.warn{color:var(--hot)}
+.fuelbar{width:46px;height:6px;border-radius:999px;background:var(--sunk);overflow:hidden;border:1px solid var(--line)}
+.fuelbar i{display:block;height:100%;width:100%;background:var(--cool);transition:width .1s linear,background-color .15s}
+.fuelbar i.low{background:var(--hot)}
+
+.pill{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);background:var(--sunk);transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
 .pill:hover{color:var(--ink);border-color:var(--ink-3)}
-.pill:active{transform:scale(.97)}
+.pill:active{transform:scale(.96)}
 .pill[aria-pressed="true"]{color:var(--hot-ink);background:var(--cool);border-color:var(--cool);font-weight:500}
+.padbtn{min-width:30px;padding:4px 9px;user-select:none;-webkit-user-select:none;touch-action:none}
+.padbtn.lit{color:var(--hot-ink);background:var(--hot);border-color:var(--hot)}
+
+.keyhint{font-size:11px;color:var(--ink-3);letter-spacing:.03em}
+@media (max-width:620px){
+  .hero{height:clamp(380px,56vh,480px)}
+  .keyhint{display:none}
+}
 
 .sec{margin-top:26px;display:grid;gap:10px}
 .sechead{
@@ -153,6 +164,11 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
   .item-meta .date{display:none}
 }
 
+.tiny{border:1px solid var(--line);border-radius:var(--r-sm);padding:5px 11px;font-size:12.5px;font-family:var(--mono);color:var(--ink-2);background:var(--card);text-decoration:none;transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
+.tiny:hover{color:var(--ink);border-color:var(--ink-3)}
+.tiny:active{transform:scale(.97)}
+.tiny:disabled{opacity:.45;cursor:default}
+
 .hint{font-size:13px;color:var(--ink-2);text-align:center;padding:28px 16px}
 .more{padding:14px 16px;text-align:center;border-top:1px solid var(--line-soft)}
 
@@ -163,9 +179,7 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
 
 @media (prefers-reduced-motion: reduce){
   .big .l,.bdot{animation:fade .2s ease both}
-  .big,.hero.launch .big,.hero.launch .bdot,.jack .dots::after,
-  .gridfloor,.copter.fly,.copter.sortie,.copter .body,.copter.roll .body{animation:none}
-  .copter{transform:translateX(64vw)}
+  .big,.hero.launch .big,.hero.launch .bdot,.jack .dots::after,.gridfloor{animation:none}
   .tiny:active,.pill:active{transform:none}
   @keyframes fade{from{opacity:0}to{opacity:1}}
 }
@@ -179,23 +193,27 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
   <div class="scanlines"></div>
 </div>
 
-<div class="sky" id="sky" aria-hidden="true">
-  <pre class="copter fly" id="copter"><span class="body"><span class="rotor">ROFL:ROFL:LOL:ROFL:ROFL</span>
-         ___^___ _
-<span class="t1"> L </span>   __/      [] \
-<span class="t2">LoL</span>===__           \
-<span class="t3"> L </span>     \___ ___ ___]
-             I   I
-         ----------/</span></pre>
-</div>
-
-<section class="hero" id="hero">
-  <div class="herobox">
-    <p class="jack" id="jack">&gt; <span id="jackText">scanning the zone</span><span class="dots"></span></p>
+<section class="hero" id="hero" aria-label="ROFLcopter lunar lander sky">
+  <canvas id="arena"></canvas>
+  <div class="herotop">
+    <p class="jack" id="jack">&gt; <span id="jackText">linking airspace</span><span class="dots"></span></p>
     <h1 class="big" aria-label="kthx.dev"><span class="l" style="--i:0">k</span><span class="l" style="--i:1">t</span><span class="l" style="--i:2">h</span><span class="l" style="--i:3">x</span><span class="bdot" aria-hidden="true"></span><span class="l dev" style="--i:5">dev</span></h1>
-    <p class="tagline">A small private host for experiments, explainers, tiny tools, and internet oddities.</p>
-    <div class="toybar">
-      <button type="button" class="pill" id="scramble">Scramble copter</button>
+  </div>
+
+  <div class="hud">
+    <div class="hud-group">
+      <span class="stat">FUEL <span class="fuelbar"><i id="fuelFill"></i></span></span>
+      <span class="stat">V <b id="vspd">0</b></span>
+      <span class="stat">SCR <b id="score">0</b></span>
+      <span class="stat">BEST <b id="best">0</b></span>
+      <span class="stat">PILOTS <b id="pilots">1</b></span>
+    </div>
+    <div class="hud-group">
+      <span class="keyhint">WASD / Arrows / Space</span>
+      <button type="button" class="pill padbtn" id="btnLeft" aria-label="Rotate left">&#9664;</button>
+      <button type="button" class="pill padbtn" id="btnThrust" aria-label="Thrust">&#9650;</button>
+      <button type="button" class="pill padbtn" id="btnRight" aria-label="Rotate right">&#9654;</button>
+      <button type="button" class="pill" id="flybtn">Fly</button>
       <button type="button" class="pill" id="overdrive" aria-pressed="false">Overdrive</button>
     </div>
   </div>
@@ -217,7 +235,7 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
     <span>Public sites on <code id="footzone"></code>.</span>
     <span class="sp"></span>
     <a href="https://pulsifer.ca">pulsifer.ca</a>
-    <a href="https://wiki.lolwtf.ca">wiki.lolwtf.ca</a>
+    <a href="https://docs.kthx.dev">docs.kthx.dev</a>
   </footer>
 </main>
 
@@ -225,6 +243,7 @@ body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
 "use strict";
 const ZONE = document.documentElement.dataset.zone || location.hostname;
 const API = "/api/sites";
+const SKY_PATH = "/api/sky";
 const $ = (s, r = document) => r.querySelector(s);
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -237,15 +256,17 @@ $("#footzone").textContent = ZONE;
 
 let listed = null;
 let more = null;
-let sorties = 0;
+let skyConnected = false;
+let pilotCount = 1;
 const count = n => `${n}${more ? "+" : ""} site${n === 1 && !more ? "" : "s"}`;
 
 function updateJack() {
-  if (listed === null) return;
-  const parts = ["live", count(listed.length)];
-  if (sorties > 0) parts.push(`${sorties} sortie${sorties === 1 ? "" : "s"}`);
+  const parts = [skyConnected ? "sky live" : "solo flight"];
+  parts.push(`${pilotCount} pilot${pilotCount === 1 ? "" : "s"}`);
+  if (listed !== null) parts.push(count(listed.length));
   $("#jackText").textContent = parts.join(" · ");
   $("#jack").classList.add("on");
+  $("#pilots").textContent = String(pilotCount);
 }
 
 async function loadDir(after) {
@@ -295,103 +316,690 @@ $("#warp").addEventListener("click", () => {
   const pick = listed[Math.floor(Math.random() * listed.length)];
   window.open(pick.url, "_blank", "noopener");
 });
+document.addEventListener("click", e => {
+  if (e.target.id === "dirmore") loadDir(more).catch(() => {});
+});
+
+/* ==== Multiplayer ROFLcopter Lunar Lander ================================== */
+const COLORS = ["#ff3fb5", "#b6ff3b", "#3bf5ff", "#ffb84d", "#c77dff", "#ff5e7e"];
+const PADS = [
+  { x0: 0.10, x1: 0.21, y: 0.80, pts: 100, label: "1x", color: "#b6ff3b" },
+  { x0: 0.44, x1: 0.52, y: 0.71, pts: 200, label: "2x", color: "#3bf5ff" },
+  { x0: 0.78, x1: 0.84, y: 0.63, pts: 300, label: "3x", color: "#ff3fb5" }
+];
+const TERRAIN = [
+  [0.00, 0.72], [0.05, 0.84], [0.10, 0.80], [0.21, 0.80],
+  [0.27, 0.62], [0.34, 0.77], [0.40, 0.68], [0.44, 0.71], [0.52, 0.71],
+  [0.58, 0.57], [0.65, 0.79], [0.72, 0.67], [0.78, 0.63], [0.84, 0.63],
+  [0.90, 0.74], [0.95, 0.60], [1.00, 0.74]
+];
+
+const GRAVITY = 0.19;
+const THRUST = 0.43;
+const ROT_SPEED = 2.6;
+const MAX_ANGLE = 1.35;
+const SAFE_VY = 0.24;
+const SAFE_VX = 0.16;
+const SAFE_ANGLE = 0.28;
+const SKID_W = 0.022;
+const SKID_H = 0.036;
+
+const BEST_KEY = "kthx.lander.best";
+let bestScore = 0;
+try { bestScore = Math.max(0, Number(localStorage.getItem(BEST_KEY) || 0) || 0); } catch {}
+$("#best").textContent = String(bestScore);
 
 const ROT = "ROFL:ROFL:LOL:ROFL:ROFL:";
 const TAIL = [[" L ", "LoL", " L "], ["L L", " o ", "L L"]];
-let rk = 0;
-const copters = new Set([$("#copter")]);
+const DEBRIS_CHARS = ["R", "O", "F", "L", "!", "*", "L", "o", "L", ":"];
 
-setInterval(() => {
-  if (document.hidden || REDUCE.matches) return;
-  rk = (rk + 1) % ROT.length;
-  const rotorText = (ROT.slice(rk) + ROT.slice(0, rk)).slice(0, 23);
-  const t = TAIL[(rk >> 1) % TAIL.length];
-  for (const c of copters) {
-    c.querySelector(".rotor").textContent = rotorText;
-    c.querySelector(".t1").textContent = t[0];
-    c.querySelector(".t2").textContent = t[1];
-    c.querySelector(".t3").textContent = t[2];
+const canvas = $("#arena");
+const ctx2d = canvas.getContext("2d");
+let cw = 800;
+let ch = 460;
+let dpr = 1;
+
+function resizeArena() {
+  const rect = canvas.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cw = Math.max(320, Math.round(rect.width));
+  ch = Math.max(260, Math.round(rect.height));
+  canvas.width = Math.round(cw * dpr);
+  canvas.height = Math.round(ch * dpr);
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resizeArena();
+window.addEventListener("resize", resizeArena);
+
+function terrainAt(x) {
+  const cx = Math.min(1, Math.max(0, x));
+  for (const pad of PADS) {
+    if (cx >= pad.x0 && cx <= pad.x1) return { y: pad.y, pad };
   }
-}, 70);
+  for (let i = 0; i < TERRAIN.length - 1; i += 1) {
+    const [x0, y0] = TERRAIN[i];
+    const [x1, y1] = TERRAIN[i + 1];
+    if (cx >= x0 && cx <= x1) {
+      const t = x1 === x0 ? 0 : (cx - x0) / (x1 - x0);
+      return { y: y0 + (y1 - y0) * t, pad: null };
+    }
+  }
+  return { y: 0.74, pad: null };
+}
+
+const particles = [];
+const callouts = [];
+const rings = [];
+
+function spawnExhaust(x, y, a, color) {
+  const spread = (Math.random() - 0.5) * 0.45;
+  const dir = a + Math.PI + spread;
+  particles.push({
+    x: x - Math.sin(a) * SKID_H * 0.9,
+    y: y + Math.cos(a) * SKID_H * 0.9,
+    vx: Math.sin(dir) * (0.12 + Math.random() * 0.14),
+    vy: -Math.cos(dir) * (0.12 + Math.random() * 0.14),
+    ch: Math.random() > 0.4 ? "^" : "*",
+    color,
+    life: 0.35 + Math.random() * 0.25,
+    max: 0.6,
+    grav: 0.05
+  });
+}
+
+function spawnCrash(x, y, color) {
+  for (let i = 0; i < 16; i += 1) {
+    const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.3;
+    const spd = 0.08 + Math.random() * 0.28;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 0.08,
+      ch: DEBRIS_CHARS[i % DEBRIS_CHARS.length],
+      color: i % 3 === 0 ? "#b6ff3b" : i % 3 === 1 ? color : "#f7f0fc",
+      life: 1.0 + Math.random() * 0.6,
+      max: 1.6,
+      grav: 0.32
+    });
+  }
+  rings.push({ x, y, r: 4, maxR: 64, color: "#ff3fb5", life: 0.7, max: 0.7 });
+}
+
+function spawnLanding(x, y, color, text) {
+  rings.push({ x, y, r: 6, maxR: 72, color, life: 0.85, max: 0.85 });
+  callouts.push({ x, y: y - 0.03, text, color, life: 1.4, max: 1.4 });
+}
 
 function pulseHero() {
   const h = $("#hero");
   h.classList.remove("launch");
   void h.offsetWidth;
   h.classList.add("launch");
-  setTimeout(() => h.classList.remove("launch"), 900);
+  setTimeout(() => h.classList.remove("launch"), 800);
 }
 
-function barrelRoll(el) {
-  if (REDUCE.matches) return;
-  el.classList.remove("roll");
-  void el.offsetWidth;
-  el.classList.add("roll");
-  sorties += 1;
-  updateJack();
-  setTimeout(() => el.classList.remove("roll"), 720);
+const local = {
+  id: null,
+  c: 0,
+  x: 0.24,
+  y: 0.32,
+  vx: 0.07,
+  vy: 0,
+  a: 0.14,
+  th: 0,
+  st: 0,
+  sc: 0,
+  fuel: 100,
+  streak: 0,
+  auto: true,
+  respawnAt: 0,
+  autoPhase: 0
+};
+
+function resetFlight(manual = true) {
+  local.x = 0.18 + Math.random() * 0.64;
+  local.y = 0.22;
+  local.vx = (Math.random() - 0.5) * 0.08;
+  local.vy = 0;
+  local.a = 0;
+  local.th = 0;
+  local.st = 0;
+  local.fuel = 100;
+  local.auto = !manual;
+  local.respawnAt = 0;
+  $("#flybtn").textContent = local.auto ? "Fly" : "Reset";
+  sendStateNow();
 }
 
-function scrambleCopter() {
-  pulseHero();
-  sorties += 1;
-  updateJack();
-  if (REDUCE.matches || copters.size >= 8) {
-    barrelRoll($("#copter"));
+const input = { left: false, right: false, thrust: false };
+
+function engageManual() {
+  if (local.auto) {
+    local.auto = false;
+    $("#flybtn").textContent = "Reset";
+  }
+}
+
+const KEY_MAP = {
+  ArrowLeft: "left",
+  KeyA: "left",
+  ArrowRight: "right",
+  KeyD: "right",
+  ArrowUp: "thrust",
+  KeyW: "thrust",
+  Space: "thrust"
+};
+
+document.addEventListener("keydown", e => {
+  const active = document.activeElement;
+  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) return;
+  if (e.code === "KeyR" && !e.repeat) {
+    resetFlight(true);
     return;
   }
-  const clone = $("#copter").cloneNode(true);
-  clone.removeAttribute("id");
-  clone.classList.remove("fly", "roll");
-  clone.classList.add("sortie");
-  if (Math.random() > 0.45) clone.classList.add("cool");
-  clone.style.setProperty("--alt", `${42 + Math.floor(Math.random() * 44)}vh`);
-  clone.style.setProperty("--dur", `${(7 + Math.random() * 6).toFixed(1)}s`);
-  $("#sky").append(clone);
-  copters.add(clone);
-  clone.addEventListener("animationend", e => {
-    if (e.animationName === "sortie") {
-      copters.delete(clone);
-      clone.remove();
-    }
-  });
-}
+  const act = KEY_MAP[e.code];
+  if (!act) return;
+  e.preventDefault();
+  engageManual();
+  input[act] = true;
+  if (local.st === 2 && e.code === "Space" && performance.now() > local.respawnAt - 950) {
+    resetFlight(true);
+  }
+});
 
-$("#scramble").addEventListener("click", scrambleCopter);
+document.addEventListener("keyup", e => {
+  const act = KEY_MAP[e.code];
+  if (act) input[act] = false;
+});
+
+function bindTouchPad(el, key) {
+  const on = e => {
+    e.preventDefault();
+    engageManual();
+    input[key] = true;
+    el.classList.add("lit");
+    if (local.st === 2 && key === "thrust") resetFlight(true);
+  };
+  const off = () => {
+    input[key] = false;
+    el.classList.remove("lit");
+  };
+  el.addEventListener("pointerdown", on);
+  el.addEventListener("pointerup", off);
+  el.addEventListener("pointercancel", off);
+  el.addEventListener("pointerleave", off);
+}
+bindTouchPad($("#btnLeft"), "left");
+bindTouchPad($("#btnThrust"), "thrust");
+bindTouchPad($("#btnRight"), "right");
+
+$("#flybtn").addEventListener("click", () => {
+  if (local.auto) {
+    engageManual();
+    return;
+  }
+  resetFlight(true);
+});
+
 $("#overdrive").addEventListener("click", e => {
   const on = document.body.classList.toggle("overdrive");
   e.currentTarget.setAttribute("aria-pressed", String(on));
   pulseHero();
 });
 
-$("#hero").addEventListener("click", e => {
-  if (e.target.closest("button, a, input")) return;
-  scrambleCopter();
-});
+/* ==== WebSocket Multiplayer (/api/sky) ====================================== */
+const remotes = new Map();
+let ws = null;
+let retryMs = 1000;
+let pingTimer = null;
+let lastSentAt = 0;
 
-document.addEventListener("click", e => {
-  const copter = e.target.closest(".copter");
-  if (copter) {
-    barrelRoll(copter);
+function syncPilotCount() {
+  pilotCount = 1 + remotes.size;
+  updateJack();
+}
+
+function sendStateNow() {
+  if (ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({
+    t: "s",
+    x: local.x,
+    y: local.y,
+    vx: local.vx,
+    vy: local.vy,
+    a: local.a,
+    th: local.th,
+    st: local.st,
+    sc: local.sc
+  }));
+  lastSentAt = performance.now();
+}
+
+function applyRemoteState(msg) {
+  if (!msg || typeof msg.id !== "string" || msg.id === local.id) return;
+  const prev = remotes.get(msg.id);
+  const now = performance.now();
+  const entry = prev || {
+    id: msg.id,
+    c: Number(msg.c) || 0,
+    x: msg.x ?? 0.5,
+    y: msg.y ?? 0.25,
+    tx: msg.x ?? 0.5,
+    ty: msg.y ?? 0.25,
+    vx: 0,
+    vy: 0,
+    a: 0,
+    ta: 0,
+    th: 0,
+    st: 0,
+    sc: 0,
+    seen: now
+  };
+  const oldSt = entry.st;
+  entry.c = Number(msg.c) || entry.c;
+  entry.tx = msg.x;
+  entry.ty = msg.y;
+  entry.vx = msg.vx;
+  entry.vy = msg.vy;
+  entry.ta = msg.a;
+  entry.th = msg.th ? 1 : 0;
+  entry.st = msg.st || 0;
+  entry.sc = msg.sc || 0;
+  entry.seen = now;
+  remotes.set(msg.id, entry);
+  if (oldSt !== 2 && entry.st === 2) {
+    spawnCrash(entry.tx, entry.ty, COLORS[entry.c % COLORS.length]);
+  } else if (oldSt !== 1 && entry.st === 1) {
+    spawnLanding(entry.tx, entry.ty + SKID_H, COLORS[entry.c % COLORS.length], `${entry.id} landed`);
+  }
+}
+
+function connectSky() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  let socket;
+  try {
+    socket = new WebSocket(`${proto}//${location.host}${SKY_PATH}`);
+  } catch {
     return;
   }
-  if (e.target.id === "dirmore") {
-    loadDir(more).catch(() => {});
-  }
-});
+  ws = socket;
+  socket.addEventListener("open", () => {
+    retryMs = 1000;
+    skyConnected = true;
+    clearInterval(pingTimer);
+    pingTimer = setInterval(() => {
+      if (socket.readyState === 1) socket.send('{"t":"ping"}');
+    }, 25000);
+    syncPilotCount();
+    sendStateNow();
+  });
+  socket.addEventListener("message", ev => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (!msg || typeof msg !== "object") return;
+    if (msg.t === "hello") {
+      local.id = msg.id;
+      local.c = Number(msg.c) || 0;
+      remotes.clear();
+      if (Array.isArray(msg.pilots)) {
+        for (const p of msg.pilots) applyRemoteState(p);
+      }
+      syncPilotCount();
+    } else if (msg.t === "join") {
+      if (msg.id && msg.id !== local.id && !remotes.has(msg.id)) {
+        remotes.set(msg.id, {
+          id: msg.id,
+          c: Number(msg.c) || 0,
+          x: 0.5, y: 0.22, tx: 0.5, ty: 0.22,
+          vx: 0, vy: 0, a: 0, ta: 0, th: 0, st: 0, sc: 0,
+          seen: performance.now()
+        });
+        syncPilotCount();
+      }
+    } else if (msg.t === "leave") {
+      if (remotes.delete(msg.id)) syncPilotCount();
+    } else if (msg.t === "s") {
+      applyRemoteState(msg);
+    }
+  });
+  socket.addEventListener("close", () => {
+    clearInterval(pingTimer);
+    skyConnected = false;
+    remotes.clear();
+    syncPilotCount();
+    if (ws === socket) {
+      ws = null;
+      const wait = retryMs;
+      retryMs = Math.min(15000, retryMs * 2);
+      setTimeout(connectSky, wait);
+    }
+  });
+}
 
-document.addEventListener("keydown", e => {
-  if (e.code !== "Space" || e.repeat) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "A") return;
-  e.preventDefault();
-  scrambleCopter();
-});
+/* ==== Simulation & Rendering =============================================== */
+function stepLocal(dt, now) {
+  if (local.st === 2) {
+    if (now >= local.respawnAt) resetFlight(!local.auto);
+    return;
+  }
+
+  if (local.auto) {
+    local.autoPhase += dt;
+    if (REDUCE.matches) {
+      local.x = 0.5;
+      local.y = 0.36;
+      local.vx = 0;
+      local.vy = 0;
+      local.a = 0;
+      local.th = 0;
+      return;
+    }
+    const targetY = 0.34 + Math.sin(local.autoPhase * 1.1) * 0.04;
+    if (local.x > 0.84) local.vx -= 0.12 * dt;
+    else if (local.x < 0.16) local.vx += 0.12 * dt;
+    else if (Math.abs(local.vx) < 0.05) local.vx += (local.vx >= 0 ? 1 : -1) * 0.04 * dt;
+    local.a = Math.max(-0.22, Math.min(0.22, local.vx * 2.2));
+    local.th = local.y > targetY || local.vy > 0.02 ? 1 : 0;
+    local.vy += (GRAVITY - (local.th ? THRUST * 0.65 : 0)) * dt;
+    local.vy = Math.max(-0.14, Math.min(0.14, local.vy));
+    local.x += local.vx * dt;
+    local.y += local.vy * dt;
+    if (local.th && Math.random() < 0.4) spawnExhaust(local.x, local.y, local.a, COLORS[local.c % COLORS.length]);
+    return;
+  }
+
+  if (local.st === 1) {
+    if (input.thrust && local.fuel > 0) {
+      local.st = 0;
+      local.vy = -0.14;
+      local.y -= 0.006;
+      local.th = 1;
+      sendStateNow();
+    } else {
+      local.th = 0;
+      return;
+    }
+  }
+
+  if (input.left) local.a = Math.max(-MAX_ANGLE, local.a - ROT_SPEED * dt);
+  if (input.right) local.a = Math.min(MAX_ANGLE, local.a + ROT_SPEED * dt);
+  if (!input.left && !input.right) local.a *= 0.55 ** dt;
+
+  const thrusting = input.thrust && local.fuel > 0;
+  local.th = thrusting ? 1 : 0;
+  if (thrusting) {
+    local.fuel = Math.max(0, local.fuel - 14 * dt);
+    local.vx += Math.sin(local.a) * THRUST * dt;
+    local.vy -= Math.cos(local.a) * THRUST * dt;
+    if (Math.random() < 0.75) spawnExhaust(local.x, local.y, local.a, COLORS[local.c % COLORS.length]);
+  }
+  local.vy += GRAVITY * dt;
+  local.vx *= 0.92 ** dt;
+  local.x += local.vx * dt;
+  local.y += local.vy * dt;
+
+  if (local.x < 0.03) { local.x = 0.03; local.vx = Math.abs(local.vx) * 0.45; }
+  if (local.x > 0.97) { local.x = 0.97; local.vx = -Math.abs(local.vx) * 0.45; }
+  if (local.y < 0.07) { local.y = 0.07; local.vy = Math.max(0, local.vy); }
+
+  const leftSample = terrainAt(local.x - SKID_W);
+  const midSample = terrainAt(local.x);
+  const rightSample = terrainAt(local.x + SKID_W);
+  const floorY = Math.min(leftSample.y, midSample.y, rightSample.y);
+
+  if (local.y + SKID_H >= floorY) {
+    const pad = midSample.pad;
+    const onPad = pad !== null && (local.x - SKID_W) >= pad.x0 && (local.x + SKID_W) <= pad.x1;
+    const soft = Math.abs(local.vy) <= SAFE_VY && Math.abs(local.vx) <= SAFE_VX && Math.abs(local.a) <= SAFE_ANGLE;
+    if (onPad && soft) {
+      local.y = pad.y - SKID_H;
+      local.vx = 0;
+      local.vy = 0;
+      local.a = 0;
+      local.th = 0;
+      local.st = 1;
+      local.fuel = 100;
+      const earned = pad.pts + local.streak * 50;
+      local.streak += 1;
+      local.sc += earned;
+      if (local.sc > bestScore) {
+        bestScore = local.sc;
+        $("#best").textContent = String(bestScore);
+        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch {}
+      }
+      spawnLanding(local.x, pad.y, pad.color, `+${earned}${local.streak > 1 ? ` (${local.streak}x)` : ""}`);
+      sendStateNow();
+    } else {
+      local.st = 2;
+      local.th = 0;
+      local.vx = 0;
+      local.vy = 0;
+      local.streak = 0;
+      local.respawnAt = now + 1350;
+      spawnCrash(local.x, local.y, COLORS[local.c % COLORS.length]);
+      pulseHero();
+      sendStateNow();
+    }
+  }
+}
+
+function stepEffects(dt) {
+  for (let i = particles.length - 1; i >= 0; i -= 1) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.vy += p.grav * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+  for (let i = rings.length - 1; i >= 0; i -= 1) {
+    const r = rings[i];
+    r.life -= dt;
+    if (r.life <= 0) { rings.splice(i, 1); continue; }
+    r.r += (r.maxR - r.r) * Math.min(1, dt * 6);
+  }
+  for (let i = callouts.length - 1; i >= 0; i -= 1) {
+    const c = callouts[i];
+    c.life -= dt;
+    if (c.life <= 0) { callouts.splice(i, 1); continue; }
+    c.y -= 0.035 * dt;
+  }
+  for (const r of remotes.values()) {
+    r.x += (r.tx - r.x) * Math.min(1, dt * 10);
+    r.y += (r.ty - r.y) * Math.min(1, dt * 10);
+    r.a += (r.ta - r.a) * Math.min(1, dt * 12);
+    if (r.th && r.st === 0 && Math.random() < 0.35) {
+      spawnExhaust(r.x, r.y, r.a, COLORS[r.c % COLORS.length]);
+    }
+  }
+}
+
+let rotorTick = 0;
+function drawCopter(x, y, a, th, color, label, isRemote, st) {
+  if (st === 2) return;
+  const px = x * cw;
+  const py = y * ch;
+  const fontSize = Math.max(7, Math.min(11, cw * 0.011));
+  const lh = fontSize * 1.15;
+  const rk = Math.floor(rotorTick * (th ? 2.4 : 1)) % ROT.length;
+  const rotorText = (ROT.slice(rk) + ROT.slice(0, rk)).slice(0, 23);
+  const t = TAIL[Math.floor(rk / 2) % TAIL.length];
+
+  ctx2d.save();
+  ctx2d.translate(px, py);
+  ctx2d.rotate(a);
+  ctx2d.globalAlpha = isRemote ? 0.85 : 1;
+  ctx2d.font = `500 ${fontSize}px "DM Mono", ui-monospace, monospace`;
+  ctx2d.textAlign = "center";
+  ctx2d.textBaseline = "middle";
+
+  if (!isRemote) {
+    ctx2d.shadowColor = color;
+    ctx2d.shadowBlur = 10;
+  }
+  ctx2d.fillStyle = color;
+  ctx2d.fillText(rotorText, 0, -lh * 2.8);
+  ctx2d.shadowBlur = 0;
+
+  ctx2d.fillStyle = isRemote ? "#cdb9dd" : "#f7f0fc";
+  ctx2d.fillText("         ___^___ _", 0, -lh * 1.9);
+  ctx2d.fillText(`${t[0]}   __/      [] \\`, 0, -lh * 1.0);
+  ctx2d.fillText(`${t[1]}===__           \\`, 0, 0);
+  ctx2d.fillText(`${t[2]}     \\___ ___ ___]`, 0, lh * 1.0);
+  ctx2d.fillText("             I   I", 0, lh * 1.9);
+  ctx2d.fillText("         ----------/", 0, lh * 2.8);
+
+  if (th) {
+    ctx2d.fillStyle = Math.random() > 0.5 ? "#ff3fb5" : "#b6ff3b";
+    ctx2d.fillText(Math.random() > 0.5 ? "  ^^^  " : "  ***  ", 0, lh * 3.8);
+  }
+  ctx2d.restore();
+
+  if (label) {
+    ctx2d.save();
+    ctx2d.font = `500 10px "DM Mono", ui-monospace, monospace`;
+    ctx2d.textAlign = "center";
+    ctx2d.fillStyle = color;
+    ctx2d.globalAlpha = 0.85;
+    ctx2d.fillText(label, px, py - lh * 3.9);
+    ctx2d.restore();
+  }
+}
+
+function drawScene() {
+  ctx2d.clearRect(0, 0, cw, ch);
+
+  // Synthwave terrain fill & glowing neon ridge
+  ctx2d.save();
+  ctx2d.beginPath();
+  ctx2d.moveTo(0, ch);
+  for (const [vx, vy] of TERRAIN) ctx2d.lineTo(vx * cw, vy * ch);
+  ctx2d.lineTo(cw, ch);
+  ctx2d.closePath();
+  const grad = ctx2d.createLinearGradient(0, ch * 0.55, 0, ch);
+  grad.addColorStop(0, "rgba(38, 18, 66, 0.84)");
+  grad.addColorStop(1, "rgba(13, 7, 22, 0.96)");
+  ctx2d.fillStyle = grad;
+  ctx2d.fill();
+
+  ctx2d.beginPath();
+  TERRAIN.forEach(([vx, vy], i) => {
+    if (i === 0) ctx2d.moveTo(vx * cw, vy * ch);
+    else ctx2d.lineTo(vx * cw, vy * ch);
+  });
+  ctx2d.strokeStyle = "#8a2f75";
+  ctx2d.lineWidth = 2;
+  ctx2d.stroke();
+  ctx2d.restore();
+
+  // Landing pads
+  for (const pad of PADS) {
+    const x0 = pad.x0 * cw;
+    const x1 = pad.x1 * cw;
+    const py = pad.y * ch;
+    ctx2d.save();
+    ctx2d.shadowColor = pad.color;
+    ctx2d.shadowBlur = 12;
+    ctx2d.strokeStyle = pad.color;
+    ctx2d.lineWidth = 3.5;
+    ctx2d.beginPath();
+    ctx2d.moveTo(x0, py);
+    ctx2d.lineTo(x1, py);
+    ctx2d.stroke();
+    ctx2d.shadowBlur = 0;
+    ctx2d.font = `500 10.5px "DM Mono", ui-monospace, monospace`;
+    ctx2d.textAlign = "center";
+    ctx2d.fillStyle = pad.color;
+    ctx2d.fillText(pad.label, (x0 + x1) / 2, py + 15);
+    ctx2d.restore();
+  }
+
+  // Rings & particles
+  for (const r of rings) {
+    ctx2d.save();
+    ctx2d.globalAlpha = Math.max(0, r.life / r.max);
+    ctx2d.strokeStyle = r.color;
+    ctx2d.lineWidth = 2;
+    ctx2d.beginPath();
+    ctx2d.ellipse(r.x * cw, r.y * ch, r.r, r.r * 0.35, 0, 0, Math.PI * 2);
+    ctx2d.stroke();
+    ctx2d.restore();
+  }
+
+  for (const p of particles) {
+    ctx2d.save();
+    ctx2d.globalAlpha = Math.max(0, p.life / p.max);
+    ctx2d.font = `500 12px "DM Mono", ui-monospace, monospace`;
+    ctx2d.fillStyle = p.color;
+    ctx2d.textAlign = "center";
+    ctx2d.fillText(p.ch, p.x * cw, p.y * ch);
+    ctx2d.restore();
+  }
+
+  // Remote pilots
+  for (const r of remotes.values()) {
+    const col = COLORS[r.c % COLORS.length];
+    const lbl = r.sc > 0 ? `${r.id} · ${r.sc}` : r.id;
+    drawCopter(r.x, r.y, r.a, r.th, col, lbl, true, r.st);
+  }
+
+  // Local pilot
+  drawCopter(
+    local.x,
+    local.y,
+    local.a,
+    local.th,
+    COLORS[local.c % COLORS.length],
+    local.auto ? null : (local.id || "you"),
+    false,
+    local.st
+  );
+
+  // Floating score callouts
+  for (const c of callouts) {
+    ctx2d.save();
+    ctx2d.globalAlpha = Math.min(1, (c.life / c.max) * 1.4);
+    ctx2d.font = `700 13px "DM Mono", ui-monospace, monospace`;
+    ctx2d.textAlign = "center";
+    ctx2d.fillStyle = c.color;
+    ctx2d.fillText(c.text, c.x * cw, c.y * ch);
+    ctx2d.restore();
+  }
+}
+
+function updateHud() {
+  const fuelPct = Math.max(0, Math.min(100, Math.round(local.fuel)));
+  const fill = $("#fuelFill");
+  fill.style.width = `${fuelPct}%`;
+  fill.classList.toggle("low", fuelPct < 25);
+
+  const v = Math.round(local.vy * 100);
+  const vEl = $("#vspd");
+  vEl.textContent = String(v);
+  vEl.className = local.auto ? "" : Math.abs(local.vy) <= SAFE_VY ? "ok" : "warn";
+  $("#score").textContent = String(local.sc);
+}
+
+let lastFrame = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+  lastFrame = now;
+  if (!REDUCE.matches) rotorTick += dt * 14;
+  stepLocal(dt, now);
+  stepEffects(dt);
+  drawScene();
+  updateHud();
+  if (!local.auto && now - lastSentAt >= 66) sendStateNow();
+  requestAnimationFrame(loop);
+}
+
+connectSky();
+requestAnimationFrame(loop);
 
 loadDir().catch(() => {
   $("#dir").innerHTML = `<div class="hint">The list of sites is not available right now.</div>`;
-  $("#jackText").textContent = "offline";
-  $("#jack").classList.add("on");
+  updateJack();
 });
 </script>
 </body>

@@ -43,6 +43,8 @@ describe('the apex', () => {
     expect(landing.headers.get('cache-control')).toBe('no-cache');
     const html = await landing.text();
     expect(html).toContain('<!doctype html>');
+    expect(html).toContain('id="arena"');
+    expect(html).toContain('const SKY_PATH = "/api/sky"');
     expect(html).toContain('const API = "/api/sites"');
     expect(html).toContain('og:image');
     expect(html).toContain(`https://${ZONE}/og.png`);
@@ -99,6 +101,16 @@ describe('the apex', () => {
     const unknown = await get(ZONE, '/api/db');
     expect(unknown.status).toBe(404);
     expect((await unknown.json()).code).toBe('NOT_FOUND');
+
+    const plainSky = await get(ZONE, '/api/sky');
+    expect(plainSky.status).toBe(400);
+    expect((await plainSky.json()).code).toBe('MALFORMED_REQUEST');
+
+    const crossSky = await get(ZONE, '/api/sky', {
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(crossSky.status).toBe(403);
+    expect((await crossSky.json()).code).toBe('FORBIDDEN');
   });
 
   test('serves the CLI tarball a checkout has packed, and 404s one it has not', async () => {

@@ -221,6 +221,7 @@ These are the constraints behind [kthx](../kthx.md), each with the file it gover
 - The server sends a stable `x-opencode-session` header, a hash of the site name or login, because OpenCode's Go base answers `400 MissingSessionID` without it and a page-chosen value could file calls under another site. `apps/kthx/server/ai.ts`
 - The embeddings endpoint is not forwarded, because neither upstream base serves it. `apps/kthx/test/server/ai.test.ts`
 - The public apex admits GET and HEAD requests only, so no write reaches it while public sites use their own subdomain origins. `apps/kthx/server/index.ts`
+- The `/api/sky` WebSocket room holds ephemeral numeric-only pilot states in memory, capped per address and room-wide, with no database or cookie state. `apps/kthx/server/sky.ts`
 - Public site titles and descriptions come from the first 32 KiB of each site's `index.html` and cache by marker generation. `apps/kthx/server/markers.ts`
 - The depot uses the pod's workload identity and no signed URLs, because a V4 signature needs `iam.serviceAccounts.signBlob`. It reads the credential on each call because the kubelet rewrites the projected volume. `apps/kthx/server/depot.ts`
 - JSON binds through `text` before `jsonb`, because Bun sends a bound JS string as a JSON string. Equality queries pair GIN containment with an exact comparison, because containment matches `1` inside `[1,2]`. `apps/kthx/server/documents.ts`

@@ -52,6 +52,7 @@ import {
   sitesApi,
   sweepSites,
 } from './sites.ts';
+import { createSkySocketData, skyFull } from './sky.ts';
 
 const RETIRED = 'the /_/ API is retired; use /api/ — https://kthx.dev/skill.md';
 
@@ -142,9 +143,23 @@ async function apex(
   request: Request,
   ctx: Ctx,
   path: string,
-): Promise<Response> {
+): Promise<Response | undefined> {
   if (!ctx.caller.control && !READ_METHODS.has(request.method)) {
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+  if (path === '/api/sky') {
+    if (request.method !== 'GET') return refuse('METHOD_NOT_ALLOWED', ctx.id);
+    if (!sameOrigin(request, ctx.host, ctx.port)) {
+      return refuse('FORBIDDEN', ctx.id);
+    }
+    if (skyFull(ctx.caller.bucket)) {
+      return refuse('RATE_LIMITED', ctx.id, { 'retry-after': '15' });
+    }
+    const upgraded =
+      ctx.server?.upgrade(request, {
+        data: createSkySocketData(ctx.caller.bucket),
+      }) ?? false;
+    return upgraded ? undefined : refuse('MALFORMED_REQUEST', ctx.id);
   }
   const segments = path.split('/');
   if (segments[1] === 'api' && segments[2] === 'sites') {
