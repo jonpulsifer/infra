@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: iperf3
-          image: ghcr.io/jonpulsifer/netbench:latest@sha256:c5984a629b71f9a8efae92d78d78cbef51eb01363aaa9324d3fb9a9241e7130c
+          image: ghcr.io/jonpulsifer/netbench:latest@sha256:f5457a4667af0836f98ad9e1c1f975f845b594dbd24a50be10d780bb57248434
           imagePullPolicy: IfNotPresent
           command: ["iperf3", "--server", "--port", "5201"]
           env:
