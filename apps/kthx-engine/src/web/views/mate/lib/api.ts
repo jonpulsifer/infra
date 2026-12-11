@@ -1,3 +1,4 @@
+import { command } from '../../../client.ts';
 import { asMessage } from './events.ts';
 import type {
   AdminOverview,
@@ -128,12 +129,34 @@ export const api = {
       { method: 'POST' },
     ),
 
-  threads: async (scope?: 'web' | 'external'): Promise<Thread[]> =>
-    (
-      await call<{ threads?: Thread[] }>(
-        scope ? `/api/mate/threads?scope=${scope}` : '/api/mate/threads',
-      )
-    ).threads ?? [],
+  threads: async (scope?: 'web' | 'external'): Promise<Thread[]> => {
+    const threads =
+      (
+        await call<{ threads?: Thread[] }>(
+          scope ? `/api/mate/threads?scope=${scope}` : '/api/mate/threads',
+        )
+      ).threads ?? [];
+    const urls = [
+      ...new Set(threads.flatMap((t) => Object.keys(t.pullObserved ?? {}))),
+    ].slice(0, 200);
+    if (!urls.length) return threads;
+    try {
+      const result = await command('listPullStates', { urls });
+      if (!result.ok) return threads;
+      const rows = result.value;
+      const byUrl = new Map(rows.map((row) => [row.url, row]));
+      return threads.map((thread) => {
+        const states = { ...thread.pullStates };
+        for (const [url, time] of Object.entries(thread.pullObserved ?? {})) {
+          const row = byUrl.get(url);
+          if (row && Date.parse(row.updatedAt) > time) states[url] = row.state;
+        }
+        return { ...thread, pullStates: states };
+      });
+    } catch {
+      return threads;
+    }
+  },
 
   createThread: async (body: {
     text: string;

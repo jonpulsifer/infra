@@ -768,11 +768,12 @@ export class WebApi {
 
   private readonly pullCache = new Map<
     string,
-    { until: number; state?: string; diff?: PullDiff }
+    { until: number; observed?: number; state?: string; diff?: PullDiff }
   >();
   private activePullReads = 0;
 
   private pullStates(urls: string[], person: PersonEntry) {
+    const pullObserved: Record<string, number> = {};
     const pullDiffs: Record<string, PullDiff> = {};
     const github = this.deps.github;
     const states: Record<string, string> = {};
@@ -780,7 +781,7 @@ export class WebApi {
       !github?.repositoryUrl ||
       !(this.deps.admin?.isAdmin(person) ?? person.admin)
     )
-      return { pullStates: states, pullDiffs };
+      return { pullStates: states, pullDiffs, pullObserved };
     for (const url of urls) {
       const number = url.split('/').pop();
       if (
@@ -790,6 +791,7 @@ export class WebApi {
       )
         continue;
       const cached = this.pullCache.get(url);
+      pullObserved[url] = cached?.observed ?? 0;
       if (cached?.diff) pullDiffs[url] = cached.diff;
       if (cached?.state) states[url] = cached.state;
       if ((cached?.until ?? 0) > Date.now() || this.activePullReads >= 4)
@@ -797,6 +799,7 @@ export class WebApi {
       if (this.pullCache.size >= 1024)
         this.pullCache.delete(this.pullCache.keys().next().value!);
       const entry = {
+        observed: cached?.observed,
         diff: cached?.diff,
         state: cached?.state,
         until: Date.now() + 120000,
@@ -805,6 +808,7 @@ export class WebApi {
       this.activePullReads++;
       void github
         .read<{
+          updated_at: string;
           merged: boolean;
           draft: boolean;
           state: string;
@@ -822,6 +826,7 @@ export class WebApi {
                 deletions: p.deletions,
               }
             : undefined;
+          entry.observed = Date.parse(p.updated_at) || Date.now();
           entry.state = p.merged
             ? 'merged'
             : p.state === 'closed'
@@ -838,7 +843,7 @@ export class WebApi {
           this.activePullReads--;
         });
     }
-    return { pullStates: states, pullDiffs };
+    return { pullStates: states, pullDiffs, pullObserved };
   }
 
   private async listWeb(person: PersonEntry): Promise<ThreadView[]> {

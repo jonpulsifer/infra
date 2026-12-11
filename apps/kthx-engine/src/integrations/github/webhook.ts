@@ -3,6 +3,14 @@ export const EVENT_HEADER = 'X-GitHub-Event';
 
 export type WebhookDelivery =
   | {
+      kind: 'pull';
+      installationId: string;
+      repository: string;
+      number: number;
+      state: 'open' | 'closed' | 'merged' | 'draft';
+      updatedAt: string;
+    }
+  | {
       readonly kind: 'push';
       readonly repository: string;
       readonly ref: string;
@@ -108,6 +116,13 @@ export async function verifyWebhookSignature(
 }
 
 interface DeliveryBody {
+  pull_request?: {
+    number?: number;
+    state?: string;
+    merged_at?: string | null;
+    draft?: boolean;
+    updated_at?: string;
+  };
   action?: string;
   ref?: string;
   after?: string;
@@ -143,6 +158,39 @@ export function parseWebhookDelivery(
   const delivery = body as DeliveryBody;
   const installationId = installationIdOf(delivery);
 
+  if (event === 'pull_request') {
+    const p = delivery.pull_request;
+    const repository = delivery.repository?.full_name;
+    if (
+      !installationId ||
+      typeof repository !== 'string' ||
+      !p ||
+      typeof p.number !== 'number' ||
+      !Number.isSafeInteger(p.number) ||
+      p.number < 1 ||
+      (p.state !== 'open' && p.state !== 'closed') ||
+      typeof p.updated_at !== 'string' ||
+      !Number.isFinite(Date.parse(p.updated_at))
+    )
+      throw new WebhookRejected(
+        'BODY_MALFORMED',
+        'the delivery named no valid pull request',
+      );
+    return {
+      kind: 'pull',
+      repository,
+      installationId,
+      number: p.number,
+      state: p.merged_at
+        ? 'merged'
+        : p.state === 'closed'
+          ? 'closed'
+          : p.draft
+            ? 'draft'
+            : 'open',
+      updatedAt: new Date(p.updated_at).toISOString(),
+    };
+  }
   if (event === 'push') {
     const repository = delivery.repository?.full_name;
     const defaultBranch = delivery.repository?.default_branch;

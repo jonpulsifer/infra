@@ -229,3 +229,26 @@ describe('classification', () => {
     );
   });
 });
+
+test('projects only scoped PR state from a pull delivery', () => {
+  expect(
+    parseWebhookDelivery('pull_request', {
+      installation: { id: 42 },
+      repository: { full_name: 'lab/site' },
+      pull_request: {
+        number: 3,
+        state: 'closed',
+        merged_at: '2026-12-11T18:00:00Z',
+        updated_at: '2026-12-11T18:00:00Z',
+        body: 'not retained',
+      },
+    }),
+  ).toEqual({
+    kind: 'pull',
+    installationId: '42',
+    repository: 'lab/site',
+    number: 3,
+    state: 'merged',
+    updatedAt: '2026-12-11T18:00:00.000Z',
+  });
+});
