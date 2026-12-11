@@ -9,6 +9,7 @@ DATABASE=${KTHX_DATABASE:-kthx}
 FRESH_SECONDS=${KTHX_FRESH_SECONDS:-30}
 
 APEX="https://$ZONE"
+CONTROL=${KTHX_CONTROL:-https://kthx.lolwtf.ca}
 NAME=${1:-smoke-$(date -u +%s)}
 SITE="https://$NAME.$ZONE"
 
@@ -26,7 +27,7 @@ deployed=no
 cleanup() {
   local code=$?
   if [[ $deployed == yes ]]; then
-    (cd "$tmp/v1" && printf '%s\n' "$NAME" | kthx rm --force) >/dev/null 2>&1 || true
+    (cd "$tmp/v1" && printf '%s\n' "$NAME" | KTHX_ORIGIN="$CONTROL" kthx rm --force) >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
   exit "$code"
@@ -207,7 +208,7 @@ check 'GET /404.html is deleted' 404 "$(req GET "$(fresh "$SITE/404.html")")"
 
 echo
 echo "delete"
-if (cd "$tmp/v2" && printf '%s\n' "$NAME" | kthx rm) >"$tmp/rm.log" 2>&1; then
+if (cd "$tmp/v2" && printf '%s\n' "$NAME" | KTHX_ORIGIN="$CONTROL" kthx rm) >"$tmp/rm.log" 2>&1; then
   check 'kthx rm' ok ok
 else
   check 'kthx rm' ok "failed: $(tail -1 "$tmp/rm.log")"

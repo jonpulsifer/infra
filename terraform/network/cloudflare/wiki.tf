@@ -18,3 +18,19 @@ resource "cloudflare_dns_record" "wiki_lolwtf_ca" {
   proxied = true
   ttl     = 1
 }
+
+resource "cloudflare_pages_domain" "wiki_docs" {
+  account_id   = local.fml_account_id
+  project_name = cloudflare_pages_project.wiki.name
+  name         = "docs.${cloudflare_zone.kthx_dev.name}"
+}
+
+resource "cloudflare_dns_record" "docs_kthx_dev" {
+  zone_id = cloudflare_zone.kthx_dev.id
+  comment = "terraform managed"
+  name    = "docs.kthx.dev"
+  type    = "CNAME"
+  content = cloudflare_pages_project.wiki.subdomain
+  proxied = true
+  ttl     = 1
+}

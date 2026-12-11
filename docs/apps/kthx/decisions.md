@@ -217,14 +217,11 @@ These are the constraints behind [kthx](../kthx.md), each with the file it gover
 - The `/api/ai` route forwards only chat completions and models, because other endpoints report no usage and cannot be metered. It clamps both `max_tokens` spellings, refuses `n` above 1 and requests `include_usage`. `apps/kthx/server/ai.ts`
 - The daily AI budget is spent in one Postgres statement, so concurrent calls cannot both take the last request and a restart does not reset it. `apps/kthx/server/ai.ts`
 - An AI request refunds only for deployment faults such as 401, 403, 5xx or an unreachable upstream, so a bad body cannot loop for free. The route answers 502 and does not relay a 5xx. `apps/kthx/server/ai.ts`
-- AI waits stay under Cloudflare's 100 s origin timeout. The build route allows a longer first-byte wait for thinking models and sends a frame each second, because a browser abandons a silent fetch. `apps/kthx/server/ai.ts`
+- AI waits stay under Cloudflare's 100 s origin timeout. `apps/kthx/server/ai.ts`
 - The server sends a stable `x-opencode-session` header, a hash of the site name or login, because OpenCode's Go base answers `400 MissingSessionID` without it and a page-chosen value could file calls under another site. `apps/kthx/server/ai.ts`
 - The embeddings endpoint is not forwarded, because neither upstream base serves it. `apps/kthx/test/server/ai.test.ts`
-- The build route always streams, because unstreamed models on its upstream send nothing before a 420 s timeout. It sends one user turn with the instruction before the HTML, because some models refuse a replayed assistant turn. `apps/kthx/server/build.ts`
-- Build limits are per-login daily rate limits, because the AI plan is flat-rate. A token cap backs up the request cap for a model that reasons away its ceiling. `apps/kthx/server/build.ts`
-- Build publishes over single-page sites only, because publishing one file over a site with assets deletes its images. It refuses to refine a live page larger than the answer cap. `apps/kthx/server/build.ts`
-- Names held for built apps are not given out from the sites bucket. `apps/kthx/server/build.ts`
-- The landing page cuts the builder markup and script from doors that cannot use it, because hiding them with a selector still ships both to every anonymous visitor. `apps/kthx/test/server/build.test.ts`
+- The public apex admits GET and HEAD requests only, so no write reaches it while public sites use their own subdomain origins. `apps/kthx/server/index.ts`
+- Public site titles and descriptions come from the first 32 KiB of each site's `index.html` and cache by marker generation. `apps/kthx/server/markers.ts`
 - The depot uses the pod's workload identity and no signed URLs, because a V4 signature needs `iam.serviceAccounts.signBlob`. It reads the credential on each call because the kubelet rewrites the projected volume. `apps/kthx/server/depot.ts`
 - JSON binds through `text` before `jsonb`, because Bun sends a bound JS string as a JSON string. Equality queries pair GIN containment with an exact comparison, because containment matches `1` inside `[1,2]`. `apps/kthx/server/documents.ts`
 - The server answers the SDK and public file bytes before anything that sets a cookie, because a cookie defeats the edge cache. `apps/kthx/server/index.ts`

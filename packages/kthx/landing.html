@@ -3,25 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>kthx.dev</title>
+<title>kthx.dev — fresh off the lab</title>
+<meta name="description" content="A small private host for experiments, explainers, tiny tools, and internet oddities.">
+<meta name="theme-color" content="#150b22">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="kthx.dev">
+<meta property="og:title" content="kthx.dev — fresh off the lab">
+<meta property="og:description" content="A small private host for experiments, explainers, tiny tools, and internet oddities.">
+<meta property="og:url" content="https://kthx.dev/">
+<meta property="og:image" content="https://kthx.dev/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="kthx.dev — fresh off the lab">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="kthx.dev — fresh off the lab">
+<meta name="twitter:description" content="A small private host for experiments, explainers, tiny tools, and internet oddities.">
+<meta name="twitter:image" content="https://kthx.dev/og.png">
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@900&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
 <style>
-/* tokens: acid — magenta on violet, acid-green second ink; one dark look */
 :root{
   --paper:#150b22; --card:#1e1130; --sunk:#281a42; --line:#48305f; --line-soft:#38234f;
   --ink:#f7f0fc; --ink-2:#cdb9dd; --ink-3:#9a86b0;
   --hot:#ff3fb5; --hot-ink:#0d0716; --hot-soft:#3f1237; --hot-line:#8a2f75;
   --cool:#b6ff3b;
-  --ok:#b6ff3b; --ok-soft:#24350a;
+  --ok:#b6ff3b;
   --shade:0 1px 0 rgb(255 255 255 / 5%) inset, 0 24px 60px -30px rgb(0 0 0 / 90%);
   --r:14px; --r-sm:8px;
   --disp:"Orbitron",system-ui,sans-serif;
   --sans:"DM Sans",system-ui,-apple-system,sans-serif;
   --mono:"DM Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-  /* motion: one strong ease-out for entrances, one under-damped spring for things that land */
   --ease-out:cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out:cubic-bezier(0.77, 0, 0.175, 1);
   --spring:linear(0 0%, 0.056 4%, 0.186 8%, 0.35 12%, 0.516 15%, 0.668 19%, 0.794 23%, 0.893 27%, 0.964 31%, 1.011 35%, 1.039 38%, 1.052 42%, 1.054 46%, 1.05 50%, 1.043 54%, 1.034 58%, 1.025 62%, 1.017 65%, 1.01 69%, 1.005 73%, 1.001 77%, 0.999 81%, 0.998 85%, 0.997 88%, 0.997 92%, 0.998 96%, 1 100%);
@@ -36,45 +50,49 @@ button{background:none;border:0;cursor:pointer;color:inherit}
 h1,h2,h3{font-family:var(--sans);margin:0;text-wrap:balance;font-optical-sizing:auto}
 a{color:inherit}
 
-.col{position:relative;z-index:2;max-width:700px;margin:0 auto;padding:0 22px 90px}
+.col{position:relative;z-index:2;max-width:740px;margin:0 auto;padding:0 22px 90px}
 
-/* the backdrop: fixed to the viewport, dim, behind everything */
 .bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 0,color-mix(in srgb,var(--paper) 55%,transparent) 55%,var(--paper) 100%)}
 .gridfloor{position:absolute;left:-40%;right:-40%;bottom:-2px;height:38vh;transform-origin:50% 0;opacity:.16;
   background:linear-gradient(transparent 0 calc(100% - 2px),var(--cool) calc(100% - 2px)) 0 0/100% 44px,linear-gradient(90deg,transparent 0 calc(100% - 2px),var(--cool) calc(100% - 2px)) 0 0/64px 100%;
   transform:perspective(420px) rotateX(62deg);animation:roll 6s linear infinite;will-change:transform}
+.scanlines{position:absolute;inset:0;opacity:0;transition:opacity .25s var(--ease-out);
+  background:repeating-linear-gradient(180deg,rgb(0 0 0 / 0) 0 2px,rgb(0 0 0 / 42%) 2px 4px)}
+body.overdrive .gridfloor{opacity:.3;animation-duration:1.3s}
+body.overdrive .scanlines{opacity:.22}
 .horizon{position:absolute;left:0;right:0;bottom:0;height:40vh;background:linear-gradient(180deg,var(--paper) 0,transparent 45%)}
 @keyframes roll{to{transform:perspective(420px) rotateX(62deg) translateY(44px)}}
-.sun{position:absolute;left:50%;top:38vh;width:min(38vw,320px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;opacity:.32;
-  background:linear-gradient(var(--hot),var(--cool));mask:repeating-linear-gradient(180deg,#000 0 14px,transparent 14px 19px)}
-/* the roflcopter crosses the sky now and then, and flies over on each deploy */
-.copter{position:absolute;left:0;bottom:58vh;margin:0;font-family:var(--mono);font-size:clamp(8px,1.4vw,12px);line-height:1.15;color:var(--ink);opacity:.45;white-space:pre;transform:translateX(-40vw);will-change:transform}
-.copter.fly{animation:flyby 28s linear infinite}
-.copter .body{display:block;animation:bob 2.4s var(--ease-in-out) infinite}
+.sun{position:absolute;left:50%;top:36vh;width:min(38vw,320px);aspect-ratio:1;transform:translateX(-50%);border-radius:50%;opacity:.34;
+  background:linear-gradient(var(--hot),var(--cool));mask:repeating-linear-gradient(180deg,#000 0 14px,transparent 14px 19px);transition:opacity .25s,transform .3s var(--ease-out)}
+body.overdrive .sun{opacity:.5;transform:translateX(-50%) scale(1.04)}
+
+.sky{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+.copter{position:absolute;left:0;bottom:var(--alt,58vh);margin:0;padding:6px;font-family:var(--mono);font-size:clamp(8px,1.4vw,12px);line-height:1.15;color:var(--ink);opacity:.48;white-space:pre;transform:translateX(-40vw);will-change:transform;pointer-events:auto;cursor:crosshair;user-select:none}
+.copter.cool{opacity:.58}
+.copter.fly{animation:flyby var(--dur,28s) linear infinite}
+.copter.sortie{animation:sortie var(--dur,11s) linear forwards}
+.copter .body{display:block;animation:bob 2.4s var(--ease-in-out) infinite;transform-origin:50% 50%}
 .copter .rotor{color:var(--hot)}
+.copter.cool .rotor{color:var(--cool)}
+.copter.roll .body{animation:barrel .68s var(--ease-out) forwards;filter:drop-shadow(-3px 0 0 var(--cool)) drop-shadow(3px 0 0 var(--hot))}
 @keyframes flyby{0%{transform:translateX(-40vw)}55%{transform:translateX(140vw)}100%{transform:translateX(140vw)}}
+@keyframes sortie{0%{transform:translateX(-40vw)}100%{transform:translateX(135vw)}}
 @keyframes bob{50%{transform:translateY(-6px) rotate(-1.5deg)}}
+@keyframes barrel{0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(180deg) scale(1.12)}100%{transform:rotate(360deg) scale(1)}}
 
-/* the two-ink moment: a hair out of register, snapping into register */
-@keyframes register{
-  from{text-shadow:-3px 0 0 var(--hot), 3px 0 0 var(--cool)}
-  to{text-shadow:0 0 0 var(--hot), 0 0 0 var(--cool)}
-}
-
-/* press feedback lives on pointer-down, 100ms, and is the only hover/press transform on the page */
-.tiny{transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
+.tiny{border:1px solid var(--line);border-radius:var(--r-sm);padding:5px 11px;font-size:12.5px;font-family:var(--mono);color:var(--ink-2);background:var(--card);text-decoration:none;transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
+.tiny:hover{color:var(--ink);border-color:var(--ink-3)}
 .tiny:active{transform:scale(.97)}
+.tiny:disabled{opacity:.45;cursor:default}
 
-/* hero: the wordmark arrives letter by letter, the dot lands, the inks slip once in a while */
-.hero{position:relative;z-index:1;min-height:min(36vh,300px);display:grid}
-.herobox{max-width:820px;margin:auto;padding:44px 22px 28px;text-align:center;display:grid;gap:12px;justify-items:center}
+.hero{position:relative;z-index:2;min-height:min(38vh,320px);display:grid;cursor:crosshair}
+.herobox{max-width:820px;margin:auto;padding:44px 22px 26px;text-align:center;display:grid;gap:12px;justify-items:center}
 .jack{margin:0;font-family:var(--mono);font-size:12.5px;color:var(--cool);letter-spacing:.1em;text-transform:uppercase}
 .jack .dots::after{content:"";display:inline-block;width:3ch;text-align:left;animation:dots 1.2s steps(4,end) infinite}
 .jack.on .dots::after{animation:none;content:""}
-#console{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);letter-spacing:.06em}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
-.big{font-family:var(--disp);font-weight:900;font-size:clamp(26px,6.25vw,74px);line-height:.95;letter-spacing:.02em;text-transform:uppercase;display:flex;align-items:baseline;justify-content:center;flex-wrap:nowrap;white-space:nowrap;animation:slip 7s steps(1) 3s infinite;will-change:transform,filter}
+.big{font-family:var(--disp);font-weight:900;font-size:clamp(28px,6.25vw,76px);line-height:.95;letter-spacing:.02em;text-transform:uppercase;display:flex;align-items:baseline;justify-content:center;flex-wrap:nowrap;white-space:nowrap;animation:slip 7s steps(1) 3s infinite;will-change:transform,filter}
 .big .l{display:inline-block;animation:popin .7s var(--spring) calc(var(--i) * 70ms) both;will-change:transform}
 .big .dev{color:var(--ink-2)}
 .bdot{display:inline-block;width:.22em;height:.22em;border-radius:50%;background:var(--hot);margin:0 .06em;transform-origin:50% 100%;animation:dropin .8s var(--ease-out) .42s both}
@@ -89,179 +107,67 @@ a{color:inherit}
   2.5%,100%{filter:none;transform:none}
 }
 
-.sdknote b{color:var(--ink);font-weight:500}
-pre.sh b{color:var(--ink);font-weight:500}
-.termbar i{width:8px;height:8px;border-radius:50%;background:var(--line);display:block}
-pre.sh i{color:var(--ink-3);font-style:normal}
-pre.sh u{color:var(--ok);text-decoration:none}
+.tagline{margin:0;font-size:15px;color:var(--ink-2);max-width:34rem}
+.toybar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}
+.pill{border:1px solid var(--line);border-radius:999px;padding:6px 13px;font-family:var(--mono);font-size:12px;color:var(--ink-2);background:color-mix(in srgb,var(--card) 86%,transparent);transition:transform .1s var(--ease-out),color .13s,border-color .13s,background-color .13s}
+.pill:hover{color:var(--ink);border-color:var(--ink-3)}
+.pill:active{transform:scale(.97)}
+.pill[aria-pressed="true"]{color:var(--hot-ink);background:var(--cool);border-color:var(--cool);font-weight:500}
 
-.props,.term,.sdk{background:var(--card)}
-
-/* the directory */
-.sec{margin-top:38px;display:grid;gap:2px}
+.sec{margin-top:26px;display:grid;gap:10px}
 .sechead{
-  display:flex;align-items:center;gap:10px;padding-bottom:9px;
+  display:flex;align-items:center;gap:10px;padding-bottom:4px;
   font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);
   font-variant-numeric:tabular-nums;
 }
 .sechead .sp{flex:1;height:1px;background:var(--line)}
 
-.props{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
-/* right-aligned label so every zone suffix stacks into one column */
-.addr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;font-family:var(--mono);font-size:15px;letter-spacing:-.015em;min-width:0;text-decoration:none;padding:4px 0}
-.addr .lb{text-align:right;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.addr .zn{color:var(--ink-3)}
-.addr:hover .lb{color:var(--hot)}
-.pmeta{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
-.pmeta .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
-.pmeta .dot.off{background:var(--line)}
-@media (max-width:560px){.pmeta .hide{display:none}.addr{font-size:13.5px}}
-
-.tiny{border:1px solid var(--line);border-radius:var(--r-sm);padding:5px 11px;font-size:13px;color:var(--ink-2);background:var(--card);text-decoration:none}
-.tiny:hover{color:var(--ink);border-color:var(--ink-3)}
-.tiny.danger:hover{color:var(--hot);border-color:var(--hot-line)}
-
-.hint{font-size:13px;color:var(--ink-2);text-align:center;padding:26px 16px}
-
-/* the directory: one row for each name in the zone, and the box that filters them */
 .filter{
-  width:100%;margin-bottom:8px;padding:9px 12px;outline:0;
+  width:100%;padding:10px 13px;outline:0;
   background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-sm);
   font-family:var(--mono);font-size:13px;
 }
 .filter::placeholder{color:var(--ink-3)}
 .filter:focus{border-color:var(--hot-line)}
-.pub{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;
-  padding:10px 16px;border-bottom:1px solid var(--line-soft);transition:background-color .13s;
+
+.feed{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
+.item{
+  display:grid;gap:6px;padding:15px 18px;border-bottom:1px solid var(--line-soft);
+  text-decoration:none;transition:background-color .13s;
 }
-.pub:last-child{border-bottom:0}
-.pub:hover{background:var(--sunk)}
+.item:last-child{border-bottom:0}
+.item:hover{background:var(--sunk)}
+.item-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.item-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-width:0}
+.item-title{font-size:16px;font-weight:600;letter-spacing:-.01em;color:var(--ink);transition:color .13s}
+.item:hover .item-title{color:var(--hot)}
+.item-host{font-family:var(--mono);font-size:13px;color:var(--ink-3);word-break:break-all}
+.item-host .lb{color:var(--ink-2)}
+.item-meta{display:flex;align-items:center;gap:8px;flex:none;font-family:var(--mono);font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.item-meta .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.item-meta .dot.off{background:var(--line)}
+.item-desc{margin:0;font-size:14px;line-height:1.5;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-width:560px){
+  .item{padding:13px 14px}
+  .item-top{flex-direction:column;gap:4px}
+  .item-meta .date{display:none}
+}
+
+.hint{font-size:13px;color:var(--ink-2);text-align:center;padding:28px 16px}
 .more{padding:14px 16px;text-align:center;border-top:1px solid var(--line-soft)}
 
-/* terminal */
-.term{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
-.termbar{display:flex;gap:5px;align-items:center;padding:9px 13px;background:var(--sunk);border-bottom:1px solid var(--line-soft)}
-.termbar span{margin-left:8px;font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
-pre.sh{
-  margin:0;padding:16px;font-family:var(--mono);font-size:13px;line-height:1.85;
-  overflow-x:auto;color:var(--ink-2);font-variant-numeric:tabular-nums;
-}
-pre.sh .p{color:var(--hot)}
-
-.foot{margin-top:40px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
+.foot{margin-top:42px;display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-3);border-top:1px solid var(--line);padding-top:16px}
 .foot .sp{flex:1}
-.foot code{font-family:var(--mono)}
+.foot a{color:var(--ink-2);text-decoration:none;border-bottom:1px solid var(--line)}
+.foot a:hover{color:var(--hot);border-bottom-color:var(--hot-line)}
 
-/* toast: rises from the bottom edge, leaves the same way */
-.toast{
-  position:fixed;bottom:20px;left:50%;z-index:90;max-width:calc(100vw - 32px);
-  background:var(--ink);color:var(--paper);border-radius:var(--r-sm);padding:9px 15px;font-size:13px;
-  box-shadow:var(--shade);animation:rise .2s var(--ease-out) both;
-  transition:opacity .16s var(--ease-out),transform .16s var(--ease-out);
-  transform:translate(-50%,0);
-}
-.toast.bye{animation:none;opacity:0;transform:translate(-50%,7px)}
-@keyframes rise{from{opacity:0;transform:translate(-50%,7px)}to{opacity:1;transform:translate(-50%,0)}}
-
-/* sdk tabs */
-.sdk{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
-.sdktabs{display:flex;border-bottom:1px solid var(--line-soft);background:var(--sunk);overflow-x:auto}
-.sdktabs button{font-family:var(--mono);font-size:12px;padding:10px 14px;color:var(--ink-3);border-bottom:2px solid transparent;white-space:nowrap}
-.sdktabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--hot);background:var(--card)}
-.sdkpane[hidden]{display:none}
-.sdkpane{animation:fade .16s var(--ease-out) both}
-@keyframes fade{from{opacity:0}to{opacity:1}}
-.sdknote{padding:12px 16px;border-top:1px solid var(--line-soft);font-size:13px;color:var(--ink-2)}
-.sdknote code{font-family:var(--mono);font-size:12.5px;color:var(--hot)}
-
-/* reduced motion: every entrance becomes a short cross-fade, nothing travels, nothing loops */
 @media (prefers-reduced-motion: reduce){
-  .toast,.sdkpane,.big .l,.bdot{animation:fade .2s ease both}
+  .big .l,.bdot{animation:fade .2s ease both}
   .big,.hero.launch .big,.hero.launch .bdot,.jack .dots::after,
-  .gridfloor,.copter.fly,.copter .body{animation:none}
+  .gridfloor,.copter.fly,.copter.sortie,.copter .body,.copter.roll .body{animation:none}
   .copter{transform:translateX(64vw)}
-  .toast.bye{transform:translate(-50%,0)}
-  .tiny:active{transform:none}
-}
-
-/* the builder: "build me a website for …", for somebody who has never heard of
-   a release, on a phone, held at arm's length — one thing to press per screen,
-   every road ending in a sentence rather than a code. It is a section of this
-   page and not a page of its own: one address, one UI layer, this page's ink
-   and chrome, and only what a wizard needs added on top.
-
-   Which door it is on decides whether it exists. The server stamps
-   `data-identity` on the tailnet host, so on the apex and the control host
-   none of this is rendered at all. */
-/* builder:start */
-#builder{display:none;margin-top:-28px}
-html[data-identity] #builder{display:block}
-/* And the other way round: what the tailnet door does not have. Ownership
-   there is a login, and the rest — a terminal, SDK tabs, a directory of
-   everybody's sites — is for people who deploy things, which is the one
-   audience this door does not have. */
-html[data-identity] #every,
-html[data-identity] #cli,
-html[data-identity] #sdkbox,
-html[data-identity] .foot{display:none}
-/* builder:end */
-/* One screen at a time, so `hidden` has to mean gone rather than laid out.
-   Scoped to this section on purpose: `.foot` and `.sdkpane` out there carry a
-   display of their own, and a bare `[hidden]` rule would quietly change what
-   the apex shows. */
-#builder [hidden]{display:none}
-
-.build{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shade);padding:22px 18px;overflow-wrap:break-word}
-.build h2{font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 6px}
-.build h3{font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);font-weight:400;margin:0 0 8px}
-.build p{margin:0 0 12px}
-.build .lede{color:var(--ink-2);font-size:16px}
-.build .tip{display:block;color:var(--ink-3);font-size:13px;margin:0 0 6px}
-
-.bask,.bname{width:100%;background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--ink);outline:0;font-family:var(--sans);font-size:16px}
-.bask{min-height:132px;padding:13px;line-height:1.5;resize:vertical}
-.bname{padding:13px;font-family:var(--mono)}
-.bask:focus,.bname:focus{border-color:var(--hot-line)}
-
-/* the one live thing on each screen, and a thumb cannot miss it */
-.bgo{display:block;width:100%;margin-top:14px;padding:15px;border-radius:var(--r-sm);background:var(--hot);color:var(--hot-ink);font-size:17px;font-weight:700;transition:transform .1s var(--ease-out),opacity .13s}
-.bgo:active{transform:scale(.99)}
-.bgo:disabled{opacity:.4;cursor:default;transform:none}
-.brow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.brow .tiny{flex:1 1 auto;text-align:center;padding:11px 14px;font-size:14px}
-
-/* the wait: a real line about a real thing, never a bare spinner */
-.bwait{background:var(--sunk);border:1px solid var(--line-soft);border-radius:var(--r-sm);padding:16px}
-.bbar{height:6px;border-radius:4px;background:var(--paper);overflow:hidden;margin:14px 0 10px}
-#builder .bbar i{display:block;height:100%;width:32%;border-radius:4px;background:var(--hot);animation:slide 2.1s var(--ease-in-out) infinite}
-@keyframes slide{0%{transform:translateX(-105%)}100%{transform:translateX(320%)}}
-.bcount{font-family:var(--mono);font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums}
-
-.bpreview{width:100%;height:min(58vh,440px);border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;display:block}
-.burl{font-family:var(--mono);font-size:16px;font-weight:500;word-break:break-all;background:var(--hot-soft);border:1px solid var(--hot-line);border-radius:var(--r-sm);padding:11px 13px;margin:0 0 12px}
-.boops{background:var(--hot-soft);border:1px solid var(--hot-line);border-radius:var(--r-sm);color:var(--hot);padding:12px 13px;margin:0 0 12px;font-size:15px}
-#builder .boops b{display:block;color:var(--ink);font-weight:500;margin-bottom:2px}
-/* The same box in the other ink, and the reason it has two. Half of what this
-   component has to say in it is good news — the address is already yours, what
-   you typed is still here — and saying that in the colour kept for things going
-   wrong teaches a person not to trust the colour. */
-.boops.note{background:var(--ok-soft);border-color:var(--ok);color:var(--ink)}
-.bverdict{min-height:22px;margin-top:8px;font-size:14px;color:var(--ink-2)}
-.bverdict.no{color:var(--hot)}
-.bverdict.yes{color:var(--ok)}
-
-.bsites{margin-bottom:24px}
-.bsite{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding:11px 0;border-bottom:1px solid var(--line-soft)}
-.bsite:last-child{border-bottom:0}
-.bhost{font-family:var(--mono);font-size:15px;font-weight:500;word-break:break-all}
-.bwhen{color:var(--ink-3);font-size:13px}
-.bacts{margin-left:auto;display:flex;gap:8px}
-.bacts .tiny{padding:10px 12px;font-size:14px}
-
-@media (prefers-reduced-motion: reduce){
-  #builder .bbar i{animation:none;width:100%;opacity:.5}
-  .bgo:active{transform:none}
+  .tiny:active,.pill:active{transform:none}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
 }
 </style>
 </head>
@@ -270,1025 +176,223 @@ html[data-identity] .foot{display:none}
   <div class="sun"></div>
   <div class="gridfloor"></div>
   <div class="horizon"></div>
-  <pre class="copter" id="copter"><span class="body"><span class="rotor" id="rotor">ROFL:ROFL:LOL:ROFL:ROFL</span>
+  <div class="scanlines"></div>
+</div>
+
+<div class="sky" id="sky" aria-hidden="true">
+  <pre class="copter fly" id="copter"><span class="body"><span class="rotor">ROFL:ROFL:LOL:ROFL:ROFL</span>
          ___^___ _
-<span id="tr1"> L </span>   __/      [] \
-<span id="tr2">LoL</span>===__           \
-<span id="tr3"> L </span>     \___ ___ ___]
+<span class="t1"> L </span>   __/      [] \
+<span class="t2">LoL</span>===__           \
+<span class="t3"> L </span>     \___ ___ ___]
              I   I
          ----------/</span></pre>
 </div>
 
 <section class="hero" id="hero">
   <div class="herobox">
-    <p class="jack" id="jack">&gt; <span id="jackText">connection in progress</span><span class="dots"></span></p>
+    <p class="jack" id="jack">&gt; <span id="jackText">scanning the zone</span><span class="dots"></span></p>
     <h1 class="big" aria-label="kthx.dev"><span class="l" style="--i:0">k</span><span class="l" style="--i:1">t</span><span class="l" style="--i:2">h</span><span class="l" style="--i:3">x</span><span class="bdot" aria-hidden="true"></span><span class="l dev" style="--i:5">dev</span></h1>
-    <a id="console" href="/" hidden>Console (lab and tailnet only)</a>
+    <p class="tagline">A small private host for experiments, explainers, tiny tools, and internet oddities.</p>
+    <div class="toybar">
+      <button type="button" class="pill" id="scramble">Scramble copter</button>
+      <button type="button" class="pill" id="overdrive" aria-pressed="false">Overdrive</button>
+    </div>
   </div>
 </section>
 
-<div class="col">
-  <!-- The tailnet door's one component: "build me a website for …". It is a
-       section of this page rather than a page of its own — one address, one UI
-       layer — and `html[data-identity]` above is what renders it, so on the
-       apex and the control host none of this is on the screen at all. Every id
-       in here is prefixed, because merging two pages is exactly where an id
-       collides. -->
-  <!-- builder:start -->
-  <section id="builder" aria-label="Make a website">
-    <div class="build">
-
-      <!-- no login: the whole component, because there is nothing here to do
-           without one -->
-      <section id="b-signedout" hidden>
-        <h2>Make a website</h2>
-        <p class="lede">This page needs your Tailscale login. Open it from a device signed in to the tailnet.</p>
-      </section>
-
-      <!-- the first screen -->
-      <section id="b-start" hidden>
-        <div class="bsites" id="b-mine" hidden>
-          <h3>Your websites</h3>
-          <div id="b-minelist"></div>
-        </div>
-        <h2 id="b-hello">Hello.</h2>
-        <p class="lede" id="b-prompt">What would you like a website for?</p>
-        <div id="b-startoops"></div>
-        <label class="tip" for="b-ask" id="b-asklabel">Tell it anything — what you do, where you are, how people reach you.</label>
-        <textarea class="bask" id="b-ask" autocapitalize="sentences" spellcheck="true"
-          placeholder="A page for my woodworking. I make cutting boards and small furniture in Dartmouth. People can call me at 902-555-0134."></textarea>
-        <button type="button" class="bgo" id="b-make">Make it</button>
-        <p class="tip" style="margin-top:12px">You can change it afterwards.</p>
-      </section>
-
-      <!-- the wait, which the server talks through -->
-      <section id="b-working" hidden>
-        <h2 id="b-workingtitle">Writing your page</h2>
-        <div class="bwait">
-          <p id="b-say" style="margin:0">This takes about a minute. It is writing the whole page, from nothing.</p>
-          <div class="bbar"><i></i></div>
-          <div class="bcount" id="b-count">0 seconds so far</div>
-        </div>
-      </section>
-
-      <!-- what it wrote, before it is put online -->
-      <section id="b-proposal" hidden>
-        <h2>Here it is</h2>
-        <p class="lede">Have a look. If it is right, put it online.</p>
-        <iframe class="bpreview" id="b-preview" title="What your website looks like" sandbox="allow-scripts"></iframe>
-        <p class="lede" style="margin-top:14px">It will live at</p>
-        <p class="burl" id="b-proposedurl"></p>
-        <div id="b-proposaloops"></div>
-        <button type="button" class="bgo" id="b-put">Put it online</button>
-        <!-- what the green button becomes when the name is spoken for: one live
-             action per screen, and the page he waited a minute for stays on it -->
-        <button type="button" class="bgo" id="b-pickname" hidden>Pick a different name</button>
-        <div class="brow">
-          <button type="button" class="tiny" id="b-rename">Change the name</button>
-          <button type="button" class="tiny" id="b-scrap">Start again</button>
-        </div>
-      </section>
-
-      <!-- the name, when the person wants a different one -->
-      <section id="b-naming" hidden>
-        <h2>Pick a name</h2>
-        <p class="lede" id="b-namingsay">Letters, numbers and hyphens. This becomes the address.</p>
-        <input type="text" class="bname" id="b-name" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" maxlength="40" aria-label="The name this website lives at">
-        <p class="burl" id="b-namingurl" style="margin-top:12px"></p>
-        <div class="bverdict" id="b-verdict" aria-live="polite"></div>
-        <button type="button" class="bgo" id="b-usename">Use this name</button>
-        <div class="brow"><button type="button" class="tiny" id="b-keepname">Keep the old one</button></div>
-      </section>
-
-      <!-- online -->
-      <section id="b-live" hidden>
-        <h2 id="b-livetitle">It is online</h2>
-        <p class="lede" id="b-livesay">Anyone can open this address.</p>
-        <p class="burl" id="b-liveurl"></p>
-        <iframe class="bpreview" id="b-livepreview" title="Your website" sandbox="allow-scripts"></iframe>
-        <div id="b-liveoops" style="margin-top:14px"></div>
-        <div id="b-openrow"></div>
-        <div class="brow">
-          <button type="button" class="tiny" id="b-change">Change it</button>
-          <button type="button" class="tiny" id="b-another">Make another</button>
-        </div>
-      </section>
-
-      <!-- a change to a site that is already online -->
-      <section id="b-changing" hidden>
-        <h2>Change it</h2>
-        <p class="lede" id="b-changingwhat"></p>
-        <div id="b-changingoops"></div>
-        <label class="tip" for="b-edit">Say what should be different. One thing or several.</label>
-        <textarea class="bask" id="b-edit" autocapitalize="sentences" spellcheck="true"
-          placeholder="Make the heading dark green, and add my phone number 902-555-0134 at the bottom."></textarea>
-        <button type="button" class="bgo" id="b-applychange">Change it</button>
-        <div class="brow"><button type="button" class="tiny" id="b-nevermind">Never mind</button></div>
-      </section>
-
-    </div>
-  </section>
-  <!-- builder:end -->
-
+<main class="col">
   <section class="sec" id="every">
-    <div class="sechead">Every site <span class="sp"></span><span id="dircount"></span></div>
-    <input class="filter" id="filter" autocomplete="off" spellcheck="false" placeholder="Filter the names" aria-label="Filter the names" hidden>
-    <div class="props" id="dir"></div>
-  </section>
-
-  <section class="sec" id="cli">
-    <div class="sechead">Publish from the command line <span class="sp"></span></div>
-    <div class="term">
-      <div class="termbar"><i></i><i></i><i></i><span>~/notes</span></div>
-      <pre class="sh"><span class="p">$</span> <b id="cliinstall">bun add -g https://kthx.dev/cli/kthx.tgz</b>  <i># the only install; there is no npm package</i>
-
-<span class="p">$</span> <b>gcloud auth application-default login</b>  <i># your own Google credentials; there are no site tokens</i>
-
-<span class="p">$</span> <b>kthx init</b>
-<i>  quiet-lynx-73 — kthx.json, SKILL.md and index.html written; run kthx deploy</i>
-
-<span class="p">$</span> <b>kthx dev</b>
-<i>  serves ./ on http://localhost:4321</i>
-<i>  /api and /files go to</i> <u>https://quiet-lynx-73.kthx.dev</u> <i>— the live database, not a copy</i>
-
-<span class="p">$</span> <b>kthx deploy</b>
-<i>  no name set — uses</i> <u>plum-otter-41</u>
-<i>  6 files &middot; 214 KB</i>
-<i>  →</i> <u id="cli1"></u>  <i>(3.1s)</i></pre>
+    <div class="sechead">
+      <span>Fresh off the lab</span>
+      <span class="sp"></span>
+      <span id="dircount"></span>
+      <button type="button" class="tiny" id="warp" disabled>Random site &#8599;</button>
     </div>
-    <p class="hint">Sites are published from a terminal with the CLI. Install it, sign in to Google, then run <code>kthx init</code> and <code>kthx deploy</code> in the folder to publish.</p>
+    <input class="filter" id="filter" autocomplete="off" spellcheck="false" placeholder="Filter by name, title, or blurb" aria-label="Filter public sites" hidden>
+    <div class="feed" id="dir"></div>
   </section>
 
-  <section class="sec" id="sdkbox">
-    <div class="sechead">The SDK <span class="sp"></span><span>one script tag on each site</span></div>
-    <div class="sdk">
-      <div class="sdktabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" data-t="db">db</button>
-        <button type="button" role="tab" aria-selected="false" data-t="live">live</button>
-        <button type="button" role="tab" aria-selected="false" data-t="ai">ai</button>
-        <button type="button" role="tab" aria-selected="false" data-t="me">me</button>
-      </div>
-
-      <div class="sdkpane" id="sdk-db">
-<pre class="sh">&lt;script src=<u>"/api/sdk.js"</u>&gt;&lt;/script&gt;
-
-<b>const</b> votes = kthx.db.collection(<u>'votes'</u>)
-
-<b>const</b> vote = <b>await</b> votes.create({ host: <u>'optiplex'</u> })   <i>// { id, created_at, updated_at, etag, host }</i>
-<b>await</b> votes.get(vote.id)                            <i>// the document, or null</i>
-<b>await</b> votes.update(vote.id, { host: <u>'riptide'</u> })    <i>// shallow merge of top-level keys</i>
-<b>await</b> votes.delete(vote.id)
-
-<b>await</b> votes.where({ host: <u>'optiplex'</u> }).orderBy(<u>'created_at'</u>, <u>'desc'</u>).limit(20).find()
-<b>await</b> votes.count({ host: <u>'optiplex'</u> })            <i>// a number</i>
-<b>await</b> kthx.db.collections()                         <i>// [{ name, count }, …]</i></pre>
-        <div class="sdknote"><b>Collections of JSON documents, in the site's own Postgres database.</b> There is no schema and no connection string. <code>update</code> merges the top-level keys you pass and keeps the rest — a nested object replaces the stored one whole, and <code>null</code> is stored, not deleted. Pass <code>{ ifMatch: doc.etag }</code> and a write that lost a race fails instead of winning.</div>
-      </div>
-
-      <div class="sdkpane" id="sdk-live" hidden>
-<pre class="sh"><i>// each write to a collection goes to each open tab, this one included</i>
-<b>const</b> stop = votes.subscribe({
-  onCreate: doc => addRow(doc),
-  onUpdate: doc => render(doc),
-  onDelete: id => removeRow(id),
-})
-
-<i>// or skip the database: a room is a socket with a name</i>
-<b>const</b> room = kthx.live.join(<u>'cursors'</u>)
-room.send({ x, y })                                <i>// to each other member of the room</i>
-room.on(<u>'message'</u>, ({ from, data }) => draw(from, data))
-room.on(<u>'join'</u>, peer => ...)
-room.on(<u>'leave'</u>, peer => ...)
-room.peers()                                       <i>// the me.id of each member here now</i>
-room.leave()</pre>
-        <div class="sdknote"><b>One websocket for each tab.</b> The socket opens on first use and reconnects on its own. <code>subscribe</code> sends each write to that collection to all open tabs and returns a function that stops it. This is the durable path. <code>live.join</code> is for data that must not be stored: cursors, typing, presence, a game tick. Rooms are scoped to the site.</div>
-      </div>
-
-      <div class="sdkpane" id="sdk-ai" hidden>
-<pre class="sh"><b>const</b> answer = <b>await</b> kthx.ai.chat(<u>'name three things to do with a raspberry pi'</u>)
-
-<i>// or a conversation, streamed a piece at a time</i>
-<b>for</b> <b>await</b> (<b>const</b> delta <b>of</b> <b>await</b> kthx.ai.chat(messages, { stream: <b>true</b> })) out.textContent += delta
-
-<i>// or the real OpenAI SDK, pointed at this site</i>
-<b>const</b> openai = <b>new</b> OpenAI({ baseURL: kthx.ai.baseURL, apiKey: <u>'kthx'</u>, dangerouslyAllowBrowser: <b>true</b> })
-
-<b>await</b> fetch(<u>'/api/ai/usage'</u>)                       <i>// { day, requests, tokens, quotas }</i></pre>
-        <div class="sdknote"><b>A model, without a key on the page.</b> The site calls its own origin and the server adds the credential, so there is nothing to leak and nothing to rotate. <code>chat/completions</code> is the path it forwards; <code>models</code> is answered from the server's own allow-list, free. Each site gets a daily budget; past it every call is <code>429 AI_BUDGET</code> until UTC midnight.</div>
-      </div>
-
-      <div class="sdkpane" id="sdk-me" hidden>
-<pre class="sh"><b>await</b> kthx.ready
-kthx.me.id               <i>// stable for each browser, anonymous, null before ready</i>
-kthx.site.name           <i>// this site's name, right even under kthx dev</i></pre>
-        <div class="sdknote"><b>Each visitor is anonymous.</b> With <code>me.id</code>, a poll knows that a visitor voted before. The visitor does not log in. The id is a signed cookie on the site, set on first use — a browser cannot pick its own.</div>
-      </div>
-    </div>
-  </section>
-
-  <div class="foot">
-    <span>Each site is one name in <code id="footzone"></code>.</span>
+  <footer class="foot">
+    <span>Public sites on <code id="footzone"></code>.</span>
     <span class="sp"></span>
-    <span>Each site is a folder in a storage bucket.</span>
-  </div>
-
-  <!-- the operator's own, and the last thing on the page: hidden unless the
-       server said this caller is one -->
-  <div class="foot" id="nukebar" hidden>
-    <span>Deletes every site on the zone and frees every name.</span>
-    <span class="sp"></span>
-    <button type="button" class="tiny danger" id="nuke">Nuke all sites</button>
-  </div>
-</div>
+    <a href="https://pulsifer.ca">pulsifer.ca</a>
+    <a href="https://wiki.lolwtf.ca">wiki.lolwtf.ca</a>
+  </footer>
+</main>
 
 <script>
 "use strict";
-/* the apex is the zone: this page is only ever served at https://<zone>/ */
 const ZONE = document.documentElement.dataset.zone || location.hostname;
 const API = "/api/sites";
 const $ = (s, r = document) => r.querySelector(s);
-const ago = t => { const s = (Date.now() - t) / 1000;
-  return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`; };
-const root = document.documentElement;
-/* The tailnet door. It adds the builder below and takes away what is for people
-   who deploy from a terminal. */
-const IDENTITY = root.hasAttribute("data-identity");
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ago = t => {
+  const s = (Date.now() - t) / 1000;
+  return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+};
+const shortDate = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 $("#footzone").textContent = ZONE;
-$("#cliinstall").textContent = `bun add -g https://${ZONE}/cli/kthx.tgz`;
-$("#cli1").textContent = `https://plum-otter-41.${ZONE}`;
-/* the console is private, so the server names it only on an installation that has one */
-if (root.dataset.console) { const link = $("#console"); link.href = root.dataset.console; link.hidden = false; }
 
-async function api(method, path, { json, body } = {}) {
-  const headers = {};
-  if (json !== undefined) { headers["content-type"] = "application/json"; body = JSON.stringify(json); }
-  const r = await fetch(path, { method, headers, body });
-  if (r.status === 204) return null;
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.message || r.statusText); e.code = data.code; e.status = r.status; throw e; }
-  return data;
+let listed = null;
+let more = null;
+let sorties = 0;
+const count = n => `${n}${more ? "+" : ""} site${n === 1 && !more ? "" : "s"}`;
+
+function updateJack() {
+  if (listed === null) return;
+  const parts = ["live", count(listed.length)];
+  if (sorties > 0) parts.push(`${sorties} sortie${sorties === 1 ? "" : "s"}`);
+  $("#jackText").textContent = parts.join(" · ");
+  $("#jack").classList.add("on");
 }
 
-/* the directory: every site in the zone, newest deploy first. Names are
-   public — each one answers on its own host to anyone — so the list carries
-   nothing a walk of the zone would not give. */
-let listed = null;   /* null until the directory answers: nothing is asserted before it does */
-let more = null;
-const count = n => `${n}${more ? "+" : ""} site${n === 1 && !more ? "" : "s"}`;
 async function loadDir(after) {
-  const page = await api("GET", after ? `${API}?after=${encodeURIComponent(after)}` : API);
+  const r = await fetch(after ? `${API}?after=${encodeURIComponent(after)}` : API);
+  if (!r.ok) throw new Error(r.statusText);
+  const page = await r.json();
   listed = after && listed ? [...listed, ...page.items] : page.items;
   more = page.next;
   renderDir();
-  $("#jackText").textContent = `connected · ${count(listed.length)}`;
-  $("#jack").classList.add("on");
+  updateJack();
 }
+
 function renderDir() {
   if (listed === null) return;
   const q = $("#filter").value.trim().toLowerCase();
-  const rows = listed.filter(s => s.name.includes(q));
+  const rows = listed.filter(s =>
+    s.name.toLowerCase().includes(q) ||
+    (s.title || "").toLowerCase().includes(q) ||
+    (s.description || "").toLowerCase().includes(q)
+  );
   $("#filter").hidden = listed.length === 0;
+  $("#warp").disabled = listed.length === 0;
   $("#dircount").textContent = listed.length === 0 ? "" : q ? `${rows.length} of ${listed.length}` : count(listed.length);
-  $("#dir").innerHTML = (rows.length ? rows.map(s => `<div class="pub">
-      <a class="addr" href="${esc(s.url)}" target="_blank" rel="noopener"><span class="lb">${esc(s.name)}</span><span class="zn">.${esc(ZONE)}</span></a>
-      <span class="pmeta">
-        ${s.owner ? `<span class="hide">yours</span>` : ""}
-        <span>${s.deployed ? ago(Date.parse(s.deployed)) : "not deployed"}</span>
-        <span class="dot${s.deployed ? "" : " off"}" title="${s.deployed ? "live" : "nothing deployed yet"}"></span>
-      </span>
-    </div>`).join("") : `<div class="hint">${q ? "No name matches." : "No site yet."}</div>`)
-    + (more && !q ? `<div class="more"><button class="tiny" id="dirmore">Show more sites</button></div>` : "");
+  $("#dir").innerHTML = (rows.length ? rows.map(s => {
+    const ts = s.deployed ? Date.parse(s.deployed) : null;
+    const headline = s.title
+      ? `<span class="item-title">${esc(s.title)}</span><span class="item-host"><span class="lb">${esc(s.name)}</span>.${esc(ZONE)}</span>`
+      : `<span class="item-title item-host"><span class="lb">${esc(s.name)}</span>.${esc(ZONE)}</span>`;
+    return `<a class="item" href="${esc(s.url)}" target="_blank" rel="noopener">
+      <div class="item-top">
+        <div class="item-head">${headline}</div>
+        <span class="item-meta" title="${ts ? esc(s.deployed) : "not deployed"}">
+          <span class="dot${ts ? "" : " off"}"></span>
+          <span>${ts ? ago(ts) : "unlisted"}</span>
+          ${ts ? `<span class="date">&middot; ${esc(shortDate(ts))}</span>` : ""}
+        </span>
+      </div>
+      ${s.description ? `<p class="item-desc">${esc(s.description)}</p>` : ""}
+    </a>`;
+  }).join("") : `<div class="hint">${q ? "No site matches." : "No public sites yet."}</div>`)
+    + (more && !q ? `<div class="more"><button type="button" class="tiny" id="dirmore">Show more</button></div>` : "");
 }
-$("#filter").addEventListener("input", renderDir);
 
-/* the copter: the main rotor's text scrolls, the tail rotor turns; the sweep
-   across the sky is CSS. The tail rotor is the L-O-L at the back: four blades
-   around the hub, so half a turn swaps the upright cross for the diagonal one
-   and the three cells stay three characters wide. */
+$("#filter").addEventListener("input", renderDir);
+$("#warp").addEventListener("click", () => {
+  if (!listed || listed.length === 0) return;
+  const pick = listed[Math.floor(Math.random() * listed.length)];
+  window.open(pick.url, "_blank", "noopener");
+});
+
 const ROT = "ROFL:ROFL:LOL:ROFL:ROFL:";
 const TAIL = [[" L ", "LoL", " L "], ["L L", " o ", "L L"]];
 let rk = 0;
+const copters = new Set([$("#copter")]);
+
 setInterval(() => {
   if (document.hidden || REDUCE.matches) return;
   rk = (rk + 1) % ROT.length;
-  $("#rotor").textContent = (ROT.slice(rk) + ROT.slice(0, rk)).slice(0, 23);
+  const rotorText = (ROT.slice(rk) + ROT.slice(0, rk)).slice(0, 23);
   const t = TAIL[(rk >> 1) % TAIL.length];
-  $("#tr1").textContent = t[0]; $("#tr2").textContent = t[1]; $("#tr3").textContent = t[2];
+  for (const c of copters) {
+    c.querySelector(".rotor").textContent = rotorText;
+    c.querySelector(".t1").textContent = t[0];
+    c.querySelector(".t2").textContent = t[1];
+    c.querySelector(".t3").textContent = t[2];
+  }
 }, 70);
-$("#copter").classList.add("fly");
-function flyover() { const c = $("#copter"); c.classList.remove("fly"); void c.offsetWidth; c.classList.add("fly"); }
-function deployed() {
-  const h = $("#hero"); h.classList.remove("launch"); void h.offsetWidth; h.classList.add("launch");
-  setTimeout(() => h.classList.remove("launch"), 1200);
-  flyover();
+
+function pulseHero() {
+  const h = $("#hero");
+  h.classList.remove("launch");
+  void h.offsetWidth;
+  h.classList.add("launch");
+  setTimeout(() => h.classList.remove("launch"), 900);
 }
 
-/* wiring */
+function barrelRoll(el) {
+  if (REDUCE.matches) return;
+  el.classList.remove("roll");
+  void el.offsetWidth;
+  el.classList.add("roll");
+  sorties += 1;
+  updateJack();
+  setTimeout(() => el.classList.remove("roll"), 720);
+}
+
+function scrambleCopter() {
+  pulseHero();
+  sorties += 1;
+  updateJack();
+  if (REDUCE.matches || copters.size >= 8) {
+    barrelRoll($("#copter"));
+    return;
+  }
+  const clone = $("#copter").cloneNode(true);
+  clone.removeAttribute("id");
+  clone.classList.remove("fly", "roll");
+  clone.classList.add("sortie");
+  if (Math.random() > 0.45) clone.classList.add("cool");
+  clone.style.setProperty("--alt", `${42 + Math.floor(Math.random() * 44)}vh`);
+  clone.style.setProperty("--dur", `${(7 + Math.random() * 6).toFixed(1)}s`);
+  $("#sky").append(clone);
+  copters.add(clone);
+  clone.addEventListener("animationend", e => {
+    if (e.animationName === "sortie") {
+      copters.delete(clone);
+      clone.remove();
+    }
+  });
+}
+
+$("#scramble").addEventListener("click", scrambleCopter);
+$("#overdrive").addEventListener("click", e => {
+  const on = document.body.classList.toggle("overdrive");
+  e.currentTarget.setAttribute("aria-pressed", String(on));
+  pulseHero();
+});
+
+$("#hero").addEventListener("click", e => {
+  if (e.target.closest("button, a, input")) return;
+  scrambleCopter();
+});
+
 document.addEventListener("click", e => {
-  const t = e.target;
-
-  const tab = t.closest(".sdktabs button");
-  if (tab) {
-    for (const b of document.querySelectorAll(".sdktabs button")) b.setAttribute("aria-selected", String(b === tab));
-    for (const pane of document.querySelectorAll(".sdkpane")) pane.hidden = pane.id !== `sdk-${tab.dataset.t}`;
+  const copter = e.target.closest(".copter");
+  if (copter) {
+    barrelRoll(copter);
     return;
   }
-
-  if (t.id === "dirmore") loadDir(more).catch(err => toast(err.message || String(err)));
-});
-
-let toastEl;
-let toastTimer;
-function toast(msg) {
-  clearTimeout(toastTimer); toastEl?.remove();
-  const el = document.createElement("div");
-  toastEl = el;
-  el.className = "toast"; el.textContent = msg; el.setAttribute("role", "status");
-  document.body.append(el);
-  toastTimer = setTimeout(() => { el.classList.add("bye"); setTimeout(() => el.remove(), 180); }, 2800);
-}
-
-/* the nuke: the zone opens for a person, not for a key. The server stamps
-   `data-admin` on <html> when this caller is one of them, which is the same
-   decision the route makes again from the same request — so there is nothing
-   to type, nothing to remember, and nothing left in a tab afterwards. The
-   button does not exist for anybody else. */
-$("#nukebar").hidden = !document.documentElement.hasAttribute("data-admin");
-$("#nuke").addEventListener("click", async () => {
-  if (prompt("Every site on the zone is deleted and every name comes free. Type NUKE:")?.trim() !== "NUKE") { toast("Nothing deleted."); return; }
-  try {
-    const counts = await api("DELETE", API);
-    /* re-read rather than assert: a site that refused to drop is still live */
-    listed = []; more = null; renderDir(); loadDir().catch(() => {});
-    toast(`${counts.deleted} site${counts.deleted === 1 ? "" : "s"} deleted${counts.failed ? `, ${counts.failed} failed` : ""}.`);
-  } catch (err) {
-    toast(err.message || String(err));
+  if (e.target.id === "dirmore") {
+    loadDir(more).catch(() => {});
   }
 });
 
-if (IDENTITY) { $("#jackText").textContent = "connected"; $("#jack").classList.add("on"); }
-else loadDir().catch(() => { $("#dir").innerHTML = `<div class="hint">The list of sites is not available.</div>`; $("#jackText").textContent = "offline"; $("#jack").classList.add("on"); });
-
-/* ==== the builder ==========================================================
- * "Build me a website for …", the tailnet door's one component.
- *
- * All of it is inside this block, and the block runs on that door alone. Every
- * name in here is private to it — `api`, `ago` and `busy` deliberately shadow
- * the page's own, because this surface answers to a login and translates a
- * dropped connection into a sentence rather than a toast. `$`, `ZONE`, `REDUCE`
- * and `deployed` are the page's own, shared because they are the same thing
- * and this is one file.
- */
-/* builder:start */
-if (IDENTITY) (() => {
-const LOGIN = root.dataset.login || null;
-/* The build a tab was in the middle of. iOS discards a backgrounded tab without
-   warning, and this surface has a minute of somebody's patience in it. */
-const DRAFT = "kthx.build";
-/* And the sentence he typed, which the draft above cannot hold: the row on the
-   server is written when a document exists, and a tab discarded *while* the
-   model is writing never gets one — the writing stops when the socket does. So
-   between pressing the green button and seeing a page, this is the only copy
-   of what he said. */
-const TYPED = "kthx.typed";
-/* And the address he settled on, which the row on the server does not know: it
-   was written with the name the model proposed, at generation time, and
-   "Change the name" happens in this tab alone. A tab discarded after that
-   comes back through `recover()` to the address he picked, not the proposal. */
-const CHOSEN = "kthx.name";
-
-/* ---- state: exactly one page in hand at a time ---------------------------- */
-/* {build, name, site, changing, taken, yours, document}: the draft id, the
-   address it would live at, the site it is a change to (null for a new page),
-   whether it is a change to a site that is already online, whether that name
-   turned out to be spoken for by somebody else, and — when it is his — that
-   it is a website of his own, which publishing replaces. */
-let held = null;
-
-let painted = false;
-function show(id) {
-  for (const el of document.querySelectorAll("#builder .build > section")) el.hidden = el.id !== id;
-  /* The clock belongs to the one screen that shows it; left running it counts
-     seconds into a hidden element for the rest of the session. */
-  if (id !== "b-working") { clearInterval(ticker); ticker = null; }
-  /* The first paint leaves the page where it loaded, wordmark and all. Every
-     screen after it is a new thing to read, and this is a section of a page
-     now rather than the whole of one — so what has to come into view is the
-     top of this component, not the top of the document. */
-  if (painted) $("#builder").scrollIntoView({ block: "start", behavior: REDUCE.matches ? "auto" : "smooth" });
-  painted = true;
-}
-/** The draft in hand and the address it is going to, kept and cleared together. */
-function draft(id, name) {
-  try {
-    if (!id) { localStorage.removeItem(DRAFT); localStorage.removeItem(CHOSEN); return; }
-    localStorage.setItem(DRAFT, id);
-    if (name) localStorage.setItem(CHOSEN, name);
-  } catch {}
-}
-function draftId() { try { return localStorage.getItem(DRAFT); } catch { return null; } }
-function draftName() { try { return localStorage.getItem(CHOSEN); } catch { return null; } }
-function typed(what) { try { what ? localStorage.setItem(TYPED, JSON.stringify(what)) : localStorage.removeItem(TYPED); } catch {} }
-function typedBack() { try { return JSON.parse(localStorage.getItem(TYPED) || "null"); } catch { return null; } }
-function hostOf(name) { return `${name}.${ZONE}`; }
-function urlOf(name) { return `https://${hostOf(name)}`; }
-
-/* Every refusal is a sentence, never a code, and the server's own message never
-   reaches the screen: it is written for whoever is holding a terminal, and
-   nobody here is. Neither does the browser's, which is worse — a dropped
-   tailnet makes `fetch` reject with "Load failed" on iOS and "Failed to fetch"
-   on Chrome, and neither is a sentence about a website. So every road ends in
-   this table, including the ones this page invents for itself, and a code
-   nobody thought of ends at UNKNOWN rather than in somebody else's English. */
-const SAYS = {
-  UNKNOWN: "Something went wrong. Nothing you typed was lost — try again in a moment.",
-  /* the connection, which is the half this page owns */
-  OFFLINE: "The connection dropped. Nothing you typed was lost — try again once your phone is back on the tailnet.",
-  CUT_OFF: "The writing stopped part way through. Nothing was lost — try again.",
-  TIMEOUT: "That took too long to send. Nothing was lost — try again.",
-  /* the writer */
-  AI_UPSTREAM: "The writer is not answering right now. Nothing you typed was lost — try again in a minute.",
-  NO_DOCUMENT: "It answered, but not with a website. Try saying a little more about what you do.",
-  TOO_LARGE: "That came back too big to put online. Try asking for something simpler.",
-  AI_BUDGET: "You have made a lot of websites today. This resets overnight.",
-  RATE_LIMITED: "One at a time — a page is still being written. Give it a moment.",
-  MALFORMED_REQUEST: "That is more than this page can send at once. Try saying it in fewer words.",
-  /* the name */
-  TAKEN: "That name is taken. Pick another one.",
-  YOURS: "You already have a website at that address, and putting this page online replaces it. To keep both, give this page a name of its own.",
-  INVALID_NAME: "That name will not work. Three letters or more, using letters, numbers and hyphens, and not starting or ending with a hyphen.",
-  RESERVED: "That name is kept for the system. Pick another one.",
-  /* the door */
-  UNAUTHENTICATED: "This page needs your Tailscale login. Open it from a device signed in to the tailnet.",
-  FORBIDDEN: "That website is not yours to change.",
-  NOT_FOUND: "That website was not written here, so it cannot be changed by asking.",
-  GONE: "That website was deleted, and its address cannot be used again.",
-  /* the server */
-  BUSY: "The server is busy. Try again in a moment.",
-  STORAGE_FAILURE: "Something went wrong saving it. Nothing was lost — try again.",
-  PRECONDITION_FAILED: "That website was being changed at the same moment. Nothing was lost — try again.",
-  /* what this page says about itself, in the same voice as the rest */
-  UNCHANGED: "It came back exactly the same, so nothing was put online. Try saying it a different way.",
-  PICKED_UP: "This is the page you were making when the tab closed. It is still here.",
-  TYPED_BACK: "This is what you were asking for when the tab closed. Nothing was lost — it is ready to go again.",
-};
-/* Not everything this box has to say is a refusal. These two are plainly good
-   news, and they are why it has a second colour. */
-const GOOD = new Set(["PICKED_UP", "TYPED_BACK"]);
-/* The same refusal, read on a screen that asked a different question. Told to
-   "say more about what you do" while asking for a green heading, he writes his
-   business into the change box and the next turn is worse for it. */
-const WHILE_CHANGING = {
-  NO_DOCUMENT: "It did not come back with a page this time. Try saying the change a different way.",
-  TOO_LARGE: "The changed page came back too big to put online. Try asking for a smaller change.",
-};
-/* The same code from the other side of the model. A refusal carrying a status
-   came back before anything was written, so what was too big is the page that
-   is already there — and no change is small enough, because the size is the
-   same either way. Told to ask for a smaller one he asks forever. */
-const BEFORE_CHANGING = {
-  TOO_LARGE: "This website is too big to change by asking. It was put here another way, and that is the way to change it.",
-};
-const WHILE_PUBLISHING = {
-  RATE_LIMITED: "That is a lot of putting online at once. Give it a minute and try again.",
-  TOO_LARGE: "The page is too big to put online. Try asking for something simpler.",
-};
-function sentence(err, also) {
-  return (also && also[err?.code]) || SAYS[err?.code] || SAYS.UNKNOWN;
-}
-/** A refusal of this page's own making, carried the way the server's are. */
-function fault(code) { const e = new Error(code); e.code = code; return e; }
-function oops(where, err, lead, also) {
-  const el = $(where);
-  if (!err) { el.replaceChildren(); return; }
-  const box = document.createElement("div");
-  box.className = GOOD.has(err.code) ? "boops note" : "boops";
-  const b = document.createElement("b");
-  b.textContent = lead || "That did not work";
-  const p = document.createElement("span");
-  p.textContent = sentence(err, also);
-  box.append(b, p);
-  el.replaceChildren(box);
-}
-
-/** `fetch`, with a dropped connection turned into a sentence like any other. */
-async function reach(path, init) {
-  try { return await fetch(path, init); } catch { throw fault("OFFLINE"); }
-}
-async function api(method, path, { json, body } = {}) {
-  const headers = {};
-  if (json !== undefined) { headers["content-type"] = "application/json"; body = JSON.stringify(json); }
-  const r = await reach(path, { method, headers, body });
-  if (r.status === 204) return null;
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.message || r.statusText); e.code = data.code; e.status = r.status; throw e; }
-  return data;
-}
-
-/* ---- your websites -------------------------------------------------------- */
-function ago(iso) {
-  if (!iso) return "no pages yet";
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
-  if (days <= 0) return "changed today";
-  if (days === 1) return "changed yesterday";
-  if (days < 31) return `changed ${days} days ago`;
-  const months = Math.round(days / 30);
-  return months < 12 ? `changed ${months} months ago` : "changed over a year ago";
-}
-/** Every site of his, with when it was last put online and what to do with it. */
-async function listMine() {
-  let items = [];
-  try { items = (await api("GET", "/api/sites?owner=me")).items || []; } catch { return; }
-  $("#b-mine").hidden = items.length === 0;
-  const list = $("#b-minelist");
-  list.replaceChildren();
-  for (const s of items) {
-    const card = document.createElement("div");
-    card.className = "bsite";
-    const host = document.createElement("span");
-    host.className = "bhost";
-    host.textContent = hostOf(s.name);
-    const when = document.createElement("span");
-    when.className = "bwhen";
-    when.textContent = ago(s.deployed);
-    const acts = document.createElement("span");
-    acts.className = "bacts";
-    const open = document.createElement("a");
-    open.className = "tiny";
-    open.href = s.url; open.target = "_blank"; open.rel = "noopener";
-    open.textContent = "Open";
-    const edit = document.createElement("button");
-    edit.className = "tiny";
-    edit.textContent = "Change it";
-    edit.onclick = () => askChange(s.name);
-    acts.append(open, edit);
-    card.append(host, when, acts);
-    list.append(card);
-  }
-}
-
-/* ---- the wait ------------------------------------------------------------- */
-/* The server talks the whole way through it. `accepted` lands in milliseconds,
-   then a `thinking` frame every second naming the model and how long it has
-   been quiet, then `writing` with the characters as they arrive. So the number
-   on this screen is the server's own clock rather than this phone's guess at
-   it: a tab throttled in a pocket catches up on the next frame, and a count
-   that has stopped moving means the frames stopped, which is a different thing
-   from a model taking its time and should not look the same.
-
-   The local tick only fills the second between frames, and it is what keeps
-   the screen honest before the first one lands. */
-let ticker = null;
-let started = 0;
-/** How far through the reassurance lines this wait has got. */
-let said = 0;
-function countSeconds() {
-  const seconds = Math.max(0, Math.round((Date.now() - started) / 1000));
-  $("#b-count").textContent = `${seconds} seconds so far`;
-  /* Said once each as the usual minute goes by, and then again when it is
-     plainly a long one: measured generations run 30 to 150 seconds and a busy
-     upstream is the slow half. On `>=` rather than an exact second, because a
-     tick delayed past a second and a half — a screen dimming, a backgrounded
-     tab being throttled — would skip it, and then the only sentence on the
-     screen never changes for three minutes. */
-  if (seconds >= 45 && said < 1) { said = 1; $("#b-say").textContent = "Still going. It gets slower when a lot of people are asking at once."; }
-  if (seconds >= 120 && said < 2) { said = 2; $("#b-say").textContent = "Still writing. It has not given up."; }
-}
-function waiting(title, say) {
-  $("#b-workingtitle").textContent = title;
-  $("#b-say").textContent = say;
-  started = Date.now();
-  said = 0;
-  countSeconds();
-  show("b-working");
-  clearInterval(ticker);
-  ticker = setInterval(countSeconds, 1000);
-  return () => { clearInterval(ticker); ticker = null; };
-}
-/** The server's clock, which is the one that is right, in ms since it accepted. */
-function heard(ms) {
-  if (typeof ms === "number" && ms >= 0) started = Date.now() - ms;
-  countSeconds();
-}
-const WRITING = "This takes about a minute. It is writing the whole page, from nothing.";
-const PUTTING = "Sending it to the web. This part is quick.";
-
-/* ---- the build ------------------------------------------------------------ */
-/* NDJSON: one JSON object a line. The response opens the moment the server
-   accepts the request rather than when the model writes, and it speaks every
-   second it is quiet — which is what this screen reads out. Held to the first
-   content byte it was a minute and a half of empty socket, and a browser gives
-   up on that long before the page does and rejects `fetch` with English of its
-   own that means nothing to anybody. */
-async function build(ask, site) {
-  const stop = waiting(site ? "Making the change" : "Writing your page", WRITING);
-  try {
-    const r = await reach("/api/build", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(site ? { ask, site } : { ask }),
-    });
-    if (!r.ok || !r.body) {
-      const data = await r.json().catch(() => ({}));
-      const e = new Error(data.message || r.statusText);
-      e.code = data.code;
-      /* Which half of the road it failed on, for the screens where the same
-         code means two different things: a status is a refusal made before a
-         model was asked anything. */
-      e.status = r.status;
-      throw e;
-    }
-    const reader = r.body.getReader();
-    const decoder = new TextDecoder();
-    let rest = "";
-    let last = null;
-    /* The model being waited on. A change of it between two `thinking` frames
-       IS the fallback — there is no other frame that says so — and a minute of
-       silence with no reason given is a minute somebody spends wondering. */
-    let model = null;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      rest += decoder.decode(value, { stream: true });
-      const lines = rest.split("\n");
-      rest = lines.pop();
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let frame;
-        try { frame = JSON.parse(line); } catch { continue; }
-        if (frame.t === "thinking") {
-          heard(frame.ms);
-          if (model !== null && frame.model !== model) {
-            said = 2;
-            $("#b-say").textContent = "That writer did not answer. Trying another one.";
-          } else if (said === 0) {
-            $("#b-say").textContent = "It is thinking about what to write.";
-          }
-          model = frame.model;
-        } else if (frame.t === "start") {
-          $("#b-say").textContent = "It has started writing.";
-        } else if (frame.t === "writing") {
-          /* The seconds stop here and the characters take over: from the first
-             word on, the honest number is how much of the page exists. */
-          clearInterval(ticker); ticker = null;
-          $("#b-count").textContent = `${frame.chars.toLocaleString()} characters so far`;
-        } else if (frame.t === "error") {
-          const e = new Error(frame.message);
-          e.code = frame.code;
-          throw e;
-        } else if (frame.t === "done") {
-          last = frame;
-        }
-      }
-    }
-    if (last === null) throw fault("CUT_OFF");
-    return last;
-  } catch (err) {
-    /* A read that rejects part way through the stream is the same lost tailnet
-       as a fetch that never opened, and arrives the same way: a TypeError with
-       the browser's own English in it and nothing this page can say. */
-    throw err?.code ? err : fault("OFFLINE");
-  } finally {
-    stop();
-  }
-}
-
-/* ---- publishing ----------------------------------------------------------- */
-/* One call claims a free name for this login and writes the page, or replaces
-   the login's own site with it. The server decides whose a name is, so a
-   refusal of TAKEN here is final. */
-async function publishPage(name, document_) {
-  return api("POST", "/api/build/publish", { json: { name, document: document_ } });
-}
-
-/* ---- screens -------------------------------------------------------------- */
-function greet() {
-  const who = (LOGIN || "").split("@")[0].split(/[._+-]/)[0];
-  $("#b-hello").textContent = who ? `Hello, ${who[0].toUpperCase()}${who.slice(1)}.` : "Hello.";
-}
-
-/**
- * A page, in hand, with whatever its address turned out to be.
- *
- * Three answers about the name arrive here. A name nobody has is the ordinary
- * road. A name of *his* with a website on it is not a refusal: publishing
- * replaces it, and the screen says so before he presses. Only a name that is
- * somebody else's needs another one.
- */
-function propose(done) {
-  const name = done.name;
-  const yours = done.yours ?? null;
-  held = {
-    build: done.build,
-    name,
-    site: done.site,
-    changing: done.site !== null,
-    taken: yours === null && done.available === false,
-    yours,
-    document: done.document,
-  };
-  draft(done.build, name);
-  /* The row on the server holds the ask from here on. */
-  typed(null);
-  proposal(
-    held.taken ? { code: "TAKEN" } : yours === "live" && !held.changing ? { code: "YOURS" } : null,
-    yours === "live" ? `${hostOf(name)} is already your website` : `${hostOf(name)} is taken`,
-  );
-}
-
-/**
- * The proposal screen, painted from whatever page is in hand.
- *
- * Four roads arrive here — a page just written, a draft a closed tab left
- * behind, a change that was written but not published, and a publish that
- * failed — and each of them used to paint a bit of it. So the three things that
- * follow from what is held are decided once, here, instead of four times: which
- * green button this screen has, whether the name can still be changed, and what
- * went wrong.
- */
-function proposal(err, lead, also) {
-  /* Assigning srcdoc reloads the frame, and on a failed publish that would tear
-     the page he is looking at down and redraw it for nothing. */
-  if ($("#b-preview").srcdoc !== held.document) $("#b-preview").srcdoc = held.document;
-  $("#b-proposedurl").textContent = urlOf(held.name);
-  /* A name somebody else has is not a disabled button and a red box — that is a
-     screen that looks broken. The one thing left to do becomes the green one. */
-  $("#b-put").hidden = held.taken === true;
-  $("#b-pickname").hidden = held.taken !== true;
-  /* An address that already exists cannot be renamed by typing a different one
-     here: the page would go to a different site, and the change
-     would have nowhere to land. */
-  $("#b-rename").hidden = held.taken === true || held.site !== null;
-  oops("#b-proposaloops", err, lead, also);
-  show("b-proposal");
-}
-
-function online(name, changed) {
-  $("#b-livetitle").textContent = changed ? "Changed" : "It is online";
-  $("#b-livesay").textContent = changed
-    ? "The new version is live. Anyone can open this address."
-    : "Anyone can open this address. Nothing else to do.";
-  $("#b-liveurl").textContent = urlOf(name);
-  const open = document.createElement("a");
-  open.className = "bgo";
-  open.style.textAlign = "center";
-  open.style.textDecoration = "none";
-  open.href = urlOf(name);
-  open.target = "_blank";
-  open.rel = "noopener";
-  open.textContent = "Open it";
-  $("#b-openrow").replaceChildren(open);
-  $("#b-livepreview").srcdoc = held ? held.document : "";
-  oops("#b-liveoops", null);
-  held = held ? { ...held, site: name } : { site: name, name, document: "" };
-  draft(null);
-  typed(null);
-  show("b-live");
-  deployed();
-  void listMine();
-}
-
-function askChange(name) {
-  held = { site: name, name, changing: true, taken: false, yours: "live", document: "" };
-  $("#b-changingwhat").textContent = `${hostOf(name)} — say what should be different and it will be rewritten.`;
-  $("#b-edit").value = "";
-  oops("#b-changingoops", null);
-  show("b-changing");
-  $("#b-edit").focus();
-}
-
-/* ---- the name screen ------------------------------------------------------ */
-let checking = null;
-/** `pushed` is the name that sent him here, when it was not his idea to come. */
-function startNaming(pushed) {
-  /* Pushed here by a name that is not free, there is no old name to keep and no
-     reason on the screen for the move. Both are said out loud, or he lands on
-     "Pick a name" having asked for nothing of the sort and with the page he
-     waited a minute for nowhere in sight. */
-  $("#b-namingsay").textContent = !pushed
-    ? "Letters, numbers and hyphens. This becomes the address."
-    : `${hostOf(pushed)} is already taken. Your page is safe — give it another name and it goes online.`;
-  /* Never hidden, whichever road arrived. This screen has exactly two buttons,
-     and it opens holding a name that has just been refused — so the green one
-     starts disabled, and hiding the other leaves a screen with nothing live on
-     it at all and the page he waited a minute for off it. The way back is a
-     button, not a reload. */
-  $("#b-keepname").textContent = pushed ? "Back to the page" : "Keep the old one";
-  $("#b-name").value = held.name;
-  paintName();
-  show("b-naming");
-  $("#b-name").focus();
-}
-/* Named for what it is rather than `verdict`, which the deck above already has:
-   one file, two name checks, and the wrong one is a silent shadow. */
-function nameVerdict(say, kind) {
-  $("#b-verdict").textContent = say;
-  $("#b-verdict").className = kind ? `bverdict ${kind}` : "bverdict";
-}
-function paintName() {
-  const asked = $("#b-name").value.trim().toLowerCase();
-  $("#b-namingurl").textContent = asked ? urlOf(asked) : "—";
-  /* Said while the round trip is out, because the alternative is an empty line
-     and a greyed-out button, which is what a broken page looks like. */
-  nameVerdict(asked ? "Checking that one…" : "");
-  $("#b-usename").disabled = true;
-  clearTimeout(checking);
-  if (!asked) return;
-  checking = setTimeout(async () => {
-    let answer;
-    try {
-      answer = await api("GET", `/api/names/${encodeURIComponent(asked)}`);
-    } catch {
-      if ($("#b-name").value.trim().toLowerCase() !== asked) return;
-      /* A check that could not be made is not a no, and leaving the only button
-         on the screen dead is not an answer. The publish is the authority anyway
-         — so the button goes live and
-         a name that really is taken is refused there, in a sentence. */
-      nameVerdict("It could not be checked just now. You can still try it.");
-      $("#b-usename").disabled = false;
-      return;
-    }
-    if ($("#b-name").value.trim().toLowerCase() !== asked) return;
-    const why = {
-      INVALID_NAME: "Letters, numbers and hyphens only — three characters at least, and not starting or ending with a hyphen.",
-      RESERVED: "That name is kept for the system. Pick another.",
-      TAKEN: "That one is already taken. Pick another.",
-    };
-    /* An address of his own is not "somebody already has that one": it is a
-       website of his, and putting this page there replaces it. */
-    const mine = answer.yours === "live";
-    const usable = answer.available || mine;
-    nameVerdict(
-      answer.available
-        ? "That one is free."
-        : mine
-          ? "That is your website already. Putting this page there replaces it."
-          : (why[answer.why] || "That name cannot be used."),
-      usable ? "yes" : "no",
-    );
-    $("#b-usename").disabled = !usable;
-  }, 250);
-}
-
-/* ---- what the buttons do -------------------------------------------------- */
-let busy = false;
-async function guard(fn) {
-  if (busy) return;
-  busy = true;
-  try { await fn(); } finally { busy = false; }
-}
-
-$("#b-make").onclick = () => guard(async () => {
-  const ask = $("#b-ask").value.trim();
-  oops("#b-startoops", null);
-  if (!ask) { $("#b-ask").focus(); return; }
-  /* Kept before the request goes out, not after it lands: the minute it takes
-     is a minute of a phone in a pocket, and the tab may not survive it. */
-  typed({ ask, site: null });
-  try {
-    propose(await build(ask, null));
-  } catch (err) {
-    oops("#b-startoops", err, "It could not be written");
-    show("b-start");
-  }
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.repeat) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "A") return;
+  e.preventDefault();
+  scrambleCopter();
 });
 
-$("#b-put").onclick = () => guard(async () => {
-  const page = held;
-  oops("#b-proposaloops", null);
-  waiting("Putting it online", PUTTING);
-  try {
-    await publishPage(page.name, page.document);
-    online(page.name, page.changing === true);
-  } catch (err) {
-    /* Refused as taken after all — a race, or a page left open while the
-       address went to somebody else — so whatever this tab believed about
-       whose it is, it no longer knows. */
-    if (err.code === "TAKEN") held = { ...held, taken: true, yours: null };
-    proposal(
-      err,
-      err.code === "TAKEN" ? `${hostOf(page.name)} is taken` : "It could not be put online",
-      WHILE_PUBLISHING,
-    );
-  }
+loadDir().catch(() => {
+  $("#dir").innerHTML = `<div class="hint">The list of sites is not available right now.</div>`;
+  $("#jackText").textContent = "offline";
+  $("#jack").classList.add("on");
 });
-
-$("#b-rename").onclick = () => startNaming();
-$("#b-pickname").onclick = () => startNaming(held.name);
-$("#b-keepname").onclick = () => proposal(null);
-$("#b-usename").onclick = () => {
-  const name = $("#b-name").value.trim().toLowerCase();
-  held = { ...held, name, taken: false, yours: null };
-  /* Written down beside the draft, because the row on the server still says
-     whatever the model proposed and nothing here tells it otherwise: a tab
-     discarded now has to come back to THIS address. */
-  draft(held.build, name);
-  proposal(null);
-};
-function afresh() { held = null; draft(null); typed(null); $("#b-ask").value = ""; oops("#b-startoops", null); show("b-start"); void listMine(); }
-$("#b-scrap").onclick = afresh;
-$("#b-another").onclick = afresh;
-$("#b-change").onclick = () => askChange(held.site);
-$("#b-nevermind").onclick = () => { held = null; typed(null); oops("#b-startoops", null); show("b-start"); void listMine(); };
-$("#b-name").oninput = paintName;
-
-$("#b-applychange").onclick = () => guard(async () => {
-  const site = held.site;
-  const ask = $("#b-edit").value.trim();
-  oops("#b-changingoops", null);
-  if (!ask) { $("#b-edit").focus(); return; }
-  typed({ ask, site });
-  let done;
-  try {
-    done = await build(ask, site);
-  } catch (err) {
-    oops(
-      "#b-changingoops",
-      err,
-      "It could not be changed",
-      err.status ? BEFORE_CHANGING : WHILE_CHANGING,
-    );
-    show("b-changing");
-    return;
-  }
-  if (done.unchanged) {
-    held = { site, name: site, changing: true, taken: false, yours: "live", document: "" };
-    oops("#b-changingoops", { code: "UNCHANGED" }, "Nothing changed");
-    show("b-changing");
-    return;
-  }
-  held = { build: done.build, name: site, site, changing: true, taken: false, yours: "live", document: done.document };
-  draft(done.build, site);
-  typed(null);
-  waiting("Putting it online", PUTTING);
-  try {
-    await publishPage(site, done.document);
-    online(site, true);
-  } catch (err) {
-    /* The page is written and the row is safe on the server; only the publish
-       failed, so the person is put back where a second press finishes it. The
-       name is not his to change here — it is a site that already exists — and
-       the screen he lands on knows that. */
-    proposal(err, "It was written but not put online", WHILE_PUBLISHING);
-  }
-});
-
-/* ---- boot ----------------------------------------------------------------- */
-async function recover() {
-  const id = draftId();
-  if (!id) return false;
-  let row;
-  try {
-    row = await api("GET", `/api/build/${encodeURIComponent(id)}`);
-  } catch (err) {
-    /* A draft the server says is gone is forgotten. A draft this phone could
-       not reach is not: the tailnet comes back and the page is still there. */
-    if (err.status) draft(null);
-    return false;
-  }
-  /* The row carries the name the model proposed at generation time; "Change the
-     name" happened here and never reached it. So this tab's own note of the
-     address wins. */
-  const name = draftName() || row.name;
-  held = {
-    build: row.id,
-    name,
-    site: row.site,
-    changing: row.site !== null,
-    taken: false,
-    yours: null,
-    document: row.document,
-  };
-  proposal({ code: "PICKED_UP" }, "Picked up where you left off");
-  return true;
-}
-
-/** What he typed, when the tab died before there was a page to show for it. */
-function resume() {
-  const again = typedBack();
-  if (again === null || !again.ask) return;
-  if (again.site) {
-    askChange(again.site);
-    $("#b-edit").value = again.ask;
-    oops("#b-changingoops", { code: "TYPED_BACK" }, "Picked up where you left off");
-    return;
-  }
-  $("#b-ask").value = again.ask;
-  oops("#b-startoops", { code: "TYPED_BACK" }, "Picked up where you left off");
-}
-
-(async () => {
-  if (LOGIN === null) { show("b-signedout"); return; }
-  greet();
-  show("b-start");
-  await listMine();
-  if (!(await recover())) resume();
-})();
-
-})();
-/* builder:end */
 </script>
 </body>
 </html>

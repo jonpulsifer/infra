@@ -33,6 +33,8 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'kthx_site',
   'public',
   'none',
+  'docs',
+  'wiki',
 ]);
 
 export function nameProblem(name: string): 'INVALID_NAME' | 'RESERVED' | null {

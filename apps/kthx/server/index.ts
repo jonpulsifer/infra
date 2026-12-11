@@ -2,11 +2,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadDeploymentFederation } from '@repo/archive/federation-credential';
 import { federatedAuth } from '@repo/archive/gcs';
-import { LANDING_PATH, SDK_PATH, SKILL_PATH } from '@repo/kthx/assets';
+import {
+  LANDING_PATH,
+  OG_IMAGE_PATH,
+  SDK_PATH,
+  SKILL_PATH,
+} from '@repo/kthx/assets';
 import { FAVICON_PATH } from '@repo/kthx/favicon';
 import { AI_IDLE_SECONDS, aiApi } from './ai.ts';
 import type { Marker } from './bucket.ts';
-import { buildApi } from './build.ts';
 import { type Caller, callerOf } from './caller.ts';
 import { createClient, migrate } from './db.ts';
 import { bucketDepot, type Depot, diskDepot } from './depot.ts';
@@ -45,7 +49,6 @@ import {
   ensureSite,
   nameStatus,
   opensSite,
-  opensZone,
   sitesApi,
   sweepSites,
 } from './sites.ts';
@@ -71,49 +74,16 @@ let landing: Promise<string> | null = null;
 async function landingHtml(
   zone: string,
   caller: Caller,
-  admin: boolean,
-  consoleUrl: string | null,
+  port: string,
 ): Promise<string> {
   landing ??= Bun.file(LANDING_PATH).text();
-  const who =
-    caller.login === null ? '' : ` data-login="${attribute(caller.login)}"`;
-  const onTailnet = caller.door === 'identity';
-  const identity = onTailnet ? ` data-identity${who}` : '';
-  const linked =
-    consoleUrl === null ? '' : ` data-console="${attribute(consoleUrl)}"`;
-  const body = onTailnet ? await whole(landing) : await slim(landing);
-  return body.replace(
-    '<html lang="en">',
-    `<html lang="en" data-zone="${zone}"${caller.control ? '' : ' data-readonly'}${admin ? ' data-admin' : ''}${identity}${linked}>`,
-  );
-}
-
-const POST = String.raw`[/<]\*?!?-{0,2}\s*builder:%s\s*-{0,2}\*?/?>?`;
-const FENCE = new RegExp(`${POST.replace('%s', '(?:start|end)')}\n?`, 'g');
-const BUILDER = new RegExp(
-  `${POST.replace('%s', 'start')}[\\s\\S]*?${POST.replace('%s', 'end')}`,
-  'g',
-);
-
-let cut: Promise<string> | undefined;
-let kept: Promise<string> | undefined;
-
-function slim(full: Promise<string>): Promise<string> {
-  cut ??= full.then((text) => text.replace(BUILDER, '').replace(FENCE, ''));
-  return cut;
-}
-
-function whole(full: Promise<string>): Promise<string> {
-  kept ??= full.then((text) => text.replace(FENCE, ''));
-  return kept;
-}
-
-function attribute(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+  const origin = siteUrl(zone, undefined, port);
+  return (await landing)
+    .replace(
+      '<html lang="en">',
+      `<html lang="en" data-zone="${zone}"${caller.control ? '' : ' data-readonly'}>`,
+    )
+    .replaceAll('https://kthx.dev', origin);
 }
 
 const TARBALL = join(import.meta.dir, '..', 'dist', 'kthx.tgz');
@@ -173,6 +143,9 @@ async function apex(
   ctx: Ctx,
   path: string,
 ): Promise<Response> {
+  if (!ctx.caller.control && !READ_METHODS.has(request.method)) {
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
   const segments = path.split('/');
   if (segments[1] === 'api' && segments[2] === 'sites') {
     return (
@@ -186,10 +159,6 @@ async function apex(
     const asked = segments.length === 4 ? (segments[3] ?? '') : '';
     if (asked === '') return refuse('NOT_FOUND', ctx.id);
     return nameStatus(ctx, asked);
-  }
-  if (segments[1] === 'api' && segments[2] === 'build') {
-    if (ctx.caller.door !== 'identity') return refuse('NOT_FOUND', ctx.id);
-    return buildApi(request, ctx, segments);
   }
   if (path === '/api/whoami') {
     if (!READ_METHODS.has(request.method)) {
@@ -228,12 +197,7 @@ async function apex(
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
   if (path === '/') {
-    const page = await landingHtml(
-      ctx.config.zone,
-      ctx.caller,
-      opensZone(ctx.caller, ctx.config),
-      ctx.config.consoleUrl,
-    );
+    const page = await landingHtml(ctx.config.zone, ctx.caller, ctx.port);
     return new Response(page, {
       headers: {
         'content-type': 'text/html; charset=utf-8',
@@ -241,6 +205,9 @@ async function apex(
         'x-content-type-options': 'nosniff',
       },
     });
+  }
+  if (path === '/og.png') {
+    return asset(OG_IMAGE_PATH, 'image/png', 'public, max-age=3600');
   }
   if (path === '/sdk.js') {
     return asset(

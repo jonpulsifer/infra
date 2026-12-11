@@ -44,6 +44,7 @@ COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 RUN test -f /app/apps/kthx/server/index.ts \
   && test -f /app/apps/kthx/server/migrations/0001_sites_and_releases.sql \
   && test -f /app/apps/kthx/node_modules/@repo/kthx/landing.html \
+  && test -f /app/apps/kthx/node_modules/@repo/kthx/og.png \
   && test -f /app/apps/kthx/node_modules/@repo/kthx/skill.md \
   && test -f /app/apps/kthx/node_modules/@repo/archive/archive-format.ts \
   && test -s /app/apps/kthx/dist/kthx.tgz \

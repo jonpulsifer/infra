@@ -37,23 +37,40 @@ describe('the url a name gets', () => {
 });
 
 describe('the apex', () => {
-  test('serves the landing page, the SDK, the reference and the icon', async () => {
+  test('serves the landing page, the SDK, the reference, the OG image, and the icon', async () => {
     const landing = await get(ZONE, '/');
     expect(landing.status).toBe(200);
     expect(landing.headers.get('cache-control')).toBe('no-cache');
     const html = await landing.text();
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('const API = "/api/sites"');
-    expect(html).toContain('"/api/sdk.js"');
-    expect(html).toContain('bun add -g https://kthx.dev/cli/kthx.tgz');
-    expect(html).toContain('kthx init');
-    expect(html).toContain('gcloud auth application-default login');
+    expect(html).toContain('og:image');
+    expect(html).toContain(`https://${ZONE}/og.png`);
+    expect(html).toContain('twitter:card');
+    expect(html).toContain('pulsifer.ca');
+    expect(html).not.toContain('bun add -g');
+    expect(html).not.toContain('gcloud auth');
+    expect(html).not.toContain('"/api/sdk.js"');
+    expect(html).not.toContain('id="sdkbox"');
+    expect(html).not.toContain('id="cli"');
+    expect(html).not.toContain('id="builder"');
+    expect(html).not.toContain('id="nukebar"');
+    expect(html).not.toContain('Console (lab and tailnet only)');
     expect(html).not.toContain('kthx rollback');
     expect(html).not.toContain('/kthx/sites');
     expect(html).not.toContain('/_/sdk.js');
-    expect(html).not.toContain('alias kthx=');
-    expect(html).not.toContain('sdk in local mode');
-    expect(html).not.toContain('come from Spindrift');
+
+    const og = await get(ZONE, '/og.png');
+    expect(og.status).toBe(200);
+    expect(og.headers.get('content-type')).toBe('image/png');
+    expect(og.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(og.headers.get('x-content-type-options')).toBe('nosniff');
+    const ogBytes = new Uint8Array(await og.arrayBuffer());
+    expect(Array.from(ogBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const ogHead = await get(ZONE, '/og.png', { method: 'HEAD' });
+    expect(ogHead.status).toBe(200);
+    expect(ogHead.headers.get('content-type')).toBe('image/png');
 
     const sdk = await get(ZONE, '/sdk.js');
     expect(sdk.status).toBe(200);

@@ -216,7 +216,6 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 - `cf-connecting-ip` is read only from trusted proxies, because the Gateway is reachable around cloudflared. An empty list makes the zone one rate-limit key. `apps/kthx/server/http.ts`
 - The Cloudflare tunnel never carries private host names, so a private-host request with `cf-connecting-ip` is refused as misrouted. `apps/kthx/server/index.ts`
 - The zone is not on the Public Suffix List, so `SameSite=Lax` does not separate sites. The server checks same-origin on every write and on the `/api/ws` upgrade, because the proxy header makes a login ambient. `apps/kthx/server/index.ts`
-- The build API checks the request origin for the same reason, so a foreign page cannot spend a person's day. `apps/kthx/server/build.ts`
 - `/api/ai` builds upstream headers from scratch and answers `/models` locally. It does not charge GET requests, because a no-cors GET carries no Origin to guard on. `apps/kthx/server/ai.ts`
 - The engine API answers on the control host only, to a token whose issuer, audience and subject match the config. Signing keys reload as a set, and the last good set stays when the issuer serves none. `apps/kthx/server/engine.ts`
 - The `/api` answer gives the zone URL the CLI builds site addresses from, because a project file must not decide where a bearer is sent. `apps/kthx/server/index.ts`

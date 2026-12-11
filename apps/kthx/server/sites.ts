@@ -171,15 +171,28 @@ export async function siteDirectory(
       ? markers.filter((one) => one.owner === me)
       : markers.filter((one) => one.visibility === 'public');
   const page = pageOf(newestFirst(chosen), limit, after);
+  const previews = await Promise.all(
+    page.rows.map((one) => ctx.sites.preview(one)),
+  );
   return ok(
     {
-      items: page.rows.map((one) => ({
-        name: one.name,
-        url: siteUrl(ctx.config.zone, one.name, ctx.port),
-        owner: me !== null && one.owner === me ? me : null,
-        deployed: one.deployed,
-        ...(owner === 'me' ? { visibility: one.visibility } : {}),
-      })),
+      items: page.rows.map((one, i) => {
+        const preview = previews[i];
+        return {
+          name: one.name,
+          url: siteUrl(ctx.config.zone, one.name, ctx.port),
+          owner: me !== null && one.owner === me ? me : null,
+          deployed: one.deployed,
+          ...(preview?.title !== null && preview?.title !== undefined
+            ? { title: preview.title }
+            : {}),
+          ...(preview?.description !== null &&
+          preview?.description !== undefined
+            ? { description: preview.description }
+            : {}),
+          ...(owner === 'me' ? { visibility: one.visibility } : {}),
+        };
+      }),
       next: page.next,
     },
     ctx.id,
