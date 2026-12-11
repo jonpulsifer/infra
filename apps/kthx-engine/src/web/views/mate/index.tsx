@@ -44,6 +44,7 @@ import {
   publishMateMe,
   publishMateThreads,
   upsertMateThread,
+  useSessionSnapshot,
 } from './lib/sessions-store.ts';
 import type {
   Artifact,
@@ -196,7 +197,7 @@ function MateWorkspace({
   readonly initialProfile?: string | null;
   readonly initialSite?: string | null;
 }) {
-  const [threads, setThreads] = useState<Thread[]>([]);
+  const { threads } = useSessionSnapshot();
   const [profile, setProfile] = useState(() =>
     initialProfile && me.profiles.includes(initialProfile)
       ? initialProfile
@@ -210,7 +211,7 @@ function MateWorkspace({
   const [call, setCall] = useState<CallView | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
-  const [workbenchOpen, setWorkbenchOpen] = useState(true);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState(48);
   const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
@@ -264,7 +265,6 @@ function MateWorkspace({
   const refreshThreads = useCallback(async () => {
     try {
       const list = await api.threads();
-      setThreads(list);
       publishMateThreads(list);
     } catch {}
   }, []);
@@ -303,12 +303,12 @@ function MateWorkspace({
     });
     if (!event.deleted) {
       setSelectedSite(event.site);
-      setWorkbenchOpen(true);
     }
   }, []);
 
   useEffect(() => {
     setArtifacts([]);
+    setWorkbenchOpen(false);
     setMobilePane('chat');
     if (!current || current.source) {
       setSelectedSite(null);
@@ -426,10 +426,6 @@ function MateWorkspace({
           });
           setTargetSpace(null);
           upsertMateThread(created);
-          setThreads((prev) => [
-            created,
-            ...prev.filter((item) => item.id !== created.id),
-          ]);
           onNavigate(`/mate/${encodeURIComponent(created.id)}`);
           return true;
         }
@@ -478,7 +474,6 @@ function MateWorkspace({
     try {
       const forked = await api.forkThread(current.id);
       upsertMateThread(forked);
-      setThreads((prev) => [forked, ...prev]);
       onNavigate(`/mate/${encodeURIComponent(forked.id)}`);
     } catch (error) {
       showFlash(
@@ -1089,7 +1084,7 @@ function MateWorkspace({
               <div
                 style={{ '--wb-width': `${workbenchPct}%` } as CSSProperties}
                 className={cn(
-                  'sticky top-0 min-h-0 max-h-full w-full flex-1 overflow-y-auto overscroll-contain lg:w-[var(--wb-width)] lg:flex-none',
+                  'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-200 sticky top-0 min-h-0 max-h-full w-full flex-1 overflow-y-auto overscroll-contain lg:w-[var(--wb-width)] lg:flex-none',
                   mobilePane === 'chat'
                     ? 'hidden lg:flex lg:flex-col'
                     : 'flex flex-col',
@@ -1220,9 +1215,6 @@ function MateWorkspace({
           isAdmin={me.person.admin === true}
           onUpdated={(updated) => {
             upsertMateThread(updated);
-            setThreads((prev) =>
-              prev.map((item) => (item.id === updated.id ? updated : item)),
-            );
           }}
           onClose={() => setShareOpen(false)}
         />
