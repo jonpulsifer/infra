@@ -1,3 +1,5 @@
+import { type SkySocketData, skyClose, skyMessage, skyOpen } from './sky.ts';
+
 export const MAX_FRAME_BYTES = 16 * 1024;
 export const MAX_FRAME_DOC_BYTES = 16 * 1024;
 export const MAX_ROOMS = 32;
@@ -24,7 +26,10 @@ export interface SocketData {
   budget: { tokens: number; at: number };
 }
 
+export type AnySocketData = SocketData | SkySocketData;
+
 type Socket = Bun.ServerWebSocket<SocketData>;
+type AnySocket = Bun.ServerWebSocket<AnySocketData>;
 
 const collectionTopic = (site: string, collection: string) =>
   `kthx:${site}:c:${collection}`;
@@ -73,14 +78,23 @@ export const websocket = {
   idleTimeout: 120,
   maxPayloadLength: MAX_FRAME_BYTES,
 
-  open(socket: Socket): void {
+  open(socket: AnySocket): void {
+    if (socket.data.kind === 'sky') {
+      skyOpen(socket as Bun.ServerWebSocket<SkySocketData>);
+      return;
+    }
     const { site, me, address } = socket.data;
     bump(`${site}:v:${me}`, 1);
     if (address !== null) bump(`${site}:a:${address}`, 1);
   },
 
-  message(socket: Socket, raw: string | Buffer): void {
-    if (raw.length > MAX_FRAME_BYTES || !affordable(socket.data)) return;
+  message(socket: AnySocket, raw: string | Buffer): void {
+    if (socket.data.kind === 'sky') {
+      skyMessage(socket as Bun.ServerWebSocket<SkySocketData>, raw);
+      return;
+    }
+    const state = socket.data;
+    if (raw.length > MAX_FRAME_BYTES || !affordable(state)) return;
     let frame: unknown;
     try {
       frame = JSON.parse(String(raw));
@@ -89,7 +103,6 @@ export const websocket = {
     }
     if (typeof frame !== 'object' || frame === null) return;
     const { t, room, collection, data } = frame as Record<string, unknown>;
-    const state = socket.data;
 
     if (t === 'ping') {
       socket.send('{"t":"pong"}');
@@ -121,10 +134,10 @@ export const websocket = {
     }
     if (t === 'join') {
       if (state.rooms.size < MAX_ROOMS || state.rooms.has(room)) {
-        join(socket, state, room);
+        join(socket as Socket, state, room);
       }
     } else if (t === 'leave') {
-      leave(socket, state, room);
+      leave(socket as Socket, state, room);
     } else if (t === 'send' && state.rooms.has(room)) {
       socket.publish(
         roomTopic(state.site, room),
@@ -139,9 +152,13 @@ export const websocket = {
     }
   },
 
-  close(socket: Socket): void {
+  close(socket: AnySocket): void {
+    if (socket.data.kind === 'sky') {
+      skyClose(socket as Bun.ServerWebSocket<SkySocketData>);
+      return;
+    }
     const { site, me, address, rooms } = socket.data;
-    for (const room of [...rooms]) leave(socket, socket.data, room);
+    for (const room of [...rooms]) leave(socket as Socket, socket.data, room);
     bump(`${site}:v:${me}`, -1);
     if (address !== null) bump(`${site}:a:${address}`, -1);
   },

@@ -49,6 +49,8 @@ function probes(name: string): Probe[] {
     json('POST', '/api/names/free-name-here'),
     json('GET', '/api/whoami'),
     json('POST', '/api/whoami'),
+    json('GET', '/api/sky'),
+    json('POST', '/api/sky'),
     json('GET', '/api/engine'),
     json('GET', '/api/engine/sites'),
     json('GET', '/api/engine/sites/anything'),
