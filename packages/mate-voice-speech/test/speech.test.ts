@@ -224,6 +224,18 @@ describe('TtsSession on raw playback', () => {
     expect(h.tts.counts).toMatchObject({ hushes: 1, droppedChunks: 1 });
     expect(h.tts.heardChars).toBe(0);
   });
+
+  test('setVoiceId hushes and redials legacy TTS URL with the new voice', async () => {
+    const h = await harness();
+    await h.tts.say('One. ', true);
+    expect(h.sockets[0]?.url).toContain('/text-to-speech/voice/');
+    h.tts.setVoiceId('next-voice');
+    expect(h.sockets[0]?.readyState).toBe(3);
+    await h.tts.say('Two. ', true);
+    expect(h.sockets).toHaveLength(2);
+    expect(h.sockets[1]?.url).toContain('/text-to-speech/next-voice/');
+    h.tts.stop();
+  });
 });
 
 describe('v4 dialogue session', () => {
@@ -272,6 +284,18 @@ describe('v4 dialogue session', () => {
     socket.receive({ is_final: true, context_id: 'u1' });
     expect(playback.written).toEqual([Buffer.from([1, 0])]);
     expect(playback.idle).toBe(true);
+    tts.setVoiceId('spuds-voice');
+    await tts.say('New voice. ', true);
+    expect(sockets).toHaveLength(1);
+    expect(socket.sent).toContainEqual({
+      context_id: 'u2',
+      voices: ['spuds-voice'],
+      voice_settings: { stability: 0.5, similarity: 0.8 },
+    });
+    expect(socket.sent).toContainEqual({
+      context_id: 'u2',
+      inputs: [{ text: 'New voice. ', voice_id: 'spuds-voice' }],
+    });
     tts.stop();
   });
 });

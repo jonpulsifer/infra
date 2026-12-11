@@ -41,6 +41,7 @@ export const FromMate = z.discriminatedUnion('type', [
   z.object({ type: z.literal('announce'), text: z.string() }),
   z.object({ type: z.literal('audio_end') }),
   z.object({ type: z.literal('stop_playback') }),
+  z.object({ type: z.literal('set_voice'), voiceId: z.string().min(1) }),
   z.object({ type: z.literal('leave') }),
   z.object({ type: z.literal('heartbeat') }),
 ]);

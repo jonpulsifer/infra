@@ -165,8 +165,8 @@ describe('mate drafts, attachments, and references', () => {
 describe('mate voice protocol and PCM DSP', () => {
   test('constructs talk URLs and updates transcripts', () => {
     expect(
-      talkUrl({ protocol: 'https:', host: 'kthx.tail.ts.net' }, 't 1', 'warm'),
-    ).toBe('wss://kthx.tail.ts.net/talk?thread=t%201&voiceProfile=warm');
+      talkUrl({ protocol: 'https:', host: 'kthx.tail.ts.net' }, 't 1', 'spuds'),
+    ).toBe('wss://kthx.tail.ts.net/talk?thread=t%201&voice=spuds');
 
     const msg = parseTalk('{"type":"heard","text":"hello","final":true}');
     expect(msg).toEqual({ type: 'heard', text: 'hello', final: true });
@@ -224,7 +224,7 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
     expect(adminMarkup).toContain('>Installation<');
   });
 
-  test('renders CallPanel transcript state in kthx aesthetic', () => {
+  test('renders CallPanel transcript state and live voice switcher in kthx aesthetic', () => {
     const markup = renderToStaticMarkup(
       <CallPanel
         state="live"
@@ -234,12 +234,21 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
           saying: 'All nodes are healthy.',
           tool: 'net_health',
         }}
+        voices={[
+          { id: 'pvc', label: 'PVC' },
+          { id: 'spuds', label: 'Spuds Oxley' },
+          { id: 'vector', label: 'Vector' },
+        ]}
+        voice="spuds"
+        canSwitchVoice
+        onVoiceChange={() => undefined}
         onHangup={() => undefined}
       />,
     );
     expect(markup).toContain('On a call with mate');
     expect(markup).toContain('Check rack health');
     expect(markup).toContain('Using net_health…');
+    expect(markup).toContain('Spuds Oxley');
     expect(markup).toContain('Hang up');
   });
 });

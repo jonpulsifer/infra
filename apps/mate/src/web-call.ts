@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import {
   type Connect,
   downsample48kTo24k,
+  type RealtimeHistoryItem,
   RealtimeSession,
   ScribeSession,
   type SpeechPlayback,
@@ -21,7 +22,6 @@ import {
   REALTIME_TOOL_GUIDANCE,
   realtimeTaskGuidance,
 } from './voice-lane.ts';
-import { VOICE_PROFILES, type VoiceProfile } from './voice-profiles.ts';
 import { Talk } from './voice-talk.ts';
 import {
   CHANNEL_MEMBERS_TOOL,
@@ -29,11 +29,14 @@ import {
   realtimeToolDefs,
   START_TASK_TOOL,
   type StartedTask,
+  SWITCH_VOICE_TOOL,
+  switchVoiceTool,
   VoiceTimers,
   type VoiceTool,
   type VoiceWork,
   voiceTools,
 } from './voice-tools.ts';
+import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 
 export const TALK_PATH = '/talk';
 export const FRAME_BYTES = 1_920;
@@ -41,6 +44,7 @@ export const MAX_FRAME_BYTES = 64 * 1024;
 export const PLAYOUT_SLACK_MS = 300;
 export const IDLE_CHECK_MS = 15_000;
 const BYTES_PER_MS = (TTS_OUTPUT_RATE * 2) / 1_000;
+const REALTIME_HISTORY_CAP = 20;
 
 export type CallMode = 'talk' | 'listen';
 
@@ -52,6 +56,7 @@ export interface CallPeer {
 
 export type ToBrowser =
   | { type: 'ready'; thread: string }
+  | { type: 'voice'; voice: string; label: string }
   | {
       type: 'heard';
       text: string;
@@ -65,7 +70,13 @@ export type ToBrowser =
   | { type: 'hush' }
   | { type: 'ended'; reason: string };
 
-const FromBrowser = z.object({ type: z.literal('hangup') });
+const FromBrowser = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hangup') }),
+  z.object({
+    type: z.literal('set_voice'),
+    voice: z.string().trim().min(1),
+  }),
+]);
 
 export interface TalkPerson {
   readonly id: string;
@@ -111,25 +122,24 @@ export interface WebCallOptions extends CallRequest {
 
 export function webVoicePrompt(
   name: string,
-  voiceProfile?: VoiceProfile | null,
   realtime = false,
   extra?: {
     nowMs?: number;
     memory?: string | null;
     persona?: string | null;
+    voiceLabel?: string | null;
   },
 ): string {
-  const direction = voiceProfile
-    ? VOICE_PROFILES[voiceProfile].direction
-    : null;
   if (realtime) {
     const memory = extra?.memory?.trim();
     const clippedMemory = memory
       ? `Lab memory:\n${memory.slice(0, 2_000)}`
       : null;
-    const intro = `You are Rowbutt, speaking live in a realtime browser voice call with ${name}, who is part of the household this homelab belongs to.`;
-    const persona =
-      direction ?? (extra?.persona?.trim() || DEFAULT_VOICE_PERSONA);
+    const voiceNote = extra?.voiceLabel
+      ? ` (current voice: ${extra.voiceLabel})`
+      : '';
+    const intro = `You are Rowbutt, speaking live in a realtime browser voice call with ${name}${voiceNote}, who is part of the household this homelab belongs to.`;
+    const persona = extra?.persona?.trim() || DEFAULT_VOICE_PERSONA;
     return [
       intro,
       persona,
@@ -140,9 +150,8 @@ export function webVoicePrompt(
       .filter(Boolean)
       .join('\n\n');
   }
-  const suffix = direction ? ` ${direction}` : '';
   return `You are mate, speaking aloud in a browser voice call with ${name}, who is part of the household this homelab belongs to. Your words are read out by a text-to-speech voice.
-Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.${suffix}
+Answer in one or two short sentences of plain spoken English, forty words at most. No lists, no headings, no markdown, no code, no URLs, no ids read aloud.
 You have a few tools. Say a few words before calling one, and keep the answer short after it. When ${name} asks for work, call start_task right away rather than describing what you would do or asking first. Work that takes longer than a moment goes to this call's text thread through start_task: the first call records the task, you read it back and ask for a yes, and after ${name} says yes you call start_task again. Once start_task says the work started, say so in a few words and stop; do not call task_status or anything else in the same turn.`;
 }
 
@@ -189,7 +198,8 @@ export class WebCall {
   private readonly scribe: ScribeSession | null = null;
   private readonly tts: TtsSession | null = null;
   private readonly talk: Talk | null = null;
-  private readonly realtime: RealtimeSession | null = null;
+  private readonly playback: BrowserPlayback;
+  private realtime: RealtimeSession | null = null;
   private readonly activeTools: readonly VoiceTool[] = [];
   private readonly started: StartedTask[] = [];
   private readonly voiceTimers: VoiceTimers;
@@ -200,6 +210,11 @@ export class WebCall {
   private lastActivity: number;
   private idleTimer: Handle | null = null;
   private ended = false;
+  private activeVoiceId: string;
+  private activeVoice: VoiceOption | null;
+  private pendingVoiceSwitch: VoiceOption | null = null;
+  private realtimeHistory: RealtimeHistoryItem[] = [];
+  private cachedPrefs: string | null = null;
   readonly counts: WebCallCounts = {
     framesIn: 0,
     framesOut: 0,
@@ -222,96 +237,26 @@ export class WebCall {
         void this.talk?.announce(`timer: ${label}`, `Timer "${label}" is up.`);
       }
     });
-    const voiceId =
-      (options.voiceProfile
-        ? config.profileVoiceIds[options.voiceProfile]
-        : undefined) ??
-      person.voiceId ??
-      config.voiceId;
-    const playback = new BrowserPlayback(clock, (pcm) => {
+    const requested = options.voice
+      ? findVoiceById(config.voices, options.voice)
+      : null;
+    const defaultVoiceId = person.voiceId ?? config.voiceId;
+    this.activeVoiceId = requested?.voiceId ?? defaultVoiceId;
+    this.activeVoice =
+      requested ?? voiceIdToOption(config.voices, this.activeVoiceId);
+    for (const turn of options.history ?? []) {
+      this.pushRealtimeHistory(turn.role, turn.content);
+    }
+    this.playback = new BrowserPlayback(clock, (pcm) => {
       this.counts.framesOut += 1;
       this.send(pcm);
     });
     if (config.realtime) {
       const tools = this.tools(() => this.lastHeard, true);
       this.activeTools = tools;
-      this.realtime = new RealtimeSession({
-        api: config.api,
-        model: config.realtime.model,
-        voiceId,
-        instructions: webVoicePrompt(person.name, options.voiceProfile, true, {
-          nowMs: clock.now(),
-          memory: options.work?.memory?.() ?? null,
-          persona: options.work?.voicePrompt?.() ?? null,
-        }),
-        tools: realtimeToolDefs(tools),
-        history: options.history ?? [],
-        maxDurationSecs: config.realtime.maxDurationSecs,
-        readKey,
-        connect,
-        playback,
-        log,
-        connectTimeoutMs: config.connectTimeoutMs,
-        ...(timers?.setTimer ? { setTimer: timers.setTimer } : {}),
-        ...(timers?.clearTimer ? { clearTimer: timers.clearTimer } : {}),
-        ...(timers?.setTicker ? { setTicker: timers.setTicker } : {}),
-        ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
-        now: () => clock.now(),
-        onBargeIn: () => {
-          if (this.ended) return;
-          this.lastActivity = clock.now();
-          this.counts.bargeIns += 1;
-          this.saying = '';
-          this.sendJson({ type: 'hush' });
-        },
-        onUserSpeechCommitted: () => {
-          this.lastHeard = '';
-        },
-        onUserTranscript: (text, final) => {
-          if (this.ended) return;
-          this.lastActivity = clock.now();
-          this.sendJson({ type: 'heard', text, final });
-          if (!final) return;
-          this.lastHeard = text;
-          options.transcript('user', text);
-          void this.handleRealtimeCommand(text);
-        },
-        onAgentTranscript: (text, final) => {
-          if (this.ended) return;
-          this.lastActivity = clock.now();
-          this.saying = final ? '' : text;
-          this.sendJson({ type: 'saying', text });
-          if (final) options.transcript('agent', text);
-        },
-        onToolStart: (name) => {
-          if (!this.ended) {
-            this.lastActivity = clock.now();
-            this.sendJson({ type: 'tool', name, state: 'running' });
-          }
-        },
-        onToolEnd: (name, isError) => {
-          if (!this.ended) {
-            this.lastActivity = clock.now();
-            this.sendJson({
-              type: 'tool',
-              name,
-              state: isError ? 'error' : 'done',
-            });
-          }
-        },
-        onToolCall: async (name, args) => {
-          if (name === START_TASK_TOOL) {
-            await this.realtime?.waitForTranscript();
-          }
-          return executeVoiceTool(this.activeTools, name, args, log);
-        },
-        onEnd: (reason) => {
-          if (!this.ended) {
-            log.warn('web call: realtime ended', { person: person.id, reason });
-            this.end(reason);
-          }
-        },
-      });
+      this.realtime = this.createRealtimeSession(this.activeVoiceId, [
+        ...this.realtimeHistory,
+      ]);
       return;
     }
     this.scribe = new ScribeSession({
@@ -336,11 +281,11 @@ export class WebCall {
     });
     this.tts = new TtsSession({
       api: config.api,
-      voiceId,
+      voiceId: this.activeVoiceId,
       modelId: config.ttsModel,
       readKey,
       connect,
-      playback,
+      playback: this.playback,
       log,
       connectTimeoutMs: config.connectTimeoutMs,
       ...(timers?.setTimer ? { setTimer: timers.setTimer } : {}),
@@ -356,7 +301,7 @@ export class WebCall {
       command: async (line) =>
         (await options.instructions?.command('web', person.id, line)) ?? null,
       log,
-      prompt: webVoicePrompt(person.name, options.voiceProfile),
+      prompt: webVoicePrompt(person.name),
       speak: (text, final) => this.speak(text, final),
       announce: (text) => this.say(text),
       transcript: (role, text) => options.transcript(role, text),
@@ -373,6 +318,10 @@ export class WebCall {
     return this.options.thread;
   }
 
+  get currentVoice(): VoiceOption | null {
+    return this.activeVoice;
+  }
+
   start(): void {
     const { person, thread, log } = this.options;
     log.info('web call: open', {
@@ -380,6 +329,13 @@ export class WebCall {
       realtime: this.realtime !== null,
     });
     this.sendJson({ type: 'ready', thread });
+    if (this.activeVoice) {
+      this.sendJson({
+        type: 'voice',
+        voice: this.activeVoice.id,
+        label: this.activeVoice.label,
+      });
+    }
     this.scheduleIdle();
     if (this.realtime) {
       void this.startRealtime();
@@ -409,8 +365,44 @@ export class WebCall {
     } catch {
       raw = null;
     }
-    if (FromBrowser.safeParse(raw).success) {
-      this.end('hangup');
+    const parsed = FromBrowser.safeParse(raw);
+    if (parsed.success) {
+      if (parsed.data.type === 'hangup') {
+        this.end('hangup');
+        return;
+      }
+      const target = findVoiceById(
+        this.options.config.voices,
+        parsed.data.voice,
+      );
+      if (!target) {
+        this.counts.ignored += 1;
+        return;
+      }
+      if (target.voiceId === this.activeVoiceId) {
+        this.activeVoice = target;
+        this.sendJson({
+          type: 'voice',
+          voice: target.id,
+          label: target.label,
+        });
+        return;
+      }
+      if (this.realtime) {
+        this.pendingVoiceSwitch = null;
+        this.swapRealtimeVoice(target, null);
+        return;
+      }
+      this.activeVoiceId = target.voiceId;
+      this.activeVoice = target;
+      this.saying = '';
+      this.sendJson({ type: 'hush' });
+      this.tts?.setVoiceId(target.voiceId);
+      this.sendJson({
+        type: 'voice',
+        voice: target.id,
+        label: target.label,
+      });
       return;
     }
     this.counts.ignored += 1;
@@ -438,7 +430,9 @@ export class WebCall {
     this.talk?.stop();
     this.scribe?.stop();
     this.tts?.stop();
-    this.realtime?.stop();
+    const realtime = this.realtime;
+    this.realtime = null;
+    realtime?.stop();
     this.sendJson({ type: 'ended', reason });
     try {
       this.options.socket.close(1000, reason);
@@ -447,8 +441,8 @@ export class WebCall {
       person: this.options.person.id,
       reason,
       ...this.counts,
-      ...(this.realtime
-        ? { realtime: { ...this.realtime.counts } }
+      ...(realtime
+        ? { realtime: { ...realtime.counts } }
         : {
             talk: this.talk ? { ...this.talk.counts } : null,
             scribe: this.scribe ? { ...this.scribe.counts } : null,
@@ -458,64 +452,256 @@ export class WebCall {
     this.options.onEnd(reason);
   }
 
+  private pushRealtimeHistory(role: 'user' | 'agent', content: string): void {
+    const clean = content.trim();
+    if (!clean) return;
+    this.realtimeHistory.push({ role, content: clean.slice(0, 1_500) });
+    if (this.realtimeHistory.length > REALTIME_HISTORY_CAP) {
+      this.realtimeHistory.splice(
+        0,
+        this.realtimeHistory.length - REALTIME_HISTORY_CAP,
+      );
+    }
+  }
+
+  private buildRealtimeInstructions(
+    prefs: string | null = this.cachedPrefs,
+  ): string {
+    const { person, clock, work } = this.options;
+    const base = webVoicePrompt(person.name, true, {
+      nowMs: clock.now(),
+      memory: work?.memory?.() ?? null,
+      persona: work?.voicePrompt?.() ?? null,
+      voiceLabel: this.activeVoice?.label ?? null,
+    });
+    return prefs ? `${base}\n\n${prefs}` : base;
+  }
+
+  private createRealtimeSession(
+    voiceId: string,
+    history: readonly RealtimeHistoryItem[],
+  ): RealtimeSession {
+    const { config, connect, readKey, log, person, clock, timers, options } = {
+      ...this.options,
+      options: this.options,
+    };
+    const session = new RealtimeSession({
+      api: config.api,
+      model: config.realtime!.model,
+      voiceId,
+      instructions: this.buildRealtimeInstructions(),
+      tools: realtimeToolDefs(this.activeTools),
+      history,
+      maxDurationSecs: config.realtime!.maxDurationSecs,
+      readKey,
+      connect,
+      playback: this.playback,
+      log,
+      connectTimeoutMs: config.connectTimeoutMs,
+      ...(timers?.setTimer ? { setTimer: timers.setTimer } : {}),
+      ...(timers?.clearTimer ? { clearTimer: timers.clearTimer } : {}),
+      ...(timers?.setTicker ? { setTicker: timers.setTicker } : {}),
+      ...(timers?.clearTicker ? { clearTicker: timers.clearTicker } : {}),
+      now: () => clock.now(),
+      onBargeIn: () => {
+        if (this.ended || this.realtime !== session) return;
+        this.lastActivity = clock.now();
+        this.counts.bargeIns += 1;
+        this.saying = '';
+        this.sendJson({ type: 'hush' });
+      },
+      onUserSpeechCommitted: () => {
+        if (this.ended || this.realtime !== session) return;
+        this.lastHeard = '';
+      },
+      onUserTranscript: (text, final) => {
+        if (this.ended || this.realtime !== session) return;
+        this.lastActivity = clock.now();
+        this.sendJson({ type: 'heard', text, final });
+        if (!final) return;
+        this.lastHeard = text;
+        this.pushRealtimeHistory('user', text);
+        options.transcript('user', text);
+        void this.handleRealtimeCommand(text);
+      },
+      onAgentTranscript: (text, final) => {
+        if (this.ended || this.realtime !== session) return;
+        this.lastActivity = clock.now();
+        this.saying = final ? '' : text;
+        this.sendJson({ type: 'saying', text });
+        if (final) {
+          this.pushRealtimeHistory('agent', text);
+          options.transcript('agent', text);
+        }
+      },
+      onToolStart: (name) => {
+        if (!this.ended && this.realtime === session) {
+          this.lastActivity = clock.now();
+          this.sendJson({ type: 'tool', name, state: 'running' });
+        }
+      },
+      onToolEnd: (name, isError) => {
+        if (!this.ended && this.realtime === session) {
+          this.lastActivity = clock.now();
+          this.sendJson({
+            type: 'tool',
+            name,
+            state: isError ? 'error' : 'done',
+          });
+        }
+      },
+      onToolCall: async (name, args) => {
+        if (name === START_TASK_TOOL) {
+          await session.waitForTranscript();
+        } else if (name === SWITCH_VOICE_TOOL) {
+          await session.waitForTranscript(500);
+        }
+        return executeVoiceTool(this.activeTools, name, args, log);
+      },
+      onToolBatchDone: (results) => {
+        if (this.ended || this.realtime !== session) return true;
+        const target = this.pendingVoiceSwitch;
+        if (!target) return false;
+        this.pendingVoiceSwitch = null;
+        this.swapRealtimeVoice(
+          target,
+          results.filter((r) => r.name !== SWITCH_VOICE_TOOL),
+        );
+        return true;
+      },
+      onEnd: (reason) => {
+        if (!this.ended && this.realtime === session) {
+          log.warn('web call: realtime ended', { person: person.id, reason });
+          this.end(reason);
+        }
+      },
+    });
+    return session;
+  }
+
+  private handleToolVoiceSwitch(target: VoiceOption): string {
+    if (target.voiceId === this.activeVoiceId) {
+      this.activeVoice = target;
+      this.sendJson({
+        type: 'voice',
+        voice: target.id,
+        label: target.label,
+      });
+      return `Already speaking in ${target.label}.`;
+    }
+    if (this.realtime) {
+      this.pendingVoiceSwitch = target;
+      return `Switched voice to ${target.label}.`;
+    }
+    this.activeVoiceId = target.voiceId;
+    this.activeVoice = target;
+    this.tts?.setVoiceId(target.voiceId);
+    this.sendJson({
+      type: 'voice',
+      voice: target.id,
+      label: target.label,
+    });
+    return `Switched voice to ${target.label}. Confirm briefly in your new voice.`;
+  }
+
+  private swapRealtimeVoice(
+    target: VoiceOption,
+    siblingResults: readonly { name: string; output: string }[] | null,
+  ): void {
+    const previous = this.realtime;
+    this.activeVoiceId = target.voiceId;
+    this.activeVoice = target;
+    this.saying = '';
+    this.sendJson({ type: 'hush' });
+    this.sendJson({
+      type: 'voice',
+      voice: target.id,
+      label: target.label,
+    });
+    this.playback.stop();
+    const next = this.createRealtimeSession(target.voiceId, [
+      ...this.realtimeHistory,
+    ]);
+    this.realtime = next;
+    previous?.stop();
+    if (siblingResults !== null) {
+      const extra = siblingResults
+        .map((r) => `${r.name}: ${r.output}`)
+        .join('\n');
+      const prompt = extra
+        ? `[system] Voice switched to ${target.label}. Also report these tool results briefly in your new voice:\n${extra}`
+        : `[system] Voice switched to ${target.label}. Confirm briefly in one short sentence in your new voice.`;
+      next.inject(prompt, true);
+    }
+    void next.start();
+    this.options.log.info('web call: voice switched', {
+      person: this.options.person.id,
+      voice: target.id,
+      voiceId: target.voiceId,
+    });
+  }
+
   private async startRealtime(): Promise<void> {
     const realtime = this.realtime;
     if (!realtime || this.ended) return;
-    const { person, instructions, voiceProfile, clock, work } = this.options;
+    const { person, instructions } = this.options;
     const prefs = await instructions
       ?.context('web', person.id)
       .catch(() => null);
-    if (this.ended) return;
+    if (this.ended || this.realtime !== realtime) return;
+    this.cachedPrefs = prefs ?? null;
     if (prefs) {
-      const base = webVoicePrompt(person.name, voiceProfile, true, {
-        nowMs: clock.now(),
-        memory: work?.memory?.() ?? null,
-        persona: work?.voicePrompt?.() ?? null,
-      });
       realtime.updateSession({
-        instructions: `${base}\n\n${prefs}`,
+        instructions: this.buildRealtimeInstructions(prefs),
       });
     }
     await realtime.start();
   }
 
   private async handleRealtimeCommand(text: string): Promise<void> {
-    const { instructions, person, voiceProfile, clock, work } = this.options;
-    if (!instructions || !this.realtime || this.ended) return;
+    const { instructions, person } = this.options;
+    const session = this.realtime;
+    if (!instructions || !session || this.ended) return;
     const acknowledgement = await instructions
       .command('web', person.id, text)
       .catch(() => null);
-    if (!acknowledgement || this.ended) return;
+    if (!acknowledgement || this.ended || this.realtime !== session) return;
     const prefs = await instructions
       .context('web', person.id)
       .catch(() => null);
-    if (this.ended) return;
-    const base = webVoicePrompt(person.name, voiceProfile, true, {
-      nowMs: clock.now(),
-      memory: work?.memory?.() ?? null,
-      persona: work?.voicePrompt?.() ?? null,
-    });
-    this.realtime.updateSession({
-      instructions: prefs ? `${base}\n\n${prefs}` : base,
+    if (this.ended || this.realtime !== session) return;
+    this.cachedPrefs = prefs ?? null;
+    session.updateSession({
+      instructions: this.buildRealtimeInstructions(this.cachedPrefs),
     });
     this.saying = '';
     this.sendJson({ type: 'hush' });
-    this.realtime.cancelResponse();
-    this.realtime.inject(
+    session.cancelResponse();
+    session.inject(
       `[system] Personal instructions updated. Say this brief confirmation aloud verbatim: ${acknowledgement}`,
       true,
     );
   }
 
   private tools(lastHeard: () => string, realtime = false): VoiceTool[] {
-    const { work, person } = this.options;
-    if (!work) return [];
+    const { work, person, config } = this.options;
+    const defaultVoiceId = person.voiceId ?? config.voiceId;
+    const switchVoice = (target: VoiceOption) =>
+      this.handleToolVoiceSwitch(target);
+    if (!work) {
+      return config.voices.length > 0
+        ? [switchVoiceTool(config.voices, switchVoice, defaultVoiceId)]
+        : [];
+    }
     return voiceTools(
       {
         ...work,
         ownerName: work.ownerName ?? person.name,
         realtime,
         timers: this.voiceTimers,
+        voices: config.voices,
+        defaultVoiceId,
+        switchVoice,
         people: async () => `Only ${person.name} is on this call.`,
       },
       {
@@ -606,7 +792,7 @@ export interface CallRequest {
   mode?: CallMode;
   history?: readonly Turn[];
   instructions?: PersonalInstructions;
-  voiceProfile?: VoiceProfile | null;
+  voice?: string | null;
   socket: CallSocket;
   work: CallWork | null;
   transcript(role: 'user' | 'agent', text: string): void;
@@ -687,6 +873,16 @@ export class WebCalls {
       socket.send(
         JSON.stringify({ type: 'ready', thread } satisfies ToBrowser),
       );
+      const active = this.activeTalkerFor(thread);
+      if (active?.currentVoice) {
+        socket.send(
+          JSON.stringify({
+            type: 'voice',
+            voice: active.currentVoice.id,
+            label: active.currentVoice.label,
+          } satisfies ToBrowser),
+        );
+      }
     } catch {}
     this.broadcastPeers(thread);
     return () => {
@@ -784,7 +980,7 @@ export class WebCalls {
 
 export interface TalkSocketData {
   kind: 'talk';
-  voiceProfile: VoiceProfile | null;
+  voice: string | null;
   person: TalkPerson;
   thread: string;
   mode: CallMode;
@@ -825,7 +1021,7 @@ export interface TalkHandlers {
     server: Upgrader,
     person: TalkPerson,
     thread: string,
-    voiceProfile?: VoiceProfile | null,
+    voice?: string | null,
     history?: readonly Turn[],
     mode?: CallMode,
   ): Response | undefined;
@@ -854,7 +1050,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
       server,
       person,
       thread,
-      voiceProfile = null,
+      voice = null,
       history = [],
       mode = 'talk',
     ) {
@@ -869,7 +1065,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
         person,
         thread,
         mode,
-        voiceProfile,
+        voice,
         history,
         call: null,
         leaveListener: null,
@@ -888,7 +1084,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           ws.close(1011, 'off');
           return;
         }
-        const { person, thread, mode, voiceProfile, history } = ws.data;
+        const { person, thread, mode, voice, history } = ws.data;
         if (mode === 'listen') {
           ws.data.leaveListener = calls.joinListener(thread, person, {
             send: (data) => {
@@ -902,7 +1098,7 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
           person,
           thread,
           mode,
-          voiceProfile,
+          voice,
           history,
           ...(deps.instructions ? { instructions: deps.instructions } : {}),
           socket: {
@@ -923,7 +1119,8 @@ export function talkHandlers(deps: TalkDeps): TalkHandlers {
             try {
               parsed = JSON.parse(data);
             } catch {}
-            if (FromBrowser.safeParse(parsed).success) {
+            const msg = FromBrowser.safeParse(parsed);
+            if (msg.success && msg.data.type === 'hangup') {
               ws.close(1000, 'hangup');
             }
           }

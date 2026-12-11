@@ -57,6 +57,7 @@ describe('config from the environment', () => {
       timeoutMs: 20_000,
       fillerMs: 1_200,
       speechEngineKeySha256: null,
+      voices: [],
       realtime: null,
       web: null,
     });
@@ -92,7 +93,7 @@ describe('config from the environment', () => {
       api: 'https://api.elevenlabs.io',
       keyFile: '/run/key',
       voiceId: 'B3MaEpg3jVTwjxbDmLJE',
-      profileVoiceIds: {},
+      voices: [],
       ttsModel: 'eleven_v4_turbo',
       connectTimeoutMs: 10_000,
       scribeRedialCap: 5,
@@ -111,22 +112,27 @@ describe('config from the environment', () => {
     ).toThrow('MATE_ELEVENLABS_API');
   });
 
-  test('reads and validates independent browser call voice IDs', () => {
+  test('reads and validates MATE_VOICES for web and discord voice switching', () => {
     const env = {
       ...minimal,
       MATE_ELEVENLABS_KEY_FILE: '/run/key',
-      MATE_WEB_VOICE_ID: 'DefaultVoice0001',
-      MATE_WEB_NEWFOUNDLANDER_VOICE_ID: 'NewfoundlandVoice01',
+      MATE_WEB_VOICE_ID: 'WxSn1mAg3IRQM6KmJoAQ',
+      MATE_VOICES:
+        'pvc:PVC=WxSn1mAg3IRQM6KmJoAQ,spuds:Spuds Oxley=NOpBlnGInO9m6vDvFkFC,vector:Vector=NoiYxL9g25M4orC8Q0ls',
     };
-    expect(readConfig(env).voice.web?.profileVoiceIds).toEqual({
-      newfoundlander: 'NewfoundlandVoice01',
-    });
+    const voice = readConfig(env).voice;
+    expect(voice.voices).toEqual([
+      { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+      { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+      { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+    ]);
+    expect(voice.web?.voices).toEqual(voice.voices);
     expect(() =>
       readConfig({
         ...env,
-        MATE_WEB_VILLAGE_QUEBECER_VOICE_ID: 'not an id',
+        MATE_VOICES: 'spuds:Spuds Oxley=not-valid',
       }),
-    ).toThrow('MATE_WEB_VILLAGE_QUEBECER_VOICE_ID must be a voice id');
+    ).toThrow('MATE_VOICES:');
   });
 
   test('validates ElevenLabs Realtime voice config when flagged on', () => {
@@ -144,6 +150,7 @@ describe('config from the environment', () => {
       keyFile: '/run/key',
       model: 'eleven_realtime_v1_max',
       voiceId: 'DefaultVoice0001',
+      voices: [],
       connectTimeoutMs: 10_000,
       maxDurationSecs: 3_600,
     });

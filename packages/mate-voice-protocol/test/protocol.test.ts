@@ -101,5 +101,13 @@ describe('protocol', () => {
     expect(decodeFromMate(encode({ type: 'audio_end' }))).toEqual({
       type: 'audio_end',
     });
+    expect(
+      decodeFromMate(
+        encode({ type: 'set_voice', voiceId: 'NOpBlnGInO9m6vDvFkFC' }),
+      ),
+    ).toEqual({
+      type: 'set_voice',
+      voiceId: 'NOpBlnGInO9m6vDvFkFC',
+    });
   });
 });

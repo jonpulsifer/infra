@@ -97,6 +97,14 @@ export interface RealtimeSessionOptions {
   onToolCall?(name: string, args: Record<string, unknown>): Promise<string>;
   onToolStart?(name: string): void;
   onToolEnd?(name: string, isError: boolean): void;
+  onToolBatchDone?(
+    results: readonly {
+      readonly callId: string;
+      readonly name: string;
+      readonly output: string;
+      readonly isError: boolean;
+    }[],
+  ): boolean | undefined;
   onEnd(reason: string): void;
 }
 
@@ -672,12 +680,19 @@ export class RealtimeSession {
         if (!this.ended && this.socket === socket) {
           this.options.onToolEnd?.(call.name, isError);
         }
-        return { callId: call.callId, output };
+        return {
+          callId: call.callId,
+          name: call.name,
+          output,
+          isError,
+        };
       };
       const results =
         calls.length === 1
           ? [await execute(calls[0]!)]
           : await Promise.all(calls.map(execute));
+      if (this.ended || this.socket !== socket) return;
+      if (this.options.onToolBatchDone?.(results) === true) return;
       if (this.ended || this.socket !== socket) return;
       for (const result of results) {
         this.sendJson({

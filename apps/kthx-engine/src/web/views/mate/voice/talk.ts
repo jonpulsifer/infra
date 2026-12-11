@@ -6,6 +6,7 @@ export type CallPeer = {
 
 export type TalkMessage =
   | { type: 'ready'; thread: string }
+  | { type: 'voice'; voice: string; label: string }
   | {
       type: 'heard';
       text: string;
@@ -33,6 +34,10 @@ export function parseTalk(data: string): TalkMessage | null {
     case 'ready':
       return typeof v.thread === 'string'
         ? { type: 'ready', thread: v.thread }
+        : null;
+    case 'voice':
+      return typeof v.voice === 'string' && typeof v.label === 'string'
+        ? { type: 'voice', voice: v.voice, label: v.label }
         : null;
     case 'heard':
       return {
@@ -89,14 +94,14 @@ export function parseTalk(data: string): TalkMessage | null {
 export function talkUrl(
   location: { protocol: string; host: string },
   thread: string | null,
-  voiceProfile = '',
+  voice = '',
   mode: 'talk' | 'listen' = 'talk',
 ): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const query = [];
   if (thread) query.push(`thread=${encodeURIComponent(thread)}`);
-  if (voiceProfile) {
-    query.push(`voiceProfile=${encodeURIComponent(voiceProfile)}`);
+  if (voice) {
+    query.push(`voice=${encodeURIComponent(voice)}`);
   }
   if (mode === 'listen') query.push('mode=listen');
   return `${scheme}://${location.host}/talk${query.length ? `?${query.join('&')}` : ''}`;
@@ -109,6 +114,7 @@ export type Transcript = {
   saying: string;
   tool: string | null;
   peers?: CallPeer[];
+  voiceLabel?: string;
 };
 
 export const emptyTranscript: Transcript = {
@@ -123,6 +129,8 @@ export function transcribe(
   message: TalkMessage,
 ): Transcript {
   switch (message.type) {
+    case 'voice':
+      return { ...current, voiceLabel: message.label };
     case 'heard':
       return {
         ...current,

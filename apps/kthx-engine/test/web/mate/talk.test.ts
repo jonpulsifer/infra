@@ -19,13 +19,13 @@ describe('the talk socket', () => {
     );
   });
 
-  test('sends the selected voice profile with or without a thread', () => {
+  test('sends the selected voice with or without a thread', () => {
     const page = { protocol: 'https:', host: 'mate.example.ts.net' };
-    expect(talkUrl(page, null, 'village-quebecer')).toBe(
-      'wss://mate.example.ts.net/talk?voiceProfile=village-quebecer',
+    expect(talkUrl(page, null, 'spuds')).toBe(
+      'wss://mate.example.ts.net/talk?voice=spuds',
     );
-    expect(talkUrl(page, 'th 1', 'newfoundlander')).toBe(
-      'wss://mate.example.ts.net/talk?thread=th%201&voiceProfile=newfoundlander',
+    expect(talkUrl(page, 'th 1', 'vector')).toBe(
+      'wss://mate.example.ts.net/talk?thread=th%201&voice=vector',
     );
   });
 
@@ -33,6 +33,13 @@ describe('the talk socket', () => {
     expect(parseTalk('{"type":"ready","thread":"t1"}')).toEqual({
       type: 'ready',
       thread: 't1',
+    });
+    expect(
+      parseTalk('{"type":"voice","voice":"spuds","label":"Spuds Oxley"}'),
+    ).toEqual({
+      type: 'voice',
+      voice: 'spuds',
+      label: 'Spuds Oxley',
     });
     expect(parseTalk('{"type":"heard","text":"hi","final":true}')).toEqual({
       type: 'heard',
@@ -85,12 +92,14 @@ describe('the talk socket', () => {
       state: 'done',
     });
     expect(t.tool).toBeNull();
+    t = transcribe(t, { type: 'voice', voice: 'spuds', label: 'Spuds Oxley' });
     t = transcribe(t, { type: 'saying', text: 'Which room?' });
     expect(t).toEqual({
       heard: 'turn on the lights',
       heardFinal: true,
       saying: 'Which room?',
       tool: null,
+      voiceLabel: 'Spuds Oxley',
     });
     expect(transcribe(t, { type: 'hush' }).saying).toBe('');
   });

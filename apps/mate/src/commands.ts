@@ -6,6 +6,7 @@ import {
   type RESTPutAPIApplicationGuildCommandsJSONBody,
 } from 'discord-api-types/v10';
 import type { Log } from './log.ts';
+import type { VoiceOption } from './voices.ts';
 
 export type GlobalCommands = Pick<
   ApplicationCommandsAPI,
@@ -16,50 +17,82 @@ export type GuildCommands = Pick<
   'bulkOverwriteGuildCommands'
 >;
 
-export const GUILD_COMMANDS: RESTPutAPIApplicationGuildCommandsJSONBody = [
-  {
-    type: ApplicationCommandType.ChatInput,
-    name: 'join',
-    description: 'Join a voice channel',
-    options: [
-      {
-        type: ApplicationCommandOptionType.Channel,
-        name: 'channel',
-        description: 'Voice channel (defaults to yours)',
-        channel_types: [ChannelType.GuildVoice],
-      },
-    ],
-  },
-  {
-    type: ApplicationCommandType.ChatInput,
-    name: 'leave',
-    description: 'Leave the voice channel',
-  },
-  {
-    type: ApplicationCommandType.ChatInput,
-    name: 'voice-transcript',
-    description:
-      'Show or change whether voice transcripts are copied to the call thread',
-    options: [
-      {
-        type: ApplicationCommandOptionType.Boolean,
-        name: 'enabled',
-        description: 'Copy both sides of the call to the call thread',
-      },
-    ],
-  },
-];
+export function guildCommands(
+  voices: readonly VoiceOption[] = [],
+): RESTPutAPIApplicationGuildCommandsJSONBody {
+  const choices = voices.slice(0, 25).map((voice) => ({
+    name: voice.label,
+    value: voice.id,
+  }));
+  return [
+    {
+      type: ApplicationCommandType.ChatInput,
+      name: 'join',
+      description: 'Join a voice channel',
+      options: [
+        {
+          type: ApplicationCommandOptionType.Channel,
+          name: 'channel',
+          description: 'Voice channel (defaults to yours)',
+          channel_types: [ChannelType.GuildVoice],
+        },
+        {
+          type: ApplicationCommandOptionType.String,
+          name: 'voice',
+          description: 'Voice to speak with',
+          ...(choices.length > 0 ? { choices } : {}),
+        },
+      ],
+    },
+    {
+      type: ApplicationCommandType.ChatInput,
+      name: 'leave',
+      description: 'Leave the voice channel',
+    },
+    {
+      type: ApplicationCommandType.ChatInput,
+      name: 'voice',
+      description: 'Show or switch the speaking voice',
+      options: [
+        {
+          type: ApplicationCommandOptionType.String,
+          name: 'name',
+          description: 'Voice to switch to',
+          ...(choices.length > 0 ? { choices } : {}),
+        },
+      ],
+    },
+    {
+      type: ApplicationCommandType.ChatInput,
+      name: 'voice-transcript',
+      description:
+        'Show or change whether voice transcripts are copied to the call thread',
+      options: [
+        {
+          type: ApplicationCommandOptionType.Boolean,
+          name: 'enabled',
+          description: 'Copy both sides of the call to the call thread',
+        },
+      ],
+    },
+  ];
+}
+
+export const GUILD_COMMANDS: RESTPutAPIApplicationGuildCommandsJSONBody =
+  guildCommands();
 
 export async function registerGuildCommands(
   api: GuildCommands,
   applicationId: string,
   guildId: string,
   log: Log,
+  voices: readonly VoiceOption[] = [],
 ): Promise<void> {
-  await api.bulkOverwriteGuildCommands(applicationId, guildId, GUILD_COMMANDS);
+  const body = guildCommands(voices);
+  await api.bulkOverwriteGuildCommands(applicationId, guildId, body);
   log.info('guild commands registered', {
     guildId,
-    names: GUILD_COMMANDS.map((command) => command.name),
+    names: body.map((command) => command.name),
   });
 }
 

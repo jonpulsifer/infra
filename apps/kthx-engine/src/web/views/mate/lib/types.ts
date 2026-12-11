@@ -137,7 +137,8 @@ export type Me = {
     admin?: boolean;
   };
   profiles: string[];
-  voiceProfiles?: { id: string; label: string }[];
+  voices?: { id: string; label: string }[];
+  defaultVoice?: string | null;
   models?: string[];
   modelEfforts?: Record<string, string[]>;
   profileModels?: Record<string, string>;

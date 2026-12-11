@@ -37,11 +37,18 @@ import {
   realtimeToolDefs,
   START_TASK_TOOL,
   type StartedTask,
+  SWITCH_VOICE_TOOL,
   VoiceTimers,
   type VoiceTool,
   type VoiceToolContext,
   voiceTools,
 } from './voice-tools.ts';
+import {
+  formatVoiceList,
+  resolveVoice,
+  type VoiceOption,
+  voiceIdToOption,
+} from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 import type { SpeechTimers } from './web-call.ts';
 
@@ -107,6 +114,7 @@ export interface VoiceOptions {
   member?(userId: string, guildId: string): Promise<Member>;
   ownerName?(userId: string): string | null;
   heartbeatMs?: number;
+  voices?: readonly VoiceOption[];
   realtime?: VoiceRealtimeConfig | null;
   realtimeConnect?: Connect;
   realtimeReadKey?: () => Promise<string>;
@@ -258,6 +266,8 @@ export class Voice {
   private lastRealtimeInstructions = '';
   private lastRealtimeToolsKey = '';
   private lastRealtimeEagerness: RealtimeEagerness | null = null;
+  private activeVoiceId: string | null = null;
+  private pendingRealtimeVoiceSwitch: VoiceOption | null = null;
   private work: VoiceWorkDeps | null = null;
   private unsubMcp: (() => void) | null = null;
   private started: StartedTask[] = [];
@@ -321,6 +331,70 @@ export class Voice {
 
   get current(): Call | null {
     return this.call;
+  }
+
+  availableVoices(): readonly VoiceOption[] {
+    return this.options.voices ?? this.options.realtime?.voices ?? [];
+  }
+
+  currentVoiceId(): string {
+    return (
+      this.activeVoiceId ??
+      this.options.realtime?.voiceId ??
+      this.availableVoices()[0]?.voiceId ??
+      ''
+    );
+  }
+
+  currentVoice(): VoiceOption | null {
+    return voiceIdToOption(this.availableVoices(), this.currentVoiceId());
+  }
+
+  selectVoice(
+    query: string,
+  ): { ok: true; voice: VoiceOption } | { ok: false; message: string } {
+    const voices = this.availableVoices();
+    if (voices.length === 0) {
+      return { ok: false, message: 'No alternate voices are configured.' };
+    }
+    const found = resolveVoice(voices, query, this.options.realtime?.voiceId);
+    if (!found) {
+      return {
+        ok: false,
+        message: `Unknown voice "${query.trim()}". Available voices: ${formatVoiceList(voices)}.`,
+      };
+    }
+    this.applyVoice(found);
+    return { ok: true, voice: found };
+  }
+
+  voiceCommand(query?: string): string {
+    const voices = this.availableVoices();
+    if (!query?.trim()) {
+      const current = this.currentVoice();
+      const list = voices.length > 0 ? formatVoiceList(voices) : 'none';
+      return current
+        ? `Current voice: ${current.label} (${current.id}). Available: ${list}.`
+        : `Available voices: ${list}.`;
+    }
+    const result = this.selectVoice(query);
+    return result.ok
+      ? `Voice switched to ${result.voice.label}.`
+      : result.message;
+  }
+
+  private applyVoice(target: VoiceOption): void {
+    this.activeVoiceId = target.voiceId;
+    const call = this.call;
+    if (!call) return;
+    if (call.realtime && this.realtime) {
+      this.pendingRealtimeVoiceSwitch = null;
+      this.swapRealtimeVoice(call, target, null);
+      return;
+    }
+    if (!call.realtime) {
+      this.send({ type: 'set_voice', voiceId: target.voiceId });
+    }
   }
 
   async onReady(me: string): Promise<void> {
@@ -593,8 +667,7 @@ export class Voice {
   private startTalk(call: Call): Talk {
     const { clock, log } = this.options;
     this.started = [];
-    let talk: Talk;
-    talk = new Talk({
+    const talk = new Talk({
       callId: `voice:${call.channelId}:${clock.now()}`,
       lane: this.lane,
       ...this.instructionHooks(call),
@@ -609,6 +682,9 @@ export class Voice {
       transcript: (role, text, who) => this.note(call, role, text, who),
       context: () => this.channelNote(call),
     });
+    if (this.activeVoiceId) {
+      this.send({ type: 'set_voice', voiceId: this.activeVoiceId });
+    }
     return talk;
   }
 
@@ -687,6 +763,9 @@ export class Voice {
         github: work?.github ?? null,
         leetify: work?.leetify ?? null,
         timers: options.timers ?? null,
+        voices: this.availableVoices(),
+        defaultVoiceId: this.options.realtime?.voiceId,
+        switchVoice: (target) => this.handleToolVoiceSwitch(call, target),
       },
       context,
     ).map((tool) =>
@@ -1021,6 +1100,50 @@ export class Voice {
       memory,
       preferences: prefs,
       canStartTask,
+      voiceLabel: this.currentVoice()?.label ?? null,
+    });
+  }
+
+  private handleToolVoiceSwitch(call: Call, target: VoiceOption): string {
+    if (this.call !== call) return 'The call has ended.';
+    if (target.voiceId === this.currentVoiceId()) {
+      return `Already speaking in ${target.label}.`;
+    }
+    if (call.realtime && this.realtime) {
+      this.pendingRealtimeVoiceSwitch = target;
+      return `Switched voice to ${target.label}.`;
+    }
+    this.activeVoiceId = target.voiceId;
+    this.send({ type: 'set_voice', voiceId: target.voiceId });
+    return `Switched voice to ${target.label}. Confirm briefly in your new voice.`;
+  }
+
+  private swapRealtimeVoice(
+    call: Call,
+    target: VoiceOption,
+    siblingResults: readonly { name: string; output: string }[] | null,
+  ): void {
+    const previous = this.realtime;
+    this.activeVoiceId = target.voiceId;
+    this.send({ type: 'stop_playback' });
+    let initialInjection: string | undefined;
+    if (siblingResults !== null) {
+      const extra = siblingResults
+        .map((r) => `${r.name}: ${r.output}`)
+        .join('\n');
+      initialInjection = extra
+        ? `[system] Voice switched to ${target.label}. Also report these tool results briefly in your new voice:\n${extra}`
+        : `[system] Voice switched to ${target.label}. Confirm briefly in one short sentence in your new voice.`;
+    }
+    const next = this.startRealtime(call, [...this.realtimeHistory], {
+      preserveTasks: true,
+      ...(initialInjection ? { initialInjection } : {}),
+    });
+    this.realtime = next;
+    previous?.stop();
+    this.options.log.info('voice: switched', {
+      voice: target.id,
+      voiceId: target.voiceId,
     });
   }
 
@@ -1061,6 +1184,7 @@ export class Voice {
   private startRealtime(
     call: Call,
     history: readonly RealtimeHistoryItem[] = [],
+    opts: { preserveTasks?: boolean; initialInjection?: string } = {},
   ): RealtimeSession {
     const config = this.options.realtime!;
     const { clock, log } = this.options;
@@ -1068,7 +1192,7 @@ export class Voice {
       clock.cancel(this.realtimeReconnectTimer);
       this.realtimeReconnectTimer = null;
     }
-    if (history.length === 0) {
+    if (history.length === 0 && !opts.preserveTasks) {
       this.started = [];
       this.realtimeHistory = [];
     }
@@ -1138,11 +1262,12 @@ export class Voice {
       canStartTask: this.realtimeToolsFor(call).some(
         (tool) => tool.name === START_TASK_TOOL,
       ),
+      voiceLabel: this.currentVoice()?.label ?? null,
     });
     const session = new RealtimeSession({
       api: config.api,
       model: config.model,
-      voiceId: config.voiceId,
+      voiceId: this.currentVoiceId(),
       instructions: initialPrompt,
       tools: realtimeToolDefs(this.realtimeToolsFor(call)),
       history,
@@ -1182,7 +1307,21 @@ export class Voice {
       },
       onToolCall: async (name, args) => {
         if (name === START_TASK_TOOL) await session.waitForTranscript();
+        else if (name === SWITCH_VOICE_TOOL)
+          await session.waitForTranscript(500);
         return executeVoiceTool(this.realtimeTools, name, args, log);
+      },
+      onToolBatchDone: (results) => {
+        if (this.call !== call || this.realtime !== session) return true;
+        const target = this.pendingRealtimeVoiceSwitch;
+        if (!target) return false;
+        this.pendingRealtimeVoiceSwitch = null;
+        this.swapRealtimeVoice(
+          call,
+          target,
+          results.filter((r) => r.name !== SWITCH_VOICE_TOOL),
+        );
+        return true;
       },
       onEnd: (reason) => {
         if (this.realtime === session) {
@@ -1229,6 +1368,9 @@ export class Voice {
         }
       },
     });
+    if (opts.initialInjection) {
+      session.inject(opts.initialInjection, true);
+    }
     void this.composeRealtimePrompt(call).then((instructions) => {
       if (this.realtime !== session || this.call !== call) return;
       const tools = realtimeToolDefs(this.realtimeToolsFor(call));
@@ -1270,6 +1412,7 @@ export class Voice {
     this.engineContext = null;
     this.spoke.clear();
     this.realtimeEnded = false;
+    this.pendingRealtimeVoiceSwitch = null;
     this.realtimeReconnects = 0;
     this.realtimeClockAt = 0;
     this.lastRealtimeInstructions = '';

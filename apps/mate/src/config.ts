@@ -11,10 +11,10 @@ import { LEETIFY_API_DEFAULT } from './leetify.ts';
 import type { ProxyAuthConfig } from './oidc.ts';
 import type { KthxSitesConfig } from './site-tools.ts';
 import {
-  isVoiceProfile,
-  VOICE_PROFILES,
-  type VoiceProfile,
-} from './voice-profiles.ts';
+  parseVoicesEnv,
+  VOICE_ID_PATTERN,
+  type VoiceOption,
+} from './voices.ts';
 
 const APP_TURN_CAP_MS = 55 * 60_000;
 
@@ -78,6 +78,7 @@ export interface VoiceRealtimeConfig {
   readonly keyFile: string;
   readonly model: RealtimeModel;
   readonly voiceId: string;
+  readonly voices: readonly VoiceOption[];
   readonly connectTimeoutMs: number;
   readonly maxDurationSecs: number;
 }
@@ -88,6 +89,7 @@ export interface VoiceConfig {
   readonly timeoutMs: number;
   readonly fillerMs: number;
   readonly speechEngineKeySha256: string | null;
+  readonly voices: readonly VoiceOption[];
   readonly realtime?: VoiceRealtimeConfig | null;
   readonly web: WebVoiceConfig | null;
 }
@@ -96,7 +98,7 @@ export interface WebVoiceConfig {
   readonly api: string;
   readonly keyFile: string;
   readonly voiceId: string;
-  readonly profileVoiceIds: Partial<Record<VoiceProfile, string>>;
+  readonly voices: readonly VoiceOption[];
   readonly ttsModel: string;
   readonly connectTimeoutMs: number;
   readonly scribeRedialCap: number;
@@ -587,7 +589,16 @@ export function readVoiceConfig(env: Env): VoiceConfig {
       'MATE_SPEECH_ENGINE_KEY_SHA256 must be the hex SHA-256 of the API key, 64 hex digits',
     );
   }
-  const realtime = voiceRealtime(env);
+  let voices: VoiceOption[] = [];
+  const rawVoices = env.MATE_VOICES?.trim();
+  if (rawVoices) {
+    try {
+      voices = parseVoicesEnv(rawVoices);
+    } catch (error) {
+      throw new ConfigError(`MATE_VOICES: ${(error as Error).message}`);
+    }
+  }
+  const realtime = voiceRealtime(env, voices);
   return {
     model: modelSpec(env, 'MATE_VOICE_MODEL', 'opencode-go/gpt-6-luna'),
     thinking: thinking(
@@ -597,6 +608,7 @@ export function readVoiceConfig(env: Env): VoiceConfig {
     timeoutMs: integer(env, 'MATE_VOICE_TIMEOUT_MS', 20_000, 1_000),
     fillerMs: integer(env, 'MATE_VOICE_FILLER_MS', 1_200, 0),
     speechEngineKeySha256: hash,
+    voices,
     realtime,
     web: webVoice(
       env,
@@ -606,11 +618,10 @@ export function readVoiceConfig(env: Env): VoiceConfig {
             maxDurationSecs: realtime.maxDurationSecs,
           }
         : null,
+      voices,
     ),
   };
 }
-
-const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
 
 function elevenLabsApi(env: Env): string {
   const api = text(env, 'MATE_ELEVENLABS_API', 'https://api.elevenlabs.io');
@@ -622,7 +633,10 @@ function elevenLabsApi(env: Env): string {
   return api;
 }
 
-function voiceRealtime(env: Env): VoiceRealtimeConfig | null {
+function voiceRealtime(
+  env: Env,
+  voices: readonly VoiceOption[],
+): VoiceRealtimeConfig | null {
   const rawModel = env.MATE_VOICE_REALTIME_MODEL?.trim();
   if (!rawModel) return null;
   if (!isRealtimeModel(rawModel)) {
@@ -637,14 +651,19 @@ function voiceRealtime(env: Env): VoiceRealtimeConfig | null {
     );
   }
   const discordVoice = env.MATE_DISCORD_VOICE_ID?.trim();
-  const voiceKey = discordVoice ? 'MATE_DISCORD_VOICE_ID' : 'MATE_WEB_VOICE_ID';
-  const voiceId = discordVoice || env.MATE_WEB_VOICE_ID?.trim() || '';
+  const webVoiceEnv = env.MATE_WEB_VOICE_ID?.trim();
+  const voiceKey = discordVoice
+    ? 'MATE_DISCORD_VOICE_ID'
+    : webVoiceEnv
+      ? 'MATE_WEB_VOICE_ID'
+      : 'MATE_VOICES';
+  const voiceId = discordVoice || webVoiceEnv || voices[0]?.voiceId || '';
   if (!voiceId) {
     throw new ConfigError(
-      'MATE_DISCORD_VOICE_ID or MATE_WEB_VOICE_ID is required when MATE_VOICE_REALTIME_MODEL is set',
+      'MATE_DISCORD_VOICE_ID, MATE_WEB_VOICE_ID, or MATE_VOICES is required when MATE_VOICE_REALTIME_MODEL is set',
     );
   }
-  if (!VOICE_ID.test(voiceId)) {
+  if (!VOICE_ID_PATTERN.test(voiceId)) {
     throw new ConfigError(`${voiceKey} must be a voice id, got ${voiceId}`);
   }
   const maxDurationSecs = integer(
@@ -663,6 +682,7 @@ function voiceRealtime(env: Env): VoiceRealtimeConfig | null {
     keyFile,
     model: rawModel,
     voiceId,
+    voices,
     connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
     maxDurationSecs,
   };
@@ -671,30 +691,25 @@ function voiceRealtime(env: Env): VoiceRealtimeConfig | null {
 function webVoice(
   env: Env,
   realtime: WebVoiceConfig['realtime'] = null,
+  voices: readonly VoiceOption[] = [],
 ): WebVoiceConfig | null {
   const keyFile = env.MATE_ELEVENLABS_KEY_FILE?.trim();
   if (!keyFile) return null;
-  const voiceId = required(env, 'MATE_WEB_VOICE_ID');
-  if (!VOICE_ID.test(voiceId)) {
+  const webVoiceEnv = env.MATE_WEB_VOICE_ID?.trim();
+  const voiceId = webVoiceEnv || voices[0]?.voiceId || '';
+  if (!voiceId) {
+    throw new ConfigError('MATE_WEB_VOICE_ID is required');
+  }
+  if (!VOICE_ID_PATTERN.test(voiceId)) {
     throw new ConfigError(
       `MATE_WEB_VOICE_ID must be a voice id, got ${voiceId}`,
     );
-  }
-  const profileVoiceIds: WebVoiceConfig['profileVoiceIds'] = {};
-  for (const id of Object.keys(VOICE_PROFILES).filter(isVoiceProfile)) {
-    const key = VOICE_PROFILES[id].voiceEnv;
-    const value = env[key]?.trim();
-    if (!value) continue;
-    if (!VOICE_ID.test(value)) {
-      throw new ConfigError(`${key} must be a voice id, got ${value}`);
-    }
-    profileVoiceIds[id] = value;
   }
   return {
     api: elevenLabsApi(env),
     keyFile,
     voiceId,
-    profileVoiceIds,
+    voices,
     ttsModel: text(env, 'MATE_WEB_TTS_MODEL', 'eleven_v4_turbo'),
     connectTimeoutMs: integer(env, 'MATE_WEB_CONNECT_TIMEOUT_MS', 10_000, 100),
     scribeRedialCap: integer(env, 'MATE_WEB_SCRIBE_REDIAL_CAP', 5, 0),

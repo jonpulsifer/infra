@@ -111,6 +111,9 @@ export class Bridge {
         else if (this.speech) this.speech.hush();
         else this.call?.playback.stop();
         return;
+      case 'set_voice':
+        this.speech?.setVoiceId(message.voiceId);
+        return;
       case 'leave':
         this.call?.leave();
         return;

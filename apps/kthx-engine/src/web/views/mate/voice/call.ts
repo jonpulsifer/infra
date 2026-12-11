@@ -22,7 +22,7 @@ export class Call {
 
   constructor(
     private readonly thread: string | null,
-    private readonly voiceProfile: string,
+    private readonly voice: string,
     private readonly handlers: CallHandlers,
     readonly mode: 'talk' | 'listen' = 'talk',
   ) {
@@ -69,7 +69,7 @@ export class Call {
     }
 
     const socket = new WebSocket(
-      talkUrl(location, this.thread, this.voiceProfile, this.mode),
+      talkUrl(location, this.thread, this.voice, this.mode),
     );
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
@@ -108,6 +108,13 @@ export class Call {
         break;
     }
     this.handlers.onMessage(message);
+  }
+
+  setVoice(voice: string): void {
+    if (this.state === 'ended' || this.mode !== 'talk') return;
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: 'set_voice', voice }));
+    }
   }
 
   hangup(): void {
