@@ -8,12 +8,12 @@ module "tunnel_kthx_engine" {
       {
         hostname = "kthx-engine.${cloudflare_zone.lolwtf_dev.name}"
         path     = "^/internal/bosun/"
-        service  = "http://spindrift.spindrift.svc.cluster.local:3000"
+        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
       },
       {
         hostname = "kthx-engine.${cloudflare_zone.lolwtf_dev.name}"
         path     = "^/internal/github/webhook$"
-        service  = "http://spindrift.spindrift.svc.cluster.local:3000"
+        service  = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
       },
       {
         hostname = "spindrift-control.${cloudflare_zone.lolwtf_dev.name}"
