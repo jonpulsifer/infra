@@ -459,8 +459,7 @@ function AppSidebarContents({
                       </SidebarMenuItem>
                     );
                   })}
-                  {!collapsed &&
-                  allSessions.length > RAIL_SESSIONS_CAP ? (
+                  {!collapsed && allSessions.length > RAIL_SESSIONS_CAP ? (
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         onClick={() => setShowAllSessions((prev) => !prev)}
