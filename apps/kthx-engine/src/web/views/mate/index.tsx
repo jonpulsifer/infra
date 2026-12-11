@@ -1153,42 +1153,60 @@ function MateWorkspace({
                       <PullMark state={current.pullStates?.[url]} />{' '}
                       {current.pullStates?.[url]}
                       {url.slice(19).replace('/pull/', ' #')}
+                      {current.pullDiffs?.[url] && (
+                        <span className="text-xs tabular-nums">
+                          {current.pullDiffs[url].files} files ·{' '}
+                          <span className="text-green-500">
+                            +{current.pullDiffs[url].additions}
+                          </span>{' '}
+                          /{' '}
+                          <span className="text-red-500">
+                            −{current.pullDiffs[url].deletions}
+                          </span>
+                        </span>
+                      )}
                     </a>
                   ))}
                 </section>
-                <ArtifactWorkbench
-                  artifacts={artifacts}
-                  selectedSite={selectedSite}
-                  onSelectSite={setSelectedSite}
-                  threadId={current.id}
-                  me={me}
-                  onUpdateArtifact={(updated) => {
-                    setArtifacts((prev) =>
-                      prev.map((item) =>
-                        item.site === updated.site ? updated : item,
-                      ),
-                    );
-                  }}
-                  onDeleteArtifact={(site) => {
-                    setArtifacts((prev) => {
-                      const next = prev.filter((item) => item.site !== site);
-                      if (next.length === 0) {
+                {artifacts.length > 0 && (
+                  <div className="min-h-[22rem] flex-1">
+                    <ArtifactWorkbench
+                      artifacts={artifacts}
+                      selectedSite={selectedSite}
+                      onSelectSite={setSelectedSite}
+                      threadId={current.id}
+                      me={me}
+                      onUpdateArtifact={(updated) => {
+                        setArtifacts((prev) =>
+                          prev.map((item) =>
+                            item.site === updated.site ? updated : item,
+                          ),
+                        );
+                      }}
+                      onDeleteArtifact={(site) => {
+                        setArtifacts((prev) => {
+                          const next = prev.filter(
+                            (item) => item.site !== site,
+                          );
+                          if (next.length === 0) {
+                            setWorkbenchOpen(false);
+                            setMobilePane('chat');
+                          } else {
+                            setSelectedSite(next[0]!.site);
+                          }
+                          return next;
+                        });
+                      }}
+                      onSendPrompt={(promptText) =>
+                        void handleSend({ text: promptText, attachments: [] })
+                      }
+                      onClose={() => {
                         setWorkbenchOpen(false);
                         setMobilePane('chat');
-                      } else {
-                        setSelectedSite(next[0]!.site);
-                      }
-                      return next;
-                    });
-                  }}
-                  onSendPrompt={(promptText) =>
-                    void handleSend({ text: promptText, attachments: [] })
-                  }
-                  onClose={() => {
-                    setWorkbenchOpen(false);
-                    setMobilePane('chat');
-                  }}
-                />
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </>
           )}

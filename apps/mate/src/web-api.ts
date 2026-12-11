@@ -357,6 +357,8 @@ interface ThreadAccess {
   readonly canDrive: boolean;
 }
 
+type PullDiff = { files: number; additions: number; deletions: number };
+
 export class WebApi {
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly members: MemberStore;
@@ -766,21 +768,19 @@ export class WebApi {
 
   private readonly pullCache = new Map<
     string,
-    { until: number; state?: string }
+    { until: number; state?: string; diff?: PullDiff }
   >();
   private activePullReads = 0;
 
-  private pullStates(
-    urls: string[],
-    person: PersonEntry,
-  ): Record<string, string> {
+  private pullStates(urls: string[], person: PersonEntry) {
+    const pullDiffs: Record<string, PullDiff> = {};
     const github = this.deps.github;
     const states: Record<string, string> = {};
     if (
       !github?.repositoryUrl ||
       !(this.deps.admin?.isAdmin(person) ?? person.admin)
     )
-      return states;
+      return { pullStates: states, pullDiffs };
     for (const url of urls) {
       const number = url.split('/').pop();
       if (
@@ -790,19 +790,38 @@ export class WebApi {
       )
         continue;
       const cached = this.pullCache.get(url);
+      if (cached?.diff) pullDiffs[url] = cached.diff;
       if (cached?.state) states[url] = cached.state;
       if ((cached?.until ?? 0) > Date.now() || this.activePullReads >= 4)
         continue;
       if (this.pullCache.size >= 1024)
         this.pullCache.delete(this.pullCache.keys().next().value!);
-      const entry = { state: cached?.state, until: Date.now() + 120000 };
+      const entry = {
+        diff: cached?.diff,
+        state: cached?.state,
+        until: Date.now() + 120000,
+      };
       this.pullCache.set(url, entry);
       this.activePullReads++;
       void github
-        .read<{ merged: boolean; draft: boolean; state: string }>(
-          `/pulls/${number}`,
-        )
+        .read<{
+          merged: boolean;
+          draft: boolean;
+          state: string;
+          changed_files: number;
+          additions: number;
+          deletions: number;
+        }>(`/pulls/${number}`)
         .then((p) => {
+          entry.diff = [p.changed_files, p.additions, p.deletions].every(
+            (n) => Number.isInteger(n) && n >= 0,
+          )
+            ? {
+                files: p.changed_files,
+                additions: p.additions,
+                deletions: p.deletions,
+              }
+            : undefined;
           entry.state = p.merged
             ? 'merged'
             : p.state === 'closed'
@@ -813,12 +832,13 @@ export class WebApi {
         })
         .catch(() => {
           entry.state = undefined;
+          entry.diff = undefined;
         })
         .finally(() => {
           this.activePullReads--;
         });
     }
-    return states;
+    return { pullStates: states, pullDiffs };
   }
 
   private async listWeb(person: PersonEntry): Promise<ThreadView[]> {
@@ -850,7 +870,7 @@ export class WebApi {
       );
       return {
         pullLinks: links?.get(row.ref.id),
-        pullStates: this.pullStates(links?.get(row.ref.id) ?? [], person),
+        ...this.pullStates(links?.get(row.ref.id) ?? [], person),
         ...this.view(row, first, pending, {
           role: access.role,
           canDrive: access.canDrive,
