@@ -322,15 +322,15 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     thread TEXT COLLATE "C" NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
     url TEXT NOT NULL, PRIMARY KEY(thread, url)
   );
-  CREATE FUNCTION mate_pull_urls(body TEXT) RETURNS SETOF TEXT LANGUAGE SQL IMMUTABLE AS $
+  CREATE FUNCTION mate_pull_urls(body TEXT) RETURNS SETOF TEXT LANGUAGE SQL IMMUTABLE AS $func$
     SELECT hit[1] FROM regexp_matches(body, 'https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*', 'g') AS hit
-  $;
+  $func$;
   INSERT INTO mate_thread_pulls SELECT DISTINCT thread, mate_pull_urls(text) FROM mate_web_messages WHERE text LIKE '%/pull/%' ON CONFLICT DO NOTHING;
-  CREATE FUNCTION mate_record_pulls() RETURNS trigger LANGUAGE plpgsql AS $
+  CREATE FUNCTION mate_record_pulls() RETURNS trigger LANGUAGE plpgsql AS $func$
     BEGIN
       INSERT INTO mate_thread_pulls SELECT NEW.thread, mate_pull_urls(NEW.text) ON CONFLICT DO NOTHING;
       RETURN NEW;
-    END; $;
+    END; $func$;
   CREATE TRIGGER mate_web_message_pulls AFTER INSERT ON mate_web_messages FOR EACH ROW WHEN (NEW.text LIKE '%/pull/%') EXECUTE FUNCTION mate_record_pulls()`,
   ],
 ];
