@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   MessageSquarePlus,
   Rocket,
+  Search,
   Server,
   Settings,
   Terminal,
@@ -35,7 +36,6 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
-  SidebarInput,
   SidebarInset,
   SidebarMenu,
   SidebarMenuBadge,
@@ -53,7 +53,7 @@ import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
-import { CommandPalette } from './command-palette.tsx';
+import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
   AppsSummaryDot,
@@ -303,6 +303,7 @@ function AppSidebarContents({
   themeControl,
   onSignOut,
   onNavigate,
+  onSearch,
 }: {
   readonly path: string;
   readonly principal: Principal;
@@ -314,11 +315,12 @@ function AppSidebarContents({
   readonly usageTitle: string;
   readonly themeControl: ReactNode;
   readonly onSignOut: () => void;
+  readonly onSearch: () => void;
   readonly onNavigate: (path: string) => void;
 }) {
   const { state, inMobileSheet, setOpenMobile } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
-  const [sessionQuery, setSessionQuery] = useState('');
+  const [searchModifier] = useState(metaKeyGlyph);
   const [showAllSessions, setShowAllSessions] = useState(false);
 
   const navigateAndClose = (destination: string) => {
@@ -326,20 +328,9 @@ function AppSidebarContents({
     onNavigate(destination);
   };
 
-  const trimmedQuery = sessionQuery.trim().toLocaleLowerCase();
-  const filteredSessions = useMemo(() => {
-    if (!trimmedQuery) return allSessions;
-    return allSessions.filter((session) =>
-      `${session.title || 'Untitled session'} ${session.summary ?? ''} ${session.profile ?? ''} ${session.spaceId ?? ''}`
-        .toLocaleLowerCase()
-        .includes(trimmedQuery),
-    );
-  }, [allSessions, trimmedQuery]);
-
-  const visibleSessions =
-    trimmedQuery || showAllSessions
-      ? filteredSessions
-      : filteredSessions.slice(0, RAIL_SESSIONS_CAP);
+  const visibleSessions = showAllSessions
+    ? allSessions
+    : allSessions.slice(0, RAIL_SESSIONS_CAP);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -395,6 +386,21 @@ function AppSidebarContents({
               New chat
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Search"
+              aria-label="Search"
+              aria-keyshortcuts="Meta+K Control+K"
+              onClick={() => {
+                setOpenMobile(false);
+                onSearch();
+              }}
+              icon={<Search aria-hidden="true" className="size-4" />}
+              badge={<span aria-hidden="true">{searchModifier} K</span>}
+            >
+              Search
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
@@ -417,19 +423,6 @@ function AppSidebarContents({
             Sessions
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-sessions">
-            {!collapsed && allSessions.length > 5 ? (
-              <div className="px-0.5 pb-1.5">
-                <SidebarInput
-                  type="search"
-                  aria-label="Search sessions"
-                  placeholder="Search sessions…"
-                  value={sessionQuery}
-                  onChange={(event) =>
-                    setSessionQuery(event.currentTarget.value)
-                  }
-                />
-              </div>
-            ) : null}
             <SidebarMenu>
               {sessionsLoading ? (
                 Array.from({ length: 4 }, (_, index) => (
@@ -437,10 +430,6 @@ function AppSidebarContents({
                     <SidebarMenuSkeleton />
                   </SidebarMenuItem>
                 ))
-              ) : filteredSessions.length === 0 && trimmedQuery ? (
-                <li className="px-2.5 py-2 text-xs text-muted-foreground">
-                  No matching sessions.
-                </li>
               ) : (
                 <>
                   {visibleSessions.map((session) => {
@@ -470,9 +459,7 @@ function AppSidebarContents({
                       </SidebarMenuItem>
                     );
                   })}
-                  {!collapsed &&
-                  !trimmedQuery &&
-                  filteredSessions.length > RAIL_SESSIONS_CAP ? (
+                  {!collapsed && allSessions.length > RAIL_SESSIONS_CAP ? (
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         onClick={() => setShowAllSessions((prev) => !prev)}
@@ -493,7 +480,7 @@ function AppSidebarContents({
                       >
                         {showAllSessions
                           ? 'Show fewer'
-                          : `Show all (${filteredSessions.length})`}
+                          : `Show all (${allSessions.length})`}
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ) : null}
@@ -694,6 +681,7 @@ export function AppShell({
           usageLabel={usageLabel}
           usageTitle={usageTitle}
           onSignOut={onSignOut}
+          onSearch={() => setPaletteOpen(true)}
           themeControl={themeControl}
           onNavigate={onNavigate}
         />
@@ -705,14 +693,6 @@ export function AppShell({
           <Separator orientation="vertical" className="h-4" />
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />
-          <div className="ml-auto flex items-center gap-2">
-            <CommandPalette
-              isAdmin={isAdminPrincipal(principal)}
-              onNavigate={onNavigate}
-              open={paletteOpen}
-              onOpenChange={setPaletteOpen}
-            />
-          </div>
         </header>
         {reconnecting ? (
           <div
@@ -733,6 +713,13 @@ export function AppShell({
         ) : null}
       </SidebarInset>
 
+      <CommandPalette
+        isAdmin={isAdminPrincipal(principal)}
+        onNavigate={onNavigate}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        threads={allSessions}
+      />
       <ToastHost />
     </SidebarProvider>
   );
