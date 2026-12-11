@@ -16,6 +16,13 @@ import {
   Checkpoint,
   CheckpointIcon,
 } from '../../ui/ai-elements/checkpoint.tsx';
+import {
+  Confirmation,
+  ConfirmationAction,
+  ConfirmationActions,
+  ConfirmationDescription,
+  ConfirmationTitle,
+} from '../../ui/ai-elements/confirmation.tsx';
 import { ConversationEmptyState } from '../../ui/ai-elements/conversation.tsx';
 import {
   Message as AIMessage,
@@ -38,7 +45,7 @@ import {
   SourcesTrigger,
 } from '../../ui/ai-elements/sources.tsx';
 import { StackTrace } from '../../ui/ai-elements/stack-trace.tsx';
-import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.tsx';
+import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { cn } from '../../ui/utils.ts';
@@ -323,13 +330,6 @@ function OutcomeBadge({ outcome }: { readonly outcome: Outcome | null }) {
       </div>
     );
   }
-  if (outcome === 'failed') {
-    return (
-      <Alert variant="destructive" className="mt-1 py-2">
-        <AlertTitle className="text-caption">This turn failed</AlertTitle>
-      </Alert>
-    );
-  }
   return null;
 }
 
@@ -412,6 +412,7 @@ function UserBubble({
 
 function AssistantTurn({
   inspect,
+  onRetry,
   tools,
   text,
   steps,
@@ -421,6 +422,7 @@ function AssistantTurn({
   onOpenArtifact,
 }: {
   readonly tools: readonly ToolCall[];
+  readonly onRetry?: () => void;
   readonly inspect: boolean;
   readonly text: string;
   readonly steps: readonly string[];
@@ -432,13 +434,31 @@ function AssistantTurn({
   return (
     <AIMessage from="assistant" className="max-w-3xl">
       <ToolActivity tools={tools} live={status !== null} />
-      <MessageContent from="assistant">
-        {text ? (
-          <MessageResponse>{text}</MessageResponse>
-        ) : status ? null : (
-          <Shimmer className="font-mono text-caption">Thinking…</Shimmer>
-        )}
-      </MessageContent>
+      {outcome === 'failed' ? (
+        <Confirmation variant="destructive">
+          <ConfirmationTitle>This turn failed</ConfirmationTitle>
+          {text &&
+            text.trim().replace(/[.!]$/, '').toLowerCase() !==
+              'this turn failed' && (
+              <ConfirmationDescription>
+                <MessageResponse>{text}</MessageResponse>
+              </ConfirmationDescription>
+            )}
+          {onRetry && (
+            <ConfirmationActions>
+              <ConfirmationAction onClick={onRetry}>Retry</ConfirmationAction>
+            </ConfirmationActions>
+          )}
+        </Confirmation>
+      ) : (
+        <MessageContent from="assistant">
+          {text ? (
+            <MessageResponse>{text}</MessageResponse>
+          ) : status ? null : (
+            <Shimmer className="font-mono text-caption">Thinking…</Shimmer>
+          )}
+        </MessageContent>
+      )}
       {text && (
         <ReferenceChips
           text={text}
@@ -510,6 +530,19 @@ function NoticeRow({ message }: { readonly message: Message }) {
   );
 }
 
+function failureNotice(
+  previous: Message | undefined,
+  next: Message | undefined,
+) {
+  return (
+    previous?.role === 'assistant' &&
+    previous.outcome === 'failed' &&
+    next?.role === 'notice' &&
+    (next.text.startsWith('⚠️ the agent hit an error:') ||
+      next.text.startsWith("⚠️ mate can't reach its memory"))
+  );
+}
+
 export function MessageList({
   queued = false,
   inspect = false,
@@ -519,6 +552,7 @@ export function MessageList({
   artifacts,
   onOpenArtifact,
   shared = false,
+  onRetry,
 }: {
   readonly queued?: boolean;
   readonly inspect?: boolean;
@@ -527,6 +561,7 @@ export function MessageList({
   readonly emptyLabel: string;
   readonly artifacts?: readonly Artifact[];
   readonly onOpenArtifact?: (site: string) => void;
+  readonly onRetry?: () => void;
   readonly shared?: boolean;
 }) {
   const { messages, turn, awaiting, notice } = view;
@@ -545,9 +580,14 @@ export function MessageList({
     );
   }
 
+  const rows = messages.filter(
+    (message, index) => !failureNotice(messages[index - 1], message),
+  );
   return (
     <div className="flex flex-col gap-6">
-      {messages.map((message) => {
+      {messages.map((message, index) => {
+        if (failureNotice(messages[index - 1], message)) return null;
+        const next = messages[index + 1];
         if (message.role === 'user') {
           return (
             <UserBubble
@@ -566,10 +606,19 @@ export function MessageList({
             inspect={inspect}
             key={message.id}
             tools={message.tools}
-            text={message.text}
+            text={
+              failureNotice(message, next)
+                ? [message.text, next?.text].filter(Boolean).join('\n\n')
+                : message.text
+            }
             steps={message.steps}
             status={null}
             outcome={message.outcome}
+            onRetry={
+              !turn && !awaiting && !queued && message === rows.at(-1)
+                ? onRetry
+                : undefined
+            }
             artifacts={artifacts}
             onOpenArtifact={onOpenArtifact}
           />

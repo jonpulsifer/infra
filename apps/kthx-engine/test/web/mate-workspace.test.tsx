@@ -560,3 +560,30 @@ test('collapses phase history into one trace and only shows transcript JSON on r
   expect(normal).not.toContain('agent.toolcall');
   expect(render(true)).toContain('agent.toolcall');
 });
+
+test('combines a failed turn and its diagnostic into one retry confirmation', () => {
+  const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      onRetry={() => {}}
+      view={{
+        ...emptyView(),
+        messages: [
+          { ...base, role: 'assistant', id: '1', text: '', outcome: 'failed' },
+          {
+            ...base,
+            role: 'notice',
+            id: '2',
+            text: '⚠️ the agent hit an error: unavailable',
+            outcome: null,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(markup.match(/This turn failed/g)).toHaveLength(1);
+  expect(markup.match(/unavailable/g)).toHaveLength(1);
+  expect(markup).toContain('>Retry<');
+});
