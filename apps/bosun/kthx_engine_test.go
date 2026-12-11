@@ -124,7 +124,7 @@ func TestBuildSourcePostsTheResultTheGuestLeftBehind(t *testing.T) {
 func TestEngineClientClaimBuildDecodes200(t *testing.T) {
 	var gotBody map[string]any
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/claim", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/claim", func(w http.ResponseWriter, r *http.Request) {
 		if auth := r.Header.Get("Authorization"); auth != "Bearer test-token" {
 			t.Errorf("unexpected auth header: %s", auth)
 		}
@@ -156,7 +156,7 @@ func TestEngineClientClaimBuildDecodes200(t *testing.T) {
 
 func TestEngineClientClaimBuildReturnsNilOn204(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/claim", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/claim", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	server := httptest.NewServer(mux)
@@ -174,7 +174,7 @@ func TestEngineClientClaimBuildReturnsNilOn204(t *testing.T) {
 
 func TestEngineClientClaimBuildErrorsOn500(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/claim", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/claim", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
 	server := httptest.NewServer(mux)
@@ -190,7 +190,7 @@ func TestEngineClientPostResultSendsBodyAndAuth(t *testing.T) {
 	var gotBody map[string]any
 	var gotAuth string
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/requests/build-1/result", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/requests/build-1/result", func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
 			t.Fatalf("decode body: %v", err)
@@ -215,7 +215,7 @@ func TestEngineClientPostResultSendsBodyAndAuth(t *testing.T) {
 
 func TestEngineClientHeartbeatReportsALostClaim(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"code":"NOT_FOUND"}`, http.StatusNotFound)
 	})
 	server := httptest.NewServer(mux)
@@ -274,7 +274,7 @@ func TestRunBuildKillsTheSkiffWhenTheClaimIsLost(t *testing.T) {
 func TestEngineClientHeartbeatPostsToTheRequestID(t *testing.T) {
 	called := false
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -293,11 +293,11 @@ func TestEngineClientHeartbeatPostsToTheRequestID(t *testing.T) {
 func TestEngineClientCarriesTheClaimantWhenThereIsOne(t *testing.T) {
 	var heartbeatQuery, resultQuery string
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/bosun/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/requests/build-1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		heartbeatQuery = r.URL.RawQuery
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/bosun/requests/build-1/result", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/requests/build-1/result", func(w http.ResponseWriter, r *http.Request) {
 		resultQuery = r.URL.RawQuery
 		w.WriteHeader(http.StatusNoContent)
 	})

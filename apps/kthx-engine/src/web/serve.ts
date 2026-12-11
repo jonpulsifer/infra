@@ -227,6 +227,8 @@ export async function start(
           controlPlane: manifest.controlPlane.hostname,
           tailnet: readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null,
           public: manifest.controlPlane.publicHostname,
+          hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
+          builds: Bun.env.KTHX_BUILDS_HOSTNAME,
           inCluster: inClusterHostnames(Bun.env),
         }),
     websocket: streamWebSocket,

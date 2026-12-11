@@ -7,9 +7,9 @@ import { recordClaimPoll } from '../storage/bosun-poll.ts';
 import { buildOutbox } from '../storage/build-outbox.ts';
 import { bosunUnfencedCalls } from '../telemetry/index.ts';
 
-export const BOSUN_CLAIM_PATH = '/internal/bosun/claim';
-export const BOSUN_HEARTBEAT_PATH = '/internal/bosun/requests/:id/heartbeat';
-export const BOSUN_RESULT_PATH = '/internal/bosun/requests/:id/result';
+export const BOSUN_CLAIM_PATH = '/v1/claim';
+export const BOSUN_HEARTBEAT_PATH = '/v1/requests/:id/heartbeat';
+export const BOSUN_RESULT_PATH = '/v1/requests/:id/result';
 
 export const BOSUN_PATHS = [
   BOSUN_CLAIM_PATH,
@@ -72,10 +72,9 @@ function claimantFromQuery(url: URL, call: string): string | undefined {
 }
 
 function idFromPath(pathname: string): string | null {
-  const match =
-    /^\/internal\/bosun\/requests\/([^/]+)\/(?:heartbeat|result)$/.exec(
-      pathname,
-    );
+  const match = /^\/v1\/requests\/([^/]+)\/(?:heartbeat|result)$/.exec(
+    pathname,
+  );
   return match?.[1] ?? null;
 }
 

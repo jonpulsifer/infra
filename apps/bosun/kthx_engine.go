@@ -67,7 +67,7 @@ func (c *engineClient) ClaimBuild(ctx context.Context, classes []string) (*build
 	ctx, cancel := context.WithTimeout(ctx, claimTimeout)
 	defer cancel()
 	var claim buildClaim
-	status, err := c.do(ctx, http.MethodPost, c.base+"/internal/bosun/claim", map[string]any{"classes": classes}, &claim)
+	status, err := c.do(ctx, http.MethodPost, c.base+"/v1/claim", map[string]any{"classes": classes}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (c *engineClient) ClaimBuild(ctx context.Context, classes []string) (*build
 func (c *engineClient) Heartbeat(ctx context.Context, id, claimant string) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	status, err := c.do(ctx, http.MethodPost, c.base+"/internal/bosun/requests/"+id+"/heartbeat"+claimantQuery(claimant), nil, nil)
+	status, err := c.do(ctx, http.MethodPost, c.base+"/v1/requests/"+id+"/heartbeat"+claimantQuery(claimant), nil, nil)
 	if status == http.StatusNotFound {
 		return fmt.Errorf("%w: %v", errClaimLost, err)
 	}
@@ -90,7 +90,7 @@ func (c *engineClient) Heartbeat(ctx context.Context, id, claimant string) error
 func (c *engineClient) PostResult(ctx context.Context, id, claimant string, res buildResult) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	_, err := c.do(ctx, http.MethodPost, c.base+"/internal/bosun/requests/"+id+"/result"+claimantQuery(claimant), res, nil)
+	_, err := c.do(ctx, http.MethodPost, c.base+"/v1/requests/"+id+"/result"+claimantQuery(claimant), res, nil)
 	return err
 }
 

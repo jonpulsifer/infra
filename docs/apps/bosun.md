@@ -1,5 +1,5 @@
 ---
-title: Bosun
+title: kthx builds
 description: A Go daemon that keeps a warm pool of one-job GitHub Actions runners in Cloud Hypervisor microVMs. No host runs it.
 status: parked
 ---
@@ -29,7 +29,7 @@ With `services.bosun.kthxEngine` set, Bosun also claims [kthx](kthx/built-apps.m
 - `nix/images/hull-*.nix`: the hulls, registered in `nix/hosts/default.nix`.
 - Workflows in `.github/workflows/` that run on a skiff label wait for a runner that does not exist.
 - `nix/secrets/bosun.sops.yaml`: Bosun's key on the GitHub App that Bosun shares with kthx.
-- `terraform/network/cloudflare/kthx-engine.tf`: routes the Bosun build queue, `/internal/bosun/` on `kthx-engine.lolwtf.dev`, to the kthx engine.
+- `terraform/network/cloudflare/kthx-engine.tf`: routes the kthx builds queue at `https://builds.kthx.dev/v1/`, to the kthx engine.
 - `clusters/base/monitoring/grafana-dashboards/bosun.json`: a dashboard on both clusters, with no data.
 
 ## Reference

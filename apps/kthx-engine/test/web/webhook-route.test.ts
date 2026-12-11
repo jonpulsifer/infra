@@ -66,7 +66,7 @@ async function delivery(
   };
   if (options.signed !== false)
     headers['X-Hub-Signature-256'] = await sign(body);
-  return new Request('https://spindrift.example.test/internal/github/webhook', {
+  return new Request('https://spindrift.example.test/github', {
     method: 'POST',
     headers,
     body,
@@ -117,7 +117,7 @@ describe('the route the earlier handler had nowhere to be reached from', () => {
   test('refuses a GET', async () => {
     const response = await post(
       unreachable,
-      new Request('https://spindrift.example.test/internal/github/webhook'),
+      new Request('https://spindrift.example.test/github'),
     );
     expect(response.status).toBe(405);
   });
