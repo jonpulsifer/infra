@@ -148,6 +148,11 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   });
   await threads.add(surface);
   const state = { fallback: false };
+  const voices = [
+    { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+    { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+    { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+  ];
   const api = new WebApi({
     threads,
     rows,
@@ -161,6 +166,8 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     people,
     trustedProxies: opts.trusted ?? LOCAL,
     defaultVoice: () => opts.defaultVoice ?? false,
+    voices,
+    defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
     ...(opts.archive ? { archive: opts.archive } : {}),
     discordCalls: opts.discordCalls,
     clock,
@@ -363,10 +370,12 @@ describe('GET /api/me', () => {
     const r = await rig({ defaultVoice: true });
     const me = await (await r.call('/api/me', { login: KID })).json();
     expect(me.person.voice).toBe(true);
-    expect(me.voiceProfiles).toEqual([
-      { id: 'village-quebecer', label: 'Village Quebecer' },
-      { id: 'newfoundlander', label: 'Newfoundlander' },
+    expect(me.voices).toEqual([
+      { id: 'pvc', label: 'PVC' },
+      { id: 'spuds', label: 'Spuds Oxley' },
+      { id: 'vector', label: 'Vector' },
     ]);
+    expect(me.defaultVoice).toBe('pvc');
   });
 
   test('names the person, the profiles under their ceiling, and their day', async () => {
@@ -1210,6 +1219,12 @@ describe('browser calls', () => {
       surface: r.surface,
       people: registry(),
       trustedProxies: LOCAL,
+      voices: [
+        { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+        { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+        { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+      ],
+      defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
       clock,
       log: new RecordingLog(),
       metrics: r.metrics,
@@ -1217,21 +1232,17 @@ describe('browser calls', () => {
     const server = {
       requestIP: () => ({ address: '127.0.0.1' }),
     } as unknown as Bun.Server<unknown>;
-    const upgrade = (
-      _person: unknown,
-      thread: string,
-      voiceProfile: string | null,
-    ) => Response.json({ thread, voiceProfile });
+    const upgrade = (_person: unknown, thread: string, voice: string | null) =>
+      Response.json({ thread, voice });
     const request = (
       thread: string,
       origin = r.url,
       login = JO,
-      voiceProfile?: string,
+      voice?: string,
     ) => {
       const url = new URL('/talk', r.url);
       if (thread) url.searchParams.set('thread', thread);
-      if (voiceProfile !== undefined)
-        url.searchParams.set('voiceProfile', voiceProfile);
+      if (voice !== undefined) url.searchParams.set('voice', voice);
       return new Request(url, {
         headers: { [LOGIN_HEADER]: login, origin, upgrade: 'websocket' },
       });
@@ -1244,17 +1255,17 @@ describe('browser calls', () => {
     expect(bad?.status).toBe(400);
     expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
     const created = await api.call(
-      request('', r.url, JO, 'newfoundlander'),
+      request('', r.url, JO, 'spuds'),
       server,
       upgrade,
     );
     if (!created) throw new Error('call did not answer');
     expect(created.status).toBe(200);
-    const { thread: id, voiceProfile } = (await created.json()) as {
+    const { thread: id, voice } = (await created.json()) as {
       thread: string;
-      voiceProfile: string;
+      voice: string;
     };
-    expect(voiceProfile).toBe('newfoundlander');
+    expect(voice).toBe('spuds');
     expect((await r.rows.get(threadKey(webRef(id))))?.person).toBe('jo');
     await r.messages.add(id, {
       role: 'user',
@@ -1269,13 +1280,13 @@ describe('browser calls', () => {
     const defaultCall = await api.call(
       request(id),
       server,
-      (_who, thread, profile, history) =>
-        Response.json({ thread, voiceProfile: profile, history }),
+      (_who, thread, selectedVoice, history) =>
+        Response.json({ thread, voice: selectedVoice, history }),
     );
     expect(defaultCall?.status).toBe(200);
     expect(await defaultCall?.json()).toEqual({
       thread: id,
-      voiceProfile: null,
+      voice: null,
       history: [
         { role: 'user', content: 'Check the backups.' },
         { role: 'agent', content: 'The backups are current.' },

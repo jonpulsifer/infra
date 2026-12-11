@@ -68,6 +68,7 @@ type LoadState =
   | { readonly kind: 'failed'; readonly message: string };
 
 type CallView = {
+  readonly mode: 'talk' | 'listen';
   readonly state: CallState;
   readonly transcript: Transcript;
 };
@@ -197,7 +198,7 @@ function MateWorkspace({
   );
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
-  const [voiceProfile, setVoiceProfile] = useState('');
+  const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
@@ -365,11 +366,18 @@ function MateWorkspace({
   const efforts = me.modelEfforts?.[selectedModel] ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : '';
 
-  const selectedVoiceProfile = me.voiceProfiles?.some(
-    ({ id }) => id === voiceProfile,
-  )
-    ? voiceProfile
-    : '';
+  const selectedVoice = me.voices?.some(({ id }) => id === voice)
+    ? voice
+    : (me.defaultVoice ?? '');
+  const voiceOptions = [
+    ...(me.defaultVoice ? [] : [{ value: '', label: 'Default voice' }]),
+    ...(me.voices?.map((v) => ({ value: v.id, label: v.label })) ?? []),
+  ];
+
+  const handleVoiceChange = useCallback((next: string) => {
+    setVoice(next);
+    if (next) callRef.current?.setVoice(next);
+  }, []);
 
   const showFlash = useCallback((message: string) => {
     setFlash(message);
@@ -501,10 +509,10 @@ function MateWorkspace({
     (mode: 'talk' | 'listen' = 'talk') => {
       if (callRef.current) return;
       setFlash(null);
-      setCall({ state: 'connecting', transcript: emptyTranscript });
+      setCall({ mode, state: 'connecting', transcript: emptyTranscript });
       callRef.current = new Call(
         current?.id ?? null,
-        selectedVoiceProfile,
+        selectedVoice,
         {
           onState: (state, reason) => {
             if (state === 'ended') {
@@ -521,6 +529,9 @@ function MateWorkspace({
               onNavigate(`/mate/${encodeURIComponent(message.thread)}`);
               return;
             }
+            if (message.type === 'voice') {
+              setVoice(message.voice);
+            }
             setCall((prev) =>
               prev
                 ? { ...prev, transcript: transcribe(prev.transcript, message) }
@@ -531,7 +542,7 @@ function MateWorkspace({
         mode,
       );
     },
-    [current?.id, selectedVoiceProfile, onNavigate, refreshThreads, showFlash],
+    [current?.id, selectedVoice, onNavigate, refreshThreads, showFlash],
   );
 
   const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
@@ -588,24 +599,18 @@ function MateWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {me.person.voice && (me.voiceProfiles?.length ?? 0) > 0 && (
+              {me.person.voice && !call && (me.voices?.length ?? 0) > 0 && (
                 <OptionSelector
-                  label="Voice profile"
-                  value={selectedVoiceProfile}
+                  label="Voice"
+                  value={selectedVoice}
                   icon={
                     <Mic
                       aria-hidden="true"
                       className="size-3.5 text-muted-foreground"
                     />
                   }
-                  options={[
-                    { value: '', label: 'Default voice' },
-                    ...(me.voiceProfiles?.map((vp) => ({
-                      value: vp.id,
-                      label: vp.label,
-                    })) ?? []),
-                  ]}
-                  onValueChange={setVoiceProfile}
+                  options={voiceOptions}
+                  onValueChange={handleVoiceChange}
                 />
               )}
 
@@ -731,6 +736,10 @@ function MateWorkspace({
             <CallPanel
               state={call.state}
               transcript={call.transcript}
+              voices={me.voices}
+              voice={selectedVoice}
+              canSwitchVoice={me.person.voice && call.mode === 'talk'}
+              onVoiceChange={handleVoiceChange}
               onHangup={() => callRef.current?.hangup()}
             />
           </div>
@@ -843,24 +852,18 @@ function MateWorkspace({
                     </div>
                     {me.person.voice && !call ? (
                       <div className="flex items-center gap-1.5">
-                        {(me.voiceProfiles?.length ?? 0) > 0 && (
+                        {(me.voices?.length ?? 0) > 0 && (
                           <OptionSelector
-                            label="Voice profile"
-                            value={selectedVoiceProfile}
+                            label="Voice"
+                            value={selectedVoice}
                             icon={
                               <Mic
                                 aria-hidden="true"
                                 className="size-3.5 text-muted-foreground"
                               />
                             }
-                            options={[
-                              { value: '', label: 'Default voice' },
-                              ...(me.voiceProfiles?.map((vp) => ({
-                                value: vp.id,
-                                label: vp.label,
-                              })) ?? []),
-                            ]}
-                            onValueChange={setVoiceProfile}
+                            options={voiceOptions}
+                            onValueChange={handleVoiceChange}
                             align="end"
                           />
                         )}

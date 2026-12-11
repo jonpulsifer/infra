@@ -73,6 +73,10 @@ export class NativeSpeech {
     this.mouth.hush();
   }
 
+  setVoiceId(voiceId: string): void {
+    this.mouth.setVoiceId(voiceId);
+  }
+
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;

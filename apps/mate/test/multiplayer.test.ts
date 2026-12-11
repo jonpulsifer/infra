@@ -384,7 +384,7 @@ describe('multiplayer threads backend', () => {
         api: 'https://api.elevenlabs.test',
         keyFile: '/dev/null',
         voiceId: 'voice-1',
-        profileVoiceIds: {},
+        voices: [],
         ttsModel: 'eleven_flash_v2_5',
         connectTimeoutMs: 5_000,
         scribeRedialCap: 1,

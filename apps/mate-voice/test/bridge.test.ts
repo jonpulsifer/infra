@@ -179,6 +179,7 @@ describe('bridge', () => {
   test('with native speech, voices mate and relays the owner and barge-ins over the link', async () => {
     const said: [string, boolean][] = [];
     const announced: string[] = [];
+    const voiceIds: string[] = [];
     let hushes = 0;
     let stopped = 0;
     const sent: FromBridge[] = [];
@@ -212,6 +213,9 @@ describe('bridge', () => {
           hush: () => {
             hushes += 1;
           },
+          setVoiceId: (voiceId: string) => {
+            voiceIds.push(voiceId);
+          },
           stop: () => {
             stopped += 1;
           },
@@ -227,12 +231,17 @@ describe('bridge', () => {
     await bridge.onMessage({ type: 'speak', text: '', final: true });
     await bridge.onMessage({ type: 'announce', text: 'done' });
     await bridge.onMessage({ type: 'stop_playback' });
+    await bridge.onMessage({
+      type: 'set_voice',
+      voiceId: 'NOpBlnGInO9m6vDvFkFC',
+    });
     expect(said).toEqual([
       ['hello ', false],
       ['', true],
     ]);
     expect(announced).toEqual(['done']);
     expect(hushes).toBe(1);
+    expect(voiceIds).toEqual(['NOpBlnGInO9m6vDvFkFC']);
     expect(bridge.unvoicedChars).toBe(0);
     started.onTranscript(OWNER, 'hi there', true);
     started.onTranscript('555555555555555555', 'and me', true);

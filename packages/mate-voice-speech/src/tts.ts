@@ -139,6 +139,7 @@ export class TtsSession {
   private sequence = 0;
   private keepalive: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private voiceId: string;
   readonly counts: TtsCounts = {
     utterances: 0,
     chars: 0,
@@ -149,7 +150,9 @@ export class TtsSession {
     failures: 0,
   };
 
-  constructor(private readonly options: TtsSessionOptions) {}
+  constructor(private readonly options: TtsSessionOptions) {
+    this.voiceId = options.voiceId;
+  }
 
   private get dialogue(): boolean {
     return (
@@ -212,6 +215,19 @@ export class TtsSession {
     this.voicing.clear();
   }
 
+  setVoiceId(voiceId: string): void {
+    if (this.stopped || !voiceId || voiceId === this.voiceId) return;
+    this.voiceId = voiceId;
+    this.hush();
+    if (!this.dialogue && this.socket) {
+      const socket = this.socket;
+      this.socket = null;
+      this.clearKeepalive();
+      this.contexts.clear();
+      socket.close(1000, 'voice switch');
+    }
+  }
+
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
@@ -267,7 +283,7 @@ export class TtsSession {
         this.dialogue
           ? {
               context_id: utterance.id,
-              inputs: [{ text, voice_id: this.options.voiceId }],
+              inputs: [{ text, voice_id: this.voiceId }],
             }
           : { context_id: utterance.id, text },
       ),
@@ -284,7 +300,7 @@ export class TtsSession {
         this.dialogue
           ? {
               context_id: id,
-              voices: [this.options.voiceId],
+              voices: [this.voiceId],
               voice_settings: this.dialogueSettings(),
             }
           : {
@@ -336,7 +352,7 @@ export class TtsSession {
     let socket: SpeechSocket;
     try {
       socket = this.options.connect(
-        ttsUrl(this.options.api, this.options.voiceId, this.options.modelId),
+        ttsUrl(this.options.api, this.voiceId, this.options.modelId),
         { 'xi-api-key': key },
       );
     } catch (error) {

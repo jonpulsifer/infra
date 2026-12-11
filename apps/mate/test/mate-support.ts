@@ -106,6 +106,7 @@ export function mateConfig(overrides: ConfigOverrides = {}): Config {
       timeoutMs: 20_000,
       fillerMs: 1_200,
       speechEngineKeySha256: null,
+      voices: [],
       web: null,
     },
     brain: {

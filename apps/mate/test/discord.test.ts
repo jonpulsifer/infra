@@ -34,6 +34,7 @@ import type {
 } from '../src/surface.ts';
 import { threadKey } from '../src/surface.ts';
 import { Voice } from '../src/voice.ts';
+import type { VoiceOption } from '../src/voices.ts';
 import {
   FakeClock,
   FakeDiscord,
@@ -327,6 +328,7 @@ async function listening(
     commands?: string[];
     failCommands?: Error;
     extraGuild?: boolean;
+    voices?: readonly VoiceOption[];
   } = {},
 ) {
   const gateway = new FakeGateway();
@@ -344,6 +346,7 @@ async function listening(
     gateway: { send: async () => {} },
     clock,
     log,
+    voices: options.voices,
     post: async (channelId, line) => {
       await discord.createMessage(channelId, { content: line });
     },
@@ -375,6 +378,7 @@ async function listening(
     clock,
     log,
     voice,
+    voices: options.voices,
   });
   await listener.start(inbox);
   const ready = async () => {
@@ -488,7 +492,9 @@ describe('the gateway listener', () => {
     await settle();
     expect(inbox.surfaceNames).toEqual(['discord']);
     expect(inbox.surfaces[0]?.me).toBe(BOT);
-    expect(guildCommands).toEqual([['join', 'leave', 'voice-transcript']]);
+    expect(guildCommands).toEqual([
+      ['join', 'leave', 'voice', 'voice-transcript'],
+    ]);
     expect(log.of('ready')[0]?.fields).toMatchObject({
       how: 'resumed',
       userId: BOT,
@@ -717,7 +723,9 @@ describe('the voice commands', () => {
   test('are registered as guild commands at every READY', async () => {
     const { guildCommands, ready } = await listening();
     await ready();
-    expect(guildCommands).toEqual([['join', 'leave', 'voice-transcript']]);
+    expect(guildCommands).toEqual([
+      ['join', 'leave', 'voice', 'voice-transcript'],
+    ]);
   });
 
   test('the owner can select a voice channel on a configured second server without opening a text thread', async () => {
@@ -798,6 +806,67 @@ describe('the voice commands', () => {
       'Voice transcripts are copied to the home call thread.',
       'Voice transcripts are not copied.',
     ]);
+  });
+
+  test('/voice and /join voice: select configured voices for the owner only', async () => {
+    const voices = [
+      { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+      { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+      { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+    ];
+    const voiced = await listening({ voices });
+    await voiced.ready();
+    await bridged(voiced.voice);
+    voiced.gateway.dispatch(
+      GatewayDispatchEvents.InteractionCreate,
+      slash('voice', 'stranger'),
+    );
+    voiced.gateway.dispatch(
+      GatewayDispatchEvents.InteractionCreate,
+      slash('voice', OWNER),
+    );
+    voiced.gateway.dispatch(GatewayDispatchEvents.InteractionCreate, {
+      ...slash('voice', OWNER),
+      data: {
+        name: 'voice',
+        options: [
+          {
+            type: ApplicationCommandOptionType.String,
+            name: 'name',
+            value: 'spuds',
+          },
+        ],
+      },
+    });
+    voiced.gateway.dispatch(GatewayDispatchEvents.InteractionCreate, {
+      ...slash('join', OWNER),
+      data: {
+        name: 'join',
+        options: [
+          {
+            type: ApplicationCommandOptionType.Channel,
+            name: 'channel',
+            value: VOICE_CHANNEL,
+          },
+          {
+            type: ApplicationCommandOptionType.String,
+            name: 'voice',
+            value: 'vector',
+          },
+        ],
+        resolved: {
+          channels: { [VOICE_CHANNEL]: { type: ChannelType.GuildVoice } },
+        },
+      },
+    });
+    await settle();
+    expect(voiced.discord.whispers.map((w) => w.line)).toEqual([
+      'voice is for the owner',
+      'Current voice: PVC (pvc). Available: PVC (pvc), Spuds Oxley (spuds), Vector (vector).',
+      'Voice switched to Spuds Oxley.',
+      'on my way',
+    ]);
+    expect(voiced.voice.currentVoiceId()).toBe('NoiYxL9g25M4orC8Q0ls');
   });
 
   test('/join refuses a non-owner, and the owner outside a voice channel', async () => {

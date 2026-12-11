@@ -18,6 +18,7 @@ import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import { recallTools } from './recall.ts';
 import type { ThreadState } from './threads.ts';
+import { formatVoiceList, resolveVoice, type VoiceOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 
 export const START_TASK_TOOL = 'start_task';
@@ -28,6 +29,7 @@ export const ROLL_OR_PICK_TOOL = 'roll_or_pick';
 export const SET_TIMER_TOOL = 'set_timer';
 export const CANCEL_TIMER_TOOL = 'cancel_timer';
 export const GITHUB_PR_STATUS_TOOL = 'github_pr_status';
+export const SWITCH_VOICE_TOOL = 'switch_voice';
 export const VOICE_TOOL_OUTPUT_MAX = 3_000;
 export const MAX_VOICE_TIMERS = 5;
 
@@ -71,6 +73,9 @@ export interface VoiceWork {
   github?: RepoReader | null;
   leetify?: LeetifyClient | null;
   timers?: VoiceTimers | null;
+  voices?: readonly VoiceOption[];
+  defaultVoiceId?: string;
+  switchVoice?: (voice: VoiceOption) => Promise<string> | string;
 }
 
 export interface VoiceToolContext {
@@ -429,6 +434,33 @@ async function readPullStatus(
   return `PR #${pr} "${title}" (${tag}): ${bits.join(', ')}.`;
 }
 
+export function switchVoiceTool(
+  voices: readonly VoiceOption[],
+  switchVoice: (voice: VoiceOption) => Promise<string> | string,
+  defaultVoiceId?: string,
+): VoiceTool {
+  const parameters = Type.Object({
+    voice: Type.String({
+      description: `Voice name or id to switch to: ${voices.map((v) => v.id).join(', ')}.`,
+    }),
+  });
+  const tool: VoiceTool<typeof parameters> = {
+    name: SWITCH_VOICE_TOOL,
+    description: `Switch the speaking voice immediately for this call. Available voices: ${formatVoiceList(voices)}. Call this right away whenever anyone asks to switch voices, change voices, or speak as one of these voices.`,
+    parameters,
+    sideEffect: true,
+    scope: 'room',
+    execute: async ({ voice }) => {
+      const found = resolveVoice(voices, voice, defaultVoiceId);
+      if (!found) {
+        return `Unknown voice "${voice.trim()}". Available voices: ${formatVoiceList(voices)}.`;
+      }
+      return await switchVoice(found);
+    },
+  };
+  return tool as VoiceTool;
+}
+
 export function voiceTools(
   work: VoiceWork,
   context: VoiceToolContext,
@@ -594,6 +626,12 @@ export function voiceTools(
       execute: async ({ label }) => timers.cancel(label),
     };
     tools.push(setTimer as VoiceTool, cancelTimer as VoiceTool);
+  }
+
+  if (work.voices && work.voices.length > 0 && work.switchVoice) {
+    tools.push(
+      switchVoiceTool(work.voices, work.switchVoice, work.defaultVoiceId),
+    );
   }
 
   if (work.github) {

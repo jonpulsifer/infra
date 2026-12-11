@@ -732,6 +732,7 @@ describe('a mention', () => {
         keyFile: '/nonexistent/key',
         model: 'eleven_realtime_v1_max',
         voiceId: 'OwnerVoice00001',
+        voices: [],
         connectTimeoutMs: 50,
         maxDurationSecs: 3_600,
       },
@@ -1008,6 +1009,7 @@ describe('a mention', () => {
         keyFile: '/nonexistent/key',
         model: 'eleven_realtime_v1_max',
         voiceId: 'OwnerVoice00001',
+        voices: [],
         connectTimeoutMs: 50,
         maxDurationSecs: 3_600,
       },
@@ -1209,6 +1211,7 @@ describe('a mention', () => {
         keyFile: '/nonexistent/key',
         model: 'eleven_realtime_v1_max',
         voiceId: 'OwnerVoice00001',
+        voices: [],
         connectTimeoutMs: 50,
         maxDurationSecs: 3_600,
       },
@@ -1352,6 +1355,7 @@ describe('a mention', () => {
         keyFile: '/nonexistent/key',
         model: 'eleven_realtime_v1_max',
         voiceId: 'OwnerVoice00001',
+        voices: [],
         connectTimeoutMs: 50,
         maxDurationSecs: 3_600,
       },
@@ -1523,6 +1527,7 @@ describe('a mention', () => {
         keyFile: '/nonexistent/key',
         model: 'eleven_realtime_v1_max',
         voiceId: 'OwnerVoice00001',
+        voices: [],
         connectTimeoutMs: 50,
         maxDurationSecs: 3_600,
       },
@@ -1624,5 +1629,178 @@ describe('a mention', () => {
     );
     expect(updates[0]?.session.tools).toBeUndefined();
     expect(updates[0]?.session.audio).toBeUndefined();
+  });
+
+  test('switches voice live mid-call in Discord Realtime via switch_voice tool without dropping tasks or triggering reconnect', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-06T16:00:00Z'));
+    const log = new RecordingLog();
+    const rtSockets: {
+      sent: Record<string, unknown>[];
+      readyState: number;
+      onopen: ((e: Event) => void) | null;
+      onmessage: ((e: MessageEvent) => void) | null;
+      onclose: ((e: CloseEvent) => void) | null;
+      onerror: ((e: Event) => void) | null;
+      send: (t: string) => void;
+      close: (code?: number, reason?: string) => void;
+      open: () => void;
+      receive: (m: Record<string, unknown>) => void;
+    }[] = [];
+    const posted: string[] = [];
+    const noTimer = (() => 0) as unknown as typeof setTimeout;
+    const voice = new Voice({
+      guildId: GUILD,
+      allowedUserIds: new Set([OWNER]),
+      allowedChannelIds: new Set([TEXT]),
+      gateway: { send: async () => {} },
+      clock,
+      log,
+      post: async (_channel, line) => {
+        posted.push(line);
+      },
+      ownerName: () => 'Jon',
+      voices: [
+        { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+        { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+        { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+      ],
+      realtime: {
+        api: 'https://api.test',
+        keyFile: '/nonexistent/key',
+        model: 'eleven_realtime_v1_max',
+        voiceId: 'WxSn1mAg3IRQM6KmJoAQ',
+        voices: [
+          { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
+          {
+            id: 'spuds',
+            label: 'Spuds Oxley',
+            voiceId: 'NOpBlnGInO9m6vDvFkFC',
+          },
+          { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+        ],
+        connectTimeoutMs: 50,
+        maxDurationSecs: 3_600,
+      },
+      realtimeReadKey: async () => 'rt-key',
+      realtimeConnect: () => {
+        const socket = {
+          readyState: 0,
+          sent: [] as Record<string, unknown>[],
+          onopen: null as ((e: Event) => void) | null,
+          onmessage: null as ((e: MessageEvent) => void) | null,
+          onclose: null as ((e: CloseEvent) => void) | null,
+          onerror: null as ((e: Event) => void) | null,
+          send(t: string) {
+            this.sent.push(JSON.parse(t));
+          },
+          close(code?: number, reason?: string) {
+            this.readyState = 3;
+            this.onclose?.({
+              code: code ?? 1000,
+              reason: reason ?? '',
+            } as CloseEvent);
+          },
+          open() {
+            this.readyState = 1;
+            this.onopen?.({} as Event);
+          },
+          receive(m: Record<string, unknown>) {
+            this.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
+          },
+        };
+        rtSockets.push(socket);
+        queueMicrotask(() => socket.open());
+        return socket as unknown as SpeechSocket;
+      },
+      realtimeTimers: {
+        setTimer: noTimer,
+        clearTimer: (() => {}) as typeof clearTimeout,
+        setTicker: noTimer as unknown as typeof setInterval,
+        clearTicker: (() => {}) as typeof clearInterval,
+      },
+    });
+    const bridgeSocket = new FakeSocket();
+    bridgeSocket.sendBinary = () => {};
+    voice.attach(bridgeSocket);
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'ready',
+        protocol: 1,
+        version: '0.1.0',
+        realtime: true,
+      }),
+    );
+    voice.onGuildCreate([{ user_id: OWNER, channel_id: VOICE } as never]);
+    await voice.join(OWNER, TEXT);
+    await voice.receive(
+      bridgeSocket,
+      JSON.stringify({
+        type: 'state',
+        call: {
+          guildId: GUILD,
+          channelId: VOICE,
+          ownerId: OWNER,
+          status: 'ready',
+          ownerFrames: 0,
+          resubscribes: 0,
+          rejoins: 0,
+          realtime: true,
+        },
+      }),
+    );
+    await Bun.sleep(10);
+    expect(rtSockets).toHaveLength(1);
+    const first = rtSockets[0]!;
+    first.receive({ type: 'session.created' });
+    first.receive({ type: 'session.updated' });
+
+    first.receive({ type: 'input_audio_buffer.committed', item_id: 'u1' });
+    first.receive({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'u1',
+      transcript: 'switch to spuds oxley',
+    });
+    first.receive({ type: 'response.created' });
+    first.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c1',
+      name: 'switch_voice',
+      arguments: JSON.stringify({ voice: 'spuds' }),
+    });
+    first.receive({ type: 'response.done', response: { status: 'completed' } });
+    await Bun.sleep(10);
+
+    expect(rtSockets).toHaveLength(2);
+    expect(first.readyState).toBe(3);
+    expect(bridgeSocket.types()).toContain('stop_playback');
+    expect(posted.filter((line) => line.includes('disconnected'))).toEqual([]);
+
+    const second = rtSockets[1]!;
+    second.receive({ type: 'session.created' });
+    expect(second.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
+      },
+    });
+    expect(
+      (second.sent[0] as { session?: { instructions?: string } }).session
+        ?.instructions,
+    ).toContain('(current voice: Spuds Oxley)');
+    second.receive({ type: 'session.updated' });
+    expect(second.sent).toContainEqual({
+      type: 'conversation.item.create',
+      item: {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: 'switch to spuds oxley' }],
+      },
+    });
+    expect(second.sent.at(-1)).toEqual({ type: 'response.create' });
+    expect(voice.voiceCommand('vector')).toBe('Voice switched to Vector.');
+    await Bun.sleep(10);
+    expect(rtSockets).toHaveLength(3);
+    expect(voice.currentVoiceId()).toBe('NoiYxL9g25M4orC8Q0ls');
   });
 });

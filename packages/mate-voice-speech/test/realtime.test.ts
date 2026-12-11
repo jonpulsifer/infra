@@ -733,4 +733,68 @@ describe('RealtimeSession', () => {
     expect(playback.stops).toBe(1);
     session.stop();
   });
+
+  test('onToolBatchDone returning true suppresses old-socket function_call_output and response.create', async () => {
+    const sockets: FakeSocket[] = [];
+    const playback = new FakePlayback();
+    const batches: { name: string; output: string; isError: boolean }[][] = [];
+    const session = new RealtimeSession({
+      api: 'https://api.test',
+      model: 'eleven_realtime_v1_max',
+      voiceId: 'voice123456',
+      instructions: 'Be brief.',
+      readKey: async () => 'k',
+      connect: (url, headers) => {
+        const socket = new FakeSocket(url, headers);
+        sockets.push(socket);
+        return socket as unknown as SpeechSocket;
+      },
+      playback,
+      log: quiet,
+      connectTimeoutMs: 50,
+      setTimer: noTimer,
+      clearTimer: noClear,
+      setTicker: noTimer as unknown as typeof setInterval,
+      clearTicker: noClear as unknown as typeof clearInterval,
+      onToolCall: async (name) => `${name}:ok`,
+      onToolBatchDone: (results) => {
+        batches.push(
+          results.map(({ name, output, isError }) => ({
+            name,
+            output,
+            isError,
+          })),
+        );
+        return true;
+      },
+      onEnd: () => {},
+    });
+
+    await session.start();
+    const socket = sockets[0]!;
+    socket.open();
+    socket.receive({ type: 'session.created' });
+    socket.receive({ type: 'session.updated' });
+    socket.sent.length = 0;
+
+    socket.receive({ type: 'response.created' });
+    socket.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c1',
+      name: 'switch_voice',
+      arguments: '{"voice":"spuds"}',
+    });
+    socket.receive({
+      type: 'response.done',
+      response: { status: 'completed' },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(batches).toEqual([
+      [{ name: 'switch_voice', output: 'switch_voice:ok', isError: false }],
+    ]);
+    expect(socket.sent).toEqual([]);
+    session.stop();
+  });
 });

@@ -199,6 +199,8 @@ spec:
               value: /var/run/mate/elevenlabs/key
             - name: MATE_WEB_VOICE_ID
               value: WxSn1mAg3IRQM6KmJoAQ
+            - name: MATE_VOICES
+              value: pvc:PVC=WxSn1mAg3IRQM6KmJoAQ,spuds:Spuds Oxley=NOpBlnGInO9m6vDvFkFC,vector:Vector=NoiYxL9g25M4orC8Q0ls
             - name: MATE_LEETIFY_KEY_FILE
               value: /var/run/mate/leetify/key
             - name: TMPDIR

@@ -43,6 +43,7 @@ import {
   withAttachments,
 } from './surface.ts';
 import { refusalLine, type Voice, voiceCommand } from './voice.ts';
+import type { VoiceOption } from './voices.ts';
 
 export type StopRow = APIActionRowComponent<APIButtonComponentWithCustomId>;
 
@@ -574,6 +575,7 @@ export interface DiscordListenerOptions {
   voice?: Voice;
   voiceGuildIds?: ReadonlySet<string>;
   ownerId?: string;
+  voices?: readonly VoiceOption[];
 }
 
 export function discordListener(
@@ -662,6 +664,7 @@ export function discordListener(
             who.applicationId,
             id,
             log,
+            options.voices ?? voice?.availableVoices(),
           ).catch((error) => {
             log.warn('guild command registration failed', {
               guildId: id,
@@ -808,7 +811,12 @@ export function discordListener(
       if (!delivering) return;
       if (data.type === InteractionType.ApplicationCommand) {
         const name = data.data.name;
-        if (name !== 'join' && name !== 'leave' && name !== 'voice-transcript')
+        if (
+          name !== 'join' &&
+          name !== 'leave' &&
+          name !== 'voice' &&
+          name !== 'voice-transcript'
+        )
           return;
         const userId = data.member?.user.id ?? data.user?.id;
         const answer = (line: string) =>
@@ -841,6 +849,37 @@ export function discordListener(
               : refusalLine('bridge_not_ready'),
           );
           return;
+        }
+        if (name === 'voice') {
+          const voiceArg = args?.find(
+            (arg) =>
+              arg.name === 'name' &&
+              arg.type === ApplicationCommandOptionType.String,
+          );
+          void answer(
+            voice
+              ? voice.voiceCommand(
+                  voiceArg?.type === ApplicationCommandOptionType.String
+                    ? voiceArg.value
+                    : undefined,
+                )
+              : refusalLine('bridge_not_ready'),
+          );
+          return;
+        }
+        if (name === 'join') {
+          const voiceArg = args?.find(
+            (arg) =>
+              arg.name === 'voice' &&
+              arg.type === ApplicationCommandOptionType.String,
+          );
+          if (voiceArg?.type === ApplicationCommandOptionType.String && voice) {
+            const selected = voice.selectVoice(voiceArg.value);
+            if (!selected.ok) {
+              void answer(selected.message);
+              return;
+            }
+          }
         }
         const target = args?.find((arg) => arg.name === 'channel');
         if (

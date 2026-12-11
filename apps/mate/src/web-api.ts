@@ -42,11 +42,7 @@ import type {
 } from './thread-store.ts';
 import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
-import {
-  isVoiceProfile,
-  VOICE_PROFILES,
-  type VoiceProfile,
-} from './voice-profiles.ts';
+import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
 import { type WebEvent, WebSurface, webRef } from './web.ts';
 import { type AdminControl, AdminError } from './web-admin.ts';
@@ -121,6 +117,8 @@ export interface WebApiDeps extends WebCore {
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly pingMs?: number;
   readonly defaultVoice?: () => boolean;
+  readonly voices?: readonly VoiceOption[];
+  readonly defaultVoiceId?: string | null;
   readonly archive?: WebArchive;
   readonly webCalls?: WebCalls | null;
 }
@@ -690,6 +688,8 @@ export class WebApi {
   private async me(person: PersonEntry): Promise<Response> {
     const { rows, clock } = this.deps;
     const defaultVoice = this.deps.defaultVoice?.() === true;
+    const voices = this.deps.voices ?? [];
+    const defaultVoiceId = person.voiceId ?? this.deps.defaultVoiceId ?? '';
     return json({
       person: {
         id: person.id,
@@ -698,11 +698,10 @@ export class WebApi {
         voice: person.voiceId !== null || defaultVoice,
         admin: this.deps.admin?.isAdmin(person) ?? false,
       },
-      ...(defaultVoice
+      ...(defaultVoice && voices.length > 0
         ? {
-            voiceProfiles: Object.entries(VOICE_PROFILES).map(
-              ([id, { label }]) => ({ id, label }),
-            ),
+            voices: voices.map(({ id, label }) => ({ id, label })),
+            defaultVoice: voiceIdToOption(voices, defaultVoiceId)?.id ?? null,
           }
         : {}),
       profiles: profilesFor(person, this.profiles),
@@ -1206,7 +1205,7 @@ export class WebApi {
     upgrade: (
       person: PersonEntry,
       thread: string,
-      voiceProfile: VoiceProfile | null,
+      voice: string | null,
       history: readonly Turn[],
       mode: CallMode,
     ) => Response | undefined,
@@ -1222,9 +1221,13 @@ export class WebApi {
     if (!fromMate(request)) return failed(403, 'a call must come from mate');
     try {
       const params = new URL(request.url).searchParams;
-      const voiceProfile = params.get('voiceProfile');
-      if (voiceProfile !== null && !isVoiceProfile(voiceProfile))
-        return failed(400, 'invalid voice profile');
+      const rawVoice = params.get('voice');
+      let voice: string | null = null;
+      if (rawVoice !== null) {
+        const found = findVoiceById(this.deps.voices ?? [], rawVoice);
+        if (!found) return failed(400, 'invalid voice');
+        voice = found.id;
+      }
       const modeParam = params.get('mode');
       const mode: CallMode = modeParam === 'listen' ? 'listen' : 'talk';
       const raw = params.get('thread');
@@ -1258,7 +1261,7 @@ export class WebApi {
               content: line.text.slice(0, 1_500),
             }))
         : [];
-      return upgrade(who, thread, voiceProfile, history, mode);
+      return upgrade(who, thread, voice, history, mode);
     } catch (error) {
       if (error instanceof Refusal) return failed(error.status, error.message);
       this.deps.log.warn('a web call failed', {
@@ -1815,6 +1818,8 @@ export function webSide(options: WebSideOptions): WebSide {
         metrics,
         webCalls: handlers.calls,
         defaultVoice: () => handlers.available(),
+        voices: options.voice?.voices ?? [],
+        defaultVoiceId: options.voice?.voiceId ?? null,
         ...(options.archive ? { archive: options.archive } : {}),
       });
       active = handlers.calls;
@@ -1839,13 +1844,13 @@ export function webSide(options: WebSideOptions): WebSide {
                   ? api.call(
                       request,
                       served,
-                      (person, thread, voiceProfile, history, mode) =>
+                      (person, thread, voice, history, mode) =>
                         handlers.upgrade(
                           request,
                           served,
                           person,
                           thread,
-                          voiceProfile,
+                          voice,
                           history,
                           mode,
                         ),

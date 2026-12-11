@@ -18,7 +18,11 @@ const CONFIG: WebVoiceConfig = {
   api: 'https://api.test',
   keyFile: '/nonexistent/key',
   voiceId: 'DefaultVoice0001',
-  profileVoiceIds: { newfoundlander: 'NewfoundlandVoice01' },
+  voices: [
+    { id: 'pvc', label: 'PVC', voiceId: 'DefaultVoice0001' },
+    { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
+    { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
+  ],
   ttsModel: 'eleven_v4_turbo',
   connectTimeoutMs: 50,
   scribeRedialCap: 0,
@@ -184,31 +188,28 @@ describe('a browser call', () => {
   });
 
   test.each([
-    ['newfoundlander', 'NewfoundlandVoice01'],
-    ['village-quebecer', BEN.voiceId],
+    ['spuds', 'NOpBlnGInO9m6vDvFkFC'],
+    ['vector', 'NoiYxL9g25M4orC8Q0ls'],
     [null, BEN.voiceId],
-  ] as const)(
-    'voice profile %s selects audio voice %s',
-    async (voiceProfile, voiceId) => {
-      const h = harness();
-      h.calls.open({
-        person: BEN,
-        thread: 't-ben',
-        socket: new Browser(),
-        voiceProfile,
-        work: null,
-        transcript: () => {},
-      });
-      await settle();
-      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
-      await settle();
-      expect(h.tts()?.sent).toContainEqual(
-        expect.objectContaining({
-          inputs: [{ text: 'Sure. ', voice_id: voiceId }],
-        }),
-      );
-    },
-  );
+  ] as const)('voice %s selects audio voice %s', async (voice, voiceId) => {
+    const h = harness();
+    h.calls.open({
+      person: BEN,
+      thread: 't-ben',
+      socket: new Browser(),
+      voice,
+      work: null,
+      transcript: () => {},
+    });
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    expect(h.tts()?.sent).toContainEqual(
+      expect.objectContaining({
+        inputs: [{ text: 'Sure. ', voice_id: voiceId }],
+      }),
+    );
+  });
 
   test('words over mate hush the browser and the voice, and the call keeps only what was voiced', async () => {
     let release = () => {};
@@ -252,53 +253,46 @@ describe('a browser call', () => {
     expect(call.counts.bargeIns).toBe(0);
   });
 
-  test.each([
-    [null, 'plain spoken English'],
-    ['village-quebecer', 'Never switch to a fully French sentence or reply'],
-    ['newfoundlander', 'hooks in your line'],
-  ] as const)(
-    'the lane gets voice profile %s and retains the thread’s tools',
-    async (voiceProfile, direction) => {
-      const seen: { tools: string[]; prompt?: string }[] = [];
-      const h = harness({
-        async *reply(_turns, _signal, _id, tools = [], say = {}) {
-          seen.push({
-            tools: tools.map((tool) => tool.name),
-            ...(say.prompt ? { prompt: say.prompt } : {}),
-          });
-          yield 'Okay. ';
-        },
-      });
-      const browser = new Browser();
-      h.calls.open({
-        person: ANNA,
-        thread: 't-anna',
-        socket: browser,
-        voiceProfile,
-        work: {
-          startTask: async () => 't-anna',
-          threadState: () => 'idle',
-          recall: null,
-          now: () => h.clock.now(),
-        },
-        transcript: () => {},
-      });
-      await settle();
-      h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
-      await settle();
-      expect(seen[0]?.tools).toEqual([
-        'start_task',
-        'task_status',
-        'current_time',
-        'roll_or_pick',
-        'set_timer',
-        'cancel_timer',
-      ]);
-      expect(seen[0]?.prompt).toContain('browser voice call with Anna');
-      expect(seen[0]?.prompt).toContain(direction);
-      if (!voiceProfile) expect(seen[0]?.prompt).not.toContain('playful');
-    },
-  );
+  test('the lane receives the thread tools including switch_voice', async () => {
+    const seen: { tools: string[]; prompt?: string }[] = [];
+    const h = harness({
+      async *reply(_turns, _signal, _id, tools = [], say = {}) {
+        seen.push({
+          tools: tools.map((tool) => tool.name),
+          ...(say.prompt ? { prompt: say.prompt } : {}),
+        });
+        yield 'Okay. ';
+      },
+    });
+    const browser = new Browser();
+    h.calls.open({
+      person: ANNA,
+      thread: 't-anna',
+      socket: browser,
+      voice: 'spuds',
+      work: {
+        startTask: async () => 't-anna',
+        threadState: () => 'idle',
+        recall: null,
+        now: () => h.clock.now(),
+      },
+      transcript: () => {},
+    });
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    expect(seen[0]?.tools).toEqual([
+      'start_task',
+      'task_status',
+      'current_time',
+      'roll_or_pick',
+      'set_timer',
+      'cancel_timer',
+      'switch_voice',
+    ]);
+    expect(seen[0]?.prompt).toContain('browser voice call with Anna');
+    expect(seen[0]?.prompt).toContain('plain spoken English');
+  });
 
   test('a restarted call on the same thread hears the exact pending task result', async () => {
     let round = 0;
@@ -483,7 +477,7 @@ describe('the /talk handlers', () => {
       },
       ANNA,
       't-anna',
-      'village-quebecer',
+      'spuds',
     );
     expect(answer).toBeUndefined();
     expect(handlers.available()).toBe(true);
@@ -491,7 +485,7 @@ describe('the /talk handlers', () => {
       kind: 'talk',
       person: ANNA,
       thread: 't-anna',
-      voiceProfile: 'village-quebecer',
+      voice: 'spuds',
     });
     const sent: (string | Uint8Array)[] = [];
     let closed: string | null = null;
@@ -504,6 +498,9 @@ describe('the /talk handlers', () => {
     };
     handlers.websocket.open?.(ws as never);
     expect(sent[0]).toBe(JSON.stringify({ type: 'ready', thread: 't-anna' }));
+    expect(sent[1]).toBe(
+      JSON.stringify({ type: 'voice', voice: 'spuds', label: 'Spuds Oxley' }),
+    );
     handlers.websocket.message(ws as never, '{"type":"hangup"}');
     expect(closed as string | null).toBe('hangup');
     handlers.websocket.close?.(ws as never, 1000, 'hangup');
@@ -545,7 +542,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
     const call = calls.open({
       person: BEN,
       thread: 't-ben',
-      voiceProfile: 'newfoundlander',
+      voice: 'spuds',
       history: [
         { role: 'user', content: 'earlier question' },
         { role: 'agent', content: 'earlier answer' },
@@ -574,7 +571,7 @@ describe('a browser call on ElevenLabs Realtime', () => {
       type: 'session.update',
       session: {
         model: 'eleven_realtime_v1_max',
-        audio: { output: { voice: 'NewfoundlandVoice01' } },
+        audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
       },
     });
     rt.receive({ type: 'session.updated' });
@@ -762,19 +759,197 @@ describe('a browser call on ElevenLabs Realtime', () => {
     call.end('hangup');
   });
 
-  test('webVoicePrompt applies custom persona when no preset voice profile is chosen, and keeps preset direction otherwise', () => {
-    const custom = webVoicePrompt('Jon', null, true, {
+  test('webVoicePrompt includes custom persona and active voice label when set', () => {
+    const custom = webVoicePrompt('Jon', true, {
       nowMs: Date.parse('2026-12-06T16:00:00Z'),
       persona: 'Speak like a dry field engineer.',
+      voiceLabel: 'Spuds Oxley',
     });
     expect(custom).toContain('Speak like a dry field engineer.');
+    expect(custom).toContain('(current voice: Spuds Oxley)');
     expect(custom).toContain('call start_task immediately');
+  });
 
-    const preset = webVoicePrompt('Jon', 'newfoundlander', true, {
-      nowMs: Date.parse('2026-12-06T16:00:00Z'),
-      persona: 'Speak like a dry field engineer.',
+  test('switches voice live mid-call via switch_voice tool (with compound tool results) and browser set_voice', async () => {
+    const clock = new FakeClock(Date.parse('2026-12-06T16:00:00Z'));
+    const log = new RecordingLog();
+    const sockets: FakeSpeechSocket[] = [];
+    const noTimer = (() => 0) as unknown as typeof setTimeout;
+    const calls = new WebCalls({
+      config: {
+        ...CONFIG,
+        realtime: { model: 'eleven_realtime_v1_max', maxDurationSecs: 3_600 },
+      },
+      clock,
+      log,
+      readKey: async () => 'rt-key',
+      connect: (url) => {
+        const socket = new FakeSpeechSocket(url);
+        sockets.push(socket);
+        queueMicrotask(() => socket.open());
+        return socket as unknown as SpeechSocket;
+      },
+      timers: {
+        setTimer: noTimer,
+        clearTimer: (() => {}) as typeof clearTimeout,
+        setTicker: noTimer as unknown as typeof setInterval,
+        clearTicker: (() => {}) as typeof clearInterval,
+      },
     });
-    expect(preset).not.toContain('Speak like a dry field engineer.');
-    expect(preset).toContain('Newfoundland');
+    const browser = new Browser();
+    const call = calls.open({
+      person: ANNA,
+      thread: 't-switch',
+      voice: 'pvc',
+      socket: browser,
+      work: {
+        threadState: () => 'idle',
+        recall: null,
+        now: () => clock.now(),
+      },
+      transcript: () => {},
+    });
+
+    await settle();
+    expect(sockets).toHaveLength(1);
+    const first = sockets[0]!;
+    first.receive({ type: 'session.created' });
+    first.receive({ type: 'session.updated' });
+    expect(browser.of('voice')).toEqual([
+      { type: 'voice', voice: 'pvc', label: 'PVC' },
+    ]);
+
+    first.receive({ type: 'input_audio_buffer.committed', item_id: 'u1' });
+    first.receive({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'u1',
+      transcript: 'switch to spuds and tell me the time',
+    });
+    first.receive({ type: 'response.created' });
+    first.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c1',
+      name: 'switch_voice',
+      arguments: JSON.stringify({ voice: 'spuds' }),
+    });
+    first.receive({
+      type: 'response.function_call_arguments.done',
+      call_id: 'c2',
+      name: 'current_time',
+      arguments: '{}',
+    });
+    first.receive({ type: 'response.done', response: { status: 'completed' } });
+    await settle();
+
+    expect(call.open).toBe(true);
+    expect(sockets).toHaveLength(2);
+    expect(first.readyState).toBe(3);
+    expect(browser.of('hush').length).toBeGreaterThanOrEqual(1);
+    expect(browser.of('voice').at(-1)).toEqual({
+      type: 'voice',
+      voice: 'spuds',
+      label: 'Spuds Oxley',
+    });
+
+    const second = sockets[1]!;
+    second.receive({ type: 'session.created' });
+    expect(second.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        audio: { output: { voice: 'NOpBlnGInO9m6vDvFkFC' } },
+      },
+    });
+    expect(
+      (second.sent[0] as { session?: { instructions?: string } }).session
+        ?.instructions,
+    ).toContain('(current voice: Spuds Oxley)');
+    second.receive({ type: 'session.updated' });
+    expect(second.sent).toContainEqual({
+      type: 'conversation.item.create',
+      item: {
+        type: 'message',
+        role: 'user',
+        content: [
+          {
+            type: 'input_text',
+            text: 'switch to spuds and tell me the time',
+          },
+        ],
+      },
+    });
+    const injection = second.sent.find(
+      (m) =>
+        m.type === 'conversation.item.create' &&
+        String(
+          (m.item as { content?: { text?: string }[] })?.content?.[0]?.text ??
+            '',
+        ).includes('Voice switched to Spuds Oxley'),
+    ) as { item: { content: { text: string }[] } } | undefined;
+    expect(injection?.item.content[0]?.text).toContain('current_time:');
+    expect(second.sent.at(-1)).toEqual({ type: 'response.create' });
+
+    call.text(JSON.stringify({ type: 'set_voice', voice: 'vector' }));
+    await settle();
+
+    expect(call.open).toBe(true);
+    expect(sockets).toHaveLength(3);
+    expect(second.readyState).toBe(3);
+    expect(browser.of('voice').at(-1)).toEqual({
+      type: 'voice',
+      voice: 'vector',
+      label: 'Vector',
+    });
+    const third = sockets[2]!;
+    third.receive({ type: 'session.created' });
+    expect(third.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: {
+        audio: { output: { voice: 'NoiYxL9g25M4orC8Q0ls' } },
+      },
+    });
+    call.end('hangup');
+  });
+
+  test('switches voice mid-call in non-realtime TTS mode via switch_voice and set_voice', async () => {
+    const h = harness(lane(['First reply. ', 'Second reply. ']));
+    const browser = new Browser();
+    const call = h.calls.open({
+      person: ANNA,
+      thread: 't-tts-switch',
+      voice: 'pvc',
+      socket: browser,
+      work: {
+        threadState: () => 'idle',
+        recall: null,
+        now: () => h.clock.now(),
+      },
+      transcript: () => {},
+    });
+    await settle();
+    h.scribe()?.receive({ message_type: 'committed_transcript', text: 'hi' });
+    await settle();
+    expect(h.tts()?.sent).toContainEqual(
+      expect.objectContaining({
+        inputs: [{ text: 'First reply. ', voice_id: 'DefaultVoice0001' }],
+      }),
+    );
+
+    call.text(JSON.stringify({ type: 'set_voice', voice: 'vector' }));
+    expect(browser.of('voice').at(-1)).toEqual({
+      type: 'voice',
+      voice: 'vector',
+      label: 'Vector',
+    });
+    h.scribe()?.receive({
+      message_type: 'committed_transcript',
+      text: 'say something else',
+    });
+    await settle();
+    expect(h.tts()?.sent).toContainEqual(
+      expect.objectContaining({
+        inputs: [{ text: 'First reply. ', voice_id: 'NoiYxL9g25M4orC8Q0ls' }],
+      }),
+    );
+    call.end('hangup');
   });
 });
