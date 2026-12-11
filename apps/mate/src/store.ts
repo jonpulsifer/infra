@@ -316,6 +316,23 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     ALTER TABLE mate_web_messages ADD COLUMN kind TEXT NULL`,
   ],
   [21, 'ALTER TABLE mate_threads ADD COLUMN effort TEXT'],
+  [
+    22,
+    `CREATE TABLE mate_thread_pulls (
+    thread TEXT COLLATE "C" NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
+    url TEXT NOT NULL, PRIMARY KEY(thread, url)
+  );
+  CREATE FUNCTION mate_pull_urls(body TEXT) RETURNS SETOF TEXT LANGUAGE SQL IMMUTABLE AS $
+    SELECT hit[1] FROM regexp_matches(body, 'https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*', 'g') AS hit
+  $;
+  INSERT INTO mate_thread_pulls SELECT DISTINCT thread, mate_pull_urls(text) FROM mate_web_messages WHERE text LIKE '%/pull/%' ON CONFLICT DO NOTHING;
+  CREATE FUNCTION mate_record_pulls() RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN
+      INSERT INTO mate_thread_pulls SELECT NEW.thread, mate_pull_urls(NEW.text) ON CONFLICT DO NOTHING;
+      RETURN NEW;
+    END; $;
+  CREATE TRIGGER mate_web_message_pulls AFTER INSERT ON mate_web_messages FOR EACH ROW WHEN (NEW.text LIKE '%/pull/%') EXECUTE FUNCTION mate_record_pulls()`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

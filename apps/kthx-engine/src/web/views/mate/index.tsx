@@ -1,7 +1,6 @@
 import {
   Cpu,
   GitFork,
-  GitPullRequest,
   Globe,
   Hash,
   Headphones,
@@ -21,6 +20,7 @@ import {
   useState,
 } from 'react';
 import type { Principal } from '../../../commands/types.ts';
+import { PullMark } from '../../components/pull-mark.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
@@ -304,8 +304,10 @@ function MateWorkspace({
   }, []);
 
   useEffect(() => {
+    setArtifacts([]);
+    setWorkbenchOpen(false);
+    setMobilePane('chat');
     if (!current || current.source) {
-      setArtifacts([]);
       setSelectedSite(null);
       setWorkbenchOpen(false);
       setMobilePane('chat');
@@ -323,10 +325,8 @@ function MateWorkspace({
               ? prev
               : list[0]!.site,
           );
-          setWorkbenchOpen(true);
         } else {
           setSelectedSite(null);
-          setWorkbenchOpen(false);
         }
       })
       .catch(() => {
@@ -644,7 +644,12 @@ function MateWorkspace({
                   type="button"
                   size="sm"
                   variant={workbenchOpen ? 'default' : 'outline'}
-                  onClick={() => setWorkbenchOpen((open) => !open)}
+                  className="hidden lg:inline-flex"
+                  aria-expanded={workbenchOpen}
+                  onClick={() => {
+                    setWorkbenchOpen(!workbenchOpen);
+                    setMobilePane('chat');
+                  }}
                 >
                   <PanelRight aria-hidden="true" className="size-3.5" />
                   Workbench
@@ -949,8 +954,7 @@ function MateWorkspace({
             <div
               className={cn(
                 'flex min-h-0 min-w-0 flex-1 flex-col',
-                  mobilePane === 'preview' &&
-                  'hidden lg:flex',
+                mobilePane === 'preview' && 'hidden lg:flex',
               )}
             >
               <Conversation>
@@ -1082,8 +1086,22 @@ function MateWorkspace({
               >
                 <section className="border-b border-border p-3">
                   <h2 className="text-sm font-semibold">Session summary</h2>
-                  <p>{current.summary || current.title || "Untitled session"}</p>
-                  {current.pullLinks?.map(url => <a key={url} className="flex items-center gap-1 underline" href={url} target="_blank" rel="noreferrer"><GitPullRequest className="size-4" />{url.slice(19).replace('/pull/', ' #')}</a>)}
+                  <p>
+                    {current.summary || current.title || 'Untitled session'}
+                  </p>
+                  {current.pullLinks?.map((url) => (
+                    <a
+                      key={url}
+                      className="flex items-center gap-1 underline"
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <PullMark state={current.pullStates?.[url]} />{' '}
+                      {current.pullStates?.[url]}
+                      {url.slice(19).replace('/pull/', ' #')}
+                    </a>
+                  ))}
                 </section>
                 <ArtifactWorkbench
                   artifacts={artifacts}

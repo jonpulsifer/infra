@@ -132,13 +132,11 @@ export class PostgresWebStore implements WebStore {
   }
 
   async pullLinks(threads: readonly string[]): Promise<Map<string, string[]>> {
-    const ids = new Map(threads.map(id => [this.threadKeyOf(id), id]));
+    const ids = new Map(threads.map((id) => [this.threadKeyOf(id), id]));
     const links = new Map<string, string[]>();
     if (!ids.size) return links;
     const rows: { thread: string; url: string }[] = await this.sql`
-      SELECT DISTINCT thread, hit[1] AS url FROM mate_web_messages
-      CROSS JOIN LATERAL regexp_matches(text, 'https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*', 'g') AS hit
-      WHERE thread IN ${this.sql([...ids.keys()])} AND text LIKE '%/pull/%'
+      SELECT thread, url FROM mate_thread_pulls WHERE thread IN ${this.sql([...ids.keys()])}
       ORDER BY thread, url`;
     for (const row of rows) {
       const id = ids.get(row.thread)!;

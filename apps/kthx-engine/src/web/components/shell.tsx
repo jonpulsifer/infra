@@ -5,7 +5,6 @@ import {
   ChevronUp,
   Code,
   Database,
-  GitPullRequest,
   Hammer,
   LayoutDashboard,
   LogOut,
@@ -55,6 +54,7 @@ import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
 import type { Thread } from '../views/mate/lib/types.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { CommandPalette, metaKeyGlyph } from './command-palette.tsx';
+import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
   AppsSummaryDot,
@@ -442,7 +442,7 @@ function AppSidebarContents({
                         <SidebarMenuButton
                           isActive={winner === `mate:${session.id}`}
                           tooltip={`${label}, ${detail}`}
-                          aria-label={`${label}, ${detail}`}
+                          aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
                           onClick={() =>
                             navigateAndClose(
                               `/mate/${encodeURIComponent(session.id)}`,
@@ -455,7 +455,16 @@ function AppSidebarContents({
                             ) : null
                           }
                         >
-                          {session.pullLinks?.length ? <span title="Linked pull requests"><GitPullRequest className="inline size-3" /> #{session.pullLinks[0]?.split('/').pop()}</span> : null}
+                          {session.pullLinks?.length ? (
+                            <span title="Linked pull requests">
+                              <PullMark
+                                state={
+                                  session.pullStates?.[session.pullLinks[0]!]
+                                }
+                              />{' '}
+                              #{session.pullLinks[0]?.split('/').pop()}
+                            </span>
+                          ) : null}
                           {label}
                         </SidebarMenuButton>
                       </SidebarMenuItem>

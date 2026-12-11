@@ -96,7 +96,7 @@ export interface WebCore {
   readonly modelFor?: (profile: string) => string;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
-  readonly github?: RepoReader | null;
+  readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
@@ -764,6 +764,63 @@ export class WebApi {
     return { row, role, canDrive };
   }
 
+  private readonly pullCache = new Map<
+    string,
+    { until: number; state?: string }
+  >();
+  private activePullReads = 0;
+
+  private pullStates(
+    urls: string[],
+    person: PersonEntry,
+  ): Record<string, string> {
+    const github = this.deps.github;
+    const states: Record<string, string> = {};
+    if (
+      !github?.repositoryUrl ||
+      !(this.deps.admin?.isAdmin(person) ?? person.admin)
+    )
+      return states;
+    for (const url of urls) {
+      const number = url.split('/').pop();
+      if (
+        !number ||
+        !/^\d+$/.test(number) ||
+        url !== `${github.repositoryUrl}/pull/${number}`
+      )
+        continue;
+      const cached = this.pullCache.get(url);
+      if (cached?.state) states[url] = cached.state;
+      if ((cached?.until ?? 0) > Date.now() || this.activePullReads >= 4)
+        continue;
+      if (this.pullCache.size >= 1024)
+        this.pullCache.delete(this.pullCache.keys().next().value!);
+      const entry = { state: cached?.state, until: Date.now() + 120000 };
+      this.pullCache.set(url, entry);
+      this.activePullReads++;
+      void github
+        .read<{ merged: boolean; draft: boolean; state: string }>(
+          `/pulls/${number}`,
+        )
+        .then((p) => {
+          entry.state = p.merged
+            ? 'merged'
+            : p.state === 'closed'
+              ? 'closed'
+              : p.draft
+                ? 'draft'
+                : 'open';
+        })
+        .catch(() => {
+          entry.state = undefined;
+        })
+        .finally(() => {
+          this.activePullReads--;
+        });
+    }
+    return states;
+  }
+
   private async listWeb(person: PersonEntry): Promise<ThreadView[]> {
     const [allWeb, personMemberships] = await Promise.all([
       this.deps.rows.list({ surface: 'web' }),
@@ -791,11 +848,15 @@ export class WebApi {
       const pending = this.queueTopic(row, first, () =>
         this.deps.messages.page(row.ref.id, { limit: 8 }),
       );
-      return { pullLinks: links?.get(row.ref.id), ...this.view(row, first, pending, {
-        role: access.role,
-        canDrive: access.canDrive,
-        memberCount: counts.get(row.key) ?? 0,
-      }) };
+      return {
+        pullLinks: links?.get(row.ref.id),
+        pullStates: this.pullStates(links?.get(row.ref.id) ?? [], person),
+        ...this.view(row, first, pending, {
+          role: access.role,
+          canDrive: access.canDrive,
+          memberCount: counts.get(row.key) ?? 0,
+        }),
+      };
     });
   }
 

@@ -89,6 +89,10 @@ export class GithubApp {
     this.reuseFloorMs = options.turnTimeoutMs + REUSE_SLACK_MS;
   }
 
+  get repositoryUrl(): string {
+    return `https://github.com/${this.options.owner}/${this.options.repo}`;
+  }
+
   get login(): string {
     return this.slug ? `${this.slug}[bot]` : 'unknown[bot]';
   }
