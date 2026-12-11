@@ -638,7 +638,7 @@ function MateWorkspace({
                 </Button>
               )}
 
-              {artifacts.length > 0 && (
+              {current && (
                 <Button
                   type="button"
                   size="sm"
@@ -646,14 +646,14 @@ function MateWorkspace({
                   onClick={() => setWorkbenchOpen((open) => !open)}
                 >
                   <PanelRight aria-hidden="true" className="size-3.5" />
-                  Workbench ({artifacts.length})
+                  Workbench
                 </Button>
               )}
             </div>
           </header>
         ) : null}
 
-        {artifacts.length > 0 && (
+        {current && (
           <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
             <div
               role="tablist"
@@ -689,7 +689,7 @@ function MateWorkspace({
                     : 'text-muted-foreground',
                 )}
               >
-                Preview ({artifacts.length})
+                Workbench
               </button>
             </div>
           </div>
@@ -948,7 +948,6 @@ function MateWorkspace({
             <div
               className={cn(
                 'flex min-h-0 min-w-0 flex-1 flex-col',
-                artifacts.length > 0 &&
                   mobilePane === 'preview' &&
                   'hidden lg:flex',
               )}
@@ -1045,7 +1044,7 @@ function MateWorkspace({
             </div>
           )}
 
-          {current && artifacts.length > 0 && workbenchOpen && (
+          {current && workbenchOpen && (
             <>
               <div
                 role="separator"
@@ -1080,6 +1079,10 @@ function MateWorkspace({
                     : 'flex flex-col',
                 )}
               >
+                <section className="border-b border-border p-3">
+                  <h2 className="text-sm font-semibold">Session summary</h2>
+                  <p>{current.summary || current.title || "Untitled session"}</p>
+                </section>
                 <ArtifactWorkbench
                   artifacts={artifacts}
                   selectedSite={selectedSite}
