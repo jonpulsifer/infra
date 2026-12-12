@@ -53,7 +53,7 @@ export function lifecycleSection(text: string) {
 }
 
 export function wakeCopy(text: string) {
-  const [line, ...note] = text.slice('⏰ '.length).split('\n');
+  const [line = '', ...note] = text.slice('⏰ '.length).split('\n');
   const passed = /^PR (#\d+) at ([a-f\d]+): (\d+) success$/.exec(line);
   const summary = passed
     ? `${passed[1]} · ${passed[3]} ${passed[3] === '1' ? 'check' : 'checks'} passed`
