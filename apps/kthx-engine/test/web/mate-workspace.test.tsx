@@ -653,7 +653,13 @@ test('anchors user turns and wraps long notices', () => {
         messages: [
           { ...base, role: 'user', id: 'u', text: 'hi', outcome: null },
           { ...base, role: 'assistant', id: 'a', text: 'yo', outcome: null },
-          { ...base, role: 'notice', id: 'n', text: 'a long wake notice', outcome: null },
+          {
+            ...base,
+            role: 'notice',
+            id: 'n',
+            text: 'a long wake notice',
+            outcome: null,
+          },
         ],
       }}
     />,
