@@ -1,6 +1,5 @@
 import {
   Bot,
-  Box,
   Boxes,
   CalendarClock,
   Code,
@@ -131,13 +130,6 @@ export const WORKSPACE: readonly RailDestination[] = [
     icon: Server,
     path: '/targets',
     roots: ['/targets', '/repos', '/storage'],
-  },
-  {
-    key: 'workers',
-    label: 'Workers',
-    icon: Box,
-    path: '/mate/sandboxes',
-    roots: ['/mate/sandboxes'],
   },
 ];
 
@@ -297,7 +289,6 @@ function AppSidebarContents({
   apps,
   allSessions,
   sessionsLoading,
-  canReadSandboxes,
   canManageAutomations,
   usage,
   usageLabel,
@@ -313,7 +304,6 @@ function AppSidebarContents({
   readonly apps: readonly AppListItem[] | undefined;
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
-  readonly canReadSandboxes: boolean;
   readonly canManageAutomations: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
@@ -341,9 +331,6 @@ function AppSidebarContents({
         thread.state === 'queued',
     )
     .slice(0, RAIL_SESSIONS_CAP);
-  const workspace = WORKSPACE.filter(
-    (item) => item.key !== 'workers' || canReadSandboxes,
-  );
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -535,7 +522,7 @@ function AppSidebarContents({
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-workspace">
             <SidebarMenu>
-              {workspace.map(
+              {WORKSPACE.map(
                 ({ key, label, icon: Icon, path: destination }) => {
                   const detail = key === 'apps' ? appsMeta.detail : undefined;
                   const fullName = detail ? `${label}, ${detail}` : label;
@@ -721,7 +708,6 @@ export function AppShell({
   const isChat =
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
-    path !== '/mate/sandboxes' &&
     !under(path, '/mate/automations');
 
   return (
@@ -733,7 +719,6 @@ export function AppShell({
           apps={apps}
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
-          canReadSandboxes={fetchedSessions.me?.person.admin === true}
           canManageAutomations={
             isAdminPrincipal(principal) &&
             fetchedSessions.me?.person.admin === true

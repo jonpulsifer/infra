@@ -15,14 +15,6 @@ export type AutomationCatalogue = {
 
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 
-export type SandboxInventoryItem = {
-  name: string;
-  threadId: string | null;
-  profile: string;
-  runtime: string;
-  ready: boolean;
-};
-
 export type ArtifactVisibility = 'household' | 'unlisted' | 'public';
 
 export type Artifact = {

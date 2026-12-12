@@ -65,9 +65,6 @@ function trail(path: string): Crumb[] {
         { label: rest[1] === 'new' ? 'New Automation' : 'Edit Automation' },
       ];
     }
-    if (rest.length === 1 && rest[0] === 'sandboxes') {
-      return [{ label: 'Workers' }];
-    }
     if (
       rest.length === 1 &&
       (rest[0] === 'sessions' || rest[0] === 'automations')

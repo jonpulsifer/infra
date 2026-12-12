@@ -22,7 +22,7 @@ Start the opening message with `+investigator` after the mention (or select a pr
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
-Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. **Workspace → Workers** shows admins which workers belong to sessions and which are available in warm pools. A ready worker can be idle between turns. Session links appear only for conversations you can access. Crew admins open **Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
+Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. Attached pull requests appear beside their sessions. Search by repository or PR number. Crew admins open **Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
 
 ## Schedule a session
 
