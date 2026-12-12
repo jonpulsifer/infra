@@ -171,9 +171,14 @@ describe('the shell names where it goes', () => {
   });
 });
 
-test.each(['/apps', '/mate/automations', '/mate/sandboxes', '/mate/sessions'])(
-  '%s keeps the page scroll',
-  (path) => expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
+test.each([
+  '/apps',
+  '/mate/automations',
+  '/mate/automations/new',
+  '/mate/sandboxes',
+  '/mate/sessions',
+])('%s keeps the page scroll', (path) =>
+  expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
 );
 
 describe('the active-entry rule: the most specific matching root wins', () => {
@@ -725,6 +730,83 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
   } finally {
     await act(async () => root.unmount());
     resetSessionsStore();
+    globalThis.fetch = realFetch;
+    dom.restore();
+  }
+});
+
+test('creates an automation with the chosen profile, prompt, and local schedule', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const realFetch = globalThis.fetch;
+  const requests: unknown[] = [];
+  const navigated: string[] = [];
+  const onNavigate = (path: string) => navigated.push(path);
+  globalThis.fetch = (async (input, init) => {
+    if (String(input) === '/api/mate/admin/automations') {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        requests.push(body);
+        return Response.json({ ...body, id: 'abc' }, { status: 201 });
+      }
+      return Response.json({
+        automations: [],
+        profiles: ['operator', 'investigator'],
+      });
+    }
+    return Response.json({}, { status: 404 });
+  }) as typeof fetch;
+  const change = (node: FakeNode, value: string) =>
+    (reactProps(node).onChange as (event: unknown) => void)({
+      target: { value },
+    });
+  const byId = (id: string) =>
+    findNodes(host, (node) => node.getAttribute('id') === id)[0]!;
+  try {
+    await act(async () => {
+      root.render(
+        <Screen
+          path="/mate/automations/new"
+          principal={OPERATOR}
+          onNavigate={onNavigate}
+        />,
+      );
+    });
+    expect(host.textContent).toContain('New Automation');
+    const [profile, repeat] = findNodes(
+      host,
+      (node) => node.tagName === 'SELECT',
+    );
+    await act(async () => {
+      change(byId('automation-name'), 'Weekly notes');
+      change(
+        findNodes(host, (node) => node.tagName === 'TEXTAREA')[0]!,
+        'Summarize the notes.',
+      );
+      change(profile!, 'investigator');
+      change(repeat!, '1');
+      change(byId('automation-time'), '09:30');
+      change(byId('automation-zone'), 'America/Halifax');
+    });
+    const form = findNodes(host, (node) => node.tagName === 'FORM')[0]!;
+    await act(async () => {
+      (reactProps(form).onSubmit as (event: unknown) => void)({
+        preventDefault() {},
+      });
+    });
+    expect(requests).toEqual([
+      {
+        title: 'Weekly notes',
+        prompt: 'Summarize the notes.',
+        profile: 'investigator',
+        enabled: true,
+        schedule: { time: '09:30', timezone: 'America/Halifax', weekday: 1 },
+      },
+    ]);
+    expect(navigated).toEqual(['/mate/automations']);
+  } finally {
+    await act(async () => root.unmount());
     globalThis.fetch = realFetch;
     dom.restore();
   }

@@ -31,9 +31,14 @@ import {
   UNDELIVERED,
   UNRUN,
 } from '../src/notices.ts';
+import { People } from '../src/people.ts';
 import { PROFILES, type Profile } from '../src/profiles.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import type { ThreadListFilter, ThreadRow } from '../src/thread-store.ts';
+import type {
+  AutomationOrigin,
+  ThreadListFilter,
+  ThreadRow,
+} from '../src/thread-store.ts';
 import {
   ABANDON_MS,
   type Command,
@@ -48,6 +53,8 @@ import {
   threadName,
 } from '../src/threads.ts';
 import { assignmentPost } from '../src/transcript.ts';
+import { WebChannel, webRef } from '../src/web.ts';
+import { MemoryWebStore } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
@@ -83,12 +90,17 @@ class TestStore extends MemoryThreadStore {
     return super.list(filter);
   }
 
-  override async open(ref: ThreadRef, profile: string): Promise<ThreadRow> {
+  override async open(
+    ref: ThreadRef,
+    profile: string,
+    person?: string | null,
+    automation?: AutomationOrigin,
+  ): Promise<ThreadRow> {
     if (this.gateOpen) await this.gateOpen;
     const failure = this.failOpen;
     this.failOpen = null;
     if (failure) throw failure;
-    return super.open(ref, profile);
+    return super.open(ref, profile, person, automation);
   }
 }
 
@@ -363,6 +375,53 @@ describe('trusted starts', () => {
     await clock.advance(5_000);
     expect(brain.prompts).toEqual(['check']);
     expect(slack.linesIn('daily-root')).toEqual([assignmentPost('check')]);
+  });
+
+  test('a scheduled interactive profile runs in the job lane and closes its session', async () => {
+    const people = new People([
+      {
+        id: OWNER,
+        name: 'Jo',
+        profile: 'operator',
+        dailyTurns: 20,
+        logins: [],
+        voiceId: null,
+      },
+    ]);
+    const web = new WebChannel({
+      people,
+      store: new MemoryWebStore(clock),
+      clock,
+      log,
+      busy: () => false,
+    });
+    const { threads, store, brain } = build({
+      channels: [web],
+      script: streaming('notes'),
+    });
+    const ref = webRef('automation-run');
+    const start = {
+      ref,
+      profile: 'investigator',
+      asker: OWNER,
+      text: 'Summarize the notes.',
+      automation: { id: 'schedule', title: 'Notes' },
+    };
+    expect(await threads.start(start)).toBe(true);
+    await clock.advance(5_000);
+    expect(brain.prompts).toEqual([start.text]);
+    expect(metrics.startedBy).toEqual([
+      { profile: 'investigator', mode: 'job' },
+    ]);
+    expect(await store.get(threadKey(ref))).toMatchObject({
+      profile: 'investigator',
+      automationId: 'schedule',
+      person: OWNER,
+      topic: { title: 'Notes' },
+      turns: 1,
+      state: 'closed',
+    });
+    expect(await threads.start(start)).toBe(false);
   });
 
   test('a spent day cap is told once, whatever the trigger does next', async () => {

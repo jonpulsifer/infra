@@ -1,3 +1,18 @@
+export type AutomationInput = {
+  title: string;
+  prompt: string;
+  profile: string;
+  enabled: boolean;
+  schedule: { time: string; timezone: string; weekday: number | null };
+};
+
+export type ScheduledAutomation = AutomationInput & { id: string };
+
+export type AutomationCatalogue = {
+  automations: ScheduledAutomation[];
+  profiles: string[];
+};
+
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 
 export type SandboxInventoryItem = {
@@ -80,6 +95,7 @@ export type Thread = {
   summary?: string;
   topicPending?: boolean;
   profile: string;
+  automationId?: string;
   model?: string | null;
   sandbox?: string | null;
   state: ThreadState;

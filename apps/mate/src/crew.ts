@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
+import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
   type PiBrainDeps,
@@ -161,6 +162,7 @@ interface Running {
   slack: SlackSide | null;
   web: WebListener | null;
   custodian: Custodian | null;
+  automations: Automations | null;
   responder: Responder | null;
   dreams: Dreams | null;
   wakes: Wakes;
@@ -535,6 +537,19 @@ export class Crew {
           },
         })
       : undefined;
+    const automations =
+      db.sql && channels.web && admin
+        ? new Automations({
+            store: new PostgresAutomationStore(db.sql),
+            threads,
+            admin: (id) => {
+              const person = channels.web?.people.get(id);
+              return person && admin.isAdmin(person) ? person : undefined;
+            },
+            clock,
+            log,
+          })
+        : null;
     const webMessages = db.sql
       ? new PostgresWebStore(db.sql)
       : new MemoryWebStore();
@@ -556,6 +571,7 @@ export class Crew {
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
+        ...(automations ? { automations } : {}),
         sandboxInventory: () => executor.inventory(),
         messages: webMessages,
         discordCalls,
@@ -772,6 +788,8 @@ export class Crew {
           },
         )
       : null;
+    if (automations && webUp)
+      void settingsReady.then(() => automations.start());
     if (custodian && (custodian.channel !== 'web' || webUp)) {
       void settingsReady.then(() => custodian.start());
     }
@@ -787,6 +805,7 @@ export class Crew {
       githubApp,
       slack,
       web: webUp,
+      automations,
       custodian,
       responder,
       dreams,
@@ -848,6 +867,7 @@ export class Crew {
       chatgpt,
       slack,
       web,
+      automations,
       custodian,
       responder,
       dreams,
@@ -857,6 +877,7 @@ export class Crew {
     slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
+    automations?.stop();
     custodian?.stop();
     dreams?.stop();
     responder?.stop();

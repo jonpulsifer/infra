@@ -90,6 +90,16 @@ export interface Profile {
   readonly budget: Budget;
 }
 
+export function runProfile(profile: Profile, automationId?: string): Profile {
+  return automationId
+    ? {
+        ...profile,
+        mode: 'job',
+        sandbox: { ...profile.sandbox, spares: false },
+      }
+    : profile;
+}
+
 const REPLIES =
   'Your replies post to the thread as Markdown; keep them short. Group commands into meaningful work steps; give one short line for a step rather than narrating each command. What you write between tool calls posts too, unless it is one short line, which only labels the work: report a finding when you have it, and do not repeat it at the end. Put several items, such as pull requests or hosts, in a bulleted list, one to a line, each led by its number or name.';
 

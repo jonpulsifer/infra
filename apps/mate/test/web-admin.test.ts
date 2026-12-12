@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  type AutomationInput,
+  Automations,
+  PostgresAutomationStore,
+} from '../src/automations.ts';
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
@@ -335,6 +340,16 @@ describe('web admin API', () => {
       rows,
       messages,
       admin,
+      automations: new Automations({
+        store: new PostgresAutomationStore(database().sql),
+        threads,
+        clock,
+        log,
+        admin: (id) => {
+          const person = people.get(id);
+          return person && admin.isAdmin(person) ? person : undefined;
+        },
+      }),
       sandboxInventory: options.sandboxInventory,
       channel,
       people,
@@ -779,6 +794,70 @@ describe('web admin API', () => {
       principalLimits: { alex: { unlimited: true } },
       profileLimits: { investigator: { turnsPerThread: 40 } },
     });
+  });
+
+  test('an admin can save and run a schedule, while other callers cannot edit it', async () => {
+    const { call } = await mount();
+    const path = '/api/admin/automations';
+    const input = {
+      title: 'Weekly summary',
+      prompt: 'Summarize notes.',
+      profile: 'investigator',
+      enabled: true,
+      schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },
+    } satisfies AutomationInput;
+    expect(
+      (await call(path, { method: 'POST', body: input, login: KID })).status,
+    ).toBe(403);
+    expect(
+      (await call(path, { method: 'POST', body: input, origin: null })).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(path, {
+          method: 'POST',
+          body: { ...input, profile: 'unknown' },
+        })
+      ).status,
+    ).toBe(403);
+    const created = await call(path, { method: 'POST', body: input });
+    expect(created.status).toBe(201);
+    const saved = await created.json();
+    expect(saved).toMatchObject(input);
+    const store = new PostgresAutomationStore(database().sql);
+    expect(
+      await store.save('somebody-else', input, saved.updatedAt, saved.id),
+    ).toBeNull();
+    const first = await store.claim(saved, '2026-12-14');
+    expect(first).toEqual(expect.any(String));
+    expect(await store.claim(saved, '2026-12-14')).toBe(first);
+    await store.dispatched(saved.id, '2026-12-14');
+    expect(await store.claim(saved, '2026-12-14')).toBeNull();
+    const paused = await call(`${path}/${saved.id}`, {
+      method: 'PUT',
+      body: { ...input, enabled: false },
+    });
+    expect(paused.status).toBe(200);
+    expect(await paused.json()).toMatchObject({ enabled: false });
+    expect(await store.claim(saved, '2026-12-21')).toBeNull();
+    const started = await call(`${path}/${saved.id}/run`, { method: 'POST' });
+    expect(started.status).toBe(202);
+    const { threadId } = await started.json();
+    await clock.advance(5_000);
+    const { threads } = await (await call('/api/threads')).json();
+    expect(threads).toContainEqual(
+      expect.objectContaining({
+        id: threadId,
+        title: input.title,
+        profile: input.profile,
+        automationId: saved.id,
+        turns: 1,
+        state: 'closed',
+      }),
+    );
+    expect(
+      (await (await call('/api/threads', { login: KID })).json()).threads,
+    ).toEqual([]);
   });
 
   test('refuses settings updates while the database is unavailable', async () => {

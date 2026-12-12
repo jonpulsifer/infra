@@ -720,7 +720,7 @@ export function AppShell({
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
     path !== '/mate/sandboxes' &&
-    path !== '/mate/automations';
+    !under(path, '/mate/automations');
 
   return (
     <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>

@@ -29,7 +29,7 @@ The Crew image bakes these files, and the agent reads a skill from the sandbox's
 
 Each row in `mate_threads` names its profile in column `profile`. Crew writes it when the row is born and never changes it; a row with no profile runs as `operator`. A message that starts with `+<profile>` asks for that profile: on a new thread it sets the row's, and in a known thread it must match.
 
-Only `Threads.start`, the trusted trigger the custodian, the responder and the dream use, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
+Only `Threads.start`, the entry point for trusted triggers, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
 
 Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. The turn cap and the sandbox cap are `turnCap` and `sandboxCap` in `mate_settings`, set in **Settings → Worker config**; an empty cap means none, and the scheduler is the limit. `MATE_MAX_CONCURRENT` and `MATE_MAX_SANDBOXES` seed them when no setting is saved, and the deployment sets neither. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
 
@@ -39,9 +39,15 @@ Crew reconciles a `SandboxTemplate` and a `SandboxWarmPool` for each profile. Th
 
 When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal `operator`'s, as `sweepable` in `profiles.ts` lists them. A deleted row is born again as `operator` at the next mention in its thread, so Crew keeps every `investigator` row.
 
+## Saved automations
+
+`apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin and the selected profile fits their grants. Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
+
+A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants or model, and a normal chat with the same profile keeps its existing mode.
+
 ## Daily custodian
 
-`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person as the asker. Admins can also start an ad-hoc custodian run from **Settings → Controls** in the web app.
+`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person as the asker. Admins can also start an ad-hoc custodian run from **Automations** in the web app.
 
 `start` writes the thread's row, posts the assignment as `📋 assignment` so a replayed session still has it, and queues the turn. The row is the attempt: once it exists, `start` does nothing, so a refused or failed first turn is said once in the thread, and a reply runs it again.
 

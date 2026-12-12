@@ -24,6 +24,12 @@ To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack'
 
 Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. **Workspace → Workers** shows admins which workers belong to sessions and which are available in warm pools. A ready worker can be idle between turns. Session links appear only for conversations you can access. Crew admins open **Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
 
+## Schedule a session
+
+Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose a profile within your grants, and set a daily or weekly time and time zone. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+
+Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. To replace a built-in schedule, save the replacement with **Enabled** off, pause the built-in, then enable the replacement.
+
 ## Settings and administration
 
 Open **Settings** in the web sidebar to manage preferences and administration:

@@ -71,6 +71,7 @@ import {
   PROFILES,
   type Profile,
   profileTag,
+  runProfile,
   strayTag,
   sweepable,
 } from './profiles.ts';
@@ -79,6 +80,7 @@ import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
 import type {
+  AutomationOrigin,
   ThreadRow,
   ThreadRowPatch,
   ThreadStore,
@@ -95,6 +97,7 @@ export interface Start {
   readonly profile: string;
   readonly asker: string;
   readonly text: string;
+  readonly automation?: AutomationOrigin;
 }
 
 export type ThreadState =
@@ -333,8 +336,8 @@ export class Threads {
       for (const row of rows) {
         const channel = this.channels.get(row.ref.channel);
         if (!channel) continue;
-        const profile = this.profiles.get(row.profile);
-        if (!profile) {
+        const declared = this.profiles.get(row.profile);
+        if (!declared) {
           log.error('a thread names a profile this Crew does not declare', {
             threadId: row.ref.thread,
             profile: row.profile,
@@ -348,6 +351,7 @@ export class Threads {
           });
           continue;
         }
+        const profile = runProfile(declared, row.automationId);
         const thread = this.ensure(channel, row.ref, profile);
         if (thread.state !== 'new') {
           log.warn('rehydrate skipped a thread already in motion', {
@@ -382,7 +386,13 @@ export class Threads {
     }
   }
 
-  async start({ ref, profile: id, asker, text }: Start): Promise<boolean> {
+  async start({
+    ref,
+    profile: id,
+    asker,
+    text,
+    automation,
+  }: Start): Promise<boolean> {
     const channel = this.channels.get(ref.channel);
     if (
       !channel?.allowedChannelIds.has(ref.chat) ||
@@ -390,9 +400,16 @@ export class Threads {
     ) {
       throw new Error('a start has no authorized destination or owner');
     }
-    const profile = this.profiles.get(id);
-    if (!profile || profile.mode === 'interactive') {
+    const declared = this.profiles.get(id);
+    if (!declared || (!automation && declared.mode === 'interactive')) {
       throw new Error(`a start runs an automation or job profile, not ${id}`);
+    }
+    const profile = runProfile(declared, automation?.id);
+    if (
+      automation &&
+      (ref.channel !== 'web' || this.beyond(channel, asker, profile))
+    ) {
+      throw new Error('the automation has no authorized profile');
     }
     if (this.draining || this.quiesced)
       throw new Error('Crew is shutting down');
@@ -406,6 +423,7 @@ export class Threads {
       ref,
       profile.id,
       channel.person?.(asker)?.id ?? null,
+      automation,
     );
     thread.row = row;
     thread.turns = row.turns;
@@ -590,9 +608,13 @@ export class Threads {
     }
     const held = this.threads.get(key);
     if (held || !row) return held;
-    const profile = this.profiles.get(row.profile);
-    if (!profile) return this.ensure(channel, row.ref);
-    const thread = this.ensure(channel, row.ref, profile);
+    const declared = this.profiles.get(row.profile);
+    if (!declared) return this.ensure(channel, row.ref);
+    const thread = this.ensure(
+      channel,
+      row.ref,
+      runProfile(declared, row.automationId),
+    );
     thread.row = row;
     thread.turns = row.turns;
     return thread;
@@ -1057,10 +1079,11 @@ export class Threads {
       if (asked && id !== asked) {
         return await this.refuseProfile(thread, keeps(id, asked));
       }
-      const profile = this.profiles.get(id);
-      if (!profile) {
+      const declared = this.profiles.get(id);
+      if (!declared) {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
+      const profile = runProfile(declared, stored?.automationId);
       const asker = thread.pending[0]?.authorId ?? null;
       const beyond = asker ? this.beyond(thread.channel, asker, profile) : null;
       if (beyond) return await this.refuseProfile(thread, beyond);
@@ -1133,6 +1156,8 @@ export class Threads {
       session.interrupted &&
       mark &&
       !thread.row?.workspaceReset &&
+      (!thread.row?.automationId ||
+        !this.beyond(thread.channel, mark.asker, thread.profile)) &&
       mark.resumes < MAX_RESUMES
     ) {
       thread.task = this.resume(thread, session, mark);

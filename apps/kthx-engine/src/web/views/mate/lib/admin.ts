@@ -9,8 +9,12 @@ export type StatusBadge = {
 
 const AUTOMATION_PROFILES = new Set(['custodian', 'dreamer', 'responder']);
 
-export function isAutomationThread(thread: Pick<Thread, 'profile'>): boolean {
-  return AUTOMATION_PROFILES.has(thread.profile);
+export function isAutomationThread(
+  thread: Pick<Thread, 'profile' | 'automationId'>,
+): boolean {
+  return (
+    Boolean(thread.automationId) || AUTOMATION_PROFILES.has(thread.profile)
+  );
 }
 
 export function partitionThreads(threads: readonly Thread[]): {

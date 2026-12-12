@@ -97,6 +97,26 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('keeps a scheduled session’s origin when it reopens', async () => {
+    const store = storeAt(new FakeClock());
+    const thread: ThreadRef = {
+      channel: 'web',
+      chat: 'web',
+      thread: 'scheduled',
+    };
+    await store.open(thread, 'investigator', 'jo', {
+      id: 'weekly-notes',
+      title: 'Weekly notes',
+    });
+    const reopened = await store.open(thread, 'investigator', 'jo');
+    expect(reopened).toMatchObject({
+      automationId: 'weekly-notes',
+      profile: 'investigator',
+      person: 'jo',
+      topic: { title: 'Weekly notes' },
+    });
+  });
+
   test('stores topics as objects and repairs previously encoded strings without touching recency', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);
