@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { elapsedSince } from '../../domain/elapsed.ts';
 import { targetRowLabel } from '../../domain/target.ts';
 import { type Command, failed, ok } from '../types.ts';
-import type { DeployPhase, DeployView } from '../views.ts';
+import {
+  type DeployPhase,
+  type DeployView,
+  deployPhaseWord,
+  isInFlight,
+} from '../views.ts';
 import { buildViewOf, sourceViewOf } from './view.ts';
 
 export const getBuildDetailInput = z.object({
@@ -38,6 +43,7 @@ export const getBuildDetail: Command<
       deploys: {
         orderBy: (deploys, { desc }) => [desc(deploys.id)],
         limit: 1,
+        with: { target: { with: { vessel: true } } },
       },
     },
   });
@@ -47,15 +53,35 @@ export const getBuildDetail: Command<
   }
 
   const { view: buildView } = await buildViewOf(context, build);
-  const target = build.component.placedTarget;
+  const placed = build.deploys[0];
+  const target = placed?.target ?? build.component.placedTarget;
+  const label = target == null ? null : targetRowLabel(target);
+
+  const desired = placed
+    ? await context.db.query.componentTargetDesired.findFirst({
+        where: (rows, { eq, and }) =>
+          and(
+            eq(rows.componentId, build.componentId),
+            eq(rows.targetId, placed.targetId),
+          ),
+      })
+    : null;
+
+  const current =
+    placed !== undefined && desired?.desiredDeployId === placed.id;
+  const superseded =
+    placed?.phase === 'LIVE' &&
+    desired?.desiredDeployId != null &&
+    desired.desiredDeployId !== placed.id;
 
   const previousLive = target
     ? await context.db.query.deploys.findFirst({
-        where: (deploys, { eq, and }) =>
+        where: (deploys, { eq, and, lt }) =>
           and(
             eq(deploys.componentId, build.componentId),
             eq(deploys.targetId, target.id),
             eq(deploys.phase, 'LIVE'),
+            placed === undefined ? undefined : lt(deploys.id, placed.id),
           ),
         orderBy: (deploys, { desc }) => [desc(deploys.id)],
       })
@@ -71,16 +97,25 @@ export const getBuildDetail: Command<
     component: build.component.name,
     target: targetRowLabel(target),
     commit: build.commit,
-    phase: PHASE[build.status],
-    phaseWord: buildView === null ? 'Extracted' : PHASE_WORD[build.status],
-    headline: headlineFor(
-      build.status,
-      buildView?.runner ?? null,
-      target === null ? null : targetRowLabel(target),
-    ),
-    url: '',
-    urlLive: false,
-    previousReleaseServing: previousLive !== null,
+    phase:
+      placed === undefined
+        ? PHASE[build.status]
+        : (placed.phase as DeployPhase),
+    phaseWord:
+      placed === undefined
+        ? buildView === null
+          ? 'Extracted'
+          : PHASE_WORD[build.status]
+        : deployPhaseWord(placed.phase as DeployPhase, superseded),
+    headline:
+      placed === undefined
+        ? headlineFor(build.status, buildView?.runner ?? null, label)
+        : headlineOfRelease(placed.phase as DeployPhase, superseded, label),
+    url: placed?.url ?? '',
+    urlLive: placed?.phase === 'LIVE',
+    previousReleaseServing:
+      previousLive !== null &&
+      (placed === undefined || placed.phase !== 'LIVE'),
     diagnosis: null,
     drift: null,
     resources: [],
@@ -89,8 +124,13 @@ export const getBuildDetail: Command<
     deployLog: null,
     when: elapsedSince(build.createdAt, context.clock.now()),
     at: build.createdAt.toISOString(),
-    current: false,
-    configVersion: null,
+    current,
+    superseded,
+    moving:
+      placed === undefined
+        ? build.status === 'PENDING' || build.status === 'RUNNING'
+        : isInFlight(placed.phase),
+    configVersion: placed?.configVersion ?? null,
     artifactDigest: build.artifactDigest,
     previousDeployId: previousLive?.id ?? null,
     rollbackable: false,
@@ -112,6 +152,25 @@ const PHASE_WORD = {
   SUCCEEDED: 'Built',
   FAILED: 'Build failed',
 } as const;
+
+function headlineOfRelease(
+  phase: DeployPhase,
+  superseded: boolean,
+  target: string | null,
+): string {
+  const where = target ?? 'its Target';
+  if (superseded) {
+    return `Released to ${where} — superseded by a newer Build`;
+  }
+  switch (phase) {
+    case 'LIVE':
+      return `Released to ${where} and serving`;
+    case 'FAILED':
+      return `Built, then its release to ${where} failed`;
+    default:
+      return `Releasing to ${where}`;
+  }
+}
 
 function headlineFor(
   status: keyof typeof PHASE,

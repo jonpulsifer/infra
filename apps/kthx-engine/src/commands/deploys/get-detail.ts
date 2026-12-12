@@ -203,6 +203,12 @@ export const getDeployDetail: Command<
     );
   }
 
+  const superseded =
+    deploy.phase === 'LIVE' &&
+    desired?.desiredDeployId != null &&
+    desired.desiredDeployId !== deploy.id;
+  const current = desired?.desiredDeployId === deploy.id;
+
   let phaseWord = build === null ? 'Releasing' : 'Building';
   if (deploy.phase === 'LIVE') {
     phaseWord = deploy.faultyAt === null ? 'Live' : 'Faulty';
@@ -212,6 +218,7 @@ export const getDeployDetail: Command<
         ? 'Build failed'
         : 'Deploy failed';
   } else if (deploy.phase === 'APPLYING') phaseWord = 'Applying';
+  if (superseded) phaseWord = 'Superseded';
 
   let headline = `Deployed to ${targetRowLabel(deploy.target)}`;
   if (deploy.phase === 'LIVE') {
@@ -223,6 +230,9 @@ export const getDeployDetail: Command<
     headline = deploy.detail ?? 'Deploy failed';
   } else {
     headline = `Deploying on ${targetRowLabel(deploy.target)}`;
+  }
+  if (superseded) {
+    headline = `Superseded by Deploy ${desired?.desiredDeployId} on ${targetRowLabel(deploy.target)}`;
   }
 
   const requestedBy = (await principalLabels(context.db, [deploy.requestedBy]))(
@@ -242,6 +252,7 @@ export const getDeployDetail: Command<
     phase: deploy.phase as DeployPhase,
     phaseWord,
     headline,
+    superseded,
     url: deploy.url ?? '',
     urlLive: deploy.phase === 'LIVE',
     previousReleaseServing,
@@ -267,7 +278,7 @@ export const getDeployDetail: Command<
     deployLog: deployLogs.length > 0 ? deployLogs : null,
     when: elapsedSince(deploy.createdAt, context.clock.now()),
     at: deploy.createdAt.toISOString(),
-    current: desired?.desiredDeployId === deploy.id,
+    current,
     configVersion: deploy.configVersion,
     artifactDigest: deploy.build.artifactDigest,
     ...(requestedBy === undefined ? {} : { requestedBy }),

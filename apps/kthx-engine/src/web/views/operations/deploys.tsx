@@ -40,14 +40,24 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { LedgerSkeleton, mergeLedger, ScreenFailure } from '../screen.tsx';
 
-export function deployTone(phase: DeployPhase, faulty = false): ExplorerTone {
+export function deployTone(
+  phase: DeployPhase,
+  faulty = false,
+  current = true,
+): ExplorerTone {
   if (faulty || phase === 'FAILED') return 'destructive';
-  if (phase === 'LIVE') return 'success';
+  if (phase === 'LIVE') return current ? 'success' : 'idle';
   return 'accent';
 }
 
-export function deployWord(phase: DeployPhase, faulty = false): string {
-  return faulty ? 'faulty' : phase.toLowerCase();
+export function deployWord(
+  phase: DeployPhase,
+  faulty = false,
+  current = true,
+): string {
+  if (faulty) return 'faulty';
+  if (phase === 'LIVE' && !current) return 'superseded';
+  return phase.toLowerCase();
 }
 
 function isDeployInFlight(deploy: DeployLedgerItem): boolean {
@@ -124,11 +134,12 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
     id: 'phase',
     header: 'Phase',
     sortable: true,
-    sortValue: (deploy) => deployWord(deploy.phase, deploy.faulty),
+    sortValue: (deploy) =>
+      deployWord(deploy.phase, deploy.faulty, deploy.current),
     cell: (deploy) => (
-      <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
+      <Badge tone={deployTone(deploy.phase, deploy.faulty, deploy.current)}>
         {isDeployInFlight(deploy) ? <Dot pulse /> : <Dot />}
-        {deployWord(deploy.phase, deploy.faulty)}
+        {deployWord(deploy.phase, deploy.faulty, deploy.current)}
       </Badge>
     ),
   },
@@ -288,8 +299,10 @@ export function DeployLedger({
               </div>
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 {deploy.current ? <Badge tone="success">serving</Badge> : null}
-                <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
-                  {deployWord(deploy.phase, deploy.faulty)}
+                <Badge
+                  tone={deployTone(deploy.phase, deploy.faulty, deploy.current)}
+                >
+                  {deployWord(deploy.phase, deploy.faulty, deploy.current)}
                 </Badge>
                 <Timestamp
                   at={deploy.at}
@@ -332,7 +345,11 @@ export function DeployLedger({
                 { label: 'Target', value: deploy.target },
                 {
                   label: 'Phase',
-                  value: deployWord(deploy.phase, deploy.faulty),
+                  value: deployWord(
+                    deploy.phase,
+                    deploy.faulty,
+                    deploy.current,
+                  ),
                 },
                 { label: 'Build', value: `#${deploy.buildId}`, mono: true },
                 {

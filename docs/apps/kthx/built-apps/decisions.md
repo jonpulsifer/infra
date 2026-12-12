@@ -107,6 +107,7 @@ These are the constraints behind kthx built apps, each with the file it governs.
 - Every write that settles a Deploy matches the attempt id that holds its claim, because a lease can be reclaimed mid-apply. `apps/kthx-engine/src/db/schema.ts`
 - A Component records its placed Target in its own column, because any intent on a retired pair makes the newest desired row the wrong answer. `apps/kthx-engine/src/db/schema.ts`
 - The engine skips a deploy of a commit already desired on a pair, because re-applying an identical artifact on Vercel creates another production deployment. `apps/kthx-engine/src/commands/apps/deploy.ts`
+- A release the pair does not desire reads superseded wherever it is shown, and a Build reads the state of its release rather than a phase of its own. A Build with no release is Built and never moving. `apps/kthx-engine/src/commands/builds/get-detail.ts`
 - Editing a Component's entrypoint, schedule or reach writes the row and applies nothing until the next Deploy. `apps/kthx-engine/test/commands/component-reach.test.ts`
 - A rollback replays a release's entrypoint and schedule, which say how the artifact runs. It takes reach and auth from the Component as it is now, so it never republishes what an operator withdrew. `apps/kthx-engine/test/commands/component-command.test.ts`
 - Unlocking an App resumes the held push, except after a rollback, because the branch still points at the newer commit. `apps/kthx-engine/test/commands/app-lock.test.ts`

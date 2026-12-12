@@ -264,16 +264,21 @@ export function AppsSummaryDot({
 export function PhasePill({
   phase,
   faulty = false,
+  superseded = false,
+  moving,
   children,
 }: {
   phase: DeployPhase;
   faulty?: boolean;
+  superseded?: boolean;
+  moving?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <Badge tone={toneFor(phase, faulty)}>
-      <Dot pulse={isInFlight(phase)} />
-      {children ?? (faulty ? 'Faulty' : deployPhaseWord(phase))}
+    <Badge tone={superseded ? 'idle' : toneFor(phase, faulty)}>
+      <Dot pulse={moving ?? isInFlight(phase)} />
+      {children ??
+        (faulty && !superseded ? 'Faulty' : deployPhaseWord(phase, superseded))}
     </Badge>
   );
 }
