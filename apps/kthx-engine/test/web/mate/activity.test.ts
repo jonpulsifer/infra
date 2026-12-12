@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   lifecycleSection,
   turnActivity,
+  wakeCopy,
 } from '../../../src/web/views/mate/lib/activity.ts';
 import type { ToolCall } from '../../../src/web/views/mate/lib/types.ts';
 
@@ -33,4 +34,11 @@ test('only lifecycle notices get a dedicated heading', () => {
   expect(lifecycleSection('⏰ checking back at noon')).toBe('Wake timer');
   expect(lifecycleSection('🔄 mate restarted mid-turn')).toBe('Infrastructure');
   expect(lifecycleSection('⚠️ the agent hit an error')).toBeNull();
+});
+
+test('puts the check result first and keeps the follow-up in details', () => {
+  expect(wakeCopy('⏰ PR #6785 at 657d452: 4 success\nCheck CI')).toEqual({
+    summary: '#6785 · 4 checks passed',
+    detail: '657d452\nCheck CI',
+  });
 });
