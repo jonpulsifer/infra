@@ -224,12 +224,6 @@ export function webModels(setup: ModelSetup, chat?: string | null): string[] {
   });
 }
 
-/**
- * Keep the Go picker to a short list of common chat models in addition to
- * the models named by the deployment. The full catalog remains valid for
- * existing threads.
-
- */
 const PICKER_OPENCODE_GO_MODELS: readonly string[] = [
   'deepseek-v4.1-flash',
   'deepseek-v4-pro',
