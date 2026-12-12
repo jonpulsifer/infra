@@ -23,7 +23,7 @@ export const EVENT_TYPES = [
 export type ThreadEvent =
   | { type: 'message'; message: Message }
   | { type: 'working' }
-  | { type: 'state'; busy: boolean }
+  | { type: 'state'; busy: boolean; sandbox?: string | null }
   | { type: 'live'; text: string; status: string | null }
   | { type: 'tool'; tool: ToolCall }
   | { type: 'step'; text: string }
@@ -46,6 +46,7 @@ export type ThreadView = {
   awaiting: boolean;
   notice: string | null;
   stale: boolean;
+  sandbox?: string | null;
 };
 
 export const emptyView = (awaiting = false): ThreadView => ({
@@ -70,7 +71,19 @@ export function mergeMessages(
 ): Message[] {
   const byId = new Map<string, Message>();
   for (const message of current) byId.set(message.id, message);
-  for (const message of incoming) byId.set(message.id, message);
+  for (const message of incoming) {
+    const prev = byId.get(message.id);
+    if (!prev) {
+      byId.set(message.id, message);
+      continue;
+    }
+    byId.set(message.id, {
+      ...message,
+      tools: message.tools.length > 0 ? message.tools : prev.tools,
+      steps: message.steps.length > 0 ? message.steps : prev.steps,
+      outcome: message.outcome ?? prev.outcome,
+    });
+  }
   return [...byId.values()]
     .map((message, index) => ({ message, index }))
     .sort((a, b) => time(a.message) - time(b.message) || a.index - b.index)
@@ -103,8 +116,17 @@ export function reduce(view: ThreadView, event: ThreadEvent): ThreadView {
     }
     case 'state':
       return event.busy
-        ? { ...view, awaiting: view.turn === null }
-        : { ...view, turn: null, awaiting: false };
+        ? {
+            ...view,
+            awaiting: view.turn === null,
+            ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+          }
+        : {
+            ...view,
+            turn: null,
+            awaiting: false,
+            ...(event.sandbox !== undefined ? { sandbox: event.sandbox } : {}),
+          };
     case 'working':
       return { ...view, turn: blankTurn(), awaiting: false };
     case 'live':
@@ -222,7 +244,15 @@ export function parseEvent(type: string, data: string): ThreadEvent | null {
       return message ? { type, message } : null;
     }
     case 'state':
-      return typeof v.busy === 'boolean' ? { type, busy: v.busy } : null;
+      return typeof v.busy === 'boolean'
+        ? {
+            type,
+            busy: v.busy,
+            ...(v.sandbox === null || typeof v.sandbox === 'string'
+              ? { sandbox: v.sandbox }
+              : {}),
+          }
+        : null;
     case 'working':
     case 'reset':
       return { type };

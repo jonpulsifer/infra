@@ -44,6 +44,7 @@ import {
 } from './responder.ts';
 import { fileImage } from './sandbox-image.ts';
 import { type HandsLayout, KubeHands, SPARE_SWEEP_MS } from './sandboxes.ts';
+import { SessionStreams } from './session-stream.ts';
 import {
   MemorySettingsStore,
   PostgresSettingsStore,
@@ -63,11 +64,14 @@ import {
   type Database,
   MemoryMemberStore,
   MemoryThreadStore,
+  MemoryTurnTraceStore,
   PostgresMemberStore,
   PostgresThreadStore,
+  PostgresTurnTraceStore,
 } from './store.ts';
 import { type SurfaceListener, threadKey } from './surface.ts';
 import { readerTalosconfig } from './talosconfig.ts';
+import type { TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import type { VoiceWorkDeps } from './voice.ts';
@@ -75,7 +79,7 @@ import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
 import { AdminError, createAdminControl } from './web-admin.ts';
-import type { WebListener, WebSide } from './web-api.ts';
+import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
 const DAY_MS = 86_400_000;
@@ -360,6 +364,10 @@ export class Mate {
     const members = db.sql
       ? new PostgresMemberStore(db.sql, clock)
       : new MemoryMemberStore(clock);
+    const traces: TurnTraceStore = db.sql
+      ? new PostgresTurnTraceStore(db.sql, clock)
+      : new MemoryTurnTraceStore(clock);
+    const streams = new SessionStreams({ clock });
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
@@ -386,7 +394,10 @@ export class Mate {
       kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
       artifacts,
       onArtifact: (ref, payload: ArtifactEventPayload) => {
-        if (ref.surface === 'web') web?.emitArtifact?.(ref.id, payload);
+        streams.artifact(threadKey(ref), payload);
+      },
+      onSandbox: (key, name) => {
+        streams.setSandbox(key, name);
       },
       log,
       clock,
@@ -423,8 +434,17 @@ export class Mate {
       commands: chatgpt?.account,
       ...(instructions ? { instructions } : {}),
       wakes,
+      streams,
+      traces,
+      ...(surfaces.web
+        ? {
+            authorName: (surface, authorId) =>
+              surfaces.web?.people.onSurface(surface, authorId)?.name,
+          }
+        : {}),
       ...tuning?.threads,
     });
+    streams.setBusy((key) => webBusy(threads, key));
     wakes.bind(threads);
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
@@ -507,6 +527,8 @@ export class Mate {
         leetify,
         artifacts,
         members,
+        streams,
+        traces,
         kthxSites,
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,

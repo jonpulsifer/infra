@@ -15,7 +15,6 @@ export function useThreadView(
   thread: string | null,
   busy: boolean,
   onTurnEnd: () => void,
-  sourceKind?: 'slack' | 'discord',
   onArtifact?: (event: ArtifactEvent) => void,
   onPresence?: (presence: PresenceState) => void,
 ) {
@@ -53,7 +52,7 @@ export function useThreadView(
   }, [busy]);
 
   useEffect(() => {
-    if (!thread || sourceKind) return;
+    if (!thread) return;
     const source = new EventSource(api.eventsUrl(thread));
     source.addEventListener('open', () => {
       void fetchLatest(loaded).catch(() => {});
@@ -75,7 +74,7 @@ export function useThreadView(
       });
     }
     return () => source.close();
-  }, [thread, sourceKind, fetchLatest]);
+  }, [thread, fetchLatest]);
 
   useEffect(() => {
     void fetchLatest(loaded).catch(() => {});
@@ -84,21 +83,6 @@ export function useThreadView(
   useEffect(() => {
     if (view.stale) void fetchLatest(refetched).catch(() => {});
   }, [view.stale, fetchLatest]);
-
-  useEffect(() => {
-    if (!thread || sourceKind !== 'slack') return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (!document.hidden) await fetchLatest(loaded).catch(() => {});
-      if (!stopped) timer = setTimeout(poll, 15_000);
-    };
-    timer = setTimeout(poll, 15_000);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [thread, sourceKind, fetchLatest]);
 
   const oldest = view.messages[0]?.id;
   const loadEarlier = useCallback(async () => {

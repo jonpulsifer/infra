@@ -7,6 +7,7 @@ import {
   Mic,
   PanelRight,
   Phone,
+  Server,
   User,
   Users,
   X,
@@ -251,16 +252,15 @@ function MateWorkspace({
   const current = threadId
     ? (threads.find((t) => t.id === threadId) ?? placeholderThread(threadId))
     : null;
-  const slack = current?.source === 'slack';
-  const readOnly = Boolean(current?.source) && !slack;
-  const canDrive = current?.canDrive !== false;
+  const canDrive = current?.source
+    ? current.canDrive === true
+    : current?.canDrive !== false;
+  const readOnly = Boolean(current?.source) && !canDrive;
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
   const effectiveSendKind: 'prompt' | 'note' = canDrive ? sendKind : 'note';
-  const busy =
-    !current?.source &&
-    (current?.state === 'running' || current?.state === 'queued');
+  const busy = current?.state === 'running' || current?.state === 'queued';
 
   const refreshThreads = useCallback(async () => {
     try {
@@ -310,7 +310,7 @@ function MateWorkspace({
     setArtifacts([]);
     setWorkbenchOpen(false);
     setMobilePane('chat');
-    if (!current || current.source) {
+    if (!current) {
       setSelectedSite(null);
       return;
     }
@@ -336,7 +336,7 @@ function MateWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [current?.id, current?.source]);
+  }, [current?.id]);
 
   useEffect(() => {
     setPresence({ participants: [], typing: [] });
@@ -348,11 +348,12 @@ function MateWorkspace({
     current?.id ?? null,
     busy,
     () => void refreshThreads(),
-    current?.source,
     handleArtifactEvent,
     setPresence,
   );
   const running = isRunning(view);
+  const liveSandbox =
+    view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
   const newestFirst = useMemo(
     () => [...view.messages].reverse(),
     [view.messages],
@@ -430,7 +431,7 @@ function MateWorkspace({
           return true;
         }
         const isNote = effectiveSendKind === 'note';
-        if (!slack && !running && !isNote) awaiting(true);
+        if (!running && !isNote) awaiting(true);
         const sent = await api.send(current.id, {
           ...body,
           ...(isNote ? { kind: 'note' as const } : {}),
@@ -458,7 +459,6 @@ function MateWorkspace({
       targetSpace,
       effectiveSendKind,
       onNavigate,
-      slack,
       running,
       awaiting,
       add,
@@ -502,7 +502,7 @@ function MateWorkspace({
   );
 
   const handleStop = useCallback(async () => {
-    if (!current || current.source) return;
+    if (!current || !canDrive) return;
     try {
       await api.stop(current.id);
     } catch (error) {
@@ -510,7 +510,7 @@ function MateWorkspace({
         error instanceof Error ? error.message : 'Could not stop the turn.',
       );
     }
-  }, [current, showFlash]);
+  }, [current, canDrive, showFlash]);
 
   const startCall = useCallback(
     (mode: 'talk' | 'listen' = 'talk') => {
@@ -577,6 +577,17 @@ function MateWorkspace({
                 {current.title || 'Untitled session'}
               </h1>
 
+              {current.source && (
+                <Badge tone="idle">
+                  {current.source === 'discord' ? 'Discord' : 'Slack'}
+                </Badge>
+              )}
+              {liveSandbox && (
+                <Badge tone={running ? 'warning' : 'idle'}>
+                  <Server aria-hidden="true" className="size-3" />
+                  {liveSandbox}
+                </Badge>
+              )}
               {current.visibility === 'space' && current.spaceId && (
                 <Badge tone="accent">#{current.spaceId}</Badge>
               )}
@@ -980,7 +991,6 @@ function MateWorkspace({
                   <MessageList
                     onRetry={
                       canDrive &&
-                      !current.source &&
                       !busy &&
                       !running &&
                       !sending &&
@@ -1056,10 +1066,14 @@ function MateWorkspace({
                   onTyping={handleTyping}
                   placeholder={
                     readOnly
-                      ? 'Discord channel history is read-only'
-                      : effectiveSendKind === 'note'
-                        ? 'Post a note to household members…'
-                        : 'Reply…'
+                      ? 'This session is read-only'
+                      : current.source === 'discord'
+                        ? 'Reply in Discord…'
+                        : current.source === 'slack'
+                          ? 'Reply in Slack…'
+                          : effectiveSendKind === 'note'
+                            ? 'Post a note to household members…'
+                            : 'Reply…'
                   }
                   onSend={handleSend}
                   onStop={() => void handleStop()}
@@ -1126,6 +1140,7 @@ function MateWorkspace({
                     {Object.entries({
                       Profile: current.profile,
                       Model: current.model,
+                      Sandbox: liveSandbox,
                       Source: current.source ?? 'Web',
                       Status: current.state,
                       Turns: current.turns,

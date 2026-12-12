@@ -733,6 +733,7 @@ class Phases {
 
 export class SlackCanvas implements Canvas {
   private streamTs: string | null = null;
+  private lastTs: string | null = null;
   private sent = 0;
   private painted = 0;
   private over = false;
@@ -756,6 +757,10 @@ export class SlackCanvas implements Canvas {
     private readonly cap = STREAM_CAP,
   ) {
     this.startedAt = clock.now();
+  }
+
+  lastMessageId(): string | null {
+    return this.lastTs;
   }
 
   async working(): Promise<void> {
@@ -859,7 +864,7 @@ export class SlackCanvas implements Canvas {
       await this.send([{ type: 'markdown_text', text: NO_REPLY }]);
       return;
     }
-    await this.api.post(
+    this.lastTs = await this.api.post(
       this.thread.channelId,
       this.thread.id,
       escapeSlack(NO_REPLY),
@@ -934,6 +939,7 @@ export class SlackCanvas implements Canvas {
           teamId: this.recipient.teamId,
           chunks: batch,
         });
+        this.lastTs = this.streamTs;
       }
       this.phases.took(batch);
       if (tasks) this.planned = true;

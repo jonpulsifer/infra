@@ -11,17 +11,20 @@ import {
 import { duration } from '../src/clock.ts';
 import {
   CHUNK_BUDGET,
+  DISCORD_WEB_REPLY_LABEL,
   DiscordCanvas,
   discordInbound,
   discordKey,
   discordListener,
   discordOver,
   discordThread,
+  discordWebReply,
   type OutMessage,
   spoken,
   stopRow,
   subtext,
   TEXT_CAP,
+  tidyLine,
 } from '../src/discord.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { isNotice, SANDBOX_CLOSED } from '../src/notices.ts';
@@ -196,6 +199,61 @@ describe("a card's footer", () => {
     expect(discord.inThread(THREAD).at(-1)?.subtext).toEqual([
       '-# ✓ 1 tool · 0s',
     ]);
+  });
+
+  test('collapses repeated tool lines, trims /workspace prefixes, adds kthx links, and tracks lastMessageId', async () => {
+    const clock = new FakeClock();
+    const discord = new FakeDiscord();
+    const sessionUrl = `https://kthx.example/mate/discord%3A${THREAD}`;
+    const canvas = new DiscordCanvas(discord, THREAD, 'k', clock, sessionUrl);
+    expect(tidyLine('$ cd /workspace && bun test')).toBe('$ bun test');
+    expect(tidyLine('$ cd /workspace/apps/mate && sed -n 1p')).toBe(
+      '$ [apps/mate] sed -n 1p',
+    );
+    await canvas.tool?.({
+      id: 't1',
+      title: 'edit apps/mate/test/web.test.ts',
+      state: 'complete',
+    });
+    await canvas.tool?.({
+      id: 't2',
+      title: 'edit apps/mate/test/web.test.ts',
+      state: 'complete',
+    });
+    await canvas.tool?.({
+      id: 't3',
+      title: 'edit apps/mate/test/web.test.ts',
+      state: 'complete',
+    });
+    await canvas.tool?.({
+      id: 't4',
+      title: '$ cd /workspace/apps/mate && bun test',
+      state: 'in_progress',
+    });
+    await clock.advance(5_000);
+    await canvas.live('working', null);
+    const liveCard = discord.inThread(THREAD).at(-1)!;
+    expect(liveCard.subtext).toEqual([
+      '-# ⟳ 4 tools · 5s',
+      '-# ✓ edit apps/mate/test/web.test.ts (×3)',
+      '-# ⟳ $ [apps/mate] bun test',
+    ]);
+    const row = stopRow('k', sessionUrl);
+    expect(row.components).toHaveLength(2);
+    expect(row.components[1]).toMatchObject({
+      style: 5,
+      label: 'Open in kthx',
+      url: sessionUrl,
+    });
+    await canvas.final('all set', 'done');
+    expect(canvas.lastMessageId()).toBe(discord.inThread(THREAD).at(-1)!.id);
+    expect(discord.inThread(THREAD).at(-1)?.subtext).toEqual([
+      `-# ✓ 4 tools · 5s · [Open in kthx](${sessionUrl})`,
+    ]);
+    expect(discordWebReply(`${DISCORD_WEB_REPLY_LABEL}hello web`)).toBe(
+      'hello web',
+    );
+    expect(discordWebReply('plain discord message')).toBeNull();
   });
 });
 

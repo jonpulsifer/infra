@@ -1,6 +1,12 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { SandboxGoneReason } from './lease.ts';
-import type { MessageRef, SurfaceName, ThreadRef } from './surface.ts';
+import type {
+  MessageRef,
+  Outcome,
+  SurfaceName,
+  ThreadRef,
+  ToolCall,
+} from './surface.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
@@ -107,4 +113,22 @@ export interface ThreadStore {
   ): Promise<ThreadRow[]>;
   deleteClosed(key: string, before: number): Promise<ThreadRow | undefined>;
   delete(key: string): Promise<void>;
+}
+
+export interface TurnTrace {
+  readonly thread: string;
+  readonly messageId: string;
+  readonly tools: readonly ToolCall[];
+  readonly steps: readonly string[];
+  readonly outcome: Outcome | null;
+  readonly sandbox: string | null;
+  readonly createdAt: number;
+}
+
+export interface TurnTraceStore {
+  save(trace: Omit<TurnTrace, 'createdAt'>): Promise<void>;
+  forMessages(
+    thread: string,
+    messageIds: readonly string[],
+  ): Promise<Map<string, TurnTrace>>;
 }

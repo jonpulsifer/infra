@@ -4,6 +4,7 @@ import type { McpBridge } from './brain-inputs.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
+import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { LeetifyClient } from './leetify.ts';
@@ -20,6 +21,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
 import type {
   ArtifactEventPayload,
@@ -39,6 +41,7 @@ import type {
   ThreadRow,
   ThreadStore,
   ThreadVisibility,
+  TurnTraceStore,
 } from './thread-store.ts';
 import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
@@ -104,6 +107,8 @@ export interface WebCore {
   readonly members?: MemberStore | null;
   readonly kthxSites?: KthxSitesClient | null;
   readonly kthxPublicZone?: string;
+  readonly streams?: SessionStreams;
+  readonly traces?: TurnTraceStore;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -127,7 +132,7 @@ export function busy(
   threads: Pick<WebThreads, 'stateOf'>,
   id: string,
 ): boolean {
-  const state = threads.stateOf(threadKey(webRef(id)));
+  const state = threads.stateOf(normalizeThreadKey(id));
   return state === 'opening' || state === 'waiting' || state === 'turn';
 }
 
@@ -138,6 +143,7 @@ export type ThreadView = {
   topicPending?: boolean;
   profile: string;
   model?: string | null;
+  sandbox?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
   turns?: number;
   updatedAt: string;
@@ -355,6 +361,8 @@ interface ThreadAccess {
   readonly row: ThreadRow;
   readonly role: ThreadMemberRole;
   readonly canDrive: boolean;
+  readonly canSend?: boolean;
+  readonly isCall?: boolean;
 }
 
 type PullDiff = { files: number; additions: number; deletions: number };
@@ -450,9 +458,11 @@ export class WebApi {
         const [, encoded = ''] = threadArtifacts;
         const id = decodeSegment(encoded);
         if (id === null) return failed(404, 'no such thread');
-        const { row } = await this.accessible(who, id);
-        const artifacts = await (this.deps.artifacts?.listForThread(row.key) ??
-          []);
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such thread');
+        const artifacts = await (this.deps.artifacts?.listForThread(
+          access.row.key,
+        ) ?? []);
         return json({
           artifacts: artifacts.map((item) => this.artifactView(item)),
         });
@@ -464,7 +474,8 @@ export class WebApi {
         const site = decodeSegment(encodedSite);
         if (id === null || site === null)
           return failed(404, 'no such artifact');
-        const access = await this.accessible(who, id);
+        const access = await this.resolveAccess(who, id);
+        if (access.isCall) return failed(404, 'no such artifact');
         if (!access.canDrive) {
           return failed(403, 'you do not have edit permission on this thread');
         }
@@ -519,40 +530,47 @@ export class WebApi {
         } catch {
           return failed(404, 'no such thread');
         }
-        const isArchive =
-          id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id);
-        const access = isArchive
-          ? {
-              row: await this.ownedArchive(who, id),
-              role: 'owner' as ThreadMemberRole,
-              canDrive: true,
-            }
-          : await this.accessible(who, id);
+        const access = await this.resolveAccess(who, id);
         const { row } = access;
-        if (
-          row.ref.surface !== 'web' &&
-          (action !== 'messages' ||
-            (method !== 'GET' &&
-              !(row.ref.surface === 'slack' && method === 'POST')))
-        )
-          return failed(404, 'no such route');
         if (action === 'messages' && method === 'GET') {
           return await this.page(row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
-          return row.ref.surface === 'slack'
-            ? await this.replySlack(who, row, request)
-            : await this.reply(who, access, request);
+          if (row.ref.surface === 'web') {
+            return await this.reply(who, access, request);
+          }
+          if (!access.isCall) {
+            return await this.replyExternal(who, row, request);
+          }
+          return failed(404, 'no such route');
         }
         if (action === 'stop' && method === 'POST') {
+          if (access.isCall) return failed(404, 'no such route');
           if (!access.canDrive) {
             return failed(403, 'viewer access cannot stop turns');
           }
-          await this.deps.threads.onStop(row.key, who.id, async () => {});
+          const surfaceUserId =
+            row.ref.surface === 'web'
+              ? who.id
+              : row.ref.surface === 'discord'
+                ? who.discordId
+                : who.slackId;
+          if (!surfaceUserId) {
+            return failed(403, 'no linked account on this surface');
+          }
+          await this.deps.threads.onStop(
+            row.key,
+            surfaceUserId,
+            async () => {},
+          );
           return json({}, 202);
         }
         if (action === 'events' && method === 'GET') {
+          if (access.isCall) return failed(404, 'no such route');
           return await this.events(row, who, request);
+        }
+        if (row.ref.surface !== 'web') {
+          return failed(404, 'no such route');
         }
         if (action === 'fork' && method === 'POST') {
           return await this.forkThread(who, row, request);
@@ -908,7 +926,9 @@ export class WebApi {
           store.page(row.ref.id, { limit: 8 }),
         );
         views.push({
-          ...this.view(row, first || 'Discord voice call', pending),
+          ...this.view(row, first || 'Discord voice call', pending, {
+            canDrive: false,
+          }),
           id: row.key,
           source: 'discord',
         });
@@ -917,6 +937,7 @@ export class WebApi {
     if (this.deps.archive) {
       const archive = this.deps.archive;
       const others = await this.deps.rows.list({});
+      const ceiling = this.profiles.get(person.profile);
       const candidates = others
         .filter(
           (row) =>
@@ -940,8 +961,20 @@ export class WebApi {
             const pending = this.queueTopic(row, title, async () =>
               (await archive.page(row, undefined, 8)).messages.reverse(),
             );
+            const threadProfile = this.profiles.get(row.profile);
+            const ceilingOk = Boolean(
+              threadProfile?.mode === 'interactive' &&
+                ceiling &&
+                grantsWithin(threadProfile.grants, ceiling.grants),
+            );
+            const canSend =
+              row.ref.surface === 'slack'
+                ? Boolean(archive.sendSlack)
+                : Boolean(archive.sendDiscord);
             return {
-              ...this.view(row, title, pending),
+              ...this.view(row, title, pending, {
+                canDrive: ceilingOk && canSend,
+              }),
               id: row.key,
               source: row.ref.surface,
             };
@@ -991,6 +1024,8 @@ export class WebApi {
     },
   ): ThreadView {
     const callPeers = this.deps.webCalls?.peersFor(row.ref.id) ?? [];
+    const streams = this.deps.streams ?? this.deps.surface.streams;
+    const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
     return {
       id: row.ref.id,
       title:
@@ -1003,18 +1038,17 @@ export class WebApi {
       ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
+      ...(sandbox ? { sandbox } : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),
       turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
+      ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
       ...(row.ref.surface === 'web'
         ? {
             visibility: row.visibility ?? 'private',
             spaceId: row.spaceId ?? null,
             ownerId: row.person,
             ...(access?.role ? { role: access.role } : {}),
-            ...(access?.canDrive !== undefined
-              ? { canDrive: access.canDrive }
-              : {}),
             ...(access?.memberCount !== undefined
               ? { memberCount: access.memberCount }
               : {}),
@@ -1205,12 +1239,14 @@ export class WebApi {
     return json({ message }, 202);
   }
 
-  private async replySlack(
+  private async replyExternal(
     person: PersonEntry,
     row: ThreadRow,
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    const isSlack = row.ref.surface === 'slack';
+    const surfaceLabel = isSlack ? 'Slack' : 'Discord';
     const profile = this.profiles.get(row.profile);
     const ceiling = this.profiles.get(person.profile);
     if (
@@ -1218,20 +1254,29 @@ export class WebApi {
       !ceiling ||
       !grantsWithin(profile.grants, ceiling.grants)
     ) {
-      throw new Refusal(403, 'this Slack thread runs outside your profile');
+      throw new Refusal(
+        403,
+        `this ${surfaceLabel} thread runs outside your profile`,
+      );
     }
     const body = await this.body(request, Post);
     checkFiles(body);
     const content = withFiles(body);
     if (body.image)
       throw new Refusal(400, 'images can only be sent to web chats');
-    if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
-      throw new Refusal(400, 'this message is too long to send to Slack');
-    const sent = await this.deps.archive?.sendSlack?.(row, person.id, content);
+    if (isSlack) {
+      if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
+        throw new Refusal(400, 'this message is too long to send to Slack');
+    } else if (content.length > DISCORD_WEB_REPLY_MAX) {
+      throw new Refusal(400, 'this message is too long to send to Discord');
+    }
+    const sent = isSlack
+      ? await this.deps.archive?.sendSlack?.(row, person.id, content)
+      : await this.deps.archive?.sendDiscord?.(row, person.id, content);
     if (!sent) throw new Refusal(404, 'no such route');
     await this.deps.threads
       .onMessage({
-        surface: 'slack',
+        surface: row.ref.surface,
         id: sent.id,
         channelId: row.ref.channelId,
         threadId: row.ref.id,
@@ -1241,16 +1286,26 @@ export class WebApi {
         mentionsMe: false,
       })
       .catch((error: unknown) =>
-        this.deps.log.warn('posted web reply could not reach the Slack queue', {
-          error: plain(error),
-        }),
+        this.deps.log.warn(
+          `posted web reply could not reach the ${surfaceLabel} queue`,
+          {
+            error: plain(error),
+          },
+        ),
       );
+    const createdAtMs =
+      !isSlack && /^\d{15,22}$/.test(sent.id)
+        ? Number(BigInt(sent.id) >> 22n) + 1_420_070_400_000
+        : isSlack && /^\d+\.\d+$/.test(sent.id)
+          ? Number(sent.id) * 1_000
+          : this.deps.clock.now();
     const message: WebMessage = {
       id: sent.id,
       role: 'user',
       author: person.id,
+      authorName: person.name,
       text: content,
-      createdAt: new Date(Number(sent.id) * 1_000).toISOString(),
+      createdAt: new Date(createdAtMs).toISOString(),
       tools: [],
       steps: [],
       outcome: null,
@@ -1373,6 +1428,37 @@ export class WebApi {
     )
       throw new Refusal(404, 'no such thread');
     return row;
+  }
+
+  private async resolveAccess(
+    who: PersonEntry,
+    id: string,
+  ): Promise<ThreadAccess> {
+    if (id.startsWith('discord:') || SLACK_ARCHIVE_KEY.test(id)) {
+      const row = await this.ownedArchive(who, id);
+      const isCall = isDiscordCall(row.ref);
+      const threadProfile = this.profiles.get(row.profile);
+      const ceiling = this.profiles.get(who.profile);
+      const ceilingOk = Boolean(
+        threadProfile?.mode === 'interactive' &&
+          ceiling &&
+          grantsWithin(threadProfile.grants, ceiling.grants),
+      );
+      const canSend =
+        ceilingOk &&
+        (row.ref.surface === 'slack'
+          ? Boolean(this.deps.archive?.sendSlack)
+          : Boolean(this.deps.archive?.sendDiscord));
+      return {
+        row,
+        role: 'owner',
+        canDrive: !isCall && ceilingOk,
+        canSend: !isCall && canSend,
+        isCall,
+      };
+    }
+    const access = await this.accessible(who, id);
+    return { ...access, canSend: access.canDrive, isCall: false };
   }
 
   private async accessible(
@@ -1636,7 +1722,7 @@ export class WebApi {
     const updated = await store.patch(row.key, site, patch);
     if (!updated) return failed(404, 'no such artifact');
     const view = this.artifactView(updated);
-    this.deps.surface.bus(row.ref.id).emit('artifact', {
+    (this.deps.streams ?? this.deps.surface.streams).artifact(row.key, {
       site: view.site,
       url: view.url,
       title: view.title,
@@ -1675,7 +1761,7 @@ export class WebApi {
     }
     await store.delete(row.key, site);
     const view = this.artifactView(existing);
-    this.deps.surface.bus(row.ref.id).emit('artifact', {
+    (this.deps.streams ?? this.deps.surface.streams).artifact(row.key, {
       site: view.site,
       url: view.url,
       title: view.title,
@@ -1713,13 +1799,35 @@ export class WebApi {
         `limit must be a whole number from 1 to ${PAGE_MAX}`,
       );
     }
-    if (!local)
-      return json(
-        (await this.deps.archive?.page(row, before, limit)) ?? {
-          messages: [],
-          hasEarlier: false,
-        },
-      );
+    if (!local) {
+      const result = (await this.deps.archive?.page(row, before, limit)) ?? {
+        messages: [],
+        hasEarlier: false,
+      };
+      if (this.deps.traces && result.messages.length > 0) {
+        const traces = await this.deps.traces.forMessages(
+          row.key,
+          result.messages.map((m) => m.id),
+        );
+        if (traces.size > 0) {
+          return json({
+            ...result,
+            messages: result.messages.map((m) => {
+              if (m.role !== 'assistant') return m;
+              const trace = traces.get(m.id);
+              if (!trace) return m;
+              return {
+                ...m,
+                tools: trace.tools,
+                steps: trace.steps,
+                outcome: trace.outcome,
+              };
+            }),
+          });
+        }
+      }
+      return json(result);
+    }
     const page = await local.page(row.ref.id, { before, limit });
     return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
@@ -1731,12 +1839,14 @@ export class WebApi {
   ): Promise<Response> {
     const id = row.ref.id;
     const { clock } = this.deps;
-    const bus = this.deps.surface.bus(id);
+    const streams = this.deps.streams ?? this.deps.surface.streams;
+    const bus = streams.bus(row.key);
     const header = request.headers.get('last-event-id');
     const encoder = new TextEncoder();
     const shared =
-      (row.visibility ?? 'private') !== 'private' ||
-      (await this.members.countByThreads([row.key])).get(row.key)! > 0;
+      row.ref.surface === 'web' &&
+      ((row.visibility ?? 'private') !== 'private' ||
+        (await this.members.countByThreads([row.key])).get(row.key)! > 0);
     let cleanup = () => {};
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -1775,11 +1885,41 @@ export class WebApi {
             for (const event of caught.events) write(frame(event));
           }
         }
-        write(
-          `event: state\ndata: ${JSON.stringify({ busy: busy(this.deps.threads, id) })}\n\n`,
-        );
+        const isBusy = busy(this.deps.threads, row.key);
+        const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
+        const stateData = sandbox
+          ? { busy: isBusy, sandbox }
+          : { busy: isBusy };
+        write(`event: state\ndata: ${JSON.stringify(stateData)}\n\n`);
+        if (header === null) {
+          const snap = streams.snapshot(row.key);
+          if (snap) {
+            if (snap.working) {
+              write('event: working\ndata: {}\n\n');
+            }
+            for (const tool of snap.tools) {
+              write(`event: tool\ndata: ${JSON.stringify(tool)}\n\n`);
+            }
+            for (const step of snap.steps) {
+              write(`event: step\ndata: ${JSON.stringify({ text: step })}\n\n`);
+            }
+            if (snap.text || snap.status) {
+              write(
+                `event: live\ndata: ${JSON.stringify({ text: snap.text, status: snap.status })}\n\n`,
+              );
+            }
+            if (snap.notice) {
+              write(
+                `event: notice\ndata: ${JSON.stringify({ text: snap.notice })}\n\n`,
+              );
+            }
+          }
+        }
         unlisten = bus.listen((event) => write(frame(event)));
-        unwatch = this.deps.surface.watchPresence(id, person, shared);
+        unwatch =
+          row.ref.surface === 'web'
+            ? this.deps.surface.watchPresence(id, person, shared)
+            : () => {};
         ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         request.signal.addEventListener('abort', () => cleanup());
       },
@@ -1832,6 +1972,7 @@ export function webSide(options: WebSideOptions): WebSide {
         store: core.messages,
         clock,
         log,
+        ...(core.streams ? { streams: core.streams } : {}),
         busy: (id) => busy(core.threads, id),
       });
       const handlers = talkHandlers({
@@ -1917,7 +2058,7 @@ export function webSide(options: WebSideOptions): WebSide {
           return server?.port ?? null;
         },
         emitArtifact(threadId, payload) {
-          surface.bus(threadId).emit('artifact', payload);
+          surface.streams.artifact(normalizeThreadKey(threadId), payload);
         },
         async start() {
           await core.threads.add(surface);

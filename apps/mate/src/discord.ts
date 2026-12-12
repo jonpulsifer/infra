@@ -3,6 +3,7 @@ import type { WebSocketManager } from '@discordjs/ws';
 import {
   type APIActionRowComponent,
   type APIButtonComponentWithCustomId,
+  type APIButtonComponentWithURL,
   type APIMessageTopLevelComponent,
   type APITextDisplayComponent,
   ApplicationCommandOptionType,
@@ -45,7 +46,9 @@ import {
 import { refusalLine, type Voice, voiceCommand } from './voice.ts';
 import type { VoiceOption } from './voices.ts';
 
-export type StopRow = APIActionRowComponent<APIButtonComponentWithCustomId>;
+export type StopRow = APIActionRowComponent<
+  APIButtonComponentWithCustomId | APIButtonComponentWithURL
+>;
 
 export type OutMessage =
   | { content: string }
@@ -89,6 +92,8 @@ export interface Identity {
 }
 
 export const STOP_PREFIX = 'stop:';
+export const DISCORD_WEB_REPLY_LABEL = '-# Sent from kthx web\n';
+export const DISCORD_WEB_REPLY_MAX = 2_000 - DISCORD_WEB_REPLY_LABEL.length;
 export const TEXT_CAP = 4000;
 export const TOOLS_SHOWN = 6;
 export const TOOL_TITLE_MAX = 90;
@@ -96,6 +101,12 @@ export const CARD_RESERVE = 1_000;
 export const CHUNK_BUDGET = TEXT_CAP - CARD_RESERVE;
 const ACCENT = 0x5865f2;
 const SUBTEXT = '-# ';
+
+export function discordWebReply(content: string): string | null {
+  return content.startsWith(DISCORD_WEB_REPLY_LABEL)
+    ? content.slice(DISCORD_WEB_REPLY_LABEL.length)
+    : null;
+}
 
 const GLYPH: Record<ToolState | 'step', string> = {
   in_progress: '⟳',
@@ -115,18 +126,30 @@ export function subtext(line: string): string {
   return `${SUBTEXT}${line}`;
 }
 
-export function stopRow(key: string): StopRow {
+export function stopRow(key: string, sessionUrl?: string): StopRow {
+  const components: (
+    | APIButtonComponentWithCustomId
+    | APIButtonComponentWithURL
+  )[] = [
+    {
+      type: ComponentType.Button,
+      style: ButtonStyle.Secondary,
+      label: 'Stop',
+      emoji: { name: '⏹️' },
+      custom_id: `${STOP_PREFIX}${key}`,
+    },
+  ];
+  if (sessionUrl) {
+    components.push({
+      type: ComponentType.Button,
+      style: ButtonStyle.Link,
+      label: 'Open in kthx',
+      url: sessionUrl,
+    });
+  }
   return {
     type: ComponentType.ActionRow,
-    components: [
-      {
-        type: ComponentType.Button,
-        style: ButtonStyle.Secondary,
-        label: 'Stop',
-        emoji: { name: '⏹️' },
-        custom_id: `${STOP_PREFIX}${key}`,
-      },
-    ],
+    components,
   };
 }
 
@@ -279,6 +302,7 @@ interface Entry {
 export class DiscordCanvas implements Canvas {
   private sealed = 0;
   private liveId: string | null = null;
+  private lastId: string | null = null;
   private readonly timeline = new Map<string, Entry>();
   private steps = 0;
   private readonly startedAt: number;
@@ -288,8 +312,13 @@ export class DiscordCanvas implements Canvas {
     private readonly threadId: string,
     private readonly key: string,
     private readonly clock: Clock,
+    private readonly sessionUrl?: string,
   ) {
     this.startedAt = clock.now();
+  }
+
+  lastMessageId(): string | null {
+    return this.lastId;
   }
 
   async working(): Promise<void> {
@@ -328,9 +357,23 @@ export class DiscordCanvas implements Canvas {
   ): APIMessageTopLevelComponent[] {
     const entries = [...this.timeline.values()];
     const running = entries.some((entry) => entry.state === 'in_progress');
+    const toolCount = [...this.timeline].filter(
+      ([key, entry]) =>
+        entry.state !== 'step' && key !== `tool:${SANDBOX_CARD_ID}`,
+    ).length;
+    const elapsed = duration(this.clock.now() - this.startedAt);
     const head: APITextDisplayComponent[] = [];
-    if (status && !running)
-      head.push(text(subtext(`${GLYPH.in_progress} ${oneLine(status)}`)));
+    if (status && !running) {
+      const detail =
+        toolCount > 0
+          ? `${oneLine(status)} · ${toolCount} tool${toolCount === 1 ? '' : 's'} · ${elapsed}`
+          : oneLine(status);
+      head.push(text(subtext(`${GLYPH.in_progress} ${detail}`)));
+    } else if (running && toolCount > 1) {
+      head.push(
+        text(subtext(`${GLYPH.in_progress} ${toolCount} tools · ${elapsed}`)),
+      );
+    }
     if (entries.length > 0) head.push(text(checklist(entries)));
     if (head.length === 0 && !tail)
       head.push(text(subtext(`${GLYPH.in_progress} working`)));
@@ -350,7 +393,7 @@ export class DiscordCanvas implements Canvas {
               ]
             : []),
           ...(tail ? [text(tail)] : []),
-          stopRow(this.key),
+          stopRow(this.key, this.sessionUrl),
         ],
       },
     ];
@@ -373,9 +416,12 @@ export class DiscordCanvas implements Canvas {
           : empty
             ? `${GLYPH.complete} no reply`
             : null;
-    return lead
+    const base = lead
       ? [lead, ...facts].join(' · ')
       : `${GLYPH.complete} ${facts.join(' · ')}`;
+    return this.sessionUrl
+      ? `${base} · [Open in kthx](${this.sessionUrl})`
+      : base;
   }
 
   private async seal(answer: string): Promise<string> {
@@ -393,18 +439,45 @@ export class DiscordCanvas implements Canvas {
   private async send(components: APIMessageTopLevelComponent[]): Promise<void> {
     if (this.liveId) {
       await this.api.editMessage(this.threadId, this.liveId, { components });
+      this.lastId = this.liveId;
     } else {
       this.liveId = await this.api.createMessage(this.threadId, { components });
+      this.lastId = this.liveId;
     }
   }
 }
 
+export function tidyLine(line: string): string {
+  if (line.startsWith('$ cd /workspace && ')) {
+    return `$ ${line.slice('$ cd /workspace && '.length)}`;
+  }
+  const sub = /^\$ cd \/workspace\/([^\s&]+)\s*&&\s*(.+)$/.exec(line);
+  if (sub) return `$ [${sub[1]}] ${sub[2]}`;
+  return line;
+}
+
 function checklist(entries: readonly Entry[]): string {
-  const shown = entries.slice(-TOOLS_SHOWN);
-  const lines = shown.map((entry) =>
-    subtext(`${GLYPH[entry.state]} ${oneLine(entry.line, TOOL_TITLE_MAX)}`),
-  );
-  const hidden = entries.length - shown.length;
+  const collapsed: {
+    line: string;
+    state: ToolState | 'step';
+    count: number;
+  }[] = [];
+  for (const entry of entries) {
+    const formatted = tidyLine(entry.line);
+    const prev = collapsed.at(-1);
+    if (prev && prev.state === entry.state && prev.line === formatted) {
+      prev.count += 1;
+    } else {
+      collapsed.push({ line: formatted, state: entry.state, count: 1 });
+    }
+  }
+  const shown = collapsed.slice(-TOOLS_SHOWN);
+  const lines = shown.map((entry) => {
+    const label =
+      entry.count > 1 ? `${entry.line} (×${entry.count})` : entry.line;
+    return subtext(`${GLYPH[entry.state]} ${oneLine(label, TOOL_TITLE_MAX)}`);
+  });
+  const hidden = collapsed.length - shown.length;
   if (hidden > 0) lines.unshift(subtext(`… ${hidden} earlier`));
   return lines.join('\n');
 }
@@ -442,12 +515,19 @@ export interface DiscordSurfaceOptions {
   allowedUserIds: ReadonlySet<string>;
   allowedChannelIds: ReadonlySet<string>;
   clock: Clock;
+  sessionUrl?: (key: string) => string;
+  ownerId?: string;
 }
 
 export function discordSurface(
   api: Discord,
   options: DiscordSurfaceOptions,
 ): Surface {
+  const webReplyAuthor =
+    options.ownerId ??
+    (options.allowedUserIds.size === 1
+      ? [...options.allowedUserIds][0]
+      : undefined);
   return {
     name: 'discord',
     me: options.me,
@@ -463,15 +543,31 @@ export function discordSurface(
     notice(thread) {
       return new DiscordNotice(api, thread.id);
     },
-    history(thread, query) {
-      return api.history(thread.id, query);
+    async history(thread, query) {
+      const page = await api.history(thread.id, query);
+      return page.map((message) => {
+        if (message.authorId === options.me) {
+          const web = discordWebReply(message.content);
+          if (web !== null) {
+            return {
+              ...message,
+              ...(webReplyAuthor ? { authorId: webReplyAuthor } : {}),
+              authorIsBot: false,
+              content: web,
+            };
+          }
+        }
+        return message;
+      });
     },
     canvas(thread) {
+      const key = discordKey(thread.id);
       return new DiscordCanvas(
         api,
         thread.id,
-        discordKey(thread.id),
+        key,
         options.clock,
+        options.sessionUrl?.(key),
       );
     },
     archive(thread) {
@@ -576,6 +672,7 @@ export interface DiscordListenerOptions {
   voiceGuildIds?: ReadonlySet<string>;
   ownerId?: string;
   voices?: readonly VoiceOption[];
+  sessionUrl?: (key: string) => string;
 }
 
 export function discordListener(
@@ -642,6 +739,8 @@ export function discordListener(
           allowedUserIds: options.allowedUserIds,
           allowedChannelIds: options.allowedChannelIds,
           clock: options.clock,
+          ...(options.sessionUrl ? { sessionUrl: options.sessionUrl } : {}),
+          ...(ownerId ? { ownerId } : {}),
         }),
       );
       log.info('ready', {

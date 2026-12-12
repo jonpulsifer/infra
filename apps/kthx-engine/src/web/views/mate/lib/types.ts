@@ -68,6 +68,7 @@ export type Thread = {
   topicPending?: boolean;
   profile: string;
   model?: string | null;
+  sandbox?: string | null;
   state: ThreadState;
   turns?: number;
   updatedAt: string;

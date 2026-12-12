@@ -3,7 +3,8 @@ import { discordCallRef } from '../src/discord-call.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
-import { MemoryThreadStore } from '../src/store.ts';
+import { SessionStreams } from '../src/session-stream.ts';
+import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
 import { threadKey } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
 import {
@@ -61,6 +62,8 @@ interface Rig {
   readonly brain: StubBrain;
   readonly rows: MemoryThreadStore;
   readonly messages: MemoryWebStore;
+  readonly streams: SessionStreams;
+  readonly traces: MemoryTurnTraceStore;
   readonly metrics: RecordingInstruments;
   readonly instructions: PersonalInstructions;
   fallback: boolean;
@@ -123,6 +126,8 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   });
   const rows = opts.rows ?? new MemoryThreadStore(clock);
   const messages = opts.messages ?? new MemoryWebStore(clock);
+  const streams = new SessionStreams({ clock });
+  const traces = new MemoryTurnTraceStore(clock);
   const threads = new Threads({
     surfaces: [],
     brain,
@@ -138,12 +143,19 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     editCadenceMs: 1_000,
     runGraceMs: 100,
     metrics,
+    streams,
+    traces,
+    authorName: (_surface, authorId) =>
+      people.onSurface('discord', authorId)?.name ??
+      people.onSurface('slack', authorId)?.name,
   });
+  streams.setBusy((key) => busy(threads, key));
   const surface = new WebSurface({
     people,
     store: messages,
     clock,
     log,
+    streams,
     busy: (id) => busy(threads, id),
   });
   await threads.add(surface);
@@ -157,6 +169,8 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     threads,
     rows,
     messages,
+    streams,
+    traces,
     fallback: () => state.fallback,
     instructions,
     models: opts.models,
@@ -187,6 +201,8 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     brain,
     rows,
     messages,
+    streams,
+    traces,
     metrics,
     get fallback() {
       return state.fallback;
@@ -1103,7 +1119,7 @@ describe('platform threads', () => {
     expect((await r.call(read)).status).toBe(404);
     expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
   });
-  test('verifies owner for list and every read, never permits a write or SSE', async () => {
+  test('verifies owner for list, read, SSE, and stop, and refuses write without send handler', async () => {
     let owner = 'jo';
     const archive: WebArchive = {
       owns: async (_row, person) => person === owner,
@@ -1148,13 +1164,219 @@ describe('platform threads', () => {
         })
       ).status,
     ).toBe(404);
+    expect((await r.call(`/api/threads/${key}/events`)).status).toBe(200);
+    expect(
+      (await r.call(`/api/threads/${key}/stop`, { method: 'POST' })).status,
+    ).toBe(202);
+    owner = 'nobody';
+    expect((await r.call(`/api/threads/${key}/messages`)).status).toBe(404);
     expect((await r.call(`/api/threads/${key}/events`)).status).toBe(404);
     expect(
       (await r.call(`/api/threads/${key}/stop`, { method: 'POST' })).status,
     ).toBe(404);
-    owner = 'nobody';
-    expect((await r.call(`/api/threads/${key}/messages`)).status).toBe(404);
     expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
+  });
+
+  test('streams a Discord-started turn natively and over SSE, and hydrates traces on later reads', async () => {
+    const ref = {
+      surface: 'discord' as const,
+      channelId: 'C1',
+      id: '1509024937422356777',
+    };
+    const key = threadKey(ref);
+    const botMsgId = '1509024937422356888';
+    const r = await rig({
+      script: () => [
+        { tool: { id: 't1', title: '$ ls', state: 'in_progress' } },
+        { tool: { id: 't1', title: '$ ls', state: 'complete' } },
+        { text: 'all clear' },
+      ],
+      archive: {
+        owns: async (_row, person) => person === 'jo',
+        title: async () => 'Discord check',
+        page: async () => ({
+          messages: [
+            {
+              id: botMsgId,
+              role: 'assistant',
+              author: 'mate',
+              text: 'all clear',
+              tools: [],
+              steps: [],
+              outcome: null,
+              createdAt: new Date(0).toISOString(),
+            },
+          ],
+          hasEarlier: false,
+        }),
+      },
+    });
+    const discord = new FakeSurface(
+      'BOT',
+      new Set(['123456789012345678']),
+      new Set(['C1']),
+    );
+    (discord as { name: string }).name = 'discord';
+    const origCanvas = discord.canvas.bind(discord);
+    discord.canvas = (t, asker) => {
+      const c = origCanvas(t, asker);
+      c.lastMessageId = () => botMsgId;
+      return c;
+    };
+    await r.threads.add(discord);
+    await r.rows.open(ref, 'operator', 'jo');
+
+    const res = await r.call(`/api/threads/${encodeURIComponent(key)}/events`);
+    expect(res.status).toBe(200);
+    const reading = readEvents(res, 7);
+
+    await r.threads.onMessage({
+      surface: 'discord',
+      id: '1509024937422356778',
+      channelId: 'C1',
+      threadId: ref.id,
+      authorId: '123456789012345678',
+      authorIsBot: false,
+      content: 'check cluster',
+      mentionsMe: false,
+    });
+    await settle();
+
+    const events = await reading;
+    const kinds = events.map((e) => e.event);
+    expect(kinds).toContain('working');
+    expect(kinds.filter((k) => k === 'tool')).toHaveLength(2);
+    expect(kinds).toContain('final');
+    const finalEvent = events.find((e) => e.event === 'final');
+    expect(finalEvent?.data).toMatchObject({
+      id: botMsgId,
+      role: 'assistant',
+      text: 'all clear',
+      outcome: 'done',
+      tools: [{ id: 't1', title: '$ ls', state: 'complete' }],
+    });
+    expect(discord.canvases.get(ref.id)?.answer).toBe('all clear');
+
+    const paged = await messagesOf(r, encodeURIComponent(key));
+    expect(paged[0]).toMatchObject({
+      id: botMsgId,
+      tools: [{ id: 't1', title: '$ ls', state: 'complete' }],
+      outcome: 'done',
+    });
+  });
+
+  test('replays an in-progress LiveTurnSnapshot and sandbox when joining mid-turn', async () => {
+    const ref = {
+      surface: 'discord' as const,
+      channelId: 'C1',
+      id: '1509024937422356779',
+    };
+    const key = threadKey(ref);
+    const r = await rig({
+      archive: {
+        owns: async (_row, person) => person === 'jo',
+        title: async () => 'Live check',
+        page: async () => ({ messages: [], hasEarlier: false }),
+      },
+    });
+    await r.rows.open(ref, 'operator', 'jo');
+    r.streams.setSandbox(key, 'sb-live-1');
+    r.streams.working(key);
+    r.streams.tool(key, { id: 'c1', title: '$ ls', state: 'in_progress' });
+    r.streams.step(key, 'Model: openai-codex/gpt-6-sol');
+    r.streams.liveUpdate(key, 'partial answer', 'running');
+
+    const res = await r.call(`/api/threads/${encodeURIComponent(key)}/events`);
+    expect(res.status).toBe(200);
+    const events = await readEvents(res, 5);
+    expect(events).toEqual([
+      { id: null, event: 'state', data: { busy: false, sandbox: 'sb-live-1' } },
+      { id: null, event: 'working', data: {} },
+      {
+        id: null,
+        event: 'tool',
+        data: { id: 'c1', title: '$ ls', state: 'in_progress' },
+      },
+      {
+        id: null,
+        event: 'step',
+        data: { text: 'Model: openai-codex/gpt-6-sol' },
+      },
+      {
+        id: null,
+        event: 'live',
+        data: { text: 'partial answer', status: 'running' },
+      },
+    ]);
+  });
+
+  test('stops a running Discord turn from the web and posts web-to-Discord replies', async () => {
+    const held = Promise.withResolvers<void>();
+    const posted: string[] = [];
+    let serial = 0;
+    const ref = {
+      surface: 'discord' as const,
+      channelId: 'C1',
+      id: '1509024937422356780',
+    };
+    const key = threadKey(ref);
+    const encoded = encodeURIComponent(key);
+    const callRef = discordCallRef(crypto.randomUUID());
+    const callKey = encodeURIComponent(threadKey(callRef));
+    const r = await rig({
+      script: () => [{ until: held.promise }, { text: 'done' }],
+      archive: {
+        owns: async (_row, person) => person === 'jo',
+        title: async () => 'Discord thread',
+        page: async () => ({ messages: [], hasEarlier: false }),
+        sendDiscord: async (_row, _person, text) => {
+          posted.push(text);
+          return {
+            id: String(1509024937422356900n + BigInt(++serial)),
+            authorId: '123456789012345678',
+          };
+        },
+      },
+    });
+    const discord = new FakeSurface(
+      'BOT',
+      new Set(['123456789012345678']),
+      new Set(['C1']),
+    );
+    (discord as { name: string }).name = 'discord';
+    await r.threads.add(discord);
+    await r.rows.open(ref, 'operator', 'jo');
+    await r.rows.create(callRef, 'operator', 'jo');
+
+    const sent = await r.call(`/api/threads/${encoded}/messages`, {
+      body: { text: 'hello Discord' },
+    });
+    expect(sent.status).toBe(202);
+    expect(posted).toEqual(['hello Discord']);
+    await settle();
+
+    expect(
+      (await r.call(`/api/threads/${encoded}/stop`, { login: KID, body: {} }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await r.call(`/api/threads/${encoded}/stop`, { body: {} })).status,
+    ).toBe(202);
+    held.resolve();
+    await settle();
+    expect(discord.canvases.get(ref.id)?.outcome).toBe('stopped');
+
+    expect(
+      (
+        await r.call(`/api/threads/${callKey}/messages`, {
+          body: { text: 'no' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await r.call(`/api/threads/${callKey}/stop`, { body: {} })).status,
+    ).toBe(404);
+    expect((await r.call(`/api/threads/${callKey}/events`)).status).toBe(404);
   });
 });
 

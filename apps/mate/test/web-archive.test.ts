@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type ArchiveSource, OwnerArchive } from '../src/web-archive.ts';
+import { FakeClock } from './support.ts';
 
 const row = {
   ref: { surface: 'slack', channelId: 'C1', id: '1760000000.000001' },
@@ -120,5 +121,49 @@ describe('the owner archive', () => {
       'assistant',
     ]);
     expect(hasEarlier).toBe(false);
+  });
+
+  test('sends Discord web replies and caches positive ownership checks for 60s', async () => {
+    const clock = new FakeClock();
+    let rootChecks = 0;
+    const posted: string[] = [];
+    const discordRow = {
+      ref: { surface: 'discord', channelId: 'C1', id: '1509024937422356777' },
+      key: 'discord:1509024937422356777',
+    } as ThreadRow;
+    const archive = new OwnerArchive(
+      'owner',
+      new Map([['discord', 'DISCORD_OWNER']]),
+      new Map([
+        [
+          'discord',
+          {
+            ...source,
+            rootAuthor: async () => {
+              rootChecks += 1;
+              return 'DISCORD_OWNER';
+            },
+            postFromWeb: async (_row, _authorId, text) => {
+              posted.push(text);
+              return '1509024937422356999';
+            },
+          },
+        ],
+      ]),
+      clock,
+    );
+    expect(await archive.owns(discordRow, 'owner')).toBe(true);
+    expect(await archive.owns(discordRow, 'owner')).toBe(true);
+    expect(rootChecks).toBe(1);
+    await clock.advance(60_001);
+    expect(await archive.owns(discordRow, 'owner')).toBe(true);
+    expect(rootChecks).toBe(2);
+    expect(
+      await archive.sendDiscord(discordRow, 'owner', 'hi discord'),
+    ).toEqual({
+      id: '1509024937422356999',
+      authorId: 'DISCORD_OWNER',
+    });
+    expect(posted).toEqual(['hi discord']);
   });
 });

@@ -38,6 +38,7 @@ import {
   UNDELIVERED,
   UNRUN,
 } from './notices.ts';
+import { WEB_ME } from './people.ts';
 import {
   AUTOMATION_CONCURRENCY,
   DEFAULT_PROFILE,
@@ -54,17 +55,21 @@ import {
 import { Progress } from './progress.ts';
 import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
+import type { SessionStreams } from './session-stream.ts';
 import {
   type AddOptions,
+  type Canvas,
   type Inbound,
   type InboundDropReason,
   type Mark,
   type MessageRef,
+  type Notice,
   type Outcome,
   type Person,
   type Surface,
   type SurfaceName,
   type ThreadRef,
+  type ToolCall,
   threadKey,
 } from './surface.ts';
 import type {
@@ -72,6 +77,7 @@ import type {
   ThreadRowPatch,
   ThreadStore,
   TurnMark,
+  TurnTraceStore,
 } from './thread-store.ts';
 import { assignmentPost, replayPreamble } from './transcript.ts';
 import type { Wakes } from './wakes.ts';
@@ -179,6 +185,9 @@ export interface ThreadsDeps {
   profiles?: ReadonlyMap<string, Profile>;
   wakes?: Pick<Wakes, 'cancel'> | null;
   instructions?: PersonalInstructions;
+  streams?: SessionStreams;
+  traces?: TurnTraceStore;
+  authorName?: (surface: SurfaceName, authorId: string) => string | undefined;
 }
 
 export const STOP_WORD = 'stop';
@@ -212,6 +221,20 @@ export function ceilingRefusal(asked: string, ceiling: string): string {
 
 export function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
+}
+
+function platformMessageTime(
+  surface: SurfaceName,
+  id: string,
+  fallbackMs: number,
+): string {
+  let ms = fallbackMs;
+  if (surface === 'discord' && /^\d{15,22}$/.test(id)) {
+    ms = Number(BigInt(id) >> 22n) + 1_420_070_400_000;
+  } else if (surface === 'slack' && /^\d+\.\d+$/.test(id)) {
+    ms = Number(id) * 1_000;
+  }
+  return new Date(ms).toISOString();
 }
 
 export class Threads {
@@ -813,6 +836,22 @@ export class Threads {
       state,
       turns: thread.turns,
     });
+    const streams = this.deps.streams;
+    if (streams) {
+      if (state === 'idle' || state === 'closed' || state === 'new') {
+        streams.clearLive(thread.key);
+      }
+      if (
+        streams.holds(thread.key) &&
+        !(state === 'idle' && thread.pending.length > 0)
+      ) {
+        const busyNow =
+          state === 'opening' || state === 'waiting' || state === 'turn';
+        const sandbox =
+          streams.sandboxOf(thread.key) ?? thread.row?.sandbox ?? null;
+        streams.emitState(thread.key, busyNow, sandbox ?? undefined);
+      }
+    }
     this.report();
   }
 
@@ -836,6 +875,24 @@ export class Threads {
     }
     thread.pending.push(prompt);
     this.mark(thread, [prompt.message], 'seen');
+    if (this.deps.streams && thread.ref.surface !== 'web') {
+      const name = this.deps.authorName?.(thread.ref.surface, prompt.authorId);
+      this.deps.streams.message(thread.key, {
+        id: prompt.message.id,
+        role: 'user',
+        author: prompt.authorId,
+        ...(name ? { authorName: name } : {}),
+        text: prompt.text,
+        tools: [],
+        steps: [],
+        outcome: null,
+        createdAt: platformMessageTime(
+          thread.ref.surface,
+          prompt.message.id,
+          this.deps.clock.now(),
+        ),
+      });
+    }
     this.disarmQuiet(thread);
     void this.pump(thread);
   }
@@ -916,8 +973,35 @@ export class Threads {
     const line = `${TURN_WAITING} · ${ahead > 0 ? `${ahead} ahead` : 'next up'}`;
     if (thread.progress) thread.progress.say(line);
     else {
+      const nativeNotice = thread.surface.notice(thread.ref);
+      const streams = this.deps.streams;
+      const notice: Notice =
+        streams && thread.ref.surface !== 'web'
+          ? {
+              say: async (text) => {
+                streams.notice(thread.key, text);
+                await nativeNotice.say(text);
+              },
+              done: async (text) => {
+                streams.notice(thread.key, null);
+                if (text !== null) {
+                  streams.message(thread.key, {
+                    id: `notice:${this.deps.clock.now()}`,
+                    role: 'notice',
+                    author: WEB_ME,
+                    text,
+                    tools: [],
+                    steps: [],
+                    outcome: null,
+                    createdAt: new Date(this.deps.clock.now()).toISOString(),
+                  });
+                }
+                await nativeNotice.done(text);
+              },
+            }
+          : nativeNotice;
       thread.progress = new Progress(
-        thread.surface.notice(thread.ref),
+        notice,
         this.deps.clock,
         this.deps.log,
         thread.ref.id,
@@ -1255,14 +1339,94 @@ export class Threads {
   }
 
   private reply(thread: Thread, asker: string): Reply {
+    const nativeCanvas = thread.surface.canvas(thread.ref, asker);
+    const streams = this.deps.streams;
+    const canvas: Canvas =
+      streams && thread.ref.surface !== 'web'
+        ? this.mirrorCanvas(thread, nativeCanvas, streams)
+        : nativeCanvas;
     return new Reply(
-      thread.surface.canvas(thread.ref, asker),
+      canvas,
       this.deps.clock,
       this.deps.log,
       thread.ref.id,
       this.deps.editCadenceMs ?? EDIT_CADENCE_MS,
       this.deps.runGraceMs ?? RUN_GRACE_MS,
     );
+  }
+
+  private mirrorCanvas(
+    thread: Thread,
+    nativeCanvas: Canvas,
+    streams: SessionStreams,
+  ): Canvas {
+    const tools = new Map<string, ToolCall>();
+    const steps: string[] = [];
+    let worked = false;
+    return {
+      working: async () => {
+        if (!worked) {
+          worked = true;
+          streams.working(thread.key);
+        }
+        await nativeCanvas.working?.();
+      },
+      tool: async (call) => {
+        tools.set(call.id, call);
+        streams.tool(thread.key, call);
+        await nativeCanvas.tool?.(call);
+      },
+      step: async (text) => {
+        steps.push(text);
+        streams.step(thread.key, text);
+        await nativeCanvas.step?.(text);
+      },
+      model: async (model) => {
+        steps.push(`Model: ${model}`);
+        streams.step(thread.key, `Model: ${model}`);
+        await nativeCanvas.model?.(model);
+      },
+      live: async (text, status) => {
+        streams.liveUpdate(thread.key, text, status);
+        await nativeCanvas.live(text, status);
+      },
+      final: async (text, outcome) => {
+        await nativeCanvas.final(text, outcome);
+        const now = this.deps.clock.now();
+        const messageId = nativeCanvas.lastMessageId?.() ?? null;
+        const id = messageId ?? `live:${now}`;
+        const toolList = [...tools.values()];
+        if (messageId && this.deps.traces) {
+          await this.deps.traces
+            .save({
+              thread: thread.key,
+              messageId,
+              tools: toolList,
+              steps,
+              outcome,
+              sandbox:
+                streams.sandboxOf(thread.key) ?? thread.row?.sandbox ?? null,
+            })
+            .catch((error) =>
+              this.deps.log.warn('a turn trace could not be saved', {
+                threadId: thread.ref.id,
+                error: plain(error),
+              }),
+            );
+        }
+        streams.final(thread.key, {
+          id,
+          role: 'assistant',
+          author: WEB_ME,
+          text,
+          tools: toolList,
+          steps,
+          outcome,
+          createdAt: platformMessageTime(thread.ref.surface, id, now),
+        });
+      },
+      lastMessageId: () => nativeCanvas.lastMessageId?.() ?? null,
+    };
   }
 
   private async ended(
@@ -1567,6 +1731,19 @@ export class Threads {
 
   private async tell(thread: Thread, content: string): Promise<void> {
     if (await this.endProgress(thread, content)) return;
+    if (this.deps.streams && thread.ref.surface !== 'web') {
+      const now = this.deps.clock.now();
+      this.deps.streams.message(thread.key, {
+        id: `notice:${now}`,
+        role: 'notice',
+        author: WEB_ME,
+        text: content,
+        tools: [],
+        steps: [],
+        outcome: null,
+        createdAt: new Date(now).toISOString(),
+      });
+    }
     await thread.surface.post(thread.ref, content).catch((error) =>
       this.deps.log.warn('message failed', {
         threadId: thread.ref.id,
