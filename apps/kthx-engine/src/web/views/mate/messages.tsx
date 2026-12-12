@@ -1,4 +1,5 @@
 import {
+  Brain,
   Check,
   CircleAlert,
   CircleDot,
@@ -7,8 +8,10 @@ import {
   ExternalLink,
   ListTree,
   PanelRightOpen,
+  Search,
   Server,
   Sparkles,
+  Terminal,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -69,7 +72,12 @@ import {
   TraceLine,
   TraceTitle,
 } from '../../ui/trace.tsx';
-import { lifecycleSection, turnActivity, wakeCopy } from './lib/activity.ts';
+import {
+  checkpointText,
+  lifecycleSection,
+  turnActivity,
+  wakeCopy,
+} from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
@@ -120,7 +128,7 @@ function ToolActivity({
   const hasFailures = tools.some((call) => call.state === 'error');
   return (
     <Trace className="w-full">
-      <TraceCollapsible defaultOpen={hasFailures}>
+      <TraceCollapsible defaultOpen={live || hasFailures}>
         <TraceCollapsibleTrigger className="w-full">
           <TraceLine status={live ? 'running' : undefined} className="w-full">
             <TraceIcon>
@@ -163,7 +171,7 @@ function ToolActivity({
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {title === 'Wake timer'
                           ? 'Follow-up request'
-                          : call.title}
+                          : checkpointText(call.title)}
                       </span>
                       <CallStatus calls={[call]} live={live} />
                     </Checkpoint>
@@ -177,10 +185,30 @@ function ToolActivity({
               aria-label={label}
               className="flex flex-col gap-1"
             >
-              <h3 className="text-xs font-medium text-foreground">{label}</h3>
-              <ul className="space-y-1 font-mono text-xs">
+              <h3 className="relative text-sm font-medium text-foreground">
+                <span className="absolute -left-6 top-0.5 flex size-4 items-center justify-center bg-background text-muted-foreground">
+                  {label === 'Search' ? (
+                    <Search aria-hidden="true" className="size-3.5" />
+                  ) : (
+                    <Terminal aria-hidden="true" className="size-3.5" />
+                  )}
+                </span>
+                {label}
+              </h3>
+              <ul
+                className={
+                  label === 'Search' ? 'flex flex-wrap gap-1.5' : 'space-y-1'
+                }
+              >
                 {calls.map((call) => (
-                  <li key={call.id} className="break-all">
+                  <li
+                    key={call.id}
+                    className={
+                      label === 'Search'
+                        ? 'min-w-0 max-w-full rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs'
+                        : 'min-w-0 font-mono text-xs'
+                    }
+                  >
                     <span className="inline-flex items-baseline gap-2">
                       {call.state === 'complete' ? (
                         <Check
@@ -212,7 +240,9 @@ function ToolActivity({
                             : call.state}
                         :
                       </span>
-                      {call.title}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {call.title}
+                      </span>
                       {call.state === 'error' && !call.diagnostic && (
                         <span aria-hidden="true">Outcome unknown</span>
                       )}
@@ -525,10 +555,16 @@ function AssistantTurn({
 function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer') {
-    const { summary, detail } = wakeCopy(message.text);
+    const { summary, detail, resumed } = wakeCopy(message.text);
     return (
       <Checkpoint>
-        <span aria-hidden="true">⏰</span>
+        <CheckpointIcon>
+          {resumed ? (
+            <Brain aria-hidden="true" className="size-3.5" />
+          ) : (
+            <Clock aria-hidden="true" className="size-3.5" />
+          )}
+        </CheckpointIcon>
         {detail ? (
           <details className="min-w-0 [overflow-wrap:anywhere]">
             <summary className="cursor-pointer">{summary}</summary>
@@ -545,27 +581,28 @@ function NoticeRow({ message }: { readonly message: Message }) {
       <section aria-label={section} className="w-full">
         <Checkpoint>
           <CheckpointIcon>
-            <Server aria-hidden="true" className="size-3.5" />
+            {message.text.startsWith('🔄') ? (
+              <Brain aria-hidden="true" className="size-3.5" />
+            ) : (
+              <Server aria-hidden="true" className="size-3.5" />
+            )}
           </CheckpointIcon>
           <span className="shrink-0 font-medium text-foreground">
             {section}
           </span>
           <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
-            {message.text}
+            {checkpointText(message.text)}
           </span>
         </Checkpoint>
       </section>
     );
   return (
-    <Marker
-      role="note"
-      variant="separator"
-      className="min-w-0 text-xs before:min-w-4 after:min-w-4"
-    >
-      <MarkerContent className="min-w-0 max-w-full whitespace-pre-line font-mono [overflow-wrap:anywhere] group-data-[variant=separator]/marker:flex-initial">
-        {message.text}
-      </MarkerContent>
-    </Marker>
+    <Checkpoint role="note">
+      <CheckpointIcon />
+      <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+        {checkpointText(message.text)}
+      </span>
+    </Checkpoint>
   );
 }
 

@@ -17,7 +17,8 @@ function phase(title: string): string {
   if (/^(?:flux get|kubectl|talosctl)\b/.test(command))
     return 'Inspect live state';
   if (/^(?:write|edit)\b/.test(command)) return 'Make changes';
-  if (/^(?:read|rg|grep|ls|git (?:show|status|log|fetch))\b/.test(command))
+  if (/^(?:rg|grep|git grep|find|fd|search)\b/.test(command)) return 'Search';
+  if (/^(?:read|ls|git (?:show|status|log|fetch))\b/.test(command))
     return 'Gather context';
   if (/^(?:git (?:switch|checkout|pull|branch))\b/.test(command))
     return 'Manage the checkout';
@@ -52,6 +53,10 @@ export function lifecycleSection(text: string) {
   return null;
 }
 
+export function checkpointText(text: string) {
+  return text.replace(/^\p{Extended_Pictographic}\uFE0F? /u, '');
+}
+
 export function wakeCopy(text: string) {
   const [line = '', ...note] = text.slice('⏰ '.length).split('\n');
   const passed = /^PR (#\d+) at ([a-f\d]+): (\d+) success$/.exec(line);
@@ -60,5 +65,9 @@ export function wakeCopy(text: string) {
     : line === 'wake'
       ? 'Time to check back'
       : line.charAt(0).toUpperCase() + line.slice(1);
-  return { summary, detail: [passed?.[2], ...note].filter(Boolean).join('\n') };
+  return {
+    resumed: line === 'wake' || line.startsWith('PR #'),
+    summary,
+    detail: [passed?.[2], ...note].filter(Boolean).join('\n'),
+  };
 }
