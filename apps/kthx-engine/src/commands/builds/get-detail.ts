@@ -160,7 +160,7 @@ function headlineOfRelease(
 ): string {
   const where = target ?? 'its Target';
   if (superseded) {
-    return `Released to ${where} — since superseded by a newer Build`;
+    return `Released to ${where} — superseded by a newer Build`;
   }
   switch (phase) {
     case 'LIVE':
