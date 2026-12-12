@@ -102,10 +102,16 @@ export interface WebCore {
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
+  readonly pickerModels?: readonly string[];
   readonly modelEfforts?: Readonly<
     Record<string, readonly ModelThinkingLevel[]>
   >;
   readonly modelFor?: (profile: string) => string;
+  readonly modelDefaults?: () => Readonly<Record<string, string>>;
+  readonly setModelDefault?: (
+    person: string,
+    model: string | null,
+  ) => Promise<void>;
   readonly recall?: RecallSource | null;
   readonly mcp?: McpBridge | null;
   readonly github?: (RepoReader & { readonly repositoryUrl?: string }) | null;
@@ -422,6 +428,8 @@ export class WebApi {
       return failed(403, 'a change must come from Crew');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/me/model' && method === 'PUT')
+        return await this.setModel(who, request);
       if (pathname === '/api/discord/voice' && method === 'GET') {
         const voice = this.deps.discordVoice?.();
         return json({
@@ -795,8 +803,9 @@ export class WebApi {
           }
         : {}),
       profiles: profilesFor(person, this.profiles),
-      models: this.deps.models ?? [],
+      models: this.pickerModels,
       modelEfforts: this.deps.modelEfforts ?? {},
+      defaultModel: this.defaultModelOf(person),
       ...(this.deps.modelFor
         ? {
             profileModels: Object.fromEntries(
@@ -813,6 +822,32 @@ export class WebApi {
       ...(effective ? { turnsPerThread: effective.turnsPerThread } : {}),
       fallback: this.deps.fallback(),
     });
+  }
+
+  private get pickerModels(): readonly string[] {
+    return this.deps.pickerModels ?? this.deps.models ?? [];
+  }
+
+  private defaultModelOf(person: PersonEntry): string | null {
+    const saved = this.deps.modelDefaults?.()[person.id];
+    return saved && this.pickerModels.includes(saved) ? saved : null;
+  }
+
+  private async setModel(
+    person: PersonEntry,
+    request: Request,
+  ): Promise<Response> {
+    if (this.stopped) return failed(503, 'Crew is restarting');
+    const set = this.deps.setModelDefault;
+    if (!set) return failed(503, STORE_DOWN);
+    const { model } = await this.body(
+      request,
+      z.strictObject({ model: z.string().min(1).nullable() }),
+    );
+    if (model !== null && !this.pickerModels.includes(model))
+      return failed(400, 'this model is not available');
+    await set(person.id, model);
+    return json({ defaultModel: model });
   }
 
   private accessForRow(
@@ -1216,20 +1251,20 @@ export class WebApi {
     const { profile, refusal } = this.choose(person, askedProfile);
     const id = crypto.randomUUID();
     const ref = webRef(id);
+    const model = body.model ?? this.defaultModelOf(person) ?? undefined;
     if (body.model && !(this.deps.models ?? []).includes(body.model)) {
       throw new Refusal(400, 'this model is not available');
     }
     if (
       body.effort &&
-      (!body.model ||
-        !this.deps.modelEfforts?.[body.model]?.includes(body.effort))
+      (!model || !this.deps.modelEfforts?.[model]?.includes(body.effort))
     ) {
       throw new Refusal(
         400,
         'this effort is not available for the selected model',
       );
     }
-    await this.deps.rows.create(ref, profile, person.id, body.model, {
+    await this.deps.rows.create(ref, profile, person.id, model, {
       effort: body.effort,
       visibility,
       spaceId: visibility === 'space' ? spaceId : null,

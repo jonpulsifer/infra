@@ -60,6 +60,16 @@ export const emptyView = (awaiting = false): ThreadView => ({
 export const isRunning = (view: ThreadView): boolean =>
   view.awaiting || view.turn !== null;
 
+/** The model answering the running turn: the last `Model:` step Crew streamed. */
+export function runningModel(view: ThreadView): string | null {
+  const steps = view.turn?.steps ?? [];
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index] ?? '';
+    if (step.startsWith('Model: ')) return step.slice('Model: '.length).trim();
+  }
+  return null;
+}
+
 const time = (message: Message): number => {
   const parsed = Date.parse(message.createdAt);
   return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;

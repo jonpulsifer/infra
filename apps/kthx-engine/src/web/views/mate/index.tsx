@@ -1,5 +1,4 @@
 import {
-  Cpu,
   GitFork,
   Globe,
   Hash,
@@ -42,7 +41,8 @@ import { CallPanel } from './call-panel.tsx';
 import { Composer } from './composer.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { Drafts } from './lib/drafts.ts';
-import { isRunning } from './lib/events.ts';
+import { isRunning, runningModel } from './lib/events.ts';
+import { groupModels, modelName } from './lib/models.ts';
 import {
   publishMateMe,
   publishMateThreads,
@@ -62,6 +62,7 @@ import type {
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
 import { MessageList } from './messages.tsx';
+import { ModelPicker } from './model-picker.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
@@ -210,6 +211,10 @@ function MateWorkspace({
   const [replyChoice, setReplyChoice] = useState({ thread: '', model: '' });
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [defaultModel, setDefaultModel] = useState<string | null>(
+    me.defaultModel ?? null,
+  );
+  const [savingDefault, setSavingDefault] = useState(false);
   const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -236,6 +241,8 @@ function MateWorkspace({
   const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
+  const modelGroups = useMemo(() => groupModels(me.models ?? []), [me.models]);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
 
@@ -367,6 +374,7 @@ function MateWorkspace({
     setPresence,
   );
   const running = isRunning(view);
+  const turnModel = runningModel(view);
   const liveSandbox =
     view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
   const newestFirst = useMemo(
@@ -383,7 +391,7 @@ function MateWorkspace({
   const selectedModel =
     model && me.models?.includes(model)
       ? model
-      : (me.profileModels?.[profile] ?? me.models?.[0] ?? '');
+      : (defaultModel ?? me.profileModels?.[profile] ?? me.models?.[0] ?? '');
 
   const replyModel =
     replyChoice.thread === current?.id ? replyChoice.model : undefined;
@@ -424,6 +432,27 @@ function MateWorkspace({
     setFlash(message);
   }, []);
 
+  const saveDefaultModel = async (next: string | null) => {
+    setSavingDefault(true);
+    setFlash(null);
+    try {
+      const saved = await api.setDefaultModel(next);
+      setDefaultModel(saved.defaultModel);
+      if (!current) {
+        setModel('');
+        setEffort('');
+      }
+    } catch (error) {
+      showFlash(
+        error instanceof Error
+          ? error.message
+          : 'The default model was not saved.',
+      );
+    } finally {
+      setSavingDefault(false);
+    }
+  };
+
   const handleSend = useCallback(
     async ({
       text,
@@ -454,6 +483,8 @@ function MateWorkspace({
               : {}),
           });
           setTargetSpace(null);
+          setModel('');
+          setEffort('');
           upsertMateThread(created);
           onNavigate(`/mate/${encodeURIComponent(created.id)}`);
           return true;
@@ -985,6 +1016,7 @@ function MateWorkspace({
                     variant="hero"
                     drafts={drafts}
                     draftKey={draftKey}
+                    inputRef={composerInput}
                     prefill={initialAsk}
                     running={running}
                     sending={sending}
@@ -1000,27 +1032,17 @@ function MateWorkspace({
                   />
                   {(me.models?.length ?? 0) > 0 && (
                     <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
-                      <OptionSelector
-                        label="Model"
-                        searchable
+                      <ModelPicker
                         value={selectedModel}
-                        icon={
-                          <Cpu
-                            aria-hidden="true"
-                            className="size-3.5 text-muted-foreground"
-                          />
-                        }
-                        options={
-                          me.models?.map((m) => ({
-                            value: m,
-                            label: m.slice(m.indexOf('/') + 1),
-                            meta: m.split('/')[0],
-                          })) ?? []
-                        }
-                        onValueChange={(value) => {
+                        groups={modelGroups}
+                        onPick={(value) => {
                           setModel(value);
                           setEffort('');
                         }}
+                        defaultModel={defaultModel}
+                        savingDefault={savingDefault}
+                        onSaveDefault={(next) => void saveDefaultModel(next)}
+                        inputRef={composerInput}
                       />
                       {efforts.length > 0 && (
                         <OptionSelector
@@ -1132,6 +1154,7 @@ function MateWorkspace({
                 <Composer
                   drafts={drafts}
                   draftKey={draftKey}
+                  inputRef={composerInput}
                   prefill={null}
                   running={running}
                   sending={sending}
@@ -1159,19 +1182,30 @@ function MateWorkspace({
                   canDrive &&
                   effectiveSendKind === 'prompt' &&
                   Boolean(me.models?.length) && (
-                    <OptionSelector
-                      label="Model"
-                      searchable
-                      value={replyModel ?? current.model ?? ''}
-                      options={(me.models ?? []).map((value) => ({
-                        value,
-                        label: value.slice(value.indexOf('/') + 1),
-                        meta: value.split('/')[0] ?? '',
-                      }))}
-                      onValueChange={(value) =>
-                        setReplyChoice({ thread: current.id, model: value })
-                      }
-                    />
+                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                      <ModelPicker
+                        value={replyModel || current.model || ''}
+                        groups={modelGroups}
+                        threadModel={current.model ?? ''}
+                        onPick={(value) =>
+                          setReplyChoice({
+                            thread: current.id,
+                            model: value === current.model ? '' : value,
+                          })
+                        }
+                        defaultModel={defaultModel}
+                        savingDefault={savingDefault}
+                        onSaveDefault={(next) => void saveDefaultModel(next)}
+                        inputRef={composerInput}
+                      />
+                      {running && (
+                        <span className="text-xs text-muted-foreground">
+                          {turnModel
+                            ? `Running on ${modelName(turnModel)} · picker sets next reply`
+                            : 'Picker sets the next reply'}
+                        </span>
+                      )}
+                    </div>
                   )}
               </div>
             </div>

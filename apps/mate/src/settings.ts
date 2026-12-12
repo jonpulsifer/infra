@@ -14,6 +14,7 @@ export interface CrewSettings {
   readonly maxTurnsPerThread: number | null;
   readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
+  readonly principalModels: Readonly<Record<string, string>>;
   readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
   readonly sandboxShape: SandboxShape;
   readonly turnCap: number | null;
@@ -41,6 +42,7 @@ const PrincipalLimitsMapSchema = z.record(
   PrincipalLimitOverrideSchema,
 );
 const ProfileLimitsMapSchema = z.record(z.string(), ProfileLimitOverrideSchema);
+const PrincipalModelsMapSchema = z.record(z.string(), z.string());
 
 export const DEFAULT_LIMIT_SETTINGS = {
   maxTurnsPerThread: 30,
@@ -61,6 +63,7 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   maxTurnsPerThread: PositiveLimitSchema,
   maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
+  principalModels: PrincipalModelsMapSchema,
   profileLimits: ProfileLimitsMapSchema,
   sandboxShape: SandboxShapeSchema,
   turnCap: CapSchema,
@@ -154,6 +157,7 @@ export class MemorySettingsStore implements SettingsStore {
 
 export class RuntimeSettings {
   private current: CrewSettings;
+  private modelWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
 
   constructor(
@@ -194,6 +198,17 @@ export class RuntimeSettings {
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
+  }
+
+  setDefaultModel(person: string, model: string | null): Promise<void> {
+    const write = this.modelWrites.then(async () => {
+      const next = { ...this.current.principalModels };
+      if (model === null) delete next[person];
+      else next[person] = model;
+      await this.set('principalModels', next);
+    });
+    this.modelWrites = write.catch(() => {});
+    return write;
   }
 
   async update(patch: Partial<CrewSettings>): Promise<CrewSettings> {

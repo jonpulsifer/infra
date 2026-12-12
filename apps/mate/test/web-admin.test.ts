@@ -252,6 +252,7 @@ describe('web admin API', () => {
         maxTurnsPerThread: 30,
         maxTurnsPerDay: 120,
         principalLimits: {},
+        principalModels: {},
         profileLimits: {},
         sandboxShape: DEFAULT_SHAPE,
         turnCap: null,

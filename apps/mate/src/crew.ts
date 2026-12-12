@@ -28,6 +28,7 @@ import {
   CHATGPT_PROVIDER,
   chatgptModel,
   createModelSetup,
+  pickerModels,
   profileModel,
   webModelEfforts,
   webModels,
@@ -281,6 +282,7 @@ export class Crew {
         maxTurnsPerThread: config.maxTurnsPerThread,
         maxTurnsPerDay: config.maxTurnsPerDay,
         principalLimits: {},
+        principalModels: {},
         profileLimits: {},
         sandboxShape: DEFAULT_SHAPE,
         turnCap: config.maxConcurrent,
@@ -315,6 +317,11 @@ export class Crew {
       brainConfig.chatModel,
     );
     const availableWebModels = webModels(setup, brainConfig.chatModel);
+    const pickerWebModels = pickerModels(
+      setup,
+      brainConfig.chatModel,
+      brainConfig.fallbackModel,
+    );
     const mcp = this.openMcp();
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const executor = new KubeExecutor(
@@ -570,7 +577,11 @@ export class Crew {
         }),
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
+        pickerModels: pickerWebModels,
         modelEfforts: webModelEfforts(setup, availableWebModels),
+        modelDefaults: () => settings.get().principalModels,
+        setModelDefault: (person, model) =>
+          settings.setDefaultModel(person, model),
         modelFor: (id) => {
           const profile = profiles.get(id);
           return profile ? `${profile.model.provider}/${profile.model.id}` : '';

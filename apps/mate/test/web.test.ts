@@ -29,6 +29,7 @@ import {
 const JO = 'jo@example.com';
 const KID = 'kid@example.com';
 const LOCAL = ['127.0.0.1/32', '::1'];
+const CODEX_MODEL = 'openai-codex/gpt-6-sol';
 
 function registry(joProfile = 'operator'): People {
   return parsePeople({
@@ -103,6 +104,8 @@ interface RigOptions {
   models?: string[];
   modelEfforts?: { [model: string]: ('low' | 'high')[] };
   modelFor?: (profile: string) => string;
+  pickerModels?: string[];
+  modelDefaults?: Record<string, string>;
   discordVoice?: () => { inCall: boolean; voice: string | null };
 }
 
@@ -161,6 +164,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   });
   await threads.add(channel);
   const state = { fallback: false };
+  const defaults: Record<string, string> = { ...(opts.modelDefaults ?? {}) };
   const voices = [
     { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
     { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
@@ -175,8 +179,14 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     fallback: () => state.fallback,
     instructions,
     models: opts.models,
+    pickerModels: opts.pickerModels,
     modelEfforts: opts.modelEfforts,
     modelFor: opts.modelFor,
+    modelDefaults: () => defaults,
+    setModelDefault: async (person, model) => {
+      if (model) defaults[person] = model;
+      else delete defaults[person];
+    },
     channel,
     people,
     trustedProxies: opts.trusted ?? LOCAL,
@@ -412,6 +422,7 @@ describe('GET /api/me', () => {
       profiles: ['operator', 'investigator', 'default', 'builder'],
       models: [],
       modelEfforts: {},
+      defaultModel: null,
       turnsToday: 1,
       dailyTurns: 50,
       fallback: true,
@@ -423,6 +434,68 @@ describe('GET /api/me', () => {
       turnsToday: 0,
       fallback: true,
     });
+  });
+});
+
+describe('PUT /api/me/model', () => {
+  test('saves a default model for the person and clears it on null', async () => {
+    const r = await rig({ models: ['opencode-go/gpt-6-luna', CODEX_MODEL] });
+    const saved = await r.call('/api/me/model', {
+      method: 'PUT',
+      body: { model: CODEX_MODEL },
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ defaultModel: CODEX_MODEL });
+    expect((await (await r.call('/api/me')).json()).defaultModel).toBe(
+      CODEX_MODEL,
+    );
+    expect(
+      (await (await r.call('/api/me', { login: KID })).json()).defaultModel,
+    ).toBeNull();
+
+    const created = await opened(r, 'use my default');
+    expect((await r.rows.get(threadKey(webRef(created.id))))?.model).toBe(
+      CODEX_MODEL,
+    );
+    const override = await r.call('/api/threads', {
+      body: { text: 'use another model', model: 'opencode-go/gpt-6-luna' },
+    });
+    expect((await override.json()).thread.model).toBe('opencode-go/gpt-6-luna');
+
+    const cleared = await r.call('/api/me/model', {
+      method: 'PUT',
+      body: { model: null },
+    });
+    expect(await cleared.json()).toEqual({ defaultModel: null });
+    expect((await (await r.call('/api/me')).json()).defaultModel).toBeNull();
+  });
+
+  test('refuses a model the picker does not offer, and a write from outside Crew', async () => {
+    const r = await rig({
+      models: ['opencode-go/gpt-6-luna', 'opencode-go/hidden'],
+      pickerModels: ['opencode-go/gpt-6-luna'],
+      modelDefaults: { jo: 'opencode-go/hidden' },
+    });
+    expect(await (await r.call('/api/me')).json()).toMatchObject({
+      models: ['opencode-go/gpt-6-luna'],
+      defaultModel: null,
+    });
+    const bad = await r.call('/api/me/model', {
+      method: 'PUT',
+      body: { model: 'opencode-go/hidden' },
+    });
+    expect(bad.status).toBe(400);
+    const stray = await r.call('/api/me/model', {
+      method: 'PUT',
+      body: { model: 'opencode-go/gpt-6-luna' },
+      origin: 'https://elsewhere.example',
+    });
+    expect(stray.status).toBe(403);
+    const missing = await r.call('/api/me/model', {
+      method: 'PUT',
+      body: {},
+    });
+    expect(missing.status).toBe(400);
   });
 });
 

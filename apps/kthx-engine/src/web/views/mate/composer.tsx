@@ -3,6 +3,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
@@ -41,6 +42,7 @@ export function Composer({
   rows,
   toolbarLeft,
   toolbarRight,
+  inputRef,
   running,
   sending,
   disabled,
@@ -60,6 +62,7 @@ export function Composer({
   readonly rows?: number;
   readonly toolbarLeft?: ReactNode;
   readonly toolbarRight?: ReactNode;
+  readonly inputRef?: RefObject<HTMLTextAreaElement | null>;
   readonly running: boolean;
   readonly sending: boolean;
   readonly disabled: boolean;
@@ -84,7 +87,8 @@ export function Composer({
   const [refUrl, setRefUrl] = useState('');
   const [refError, setRefError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
-  const textarea = useRef<HTMLTextAreaElement>(null);
+  const ownInput = useRef<HTMLTextAreaElement>(null);
+  const textarea = inputRef ?? ownInput;
 
   useEffect(() => {
     setText(drafts.read(draftKey) ?? prefill ?? '');

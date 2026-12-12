@@ -224,6 +224,44 @@ export function webModels(setup: ModelSetup, chat?: string | null): string[] {
   });
 }
 
+/**
+ * Keep the Go picker to a short list of common chat models in addition to
+ * the models named by the deployment. The full catalog remains valid for
+ * existing threads.
+
+ */
+const PICKER_OPENCODE_GO_MODELS: readonly string[] = [
+  'deepseek-v4.1-flash',
+  'deepseek-v4-pro',
+  'qwen3.8-max',
+  'gpt-6-luna',
+  'claude-haiku-5-5',
+  'glm-5.3',
+  'glm-5.4',
+  'kimi-k3.1-pro',
+  'step-5',
+  'hy4-flash',
+];
+
+export function pickerModels(
+  setup: ModelSetup,
+  chat?: string | null,
+  fallback?: string | null,
+): string[] {
+  const named = new Set(
+    [chat, fallback, spec(setup.model)].filter((choice): choice is string =>
+      Boolean(choice),
+    ),
+  );
+  return webModels(setup, chat).filter((choice) => {
+    if (!choice.startsWith('opencode-go/')) return true;
+    return (
+      named.has(choice) ||
+      PICKER_OPENCODE_GO_MODELS.includes(choice.slice('opencode-go/'.length))
+    );
+  });
+}
+
 export function webModelEfforts(setup: ModelSetup, models: readonly string[]) {
   return Object.fromEntries(
     models.map((name) => {
