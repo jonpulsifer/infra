@@ -253,6 +253,7 @@ export const api = {
       text: string;
       attachments?: Attachment[];
       image?: UploadImage;
+      model?: string;
       kind?: 'prompt' | 'note';
     },
   ): Promise<Message | null> =>

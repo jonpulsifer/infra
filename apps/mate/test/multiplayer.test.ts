@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
 import { MemoryArtifactStore } from '../src/site-tools.ts';
@@ -156,6 +156,7 @@ describe('multiplayer threads backend', () => {
         resumeRouting: async () => ({}) as never,
         updateSettings: async () => ({}) as never,
       },
+      models: ['test/one', 'test/two'],
       trustedProxies: ['127.0.0.1/32', '::1'],
       defaultVoice: () => false,
       clock,
@@ -199,6 +200,30 @@ describe('multiplayer threads backend', () => {
       call,
     };
   }
+
+  test('reply model choices reach their own prompts and unknown models are rejected', async () => {
+    const rig = setup();
+    await rig.threads.add(rig.surface);
+    const prompt = spyOn(rig.brain, 'prompt');
+    const res = await rig.call('/api/threads', { body: { text: 'hello' } });
+    const { thread } = await res.json();
+    const path = `/api/threads/${thread.id}/messages`;
+    for (const model of ['test/one', 'test/two']) {
+      expect(
+        (await rig.call(path, { body: { text: model, model } })).status,
+      ).toBe(202);
+    }
+    expect(
+      (await rig.call(path, { body: { text: 'bad', model: 'test/unknown' } }))
+        .status,
+    ).toBe(400);
+    await settle();
+    expect(prompt.mock.calls.map((call) => call[3].model)).toEqual([
+      undefined,
+      'test/one',
+      'test/two',
+    ]);
+  });
 
   test('isolates private threads, exposes space & household threads, and manages member invites', async () => {
     const rig = setup();

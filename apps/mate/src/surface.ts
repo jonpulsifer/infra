@@ -29,6 +29,7 @@ export interface Inbound {
   readonly authorId: string;
   readonly authorIsBot: boolean;
   readonly content: string;
+  readonly model?: string;
   readonly image?: ImageContent;
   readonly mentionsMe: boolean;
   readonly onResult?: (result: string | null) => void;
