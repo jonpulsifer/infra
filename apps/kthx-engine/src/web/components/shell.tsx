@@ -35,7 +35,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
-import { Separator } from '../ui/separator.tsx';
 import {
   Sidebar,
   SidebarContent,
@@ -303,6 +302,7 @@ function AppSidebarContents({
   usage,
   usageLabel,
   usageTitle,
+  version,
   themeControl,
   onSignOut,
   onNavigate,
@@ -316,6 +316,7 @@ function AppSidebarContents({
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
   readonly usageTitle: string;
+  readonly version: string | null;
   readonly themeControl: ReactNode;
   readonly onSignOut: () => void;
   readonly onSearch: () => void;
@@ -351,6 +352,7 @@ function AppSidebarContents({
   return (
     <>
       <SidebarHeader>
+        {!inMobileSheet && <SidebarTrigger />}
         <button
           type="button"
           aria-label={`${PRODUCT_NAME} home`}
@@ -593,11 +595,12 @@ function AppSidebarContents({
             }
             icon={<Settings aria-hidden="true" className="size-4" />}
             badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
-            className={collapsed ? undefined : 'flex-1'}
+            className="size-8 justify-center p-0"
           >
-            {FOOTER_SETTINGS.label}
+            <span className="sr-only">{FOOTER_SETTINGS.label}</span>
           </SidebarMenuButton>
           {collapsed ? null : themeControl}
+          {!collapsed && version && <span className="ml-auto truncate font-mono text-xs text-muted-foreground" title={`${PRODUCT_NAME} ${version}`}>{version}</span>}
         </div>
         <AccountMenu
           principal={principal}
@@ -703,6 +706,7 @@ export function AppShell({
           usage={usage}
           usageLabel={usageLabel}
           usageTitle={usageTitle}
+          version={version}
           onSignOut={onSignOut}
           onSearch={() => setPaletteOpen(true)}
           themeControl={themeControl}
@@ -711,9 +715,8 @@ export function AppShell({
       </Sidebar>
 
       <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
-        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
-          <SidebarTrigger />
-          <Separator orientation="vertical" className="h-4" />
+        <header className={cn(isChat && 'md:hidden', 'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5')}>
+          <SidebarTrigger className="md:hidden" />
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />
         </header>
@@ -727,13 +730,6 @@ export function AppShell({
           </div>
         ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
-        {version && !path.startsWith('/mate/') ? (
-          <footer className="px-4 pb-3 pt-2 text-[11px] text-muted-foreground sm:px-6">
-            <span className="font-mono" title={`Running ${version}`}>
-              {PRODUCT_NAME} {version}
-            </span>
-          </footer>
-        ) : null}
       </SidebarInset>
 
       <CommandPalette

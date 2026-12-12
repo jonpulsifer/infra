@@ -445,7 +445,7 @@ function AssistantTurn({
   readonly onOpenArtifact?: (site: string) => void;
 }) {
   return (
-    <AIMessage from="assistant" className="max-w-3xl">
+    <AIMessage from="assistant" className="max-w-3xl flex-col">
       <ToolActivity tools={tools} live={status !== null} />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">

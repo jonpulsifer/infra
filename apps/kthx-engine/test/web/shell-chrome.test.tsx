@@ -100,11 +100,11 @@ describe('the shell names where it goes', () => {
     }
   });
 
-  test('renders a unified shadcn Sidebar landmark and header trigger without a bottom bar', () => {
+  test('renders a Sidebar landmark and responsive rail triggers without a bottom bar', () => {
     const markup = shell('/');
 
     expect(occurrences(markup, 'aria-label="Primary navigation"')).toBe(1);
-    expect(occurrences(markup, 'aria-label="Toggle Sidebar"')).toBe(1);
+    expect(occurrences(markup, 'aria-label="Toggle Sidebar"')).toBe(2);
     expect(markup).not.toContain('Primary navigation (compact)');
   });
 
