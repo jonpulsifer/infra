@@ -355,6 +355,26 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       PRIMARY KEY (thread, message_id)
     )`,
   ],
+  [
+    24,
+    `CREATE TABLE mate_turn_meters (
+      id BIGSERIAL PRIMARY KEY,
+      thread TEXT COLLATE "C" NOT NULL,
+      profile TEXT NOT NULL,
+      model TEXT NULL,
+      stop_reason TEXT NOT NULL,
+      started_at BIGINT NOT NULL,
+      duration_ms BIGINT NOT NULL,
+      first_token_ms BIGINT NULL,
+      sandbox TEXT NULL,
+      source TEXT NULL,
+      meter JSONB NULL,
+      tokens JSONB NOT NULL,
+      cost_usd DOUBLE PRECISION NOT NULL,
+      tools INTEGER NOT NULL
+    );
+    CREATE INDEX mate_turn_meters_started ON mate_turn_meters (started_at)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

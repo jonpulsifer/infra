@@ -103,12 +103,12 @@ spec:
               value: "30"
             - name: MATE_MAX_TURNS_PER_DAY
               value: "400"
-            - name: MATE_MAX_CONCURRENT
-              value: "6"
             - name: MATE_SANDBOX_NODE_LABEL
               value: lolwtf.ca/sandbox=true
-            - name: MATE_MAX_SANDBOXES
-              value: "4"
+            - name: MATE_SANDBOX_RUNTIME_CLASSES
+              value: kata-clh
+            - name: MATE_CHECKOUT_MIRROR
+              value: git://mate-git-mirror.mate.svc.cluster.local/infra.git
             - name: MATE_SPARES
               value: "1"
             - name: MATE_PORT

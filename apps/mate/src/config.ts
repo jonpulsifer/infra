@@ -33,8 +33,8 @@ export interface Config {
   readonly quietMs: number;
   readonly maxTurnsPerThread: number;
   readonly maxTurnsPerDay: number;
-  readonly maxConcurrent: number;
-  readonly maxSandboxes: number;
+  readonly maxConcurrent: number | null;
+  readonly maxSandboxes: number | null;
   readonly port: number;
   readonly sandbox: SandboxConfig;
   readonly brain: BrainConfig;
@@ -136,10 +136,11 @@ export interface NodeLabel {
 
 export interface SandboxConfig {
   readonly imageFile: string;
-  readonly runtimeClass: string;
+  readonly runtimeClasses: readonly string[];
   readonly nodeLabel: NodeLabel | null;
   readonly namespace: string | null;
   readonly checkoutRepo: string;
+  readonly checkoutMirror: string | null;
   readonly checkoutRef: string;
   readonly turnTimeoutMs: number;
   readonly spares: number;
@@ -288,6 +289,40 @@ function integer(env: Env, key: string, fallback: number, min = 1): number {
     );
   }
   return value;
+}
+
+function cap(env: Env, key: string): number | null {
+  return env[key]?.trim() ? integer(env, key, 1) : null;
+}
+
+const RUNTIME_CLASS = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+
+function runtimeClasses(env: Env, key: string): readonly string[] {
+  const names = [
+    ...new Set(
+      (env[key] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+  for (const name of names) {
+    if (!RUNTIME_CLASS.test(name)) {
+      throw new ConfigError(`${key} holds a non-RuntimeClass name: ${name}`);
+    }
+  }
+  return names;
+}
+
+const GIT_URL = /^(git|https?):\/\/[^\s'"]+$/;
+
+function gitUrl(env: Env, key: string): string | null {
+  const raw = env[key]?.trim();
+  if (!raw) return null;
+  if (!GIT_URL.test(raw)) {
+    throw new ConfigError(`${key} must be a git, http or https URL`);
+  }
+  return raw;
 }
 
 function text(env: Env, key: string, fallback: string): string {
@@ -525,7 +560,7 @@ export function readSandboxConfig(env: Env): SandboxConfig {
   }
   return {
     imageFile: required(env, 'MATE_SANDBOX_IMAGE_FILE'),
-    runtimeClass: text(env, 'MATE_SANDBOX_RUNTIME_CLASS', 'kata-clh'),
+    runtimeClasses: runtimeClasses(env, 'MATE_SANDBOX_RUNTIME_CLASSES'),
     nodeLabel: nodeLabel(env, 'MATE_SANDBOX_NODE_LABEL'),
     namespace: env.MATE_SANDBOX_NAMESPACE?.trim() || null,
     checkoutRepo: text(
@@ -534,6 +569,7 @@ export function readSandboxConfig(env: Env): SandboxConfig {
       'https://github.com/jonpulsifer/infra',
     ),
     checkoutRef: text(env, 'MATE_CHECKOUT_REF', 'main'),
+    checkoutMirror: gitUrl(env, 'MATE_CHECKOUT_MIRROR'),
     turnTimeoutMs,
     spares: integer(env, 'MATE_SPARES', 0, 0),
     vault: vault(env),
@@ -797,8 +833,8 @@ export function readConfig(env: Env): Config {
     quietMs: integer(env, 'MATE_QUIET_MINUTES', 30) * 60_000,
     maxTurnsPerThread: integer(env, 'MATE_MAX_TURNS_PER_THREAD', 30),
     maxTurnsPerDay: integer(env, 'MATE_MAX_TURNS_PER_DAY', 120),
-    maxConcurrent: integer(env, 'MATE_MAX_CONCURRENT', 3),
-    maxSandboxes: integer(env, 'MATE_MAX_SANDBOXES', 2),
+    maxConcurrent: cap(env, 'MATE_MAX_CONCURRENT'),
+    maxSandboxes: cap(env, 'MATE_MAX_SANDBOXES'),
     port: integer(env, 'MATE_PORT', 8080),
     sandbox,
     brain: readBrainConfig(env),

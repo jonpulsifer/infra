@@ -16,6 +16,7 @@ resources:
   - database.yaml
   - database-backup.yaml
   - sandbox-image.yaml
+  - git-mirror.yaml
   - service.yaml
   - deployment.yaml
   - voice-deployment.yaml

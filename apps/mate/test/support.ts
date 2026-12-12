@@ -48,6 +48,7 @@ import type {
   SurfaceName,
   ThreadRef,
 } from '../src/surface.ts';
+import type { TurnRecord, TurnTokens } from '../src/turn-meter.ts';
 
 export interface Entry {
   level: 'info' | 'warn' | 'error';
@@ -231,12 +232,14 @@ export class RecordingInstruments implements Instruments {
   modelRouted(route: Route, reason: RouteReason | null): void {
     this.routes.push({ route, reason });
   }
-  modelUsage(
-    _model: string,
-    _profile: string,
-    _input: number,
-    _output: number,
-  ): void {}
+  readonly usage: { model: string; profile: string; tokens: TurnTokens }[] = [];
+  readonly metered: TurnRecord[] = [];
+  modelUsage(model: string, profile: string, tokens: TurnTokens): void {
+    this.usage.push({ model, profile, tokens });
+  }
+  turnMetered(record: TurnRecord): void {
+    this.metered.push(record);
+  }
   primaryFailed(reason: Failure): void {
     this.failures.push(reason);
   }

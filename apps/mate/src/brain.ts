@@ -80,6 +80,7 @@ import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import { type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator } from './turn.ts';
+import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 
 export const PROVIDER_TIMEOUT_MS = 240_000;
@@ -150,6 +151,7 @@ export interface PiBrainDeps {
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
+  meter?: TurnMeter | null;
   retry?: Partial<ConversationRetryPolicy>;
   timeouts?: Partial<BrainTimeouts>;
 }
@@ -816,6 +818,22 @@ export class PiBrain implements Brain {
     if (!turn.abandoned) {
       const summary = turn.lease ? await turn.lease.finish() : null;
       const failed = result?.stopReason === 'error';
+      const { translator } = turn;
+      this.deps.meter?.record({
+        thread: tb.key,
+        profile: tb.profile.profile.id,
+        model: translator.model,
+        stopReason: result?.stopReason ?? 'none',
+        startedAt: translator.started,
+        durationMs: this.clock.now() - translator.started,
+        firstTokenMs: translator.firstTokenMs,
+        sandbox: summary?.sandbox ?? null,
+        source: summary?.source ?? null,
+        meter: summary?.meter ?? null,
+        tokens: { ...translator.tokens },
+        costUsd: translator.costUsd,
+        tools: translator.toolCount,
+      });
       this.deps.log[failed ? 'warn' : 'info']('turn ended', {
         key: tb.key,
         stopReason: result?.stopReason ?? null,

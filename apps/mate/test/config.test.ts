@@ -28,8 +28,8 @@ describe('config from the environment', () => {
     expect(config.quietMs).toBe(30 * 60_000);
     expect(config.maxTurnsPerThread).toBe(30);
     expect(config.maxTurnsPerDay).toBe(120);
-    expect(config.maxConcurrent).toBe(3);
-    expect(config.maxSandboxes).toBe(2);
+    expect(config.maxConcurrent).toBeNull();
+    expect(config.maxSandboxes).toBeNull();
     expect(config.port).toBe(8080);
     expect([...config.allowedChannelIds]).toEqual([
       '1509024937422356532',
@@ -210,6 +210,25 @@ describe('config from the environment', () => {
     expect(config.maxSandboxes).toBe(1);
   });
 
+  test('the sandbox runtimes and the checkout mirror come from the environment', () => {
+    const config = readConfig({
+      ...minimal,
+      MATE_SANDBOX_RUNTIME_CLASSES: 'kata-clh, gvisor,kata-clh',
+      MATE_CHECKOUT_MIRROR:
+        'git' + '://mate-git-mirror.mate.svc.cluster.local/infra.git',
+    });
+    expect(config.sandbox.runtimeClasses).toEqual(['kata-clh', 'gvisor']);
+    expect(config.sandbox.checkoutMirror).toBe(
+      'git' + '://mate-git-mirror.mate.svc.cluster.local/infra.git',
+    );
+    expect(() =>
+      readConfig({ ...minimal, MATE_SANDBOX_RUNTIME_CLASSES: 'Kata_CLH' }),
+    ).toThrow('non-RuntimeClass name');
+    expect(() =>
+      readConfig({ ...minimal, MATE_CHECKOUT_MIRROR: 'file:///srv/infra' }),
+    ).toThrow('MATE_CHECKOUT_MIRROR');
+  });
+
   test('the slack surface is off unless both of its tokens are set', () => {
     expect(readConfig(minimal).slack).toBeNull();
     expect(() =>
@@ -270,11 +289,12 @@ describe('config from the environment', () => {
     expect({ sandbox, brain, githubApp, sshKeyFile, talosconfigFile }).toEqual({
       sandbox: {
         imageFile: '/var/run/mate/sandbox-image/image',
-        runtimeClass: 'kata-clh',
+        runtimeClasses: [],
         nodeLabel: null,
         namespace: null,
         checkoutRepo: 'https://github.com/jonpulsifer/infra',
         checkoutRef: 'main',
+        checkoutMirror: null,
         turnTimeoutMs: 45 * 60_000,
         spares: 0,
         vault: null,

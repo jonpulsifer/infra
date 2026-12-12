@@ -1,0 +1,423 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type {
+  KthxConfig,
+  KthxGcpConfig,
+  SandboxConfig,
+  SwitchboardConfig,
+  VaultConfig,
+} from './config.ts';
+import { KUBECONFIG_PATH, kubeAccount, TOKEN_PATH } from './credentials.ts';
+import { HARNESS_CONTAINER } from './hands.ts';
+import type { KubeObject } from './kube.ts';
+import { AGENT_HOME, WORKSPACE } from './lease.ts';
+import type { Profile } from './profiles.ts';
+
+export const SANDBOX_API = 'agents.x-k8s.io/v1beta1';
+export const SHAPE_LABEL = 'lolwtf.ca/shape';
+export const RUNC = 'runc';
+
+export interface SandboxShape {
+  readonly runtime: string;
+  readonly cpuRequest: string;
+  readonly cpuLimit: string | null;
+  readonly memoryRequest: string;
+  readonly memoryLimit: string;
+  readonly scratchLimit: string | null;
+}
+
+export const DEFAULT_SHAPE: SandboxShape = {
+  runtime: RUNC,
+  cpuRequest: '250m',
+  cpuLimit: '2',
+  memoryRequest: '512Mi',
+  memoryLimit: '4Gi',
+  scratchLimit: '20Gi',
+};
+
+const CPU = /^(\d+(\.\d+)?|\d+m)$/;
+const BYTES = /^\d+(Ki|Mi|Gi|Ti)?$/;
+const BINARY: Record<string, number> = {
+  '': 1,
+  Ki: 2 ** 10,
+  Mi: 2 ** 20,
+  Gi: 2 ** 30,
+  Ti: 2 ** 40,
+};
+
+export function cpuMillis(quantity: string): number {
+  return quantity.endsWith('m')
+    ? Number(quantity.slice(0, -1))
+    : Math.round(Number(quantity) * 1000);
+}
+
+export function bytesOf(quantity: string): number {
+  const match = /^(\d+)(Ki|Mi|Gi|Ti)?$/.exec(quantity);
+  if (!match) return Number.NaN;
+  return Number(match[1]) * (BINARY[match[2] ?? ''] ?? 1);
+}
+
+const cpu = z.string().trim().regex(CPU, 'a CPU quantity such as 250m or 2');
+const bytes = z
+  .string()
+  .trim()
+  .regex(BYTES, 'a memory quantity such as 512Mi or 4Gi');
+
+export const SandboxShapeSchema = z
+  .strictObject({
+    runtime: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'a RuntimeClass name or runc'),
+    cpuRequest: cpu,
+    cpuLimit: cpu.nullable(),
+    memoryRequest: bytes,
+    memoryLimit: bytes,
+    scratchLimit: bytes.nullable(),
+  })
+  .refine(
+    (s) =>
+      s.cpuLimit === null || cpuMillis(s.cpuRequest) <= cpuMillis(s.cpuLimit),
+    { message: 'the CPU request is above its limit', path: ['cpuRequest'] },
+  )
+  .refine((s) => bytesOf(s.memoryRequest) <= bytesOf(s.memoryLimit), {
+    message: 'the memory request is above its limit',
+    path: ['memoryRequest'],
+  })
+  .refine((s) => cpuMillis(s.cpuRequest) > 0 && bytesOf(s.memoryRequest) > 0, {
+    message: 'requests must be above zero',
+    path: ['cpuRequest'],
+  });
+
+export function shapeKey(shape: SandboxShape): string {
+  const canonical = JSON.stringify([
+    shape.runtime,
+    shape.cpuRequest,
+    shape.cpuLimit,
+    shape.memoryRequest,
+    shape.memoryLimit,
+    shape.scratchLimit,
+  ]);
+  return createHash('sha256').update(canonical).digest('hex').slice(0, 12);
+}
+
+export function runtimesFor(config: Pick<SandboxConfig, 'runtimeClasses'>) {
+  return [RUNC, ...config.runtimeClasses.filter((name) => name !== RUNC)];
+}
+
+export function usableShape(
+  shape: SandboxShape,
+  runtimes: readonly string[],
+): SandboxShape {
+  return runtimes.includes(shape.runtime) ? shape : { ...shape, runtime: RUNC };
+}
+
+function shapeResources(shape: SandboxShape): Record<string, unknown> {
+  return {
+    requests: { cpu: shape.cpuRequest, memory: shape.memoryRequest },
+    limits: {
+      ...(shape.cpuLimit === null ? {} : { cpu: shape.cpuLimit }),
+      memory: shape.memoryLimit,
+    },
+  };
+}
+
+function scratch(shape: SandboxShape): Record<string, string> {
+  return shape.scratchLimit === null ? {} : { sizeLimit: shape.scratchLimit };
+}
+
+type Sandbox = KubeObject<Record<string, unknown>>;
+
+export const CHECKOUT_CONTAINER = 'checkout';
+export const AGENT_UID = 1337;
+const GIT_HTTPS_USER = 'x-access-token';
+const CHECKOUT_DEPTH = 50;
+const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
+const TOKEN_FILE = `${AGENT_HOME}/${TOKEN_PATH}`;
+const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
+const CREDENTIAL_KEY = 'credential.https://github.com.helper';
+const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
+
+const CHECKOUT_SCRIPT = `set -e
+workspace=$1
+depth=$2
+ref=$3
+repo=$4
+mirror=$5
+marker="$workspace/.git/mate-checkout-complete"
+if [ -f "$marker" ]; then exit 0; fi
+if [ -n "$mirror" ]; then
+  if timeout 60 git clone --depth "$depth" --branch "$ref" "$mirror" "$workspace"; then
+    git -C "$workspace" remote set-url origin "$repo"
+    : > "$marker"
+    echo "mate-checkout: cloned $ref from the mirror"
+    exit 0
+  fi
+  echo "mate-checkout: the mirror failed, cloning $ref from $repo" >&2
+fi
+git clone --depth "$depth" --branch "$ref" "$repo" "$workspace"
+: > "$marker"`;
+
+const CONTAINER_SECURITY = {
+  allowPrivilegeEscalation: false,
+  capabilities: { drop: ['ALL'] },
+  runAsNonRoot: true,
+  runAsUser: AGENT_UID,
+  seccompProfile: { type: 'RuntimeDefault' },
+};
+
+function pullPolicy(image: string): string {
+  return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
+}
+
+export function gitEnv(github: boolean): { name: string; value: string }[] {
+  const settings: [string, string][] = [['safe.directory', WORKSPACE]];
+  if (github) {
+    settings.push([CREDENTIAL_KEY, ''], [CREDENTIAL_KEY, CREDENTIAL_HELPER]);
+  }
+  return [
+    { name: 'GIT_CONFIG_COUNT', value: String(settings.length) },
+    ...settings.flatMap(([key, value], index) => [
+      { name: `GIT_CONFIG_KEY_${index}`, value: key },
+      { name: `GIT_CONFIG_VALUE_${index}`, value },
+    ]),
+    ...(github
+      ? [
+          { name: 'GIT_TERMINAL_PROMPT', value: '0' },
+          { name: TOKEN_FILE_ENV, value: TOKEN_FILE },
+        ]
+      : []),
+  ];
+}
+
+function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
+  return [
+    { name: 'OP_CONNECT_HOST', value: vault.connectHost },
+    {
+      name: 'OP_CONNECT_TOKEN',
+      valueFrom: {
+        secretKeyRef: {
+          name: vault.connectSecret,
+          key: 'OP_CONNECT_TOKEN',
+          optional: true,
+        },
+      },
+    },
+  ];
+}
+
+function kthxEnv(kthx: KthxConfig): Record<string, unknown>[] {
+  return [
+    ...(kthx.origin ? [{ name: 'KTHX_ORIGIN', value: kthx.origin }] : []),
+    ...(kthx.gcp
+      ? [
+          {
+            name: 'GOOGLE_APPLICATION_CREDENTIALS',
+            value: `${KTHX_GCP_DIR}/${KTHX_GCP_CREDENTIALS}`,
+          },
+        ]
+      : []),
+  ];
+}
+
+const KTHX_GCP_DIR = '/var/run/kthx';
+const KTHX_GCP_CREDENTIALS = 'gcp-credentials.json';
+const KTHX_GCP_TOKEN = 'gcp-token';
+const KTHX_GCP_VOLUME = 'kthx-gcp';
+const KTHX_GCP_TOKEN_SECONDS = 3600;
+
+function kthxGcpVolume(gcp: KthxGcpConfig): Record<string, unknown> {
+  return {
+    name: KTHX_GCP_VOLUME,
+    projected: {
+      sources: [
+        {
+          serviceAccountToken: {
+            audience: gcp.audience,
+            expirationSeconds: KTHX_GCP_TOKEN_SECONDS,
+            path: KTHX_GCP_TOKEN,
+          },
+        },
+        {
+          configMap: {
+            name: gcp.credentialsConfigMap,
+            items: [{ key: KTHX_GCP_CREDENTIALS, path: KTHX_GCP_CREDENTIALS }],
+          },
+        },
+      ],
+    },
+  };
+}
+
+function switchboardEnv(
+  switchboard: SwitchboardConfig,
+): Record<string, unknown>[] {
+  const token = (key: string) => ({
+    name: key,
+    valueFrom: {
+      secretKeyRef: { name: switchboard.secret, key, optional: true },
+    },
+  });
+  return [
+    { name: 'SWITCHBOARD_URL', value: switchboard.url },
+    token('SWITCHBOARD_RING_TOKEN'),
+    token('SWITCHBOARD_MISSION_TOKEN'),
+    token('SWITCHBOARD_PERSONA_TOKEN'),
+  ];
+}
+
+export interface SandboxDeclaration {
+  name: string;
+  namespace: string;
+  labels: Record<string, string>;
+  config: SandboxConfig;
+  image: string;
+  shutdownTime: string;
+  profile: Profile;
+  shape: SandboxShape;
+}
+
+export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
+  const {
+    name,
+    namespace,
+    labels,
+    config,
+    image,
+    shutdownTime,
+    profile,
+    shape,
+  } = declaration;
+  const { grants } = profile;
+  const gcp = grants.kthxSites ? config.kthx.gcp : null;
+  return {
+    apiVersion: SANDBOX_API,
+    kind: 'Sandbox',
+    metadata: { name, namespace, labels },
+    spec: {
+      shutdownTime,
+      shutdownPolicy: 'Delete',
+      podTemplate: {
+        metadata: { labels },
+        spec: {
+          ...(shape.runtime === RUNC
+            ? {}
+            : { runtimeClassName: shape.runtime }),
+          affinity: {
+            nodeAffinity: {
+              requiredDuringSchedulingIgnoredDuringExecution: {
+                nodeSelectorTerms: [
+                  {
+                    matchExpressions: [
+                      {
+                        key: 'node-role.kubernetes.io/control-plane',
+                        operator: 'DoesNotExist',
+                      },
+                      ...(config.nodeLabel === null
+                        ? []
+                        : [
+                            {
+                              key: config.nodeLabel.key,
+                              operator: 'In',
+                              values: [config.nodeLabel.value],
+                            },
+                          ]),
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          ...(config.nodeLabel === null
+            ? {}
+            : {
+                tolerations: [
+                  {
+                    key: config.nodeLabel.key,
+                    operator: 'Equal',
+                    value: config.nodeLabel.value,
+                    effect: 'NoSchedule',
+                  },
+                ],
+              }),
+          restartPolicy: 'Always',
+          ...(gcp ? { serviceAccountName: gcp.serviceAccount } : {}),
+          automountServiceAccountToken: false,
+          enableServiceLinks: false,
+          securityContext: {
+            runAsNonRoot: true,
+            runAsUser: AGENT_UID,
+            runAsGroup: AGENT_UID,
+            fsGroup: AGENT_UID,
+            seccompProfile: { type: 'RuntimeDefault' },
+          },
+          initContainers: [
+            {
+              name: CHECKOUT_CONTAINER,
+              image,
+              imagePullPolicy: pullPolicy(image),
+              command: [
+                '/bin/sh',
+                '-c',
+                CHECKOUT_SCRIPT,
+                'mate-checkout',
+                WORKSPACE,
+                String(CHECKOUT_DEPTH),
+                config.checkoutRef,
+                config.checkoutRepo,
+                config.checkoutMirror ?? '',
+              ],
+              env: gitEnv(false),
+              volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
+              securityContext: CONTAINER_SECURITY,
+              resources: {
+                requests: { cpu: '100m', memory: '128Mi' },
+                limits: { memory: '512Mi' },
+              },
+            },
+          ],
+          containers: [
+            {
+              name: HARNESS_CONTAINER,
+              image,
+              imagePullPolicy: pullPolicy(image),
+              env: [
+                ...(config.vault && grants.vault
+                  ? connectEnv(config.vault)
+                  : []),
+                ...(grants.kthxSites ? kthxEnv(config.kthx) : []),
+                ...(config.switchboard && grants.switchboard
+                  ? switchboardEnv(config.switchboard)
+                  : []),
+                ...gitEnv(config.github && grants.github),
+                ...(kubeAccount(config, grants.kube)
+                  ? [{ name: 'KUBECONFIG', value: KUBECONFIG_FILE }]
+                  : []),
+              ],
+              volumeMounts: [
+                { name: 'home', mountPath: AGENT_HOME },
+                { name: 'workspace', mountPath: WORKSPACE },
+                ...(gcp
+                  ? [
+                      {
+                        name: KTHX_GCP_VOLUME,
+                        mountPath: KTHX_GCP_DIR,
+                        readOnly: true,
+                      },
+                    ]
+                  : []),
+              ],
+              securityContext: CONTAINER_SECURITY,
+              resources: shapeResources(shape),
+            },
+          ],
+          volumes: [
+            { name: 'home', emptyDir: scratch(shape) },
+            { name: 'workspace', emptyDir: scratch(shape) },
+            ...(gcp ? [kthxGcpVolume(gcp)] : []),
+          ],
+        },
+      },
+    },
+  };
+}

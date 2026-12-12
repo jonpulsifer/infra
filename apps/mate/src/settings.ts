@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface MateSettings {
@@ -16,6 +17,9 @@ export interface MateSettings {
   readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
   readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
+  readonly sandboxShape: SandboxShape;
+  readonly turnCap: number | null;
+  readonly sandboxCap: number | null;
 }
 
 export type SettingKey = keyof MateSettings;
@@ -49,6 +53,7 @@ export const DEFAULT_LIMIT_SETTINGS = {
   MateSettings,
   'maxTurnsPerThread' | 'maxTurnsPerDay' | 'principalLimits' | 'profileLimits'
 >;
+const CapSchema = z.number().int().min(1).max(1000).nullable();
 
 const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   voiceTranscripts: z.boolean(),
@@ -61,6 +66,9 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
   profileLimits: ProfileLimitsMapSchema,
+  sandboxShape: SandboxShapeSchema,
+  turnCap: CapSchema,
+  sandboxCap: CapSchema,
 };
 
 export const EditableSettingsSchema = z.strictObject({
@@ -73,6 +81,9 @@ export const EditableSettingsSchema = z.strictObject({
   maxTurnsPerDay: DailyLimitSchema.optional(),
   principalLimits: PrincipalLimitsMapSchema.optional(),
   profileLimits: ProfileLimitsMapSchema.optional(),
+  sandboxShape: SandboxShapeSchema.optional(),
+  turnCap: CapSchema.optional(),
+  sandboxCap: CapSchema.optional(),
 });
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;

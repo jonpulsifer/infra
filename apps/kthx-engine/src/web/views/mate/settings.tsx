@@ -31,6 +31,8 @@ import type {
   PrincipalLimitOverride,
   ProfileLimitEntry,
   ProfileLimitOverride,
+  Quantiles,
+  SandboxShape,
 } from './lib/types.ts';
 
 export type MateSettingsTab =
@@ -38,6 +40,7 @@ export type MateSettingsTab =
   | 'limits'
   | 'connections'
   | 'controls'
+  | 'sandboxes'
   | 'channels';
 
 const INSTRUCTIONS_LIMIT = 2_000;
@@ -190,6 +193,7 @@ export function MateSettingsPanel({
           { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
+          { id: 'sandboxes' as const, label: 'Sandboxes' },
           { id: 'channels' as const, label: 'Channels' },
         ]
       : []),
@@ -271,6 +275,9 @@ export function MateSettingsPanel({
                 onNavigate(`/mate/${encodeURIComponent(threadId)}`)
               }
             />
+          )}
+          {overview && tab === 'sandboxes' && (
+            <SandboxesTab overview={overview} onOverviewChange={setOverview} />
           )}
           {overview && tab === 'channels' && (
             <ChannelsTab overview={overview} onRefresh={loadOverview} />
@@ -2015,6 +2022,379 @@ function ControlsTab({
   );
 }
 
+function capLabel(cap: number | null): string {
+  return cap === null ? 'no cap' : String(cap);
+}
+
+const INPUT_CLASS =
+  'w-full rounded-sm border border-input bg-background px-2 py-1.5 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none';
+
+const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+
+function fmtSeconds(ms: number | null): string {
+  return ms === null ? '—' : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function fmtCpu(seconds: number | null): string {
+  return seconds === null ? '—' : `${seconds.toFixed(1)} s`;
+}
+
+function fmtBytes(bytes: number | null): string {
+  if (bytes === null) return '—';
+  return bytes >= GIB
+    ? `${(bytes / GIB).toFixed(2)} GiB`
+    : `${(bytes / MIB).toFixed(1)} MiB`;
+}
+
+function shapeEqual(a: SandboxShape, b: SandboxShape): boolean {
+  return (
+    a.runtime === b.runtime &&
+    a.cpuRequest === b.cpuRequest &&
+    a.cpuLimit === b.cpuLimit &&
+    a.memoryRequest === b.memoryRequest &&
+    a.memoryLimit === b.memoryLimit &&
+    a.scratchLimit === b.scratchLimit
+  );
+}
+
+function parseCap(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  return Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
+function SandboxesTab({
+  overview,
+  onOverviewChange,
+}: {
+  readonly overview: AdminOverview;
+  onOverviewChange(next: AdminOverview): void;
+}) {
+  const { settings, sandboxes } = overview;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [shapeDraft, setShapeDraft] = useState<SandboxShape | null>(null);
+  const [turnCapDraft, setTurnCapDraft] = useState<string | null>(null);
+  const [sandboxCapDraft, setSandboxCapDraft] = useState<string | null>(null);
+
+  const shape = shapeDraft ?? settings.sandboxShape;
+  const turnCapText = turnCapDraft ?? String(settings.turnCap ?? '');
+  const sandboxCapText = sandboxCapDraft ?? String(settings.sandboxCap ?? '');
+  const turnCap = parseCap(turnCapText);
+  const sandboxCap = parseCap(sandboxCapText);
+  const capsValid = turnCap !== undefined && sandboxCap !== undefined;
+  const capsDirty = turnCapDraft !== null || sandboxCapDraft !== null;
+  const shapeDirty = !shapeEqual(shape, settings.sandboxShape);
+  const runtimes = sandboxes.runtimes.includes(shape.runtime)
+    ? sandboxes.runtimes
+    : [shape.runtime, ...sandboxes.runtimes];
+
+  async function save(patch: EditableAdminSettings, label: string) {
+    setBusy(label);
+    setError('');
+    setMessage('');
+    try {
+      const next = await api.updateAdminSettings(patch);
+      onOverviewChange(next);
+      if (label === 'shape') setShapeDraft(null);
+      if (label === 'caps') {
+        setTurnCapDraft(null);
+        setSandboxCapDraft(null);
+      }
+      setMessage(label === 'shape' ? 'Sandbox shape saved.' : 'Caps saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function setField(patch: Partial<SandboxShape>) {
+    setShapeDraft({ ...shape, ...patch });
+  }
+
+  function field(
+    label: string,
+    value: string | null,
+    onChange: (next: string) => void,
+    placeholder?: string,
+  ) {
+    return (
+      <label className="block text-xs text-muted-foreground">
+        {label}
+        <input
+          type="text"
+          value={value ?? ''}
+          placeholder={placeholder}
+          spellCheck={false}
+          disabled={busy !== null}
+          onChange={(event) => onChange(event.target.value)}
+          className={`mt-1 ${INPUT_CLASS}`}
+        />
+      </label>
+    );
+  }
+
+  const nullable = (v: string): string | null => (v.trim() === '' ? null : v);
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="text-sm text-success">
+          {message}
+        </p>
+      )}
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Sandbox shape</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Saving replaces warm spares; only new sandboxes get the new shape.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block text-xs text-muted-foreground">
+              Runtime
+              <select
+                value={shape.runtime}
+                disabled={busy !== null}
+                onChange={(event) => setField({ runtime: event.target.value })}
+                className={`mt-1 ${INPUT_CLASS}`}
+              >
+                {runtimes.map((runtime) => (
+                  <option key={runtime} value={runtime}>
+                    {runtime}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {field('CPU request', shape.cpuRequest, (v) =>
+              setField({ cpuRequest: v }),
+            )}
+            {field(
+              'CPU limit (blank = none)',
+              shape.cpuLimit,
+              (v) => setField({ cpuLimit: nullable(v) }),
+              'none',
+            )}
+            {field('Memory request', shape.memoryRequest, (v) =>
+              setField({ memoryRequest: v }),
+            )}
+            {field('Memory limit', shape.memoryLimit, (v) =>
+              setField({ memoryLimit: v }),
+            )}
+            {field(
+              'Scratch limit (blank = none)',
+              shape.scratchLimit,
+              (v) => setField({ scratchLimit: nullable(v) }),
+              'none',
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => setShapeDraft({ ...settings.defaultSandboxShape })}
+            >
+              Reset to default
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy !== null || !shapeDirty}
+              onClick={() => void save({ sandboxShape: shape }, 'shape')}
+            >
+              {busy === 'shape' ? 'Saving…' : 'Save shape'}
+            </Button>
+          </div>
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Checkout mirror
+              </dt>
+              <dd className="mt-0.5 break-all font-mono text-xs">
+                {sandboxes.mirror ?? 'GitHub directly'}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-mono text-caption uppercase text-muted-foreground">
+                Warm spares
+              </dt>
+              <dd className="mt-0.5 font-mono text-sm">{sandboxes.spares}</dd>
+            </div>
+          </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Caps</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Leave blank for no cap.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-muted-foreground">
+              Concurrent turns
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={turnCapText}
+                placeholder="no cap"
+                disabled={busy !== null}
+                onChange={(event) => setTurnCapDraft(event.target.value)}
+                className={`mt-1 ${INPUT_CLASS}`}
+              />
+            </label>
+            <label className="block text-xs text-muted-foreground">
+              Concurrent sandboxes
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={sandboxCapText}
+                placeholder="no cap"
+                disabled={busy !== null}
+                onChange={(event) => setSandboxCapDraft(event.target.value)}
+                className={`mt-1 ${INPUT_CLASS}`}
+              />
+            </label>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy !== null || !capsDirty || !capsValid}
+            onClick={() =>
+              void save(
+                {
+                  turnCap: turnCap ?? null,
+                  sandboxCap: sandboxCap ?? null,
+                },
+                'caps',
+              )
+            }
+          >
+            {busy === 'caps' ? 'Saving…' : 'Save caps'}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <TurnMeterCard meter={sandboxes.meter} />
+    </div>
+  );
+}
+
+function tally(counts: Record<string, number>): string {
+  const entries = Object.entries(counts);
+  return entries.length
+    ? entries.map(([key, count]) => `${key} ${count}`).join(' · ')
+    : 'None';
+}
+
+function TurnMeterCard({
+  meter,
+}: {
+  readonly meter: AdminOverview['sandboxes']['meter'];
+}) {
+  const rows: [string, Quantiles, (n: number | null) => string][] = meter
+    ? [
+        ['Duration', meter.durationMs, fmtSeconds],
+        ['First token', meter.firstTokenMs, fmtSeconds],
+        ['Mint', meter.mintMs, fmtSeconds],
+        ['Sandbox CPU', meter.cpuSeconds, fmtCpu],
+        ['Peak memory', meter.memoryPeakBytes, fmtBytes],
+        ['IO written', meter.ioWriteBytes, fmtBytes],
+        ['Network received', meter.netRxBytes, fmtBytes],
+      ]
+    : [];
+  return (
+    <Card>
+      <CardHeader className="flex-col gap-1">
+        <CardTitle>
+          Turn meter{meter ? ` (last ${meter.days} days)` : ''}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!meter || meter.turns === 0 ? (
+          <p className="text-sm text-muted-foreground">No turns metered yet</p>
+        ) : (
+          <>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Turns
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">{meter.turns}</dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Cache hit ratio
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {meter.cacheHitRatio === null
+                    ? '—'
+                    : `${(meter.cacheHitRatio * 100).toFixed(0)}%`}
+                </dd>
+              </div>
+            </dl>
+            <table className="w-full text-left font-mono text-xs">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-normal">Metric</th>
+                  <th className="py-1 text-right font-normal">p50</th>
+                  <th className="py-1 text-right font-normal">p90</th>
+                  <th className="py-1 text-right font-normal">max</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {rows.map(([label, q, fmt]) => (
+                  <tr key={label}>
+                    <td className="py-1">{label}</td>
+                    <td className="py-1 text-right">{fmt(q.p50)}</td>
+                    <td className="py-1 text-right">{fmt(q.p90)}</td>
+                    <td className="py-1 text-right">{fmt(q.max)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Sources
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {tally(meter.sources)}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Shapes
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {tally(meter.shapes)}
+                </dd>
+              </div>
+            </dl>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function ChannelsTab({
   overview,
   onRefresh,
@@ -2140,7 +2520,8 @@ function ChannelsTab({
                 Concurrency
               </dt>
               <dd className="mt-0.5 font-mono text-sm">
-                {system.maxConcurrent} turns · {system.maxSandboxes} sandboxes
+                {capLabel(overview.settings.turnCap)} turns ·{' '}
+                {capLabel(overview.settings.sandboxCap)} sandboxes
               </dd>
             </div>
             <div>

@@ -20,6 +20,11 @@ import { LANES, type Lane, type Mode } from './profiles.ts';
 import type { Failure, Route, RouteReason } from './route.ts';
 import type { StopReason } from './sandbox.ts';
 import type { InboundDropReason, SurfaceName } from './surface.ts';
+import type {
+  TurnMeterInstruments,
+  TurnRecord,
+  TurnTokens,
+} from './turn-meter.ts';
 
 export type TurnEnd = StopReason | 'brain-failed';
 
@@ -54,7 +59,10 @@ export function toolLabel(tool: string): ToolLabel {
   return tool.startsWith('kthx_') ? 'kthx' : 'other';
 }
 
-export interface Instruments extends HandsInstruments, McpInstruments {
+export interface Instruments
+  extends HandsInstruments,
+    McpInstruments,
+    TurnMeterInstruments {
   identifyLimit(limit: SessionStartLimit): void;
   gatewayClosed(code: number, fatal: boolean): void;
   queueDepth(depth: number, lane: Lane): void;
@@ -69,12 +77,7 @@ export interface Instruments extends HandsInstruments, McpInstruments {
   inboundDropped(surface: SurfaceName, reason: InboundDropReason): void;
   chatgpt(state: ChatgptSignIn | null): void;
   modelRouted(route: Route, reason: RouteReason | null): void;
-  modelUsage(
-    model: string,
-    profile: string,
-    input: number,
-    output: number,
-  ): void;
+  modelUsage(model: string, profile: string, tokens: TurnTokens): void;
   primaryFailed(reason: Failure): void;
   primaryUp(up: boolean | null): void;
   webMessage(person: string, kind: WebMessageKind): void;
@@ -229,6 +232,26 @@ export function getInstruments(): Instruments {
   const handsCall = meter.createHistogram('mate_hands_call_milliseconds', {
     unit: 'ms',
   });
+  const turnDuration = meter.createHistogram(
+    'mate_turn_duration_milliseconds',
+    { unit: 'ms' },
+  );
+  const mintStep = meter.createHistogram('mate_mint_step_milliseconds', {
+    unit: 'ms',
+  });
+  const sandboxCpu = meter.createHistogram('mate_turn_sandbox_cpu_seconds', {
+    unit: 's',
+  });
+  const sandboxMemory = meter.createHistogram(
+    'mate_turn_sandbox_memory_peak_bytes',
+    { unit: 'By' },
+  );
+  const sandboxIo = meter.createHistogram('mate_turn_sandbox_io_bytes', {
+    unit: 'By',
+  });
+  const sandboxNet = meter.createHistogram('mate_turn_sandbox_network_bytes', {
+    unit: 'By',
+  });
   const instruments: Instruments = {
     identifyLimit: (limit) => {
       latest = { limit, readAt: Date.now() };
@@ -306,10 +329,51 @@ export function getInstruments(): Instruments {
     },
     modelRouted: (route, reason) =>
       routes.add(1, { route, reason: reason ?? 'none' }),
-    modelUsage: (model, profile, input, output) => {
+    modelUsage: (model, profile, tokens) => {
       modelMessages.add(1, { model, profile });
-      modelTokens.add(input, { model, profile, direction: 'input' });
-      modelTokens.add(output, { model, profile, direction: 'output' });
+      modelTokens.add(tokens.input, { model, profile, direction: 'input' });
+      modelTokens.add(tokens.cacheRead, {
+        model,
+        profile,
+        direction: 'cache_read',
+      });
+      modelTokens.add(tokens.cacheWrite, {
+        model,
+        profile,
+        direction: 'cache_write',
+      });
+      modelTokens.add(tokens.output, { model, profile, direction: 'output' });
+    },
+    turnMetered: (record: TurnRecord) => {
+      const shape = record.meter?.shape ?? 'none';
+      const labels = {
+        profile: record.profile,
+        source: record.source ?? 'none',
+        shape,
+      };
+      turnDuration.record(record.durationMs, labels);
+      for (const [step, ms] of Object.entries(record.meter?.mintSteps ?? {})) {
+        if (typeof ms === 'number') mintStep.record(ms, { step, shape });
+      }
+      const usage = record.meter?.usage;
+      if (!usage) return;
+      const at = { profile: record.profile, shape };
+      if (usage.cpuSeconds !== null) sandboxCpu.record(usage.cpuSeconds, at);
+      if (usage.memoryPeakBytes !== null) {
+        sandboxMemory.record(usage.memoryPeakBytes, at);
+      }
+      if (usage.ioReadBytes !== null) {
+        sandboxIo.record(usage.ioReadBytes, { ...at, direction: 'read' });
+      }
+      if (usage.ioWriteBytes !== null) {
+        sandboxIo.record(usage.ioWriteBytes, { ...at, direction: 'write' });
+      }
+      if (usage.netRxBytes !== null) {
+        sandboxNet.record(usage.netRxBytes, { ...at, direction: 'rx' });
+      }
+      if (usage.netTxBytes !== null) {
+        sandboxNet.record(usage.netTxBytes, { ...at, direction: 'tx' });
+      }
     },
     primaryFailed: (reason) => primaryFailures.add(1, { reason }),
     primaryUp: (up) => {
@@ -356,6 +420,7 @@ export function lazyInstruments(): Instruments {
     chatgpt: (state) => getInstruments().chatgpt(state),
     modelRouted: (route, reason) => getInstruments().modelRouted(route, reason),
     modelUsage: (...args) => getInstruments().modelUsage(...args),
+    turnMetered: (record) => getInstruments().turnMetered(record),
     primaryFailed: (reason) => getInstruments().primaryFailed(reason),
     primaryUp: (up) => getInstruments().primaryUp(up),
     webMessage: (person, kind) => getInstruments().webMessage(person, kind),

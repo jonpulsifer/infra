@@ -61,7 +61,8 @@
       "clusters/offsite/apps/mate/deployment.yaml"
     ],
     "mate-sandbox": [
-      "clusters/offsite/apps/mate/sandbox-image.yaml"
+      "clusters/offsite/apps/mate/sandbox-image.yaml",
+      "clusters/offsite/apps/mate/git-mirror.yaml"
     ],
     "mate-voice": [
       "clusters/offsite/apps/mate/voice-deployment.yaml"

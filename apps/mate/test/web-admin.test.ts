@@ -6,6 +6,7 @@ import { Custodian } from '../src/custodian.ts';
 import { Dreams } from '../src/dreams.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
+import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   MemorySettingsStore,
   PostgresSettingsStore,
@@ -250,6 +251,9 @@ describe('web admin API', () => {
         maxTurnsPerDay: 120,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: null,
+        sandboxCap: null,
       },
       log,
     );
@@ -589,6 +593,10 @@ describe('web admin API', () => {
         maxTurnsPerDay: number | null;
         defaultMaxTurnsPerThread: number;
         defaultMaxTurnsPerDay: number;
+        sandboxShape: unknown;
+        defaultSandboxShape: unknown;
+        turnCap: number | null;
+        sandboxCap: number | null;
       };
       automation: {
         custodian: { enabled: boolean };
@@ -606,6 +614,10 @@ describe('web admin API', () => {
       maxTurnsPerDay: 120,
       defaultMaxTurnsPerThread: 30,
       defaultMaxTurnsPerDay: 120,
+      sandboxShape: DEFAULT_SHAPE,
+      defaultSandboxShape: DEFAULT_SHAPE,
+      turnCap: null,
+      sandboxCap: null,
     });
     expect(body.automation.custodian.enabled).toBe(false);
     expect(body.automation.dreams.enabled).toBe(false);
@@ -615,6 +627,45 @@ describe('web admin API', () => {
       custodianEnabled: false,
       dreamsEnabled: false,
     });
+  });
+
+  test('the owner sets the sandbox shape and caps, and a bad shape is refused', async () => {
+    const { call, settingsStore } = await mount();
+    const shape = {
+      runtime: 'runc',
+      cpuRequest: '500m',
+      cpuLimit: null,
+      memoryRequest: '1Gi',
+      memoryLimit: '2Gi',
+      scratchLimit: '10Gi',
+    };
+    const saved = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { sandboxShape: shape, turnCap: 8, sandboxCap: null },
+    });
+    expect(saved.status).toBe(200);
+    const body = (await saved.json()) as {
+      settings: { sandboxShape: unknown; turnCap: number | null };
+      sandboxes: { runtimes: string[] };
+    };
+    expect(body.settings.sandboxShape).toEqual(shape);
+    expect(body.settings.turnCap).toBe(8);
+    expect(body.sandboxes.runtimes[0]).toBe('runc');
+    expect(await settingsStore.readAll()).toMatchObject({
+      sandboxShape: shape,
+      turnCap: 8,
+      sandboxCap: null,
+    });
+    const unknown = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { sandboxShape: { ...shape, runtime: 'firecracker' } },
+    });
+    expect(unknown.status).toBe(400);
+    const inverted = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: { sandboxShape: { ...shape, memoryRequest: '4Gi' } },
+    });
+    expect(inverted.status).toBe(400);
   });
 
   test('only admins can save shared memory and the store holds the new text', async () => {
@@ -725,6 +776,9 @@ describe('automation enabled gates', () => {
         maxTurnsPerDay: 120,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: null,
+        sandboxCap: null,
       },
       log,
     );
