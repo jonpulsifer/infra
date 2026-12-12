@@ -169,6 +169,10 @@ describe('the shell names where it goes', () => {
   });
 });
 
+test('a non-chat route keeps the page scroll', () => {
+  expect(shell('/apps')).not.toContain('h-dvh overflow-hidden');
+});
+
 describe('the active-entry rule: the most specific matching root wins', () => {
   const ALL = [...WORKSPACE, ...DEVELOPER, FOOTER_SETTINGS];
 
@@ -491,6 +495,7 @@ test.each(['/mate', '/mate/thread-1'])(
         updatedAt: new Date().toISOString(),
       },
     ]);
+    expect(markup).toContain('min-h-0 overflow-hidden');
     expect(markup).not.toContain('chat-desk');
     expect(markup).toContain('data-slot="sidebar"');
     expect(markup).toContain('Toggle Sidebar');

@@ -1,4 +1,9 @@
-import type { ComponentProps, ReactNode } from 'react';
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+} from 'react';
 import {
   Empty,
   EmptyContent,
@@ -11,26 +16,39 @@ import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
+  MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '../message-scroller.tsx';
 import { cn } from '../utils.ts';
 
+const InConversationContext = createContext(false);
+
 export function Conversation({
   className,
   children,
+  autoScroll = true,
+  defaultScrollPosition = 'end',
   ...props
-}: ComponentProps<'div'>) {
+}: ComponentProps<'div'> & {
+  autoScroll?: boolean;
+  defaultScrollPosition?: 'start' | 'end' | 'last-anchor';
+}) {
   return (
-    <MessageScrollerProvider>
-      <MessageScroller
-        data-slot="conversation"
-        className={cn('flex-1', className)}
-        {...props}
+    <InConversationContext.Provider value={true}>
+      <MessageScrollerProvider
+        autoScroll={autoScroll}
+        defaultScrollPosition={defaultScrollPosition}
       >
-        {children}
-      </MessageScroller>
-    </MessageScrollerProvider>
+        <MessageScroller
+          data-slot="conversation"
+          className={cn('min-h-0 flex-1', className)}
+          {...props}
+        >
+          {children}
+        </MessageScroller>
+      </MessageScrollerProvider>
+    </InConversationContext.Provider>
   );
 }
 
@@ -38,19 +56,49 @@ export function ConversationContent({
   className,
   children,
   ref,
+  preserveScrollOnPrepend = true,
   ...props
-}: ComponentProps<'div'>) {
+}: ComponentProps<'div'> & { preserveScrollOnPrepend?: boolean }) {
   return (
     <MessageScrollerViewport
       data-slot="conversation-content"
       ref={ref}
+      preserveScrollOnPrepend={preserveScrollOnPrepend}
       className={cn('px-4 py-5 sm:px-6', className)}
       {...props}
     >
-      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-5">
+      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6">
         {children}
       </MessageScrollerContent>
     </MessageScrollerViewport>
+  );
+}
+
+export function ConversationItem({
+  className,
+  messageId,
+  scrollAnchor = false,
+  ...props
+}: ComponentProps<typeof MessageScrollerItem>) {
+  const inConversation = useContext(InConversationContext);
+  if (inConversation) {
+    return (
+      <MessageScrollerItem
+        messageId={messageId}
+        scrollAnchor={scrollAnchor}
+        className={className}
+        {...props}
+      />
+    );
+  }
+  return (
+    <div
+      data-slot="message-scroller-item"
+      data-message-id={messageId}
+      data-scroll-anchor={scrollAnchor ? 'true' : 'false'}
+      className={cn('min-w-0 shrink-0', className)}
+      {...props}
+    />
   );
 }
 

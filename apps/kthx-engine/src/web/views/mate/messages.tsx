@@ -22,7 +22,10 @@ import {
   ConfirmationDescription,
   ConfirmationTitle,
 } from '../../ui/ai-elements/confirmation.tsx';
-import { ConversationEmptyState } from '../../ui/ai-elements/conversation.tsx';
+import {
+  ConversationEmptyState,
+  ConversationItem,
+} from '../../ui/ai-elements/conversation.tsx';
 import {
   Message as AIMessage,
   MessageAction,
@@ -150,7 +153,7 @@ function ToolActivity({
                       <span className="font-medium text-foreground">
                         {title}
                       </span>
-                      <span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
                         {title === 'Wake timer'
                           ? 'Follow-up request'
                           : call.title}
@@ -524,14 +527,24 @@ function NoticeRow({ message }: { readonly message: Message }) {
               <Server aria-hidden="true" className="size-3.5" />
             )}
           </CheckpointIcon>
-          <span className="font-medium text-foreground">{section}</span>
-          <span className="truncate">{message.text}</span>
+          <span className="shrink-0 font-medium text-foreground">
+            {section}
+          </span>
+          <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+            {message.text}
+          </span>
         </Checkpoint>
       </section>
     );
   return (
-    <Marker role="note" variant="separator" className="text-xs">
-      <MarkerContent className="font-mono">{message.text}</MarkerContent>
+    <Marker
+      role="note"
+      variant="separator"
+      className="min-w-0 text-xs before:min-w-4 after:min-w-4"
+    >
+      <MarkerContent className="min-w-0 max-w-full whitespace-pre-line font-mono [overflow-wrap:anywhere] group-data-[variant=separator]/marker:flex-initial">
+        {message.text}
+      </MarkerContent>
     </Marker>
   );
 }
@@ -590,74 +603,90 @@ export function MessageList({
     (message, index) => !failureNotice(messages[index - 1], message),
   );
   return (
-    <div className="flex flex-col gap-6">
+    <>
       {messages.map((message, index) => {
         if (failureNotice(messages[index - 1], message)) return null;
         const next = messages[index + 1];
         if (message.role === 'user') {
           return (
-            <UserBubble
+            <ConversationItem
               key={message.id}
-              message={message}
-              threadId={threadId}
-              showAuthor={shared}
-            />
+              messageId={message.id}
+              scrollAnchor
+            >
+              <UserBubble
+                message={message}
+                threadId={threadId}
+                showAuthor={shared}
+              />
+            </ConversationItem>
           );
         }
         if (message.role === 'notice') {
-          return <NoticeRow key={message.id} message={message} />;
+          return (
+            <ConversationItem key={message.id} messageId={message.id}>
+              <NoticeRow message={message} />
+            </ConversationItem>
+          );
         }
         return (
-          <AssistantTurn
-            inspect={inspect}
-            key={message.id}
-            tools={message.tools}
-            text={
-              failureNotice(message, next)
-                ? [message.text, next?.text].filter(Boolean).join('\n\n')
-                : message.text
-            }
-            steps={message.steps}
-            status={null}
-            outcome={message.outcome}
-            onRetry={
-              !turn && !awaiting && !queued && message === rows.at(-1)
-                ? onRetry
-                : undefined
-            }
-            artifacts={artifacts}
-            onOpenArtifact={onOpenArtifact}
-          />
+          <ConversationItem key={message.id} messageId={message.id}>
+            <AssistantTurn
+              inspect={inspect}
+              tools={message.tools}
+              text={
+                failureNotice(message, next)
+                  ? [message.text, next?.text].filter(Boolean).join('\n\n')
+                  : message.text
+              }
+              steps={message.steps}
+              status={null}
+              outcome={message.outcome}
+              onRetry={
+                !turn && !awaiting && !queued && message === rows.at(-1)
+                  ? onRetry
+                  : undefined
+              }
+              artifacts={artifacts}
+              onOpenArtifact={onOpenArtifact}
+            />
+          </ConversationItem>
         );
       })}
       {turn && (
-        <AssistantTurn
-          inspect={inspect}
-          tools={turn.tools}
-          text={turn.text}
-          steps={turn.steps}
-          status={turn.status ?? 'Working…'}
-          outcome={null}
-          artifacts={artifacts}
-          onOpenArtifact={onOpenArtifact}
-        />
+        <ConversationItem messageId="live-turn">
+          <AssistantTurn
+            inspect={inspect}
+            tools={turn.tools}
+            text={turn.text}
+            steps={turn.steps}
+            status={turn.status ?? 'Working…'}
+            outcome={null}
+            artifacts={artifacts}
+            onOpenArtifact={onOpenArtifact}
+          />
+        </ConversationItem>
       )}
       {!turn && awaiting && (
-        <Marker role="status" className="text-xs">
-          <MarkerIcon>
-            <Spinner />
-          </MarkerIcon>
-          <MarkerContent className="shimmer font-mono">
-            {queued ? 'Queued · waiting to start' : 'Waiting for mate…'}
-          </MarkerContent>
-        </Marker>
+        <ConversationItem messageId="awaiting">
+          <Marker role="status" className="text-xs">
+            <MarkerIcon>
+              <Spinner />
+            </MarkerIcon>
+            <MarkerContent className="shimmer font-mono">
+              {queued ? 'Queued · waiting to start' : 'Waiting for mate…'}
+            </MarkerContent>
+          </Marker>
+        </ConversationItem>
       )}
       {notice && (
-        <Alert variant="warning" role="status" className="py-2 font-mono">
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
+        <ConversationItem messageId="notice">
+          <Alert variant="warning" role="status" className="py-2 font-mono">
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        </ConversationItem>
       )}
-    </div>
+    </>
   );
 }
 

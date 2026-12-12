@@ -19,10 +19,13 @@ export function Checkpoint({
     <Marker
       variant="separator"
       data-slot="checkpoint"
-      className={cn('py-1 text-xs', className)}
+      className={cn(
+        'min-w-0 py-1 text-xs before:min-w-4 after:min-w-4',
+        className,
+      )}
       {...props}
     >
-      <MarkerContent className="inline-flex items-center gap-1.5">
+      <MarkerContent className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1.5 group-data-[variant=separator]/marker:flex-initial">
         {children}
       </MarkerContent>
     </Marker>
