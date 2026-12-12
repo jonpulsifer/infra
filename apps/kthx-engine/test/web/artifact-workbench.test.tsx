@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MateScreen } from '../../src/web/views/mate/index.tsx';
@@ -11,6 +11,7 @@ import {
   ARTIFACT_IFRAME_SANDBOX,
   ArtifactWorkbench,
   directPreviewUrl,
+  type WorkbenchTab,
 } from '../../src/web/views/mate/workbench.tsx';
 import { type DomShim, type FakeNode, installDomShim } from '../harness/dom.ts';
 
@@ -51,6 +52,51 @@ function reactProps(node: FakeNode): Record<string, unknown> {
   return key
     ? ((node as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
     : {};
+}
+
+function workbenchTabs(host: FakeNode): FakeNode[] {
+  const list = findNodes(
+    host,
+    (node) => node.getAttribute('aria-label') === 'Workbench views',
+  )[0]!;
+  return findNodes(list, (node) => node.getAttribute('role') === 'tab');
+}
+
+async function selectTab(host: FakeNode, label: string) {
+  const target = workbenchTabs(host).find((tab) => tab.textContent === label)!;
+  expect(target).toBeDefined();
+  await act(async () => {
+    (reactProps(target).onKeyDown as (event: unknown) => void)({
+      key: 'Enter',
+      target,
+      currentTarget: target,
+    });
+  });
+  expect(target.getAttribute('aria-selected')).toBe('true');
+}
+
+function TestWorkbench({
+  onSendPrompt,
+}: {
+  onSendPrompt: (text: string) => void;
+}) {
+  const [tab, setTab] = useState<WorkbenchTab>('preview');
+  return (
+    <ArtifactWorkbench
+      artifacts={[ARTIFACT_V1]}
+      selectedSite="chores"
+      onSelectSite={() => undefined}
+      tab={tab}
+      onSelectTab={setTab}
+      info={null}
+      threadId="t1"
+      me={ME}
+      onUpdateArtifact={() => undefined}
+      onDeleteArtifact={() => undefined}
+      onSendPrompt={onSendPrompt}
+      onClose={() => undefined}
+    />
+  );
 }
 
 describe('artifact workbench contracts and inline cards', () => {
@@ -154,7 +200,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     dom.restore();
   });
 
-  test('keeps workbench collapsed until opened and bumps preview version when artifact SSE arrives', async () => {
+  test('opens Info without a site and keeps the preview across tab switches and artifact revisions', async () => {
     const sources: { emit: (type: string, data: unknown) => void }[] = [];
 
     class FakeEventSource {
@@ -230,6 +276,20 @@ describe('ArtifactWorkbench and live SSE integration', () => {
 
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
 
+    const toggle = findNodes(
+      host,
+      (n) =>
+        n.tagName === 'BUTTON' &&
+        n.getAttribute('aria-expanded') === 'false' &&
+        n.textContent.includes('Workbench'),
+    )[0];
+    expect(toggle).toBeDefined();
+    await act(async () => (reactProps(toggle!).onClick as () => void)());
+    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual(['Info']);
+    expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(host.textContent).toContain('Session summary');
+    expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
+
     await act(async () => {
       sources[0]?.emit('artifact', {
         site: 'chores',
@@ -241,26 +301,36 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       });
     });
 
-    expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
-    const toggle = findNodes(
-      host,
-      (n) =>
-        n.tagName === 'BUTTON' &&
-        n.getAttribute('aria-expanded') === 'false' &&
-        n.textContent.includes('Workbench'),
-    )[0];
-    expect(toggle).toBeDefined();
-    await act(async () => (reactProps(toggle!).onClick as () => void)());
     const iframe1 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
-    expect(host.textContent).toContain('2 files');
-    expect(host.textContent).toContain('+14');
-    expect(host.textContent).toContain('−0');
+    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual([
+      'Preview',
+      'Info',
+      'Code',
+      'Database',
+      'Uploads',
+      'Console',
+    ]);
+    expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(host.textContent).not.toContain('Session summary');
+    expect(host.textContent).not.toContain('Pin to Home Ops');
     expect(iframe1).toBeDefined();
     expect(iframe1?.getAttribute('src')).toContain('?_preview=1');
     expect(iframe1?.getAttribute('sandbox')).toBe(ARTIFACT_IFRAME_SANDBOX);
     expect(iframe1?.getAttribute('sandbox')).not.toContain(
       'allow-top-navigation',
     );
+
+    await selectTab(host, 'Info');
+    expect(host.textContent).toContain('Session summary');
+    expect(host.textContent).toContain('2 files');
+    expect(host.textContent).toContain('+14');
+    expect(host.textContent).toContain('−0');
+    expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(true);
+
+    await selectTab(host, 'Preview');
+    expect(host.textContent).not.toContain('Session summary');
+    expect(findNodes(host, (n) => n.tagName === 'IFRAME')[0]).toBe(iframe1);
+    expect(iframe1?.parentNode?.hasAttribute('hidden')).toBe(false);
 
     await act(async () => {
       sources[0]?.emit('artifact', {
@@ -276,10 +346,21 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     const iframe2 = findNodes(host, (n) => n.tagName === 'IFRAME')[0];
     expect(iframe2?.getAttribute('src')).toContain('?_preview=2');
 
+    await act(async () => {
+      sources[0]?.emit('artifact', {
+        ...ARTIFACT_V1,
+        version: 2,
+        deleted: true,
+      });
+    });
+    expect(workbenchTabs(host).map((n) => n.textContent)).toEqual(['Info']);
+    expect(host.textContent).toContain('Session summary');
+    expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
+
     await act(async () => root.unmount());
   });
 
-  test('supports visibility patching, Pin to Home Ops, Inspector tabs, and Send error to Crew', async () => {
+  test('keeps site settings and inspector tools accessible on their own tabs', async () => {
     const patches: unknown[] = [];
     const sentPrompts: string[] = [];
 
@@ -338,21 +419,12 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     const host = dom.document.createElement('div');
     const root = createRoot(host as unknown as Element);
 
-    await act(async () => {
+    await act(async () =>
       root.render(
-        <ArtifactWorkbench
-          artifacts={[ARTIFACT_V1]}
-          selectedSite="chores"
-          onSelectSite={() => undefined}
-          threadId="t1"
-          me={ME}
-          onUpdateArtifact={() => undefined}
-          onDeleteArtifact={() => undefined}
-          onSendPrompt={(prompt) => sentPrompts.push(prompt)}
-          onClose={() => undefined}
-        />,
-      );
-    });
+        <TestWorkbench onSendPrompt={(text) => sentPrompts.push(text)} />,
+      ),
+    );
+    await selectTab(host, 'Info');
 
     const visibilityTrigger = findNodes(
       host,
@@ -416,36 +488,15 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     await act(async () => (reactProps(pinBtn!).onClick as () => void)?.());
     expect(patches[1]).toMatchObject({ pinnedToOps: true });
 
-    const inspectorTab = findNodes(
-      host,
-      (n) =>
-        n.getAttribute('role') === 'tab' && n.textContent.includes('Inspector'),
-    )[0];
-    await act(async () =>
-      (reactProps(inspectorTab!).onClick as () => void)?.(),
-    );
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await selectTab(host, 'Code');
     expect(host.textContent).toContain('index.html');
     expect(host.textContent).toContain('<h1>Chore Tracker</h1>');
 
-    const dbTab = findNodes(
-      host,
-      (n) =>
-        n.getAttribute('role') === 'tab' && n.textContent.includes('Database'),
-    )[0];
-    await act(async () => (reactProps(dbTab!).onClick as () => void)?.());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await selectTab(host, 'Database');
     expect(host.textContent).toContain('tasks');
     expect(host.textContent).toContain('Dishes');
 
-    const uploadsTab = findNodes(
-      host,
-      (n) =>
-        n.getAttribute('role') === 'tab' &&
-        n.textContent.includes('Files store'),
-    )[0];
-    await act(async () => (reactProps(uploadsTab!).onClick as () => void)?.());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await selectTab(host, 'Uploads');
     expect(host.textContent).toContain('/files/photo.png');
 
     await act(async () => {
@@ -462,12 +513,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
         );
       }
     });
-    const consoleTab = findNodes(
-      host,
-      (n) =>
-        n.getAttribute('role') === 'tab' && n.textContent.includes('Console'),
-    )[0];
-    await act(async () => (reactProps(consoleTab!).onClick as () => void)?.());
+    await selectTab(host, 'Console (1)');
     expect(host.textContent).toContain('TypeError: boom');
 
     const sendErrBtn = findNodes(
@@ -507,6 +553,9 @@ describe('ArtifactWorkbench and live SSE integration', () => {
           artifacts={[ARTIFACT_V1]}
           selectedSite="chores"
           onSelectSite={() => undefined}
+          tab="preview"
+          onSelectTab={() => undefined}
+          info={null}
           threadId="t1"
           me={ME}
           onUpdateArtifact={() => undefined}

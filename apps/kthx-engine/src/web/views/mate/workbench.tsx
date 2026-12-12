@@ -1,24 +1,24 @@
 import {
-  Code2,
-  Database,
   Download,
   ExternalLink,
-  Eye,
   FolderOpen,
   Globe,
-  HardDriveUpload,
   Lock,
   Monitor,
   Pin,
   PinOff,
   RefreshCw,
   Smartphone,
-  Terminal as TerminalIcon,
   Trash2,
-  Wrench,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   CodeBlock,
   CodeBlockActions,
@@ -32,6 +32,12 @@ import { Terminal, TerminalContent } from '../../ui/ai-elements/terminal.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
+import {
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+} from '../../ui/tabs.tsx';
 import { cn } from '../../ui/utils.ts';
 import { api } from './lib/api.ts';
 import { openSiteWithHandoff } from './lib/links-handoff.ts';
@@ -47,8 +53,16 @@ export const ARTIFACT_IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads';
 export const ARTIFACT_IFRAME_ALLOW = 'clipboard-write';
 
-type PaneMode = 'preview' | 'inspector';
-type InspectorTab = 'files' | 'db' | 'uploads' | 'console';
+const WORKBENCH_TABS = [
+  { id: 'preview', label: 'Preview' },
+  { id: 'info', label: 'Info' },
+  { id: 'files', label: 'Code' },
+  { id: 'db', label: 'Database' },
+  { id: 'uploads', label: 'Uploads' },
+  { id: 'console', label: 'Console' },
+] as const;
+
+export type WorkbenchTab = (typeof WORKBENCH_TABS)[number]['id'];
 type ViewportMode = 'desktop' | 'mobile';
 
 export type ConsoleErrorEntry = {
@@ -151,10 +165,39 @@ function collectionsFrom(raw: unknown): string[] {
     .filter(Boolean);
 }
 
+function WorkbenchPanel({
+  value,
+  tab,
+  keepMounted = false,
+  className,
+  children,
+}: {
+  readonly value: WorkbenchTab;
+  readonly tab: WorkbenchTab;
+  readonly keepMounted?: boolean;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const selected = tab === value;
+  return (
+    <TabsContent
+      value={value}
+      forceMount
+      hidden={!selected}
+      className={className}
+    >
+      {(selected || keepMounted) && children}
+    </TabsContent>
+  );
+}
+
 export function ArtifactWorkbench({
   artifacts,
   selectedSite,
   onSelectSite,
+  tab,
+  onSelectTab,
+  info,
   threadId,
   me,
   onUpdateArtifact,
@@ -165,6 +208,9 @@ export function ArtifactWorkbench({
   readonly artifacts: readonly Artifact[];
   readonly selectedSite: string | null;
   readonly onSelectSite: (site: string) => void;
+  readonly tab: WorkbenchTab;
+  readonly onSelectTab: (tab: WorkbenchTab) => void;
+  readonly info: ReactNode;
   readonly threadId: string;
   readonly me: Me;
   readonly onUpdateArtifact: (artifact: Artifact) => void;
@@ -177,8 +223,6 @@ export function ArtifactWorkbench({
     artifacts[0] ??
     null;
 
-  const [mode, setMode] = useState<PaneMode>('preview');
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('files');
   const [viewport, setViewport] = useState<ViewportMode>('desktop');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [previewSrc, setPreviewSrc] = useState('');
@@ -318,16 +362,15 @@ export function ArtifactWorkbench({
   }, []);
 
   useEffect(() => {
-    if (!active || mode !== 'inspector') return;
-    if (inspectorTab === 'files') void loadFiles(active.site);
-    if (inspectorTab === 'db') void loadDb(active.site);
-    if (inspectorTab === 'uploads') void loadUploads(active.site);
+    if (!active) return;
+    if (tab === 'files') void loadFiles(active.site);
+    if (tab === 'db') void loadDb(active.site);
+    if (tab === 'uploads') void loadUploads(active.site);
   }, [
     active,
     active?.site,
     active?.version,
-    mode,
-    inspectorTab,
+    tab,
     loadFiles,
     loadDb,
     loadUploads,
@@ -381,9 +424,7 @@ export function ArtifactWorkbench({
     return () => removeEventListener('message', onMessage);
   }, [active?.site, active?.version]);
 
-  if (!active) return null;
-
-  const meta = VISIBILITY_META[active.visibility];
+  const meta = active && VISIBILITY_META[active.visibility];
   const currentFile =
     files.find((f) => f.path === selectedFile) ?? files[0] ?? null;
 
@@ -392,6 +433,7 @@ export function ArtifactWorkbench({
     pinnedToOps?: boolean;
     pinnedTitle?: string | null;
   }) => {
+    if (!active) return;
     setSaving(true);
     setStatusError(null);
     try {
@@ -407,6 +449,7 @@ export function ArtifactWorkbench({
   };
 
   const handleDelete = async () => {
+    if (!active) return;
     setSaving(true);
     setStatusError(null);
     try {
@@ -423,13 +466,38 @@ export function ArtifactWorkbench({
   };
 
   return (
-    <section
-      aria-label="Artifact workbench"
-      className="flex h-full min-h-0 flex-col bg-card"
+    <TabsRoot
+      role="region"
+      aria-label="Workbench"
+      className="h-full min-h-0 gap-0 bg-card"
+      value={tab}
+      onValueChange={(value) => {
+        const next = WORKBENCH_TABS.find(({ id }) => id === value);
+        if (next) onSelectTab(next.id);
+      }}
     >
-      <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {artifacts.length > 1 ? (
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-2 py-1">
+        <TabsList
+          aria-label="Workbench views"
+          className="min-w-0 flex-wrap justify-start bg-transparent p-0"
+        >
+          {WORKBENCH_TABS.filter(({ id }) => active || id === 'info').map(
+            ({ id, label }) => (
+              <TabsTrigger
+                key={id}
+                value={id}
+                className="h-7 px-2 text-xs data-[state=active]:bg-accent-soft"
+              >
+                {label}
+                {id === 'console' &&
+                  consoleErrors.length > 0 &&
+                  ` (${consoleErrors.length})`}
+              </TabsTrigger>
+            ),
+          )}
+        </TabsList>
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          {active && artifacts.length > 1 && (
             <OptionSelector
               label="Artifact site"
               value={active.site}
@@ -438,76 +506,23 @@ export function ArtifactWorkbench({
                 label: item.title ? `${item.title} (${item.site})` : item.site,
               }))}
               onValueChange={onSelectSite}
+              className="h-7 min-w-0"
             />
-          ) : (
-            <span className="truncate font-mono text-xs font-semibold text-foreground">
-              {active.title || active.site}
-            </span>
           )}
-          <Badge tone="idle">v{active.version}</Badge>
-          <Badge tone={meta.tone}>
-            {active.visibility === 'household' ? (
-              <Lock aria-hidden="true" className="size-3" />
-            ) : (
-              <Globe aria-hidden="true" className="size-3" />
-            )}
-            {meta.reachability}
-          </Badge>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div
-            role="tablist"
-            aria-label="Workbench mode"
-            className="inline-flex rounded-sm border border-border bg-background p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'preview'}
-              onClick={() => setMode('preview')}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium',
-                mode === 'preview'
-                  ? 'bg-accent-soft text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Eye aria-hidden="true" className="size-3.5" />
-              Preview
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'inspector'}
-              onClick={() => setMode('inspector')}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium',
-                mode === 'inspector'
-                  ? 'bg-accent-soft text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Wrench aria-hidden="true" className="size-3.5" />
-              Inspector
-            </button>
-          </div>
-
-          {mode === 'preview' && (
+          {active && tab === 'preview' && (
             <>
               <Button
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 aria-label="Refresh preview"
                 onClick={() => setReloadNonce((n) => n + 1)}
-                className="size-7"
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />
               </Button>
               <Button
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 aria-label={
                   viewport === 'desktop'
@@ -517,7 +532,6 @@ export function ArtifactWorkbench({
                 onClick={() =>
                   setViewport((v) => (v === 'desktop' ? 'mobile' : 'desktop'))
                 }
-                className="size-7"
               >
                 {viewport === 'desktop' ? (
                   <Monitor aria-hidden="true" className="size-3.5" />
@@ -525,141 +539,33 @@ export function ArtifactWorkbench({
                   <Smartphone aria-hidden="true" className="size-3.5" />
                 )}
               </Button>
+              <Button asChild size="icon-sm" variant="ghost">
+                <a
+                  href={active.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open preview in a new tab"
+                  title="Open preview in a new tab"
+                  onClick={(event) => {
+                    if (me.person.id)
+                      openSiteWithHandoff(event, active.site, active.url);
+                  }}
+                >
+                  <ExternalLink aria-hidden="true" className="size-3.5" />
+                </a>
+              </Button>
             </>
           )}
 
           <Button
             type="button"
-            size="icon"
+            size="icon-sm"
             variant="ghost"
             aria-label="Close workbench"
             onClick={onClose}
-            className="size-7"
           >
             <X aria-hidden="true" className="size-3.5" />
           </Button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <OptionSelector
-            label="Artifact visibility"
-            disabled={saving}
-            value={active.visibility}
-            options={[
-              { value: 'household', label: 'Household' },
-              { value: 'unlisted', label: 'Public link (Unlisted)' },
-              { value: 'public', label: 'Public (Listed on kthx.dev)' },
-            ]}
-            onValueChange={(next) =>
-              void patchSite({
-                visibility: next as ArtifactVisibility,
-              })
-            }
-          />
-
-          <Button
-            type="button"
-            size="sm"
-            variant={active.pinnedToOps ? 'default' : 'outline'}
-            disabled={saving}
-            aria-pressed={active.pinnedToOps}
-            onClick={() =>
-              void patchSite({
-                pinnedToOps: !active.pinnedToOps,
-                pinnedTitle: pinLabel.trim() || active.title || active.site,
-              })
-            }
-            className="h-7 px-2 text-xs"
-          >
-            {active.pinnedToOps ? (
-              <Pin aria-hidden="true" className="size-3 text-primary" />
-            ) : (
-              <PinOff aria-hidden="true" className="size-3" />
-            )}
-            {active.pinnedToOps ? 'Pinned to Home Ops' : 'Pin to Home Ops'}
-          </Button>
-
-          {active.pinnedToOps && (
-            <form
-              className="flex items-center gap-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void patchSite({ pinnedTitle: pinLabel.trim() || active.site });
-              }}
-            >
-              <input
-                type="text"
-                aria-label="Ops widget title"
-                value={pinLabel}
-                onChange={(event) => setPinLabel(event.target.value)}
-                className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2"
-              >
-                Save
-              </Button>
-            </form>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <CopyButton value={active.url} label="site link" />
-          <a
-            href={active.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(event) => {
-              if (me.person.id)
-                openSiteWithHandoff(event, active.site, active.url);
-            }}
-            className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-2 font-mono text-[11px] text-foreground hover:border-primary"
-          >
-            <span>Open</span>
-            <ExternalLink aria-hidden="true" className="size-3" />
-          </a>
-
-          {!confirmDelete ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={saving}
-              aria-label="Delete artifact"
-              onClick={() => setConfirmDelete(true)}
-              className="h-7 px-2 text-destructive hover:bg-destructive/10"
-            >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-            </Button>
-          ) : (
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                disabled={saving}
-                onClick={() => void handleDelete()}
-                className="h-7 px-2 text-xs"
-              >
-                Confirm delete
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => setConfirmDelete(false)}
-                className="h-7 px-2 text-xs"
-              >
-                Cancel
-              </Button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -672,8 +578,13 @@ export function ArtifactWorkbench({
         </div>
       )}
 
-      {mode === 'preview' ? (
-        <div className="flex min-h-0 flex-1 items-stretch justify-center overflow-auto bg-background p-2">
+      {active && (
+        <WorkbenchPanel
+          tab={tab}
+          value="preview"
+          keepMounted
+          className="flex min-h-0 justify-center overflow-hidden bg-background"
+        >
           <iframe
             key={`${active.site}:${active.version}:${reloadNonce}`}
             title={`${active.site} preview`}
@@ -681,315 +592,425 @@ export function ArtifactWorkbench({
             sandbox={ARTIFACT_IFRAME_SANDBOX}
             allow={ARTIFACT_IFRAME_ALLOW}
             className={cn(
-              'h-full rounded-sm border border-border bg-white transition-all',
+              'block min-h-0 border-0 bg-white',
               viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full',
             )}
           />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            role="tablist"
-            aria-label="Artifact inspector"
-            className="flex items-center gap-1 border-b border-border px-3 py-1.5"
-          >
-            {(
-              [
-                { id: 'files', label: 'Code / Files', Icon: Code2 },
-                { id: 'db', label: 'Database', Icon: Database },
-                { id: 'uploads', label: 'Files store', Icon: HardDriveUpload },
-                {
-                  id: 'console',
-                  label:
-                    consoleErrors.length > 0
-                      ? `Console (${consoleErrors.length})`
-                      : 'Console',
-                  Icon: TerminalIcon,
-                },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={inspectorTab === id}
-                onClick={() => setInspectorTab(id)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium',
-                  inspectorTab === id
-                    ? 'bg-accent-soft text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon aria-hidden="true" className="size-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+        </WorkbenchPanel>
+      )}
 
-          {inspectorTab === 'files' && (
-            <div className="flex min-h-0 flex-1 overflow-hidden">
-              <div className="w-48 shrink-0 overflow-y-auto border-r border-border bg-secondary/20 p-2">
-                <div className="mb-1.5 flex items-center justify-between px-1">
-                  <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Deployed files
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Refresh files"
-                    onClick={() => void loadFiles(active.site)}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <RefreshCw aria-hidden="true" className="size-3" />
-                  </button>
-                </div>
-                {filesLoading && files.length === 0 ? (
-                  <p className="px-1 text-xs text-muted-foreground">Loading…</p>
-                ) : files.length === 0 ? (
-                  <p className="px-1 text-xs text-muted-foreground">
-                    No files.
-                  </p>
+      <WorkbenchPanel
+        tab={tab}
+        value="info"
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {active && meta && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 p-4">
+              <h2 className="min-w-0 break-words text-sm font-semibold">
+                {active.title || active.site}
+              </h2>
+              <Badge tone="idle">v{active.version}</Badge>
+              <Badge tone={meta.tone}>
+                {active.visibility === 'household' ? (
+                  <Lock aria-hidden="true" className="size-3" />
                 ) : (
-                  <ul className="space-y-0.5">
-                    {files.map((file) => (
-                      <li key={file.path}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedFile(file.path)}
-                          className={cn(
-                            'flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left font-mono text-xs',
-                            currentFile?.path === file.path
-                              ? 'bg-accent-soft text-foreground'
-                              : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-                          )}
-                        >
-                          <FolderOpen
-                            aria-hidden="true"
-                            className="size-3 shrink-0"
-                          />
-                          <span className="truncate">{file.path}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <Globe aria-hidden="true" className="size-3" />
                 )}
-              </div>
-
-              <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
-                {currentFile ? (
-                  <CodeBlock
-                    code={
-                      currentFile.encoding === 'base64'
-                        ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
-                        : currentFile.content
-                    }
-                    className="flex min-h-full min-w-0 flex-1 flex-col rounded-none border-0 shadow-none"
-                  >
-                    <CodeBlockHeader>
-                      <CodeBlockTitle className="min-w-0">
-                        <CodeBlockFilename className="truncate">
-                          {currentFile.path} · {formatBytes(currentFile.size)}
-                        </CodeBlockFilename>
-                      </CodeBlockTitle>
-                      <CodeBlockActions>
-                        <CodeBlockCopyButton />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => downloadFile(currentFile)}
-                          className="h-6 px-2 text-xs text-foreground"
-                        >
-                          <Download aria-hidden="true" className="size-3" />
-                          Download
-                        </Button>
-                      </CodeBlockActions>
-                    </CodeBlockHeader>
-                  </CodeBlock>
-                ) : (
-                  <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
-                    Select a file to inspect
-                  </div>
-                )}
-              </div>
+                {meta.reachability}
+              </Badge>
             </div>
-          )}
-
-          {inspectorTab === 'db' && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {collections.length === 0 ? (
-                    <span className="font-mono text-xs text-muted-foreground">
-                      No collections yet
-                    </span>
-                  ) : (
-                    collections.map((col) => (
-                      <Button
-                        key={col}
-                        type="button"
-                        size="sm"
-                        variant={
-                          selectedCollection === col ? 'default' : 'outline'
-                        }
-                        onClick={() => void loadDb(active.site, col)}
-                        className="h-7 font-mono text-xs"
-                      >
-                        {col}
-                      </Button>
-                    ))
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={dbLoading}
-                  onClick={() =>
-                    void loadDb(active.site, selectedCollection ?? undefined)
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-4 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <OptionSelector
+                  label="Artifact visibility"
+                  disabled={saving}
+                  value={active.visibility}
+                  options={[
+                    { value: 'household', label: 'Household' },
+                    { value: 'unlisted', label: 'Public link (Unlisted)' },
+                    { value: 'public', label: 'Public (Listed on kthx.dev)' },
+                  ]}
+                  onValueChange={(next) =>
+                    void patchSite({
+                      visibility: next as ArtifactVisibility,
+                    })
                   }
-                  className="h-7 text-xs"
-                >
-                  <RefreshCw aria-hidden="true" className="size-3" />
-                  Refresh
-                </Button>
-              </div>
-              <CodeBlock
-                code={
-                  dbLoading
-                    ? 'Querying database…'
-                    : JSON.stringify(dbResult ?? {}, null, 2)
-                }
-                language="json"
-                className="min-h-0 flex-1 overflow-auto"
-              >
-                <CodeBlockHeader>
-                  <CodeBlockTitle>json</CodeBlockTitle>
-                  <CodeBlockActions>
-                    <CodeBlockCopyButton />
-                  </CodeBlockActions>
-                </CodeBlockHeader>
-              </CodeBlock>
-            </div>
-          )}
+                />
 
-          {inspectorTab === 'uploads' && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-mono text-xs text-muted-foreground">
-                  {uploads.length} uploaded file
-                  {uploads.length === 1 ? '' : 's'}
-                </span>
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  disabled={uploadsLoading}
-                  onClick={() => void loadUploads(active.site)}
-                  className="h-7 text-xs"
+                  variant={active.pinnedToOps ? 'default' : 'outline'}
+                  disabled={saving}
+                  aria-pressed={active.pinnedToOps}
+                  onClick={() =>
+                    void patchSite({
+                      pinnedToOps: !active.pinnedToOps,
+                      pinnedTitle:
+                        pinLabel.trim() || active.title || active.site,
+                    })
+                  }
+                  className="h-7 px-2 text-xs"
                 >
-                  <RefreshCw aria-hidden="true" className="size-3" />
-                  Refresh
+                  {active.pinnedToOps ? (
+                    <Pin aria-hidden="true" className="size-3 text-primary" />
+                  ) : (
+                    <PinOff aria-hidden="true" className="size-3" />
+                  )}
+                  {active.pinnedToOps
+                    ? 'Pinned to Home Ops'
+                    : 'Pin to Home Ops'}
                 </Button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-auto rounded-sm border border-border">
-                {uploadsLoading && uploads.length === 0 ? (
-                  <p className="p-3 text-xs text-muted-foreground">Loading…</p>
-                ) : uploads.length === 0 ? (
-                  <p className="p-3 text-xs text-muted-foreground">
-                    No visitor uploads under /files/*.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border font-mono text-xs">
-                    {uploads.map((item) => (
-                      <li
-                        key={item.path}
-                        className="flex items-center justify-between gap-2 px-3 py-2"
-                      >
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="truncate text-primary hover:underline"
-                        >
-                          /files/{item.path}
-                        </a>
-                        <span className="shrink-0 text-muted-foreground">
-                          {item.type} · {formatBytes(item.size)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+
+                {active.pinnedToOps && (
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void patchSite({
+                        pinnedTitle: pinLabel.trim() || active.site,
+                      });
+                    }}
+                  >
+                    <input
+                      type="text"
+                      aria-label="Ops widget title"
+                      value={pinLabel}
+                      onChange={(event) => setPinLabel(event.target.value)}
+                      className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2"
+                    >
+                      Save
+                    </Button>
+                  </form>
                 )}
               </div>
-            </div>
-          )}
 
-          {inspectorTab === 'console' && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-mono text-xs text-muted-foreground">
-                  Runtime errors captured from preview iframe
-                </span>
-                {consoleErrors.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <CopyButton value={active.url} label="site link" />
+
+                {!confirmDelete ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => setConsoleErrors([])}
-                    className="h-7 text-xs"
+                    disabled={saving}
+                    aria-label="Delete artifact"
+                    onClick={() => setConfirmDelete(true)}
+                    className="h-7 px-2 text-destructive hover:bg-destructive/10"
                   >
-                    Clear
+                    <Trash2 aria-hidden="true" className="size-3.5" />
                   </Button>
-                )}
-              </div>
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
-                {consoleErrors.length === 0 ? (
-                  <p className="rounded-sm border border-border p-3 text-xs text-muted-foreground">
-                    No runtime errors captured in this session.
-                  </p>
                 ) : (
-                  consoleErrors.map((err) => (
-                    <div
-                      key={err.id}
-                      className="rounded-sm border border-destructive/40 bg-destructive/10 p-2.5 text-xs"
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={saving}
+                      onClick={() => void handleDelete()}
+                      className="h-7 px-2 text-xs"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-mono font-medium text-destructive">
-                          {err.message}
-                        </p>
-                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          {err.timestamp}
-                        </span>
-                      </div>
-                      {err.detail && (
-                        <Terminal output={err.detail} className="mt-2">
-                          <TerminalContent />
-                        </Terminal>
-                      )}
-                      <div className="mt-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            onSendPrompt(
-                              `Fix runtime error on ${err.site}:\n\`\`\`\n${err.message}${err.detail ? `\n${err.detail}` : ''}\n\`\`\``,
-                            )
-                          }
-                          className="h-7 text-xs"
-                        >
-                          Send error to Crew
-                        </Button>
-                      </div>
-                    </div>
-                  ))
+                      Confirm delete
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={saving}
+                      onClick={() => setConfirmDelete(false)}
+                      className="h-7 px-2 text-xs"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>
-          )}
-        </div>
+          </>
+        )}
+        {info}
+      </WorkbenchPanel>
+
+      {active && (
+        <WorkbenchPanel
+          tab={tab}
+          value="files"
+          className="flex min-h-0 flex-1 overflow-hidden"
+        >
+          <div className="w-48 shrink-0 overflow-y-auto border-r border-border bg-secondary/20 p-2">
+            <div className="mb-1.5 flex items-center justify-between px-1">
+              <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                Deployed files
+              </span>
+              <button
+                type="button"
+                aria-label="Refresh files"
+                onClick={() => void loadFiles(active.site)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <RefreshCw aria-hidden="true" className="size-3" />
+              </button>
+            </div>
+            {filesLoading && files.length === 0 ? (
+              <p className="px-1 text-xs text-muted-foreground">Loading…</p>
+            ) : files.length === 0 ? (
+              <p className="px-1 text-xs text-muted-foreground">No files.</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {files.map((file) => (
+                  <li key={file.path}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(file.path)}
+                      className={cn(
+                        'flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left font-mono text-xs',
+                        currentFile?.path === file.path
+                          ? 'bg-accent-soft text-foreground'
+                          : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                      )}
+                    >
+                      <FolderOpen
+                        aria-hidden="true"
+                        className="size-3 shrink-0"
+                      />
+                      <span className="truncate">{file.path}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
+            {currentFile ? (
+              <CodeBlock
+                code={
+                  currentFile.encoding === 'base64'
+                    ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
+                    : currentFile.content
+                }
+                className="flex min-h-full min-w-0 flex-1 flex-col rounded-none border-0 shadow-none"
+              >
+                <CodeBlockHeader>
+                  <CodeBlockTitle className="min-w-0">
+                    <CodeBlockFilename className="truncate">
+                      {currentFile.path} · {formatBytes(currentFile.size)}
+                    </CodeBlockFilename>
+                  </CodeBlockTitle>
+                  <CodeBlockActions>
+                    <CodeBlockCopyButton />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => downloadFile(currentFile)}
+                      className="h-6 px-2 text-xs text-foreground"
+                    >
+                      <Download aria-hidden="true" className="size-3" />
+                      Download
+                    </Button>
+                  </CodeBlockActions>
+                </CodeBlockHeader>
+              </CodeBlock>
+            ) : (
+              <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+                Select a file to inspect
+              </div>
+            )}
+          </div>
+        </WorkbenchPanel>
       )}
-    </section>
+
+      {active && (
+        <WorkbenchPanel
+          tab={tab}
+          value="db"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {collections.length === 0 ? (
+                <span className="font-mono text-xs text-muted-foreground">
+                  No collections yet
+                </span>
+              ) : (
+                collections.map((col) => (
+                  <Button
+                    key={col}
+                    type="button"
+                    size="sm"
+                    variant={selectedCollection === col ? 'default' : 'outline'}
+                    onClick={() => void loadDb(active.site, col)}
+                    className="h-7 font-mono text-xs"
+                  >
+                    {col}
+                  </Button>
+                ))
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={dbLoading}
+              onClick={() =>
+                void loadDb(active.site, selectedCollection ?? undefined)
+              }
+              className="h-7 text-xs"
+            >
+              <RefreshCw aria-hidden="true" className="size-3" />
+              Refresh
+            </Button>
+          </div>
+          <CodeBlock
+            code={
+              dbLoading
+                ? 'Querying database…'
+                : JSON.stringify(dbResult ?? {}, null, 2)
+            }
+            language="json"
+            className="min-h-0 flex-1 overflow-auto"
+          >
+            <CodeBlockHeader>
+              <CodeBlockTitle>json</CodeBlockTitle>
+              <CodeBlockActions>
+                <CodeBlockCopyButton />
+              </CodeBlockActions>
+            </CodeBlockHeader>
+          </CodeBlock>
+        </WorkbenchPanel>
+      )}
+
+      {active && (
+        <WorkbenchPanel
+          tab={tab}
+          value="uploads"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-xs text-muted-foreground">
+              {uploads.length} uploaded file
+              {uploads.length === 1 ? '' : 's'}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={uploadsLoading}
+              onClick={() => void loadUploads(active.site)}
+              className="h-7 text-xs"
+            >
+              <RefreshCw aria-hidden="true" className="size-3" />
+              Refresh
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto rounded-sm border border-border">
+            {uploadsLoading && uploads.length === 0 ? (
+              <p className="p-3 text-xs text-muted-foreground">Loading…</p>
+            ) : uploads.length === 0 ? (
+              <p className="p-3 text-xs text-muted-foreground">
+                No visitor uploads under /files/*.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border font-mono text-xs">
+                {uploads.map((item) => (
+                  <li
+                    key={item.path}
+                    className="flex items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="truncate text-primary hover:underline"
+                    >
+                      /files/{item.path}
+                    </a>
+                    <span className="shrink-0 text-muted-foreground">
+                      {item.type} · {formatBytes(item.size)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </WorkbenchPanel>
+      )}
+
+      {active && (
+        <WorkbenchPanel
+          tab={tab}
+          value="console"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-xs text-muted-foreground">
+              Runtime errors captured from preview iframe
+            </span>
+            {consoleErrors.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setConsoleErrors([])}
+                className="h-7 text-xs"
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+            {consoleErrors.length === 0 ? (
+              <p className="rounded-sm border border-border p-3 text-xs text-muted-foreground">
+                No runtime errors captured in this session.
+              </p>
+            ) : (
+              consoleErrors.map((err) => (
+                <div
+                  key={err.id}
+                  className="rounded-sm border border-destructive/40 bg-destructive/10 p-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-mono font-medium text-destructive">
+                      {err.message}
+                    </p>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {err.timestamp}
+                    </span>
+                  </div>
+                  {err.detail && (
+                    <Terminal output={err.detail} className="mt-2">
+                      <TerminalContent />
+                    </Terminal>
+                  )}
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onSendPrompt(
+                          `Fix runtime error on ${err.site}:\n\`\`\`\n${err.message}${err.detail ? `\n${err.detail}` : ''}\n\`\`\``,
+                        )
+                      }
+                      className="h-7 text-xs"
+                    >
+                      Send error to Crew
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </WorkbenchPanel>
+      )}
+    </TabsRoot>
   );
 }
