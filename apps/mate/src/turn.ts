@@ -205,6 +205,7 @@ export class TurnTranslator {
   private stopped = false;
   firstTokenMs: number | null = null;
   costUsd = 0;
+  readonly tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
   constructor(
     private readonly sink: PromptSink,
@@ -216,6 +217,14 @@ export class TurnTranslator {
   ) {
     this.startedAt = clock.now();
     this.card = new SandboxCard((call) => this.tool(call), clock);
+  }
+
+  get started(): number {
+    return this.startedAt;
+  }
+
+  get model(): string | null {
+    return this.lastModel;
   }
 
   get route(): Route | 'mixed' | null {
@@ -380,14 +389,12 @@ export class TurnTranslator {
     this.rememberCalls(message);
     const { input, cacheRead, cacheWrite, output, cost } = message.usage;
     const model = this.showModel(message);
-    if (this.profile) {
-      this.metrics.modelUsage?.(
-        model,
-        this.profile,
-        input + cacheRead + cacheWrite,
-        output,
-      );
-    }
+    const tokens = { input, cacheRead, cacheWrite, output };
+    this.tokens.input += input;
+    this.tokens.cacheRead += cacheRead;
+    this.tokens.cacheWrite += cacheWrite;
+    this.tokens.output += output;
+    if (this.profile) this.metrics.modelUsage?.(model, this.profile, tokens);
     this.costUsd += cost.total;
     if (message.stopReason !== 'aborted' || this.shown) this.rest(message);
     this.shown = '';

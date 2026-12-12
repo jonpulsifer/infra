@@ -43,6 +43,7 @@ import {
   Responder,
 } from './responder.ts';
 import { fileImage } from './sandbox-image.ts';
+import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
 import { type HandsLayout, KubeHands, SPARE_SWEEP_MS } from './sandboxes.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
@@ -74,6 +75,7 @@ import { readerTalosconfig } from './talosconfig.ts';
 import type { TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
+import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
@@ -158,6 +160,7 @@ interface Running {
   responder: Responder | null;
   dreams: Dreams | null;
   wakes: Wakes;
+  settings: RuntimeSettings;
   timers: (() => void)[];
 }
 
@@ -199,8 +202,9 @@ export class Mate {
       model: config.brain.model,
       thinking: config.brain.thinking,
       fallback: config.brain.fallbackModel,
-      maxConcurrent: config.maxConcurrent,
-      maxSandboxes: config.maxSandboxes,
+      turnCap: running.settings.get().turnCap,
+      sandboxCap: running.settings.get().sandboxCap,
+      sandboxShape: running.settings.get().sandboxShape,
       store: storeState(database),
       chatgpt: Boolean(running.chatgpt),
       quietMinutes: config.quietMs / 60_000,
@@ -279,6 +283,9 @@ export class Mate {
         maxTurnsPerDay: config.maxTurnsPerDay,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: config.maxConcurrent,
+        sandboxCap: config.maxSandboxes,
       },
       log,
     );
@@ -317,7 +324,9 @@ export class Mate {
         config: sandbox,
         image: fileImage(sandbox.imageFile, log),
         guildId: config.guildId,
-        maxSandboxes: config.maxSandboxes,
+        capacity: () => settings.get().sandboxCap,
+        shape: () =>
+          usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
         log,
         clock,
         metrics,
@@ -377,6 +386,12 @@ export class Mate {
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
     let web: WebListener | null = null;
+    const meter = new TurnMeter({
+      store: db.sql ? new PostgresTurnMeterStore(db.sql) : null,
+      instruments: metrics,
+      clock,
+      log,
+    });
     const brain = new PiBrain({
       db,
       store: threadStore,
@@ -407,6 +422,7 @@ export class Mate {
       log,
       clock,
       metrics,
+      meter,
       ...tuning?.brain,
     });
     const chatgpt = credentials
@@ -434,7 +450,14 @@ export class Mate {
       inherited,
       clock,
       log,
-      config,
+      config: {
+        quietMs: config.quietMs,
+        maxTurnsPerThread: config.maxTurnsPerThread,
+        maxTurnsPerDay: config.maxTurnsPerDay,
+        get maxConcurrent() {
+          return settings.get().turnCap;
+        },
+      },
       metrics,
       commands: chatgpt?.account,
       ...(instructions ? { instructions } : {}),
@@ -496,6 +519,7 @@ export class Mate {
           setVoiceTranscripts: (enabled) => {
             this.edges.voice?.setTranscripts?.(enabled);
           },
+          meterSummary: () => meter.summary(),
           custodianSurface: () => custodian?.surface ?? null,
           dreamsSurface: () => dreams?.surface ?? null,
           triggerAutomation: async (job) => {
@@ -620,8 +644,22 @@ export class Mate {
       );
     });
     settings.onChange(() => this.edges.voice?.syncPrompt?.());
+    settings.onChange(() => {
+      threads.capsChanged();
+      hands.capacityChanged();
+    });
     const settingsReady = db.ready.then(async () => {
       const loaded = await settings.load();
+      const runtimes = runtimesFor(sandbox);
+      if (!runtimes.includes(loaded.sandboxShape.runtime)) {
+        log.warn(
+          'the saved sandbox runtime is not offered; sandboxes run on runc',
+          {
+            runtime: loaded.sandboxShape.runtime,
+            runtimes,
+          },
+        );
+      }
       this.edges.voice?.setTranscripts?.(loaded.voiceTranscripts);
       if (
         loaded.chatgptPausedUntil !== null &&
@@ -748,6 +786,7 @@ export class Mate {
       responder,
       dreams,
       wakes,
+      settings,
       timers: [],
     };
   }

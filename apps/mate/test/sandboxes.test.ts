@@ -20,10 +20,13 @@ import {
 import type { Profile } from '../src/profiles.ts';
 import { PREEMPT_IDLE_MS } from '../src/sandbox-lease.ts';
 import {
-  sandboxLabels,
+  DEFAULT_SHAPE,
+  type SandboxShape,
+  SHAPE_LABEL,
   sandboxManifest,
-  sandboxName,
-} from '../src/sandboxes.ts';
+  shapeKey,
+} from '../src/sandbox-shape.ts';
+import { sandboxLabels, sandboxName } from '../src/sandboxes.ts';
 import type { ThreadRef } from '../src/surface.ts';
 import {
   begin,
@@ -149,6 +152,7 @@ async function plant(
         image: SANDBOX_IMAGE,
         shutdownTime: new Date(Date.now() + 3_600_000).toISOString(),
         profile: OPERATOR,
+        shape: DEFAULT_SHAPE,
       }),
     },
   );
@@ -180,6 +184,7 @@ describe('the manifest', () => {
       'lolwtf.ca/guild': GUILD,
       'lolwtf.ca/hands': '2',
       'lolwtf.ca/profile': 'operator',
+      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
       'lolwtf.ca/surface': 'discord',
       'lolwtf.ca/thread': THREAD.id,
       'lolwtf.ca/channel': THREAD.channelId,
@@ -193,7 +198,7 @@ describe('the manifest', () => {
     expect(ttl).toBeLessThanOrEqual(120 * 60_000);
 
     const pod = podTemplate(r);
-    expect(pod.runtimeClassName).toBe('kata-clh');
+    expect(pod.runtimeClassName).toBeUndefined();
     expect(
       pod.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution
         .nodeSelectorTerms,
@@ -220,11 +225,10 @@ describe('the manifest', () => {
       expect.any(String),
       'mate-checkout',
       WORKSPACE,
-      '--depth',
       '50',
-      '--branch',
       'main',
       'https://github.com/jonpulsifer/infra',
+      '',
     ]);
     expect(pod.initContainers[0].securityContext.runAsUser).toBe(1337);
     expect(pod.initContainers[0].imagePullPolicy).toBe('IfNotPresent');
@@ -236,12 +240,48 @@ describe('the manifest', () => {
     expect(harness.securityContext.capabilities.drop).toEqual(['ALL']);
     expect(harness.resources).toEqual({
       requests: { cpu: '250m', memory: '512Mi' },
-      limits: { cpu: '2000m', memory: '4Gi' },
+      limits: { cpu: '2', memory: '4Gi' },
     });
+    expect(pod.volumes.slice(0, 2)).toEqual([
+      { name: 'home', emptyDir: { sizeLimit: '20Gi' } },
+      { name: 'workspace', emptyDir: { sizeLimit: '20Gi' } },
+    ]);
     const names = Object.keys(envOf(harness));
     expect(names.filter((n) => n.startsWith('OPENCODE_'))).toEqual([]);
     expect(names).not.toContain('KTHX_AGENT_TOKEN');
     expect(envOf(harness).KUBECONFIG.value).toBe('/home/agent/.kube/config');
+  });
+
+  test('mints the shape the owner set, and a new shape replaces the spare', async () => {
+    let shape: SandboxShape = {
+      runtime: 'kata-clh',
+      cpuRequest: '500m',
+      cpuLimit: null,
+      memoryRequest: '1Gi',
+      memoryLimit: '2Gi',
+      scratchLimit: null,
+    };
+    const r = rig({ config: { spares: 1 }, deps: { shape: () => shape } });
+    await r.hands.ensureSpares();
+    const [first] = spareNames(r);
+    const pod = podTemplate(r, first);
+    expect(pod.runtimeClassName).toBe('kata-clh');
+    expect(pod.containers[0].resources).toEqual({
+      requests: { cpu: '500m', memory: '1Gi' },
+      limits: { memory: '2Gi' },
+    });
+    expect(pod.volumes[0]).toEqual({ name: 'home', emptyDir: {} });
+    expect(object(r, first).metadata.labels[SHAPE_LABEL]).toBe(shapeKey(shape));
+
+    shape = { ...shape, runtime: 'runc', memoryLimit: '3Gi' };
+    await r.hands.ensureSpares();
+    await until(() => !r.fake.sandboxes.has(first ?? ''));
+    const [second] = spareNames(r);
+    expect(second).not.toBe(first);
+    expect(podTemplate(r, second).runtimeClassName).toBeUndefined();
+    expect(object(r, second).metadata.labels[SHAPE_LABEL]).toBe(
+      shapeKey(shape),
+    );
   });
 
   test('selects the sandbox node and tolerates its taint when a label is named', async () => {
@@ -355,6 +395,61 @@ describe('the manifest', () => {
     }
   });
 
+  test('clones from the mirror and keeps origin on the repository', async () => {
+    const mirrorUrl = 'file:///mate-git-mirror/infra.git';
+    const r = rig({ config: { checkoutMirror: mirrorUrl } });
+    await mint(r);
+    const { command } = podTemplate(r).initContainers[0];
+    const dir = mkdtempSync(join(tmpdir(), 'mate-mirror-'));
+    try {
+      const source = join(dir, 'source');
+      const mirror = join(dir, 'mirror.git');
+      const run = (args: string[], cwd = dir) => Bun.spawnSync(args, { cwd });
+      const checkout = (workspace: string, mirrorPath: string) =>
+        run(
+          command.map((arg: string) => {
+            if (arg === WORKSPACE) return workspace;
+            if (arg === SANDBOX_CONFIG.checkoutRepo) return `file://${source}`;
+            if (arg === mirrorUrl) return `file://${mirrorPath}`;
+            return arg;
+          }),
+        );
+      const git = ['git', '-c', 'user.name=Test', '-c', 'user.email=t@e.test'];
+      expect(run(['git', 'init', '-b', 'main', source]).exitCode).toBe(0);
+      writeFileSync(join(source, 'tracked'), 'from the repo');
+      expect(run(['git', 'add', 'tracked'], source).exitCode).toBe(0);
+      expect(
+        run(
+          [...git, '-c', 'commit.gpgsign=false', 'commit', '-m', 'one'],
+          source,
+        ).exitCode,
+      ).toBe(0);
+      expect(
+        run(['git', 'clone', '--mirror', `file://${source}`, mirror]).exitCode,
+      ).toBe(0);
+
+      const fromMirror = join(dir, 'a');
+      const cloned = checkout(fromMirror, mirror);
+      expect(cloned.exitCode).toBe(0);
+      expect(cloned.stdout.toString()).toContain('from the mirror');
+      expect(
+        run(['git', '-C', fromMirror, 'remote', 'get-url', 'origin'])
+          .stdout.toString()
+          .trim(),
+      ).toBe(`file://${source}`);
+
+      const fallback = join(dir, 'b');
+      const fell = checkout(fallback, join(dir, 'missing.git'));
+      expect(fell.exitCode).toBe(0);
+      expect(fell.stderr.toString()).toContain('the mirror failed');
+      expect(readFileSync(join(fallback, 'tracked'), 'utf8')).toBe(
+        'from the repo',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('hands both containers the git config the checkout needs', async () => {
     const r = rig({ config: FULL });
     await mint(r);
@@ -450,6 +545,7 @@ describe('the manifest', () => {
         image: SANDBOX_IMAGE,
         shutdownTime: new Date().toISOString(),
         profile,
+        shape: DEFAULT_SHAPE,
       }) as Json;
       return spec.spec.podTemplate.spec;
     }
@@ -734,6 +830,7 @@ describe('the warm pool', () => {
       'lolwtf.ca/guild': GUILD,
       'lolwtf.ca/hands': '2',
       'lolwtf.ca/profile': 'operator',
+      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
       'lolwtf.ca/spare': 'true',
     });
     expect(spare.spec.podTemplate.metadata.labels).toEqual(
@@ -892,9 +989,9 @@ describe('the warm pool', () => {
 
     await r.hands.ensureSpares();
     await until(() => !r.fake.sandboxes.has(old ?? ''));
-    expect(r.log.of('condemned a spare that runs an older image')).toHaveLength(
-      1,
-    );
+    expect(
+      r.log.of('condemned a spare that runs an older image or shape'),
+    ).toHaveLength(1);
     const [fresh] = spareNames(r);
     expect(podTemplate(r, fresh).containers[0].image).toBe(image);
   });
@@ -1081,6 +1178,7 @@ describe('profiles', () => {
       'lolwtf.ca/guild': GUILD,
       'lolwtf.ca/hands': '2',
       'lolwtf.ca/profile': 'investigator',
+      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
       'lolwtf.ca/checkout': 'closed',
       'lolwtf.ca/surface': 'discord',
       'lolwtf.ca/thread': THREAD.id,
@@ -1106,6 +1204,7 @@ describe('profiles', () => {
       image: SANDBOX_IMAGE,
       shutdownTime: new Date().toISOString(),
       profile: INVESTIGATOR,
+      shape: DEFAULT_SHAPE,
     }) as Json;
     expect(
       envOf(without.spec.podTemplate.spec.containers[0]).KUBECONFIG,
@@ -1170,6 +1269,7 @@ describe('profiles', () => {
     await plant(r, 'mate-forged', {
       ...sandboxLabels(THREAD, GUILD, INVESTIGATOR),
       'lolwtf.ca/profile': 'operator',
+      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
     });
     expect((await mintAs(r, INVESTIGATOR)).sandbox).toBe(READER);
     expect(
@@ -1316,7 +1416,7 @@ describe('profiles', () => {
 
   test('a standing custodian sandbox counts in the automation lane', async () => {
     const clock = new FakeClock();
-    const r = reader({ deps: { maxSandboxes: 1, clock } });
+    const r = reader({ deps: { capacity: () => 1, clock } });
     await plant(r, NAME, sandboxLabels(THREAD, GUILD, CUSTODIAN));
     await r.hands.start();
     expect(r.metrics.live).toBe(1);

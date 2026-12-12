@@ -1,0 +1,219 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mate-git-mirror
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-git-mirror
+    app.kubernetes.io/part-of: mate
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mate-git-mirror
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mate-git-mirror
+        app.kubernetes.io/part-of: mate
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1337
+        runAsGroup: 1337
+        fsGroup: 1337
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: lolwtf.ca/sandbox
+                    operator: In
+                    values: ["true"]
+      tolerations:
+        - key: lolwtf.ca/sandbox
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: sync
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:1388a728b95199881151a61f29d3292e250b71b9b3d06a9798b3265f64752076
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/bin/tini
+            - --
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              repo=/srv/git/infra.git
+              if [ ! -d "$repo" ]; then
+                rm -rf "$repo.partial"
+                git clone --bare "$MIRROR_SOURCE" "$repo.partial"
+                mv "$repo.partial" "$repo"
+              fi
+              git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
+              git -C "$repo" fetch --prune --quiet origin
+              : > /srv/git/ready
+              echo "mate-git-mirror: serving the branches of $MIRROR_SOURCE"
+              while :; do
+                sleep "$MIRROR_INTERVAL"
+                git -C "$repo" fetch --prune --quiet origin ||
+                  echo "mate-git-mirror: the fetch from $MIRROR_SOURCE failed" >&2
+              done
+          env:
+            - name: MIRROR_SOURCE
+              value: https://github.com/jonpulsifer/infra.git
+            - name: MIRROR_INTERVAL
+              value: "30"
+            - name: HOME
+              value: /srv/git
+            - name: GIT_TERMINAL_PROMPT
+              value: "0"
+          volumeMounts:
+            - name: git
+              mountPath: /srv/git
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+        - name: daemon
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:1388a728b95199881151a61f29d3292e250b71b9b3d06a9798b3265f64752076
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/bin/tini
+            - --
+            - git
+            - daemon
+            - --reuseaddr
+            - --export-all
+            - --informative-errors
+            - --base-path=/srv/git
+            - --listen=0.0.0.0
+            - --port=9418
+            - /srv/git
+          env:
+            - name: HOME
+              value: /srv/git
+          ports:
+            - name: git
+              containerPort: 9418
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/srv/git/ready"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: git
+              mountPath: /srv/git
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: git
+          persistentVolumeClaim:
+            claimName: mate-git-mirror
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mate-git-mirror
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-git-mirror
+    app.kubernetes.io/part-of: mate
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mate-git-mirror
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-git-mirror
+    app.kubernetes.io/part-of: mate
+spec:
+  selector:
+    app.kubernetes.io/name: mate-git-mirror
+  ports:
+    - name: git
+      port: 9418
+      targetPort: git
+      protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mate-git-mirror
+  namespace: mate
+  labels:
+    app.kubernetes.io/name: mate-git-mirror
+    app.kubernetes.io/part-of: mate
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mate-git-mirror
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: lolwtf.ca/hands
+              operator: Exists
+      toPorts:
+        - ports:
+            - port: "9418"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
+              - matchName: github.com
+    - toFQDNs:
+        - matchName: github.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

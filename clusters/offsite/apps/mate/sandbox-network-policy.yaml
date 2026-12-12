@@ -97,3 +97,10 @@ spec:
           rules:
             dns:
               - matchPattern: "**.cluster.local"
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: mate-git-mirror
+      toPorts:
+        - ports:
+            - port: "9418"
+              protocol: TCP

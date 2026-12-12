@@ -11,9 +11,9 @@ import {
 } from '../src/kube.ts';
 import { HANDS_LABEL, START_BUDGET_MS } from '../src/lease.ts';
 import { PREEMPT_IDLE_MS, SandboxSlots } from '../src/sandbox-lease.ts';
+import { DEFAULT_SHAPE, sandboxManifest } from '../src/sandbox-shape.ts';
 import {
   sandboxLabels,
-  sandboxManifest,
   sandboxName,
   THREAD_LABEL,
   TURN_ANNOTATION,
@@ -123,7 +123,12 @@ describe('a turn', () => {
     const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
     const summary = await turn.lease.finish();
     turn.end();
-    expect(summary).toEqual({ source: 'none', sandbox: null, stamped: false });
+    expect(summary).toEqual({
+      source: 'none',
+      sandbox: null,
+      stamped: false,
+      meter: null,
+    });
     expect(r.fake.requests).toEqual([]);
     expect(app.minted).toBe(0);
     expect(app.revoked).toEqual([]);
@@ -152,11 +157,19 @@ describe('a turn', () => {
     expect(labelsOf(r, NAME)[HANDS_LABEL]).toBe('2');
     expect(r.metrics.mints).toEqual(['ok']);
     expect(r.metrics.mintSamples[0]?.source).toBe('fresh');
-    expect(await turn.lease.finish()).toEqual({
+    const summary = await turn.lease.finish();
+    expect(summary).toMatchObject({
       source: 'fresh',
       sandbox: NAME,
       stamped: false,
     });
+    expect(summary.meter?.mintMs).toBeGreaterThanOrEqual(0);
+    expect(Object.keys(summary.meter?.mintSteps ?? {})).toEqual([
+      'creating',
+      'booting',
+    ]);
+    expect(summary.meter?.shape).toMatch(/^runc\/[0-9a-f]{12}$/);
+    expect(summary.meter?.usage).not.toBeNull();
     expect(r.metrics.turnSandboxes).toEqual(['fresh']);
   });
 
@@ -350,7 +363,7 @@ describe('a turn', () => {
 
 describe('the slots', () => {
   test('a thread waits in line while every slot is busy, and leaves when its turn ends', async () => {
-    const r = rig({ deps: { maxSandboxes: 1 } });
+    const r = rig({ deps: { capacity: () => 1 } });
     const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
@@ -376,7 +389,7 @@ describe('the slots', () => {
 
   test('a holder idle for the preempt window gives its sandbox to a waiting thread', async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
     const a = begin(r.hands.thread(THREAD, aHooks, OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
@@ -394,7 +407,7 @@ describe('the slots', () => {
 
   test('a busy holder is never preempted; a waiter gets it once it has sat idle for the window', async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
     const aThread = r.hands.thread(THREAD, aHooks, OPERATOR);
     const first = begin(aThread);
@@ -426,7 +439,7 @@ describe('the slots', () => {
 
   test('a turn that ends while it waits for a slot leaves the line, before its signal aborts', async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     const bHooks = new Hooks();
@@ -452,7 +465,7 @@ describe('the slots', () => {
 
   test('a turn that begins before its idle sandbox is condemned keeps it', async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const kube = new HeldKube(r, 'thread-list');
     const hands = r.another({ kube });
     const aHooks = new Hooks();
@@ -483,7 +496,7 @@ describe('the slots', () => {
 
   test('a turn that begins while its sandbox is condemned waits for a slot, and never fails for it', async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
     const aThread = r.hands.thread(THREAD, aHooks, OPERATOR);
     const first = begin(aThread);
@@ -527,7 +540,7 @@ describe('the slots', () => {
   });
 
   test('a turn that ends holding no sandbox hands its slot to the head of the line at once', async () => {
-    const r = rig({ deps: { maxSandboxes: 1 } });
+    const r = rig({ deps: { capacity: () => 1 } });
     const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     r.fake.killPod(NAME);
@@ -549,7 +562,7 @@ describe('the lanes', () => {
     const metrics = new RecordingHandsInstruments();
     const evicted: string[] = [];
     const made = new SandboxSlots({
-      capacity,
+      capacity: () => capacity,
       clock,
       log: new RecordingLog(),
       metrics,
@@ -560,6 +573,29 @@ describe('the lanes', () => {
     });
     return { slots: made, clock, metrics, evicted };
   }
+
+  test('no cap admits every holder, and raising a cap admits the waiter', async () => {
+    let cap: number | null = null;
+    const clock = new FakeClock();
+    const s = new SandboxSlots({
+      capacity: () => cap,
+      clock,
+      log: new RecordingLog(),
+      evict: async () => false,
+    });
+    for (const key of ['a', 'b', 'c']) await s.take(key);
+    cap = 3;
+    let served = false;
+    const taken = s.take('d').then(() => {
+      served = true;
+    });
+    await settle();
+    expect(served).toBe(false);
+    cap = 4;
+    s.recheck();
+    await taken;
+    expect(s.holds('d')).toBe(true);
+  });
 
   test('an automation waiter never preempts an idle interactive holder, and arms no timer', async () => {
     const { slots: s, clock, metrics, evicted } = slots(1);
@@ -635,7 +671,7 @@ describe('the lanes', () => {
         open = resolve;
       });
       const made = new SandboxSlots({
-        capacity: 1,
+        capacity: () => 1,
         clock,
         log: new RecordingLog(),
         evict: async (key, wanted) => {
@@ -716,7 +752,7 @@ describe('the lanes', () => {
 
   test("a custodian thread waits for an owner's idle sandbox to go, and never takes it", async () => {
     const clock = new FakeClock();
-    const r = rig({ deps: { maxSandboxes: 1, clock } });
+    const r = rig({ deps: { capacity: () => 1, clock } });
     const ownerHooks = new Hooks();
     const owner = begin(r.hands.thread(THREAD, ownerHooks, OPERATOR));
     expect((await owner.env.exists('.', C)).ok).toBe(true);
@@ -908,6 +944,7 @@ describe('boot and release', () => {
       image: SANDBOX_IMAGE,
       shutdownTime: new Date(Date.now() + 3_600_000).toISOString(),
       profile: OPERATOR,
+      shape: DEFAULT_SHAPE,
     });
     manifest.metadata.annotations = annotations;
     const kube = new Kube(r.fake.config());

@@ -1,5 +1,8 @@
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Usage } from './usage.ts';
+
+export type { Usage } from './usage.ts';
 
 export const PROTOCOL_VERSION = 2;
 export const HANDS_VERSION = '0.2.0';
@@ -233,6 +236,7 @@ export interface Methods {
   'reader.close': { params: { reader: number }; result: null };
   exec: { params: ExecParams; result: ShellExecResult };
   cleanup: { params: NoParams; result: null };
+  stats: { params: NoParams; result: Usage };
 }
 
 export type Method = keyof Methods;

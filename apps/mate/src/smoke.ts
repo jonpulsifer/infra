@@ -23,10 +23,10 @@ import {
   type TurnSample,
 } from './metrics.ts';
 import { CHATGPT_PROVIDER, defaultProviders } from './model.ts';
+import { SANDBOX_API } from './sandbox-shape.ts';
 import {
   GUILD_LABEL,
   resolvePod,
-  SANDBOX_API,
   type Sandbox,
   THREAD_LABEL,
   waitForPodGone,

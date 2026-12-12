@@ -950,9 +950,13 @@ export class Threads {
     }
     const slots =
       lane === 'interactive'
-        ? this.deps.config.maxConcurrent
+        ? (this.deps.config.maxConcurrent ?? Number.POSITIVE_INFINITY)
         : AUTOMATION_CONCURRENCY;
     return slots - held - this.forgetting[lane];
+  }
+
+  capsChanged(): void {
+    this.pumpWaiting();
   }
 
   private pumpWaiting(): void {

@@ -276,10 +276,20 @@ export type AdminOverview = {
     maxTurnsPerDay?: number | null;
     defaultMaxTurnsPerThread?: number;
     defaultMaxTurnsPerDay?: number;
+    sandboxShape: SandboxShape;
+    defaultSandboxShape: SandboxShape;
+    turnCap: number | null;
+    sandboxCap: number | null;
   };
   limits?: {
     principals: PrincipalLimitEntry[];
     profiles: ProfileLimitEntry[];
+  };
+  sandboxes: {
+    runtimes: string[];
+    mirror: string | null;
+    spares: number;
+    meter: TurnMeterSummary | null;
   };
   channels: {
     web: {
@@ -319,11 +329,39 @@ export type AdminOverview = {
     storeUp: boolean;
     githubConfigured: boolean;
     mcpServers: string[];
-    maxConcurrent: number;
-    maxSandboxes: number;
     turnMinutes: number;
     voiceModel: string;
   };
+};
+
+export type SandboxShape = {
+  runtime: string;
+  cpuRequest: string;
+  cpuLimit: string | null;
+  memoryRequest: string;
+  memoryLimit: string;
+  scratchLimit: string | null;
+};
+
+export type Quantiles = {
+  p50: number | null;
+  p90: number | null;
+  max: number | null;
+};
+
+export type TurnMeterSummary = {
+  days: number;
+  turns: number;
+  durationMs: Quantiles;
+  firstTokenMs: Quantiles;
+  mintMs: Quantiles;
+  cpuSeconds: Quantiles;
+  memoryPeakBytes: Quantiles;
+  ioWriteBytes: Quantiles;
+  netRxBytes: Quantiles;
+  cacheHitRatio: number | null;
+  sources: Record<string, number>;
+  shapes: Record<string, number>;
 };
 
 export type EditableAdminSettings = {
@@ -336,4 +374,7 @@ export type EditableAdminSettings = {
   maxTurnsPerDay?: number | null;
   principalLimits?: Record<string, PrincipalLimitOverride>;
   profileLimits?: Record<string, ProfileLimitOverride>;
+  sandboxShape?: SandboxShape;
+  turnCap?: number | null;
+  sandboxCap?: number | null;
 };

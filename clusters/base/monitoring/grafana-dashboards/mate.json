@@ -99,7 +99,7 @@
       "id": 3,
       "type": "stat",
       "title": "Sandboxes live",
-      "description": "Sandboxes leased to threads. At MATE_MAX_SANDBOXES a turn that needs one takes the sandbox of a thread idle for five minutes, or waits. It counts threads, not Sandboxes, so the warm spare mate keeps beside them is not in it.",
+      "description": "Sandboxes leased to threads. At the sandbox cap, when the owner sets one, a turn that needs one takes the sandbox of a thread idle for five minutes, or waits. It counts threads, not Sandboxes, so the warm spare mate keeps beside them is not in it.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -803,7 +803,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Time to a Ready sandbox",
-      "description": "How long the Sandbox takes to go Ready: a kata VM booting, the image landing and a shallow clone finishing, all of it ahead of the first tool call's result. One line per source, and mints are rare enough that most of this panel is gaps.",
+      "description": "How long the Sandbox takes to go Ready: the pod scheduling, the image landing and a shallow clone from the git mirror finishing, all of it ahead of the first tool call's result. One line per source, and mints are rare enough that most of this panel is gaps.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1990,7 +1990,7 @@
       "id": 12,
       "type": "timeseries",
       "title": "Turns and sandboxes, running and waiting",
-      "description": "Turns running and the threads queued behind them, by lane: MATE_MAX_CONCURRENT caps the interactive lane, and the automation lane runs one turn at a time. It also shows the sandboxes leased against MATE_MAX_SANDBOXES and the turns waiting for one. Ten minutes of queue is MateThreadsQueued; fifteen of sandbox waiting is MateSandboxWaitsLong.",
+      "description": "Turns running and the threads queued behind them, by lane: the turn cap, when the owner sets one, caps the interactive lane, and the automation lane runs one turn at a time. It also shows the sandboxes leased against the sandbox cap and the turns waiting for one. Ten minutes of queue is MateThreadsQueued; fifteen of sandbox waiting is MateSandboxWaitsLong.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2396,6 +2396,531 @@
           "expr": "sum by (code) (rate(mate_gateway_closes_total[1h])) * 3600 > 0",
           "refId": "A",
           "legendFormat": "{{code}}"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "type": "row",
+      "title": "What a turn costs the sandbox",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 83
+      },
+      "panels": []
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "Turn duration",
+      "description": "Wall time of a turn, from the prompt to the last word, by sandbox shape. A turn with no sandbox counts under shape none.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 84
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, shape) (rate(mate_turn_duration_milliseconds_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{shape}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, shape) (rate(mate_turn_duration_milliseconds_bucket[6h])))",
+          "refId": "B",
+          "legendFormat": "{{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "Mint steps",
+      "description": "Time in each step of getting a sandbox: reusing, adopting a spare, refreshing its clone, creating, and booting to Ready, by shape.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 84
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, step, shape) (rate(mate_mint_step_milliseconds_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{step}} {{shape}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, step, shape) (rate(mate_mint_step_milliseconds_bucket[6h])))",
+          "refId": "B",
+          "legendFormat": "{{step}} {{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "type": "timeseries",
+      "title": "Sandbox CPU per turn",
+      "description": "CPU seconds the sandbox's cgroup spent during a turn, read by mate-hands inside the sandbox, so a microVM's own overhead is not in it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 84
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, shape) (rate(mate_turn_sandbox_cpu_seconds_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{shape}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, shape) (rate(mate_turn_sandbox_cpu_seconds_bucket[6h])))",
+          "refId": "B",
+          "legendFormat": "{{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Sandbox peak memory",
+      "description": "The sandbox cgroup's memory high-water mark so far, read inside the sandbox at the end of each turn. A reused sandbox can carry an earlier turn's peak.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 92
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, shape) (rate(mate_turn_sandbox_memory_peak_bytes_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{shape}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, shape) (rate(mate_turn_sandbox_memory_peak_bytes_bucket[6h])))",
+          "refId": "B",
+          "legendFormat": "{{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Sandbox disk per turn",
+      "description": "Bytes the sandbox's cgroup read and wrote during a turn. Under kata-clh, cAdvisor counts virtio-fs writes as zero; this does not.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 92
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, direction, shape) (rate(mate_turn_sandbox_io_bytes_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{direction}} {{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Sandbox network per turn",
+      "description": "Bytes the sandbox received and sent during a turn, from its own interfaces.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 92
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, direction, shape) (rate(mate_turn_sandbox_network_bytes_bucket[6h])))",
+          "refId": "A",
+          "legendFormat": "{{direction}} {{shape}} p90"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Prompt cache hit ratio",
+      "description": "Share of prompt tokens the provider served from its cache, by model. More hits means more turns per subscription window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 100
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (model) (rate(mate_model_tokens_total{direction=\"cache_read\"}[6h])) / sum by (model) (rate(mate_model_tokens_total{direction=~\"input|cache_read|cache_write\"}[6h]))",
+          "refId": "A",
+          "legendFormat": "{{model}}"
         }
       ]
     }

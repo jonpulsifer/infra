@@ -10,9 +10,10 @@ mate is the process behind [Rowbutt](../mate.md). It runs the agent loop for eac
 | Part | Job | Where it runs |
 | --- | --- | --- |
 | mate | Connects to Discord and Slack, runs the agent loop on pi (`@earendil-works/pi-durable`), calls the model, bridges the kthx MCP tools, creates Sandboxes and mints tokens | Deployment `mate` in namespace `mate` |
-| Sandbox | One per thread that has run a tool, plus one ready spare. Init container `checkout` clones the repository. mate execs `mate-hands`, the daemon that runs the agent's file and shell calls, in container `harness`. | A pod with runtime class `kata-clh`, a Cloud Hypervisor microVM ([Kubernetes](../../platform/kubernetes.md)), in namespace `mate` on [hotrod](../../hosts/hotrod.md), the offsite sandbox node |
+| Sandbox | One per thread that has run a tool, plus one ready spare. Init container `checkout` clones the repository from the git mirror. mate execs `mate-hands`, the daemon that runs the agent's file and shell calls, in container `harness`. | A pod in namespace `mate` on [hotrod](../../hosts/hotrod.md), the offsite sandbox node, with the runtime and resources of the [sandbox shape](#sandbox-shape) |
+| Git mirror | Keeps a bare copy of the branches of `jonpulsifer/infra` on a PersistentVolumeClaim, fetched every 30 seconds, and serves it read-only over the git protocol on port 9418 | Deployment `mate-git-mirror` in namespace `mate` |
 | mate-voice | Holds Rowbutt's Discord voice connection: it dials mate's `/voice` WebSocket, asks mate to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
-| [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_turn_traces`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
+| [Session store](#session-store) | Postgres that holds pi's sessions and mate's `mate_threads`, `mate_turn_traces`, `mate_turn_meters`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
 
 [Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the surface and the sandbox, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the shared memory from `mate_settings` (seeded by `apps/mate/profile/memory.md`), then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
@@ -30,7 +31,7 @@ Each row in `mate_threads` names its profile in column `profile`. mate writes it
 
 Only `Threads.start`, the trusted trigger the custodian, the responder and the dream use, opens an automation or job thread. A row naming a profile this mate does not declare opens nothing, and its thread says so.
 
-Interactive profiles share `MATE_MAX_CONCURRENT` turns and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
+Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. The turn cap and the sandbox cap are `turnCap` and `sandboxCap` in `mate_settings`, set in **Settings → Sandboxes**; an empty cap means none, and the scheduler is the limit. `MATE_MAX_CONCURRENT` and `MATE_MAX_SANDBOXES` seed them when no setting is saved, and the deployment sets neither. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
 
 `mate_turns_running`, `mate_queue_depth` and `mate_sandbox_waiters` carry a `lane` label, and `mate_turns_total` carries `profile` and `mode`. In the sandbox cap, an interactive waiter goes ahead of an automation one, and an automation waiter never takes an interactive thread's sandbox. A job thread releases its sandbox with reason `finished` and archives itself when its turn ends.
 
@@ -183,12 +184,28 @@ If the sandbox dies mid-turn, the tool call fails, and the next call starts a ne
 
 A new sandbox runs the image named in ConfigMap `mate-sandbox-image`, which CD rewrites at each `mate-sandbox` build. mate reads the mounted file at each mint, so a new sandbox image restarts nothing: the next new sandbox runs it, the sweep replaces a spare on an older image, and a thread's existing sandbox keeps its image until it goes. If the file cannot be read, mate keeps the last image it read.
 
+## Sandbox shape
+
+`apps/mate/src/sandbox-shape.ts` builds the Sandbox manifest from the sandbox shape: the runtime, the harness CPU and memory requests and limits, and the size limit of the `home` and `workspace` emptyDirs. The shape is `sandboxShape` in `mate_settings`, edited in **Settings → Sandboxes**. Runtime `runc` runs a plain container and is the default; the other choices are the RuntimeClasses in `MATE_SANDBOX_RUNTIME_CLASSES`.
+
+Every sandbox carries the shape's key in `lolwtf.ca/shape`. A new shape reaches the next new sandbox, the sweep replaces a spare of another shape, and a thread's sandbox keeps its shape until it goes.
+
+The checkout clones from `MATE_CHECKOUT_MIRROR`, Service `mate-git-mirror`, and then points `origin` at `MATE_CHECKOUT_REPO`, so pushes and later fetches go to GitHub. When the mirror refuses or does not answer within 60 seconds, the checkout clones from GitHub. The baseline sandbox policy admits port 9418 on the mirror for every sandbox.
+
+## Turn meter
+
+At the end of each turn `apps/mate/src/turn-meter.ts` records a row in `mate_turn_meters`: the turn's duration, first token, tokens by kind, cost, tool count, the sandbox's source and shape, the time of each mint step, and what the sandbox used during the turn. Memory is the sandbox's current use and its peak so far, which on a reused sandbox can come from an earlier turn. `mate-hands` answers a `stats` call with the sandbox's cgroup counters (CPU, memory, peak memory, disk reads and writes) and its network counters, and the lease takes one sample when the sandbox is ready and one at turn end.
+
+The same record feeds `mate_turn_duration_milliseconds`, `mate_mint_step_milliseconds`, `mate_turn_sandbox_cpu_seconds`, `mate_turn_sandbox_memory_peak_bytes`, `mate_turn_sandbox_io_bytes` and `mate_turn_sandbox_network_bytes`. **Settings → Sandboxes** shows the last seven days. `bun run bench` in `apps/mate` prints percentiles by shape, profile or source from mate-db, read-only, with `MATE_BENCH_DATABASE_URL`.
+
+Under `kata-clh`, cAdvisor sees the VM, not the guest: host memory counts every page the VM touched and disk writes through virtio-fs count as zero. The turn meter reads the guest's own counters, so compare runtimes with it.
+
 ## Model routing
 
 When `MATE_CHAT_MODEL` is set, the `operator` and `default` profiles use that OpenCode Go model. Choose `investigator` for Codex with read-only grants, or pick Codex for a new web thread without changing its profile. The specialist profiles and jobs use `MATE_MODEL` at `MATE_THINKING`. Voice and sidebar titles have their own model and do not use the chat picker.
 The picker offers a curated list of OpenCode Go models. Saved threads with Luna or the configured fallback keep their pinned model even when the picker does not offer it. `apps/mate/src/model.ts` supplies GLM-5.4 only when the pi-ai catalog omits it.
 
-Web replies show which models generate messages in each turn, in order. `mate_model_messages_total` and `mate_model_tokens_total` track completed model messages and reported token usage by model and profile. Input tokens include cache reads and writes.
+Web replies show which models generate messages in each turn, in order. `mate_model_messages_total` and `mate_model_tokens_total` track completed model messages and reported token usage by model and profile. Label `direction` splits the tokens into `input` (uncached), `cache_read`, `cache_write` and `output`.
 
 A router in `apps/mate/src/route.ts` sends requests for the configured Codex model to ChatGPT first. The fallback is `MATE_FALLBACK_MODEL` at `MATE_FALLBACK_THINKING`. If ChatGPT fails before its first text, reasoning or tool call, the router sends the same request to the fallback in the same step, so pi records no failure. pi retries an error after content. Stop, the turn timeout and a context overflow never go to the fallback.
 
@@ -283,7 +300,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - Run no second mate against `mate-db`, such as a local run with its `DATABASE_URL`. Both would refresh the one ChatGPT token, and OpenAI refuses a refresh token spent twice. `bun run smoke` in `apps/mate` is the exception: it answers on the fallback model, and opens no thread but its own.
 - Keep the probe readiness-only. `/healthz` returns 503 while mate waits for Discord's session start limit, so a liveness probe restarts mate and spends more of it.
 - Keep `MATE_TURN_MINUTES` under 55, or mate does not start.
-- Keep `MATE_MAX_SANDBOXES` plus `MATE_SPARES` sandboxes within hotrod's free CPU. Each sandbox requests 500m, and one that does not fit stays `Pending`.
+- A sandbox that does not fit on the sandbox node stays `Pending` until its mint times out after five minutes. Set a sandbox cap in **Settings → Sandboxes** when that happens often.
 - Keep `terminationGracePeriodSeconds` at 45 or more. On SIGTERM mate lets running turns finish, then closes the rest, and the next pod resumes each one in a new message. A resumed command returns as interrupted, with its outcome unknown.
 - Expect background processes to end with the turn, because mate shuts `mate-hands` down at turn end.
 - Bump `@earendil-works/pi-durable`, `@earendil-works/pi-ai` and `@earendil-works/chord` together, while no turn runs: `mate-db` holds sessions in pi's format, and the new version resumes any open run. pi marks `pi-durable` experimental, so read its changelog before a bump.
@@ -295,7 +312,11 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/src/sandbox-lease.ts`: a turn's lease on its sandbox, and the sandbox cap
 - `apps/mate/src/hands-env.ts`: pi's execution environment over the `mate-hands` stream
 - `apps/mate/src/credentials.ts`: the credential files of a turn
-- `apps/mate/src/sandboxes.ts`: the Sandbox, its manifest and the spare pool
+- `apps/mate/src/sandboxes.ts`: the Sandbox lifecycle and the spare pool
+- `apps/mate/src/sandbox-shape.ts`: the sandbox shape and the Sandbox manifest
+- `apps/mate/src/turn-meter.ts`: the turn meter and `mate_turn_meters`
+- `apps/mate/src/bench.ts`: the bench report
+- `clusters/offsite/apps/mate/git-mirror.yaml`: the git mirror
 - `apps/mate/src/sandbox-image.ts`: the reader of the sandbox image file
 - `clusters/offsite/apps/mate/sandbox-image.yaml`: the sandbox image
 - `apps/mate/src/responder.ts`: the Alertmanager webhook and the `mate_alert_groups` table

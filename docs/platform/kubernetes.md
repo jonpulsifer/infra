@@ -34,7 +34,7 @@ A pod that names no RuntimeClass runs on `runc`. Every node also has these:
 | `gvisor` | gVisor, a user-space kernel (`runsc`) |
 | `kata-clh` | A Cloud Hypervisor microVM |
 
-[Rowbutt](../apps/mate.md) sandboxes run on `kata-clh`. The `packages/charts/app/` chart runs pods on `gvisor` unless its `sandbox` value is false.
+[Rowbutt](../apps/mate.md) sandboxes run on the runtime of their sandbox shape, plain `runc` unless the owner picks `kata-clh`. The `packages/charts/app/` chart runs pods on `gvisor` unless its `sandbox` value is false.
 
 On offsite, [hotrod](../hosts/hotrod.md) is the sandbox node. `clusters/offsite/talos/talos.tf` gives it the `lolwtf.ca/sandbox` label and a `NoSchedule` taint of the same key, so only a pod that selects the label and tolerates the taint lands there: the Rowbutt sandboxes, the GitHub Actions runners and the kthx engine's in-cluster build Jobs.
 

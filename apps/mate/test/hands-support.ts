@@ -281,10 +281,11 @@ export const SANDBOX_IMAGE =
 
 export const SANDBOX_CONFIG: SandboxConfig = {
   imageFile: '/var/run/mate/sandbox-image/image',
-  runtimeClass: 'kata-clh',
+  runtimeClasses: ['kata-clh'],
   nodeLabel: null,
   namespace: 'mate',
   checkoutRepo: 'https://github.com/jonpulsifer/infra',
+  checkoutMirror: null,
   checkoutRef: 'main',
   turnTimeoutMs: 4000,
   spares: 0,
@@ -400,7 +401,7 @@ export function rig(
         config: { ...SANDBOX_CONFIG, ...opts.config },
         image: async () => SANDBOX_IMAGE,
         guildId: GUILD,
-        maxSandboxes: 4,
+        capacity: () => 4,
         log,
         metrics,
         readyTimeoutMs: 4000,
