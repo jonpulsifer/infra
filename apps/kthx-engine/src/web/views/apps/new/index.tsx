@@ -194,7 +194,7 @@ export function CreationSkeleton({ phase }: { phase: CreationLoad }) {
         {['Code', 'Type', 'Name', 'Where it runs'].map((label) => (
           <div
             key={label}
-            className="flex items-center gap-3 border-b border-border-soft px-4 py-3 last:border-b-0"
+            className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0"
           >
             <span className="w-[84px] shrink-0 text-xs text-muted-foreground">
               {label}
@@ -819,7 +819,7 @@ export function NewApp({
                     <span
                       className={
                         option.canonical === null
-                          ? 'text-xs text-subtle'
+                          ? 'text-xs text-muted-foreground'
                           : 'font-mono text-xs text-muted-foreground'
                       }
                     >
@@ -1059,7 +1059,7 @@ function SourceControls({
             />
           </label>
           {draft.source.location ? (
-            <p className="font-mono text-[11px] text-success">
+            <p className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
               staged: {draft.source.location}
             </p>
           ) : null}
@@ -1174,18 +1174,21 @@ function Refusal({
   title?: string;
 }) {
   return (
-    <div className="rounded-md border border-destructive bg-destructive-soft px-3 py-2.5">
+    <div className="rounded-md border border-destructive bg-destructive/10 px-3 py-2.5">
       {title ? (
         <p className="text-sm font-semibold text-destructive">{title}</p>
       ) : null}
       <p className="font-mono text-xs font-semibold text-destructive">
         {failure.code}
       </p>
-      <p className="mt-0.5 text-sm text-subtle">{failure.message}</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">{failure.message}</p>
       {failure.issues?.length ? (
         <ul className="mt-1.5 flex flex-col gap-0.5">
           {failure.issues.map((issue) => (
-            <li key={issue.path} className="font-mono text-xs text-subtle">
+            <li
+              key={issue.path}
+              className="font-mono text-xs text-muted-foreground"
+            >
               {issue.path}: {issue.message}
             </li>
           ))}

@@ -108,12 +108,60 @@ describe('the shell names where it goes', () => {
     expect(markup).not.toContain('Primary navigation (compact)');
   });
 
-  test('the operator is a control, not a title attribute', () => {
+  test('the operator is a control, not a title attribute', async () => {
     const markup = shell('/');
-
     expect(markup).toContain('aria-label="Account: Ada Operator"');
-    expect(markup).toContain('Identity and passkeys');
-    expect(markup).toContain('Sign out');
+
+    const dom = installDomShim();
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const navigated: string[] = [];
+    let signedOut = 0;
+    try {
+      await act(async () => {
+        root.render(
+          <AppShell
+            path="/"
+            principal={OPERATOR}
+            apps={[]}
+            sessions={[]}
+            mateUsage={null}
+            onNavigate={(path) => navigated.push(path)}
+            onSignOut={() => {
+              signedOut += 1;
+            }}
+            themeControl={<span>theme</span>}
+          >
+            <p>screen</p>
+          </AppShell>,
+        );
+      });
+
+      const trigger = findNodes(
+        host,
+        (n) => n.getAttribute('aria-label') === 'Account: Ada Operator',
+      )[0];
+      expect(trigger).toBeDefined();
+
+      await act(async () => {
+        const props = reactProps(trigger!);
+        (props.onPointerDown as ((ev: unknown) => void) | undefined)?.({
+          button: 0,
+          ctrlKey: false,
+          pointerType: 'mouse',
+          preventDefault() {},
+        });
+      });
+
+      const content = dom.document.body.textContent;
+      expect(content).toContain('Identity and passkeys');
+      expect(content).toContain('Sign out');
+      expect(navigated).toEqual([]);
+      expect(signedOut).toBe(0);
+    } finally {
+      await act(async () => root.unmount());
+      dom.restore();
+    }
   });
 
   test('results have somewhere to land on every screen', () => {
@@ -270,6 +318,8 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('text-status-idle');
     expect(markup).toContain('text-status-failed');
     expect(markup).toContain('1 err');
+    expect(markup).not.toContain('data-slot="tooltip-content"');
+    expect(markup).not.toContain('max-h-[70dvh]');
   });
 
   test('caps sessions at 8 with inline Show all and prioritizes running sessions first', () => {

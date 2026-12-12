@@ -207,7 +207,7 @@ export function ShareModal({
 
             {visibility === 'space' && (
               <div className="flex items-center gap-2 pt-1">
-                <span className="font-mono text-caption text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   Channel
                 </span>
                 <OptionSelector

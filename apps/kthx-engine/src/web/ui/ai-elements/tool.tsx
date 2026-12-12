@@ -1,18 +1,22 @@
 import {
-  CheckCircle2,
-  ChevronDown,
-  Circle,
-  Clock,
-  Wrench,
-  XCircle,
+  CheckCircle2Icon,
+  CircleIcon,
+  LoaderCircleIcon,
+  WrenchIcon,
+  XCircleIcon,
 } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Badge } from '../badge.tsx';
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../collapsible.tsx';
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '../trace.tsx';
 import { cn } from '../utils.ts';
 import { CodeBlock } from './code-block.tsx';
 
@@ -42,31 +46,29 @@ const STATUS_TONE: Record<
 function StatusIcon({ state }: { state: ToolState }) {
   switch (state) {
     case 'input-streaming':
-      return <Circle className="size-3.5 text-muted-foreground" />;
+      return <CircleIcon className="size-3.5 text-muted-foreground" />;
     case 'input-available':
       return (
-        <Clock className="size-3.5 text-warning motion-safe:animate-pulse" />
+        <LoaderCircleIcon className="size-3.5 animate-spin text-amber-600 dark:text-amber-400" />
       );
     case 'output-available':
-      return <CheckCircle2 className="size-3.5 text-success" />;
+      return (
+        <CheckCircle2Icon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+      );
     case 'output-error':
-      return <XCircle className="size-3.5 text-destructive" />;
+      return <XCircleIcon className="size-3.5 text-destructive" />;
   }
 }
 
 export function Tool({
   className,
+  children,
   ...props
-}: ComponentProps<typeof Collapsible>) {
+}: ComponentProps<typeof TraceCollapsible>) {
   return (
-    <Collapsible
-      data-slot="tool"
-      className={cn(
-        'w-full overflow-hidden rounded-lg border border-border bg-card shadow-xs',
-        className,
-      )}
-      {...props}
-    />
+    <Trace data-slot="tool" className={className}>
+      <TraceCollapsible {...props}>{children}</TraceCollapsible>
+    </Trace>
   );
 }
 
@@ -76,58 +78,55 @@ export function ToolHeader({
   summary,
   className,
   ...props
-}: Omit<ComponentProps<typeof CollapsibleTrigger>, 'title'> & {
+}: Omit<ComponentProps<typeof TraceCollapsibleTrigger>, 'title'> & {
   title: ReactNode;
   state: ToolState;
   summary?: ReactNode;
 }) {
+  const lineStatus =
+    state === 'input-available'
+      ? 'running'
+      : state === 'output-error'
+        ? 'error'
+        : state === 'input-streaming'
+          ? 'pending'
+          : undefined;
+
   return (
-    <CollapsibleTrigger
+    <TraceCollapsibleTrigger
       data-slot="tool-header"
-      className={cn(
-        'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors',
-        'hover:bg-secondary/45 [&[data-state=open]_svg.tool-chevron]:rotate-180',
-        className,
-      )}
+      className={cn('w-full justify-between gap-2', className)}
       {...props}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <Wrench
-          className="size-3.5 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <span className="truncate font-mono text-caption font-semibold text-foreground">
+      <TraceLine status={lineStatus} className="w-full">
+        <TraceIcon>
+          <WrenchIcon />
+        </TraceIcon>
+        <TraceTitle className="font-mono text-xs font-medium text-foreground">
           {title}
-        </span>
+        </TraceTitle>
         {summary ? (
-          <span className="hidden truncate text-caption text-muted-foreground sm:inline">
+          <TraceDescription className="hidden truncate text-xs sm:inline">
             {summary}
-          </span>
+          </TraceDescription>
         ) : null}
-        <Badge tone={STATUS_TONE[state]} className="shrink-0">
+        <Badge tone={STATUS_TONE[state]} className="ml-auto shrink-0">
           <StatusIcon state={state} />
           <span>{STATUS_LABEL[state]}</span>
         </Badge>
-      </div>
-      <ChevronDown
-        aria-hidden="true"
-        className="tool-chevron size-4 shrink-0 text-muted-foreground transition-transform duration-150"
-      />
-    </CollapsibleTrigger>
+      </TraceLine>
+    </TraceCollapsibleTrigger>
   );
 }
 
 export function ToolContent({
   className,
   ...props
-}: ComponentProps<typeof CollapsibleContent>) {
+}: ComponentProps<typeof TraceCollapsibleContent>) {
   return (
-    <CollapsibleContent
+    <TraceCollapsibleContent
       data-slot="tool-content"
-      className={cn(
-        'flex flex-col gap-3 border-t border-border bg-muted/40 p-3.5 text-body',
-        className,
-      )}
+      className={cn('flex flex-col gap-3 pt-1 text-sm', className)}
       {...props}
     />
   );
@@ -148,7 +147,7 @@ export function ToolInput({
       data-slot="tool-input"
       className={cn('flex flex-col gap-1.5', className)}
     >
-      <span className="text-micro font-semibold uppercase tracking-eyebrow text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground">
         Parameters
       </span>
       <CodeBlock code={formatted} language="json" />
@@ -171,17 +170,17 @@ export function ToolOutput({
       data-slot="tool-output"
       className={cn('flex flex-col gap-1.5', className)}
     >
-      <span className="text-micro font-semibold uppercase tracking-eyebrow text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground">
         {errorText ? 'Error' : 'Result'}
       </span>
       {errorText ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive-soft/50 p-3 font-mono text-caption text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 font-mono text-xs text-destructive">
           {errorText}
         </div>
       ) : typeof output === 'string' ? (
         <CodeBlock code={output} />
       ) : (
-        <div className="rounded-md border border-border-soft bg-card p-3">
+        <div className="rounded-lg border border-border bg-card p-3">
           {output}
         </div>
       )}

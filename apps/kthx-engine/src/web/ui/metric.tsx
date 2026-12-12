@@ -6,8 +6,8 @@ export type MetricTone = 'idle' | 'success' | 'warning' | 'destructive';
 
 const TONE = {
   idle: 'text-foreground',
-  success: 'text-success',
-  warning: 'text-warning',
+  success: 'text-emerald-600 dark:text-emerald-400',
+  warning: 'text-amber-600 dark:text-amber-400',
   destructive: 'text-destructive',
 } as const satisfies Record<MetricTone, string>;
 
@@ -31,19 +31,19 @@ export function Metric({
       <Eyebrow>{label}</Eyebrow>
       <p
         className={cn(
-          'mt-1.5 text-display font-semibold tracking-display tabular-nums',
+          'mt-1.5 text-2xl font-semibold tracking-tight tabular-nums',
           TONE[tone],
         )}
       >
         {value}
       </p>
       {footnote ? (
-        <p className="mt-2 text-caption text-muted-foreground">{footnote}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{footnote}</p>
       ) : null}
     </>
   );
 
-  const frame = 'rounded-lg border border-border bg-card px-4 py-3.5 shadow-xs';
+  const frame = 'rounded-xl border border-border bg-card px-4 py-3.5 shadow-xs';
 
   if (!onClick) {
     return (

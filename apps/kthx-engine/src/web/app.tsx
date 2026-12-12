@@ -9,7 +9,7 @@ import { isAdminPrincipal } from './role.ts';
 import { useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
-import { cn } from './ui/utils.ts';
+import { Button } from './ui/button.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
 import { NewAppScreen } from './views/apps/new/index.tsx';
@@ -473,24 +473,20 @@ function ThemeToggle() {
   const [theme, setTheme] = useTheme();
 
   return (
-    <div className="flex rounded-md border border-border">
+    <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
       {THEMES.map(({ id, icon: Icon, label }) => (
-        <button
+        <Button
           key={id}
           type="button"
+          variant={theme === id ? 'secondary' : 'ghost'}
+          size="icon-xs"
           title={label}
           aria-label={label}
           aria-pressed={theme === id}
           onClick={() => setTheme(id)}
-          className={cn(
-            'px-2 py-1.5 first:rounded-l-md last:rounded-r-md',
-            theme === id
-              ? 'bg-secondary text-foreground'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
         >
-          <Icon aria-hidden="true" className="size-4" />
-        </button>
+          <Icon aria-hidden="true" className="size-3.5" />
+        </Button>
       ))}
     </div>
   );

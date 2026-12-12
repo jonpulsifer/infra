@@ -366,7 +366,7 @@ function GeneralTab({
               }}
               className="w-full rounded-sm border border-input bg-background p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
             />
-            <div className="flex items-center justify-between font-mono text-caption text-muted-foreground">
+            <div className="flex items-center justify-between font-mono text-xs text-muted-foreground">
               <span role="status">
                 {status || (saved === null && !error ? 'Loading…' : '')}
               </span>
@@ -432,20 +432,20 @@ function GeneralTab({
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Person
               </dt>
               <dd className="mt-0.5 text-sm font-medium">{me.person.name}</dd>
             </div>
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Profile ceiling
               </dt>
               <dd className="mt-0.5 font-mono text-sm">{me.person.profile}</dd>
             </div>
             {me.turnsToday !== undefined && (
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Turns today (UTC)
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
@@ -459,7 +459,7 @@ function GeneralTab({
             )}
             {me.turnsPerThread !== undefined && (
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Turns per thread
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
@@ -470,7 +470,7 @@ function GeneralTab({
               </div>
             )}
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Browser voice
               </dt>
               <dd className="mt-0.5 text-sm">
@@ -871,7 +871,10 @@ function LimitsTab({
         </p>
       )}
       {message && (
-        <p role="status" className="text-sm text-success">
+        <p
+          role="status"
+          className="text-sm text-emerald-600 dark:text-emerald-400"
+        >
           {message}
         </p>
       )}
@@ -889,7 +892,7 @@ function LimitsTab({
             <div className="space-y-1.5">
               <label
                 htmlFor="mate-max-turns-per-thread"
-                className="block font-mono text-caption uppercase text-muted-foreground"
+                className="block font-mono text-xs uppercase text-muted-foreground"
               >
                 Default turns per thread
               </label>
@@ -928,7 +931,7 @@ function LimitsTab({
             <div className="space-y-1.5">
               <label
                 htmlFor="mate-max-turns-per-day"
-                className="block font-mono text-caption uppercase text-muted-foreground"
+                className="block font-mono text-xs uppercase text-muted-foreground"
               >
                 Global interactive turns (24h rolling)
               </label>
@@ -1096,7 +1099,7 @@ function LimitsTab({
                       <div className="space-y-1">
                         <label
                           htmlFor={`principal-${entry.id}-daily`}
-                          className="block font-mono text-caption uppercase text-muted-foreground"
+                          className="block font-mono text-xs uppercase text-muted-foreground"
                         >
                           Daily turns (UTC)
                         </label>
@@ -1133,7 +1136,7 @@ function LimitsTab({
                       <div className="space-y-1">
                         <label
                           htmlFor={`principal-${entry.id}-thread`}
-                          className="block font-mono text-caption uppercase text-muted-foreground"
+                          className="block font-mono text-xs uppercase text-muted-foreground"
                         >
                           Turns per thread
                         </label>
@@ -1236,7 +1239,7 @@ function LimitsTab({
                   <div className="space-y-1">
                     <label
                       htmlFor={`profile-${entry.id}-thread`}
-                      className="block font-mono text-caption uppercase text-muted-foreground"
+                      className="block font-mono text-xs uppercase text-muted-foreground"
                     >
                       Turns / thread
                     </label>
@@ -1261,7 +1264,7 @@ function LimitsTab({
                   <div className="space-y-1">
                     <label
                       htmlFor={`profile-${entry.id}-day`}
-                      className="block font-mono text-caption uppercase text-muted-foreground"
+                      className="block font-mono text-xs uppercase text-muted-foreground"
                     >
                       Turns / day
                     </label>
@@ -1401,13 +1404,13 @@ function ConnectionsTab({
         <CardContent className="space-y-4">
           <dl className="grid gap-4 sm:grid-cols-2">
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Model
               </dt>
               <dd className="mt-0.5 font-mono text-sm">{codex.model}</dd>
             </div>
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Sign-in status
               </dt>
               <dd className="mt-0.5 text-sm">
@@ -1423,7 +1426,7 @@ function ConnectionsTab({
             </div>
             {codex.proof && (
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Last connection test
                 </dt>
                 <dd className="mt-0.5 text-sm">
@@ -1438,7 +1441,7 @@ function ConnectionsTab({
           {pending && (
             <div
               role="status"
-              className="space-y-2 rounded-sm border border-warning/40 bg-warning-soft p-3"
+              className="space-y-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-3"
             >
               <p className="text-sm font-medium text-foreground">
                 {pending.state === 'proving'
@@ -1448,7 +1451,7 @@ function ConnectionsTab({
               {pending.verificationUri && pending.userCode ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <code className="rounded-sm bg-terminal px-2.5 py-1 font-mono text-sm text-terminal-ink">
+                    <code className="rounded-sm bg-muted px-2.5 py-1 font-mono text-sm text-foreground">
                       {pending.userCode}
                     </code>
                     <Button
@@ -1588,7 +1591,7 @@ function ConnectionsTab({
           <CardContent className="space-y-4">
             <dl className="grid gap-4 sm:grid-cols-3">
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Primary
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
@@ -1596,7 +1599,7 @@ function ConnectionsTab({
                 </dd>
               </div>
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Fallback
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
@@ -1606,7 +1609,7 @@ function ConnectionsTab({
                 </dd>
               </div>
               <div>
-                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                <dt className="font-mono text-xs uppercase text-muted-foreground">
                   Requests since boot
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
@@ -1678,7 +1681,7 @@ function ConnectionsTab({
         </CardHeader>
         {opencodeGo.models.length > 0 && (
           <CardContent>
-            <p className="font-mono text-xs text-subtle">
+            <p className="font-mono text-xs text-muted-foreground">
               {opencodeGo.models.join(', ')}
             </p>
           </CardContent>
@@ -1765,7 +1768,10 @@ function ControlsTab({
         </p>
       )}
       {message && (
-        <p role="status" className="text-sm text-success">
+        <p
+          role="status"
+          className="text-sm text-emerald-600 dark:text-emerald-400"
+        >
           {message}
         </p>
       )}
@@ -2004,7 +2010,7 @@ function ControlsTab({
                 {busy === 'voicePrompt' ? 'Saving…' : 'Save voice persona'}
               </Button>
             </div>
-            <span className="font-mono text-caption text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               {voicePrompt.length.toLocaleString()} /{' '}
               {VOICE_PROMPT_LIMIT.toLocaleString()}
             </span>
@@ -2118,7 +2124,7 @@ function ChannelsTab({
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 GitHub App
               </dt>
               <dd className="mt-0.5 text-sm">
@@ -2126,7 +2132,7 @@ function ChannelsTab({
               </dd>
             </div>
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 MCP servers
               </dt>
               <dd className="mt-0.5 font-mono text-xs">
@@ -2136,7 +2142,7 @@ function ChannelsTab({
               </dd>
             </div>
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Concurrency
               </dt>
               <dd className="mt-0.5 font-mono text-sm">
@@ -2144,7 +2150,7 @@ function ChannelsTab({
               </dd>
             </div>
             <div>
-              <dt className="font-mono text-caption uppercase text-muted-foreground">
+              <dt className="font-mono text-xs uppercase text-muted-foreground">
                 Turn timeout
               </dt>
               <dd className="mt-0.5 font-mono text-sm">

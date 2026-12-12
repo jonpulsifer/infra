@@ -30,8 +30,8 @@ function toneOf(stages: readonly Stage[]): 'failed' | 'running' | 'done' {
 
 const FILL = {
   failed: 'bg-destructive',
-  running: 'bg-warning',
-  done: 'bg-success',
+  running: 'bg-amber-500',
+  done: 'bg-emerald-500',
 } as const;
 
 export function StageProgress({

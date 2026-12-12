@@ -1,25 +1,25 @@
-import { BookOpen, ChevronDown, ExternalLink } from 'lucide-react';
+import { ArrowUpRightIcon, GlobeIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../collapsible.tsx';
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '../trace.tsx';
 import { cn } from '../utils.ts';
 
 export function Sources({
   className,
+  children,
   ...props
-}: ComponentProps<typeof Collapsible>) {
+}: ComponentProps<typeof TraceCollapsible>) {
   return (
-    <Collapsible
-      data-slot="sources"
-      className={cn(
-        'w-fit max-w-full rounded-lg border border-border-soft bg-card px-3 py-1.5 text-caption',
-        className,
-      )}
-      {...props}
-    />
+    <Trace data-slot="sources" className={className}>
+      <TraceCollapsible {...props}>{children}</TraceCollapsible>
+    </Trace>
   );
 }
 
@@ -28,43 +28,41 @@ export function SourcesTrigger({
   label,
   className,
   ...props
-}: ComponentProps<typeof CollapsibleTrigger> & {
+}: ComponentProps<typeof TraceCollapsibleTrigger> & {
   count: number;
   label?: string;
 }) {
   return (
-    <CollapsibleTrigger
+    <TraceCollapsibleTrigger
       data-slot="sources-trigger"
-      className={cn(
-        'inline-flex items-center gap-2 font-medium text-muted-foreground transition-colors hover:text-foreground',
-        '[&[data-state=open]_svg.sources-chevron]:rotate-180',
-        className,
-      )}
+      className={cn('text-xs', className)}
       {...props}
     >
-      <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{label ?? `Used ${count} source${count === 1 ? '' : 's'}`}</span>
-      <ChevronDown
-        aria-hidden="true"
-        className="sources-chevron size-3.5 shrink-0 transition-transform duration-150"
-      />
-    </CollapsibleTrigger>
+      <TraceLine>
+        <TraceIcon>
+          <GlobeIcon />
+        </TraceIcon>
+        <TraceTitle>
+          {label ?? `Used ${count} source${count === 1 ? '' : 's'}`}
+        </TraceTitle>
+      </TraceLine>
+    </TraceCollapsibleTrigger>
   );
 }
 
 export function SourcesContent({
   className,
+  children,
   ...props
-}: ComponentProps<typeof CollapsibleContent>) {
+}: ComponentProps<typeof TraceCollapsibleContent>) {
   return (
-    <CollapsibleContent
+    <TraceCollapsibleContent
       data-slot="sources-content"
-      className={cn(
-        'mt-2 flex flex-col gap-1.5 border-t border-border-soft pt-2',
-        className,
-      )}
+      className={className}
       {...props}
-    />
+    >
+      <Trace className="gap-1.5">{children}</Trace>
+    </TraceCollapsibleContent>
   );
 }
 
@@ -88,12 +86,16 @@ export function Source({
       rel={external ? 'noreferrer noopener' : undefined}
       onClick={onClick}
       className={cn(
-        'inline-flex items-center gap-1.5 text-caption text-accent-foreground hover:underline',
+        'text-xs text-muted-foreground hover:text-foreground',
         className,
       )}
     >
-      <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-      <span className="truncate">{title ?? href}</span>
+      <TraceLine className="text-xs">
+        <TraceTitle>{title ?? href}</TraceTitle>
+        <TraceIcon>
+          <ArrowUpRightIcon />
+        </TraceIcon>
+      </TraceLine>
     </a>
   );
 }

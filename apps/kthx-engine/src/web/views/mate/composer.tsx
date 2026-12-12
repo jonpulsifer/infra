@@ -185,14 +185,7 @@ export function Composer({
     !disabled && !sending && (text.trim().length > 0 || items.length > 0);
 
   return (
-    <PromptInput
-      onSubmit={handleSubmit}
-      className={cn(
-        variant === 'hero'
-          ? 'rounded-xl p-1 shadow-md'
-          : 'rounded-2xl shadow-sm',
-      )}
-    >
+    <PromptInput onSubmit={handleSubmit}>
       {items.length > 0 && (
         <PromptInputHeader>
           <PromptInputAttachments>
@@ -214,10 +207,10 @@ export function Composer({
       )}
 
       {refOpen && (
-        <div className="border-b border-border-soft bg-secondary/45 px-3.5 py-2.5">
+        <div className="border-b border-border bg-muted/40 px-3.5 py-2.5">
           <label
             htmlFor="mate-reference-url"
-            className="block font-mono text-caption text-muted-foreground"
+            className="block font-mono text-xs text-muted-foreground"
           >
             Link to a kthx site, ChatGPT, or Gemini
           </label>
@@ -239,7 +232,7 @@ export function Composer({
                   setRefOpen(false);
                 }
               }}
-              className="h-10 min-w-0 flex-1 text-base sm:h-8 sm:text-caption"
+              className="h-10 min-w-0 flex-1 text-base sm:h-8 sm:text-xs"
             />
             <Button type="button" size="sm" onClick={insertReference}>
               Add
@@ -331,38 +324,36 @@ export function Composer({
             <div
               role="group"
               aria-label="Message mode"
-              className="ml-1 inline-flex rounded-full border border-border bg-secondary/50 p-0.5 text-[11px]"
+              className="ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
             >
               {canDrive && (
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant={sendKind !== 'note' ? 'secondary' : 'ghost'}
                   aria-pressed={sendKind !== 'note'}
                   onClick={() => onSendKindChange('prompt')}
-                  className={
-                    sendKind !== 'note'
-                      ? 'rounded-full bg-card px-2.5 py-0.5 font-medium text-foreground shadow-xs'
-                      : 'rounded-full px-2.5 py-0.5 text-muted-foreground hover:text-foreground'
-                  }
+                  className={cn(
+                    sendKind !== 'note' && 'bg-background shadow-xs',
+                  )}
                 >
                   Ask Mate
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
+                size="xs"
+                variant={sendKind === 'note' ? 'secondary' : 'ghost'}
                 aria-pressed={sendKind === 'note'}
                 onClick={() => onSendKindChange('note')}
-                className={
-                  sendKind === 'note'
-                    ? 'rounded-full bg-card px-2.5 py-0.5 font-medium text-foreground shadow-xs'
-                    : 'rounded-full px-2.5 py-0.5 text-muted-foreground hover:text-foreground'
-                }
+                className={cn(sendKind === 'note' && 'bg-background shadow-xs')}
               >
                 Post human note
-              </button>
+              </Button>
             </div>
           )}
           {toolbarLeft && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:order-first max-sm:w-full max-sm:border-b max-sm:border-border-soft max-sm:pb-1 sm:contents">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:order-first max-sm:w-full max-sm:border-b max-sm:border-border max-sm:pb-1 sm:contents">
               {toolbarLeft}
             </div>
           )}
@@ -377,7 +368,6 @@ export function Composer({
               variant="destructive"
               aria-label="Stop"
               onClick={onStop}
-              className="rounded-full"
             >
               <Square aria-hidden="true" className="size-3.5 fill-current" />
               Stop

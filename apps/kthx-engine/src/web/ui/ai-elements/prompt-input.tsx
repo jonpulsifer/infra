@@ -1,10 +1,26 @@
-import { CornerDownLeft, Loader2, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUpIcon, PaperclipIcon, SquareIcon, XIcon } from 'lucide-react';
 import type {
   ComponentProps,
   FormEventHandler,
   KeyboardEventHandler,
 } from 'react';
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '../attachment.tsx';
 import { Button } from '../button.tsx';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from '../input-group.tsx';
+import { Spinner } from '../spinner.tsx';
 import { cn } from '../utils.ts';
 
 export type PromptStatus = 'ready' | 'submitted' | 'streaming' | 'error';
@@ -12,21 +28,15 @@ export type PromptStatus = 'ready' | 'submitted' | 'streaming' | 'error';
 export function PromptInput({
   className,
   onSubmit,
+  children,
   ...props
 }: ComponentProps<'form'> & {
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
   return (
-    <form
-      data-slot="prompt-input"
-      onSubmit={onSubmit}
-      className={cn(
-        'flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-[border-color,box-shadow]',
-        'focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30',
-        className,
-      )}
-      {...props}
-    />
+    <form data-slot="prompt-input" onSubmit={onSubmit} {...props}>
+      <InputGroup className={cn('bg-card', className)}>{children}</InputGroup>
+    </form>
   );
 }
 
@@ -35,12 +45,10 @@ export function PromptInputHeader({
   ...props
 }: ComponentProps<'div'>) {
   return (
-    <div
+    <InputGroupAddon
       data-slot="prompt-input-header"
-      className={cn(
-        'flex flex-wrap items-center gap-2 border-b border-border-soft px-3.5 py-2',
-        className,
-      )}
+      align="block-start"
+      className={cn('flex-wrap gap-2 border-b border-border pb-2', className)}
       {...props}
     />
   );
@@ -53,7 +61,7 @@ export function PromptInputBody({
   return (
     <div
       data-slot="prompt-input-body"
-      className={cn('flex flex-col px-3.5 pt-3 pb-1.5', className)}
+      className={cn('flex w-full flex-col px-1 pt-1', className)}
       {...props}
     />
   );
@@ -69,14 +77,10 @@ export function PromptInputTextarea({
   };
 
   return (
-    <textarea
+    <InputGroupTextarea
       data-slot="prompt-input-textarea"
       onKeyDown={handleKeyDown}
-      className={cn(
-        'w-full resize-none border-0 bg-transparent p-0 text-ui text-foreground shadow-none outline-none',
-        'placeholder:text-muted-foreground focus-visible:outline-none',
-        className,
-      )}
+      className={cn('px-2.5 py-2', className)}
       {...props}
     />
   );
@@ -87,12 +91,10 @@ export function PromptInputFooter({
   ...props
 }: ComponentProps<'div'>) {
   return (
-    <div
+    <InputGroupAddon
       data-slot="prompt-input-footer"
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1',
-        className,
-      )}
+      align="block-end"
+      className={cn('justify-between gap-2 pt-1', className)}
       {...props}
     />
   );
@@ -113,20 +115,17 @@ export function PromptInputTools({
 
 export function PromptInputButton({
   variant = 'ghost',
-  size = 'sm',
+  size = 'xs',
   className,
   ...props
-}: ComponentProps<typeof Button>) {
+}: ComponentProps<typeof InputGroupButton>) {
   return (
-    <Button
+    <InputGroupButton
       data-slot="prompt-input-button"
       type="button"
       variant={variant}
       size={size}
-      className={cn(
-        'h-8 rounded-full px-2.5 text-caption text-muted-foreground hover:text-foreground',
-        className,
-      )}
+      className={className}
       {...props}
     />
   );
@@ -156,7 +155,7 @@ export function PromptInputSubmit({
         className={cn('rounded-full', className)}
         {...props}
       >
-        <Square className="size-3.5 fill-current" />
+        <SquareIcon className="size-3.5 fill-current" />
       </Button>
     );
   }
@@ -172,9 +171,9 @@ export function PromptInputSubmit({
     >
       {children ??
         (status === 'submitted' ? (
-          <Loader2 className="size-4 animate-spin" />
+          <Spinner />
         ) : (
-          <CornerDownLeft className="size-4" />
+          <ArrowUpIcon className="size-4" />
         ))}
     </Button>
   );
@@ -183,11 +182,11 @@ export function PromptInputSubmit({
 export function PromptInputAttachments({
   className,
   ...props
-}: ComponentProps<'div'>) {
+}: ComponentProps<typeof AttachmentGroup>) {
   return (
-    <div
+    <AttachmentGroup
       data-slot="prompt-input-attachments"
-      className={cn('flex flex-wrap items-center gap-2', className)}
+      className={cn('flex-wrap gap-2 py-0', className)}
       {...props}
     />
   );
@@ -205,36 +204,28 @@ export function PromptInputAttachment({
   className?: string;
 }) {
   return (
-    <div
+    <Attachment
       data-slot="prompt-input-attachment"
-      className={cn(
-        'inline-flex items-center gap-2 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 text-caption text-foreground',
-        className,
-      )}
+      size="xs"
+      className={className}
     >
-      {previewUrl ? (
-        <img
-          src={previewUrl}
-          alt={name}
-          className="size-5 rounded-sm object-cover"
-        />
-      ) : (
-        <Paperclip
-          className="size-3.5 text-muted-foreground"
-          aria-hidden="true"
-        />
-      )}
-      <span className="max-w-44 truncate font-mono">{name}</span>
+      <AttachmentMedia variant={previewUrl ? 'image' : 'icon'}>
+        {previewUrl ? (
+          <img src={previewUrl} alt={name} />
+        ) : (
+          <PaperclipIcon aria-hidden="true" />
+        )}
+      </AttachmentMedia>
+      <AttachmentContent>
+        <AttachmentTitle className="max-w-44 font-mono">{name}</AttachmentTitle>
+      </AttachmentContent>
       {onRemove ? (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Remove ${name}`}
-          className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-        >
-          <X className="size-3" />
-        </button>
+        <AttachmentActions>
+          <AttachmentAction onClick={onRemove} aria-label={`Remove ${name}`}>
+            <XIcon />
+          </AttachmentAction>
+        </AttachmentActions>
       ) : null}
-    </div>
+    </Attachment>
   );
 }

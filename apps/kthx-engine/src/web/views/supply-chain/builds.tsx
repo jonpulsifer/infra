@@ -69,7 +69,7 @@ const COLUMNS: readonly Column<BuildListItem>[] = [
         <div className="truncate font-semibold text-foreground">
           {build.app}
         </div>
-        <div className="truncate font-mono text-caption text-muted-foreground">
+        <div className="truncate font-mono text-xs text-muted-foreground">
           {build.component}
         </div>
       </div>
@@ -123,7 +123,7 @@ const COLUMNS: readonly Column<BuildListItem>[] = [
     cell: (build) => (
       <div className="min-w-0 max-w-xs">
         {build.commitMessage ? (
-          <p className="truncate text-body font-medium text-foreground">
+          <p className="truncate text-sm font-medium text-foreground">
             {build.commitMessage}
           </p>
         ) : null}
@@ -244,11 +244,11 @@ export function BuildLedger({
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
                 <Eyebrow>Build / #{build.id}</Eyebrow>
-                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">
                   {build.app} / {build.component}
                 </h2>
                 {build.commitMessage ? (
-                  <p className="mt-1 text-body text-muted-foreground">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {build.commitMessage}
                   </p>
                 ) : null}
@@ -258,7 +258,7 @@ export function BuildLedger({
                 <Timestamp
                   at={build.at}
                   when={build.when}
-                  className="text-caption text-muted-foreground"
+                  className="text-xs text-muted-foreground"
                 />
               </div>
             </div>
@@ -287,7 +287,7 @@ export function BuildLedger({
               </Alert>
             ) : null}
 
-            <p className="mt-4 text-body leading-6 text-subtle">
+            <p className="mt-4 text-sm leading-6 text-muted-foreground">
               {build.runner
                 ? `Running on ${build.runner} (${build.targetShape}).`
                 : 'Supplied artifact — no builder ran.'}{' '}
@@ -354,7 +354,7 @@ export function BuildLedger({
       />
 
       {hasMore && onLoadMore ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-body text-muted-foreground shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-xs">
           <span>
             {loadError ? (
               <span className="text-destructive">{loadError}</span>
@@ -426,9 +426,9 @@ function BuildEvidence({ buildId }: { readonly buildId: number }) {
           <SkeletonRows rows={3} />
         </div>
       ) : state.type === 'error' ? (
-        <p className="mt-2 text-body text-destructive">{state.message}</p>
+        <p className="mt-2 text-sm text-destructive">{state.message}</p>
       ) : state.detail.attempt.build === null ? (
-        <p className="mt-2 text-body text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           This was a supplied artifact; no builder ran.
         </p>
       ) : (

@@ -50,7 +50,7 @@ function Installation() {
   const host = typeof location === 'undefined' ? '' : location.host;
   if (host === '') return null;
   return (
-    <p className="mt-1 font-mono text-caption text-subtle">
+    <p className="mt-1 font-mono text-xs text-muted-foreground">
       signing in to {host}
     </p>
   );
@@ -96,7 +96,10 @@ function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
   return (
     <Card>
       <CardHeader>
-        <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <ShieldCheck
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <CardTitle>Claim this installation</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -149,7 +152,10 @@ function SignIn({
   return (
     <Card>
       <CardHeader>
-        <KeyRound aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <KeyRound
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <CardTitle>Sign in</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">

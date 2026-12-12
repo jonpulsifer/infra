@@ -6,7 +6,7 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="card"
       className={cn(
-        'rounded-lg border border-border bg-card text-card-foreground shadow-xs',
+        'flex flex-col gap-4 rounded-xl border bg-card py-4 text-card-foreground shadow-xs',
         className,
       )}
       {...props}
@@ -18,7 +18,7 @@ export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-header"
-      className={cn('flex items-start gap-3 px-4 pt-4 pb-2', className)}
+      className={cn('flex items-start gap-3 px-4', className)}
       {...props}
     />
   );
@@ -28,10 +28,7 @@ export function CardTitle({ className, ...props }: ComponentProps<'h2'>) {
   return (
     <h2
       data-slot="card-title"
-      className={cn(
-        'text-base font-semibold leading-snug tracking-tight',
-        className,
-      )}
+      className={cn('text-base font-medium leading-snug', className)}
       {...props}
     />
   );
@@ -44,7 +41,7 @@ export function CardDescription({
   return (
     <div
       data-slot="card-description"
-      className={cn('text-caption text-muted-foreground', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   );
@@ -64,7 +61,7 @@ export function CardContent({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-content"
-      className={cn('px-4 pt-2 pb-4', className)}
+      className={cn('px-4', className)}
       {...props}
     />
   );
@@ -74,17 +71,19 @@ export function CardFooter({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-footer"
-      className={cn('flex items-center px-4 pt-2 pb-4', className)}
+      className={cn('flex items-center px-4', className)}
       {...props}
     />
   );
 }
 
-export function Eyebrow({ className, ...props }: ComponentProps<'span'>) {
+export function Eyebrow({ className, ...props }: ComponentProps<'p'>) {
   return (
-    <span
-      data-slot="eyebrow"
-      className={cn('text-xs font-medium text-muted-foreground', className)}
+    <p
+      className={cn(
+        'text-xs font-medium uppercase tracking-wider text-muted-foreground',
+        className,
+      )}
       {...props}
     />
   );

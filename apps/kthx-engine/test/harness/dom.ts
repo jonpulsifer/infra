@@ -18,6 +18,8 @@ export class FakeNode {
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   readonly style = new FakeStyle();
+  scrollTop = 0;
+  readonly scrollHeight = 768;
   readonly tagName: string;
   private readonly attrs = new Map<string, string>();
   private readonly listeners = new Map<
@@ -25,6 +27,32 @@ export class FakeNode {
     Map<(event: Event) => void, boolean>
   >();
   private text: string;
+
+  readonly classList = {
+    add: (...tokens: string[]) => {
+      const current = new Set(
+        (this.attrs.get('class') ?? '').split(/\s+/).filter(Boolean),
+      );
+      for (const t of tokens) if (t) current.add(t);
+      this.attrs.set('class', [...current].join(' '));
+    },
+    remove: (...tokens: string[]) => {
+      const drop = new Set(tokens);
+      const current = (this.attrs.get('class') ?? '')
+        .split(/\s+/)
+        .filter((t) => t && !drop.has(t));
+      this.attrs.set('class', current.join(' '));
+    },
+    toggle: (token: string, force?: boolean) => {
+      const has = this.classList.contains(token);
+      const next = force ?? !has;
+      if (next) this.classList.add(token);
+      else this.classList.remove(token);
+      return next;
+    },
+    contains: (token: string) =>
+      (this.attrs.get('class') ?? '').split(/\s+/).includes(token),
+  };
 
   constructor(
     nodeType: number,
@@ -84,6 +112,29 @@ export class FakeNode {
   hasAttribute(name: string): boolean {
     return this.attrs.has(name);
   }
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const has = this.attrs.has(name);
+    const next = force ?? !has;
+    if (next) this.attrs.set(name, '');
+    else this.attrs.delete(name);
+    return next;
+  }
+  readonly dataset: Record<string, string | undefined> = new Proxy(
+    {},
+    {
+      get: (_target, prop: string | symbol) => {
+        if (typeof prop !== 'string') return undefined;
+        const key = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+        return this.attrs.get(key) ?? undefined;
+      },
+      set: (_target, prop: string | symbol, value: string) => {
+        if (typeof prop !== 'string') return false;
+        const key = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+        this.attrs.set(key, String(value));
+        return true;
+      },
+    },
+  );
 
   addEventListener(
     type: string,
@@ -153,6 +204,10 @@ export class FakeNode {
   }
 
   focus(): void {}
+  scrollTo(): void {}
+  matches(): boolean {
+    return false;
+  }
 
   getBoundingClientRect() {
     return {
@@ -257,14 +312,24 @@ class FakeMutationObserver {
   }
 }
 
+class FakeResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
 export function installDomShim(extras: Record<string, unknown> = {}): DomShim {
   const document = new FakeDocument();
   const values: Record<string, unknown> = {
     document,
     window: globalThis,
+    HTMLElement: FakeNode,
+    Element: FakeNode,
+    Node: FakeNode,
     innerWidth: 1024,
     innerHeight: 768,
     MutationObserver: FakeMutationObserver,
+    ResizeObserver: FakeResizeObserver,
     NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
     getComputedStyle: (node: FakeNode) => node.style,
     requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),

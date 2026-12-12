@@ -197,13 +197,13 @@ export function Overview({
       >
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-3">
-            <p className="font-mono text-micro font-bold uppercase tracking-eyebrow text-muted-foreground">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               {apps.length} Apps · {targets.length} Targets
             </p>
-            <h1 className="max-w-[18ch] text-balance text-verdict font-semibold tracking-display">
+            <h1 className="max-w-[18ch] text-balance text-3xl sm:text-4xl font-semibold tracking-display">
               {headline}
             </h1>
-            <p className="max-w-[62ch] text-ui leading-relaxed text-subtle">
+            <p className="max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
               {lede}
             </p>
           </div>
@@ -329,8 +329,8 @@ export function Overview({
 
       <section aria-label="Activity" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
-          <h2 className="text-title font-semibold tracking-tight">Activity</h2>
-          <p className="text-caption text-muted-foreground">
+          <h2 className="text-lg font-semibold tracking-tight">Activity</h2>
+          <p className="text-xs text-muted-foreground">
             Builds and Deploys, newest first.
           </p>
         </div>
@@ -375,17 +375,17 @@ export function Overview({
               <>
                 <Eyebrow>{entry.eyebrow}</Eyebrow>
                 <div className="mt-1 flex flex-wrap items-center gap-3">
-                  <h3 className="text-title font-semibold tracking-tight">
+                  <h3 className="text-lg font-semibold tracking-tight">
                     {entry.title}
                   </h3>
                   <Badge tone={entry.tone}>{entry.status}</Badge>
                   <Timestamp
                     at={entry.at}
                     when={entry.when}
-                    className="text-caption font-mono text-muted-foreground"
+                    className="text-xs font-mono text-muted-foreground"
                   />
                 </div>
-                <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
                   {entry.summary}
                 </p>
                 <DefinitionGrid entries={entry.facts} />
@@ -462,7 +462,7 @@ function Serving({
               href={href}
               target="_blank"
               rel="noreferrer noopener"
-              className="truncate font-mono text-body text-primary underline-offset-2 hover:underline"
+              className="truncate font-mono text-sm text-primary underline-offset-2 hover:underline"
             >
               {app?.url}
             </a>
@@ -521,8 +521,8 @@ function Serving({
   return (
     <section aria-label="Serving" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-3">
-        <h2 className="text-title font-semibold tracking-tight">Serving</h2>
-        <p className="text-caption text-muted-foreground">
+        <h2 className="text-lg font-semibold tracking-tight">Serving</h2>
+        <p className="text-xs text-muted-foreground">
           The release each Component is meant to be running.
         </p>
       </div>
@@ -615,7 +615,9 @@ function StandingState({
         target.configured ? (
           target.status
         ) : (
-          <span className="text-warning">never connected</span>
+          <span className="text-amber-600 dark:text-amber-400">
+            never connected
+          </span>
         ),
     },
     {
@@ -639,11 +641,11 @@ function StandingState({
     <section aria-label="Standing state" className="grid gap-4 lg:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-baseline gap-3">
-          <h2 className="text-title font-semibold tracking-tight">Apps</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Apps</h2>
           <button
             type="button"
             onClick={() => onNavigate('/apps')}
-            className="text-caption text-muted-foreground hover:text-foreground"
+            className="text-xs text-muted-foreground hover:text-foreground"
           >
             All Apps
           </button>
@@ -663,12 +665,12 @@ function StandingState({
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-baseline gap-3">
-          <h2 className="text-title font-semibold tracking-tight">Targets</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Targets</h2>
           {isAdmin && (
             <button
               type="button"
               onClick={() => onNavigate('/settings/connections')}
-              className="text-caption text-muted-foreground hover:text-foreground"
+              className="text-xs text-muted-foreground hover:text-foreground"
             >
               Connections
             </button>

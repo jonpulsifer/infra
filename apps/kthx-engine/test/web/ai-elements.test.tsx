@@ -268,6 +268,7 @@ describe('shadcn AI Elements', () => {
     );
 
     expect(html).toContain('data-slot="checkpoint"');
+    expect(html).toContain('data-slot="marker-content"');
     expect(html).toContain('Sandbox checkpoint');
     expect(html).toContain('aria-label="Model"');
     expect(html).toContain('claude-4');

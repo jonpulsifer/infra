@@ -19,8 +19,8 @@ export function toneFor(phase: DeployPhase, faulty: boolean) {
 }
 
 const DOT = {
-  success: 'text-success',
-  warning: 'text-warning',
+  success: 'text-emerald-600 dark:text-emerald-400',
+  warning: 'text-amber-600 dark:text-amber-400',
   destructive: 'text-destructive',
 } as const satisfies Record<ReturnType<typeof toneFor>, string>;
 
@@ -291,7 +291,9 @@ export function BlameChip({ blame }: { blame: Blame | null }) {
       className={cn(
         'rounded-sm border px-1.5 py-1',
         'text-[10.5px] font-semibold uppercase leading-none tracking-[0.07em]',
-        blame === 'developer' ? 'text-warning' : 'text-accent-foreground',
+        blame === 'developer'
+          ? 'text-amber-600 dark:text-amber-400'
+          : 'text-accent-foreground',
       )}
     >
       {blame}
@@ -300,10 +302,15 @@ export function BlameChip({ blame }: { blame: Blame | null }) {
 }
 
 const STATUS = {
-  done: { icon: Check, tone: 'text-success', word: 'done', spin: false },
+  done: {
+    icon: Check,
+    tone: 'text-emerald-600 dark:text-emerald-400',
+    word: 'done',
+    spin: false,
+  },
   running: {
     icon: Loader2,
-    tone: 'text-warning',
+    tone: 'text-amber-600 dark:text-amber-400',
     word: 'running',
     spin: true,
   },

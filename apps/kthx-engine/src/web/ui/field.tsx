@@ -1,57 +1,10 @@
-import { Root as LabelRoot } from '@radix-ui/react-label';
 import type { ComponentProps, ReactNode } from 'react';
+import { Input } from './input.tsx';
+import { Label } from './label.tsx';
+import { Textarea } from './textarea.tsx';
 import { cn } from './utils.ts';
 
-export function Label({
-  className,
-  ...props
-}: ComponentProps<typeof LabelRoot>) {
-  return (
-    <LabelRoot
-      data-slot="label"
-      className={cn(
-        'text-xs font-medium text-foreground',
-        'select-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50',
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function Input({ className, ...props }: ComponentProps<'input'>) {
-  return (
-    <input
-      data-slot="input"
-      className={cn(
-        'h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1 shadow-xs',
-        'font-mono text-body text-foreground transition-[color,box-shadow]',
-        'placeholder:text-muted-foreground',
-        'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {
-  return (
-    <textarea
-      data-slot="textarea"
-      className={cn(
-        'flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-background px-3 py-2 shadow-xs',
-        'text-ui text-foreground transition-[color,box-shadow]',
-        'placeholder:text-muted-foreground',
-        'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        className,
-      )}
-      {...props}
-    />
-  );
-}
+export { Input, Label, Textarea };
 
 export function Field({
   name,
@@ -77,7 +30,6 @@ export function Field({
           name={name}
           aria-invalid={issue ? true : undefined}
           aria-describedby={issue ? `${name}-issue` : undefined}
-          className={issue ? 'border-destructive' : undefined}
           {...props}
         />
       )}

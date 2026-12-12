@@ -27,12 +27,12 @@ export function DiagnosisPanel({
 
   return (
     <Card className="overflow-hidden border-destructive/60">
-      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-destructive-soft px-3.5 py-3">
+      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-destructive/10 px-3.5 py-3">
         <Badge tone="destructive" className="font-mono">
           {diagnosis.reason}
         </Badge>
         <BlameChip blame={diagnosis.blame} />
-        <span className="text-[12.5px] text-subtle">
+        <span className="text-[12.5px] text-muted-foreground">
           {reasonCovers(diagnosis.reason)}
         </span>
       </CardHeader>
@@ -86,17 +86,20 @@ export function DriftPanel({
   const refused = drift.detail !== null;
 
   return (
-    <Card className="overflow-hidden border-warning/40">
-      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-warning-soft px-3.5 py-3">
+    <Card className="overflow-hidden border-amber-500/40">
+      <CardHeader className="flex flex-row flex-wrap items-center gap-2.5 bg-amber-500/10 px-3.5 py-3">
         <Badge tone="warning" className="font-mono">
           DRIFTED
         </Badge>
-        <span className="text-[12.5px] text-subtle">
+        <span className="text-[12.5px] text-muted-foreground">
           {refused
             ? 'the platform is refusing to apply this release'
             : 'what is running is not what this release asked for'}
         </span>
-        <span className="ml-auto text-[12.5px] text-subtle" title={drift.at}>
+        <span
+          className="ml-auto text-[12.5px] text-muted-foreground"
+          title={drift.at}
+        >
           since {drift.since}
         </span>
       </CardHeader>

@@ -311,11 +311,11 @@ export function Topology({
                 <Node key={node.id} node={node} onPoint={setPointed}>
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <Globe aria-hidden="true" className="size-3.5" />
-                    <span className="font-mono text-micro uppercase tracking-eyebrow">
+                    <span className="font-mono text-[11px] uppercase tracking-wider">
                       ingress
                     </span>
                   </span>
-                  <span className="text-body font-semibold">Internet</span>
+                  <span className="text-sm font-semibold">Internet</span>
                 </Node>
               );
             }
@@ -333,17 +333,17 @@ export function Topology({
                     : {})}
                 >
                   <span className="flex items-center gap-2">
-                    <span className="font-mono text-micro uppercase tracking-eyebrow text-muted-foreground">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                       {component.kind}
                     </span>
                     <span className="ml-auto">
                       <PhaseDot phase={component.phase} />
                     </span>
                   </span>
-                  <span className="truncate text-ui font-semibold tracking-tight">
+                  <span className="truncate text-sm font-semibold tracking-tight">
                     {component.name}
                   </span>
-                  <span className="truncate font-mono text-caption text-muted-foreground">
+                  <span className="truncate font-mono text-xs text-muted-foreground">
                     {component.target ?? 'unplaced'}
                   </span>
                 </Node>
@@ -365,14 +365,14 @@ export function Topology({
               >
                 <span className="flex items-center gap-2 text-muted-foreground">
                   <Database aria-hidden="true" className="size-3.5" />
-                  <span className="font-mono text-micro uppercase tracking-eyebrow">
+                  <span className="font-mono text-[11px] uppercase tracking-wider">
                     {datastore.provenance}
                   </span>
                 </span>
-                <span className="truncate text-body font-semibold">
+                <span className="truncate text-sm font-semibold">
                   {datastore.name}
                 </span>
-                <span className="font-mono text-caption text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {datastore.engine}
                 </span>
               </Node>
@@ -382,11 +382,11 @@ export function Topology({
       </div>
 
       {children ? (
-        <div className="border-t border-border-soft px-6 py-4">{children}</div>
+        <div className="border-t border-border px-6 py-4">{children}</div>
       ) : null}
 
       {datastores.some((datastore) => datastore.provenance === 'external') ? (
-        <p className="flex items-center gap-2 border-t border-border-soft px-6 py-3 text-caption text-muted-foreground">
+        <p className="flex items-center gap-2 border-t border-border px-6 py-3 text-xs text-muted-foreground">
           <span
             aria-hidden="true"
             className="inline-block w-6 border-t border-dashed border-muted-foreground"

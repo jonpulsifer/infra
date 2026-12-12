@@ -132,7 +132,10 @@ export function CredentialSettingsView({
 
       <Card>
         <CardHeader>
-          <KeyRound aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+          <KeyRound
+            aria-hidden="true"
+            className="mt-0.5 size-4 text-muted-foreground"
+          />
           <div>
             <CardTitle>Passkeys</CardTitle>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -204,11 +207,14 @@ export function CredentialSettingsView({
       <Card>
         <CardHeader>
           {settings.gatewayLinked ? (
-            <Link aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+            <Link
+              aria-hidden="true"
+              className="mt-0.5 size-4 text-muted-foreground"
+            />
           ) : (
             <Link2Off
               aria-hidden="true"
-              className="mt-0.5 size-4 text-subtle"
+              className="mt-0.5 size-4 text-muted-foreground"
             />
           )}
           <div>

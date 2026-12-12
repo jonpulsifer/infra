@@ -109,7 +109,7 @@ export function Breadcrumbs({
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-1.5 font-mono text-micro font-bold tracking-eyebrow text-muted-foreground">
+      <ol className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-muted-foreground">
         <li className="shrink-0">{WORDMARK} /</li>
         {crumbs.map((crumb, index) => (
           <li key={crumb.label} className="flex min-w-0 items-center gap-1.5">
