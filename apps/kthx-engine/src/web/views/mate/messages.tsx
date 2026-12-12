@@ -393,9 +393,11 @@ function UserBubble({
   return (
     <AIMessage from="user">
       <MessageContent from="user">
-        {(showAuthor || isNote || message.authorName) && speaker && (
+        {((showAuthor && speaker) || isNote) && (
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">{speaker}</span>
+            {showAuthor && speaker && (
+              <span className="font-semibold text-foreground">{speaker}</span>
+            )}
             {isNote && <Badge tone="idle">Note</Badge>}
           </div>
         )}
@@ -445,7 +447,7 @@ function AssistantTurn({
   readonly onOpenArtifact?: (site: string) => void;
 }) {
   return (
-    <AIMessage from="assistant" className="max-w-3xl">
+    <AIMessage from="assistant" className="max-w-3xl flex-col">
       <ToolActivity tools={tools} live={status !== null} />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
@@ -571,6 +573,7 @@ export function MessageList({
   artifacts,
   onOpenArtifact,
   shared = false,
+  viewerId,
   onRetry,
 }: {
   readonly queued?: boolean;
@@ -582,6 +585,7 @@ export function MessageList({
   readonly onOpenArtifact?: (site: string) => void;
   readonly onRetry?: () => void;
   readonly shared?: boolean;
+  readonly viewerId?: string;
 }) {
   const { messages, turn, awaiting, notice } = view;
 
@@ -617,7 +621,12 @@ export function MessageList({
               <UserBubble
                 message={message}
                 threadId={threadId}
-                showAuthor={shared}
+                showAuthor={
+                  (message.authorId ?? message.author) !== viewerId &&
+                  (shared ||
+                    Boolean(message.authorName) ||
+                    message.kind === 'note')
+                }
               />
             </ConversationItem>
           );

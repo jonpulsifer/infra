@@ -984,52 +984,50 @@ function MateWorkspace({
                         ? `Start a session in #${targetSpace}…`
                         : 'Ask anything…'
                     }
-                    toolbarLeft={
-                      (me.models?.length ?? 0) > 0 ? (
-                        <>
-                          <OptionSelector
-                            label="Model"
-                            searchable
-                            value={selectedModel}
-                            icon={
-                              <Cpu
-                                aria-hidden="true"
-                                className="size-3.5 text-muted-foreground"
-                              />
-                            }
-                            options={
-                              me.models?.map((m) => ({
-                                value: m,
-                                label: m.slice(m.indexOf('/') + 1),
-                                meta: m.split('/')[0],
-                              })) ?? []
-                            }
-                            onValueChange={(value) => {
-                              setModel(value);
-                              setEffort('');
-                            }}
-                          />
-                          {efforts.length > 0 && (
-                            <OptionSelector
-                              label="Effort"
-                              value={selectedEffort}
-                              options={[
-                                { value: '', label: 'Default' },
-                                ...efforts.map((level) => ({
-                                  value: level,
-                                  label: level,
-                                })),
-                              ]}
-                              onValueChange={setEffort}
-                            />
-                          )}
-                        </>
-                      ) : null
-                    }
                     onSend={handleSend}
                     onStop={() => void handleStop()}
                     onError={showFlash}
                   />
+                  {(me.models?.length ?? 0) > 0 && (
+                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
+                      <OptionSelector
+                        label="Model"
+                        searchable
+                        value={selectedModel}
+                        icon={
+                          <Cpu
+                            aria-hidden="true"
+                            className="size-3.5 text-muted-foreground"
+                          />
+                        }
+                        options={
+                          me.models?.map((m) => ({
+                            value: m,
+                            label: m.slice(m.indexOf('/') + 1),
+                            meta: m.split('/')[0],
+                          })) ?? []
+                        }
+                        onValueChange={(value) => {
+                          setModel(value);
+                          setEffort('');
+                        }}
+                      />
+                      {efforts.length > 0 && (
+                        <OptionSelector
+                          label="Effort"
+                          value={selectedEffort}
+                          options={[
+                            { value: '', label: 'Default' },
+                            ...efforts.map((level) => ({
+                              value: level,
+                              label: level,
+                            })),
+                          ]}
+                          onValueChange={setEffort}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1057,6 +1055,7 @@ function MateWorkspace({
                     </ConversationItem>
                   )}
                   <MessageList
+                    viewerId={me.person.id}
                     onRetry={
                       canDrive &&
                       !busy &&
