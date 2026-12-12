@@ -1,6 +1,7 @@
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import { type Clock, systemClock } from './clock.ts';
+import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
@@ -11,12 +12,43 @@ export interface MateSettings {
   readonly dreamsEnabled: boolean;
   readonly dreamMemory: string;
   readonly chatgptPausedUntil: number | null;
+  readonly maxTurnsPerThread: number | null;
+  readonly maxTurnsPerDay: number | null;
+  readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
+  readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
 }
 
 export type SettingKey = keyof MateSettings;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
+const PositiveLimitSchema = z.number().int().min(1).max(100_000).nullable();
+const DailyLimitSchema = z.number().int().min(0).max(100_000).nullable();
+const PrincipalLimitOverrideSchema = z.strictObject({
+  superAdmin: z.boolean().optional(),
+  unlimited: z.boolean().optional(),
+  dailyTurns: DailyLimitSchema.optional(),
+  turnsPerThread: PositiveLimitSchema.optional(),
+});
+const ProfileLimitOverrideSchema = z.strictObject({
+  turnsPerThread: PositiveLimitSchema.optional(),
+  turnsPerDay: DailyLimitSchema.optional(),
+});
+const PrincipalLimitsMapSchema = z.record(
+  z.string(),
+  PrincipalLimitOverrideSchema,
+);
+const ProfileLimitsMapSchema = z.record(z.string(), ProfileLimitOverrideSchema);
+
+export const DEFAULT_LIMIT_SETTINGS = {
+  maxTurnsPerThread: 30,
+  maxTurnsPerDay: 120,
+  principalLimits: {},
+  profileLimits: {},
+} as const satisfies Pick<
+  MateSettings,
+  'maxTurnsPerThread' | 'maxTurnsPerDay' | 'principalLimits' | 'profileLimits'
+>;
 
 const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   voiceTranscripts: z.boolean(),
@@ -25,6 +57,10 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
   dreamsEnabled: z.boolean(),
   dreamMemory: DreamMemorySchema,
   chatgptPausedUntil: z.number().int().positive().nullable(),
+  maxTurnsPerThread: PositiveLimitSchema,
+  maxTurnsPerDay: DailyLimitSchema,
+  principalLimits: PrincipalLimitsMapSchema,
+  profileLimits: ProfileLimitsMapSchema,
 };
 
 export const EditableSettingsSchema = z.strictObject({
@@ -33,6 +69,10 @@ export const EditableSettingsSchema = z.strictObject({
   custodianEnabled: z.boolean().optional(),
   dreamsEnabled: z.boolean().optional(),
   dreamMemory: DreamMemorySchema.optional(),
+  maxTurnsPerThread: PositiveLimitSchema.optional(),
+  maxTurnsPerDay: DailyLimitSchema.optional(),
+  principalLimits: PrincipalLimitsMapSchema.optional(),
+  profileLimits: ProfileLimitsMapSchema.optional(),
 });
 
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;

@@ -5,9 +5,21 @@ import {
   PAUSE_DEFAULT_MINUTES,
   PAUSE_MAX_MINUTES,
 } from './chatgpt.ts';
+import type { Clock } from './clock.ts';
+import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
+import {
+  cleanPrincipalOverrides,
+  cleanProfileOverrides,
+  type PrincipalLimitOverride,
+  type ProfileLimitOverride,
+  resolvePrincipalLimits,
+} from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
+import { type Mode, PROFILES } from './profiles.ts';
 import type { EditableSettings, RuntimeSettings } from './settings.ts';
+import type { ThreadStore } from './thread-store.ts';
+import { utcDay } from './threads.ts';
 import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
@@ -17,6 +29,32 @@ export class AdminError extends Error {
   ) {
     super(message);
   }
+}
+
+export interface PrincipalLimitOverview {
+  readonly id: string;
+  readonly name: string;
+  readonly logins: readonly string[];
+  readonly profile: string;
+  readonly admin: boolean;
+  readonly superAdmin: boolean;
+  readonly defaultSuperAdmin: boolean;
+  readonly unlimited: boolean;
+  readonly defaultDailyTurns: number;
+  readonly dailyTurns: number | null;
+  readonly turnsPerThread: number | null;
+  readonly turnsToday: number;
+  readonly override: PrincipalLimitOverride | null;
+}
+
+export interface ProfileLimitOverview {
+  readonly id: string;
+  readonly mode: Mode;
+  readonly defaultTurnsPerThread: number | null;
+  readonly defaultTurnsPerDay: number | null;
+  readonly turnsPerThread: number | null;
+  readonly turnsPerDay: number | null;
+  readonly override: ProfileLimitOverride | null;
 }
 
 export interface AdminOverview {
@@ -35,6 +73,14 @@ export interface AdminOverview {
     readonly custodianEnabled: boolean;
     readonly dreamsEnabled: boolean;
     readonly dreamMemory: string;
+    readonly maxTurnsPerThread: number | null;
+    readonly maxTurnsPerDay: number | null;
+    readonly defaultMaxTurnsPerThread: number;
+    readonly defaultMaxTurnsPerDay: number;
+  };
+  readonly limits: {
+    readonly principals: readonly PrincipalLimitOverview[];
+    readonly profiles: readonly ProfileLimitOverview[];
   };
   readonly channels: {
     readonly web: {
@@ -83,6 +129,7 @@ export interface AdminOverview {
 
 export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
+  isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
   startCodexLogin(): Promise<ChatgptSnapshot>;
   cancelCodexLogin(): Promise<ChatgptSnapshot>;
@@ -113,6 +160,8 @@ export interface AdminControlDeps {
   readonly config: Config;
   readonly people: People;
   readonly settings: RuntimeSettings;
+  readonly rows?: Pick<ThreadStore, 'personTurns'>;
+  readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
   readonly opencodeModels: readonly string[];
   readonly storeUp: () => boolean;
@@ -156,12 +205,67 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     return deps.chatgpt;
   };
 
+  const clock = deps.clock ?? systemClock;
+  const isSuperAdmin = (person: PersonEntry): boolean =>
+    resolvePrincipalLimits(person, deps.settings.get()).superAdmin;
+  const adminCheck = (person: PersonEntry): boolean =>
+    isAdmin(person, deps.people, owners) || isSuperAdmin(person);
+
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
     const keyReadable = await deps.keyReadable().catch(() => false);
     const custodianSurface = deps.custodianSurface();
     const dreamsSurface = deps.dreamsSurface();
+    const day = utcDay(clock.now());
+    const principals: PrincipalLimitOverview[] = await Promise.all(
+      deps.people.list().map(async (person) => {
+        const effective = resolvePrincipalLimits(person, current);
+        const turnsToday = deps.rows
+          ? await deps.rows.personTurns(person.id, day).catch(() => 0)
+          : 0;
+        return {
+          id: person.id,
+          name: person.name,
+          logins: person.logins,
+          profile: person.profile,
+          admin: adminCheck(person),
+          superAdmin: effective.superAdmin,
+          defaultSuperAdmin: effective.defaultSuperAdmin,
+          unlimited: effective.unlimited,
+          defaultDailyTurns: person.dailyTurns,
+          dailyTurns: effective.dailyTurns,
+          turnsPerThread: effective.turnsPerThread,
+          turnsToday,
+          override: effective.override,
+        };
+      }),
+    );
+    const profiles: ProfileLimitOverview[] = [...PROFILES.values()].map(
+      (profile) => {
+        const raw = current.profileLimits[profile.id];
+        const cleaned =
+          raw &&
+          (raw.turnsPerThread !== undefined || raw.turnsPerDay !== undefined)
+            ? raw
+            : null;
+        return {
+          id: profile.id,
+          mode: profile.mode,
+          defaultTurnsPerThread: profile.budget.turnsPerThread,
+          defaultTurnsPerDay: profile.budget.turnsPerDay,
+          turnsPerThread:
+            cleaned && cleaned.turnsPerThread !== undefined
+              ? cleaned.turnsPerThread
+              : profile.budget.turnsPerThread,
+          turnsPerDay:
+            cleaned && cleaned.turnsPerDay !== undefined
+              ? cleaned.turnsPerDay
+              : profile.budget.turnsPerDay,
+          override: cleaned,
+        };
+      },
+    );
     return {
       providers: {
         codex:
@@ -180,6 +284,14 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         custodianEnabled: current.custodianEnabled,
         dreamsEnabled: current.dreamsEnabled,
         dreamMemory: current.dreamMemory,
+        maxTurnsPerThread: current.maxTurnsPerThread,
+        maxTurnsPerDay: current.maxTurnsPerDay,
+        defaultMaxTurnsPerThread: deps.config.maxTurnsPerThread,
+        defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,
+      },
+      limits: {
+        principals,
+        profiles,
       },
       channels: {
         web: {
@@ -231,7 +343,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   };
 
   return {
-    isAdmin: (person) => isAdmin(person, deps.people, owners),
+    isAdmin: adminCheck,
+    isSuperAdmin,
     overview,
     async startCodexLogin() {
       try {
@@ -285,13 +398,34 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           'mate cannot save settings while its memory is unreachable',
         );
       }
-      const normalized: EditableSettings =
-        patch.voicePrompt !== undefined
+      let principalLimits = patch.principalLimits;
+      if (principalLimits !== undefined) {
+        for (const id of Object.keys(principalLimits)) {
+          if (!deps.people.get(id)) {
+            throw new AdminError(400, `unknown person id: ${id}`);
+          }
+        }
+        principalLimits = cleanPrincipalOverrides(principalLimits);
+      }
+      let profileLimits = patch.profileLimits;
+      if (profileLimits !== undefined) {
+        for (const id of Object.keys(profileLimits)) {
+          if (!PROFILES.has(id)) {
+            throw new AdminError(400, `unknown profile id: ${id}`);
+          }
+        }
+        profileLimits = cleanProfileOverrides(profileLimits);
+      }
+      const normalized: EditableSettings = {
+        ...patch,
+        ...(patch.voicePrompt !== undefined
           ? {
-              ...patch,
               voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
             }
-          : patch;
+          : {}),
+        ...(principalLimits !== undefined ? { principalLimits } : {}),
+        ...(profileLimits !== undefined ? { profileLimits } : {}),
+      };
       const next = await deps.settings.update(normalized);
       if (patch.voiceTranscripts !== undefined) {
         deps.setVoiceTranscripts(next.voiceTranscripts);

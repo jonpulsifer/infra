@@ -33,6 +33,7 @@ const PersonSchema = z.strictObject({
     .regex(/^U[A-Z0-9]+$/)
     .optional(),
   admin: z.boolean().optional(),
+  superAdmin: z.boolean().optional(),
   dailyTurns: z.number().int().min(0),
 });
 
@@ -46,6 +47,7 @@ export interface PersonEntry extends Person {
   readonly discordId?: string;
   readonly slackId?: string;
   readonly admin?: boolean;
+  readonly superAdmin?: boolean;
 }
 
 export class People {
@@ -183,6 +185,7 @@ export function isAdmin(
   people: People,
   owners?: AdminOwners,
 ): boolean {
+  if (person.superAdmin === true) return true;
   if (person.admin !== undefined) return person.admin;
   const all = people.list();
   if (all.some((entry) => entry.admin === true)) return false;

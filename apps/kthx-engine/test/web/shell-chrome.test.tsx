@@ -297,6 +297,17 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(shell('/')).toContain('New chat');
     expect(shell('/')).toContain('aria-labelledby="rail-group-sessions"');
   });
+
+  test('renders unlimited usage cleanly without warning cap tone', () => {
+    const markup = shell('/mate', [], OPERATOR, sessions, {
+      turnsToday: 380,
+      dailyTurns: null,
+      unlimited: true,
+      fallback: false,
+    });
+    expect(markup).toContain('380 turns today (unlimited)');
+    expect(markup).not.toContain('text-status-failed');
+  });
 });
 
 describe('the footer says what is running', () => {

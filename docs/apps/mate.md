@@ -27,6 +27,7 @@ To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack'
 Open **Settings** in the web sidebar to manage preferences and administration:
 
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.
+- **Limits** (admins): session defaults (turns per thread and 24-hour global interactive turns), per-principal super-admin/unlimited flags and daily/thread overrides, and per-profile turn budgets (persisted in `mate-db`). Principals carrying `jonathan@pulsifer.ca` (and `operator` passkey sessions through `kthx-proxy`) default to super-admin with no turn limits.
 - **Connections** (admins): OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Rowbutt in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Rowbutt model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
 - **Controls** (admins): toggles for daily custodian, nightly dreams, and Discord voice transcript copying, plus editors for shared memory and the realtime voice persona (persisted in `mate-db`), and manual **Run now** triggers for automation jobs.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database, GitHub App, MCP servers, and concurrency limits.

@@ -267,7 +267,7 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 `mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_dreams` holds each night's dream, with its thread and the window it read. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
 
-`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `custodianEnabled`, `dreamsEnabled`, `dreamMemory`, `chatgptPausedUntil`). mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
+`mate_credentials` holds the ChatGPT sign-in, and mate is its only writer. A credential that mate cannot save stays in memory, and mate retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `voicePrompt`, `custodianEnabled`, `dreamsEnabled`, `dreamMemory`, `chatgptPausedUntil`, `maxTurnsPerThread`, `maxTurnsPerDay`, `principalLimits`, `profileLimits`). mate keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
 
 If the store is down, mate stays connected and tells each thread that it cannot reach its memory.
 

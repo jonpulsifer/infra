@@ -27,10 +27,15 @@ import type {
   CodexSnapshot,
   EditableAdminSettings,
   Me,
+  PrincipalLimitEntry,
+  PrincipalLimitOverride,
+  ProfileLimitEntry,
+  ProfileLimitOverride,
 } from './lib/types.ts';
 
 export type MateSettingsTab =
   | 'general'
+  | 'limits'
   | 'connections'
   | 'controls'
   | 'channels';
@@ -182,6 +187,7 @@ export function MateSettingsPanel({
     { id: 'general', label: 'General' },
     ...(adminAllowed
       ? [
+          { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
           { id: 'channels' as const, label: 'Channels' },
@@ -197,7 +203,7 @@ export function MateSettingsPanel({
           <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {adminAllowed
-              ? 'Personal response instructions, model routing, and household automation.'
+              ? 'Personal response instructions, session and principal limits, model routing, and household automation.'
               : 'Personal response instructions and daily allowance.'}
           </p>
         </div>
@@ -218,7 +224,14 @@ export function MateSettingsPanel({
         onSelect={(id) => setRequestedTab(id as MateSettingsTab)}
       />
 
-      {tab === 'general' && <GeneralTab me={me} drafts={drafts} />}
+      {tab === 'general' && (
+        <GeneralTab
+          me={me}
+          drafts={drafts}
+          canManageLimits={adminAllowed}
+          onManageLimits={() => setRequestedTab('limits')}
+        />
+      )}
 
       {tab !== 'general' && adminAllowed && (
         <div className="space-y-4">
@@ -233,6 +246,15 @@ export function MateSettingsPanel({
             <p className="text-sm text-muted-foreground">
               Loading admin status…
             </p>
+          )}
+          {overview && tab === 'limits' && (
+            <LimitsTab
+              overview={overview}
+              onOverviewChange={(next) => {
+                setOverview(next);
+                void loadMe();
+              }}
+            />
           )}
           {overview && tab === 'connections' && (
             <ConnectionsTab
@@ -262,9 +284,13 @@ export function MateSettingsPanel({
 function GeneralTab({
   me,
   drafts,
+  canManageLimits,
+  onManageLimits,
 }: {
   readonly me: Me;
   readonly drafts: Drafts;
+  readonly canManageLimits: boolean;
+  readonly onManageLimits: () => void;
 }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState(() => drafts.read('instructions') ?? '');
@@ -378,14 +404,30 @@ function GeneralTab({
       </Card>
 
       <Card>
-        <CardHeader className="items-center justify-between">
+        <CardHeader className="items-center justify-between gap-2">
           <div>
             <CardTitle>Account</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Authenticated via household Tailscale identity.
+              Authenticated via household Tailscale identity or passkey session.
             </p>
           </div>
-          {me.person.admin && <Badge tone="success">Admin</Badge>}
+          <div className="flex flex-wrap items-center gap-2">
+            {me.person.superAdmin ? (
+              <Badge tone="success">Super-admin</Badge>
+            ) : (
+              me.person.admin && <Badge tone="success">Admin</Badge>
+            )}
+            {canManageLimits && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onManageLimits}
+              >
+                Manage limits
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -401,13 +443,29 @@ function GeneralTab({
               </dt>
               <dd className="mt-0.5 font-mono text-sm">{me.person.profile}</dd>
             </div>
-            {me.dailyTurns !== undefined && me.turnsToday !== undefined && (
+            {me.turnsToday !== undefined && (
               <div>
                 <dt className="font-mono text-caption uppercase text-muted-foreground">
                   Turns today (UTC)
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm">
-                  {me.turnsToday} / {me.dailyTurns}
+                  {me.unlimited || me.dailyTurns === null
+                    ? `${me.turnsToday} · Unlimited`
+                    : me.dailyTurns !== undefined
+                      ? `${me.turnsToday} / ${me.dailyTurns}`
+                      : `${me.turnsToday}`}
+                </dd>
+              </div>
+            )}
+            {me.turnsPerThread !== undefined && (
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Turns per thread
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm">
+                  {me.unlimited || me.turnsPerThread === null
+                    ? 'Unlimited'
+                    : me.turnsPerThread}
                 </dd>
               </div>
             )}
@@ -420,6 +478,848 @@ function GeneralTab({
               </dd>
             </div>
           </dl>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+type PrincipalDraft = {
+  superAdmin: boolean;
+  unlimited: boolean;
+  dailyTurns: string;
+  turnsPerThread: string;
+};
+
+type ProfileDraft = {
+  turnsPerThread: string;
+  turnsPerDay: string;
+};
+
+const LIMIT_MAX = 100_000;
+
+function parseLimitField(
+  raw: string,
+  min: number,
+  label: string,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: `${label} must be a whole number or blank.` };
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < min || value > LIMIT_MAX) {
+    return {
+      ok: false,
+      error: `${label} must be between ${min} and ${LIMIT_MAX.toLocaleString()}.`,
+    };
+  }
+  return { ok: true, value };
+}
+
+function initialPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
+  const override = entry.override;
+  const unlimited = entry.superAdmin || entry.unlimited;
+  return {
+    superAdmin: entry.superAdmin,
+    unlimited,
+    dailyTurns:
+      override?.dailyTurns !== undefined && override.dailyTurns !== null
+        ? String(override.dailyTurns)
+        : unlimited
+          ? ''
+          : entry.dailyTurns !== null
+            ? String(entry.dailyTurns)
+            : '',
+    turnsPerThread:
+      override?.turnsPerThread !== undefined && override.turnsPerThread !== null
+        ? String(override.turnsPerThread)
+        : '',
+  };
+}
+
+function defaultPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
+  return {
+    superAdmin: entry.defaultSuperAdmin,
+    unlimited: entry.defaultSuperAdmin,
+    dailyTurns: entry.defaultSuperAdmin ? '' : String(entry.defaultDailyTurns),
+    turnsPerThread: '',
+  };
+}
+
+function buildPrincipalMap(
+  entries: readonly PrincipalLimitEntry[],
+  drafts: Record<string, PrincipalDraft>,
+):
+  | { ok: true; value: Record<string, PrincipalLimitOverride> }
+  | { ok: false; error: string } {
+  const result: Record<string, PrincipalLimitOverride> = {};
+  for (const entry of entries) {
+    const draft = drafts[entry.id] ?? initialPrincipalDraft(entry);
+    const superAdmin = draft.superAdmin;
+    const unlimited = superAdmin || draft.unlimited;
+    const override: PrincipalLimitOverride = {};
+    if (superAdmin !== entry.defaultSuperAdmin) {
+      override.superAdmin = superAdmin;
+    }
+    if (!superAdmin && (unlimited || entry.defaultSuperAdmin)) {
+      if (unlimited !== entry.defaultSuperAdmin) {
+        override.unlimited = unlimited;
+      }
+    }
+    if (!unlimited) {
+      const dailyParsed = parseLimitField(
+        draft.dailyTurns,
+        0,
+        `${entry.name} daily turns`,
+      );
+      if (!dailyParsed.ok) return dailyParsed;
+      if (
+        dailyParsed.value !== null &&
+        (entry.defaultSuperAdmin ||
+          dailyParsed.value !== entry.defaultDailyTurns)
+      ) {
+        override.dailyTurns = dailyParsed.value;
+      }
+      const threadParsed = parseLimitField(
+        draft.turnsPerThread,
+        1,
+        `${entry.name} turns per thread`,
+      );
+      if (!threadParsed.ok) return threadParsed;
+      if (threadParsed.value !== null) {
+        override.turnsPerThread = threadParsed.value;
+      }
+    }
+    if (Object.keys(override).length > 0) {
+      result[entry.id] = override;
+    }
+  }
+  return { ok: true, value: result };
+}
+
+function initialProfileDraft(entry: ProfileLimitEntry): ProfileDraft {
+  return {
+    turnsPerThread:
+      entry.turnsPerThread === null ? '' : String(entry.turnsPerThread),
+    turnsPerDay: entry.turnsPerDay === null ? '' : String(entry.turnsPerDay),
+  };
+}
+
+function defaultProfileDraft(entry: ProfileLimitEntry): ProfileDraft {
+  return {
+    turnsPerThread:
+      entry.defaultTurnsPerThread === null
+        ? ''
+        : String(entry.defaultTurnsPerThread),
+    turnsPerDay:
+      entry.defaultTurnsPerDay === null ? '' : String(entry.defaultTurnsPerDay),
+  };
+}
+
+function buildProfileMap(
+  entries: readonly ProfileLimitEntry[],
+  drafts: Record<string, ProfileDraft>,
+):
+  | { ok: true; value: Record<string, ProfileLimitOverride> }
+  | { ok: false; error: string } {
+  const result: Record<string, ProfileLimitOverride> = {};
+  for (const entry of entries) {
+    const draft = drafts[entry.id] ?? initialProfileDraft(entry);
+    const threadParsed = parseLimitField(
+      draft.turnsPerThread,
+      1,
+      `${entry.id} turns per thread`,
+    );
+    if (!threadParsed.ok) return threadParsed;
+    const dayParsed = parseLimitField(
+      draft.turnsPerDay,
+      0,
+      `${entry.id} turns per day`,
+    );
+    if (!dayParsed.ok) return dayParsed;
+    const override: ProfileLimitOverride = {};
+    if (threadParsed.value !== entry.defaultTurnsPerThread) {
+      override.turnsPerThread = threadParsed.value;
+    }
+    if (dayParsed.value !== entry.defaultTurnsPerDay) {
+      override.turnsPerDay = dayParsed.value;
+    }
+    if (Object.keys(override).length > 0) {
+      result[entry.id] = override;
+    }
+  }
+  return { ok: true, value: result };
+}
+
+function isPrincipalCustomized(
+  entry: PrincipalLimitEntry,
+  draft: PrincipalDraft,
+): boolean {
+  const base = defaultPrincipalDraft(entry);
+  return (
+    draft.superAdmin !== base.superAdmin ||
+    draft.unlimited !== base.unlimited ||
+    draft.dailyTurns.trim() !== base.dailyTurns ||
+    draft.turnsPerThread.trim() !== base.turnsPerThread
+  );
+}
+
+function isProfileCustomized(
+  entry: ProfileLimitEntry,
+  draft: ProfileDraft,
+): boolean {
+  const base = defaultProfileDraft(entry);
+  return (
+    draft.turnsPerThread.trim() !== base.turnsPerThread ||
+    draft.turnsPerDay.trim() !== base.turnsPerDay
+  );
+}
+
+function LimitsTab({
+  overview,
+  onOverviewChange,
+}: {
+  readonly overview: AdminOverview;
+  onOverviewChange(next: AdminOverview): void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const savedThreadCap =
+    overview.settings.maxTurnsPerThread === null ||
+    overview.settings.maxTurnsPerThread === undefined
+      ? ''
+      : String(overview.settings.maxTurnsPerThread);
+  const savedDayCap =
+    overview.settings.maxTurnsPerDay === null ||
+    overview.settings.maxTurnsPerDay === undefined
+      ? ''
+      : String(overview.settings.maxTurnsPerDay);
+
+  const [sessionThreadDraft, setSessionThreadDraft] = useState<string | null>(
+    null,
+  );
+  const [sessionDayDraft, setSessionDayDraft] = useState<string | null>(null);
+  const [principalDrafts, setPrincipalDrafts] = useState<Record<
+    string,
+    PrincipalDraft
+  > | null>(null);
+  const [profileDrafts, setProfileDrafts] = useState<Record<
+    string,
+    ProfileDraft
+  > | null>(null);
+
+  const sessionThreadValue = sessionThreadDraft ?? savedThreadCap;
+  const sessionDayValue = sessionDayDraft ?? savedDayCap;
+  const principals = overview.limits?.principals ?? [];
+  const profiles = overview.limits?.profiles ?? [];
+
+  const activePrincipals = useMemo(() => {
+    const base = Object.fromEntries(
+      principals.map((entry) => [entry.id, initialPrincipalDraft(entry)]),
+    );
+    return principalDrafts ? { ...base, ...principalDrafts } : base;
+  }, [principals, principalDrafts]);
+
+  const activeProfiles = useMemo(() => {
+    const base = Object.fromEntries(
+      profiles.map((entry) => [entry.id, initialProfileDraft(entry)]),
+    );
+    return profileDrafts ? { ...base, ...profileDrafts } : base;
+  }, [profiles, profileDrafts]);
+
+  const sessionDirty =
+    sessionThreadValue.trim() !== savedThreadCap ||
+    sessionDayValue.trim() !== savedDayCap;
+
+  const principalsDirty = principals.some((entry) => {
+    const draft = activePrincipals[entry.id];
+    const saved = initialPrincipalDraft(entry);
+    return (
+      draft !== undefined &&
+      (draft.superAdmin !== saved.superAdmin ||
+        draft.unlimited !== saved.unlimited ||
+        draft.dailyTurns.trim() !== saved.dailyTurns ||
+        draft.turnsPerThread.trim() !== saved.turnsPerThread)
+    );
+  });
+
+  const profilesDirty = profiles.some((entry) => {
+    const draft = activeProfiles[entry.id];
+    const saved = initialProfileDraft(entry);
+    return (
+      draft !== undefined &&
+      (draft.turnsPerThread.trim() !== saved.turnsPerThread ||
+        draft.turnsPerDay.trim() !== saved.turnsPerDay)
+    );
+  });
+
+  async function savePatch(
+    patch: EditableAdminSettings,
+    label: string,
+    successMessage: string,
+  ) {
+    setBusy(label);
+    setError('');
+    setMessage('');
+    try {
+      const next = await api.updateAdminSettings(patch);
+      onOverviewChange(next);
+      if (label === 'session') {
+        setSessionThreadDraft(null);
+        setSessionDayDraft(null);
+      } else if (label === 'principals') {
+        setPrincipalDrafts(null);
+      } else if (label === 'profiles') {
+        setProfileDrafts(null);
+      }
+      setMessage(successMessage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function submitSessionLimits() {
+    const threadParsed = parseLimitField(
+      sessionThreadValue,
+      1,
+      'Turns per thread',
+    );
+    if (!threadParsed.ok) {
+      setError(threadParsed.error);
+      return;
+    }
+    const dayParsed = parseLimitField(
+      sessionDayValue,
+      0,
+      'Global daily interactive turns',
+    );
+    if (!dayParsed.ok) {
+      setError(dayParsed.error);
+      return;
+    }
+    void savePatch(
+      {
+        maxTurnsPerThread: threadParsed.value,
+        maxTurnsPerDay: dayParsed.value,
+      },
+      'session',
+      'Session limits saved.',
+    );
+  }
+
+  function submitPrincipalLimits() {
+    const built = buildPrincipalMap(principals, activePrincipals);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+    void savePatch(
+      { principalLimits: built.value },
+      'principals',
+      'Principal limits saved.',
+    );
+  }
+
+  function submitProfileLimits() {
+    const built = buildProfileMap(profiles, activeProfiles);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+    void savePatch(
+      { profileLimits: built.value },
+      'profiles',
+      'Profile limits saved.',
+    );
+  }
+
+  function updatePrincipal(id: string, patch: Partial<PrincipalDraft>) {
+    setPrincipalDrafts((prev) => {
+      const current = prev ?? activePrincipals;
+      const existing = current[id];
+      if (!existing) return prev;
+      return {
+        ...current,
+        [id]: { ...existing, ...patch },
+      };
+    });
+  }
+
+  function updateProfile(id: string, patch: Partial<ProfileDraft>) {
+    setProfileDrafts((prev) => {
+      const current = prev ?? activeProfiles;
+      const existing = current[id];
+      if (!existing) return prev;
+      return {
+        ...current,
+        [id]: { ...existing, ...patch },
+      };
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="text-sm text-success">
+          {message}
+        </p>
+      )}
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Session defaults</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Default turn limits across threads and interactive sessions. Leave a
+            field blank for unlimited.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="mate-max-turns-per-thread"
+                className="block font-mono text-caption uppercase text-muted-foreground"
+              >
+                Default turns per thread
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="mate-max-turns-per-thread"
+                  aria-label="Default turns per thread"
+                  type="number"
+                  min={1}
+                  max={LIMIT_MAX}
+                  placeholder="Unlimited"
+                  value={sessionThreadValue}
+                  disabled={busy === 'session'}
+                  onChange={(event) =>
+                    setSessionThreadDraft(event.target.value)
+                  }
+                  className="w-full rounded-sm border border-input bg-background px-3 py-1.5 font-mono text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null || sessionThreadValue === ''}
+                  onClick={() => setSessionThreadDraft('')}
+                >
+                  Unlimited
+                </Button>
+              </div>
+              {overview.settings.defaultMaxTurnsPerThread !== undefined && (
+                <p className="font-mono text-xs text-muted-foreground">
+                  Process default: {overview.settings.defaultMaxTurnsPerThread}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="mate-max-turns-per-day"
+                className="block font-mono text-caption uppercase text-muted-foreground"
+              >
+                Global interactive turns (24h rolling)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="mate-max-turns-per-day"
+                  aria-label="Global interactive turns"
+                  type="number"
+                  min={0}
+                  max={LIMIT_MAX}
+                  placeholder="Unlimited"
+                  value={sessionDayValue}
+                  disabled={busy === 'session'}
+                  onChange={(event) => setSessionDayDraft(event.target.value)}
+                  className="w-full rounded-sm border border-input bg-background px-3 py-1.5 font-mono text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null || sessionDayValue === ''}
+                  onClick={() => setSessionDayDraft('')}
+                >
+                  Unlimited
+                </Button>
+              </div>
+              {overview.settings.defaultMaxTurnsPerDay !== undefined && (
+                <p className="font-mono text-xs text-muted-foreground">
+                  Process default: {overview.settings.defaultMaxTurnsPerDay}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                busy !== null || !overview.system.storeUp || !sessionDirty
+              }
+              onClick={submitSessionLimits}
+            >
+              {busy === 'session' ? 'Saving…' : 'Save session limits'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null || !sessionDirty}
+              onClick={() => {
+                setSessionThreadDraft(null);
+                setSessionDayDraft(null);
+              }}
+            >
+              Discard edits
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Principal limits</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Per-person allowances across web, Discord, Slack, and passkey
+            sessions. Super-admins bypass all thread, profile, and daily turn
+            caps.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {principals.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No household principals registered.
+            </p>
+          ) : (
+            <div className="divide-y divide-border">
+              {principals.map((entry) => {
+                const draft =
+                  activePrincipals[entry.id] ?? initialPrincipalDraft(entry);
+                const customized = isPrincipalCustomized(entry, draft);
+                return (
+                  <div
+                    key={entry.id}
+                    className="space-y-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium">
+                            {entry.name}
+                          </span>
+                          <span className="font-mono text-xs text-muted-foreground">
+                            @{entry.id} · {entry.profile}
+                          </span>
+                          {draft.superAdmin ? (
+                            <Badge tone="success">Super-admin</Badge>
+                          ) : (
+                            entry.admin && <Badge tone="success">Admin</Badge>
+                          )}
+                          {!draft.superAdmin && draft.unlimited && (
+                            <Badge tone="accent">Unlimited</Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                          {entry.logins.join(', ')} ·{' '}
+                          {draft.unlimited || entry.dailyTurns === null
+                            ? `${entry.turnsToday} turns today (unlimited)`
+                            : `${entry.turnsToday} / ${entry.dailyTurns} turns today`}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy !== null || !customized}
+                        onClick={() =>
+                          updatePrincipal(
+                            entry.id,
+                            defaultPrincipalDraft(entry),
+                          )
+                        }
+                      >
+                        Reset
+                      </Button>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <label className="flex items-center gap-2 text-xs text-foreground">
+                        <input
+                          type="checkbox"
+                          aria-label={`${entry.name} super-admin`}
+                          checked={draft.superAdmin}
+                          disabled={busy === 'principals'}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            updatePrincipal(entry.id, {
+                              superAdmin: checked,
+                              unlimited: checked
+                                ? true
+                                : draft.unlimited && !entry.defaultSuperAdmin,
+                            });
+                          }}
+                          className="size-4 accent-primary"
+                        />
+                        Super-admin (no limits)
+                      </label>
+
+                      <label className="flex items-center gap-2 text-xs text-foreground">
+                        <input
+                          type="checkbox"
+                          aria-label={`${entry.name} unlimited`}
+                          checked={draft.superAdmin || draft.unlimited}
+                          disabled={busy === 'principals' || draft.superAdmin}
+                          onChange={(event) =>
+                            updatePrincipal(entry.id, {
+                              unlimited: event.target.checked,
+                            })
+                          }
+                          className="size-4 accent-primary"
+                        />
+                        Unlimited turns
+                      </label>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`principal-${entry.id}-daily`}
+                          className="block font-mono text-caption uppercase text-muted-foreground"
+                        >
+                          Daily turns (UTC)
+                        </label>
+                        <input
+                          id={`principal-${entry.id}-daily`}
+                          aria-label={`${entry.name} daily turns`}
+                          type="number"
+                          min={0}
+                          max={LIMIT_MAX}
+                          placeholder={
+                            draft.superAdmin || draft.unlimited
+                              ? 'Unlimited'
+                              : String(entry.defaultDailyTurns)
+                          }
+                          value={
+                            draft.superAdmin || draft.unlimited
+                              ? ''
+                              : draft.dailyTurns
+                          }
+                          disabled={
+                            busy === 'principals' ||
+                            draft.superAdmin ||
+                            draft.unlimited
+                          }
+                          onChange={(event) =>
+                            updatePrincipal(entry.id, {
+                              dailyTurns: event.target.value,
+                            })
+                          }
+                          className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`principal-${entry.id}-thread`}
+                          className="block font-mono text-caption uppercase text-muted-foreground"
+                        >
+                          Turns per thread
+                        </label>
+                        <input
+                          id={`principal-${entry.id}-thread`}
+                          aria-label={`${entry.name} turns per thread`}
+                          type="number"
+                          min={1}
+                          max={LIMIT_MAX}
+                          placeholder={
+                            draft.superAdmin || draft.unlimited
+                              ? 'Unlimited'
+                              : 'Inherit'
+                          }
+                          value={
+                            draft.superAdmin || draft.unlimited
+                              ? ''
+                              : draft.turnsPerThread
+                          }
+                          disabled={
+                            busy === 'principals' ||
+                            draft.superAdmin ||
+                            draft.unlimited
+                          }
+                          onChange={(event) =>
+                            updatePrincipal(entry.id, {
+                              turnsPerThread: event.target.value,
+                            })
+                          }
+                          className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {principals.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  busy !== null || !overview.system.storeUp || !principalsDirty
+                }
+                onClick={submitPrincipalLimits}
+              >
+                {busy === 'principals' ? 'Saving…' : 'Save principal limits'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null || !principalsDirty}
+                onClick={() => setPrincipalDrafts(null)}
+              >
+                Discard edits
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-col gap-1">
+          <CardTitle>Profile budgets</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Per-profile thread and daily budgets. Leave blank for unlimited (or
+            session default when Reset), or click Reset to restore the profile
+            default.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="divide-y divide-border">
+            {profiles.map((entry) => {
+              const draft =
+                activeProfiles[entry.id] ?? initialProfileDraft(entry);
+              const customized = isProfileCustomized(entry, draft);
+              return (
+                <div
+                  key={entry.id}
+                  className="grid items-end gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_150px_150px_auto]"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-medium">
+                        {entry.id}
+                      </span>
+                      <Badge tone="idle">{entry.mode}</Badge>
+                    </div>
+                    <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                      Defaults:{' '}
+                      {entry.defaultTurnsPerThread ?? 'session default'} /
+                      thread · {entry.defaultTurnsPerDay ?? 'unlimited'} / day
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`profile-${entry.id}-thread`}
+                      className="block font-mono text-caption uppercase text-muted-foreground"
+                    >
+                      Turns / thread
+                    </label>
+                    <input
+                      id={`profile-${entry.id}-thread`}
+                      aria-label={`${entry.id} turns per thread`}
+                      type="number"
+                      min={1}
+                      max={LIMIT_MAX}
+                      placeholder="Unlimited"
+                      value={draft.turnsPerThread}
+                      disabled={busy === 'profiles'}
+                      onChange={(event) =>
+                        updateProfile(entry.id, {
+                          turnsPerThread: event.target.value,
+                        })
+                      }
+                      className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`profile-${entry.id}-day`}
+                      className="block font-mono text-caption uppercase text-muted-foreground"
+                    >
+                      Turns / day
+                    </label>
+                    <input
+                      id={`profile-${entry.id}-day`}
+                      aria-label={`${entry.id} turns per day`}
+                      type="number"
+                      min={0}
+                      max={LIMIT_MAX}
+                      placeholder="Unlimited"
+                      value={draft.turnsPerDay}
+                      disabled={busy === 'profiles'}
+                      onChange={(event) =>
+                        updateProfile(entry.id, {
+                          turnsPerDay: event.target.value,
+                        })
+                      }
+                      className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
+                    />
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy !== null || !customized}
+                    onClick={() =>
+                      updateProfile(entry.id, defaultProfileDraft(entry))
+                    }
+                  >
+                    Reset
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                busy !== null || !overview.system.storeUp || !profilesDirty
+              }
+              onClick={submitProfileLimits}
+            >
+              {busy === 'profiles' ? 'Saving…' : 'Save profile limits'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null || !profilesDirty}
+              onClick={() => setProfileDrafts(null)}
+            >
+              Discard edits
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

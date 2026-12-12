@@ -101,7 +101,11 @@ export interface ThreadStore {
     },
   ): Promise<boolean>;
   claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
-  claimPersonTurn(person: string, day: string, cap: number): Promise<boolean>;
+  claimPersonTurn(
+    person: string,
+    day: string,
+    cap: number | null,
+  ): Promise<boolean>;
   personTurns(person: string, day: string): Promise<number>;
   setTopic(key: string, topic: ThreadTopic): Promise<void>;
   patch(key: string, patch: ThreadRowPatch): Promise<void>;
