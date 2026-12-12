@@ -4,7 +4,7 @@ import { type ArchiveSource, OwnerArchive } from '../src/web-archive.ts';
 import { FakeClock } from './support.ts';
 
 const row = {
-  ref: { surface: 'slack', channelId: 'C1', id: '1760000000.000001' },
+  ref: { channel: 'slack', chat: 'C1', thread: '1760000000.000001' },
   key: 'slack:C1:1760000000.000001',
 } as ThreadRow;
 
@@ -128,7 +128,7 @@ describe('the owner archive', () => {
     let rootChecks = 0;
     const posted: string[] = [];
     const discordRow = {
-      ref: { surface: 'discord', channelId: 'C1', id: '1509024937422356777' },
+      ref: { channel: 'discord', chat: 'C1', thread: '1509024937422356777' },
       key: 'discord:1509024937422356777',
     } as ThreadRow;
     const archive = new OwnerArchive(

@@ -7,6 +7,7 @@ import type {
   ProfilePrompts,
   SystemPrompts,
 } from './brain-inputs.ts';
+import type { ChannelName } from './channel.ts';
 import { ConfigError } from './config.ts';
 import { DISCORD_TONE } from './discord-call.ts';
 import { type Log, plain } from './log.ts';
@@ -23,7 +24,6 @@ import {
   loadSkills,
   type Skill,
 } from './skills.ts';
-import type { SurfaceName } from './surface.ts';
 
 export const SKILL_DIRS = [
   'apps/mate/profile/skills',
@@ -35,9 +35,9 @@ export const MEMORY_FILE = 'apps/mate/profile/memory.md';
 export const MEMORY_HEADING = `# What you remember (${MEMORY_FILE})`;
 export const OWNER_AGENTS_FILE = 'apps/mate/profile/owner-agents.md';
 export const FALLBACK_PERSONA =
-  "You are Rowbutt, the owner's coding and operations agent for this homelab.";
+  "You are Crew, the owner's coding and operations agent for this homelab.";
 
-const SURFACES: Record<SurfaceName, string> = {
+const CHANNELS: Record<ChannelName, string> = {
   discord: 'Discord',
   slack: 'Slack',
   web: 'web chat',
@@ -61,12 +61,12 @@ export async function loadSystemPrompts(
   ]);
   const prompts = (profile: Profile): SystemPrompts => {
     const rules = owner && ownerRules(owner, profile, options.log);
-    const prompt = (surface: SurfaceName) => {
+    const prompt = (channel: ChannelName) => {
       const currentMemory = options.memory?.() ?? memory;
       return [
         persona ?? FALLBACK_PERSONA,
-        surface === 'discord' && DISCORD_TONE,
-        profile.preamble(SURFACES[surface], options),
+        channel === 'discord' && DISCORD_TONE,
+        profile.preamble(CHANNELS[channel], options),
         'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,

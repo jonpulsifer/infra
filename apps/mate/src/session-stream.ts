@@ -1,6 +1,6 @@
+import type { ToolCall } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { ArtifactEventPayload } from './site-tools.ts';
-import type { ToolCall } from './surface.ts';
 import type { WebMessage } from './web-store.ts';
 
 export const RING_SIZE = 500;

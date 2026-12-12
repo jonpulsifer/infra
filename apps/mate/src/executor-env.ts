@@ -20,24 +20,24 @@ import {
   type ShellExecResult,
 } from '@earendil-works/pi-durable/env';
 import {
-  HandsError,
+  HandsError as ExecutorError,
   resolvePath,
   type ShellOutputUpdate,
   type TextLine,
 } from '@repo/mate-hands/protocol';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import {
+  ExecutorClient,
+  type ExecutorCommand,
+  executorCommand,
   HARNESS_CONTAINER,
-  HandsClient,
-  type HandsCommand,
-  handsCommand,
-} from './hands.ts';
+} from './executor.ts';
 import type { ExecStream, Kube } from './kube.ts';
 import {
   AGENT_HOME,
-  type HandsConnectResult,
-  type HandsDropReason,
-  type HandsInstruments,
+  type ExecutorConnectResult,
+  type ExecutorDropReason,
+  type ExecutorInstruments,
   WORKSPACE,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -58,7 +58,7 @@ export class SandboxGone extends Error {
   override readonly name = 'SandboxGone';
 }
 
-export class HandsImageTooOld extends Error {
+export class ExecutorImageTooOld extends Error {
   override readonly name = 'HandsImageTooOld';
 }
 
@@ -67,7 +67,7 @@ class LinkSealed extends Error {
 }
 
 export function supersededEpoch(error: unknown): number | null {
-  return error instanceof HandsError ? (error.ownerEpoch ?? null) : null;
+  return error instanceof ExecutorError ? (error.ownerEpoch ?? null) : null;
 }
 
 export class Epochs {
@@ -81,47 +81,47 @@ export class Epochs {
 
 const processEpochs = new Epochs();
 
-export interface HandsTarget {
+export interface ExecutorTarget {
   readonly sandbox: string;
   readonly pod: string;
 }
 
-export interface HandsLinkOptions {
+export interface ExecutorLinkOptions {
   readonly kube: Kube;
   readonly namespace: string;
   readonly log: Log;
   readonly clock?: Clock;
-  readonly metrics?: HandsInstruments;
-  locate(): Promise<HandsTarget>;
+  readonly metrics?: ExecutorInstruments;
+  locate(): Promise<ExecutorTarget>;
   readonly cwd?: string;
   readonly expectHome?: string | null;
   readonly epochs?: Epochs;
 }
 
-export class HandsLink {
+export class ExecutorLink {
   generation = 0;
-  private client: HandsClient | null = null;
-  private target: HandsTarget | null = null;
-  private opening: Promise<HandsClient> | null = null;
+  private client: ExecutorClient | null = null;
+  private target: ExecutorTarget | null = null;
+  private opening: Promise<ExecutorClient> | null = null;
   private failed: { error: unknown; until: number } | null = null;
   private sealed = false;
-  private readonly closedByMate = new WeakSet<HandsClient>();
+  private readonly closedByCrew = new WeakSet<ExecutorClient>();
   private readonly clock: Clock;
   private readonly epochs: Epochs;
 
-  constructor(private readonly opts: HandsLinkOptions) {
+  constructor(private readonly opts: ExecutorLinkOptions) {
     this.clock = opts.clock ?? systemClock;
     this.epochs = opts.epochs ?? processEpochs;
   }
 
-  current(): HandsClient | null {
+  current(): ExecutorClient | null {
     const client = this.client;
     return client && !client.isClosed ? client : null;
   }
 
-  get(signal?: AbortSignal): Promise<HandsClient> {
+  get(signal?: AbortSignal): Promise<ExecutorClient> {
     if (this.sealed) {
-      return Promise.reject(new LinkSealed('the hands link is sealed'));
+      return Promise.reject(new LinkSealed('the executor link is sealed'));
     }
     const live = this.current();
     if (live) return Promise.resolve(live);
@@ -138,16 +138,16 @@ export class HandsLink {
     const client = this.client;
     this.client = null;
     if (!client) return;
-    this.closedByMate.add(client);
+    this.closedByCrew.add(client);
     await client.close();
   }
 
-  drop(client: HandsClient, reason: HandsDropReason): void {
-    if (this.closedByMate.has(client)) return;
-    this.closedByMate.add(client);
+  drop(client: ExecutorClient, reason: ExecutorDropReason): void {
+    if (this.closedByCrew.has(client)) return;
+    this.closedByCrew.add(client);
     if (this.client === client) this.client = null;
-    this.opts.metrics?.handsDropped(reason);
-    this.opts.log.warn('gave up on the hands link', {
+    this.opts.metrics?.executorDropped(reason);
+    this.opts.log.warn('gave up on the executor link', {
       ...this.fields(),
       reason,
     });
@@ -166,7 +166,7 @@ export class HandsLink {
     };
   }
 
-  private async open(): Promise<HandsClient> {
+  private async open(): Promise<ExecutorClient> {
     try {
       const client = await this.connect();
       this.failed = null;
@@ -177,7 +177,7 @@ export class HandsLink {
     }
   }
 
-  private async connect(): Promise<HandsClient> {
+  private async connect(): Promise<ExecutorClient> {
     const target = await this.opts.locate();
     const epoch = this.epochs.next(this.clock.now());
     try {
@@ -199,13 +199,13 @@ export class HandsLink {
   }
 
   private async attempt(
-    target: HandsTarget,
+    target: ExecutorTarget,
     epoch: number,
-  ): Promise<HandsClient> {
+  ): Promise<ExecutorClient> {
     const { kube, namespace, log, metrics } = this.opts;
     const reconnect = this.generation > 0;
     const fields = { sandbox: target.sandbox, pod: target.pod, epoch };
-    const command: HandsCommand = { epoch, cwd: this.opts.cwd ?? WORKSPACE };
+    const command: ExecutorCommand = { epoch, cwd: this.opts.cwd ?? WORKSPACE };
     const started = this.clock.now();
     let stream: ExecStream;
     try {
@@ -213,18 +213,18 @@ export class HandsLink {
         namespace,
         pod: target.pod,
         container: HARNESS_CONTAINER,
-        command: handsCommand(command),
+        command: executorCommand(command),
         onStderr: stderrLines(log, fields),
       });
     } catch (error) {
-      metrics?.handsConnected('failed', { reconnect });
+      metrics?.executorConnected('failed', { reconnect });
       throw error;
     }
     const execOpenMs = this.clock.now() - started;
     const greeted = this.clock.now();
-    let client: HandsClient;
+    let client: ExecutorClient;
     try {
-      client = await HandsClient.connect(stream, {
+      client = await ExecutorClient.connect(stream, {
         epoch,
         log,
         clock: this.clock,
@@ -232,26 +232,26 @@ export class HandsLink {
       });
     } catch (error) {
       const result = await connectResult(error, stream);
-      metrics?.handsConnected(result, { reconnect, execOpenMs });
+      metrics?.executorConnected(result, { reconnect, execOpenMs });
       if (result === 'mismatch') {
-        throw new HandsImageTooOld(
-          `sandbox ${target.sandbox} runs no daemon mate can speak to: ${plain(error)}`,
+        throw new ExecutorImageTooOld(
+          `sandbox ${target.sandbox} runs no daemon Crew can speak to: ${plain(error)}`,
         );
       }
       throw error;
     }
     const home = this.opts.expectHome;
     if (this.sealed || (home && client.hello.home !== home)) {
-      this.closedByMate.add(client);
+      this.closedByCrew.add(client);
       await client.close();
-      metrics?.handsConnected('failed', { reconnect, execOpenMs });
+      metrics?.executorConnected('failed', { reconnect, execOpenMs });
       throw this.sealed
-        ? new LinkSealed('the hands link is sealed')
+        ? new LinkSealed('the executor link is sealed')
         : new Error(
             `the daemon's home is ${client.hello.home}, not ${home}, where credentials go`,
           );
     }
-    metrics?.handsConnected('ok', {
+    metrics?.executorConnected('ok', {
       reconnect,
       execOpenMs,
       connectMs: this.clock.now() - greeted,
@@ -261,13 +261,13 @@ export class HandsLink {
     this.target = target;
     void client.closed.then((close) => {
       if (this.client === client) this.client = null;
-      if (this.closedByMate.has(client)) return;
+      if (this.closedByCrew.has(client)) return;
       const reason =
         client.failure?.detail.code === 'unresponsive'
           ? 'unresponsive'
           : 'closed';
-      metrics?.handsDropped(reason);
-      log.warn('the hands link dropped', {
+      metrics?.executorDropped(reason);
+      log.warn('the executor link dropped', {
         ...fields,
         reason,
         code: close.code,
@@ -281,9 +281,9 @@ export class HandsLink {
 async function connectResult(
   error: unknown,
   stream: ExecStream,
-): Promise<HandsConnectResult> {
+): Promise<ExecutorConnectResult> {
   if (supersededEpoch(error) !== null) return 'superseded';
-  if (!(error instanceof HandsError) || error.detail.kind !== 'protocol') {
+  if (!(error instanceof ExecutorError) || error.detail.kind !== 'protocol') {
     return 'failed';
   }
   if (error.detail.code === 'mismatch') return 'mismatch';
@@ -308,7 +308,7 @@ function stderrLines(
       const line = redact(raw).trim().slice(0, STDERR_LINE_LIMIT);
       if (!line) continue;
       const level = /"level":"(warn|error)"/.test(line) ? 'warn' : 'info';
-      log[level]('hands said', { ...fields, line });
+      log[level]('executor said', { ...fields, line });
     }
   };
 }
@@ -340,18 +340,20 @@ export class LeaseFailure {
 }
 
 export interface LeaseAccess {
-  client(signal: AbortSignal | undefined): Promise<HandsClient | LeaseFailure>;
-  current(): HandsClient | null;
-  drop(client: HandsClient, reason: HandsDropReason): void;
+  client(
+    signal: AbortSignal | undefined,
+  ): Promise<ExecutorClient | LeaseFailure>;
+  current(): ExecutorClient | null;
+  drop(client: ExecutorClient, reason: ExecutorDropReason): void;
 }
 
-export interface HandsEnvOptions {
+export interface ExecutorEnvOptions {
   readonly id?: string;
   readonly cwd?: string;
   readonly home?: string;
   lease(): LeaseAccess | null;
   readonly clock?: Clock;
-  readonly metrics?: HandsInstruments;
+  readonly metrics?: ExecutorInstruments;
 }
 
 type Kind = 'file' | 'exec';
@@ -370,18 +372,18 @@ type Settled<T> =
   | { deadline: true }
   | { graced: true };
 
-type Call<T> = (client: HandsClient, signal?: AbortSignal) => Promise<T>;
+type Call<T> = (client: ExecutorClient, signal?: AbortSignal) => Promise<T>;
 
 const ABORTED: Failure = { code: 'aborted', message: 'aborted' };
 const READER_CLOSED = 'Text line reader is closed';
 
-export class HandsEnv implements ExecutionEnv {
+export class ExecutorEnv implements ExecutionEnv {
   readonly id: string;
   cwd: string;
   private readonly home: string;
   private readonly clock: Clock;
 
-  constructor(private readonly opts: HandsEnvOptions) {
+  constructor(private readonly opts: ExecutorEnvOptions) {
     this.id = opts.id ?? `mate-hands:${randomUUID()}`;
     this.cwd = opts.cwd ?? WORKSPACE;
     this.home = opts.home ?? AGENT_HOME;
@@ -427,7 +429,7 @@ export class HandsEnv implements ExecutionEnv {
           { path: resolved },
           { signal },
         );
-        return new HandsLineReader(this, client, reader, resolved);
+        return new ExecutorLineReader(this, client, reader, resolved);
       },
     );
   }
@@ -737,7 +739,7 @@ export class HandsEnv implements ExecutionEnv {
   }
 
   readerCall<T>(
-    client: HandsClient,
+    client: ExecutorClient,
     method: 'reader.readLine' | 'reader.close',
     path: string,
     context: Context,
@@ -755,7 +757,7 @@ export class HandsEnv implements ExecutionEnv {
     path: string | undefined,
     context: Context,
     call: Call<T>,
-    bound?: HandsClient,
+    bound?: ExecutorClient,
   ): Promise<Result<T, FileError>> {
     const outcome = await this.invoke('file', method, context, call, bound);
     if (outcome.ok) return ok(outcome.value);
@@ -774,13 +776,13 @@ export class HandsEnv implements ExecutionEnv {
     method: string,
     context: Context,
     call: Call<T>,
-    bound?: HandsClient,
+    bound?: ExecutorClient,
   ): Promise<Outcome<T>> {
     const { metrics } = this.opts;
     const signal = context.abortSignal;
     const began = this.clock.now();
     const failed = (result: 'aborted' | 'lost', failure: Failure) => {
-      metrics?.handsCall(method, result, this.clock.now() - began);
+      metrics?.executorCall(method, result, this.clock.now() - began);
       return { ok: false as const, failure };
     };
     if (signal?.aborted) return failed('aborted', ABORTED);
@@ -801,11 +803,11 @@ export class HandsEnv implements ExecutionEnv {
     const settled = await this.race(kind, got, lease, signal, call);
     const ms = this.clock.now() - start;
     if ('value' in settled) {
-      metrics?.handsCall(method, 'ok', ms);
+      metrics?.executorCall(method, 'ok', ms);
       return { ok: true, value: settled.value };
     }
     if ('deadline' in settled) {
-      metrics?.handsCall(method, 'deadline', ms);
+      metrics?.executorCall(method, 'deadline', ms);
       const seconds = FILE_DEADLINE_MS / 1000;
       return {
         ok: false,
@@ -813,17 +815,17 @@ export class HandsEnv implements ExecutionEnv {
       };
     }
     if ('graced' in settled) {
-      metrics?.handsCall(method, 'aborted', ms);
+      metrics?.executorCall(method, 'aborted', ms);
       return { ok: false, failure: ABORTED };
     }
     const failure = mapError(kind, settled.error, Boolean(signal?.aborted));
-    metrics?.handsCall(method, callResult(settled.error, failure), ms);
+    metrics?.executorCall(method, callResult(settled.error, failure), ms);
     return { ok: false, failure };
   }
 
   private race<T>(
     kind: Kind,
-    client: HandsClient,
+    client: ExecutorClient,
     lease: LeaseAccess,
     signal: AbortSignal | undefined,
     call: Call<T>,
@@ -831,11 +833,12 @@ export class HandsEnv implements ExecutionEnv {
     return new Promise((resolve) => {
       const timers: Handle[] = [];
       let done = false;
-      const giveUp = (reason: HandsDropReason, settled: Settled<T>) => () => {
-        if (done) return;
-        lease.drop(client, reason);
-        finish(settled);
-      };
+      const giveUp =
+        (reason: ExecutorDropReason, settled: Settled<T>) => () => {
+          if (done) return;
+          lease.drop(client, reason);
+          finish(settled);
+        };
       const onAbort = () => {
         timers.push(
           this.clock.after(
@@ -877,12 +880,12 @@ export class HandsEnv implements ExecutionEnv {
   }
 }
 
-class HandsLineReader implements TextLineReader {
+class ExecutorLineReader implements TextLineReader {
   private closed = false;
 
   constructor(
-    private readonly env: HandsEnv,
-    private readonly client: HandsClient,
+    private readonly env: ExecutorEnv,
+    private readonly client: ExecutorClient,
     private readonly reader: number,
     private readonly path: string,
   ) {}
@@ -1049,7 +1052,7 @@ function wireContent(content: string | Uint8Array): {
 }
 
 function mapError(kind: Kind, error: unknown, aborted: boolean): Failure {
-  if (!(error instanceof HandsError)) {
+  if (!(error instanceof ExecutorError)) {
     return { code: 'unknown', message: plain(error) };
   }
   const { detail } = error;
@@ -1087,7 +1090,7 @@ function callResult(
 ): 'error' | 'aborted' | 'lost' {
   if (failure.code === 'aborted') return 'aborted';
   if (
-    error instanceof HandsError &&
+    error instanceof ExecutorError &&
     error.detail.kind === 'protocol' &&
     (error.detail.code === 'closed' || error.detail.code === 'unresponsive')
   ) {

@@ -22,20 +22,20 @@ import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { CodingTools } from '@earendil-works/pi-durable/tools';
 import { type Hello, PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 import { type Clock, systemClock } from '../src/clock.ts';
-import type { HandsClient } from '../src/hands.ts';
+import type { ExecutorClient } from '../src/executor.ts';
 import {
   Epochs,
+  ExecutorEnv,
+  ExecutorImageTooOld,
+  ExecutorLink,
   FILE_DEADLINE_MS,
-  HandsEnv,
-  HandsImageTooOld,
-  HandsLink,
   type LeaseAccess,
   LeaseFailure,
   supersededEpoch,
   unseen,
-} from '../src/hands-env.ts';
+} from '../src/executor-env.ts';
 import type { ExecOptions, ExecStream, Kube } from '../src/kube.ts';
-import type { HandsDropReason } from '../src/lease.ts';
+import type { ExecutorDropReason } from '../src/lease.ts';
 import { plain } from '../src/log.ts';
 import {
   alive,
@@ -43,10 +43,10 @@ import {
   daemon,
   pidsIn,
   pipeKube,
-  RecordingHandsInstruments,
+  RecordingExecutorInstruments,
   tempDir,
   until,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { FakeClock, RecordingLog } from './support.ts';
 
 afterEach(cleanUp);
@@ -58,7 +58,7 @@ class LinkLease implements LeaseAccess {
   failure: LeaseFailure | null = null;
   asked = 0;
 
-  constructor(readonly link: HandsLink) {}
+  constructor(readonly link: ExecutorLink) {}
 
   async client(signal: AbortSignal | undefined) {
     this.asked += 1;
@@ -71,11 +71,11 @@ class LinkLease implements LeaseAccess {
     }
   }
 
-  current(): HandsClient | null {
+  current(): ExecutorClient | null {
     return this.link.current();
   }
 
-  drop(client: HandsClient, reason: HandsDropReason): void {
+  drop(client: ExecutorClient, reason: ExecutorDropReason): void {
     this.link.drop(client, reason);
   }
 }
@@ -83,10 +83,10 @@ class LinkLease implements LeaseAccess {
 interface Setup {
   cwd: string;
   home: string;
-  env: HandsEnv;
-  link: HandsLink;
+  env: ExecutorEnv;
+  link: ExecutorLink;
   lease: LinkLease;
-  metrics: RecordingHandsInstruments;
+  metrics: RecordingExecutorInstruments;
   log: RecordingLog;
   epochs: () => number[];
   started: ReturnType<typeof pipeKube>['started'];
@@ -99,8 +99,8 @@ function setup(
   const home = tempDir('home');
   const piped = pipeKube({ cwd, home, state: opts.state });
   const log = new RecordingLog();
-  const metrics = new RecordingHandsInstruments();
-  const link = new HandsLink({
+  const metrics = new RecordingExecutorInstruments();
+  const link = new ExecutorLink({
     kube: piped.kube,
     namespace: 'mate',
     log,
@@ -111,7 +111,7 @@ function setup(
     locate: async () => ({ sandbox: 'mate-1', pod: 'mate-1' }),
   });
   const lease = new LinkLease(link);
-  const env = new HandsEnv({
+  const env = new ExecutorEnv({
     cwd,
     home,
     clock: opts.clock ?? systemClock,
@@ -323,7 +323,7 @@ describe('HandsEnv', () => {
     for (const result of await Promise.all(every(env))) {
       expect(result.ok).toBe(false);
     }
-    const outside = new HandsEnv({ lease: () => null });
+    const outside = new ExecutorEnv({ lease: () => null });
     const [first] = await Promise.all(every(outside));
     expect(first?.ok ? null : first?.error.message).toBe('no turn is running');
   });
@@ -444,7 +444,7 @@ describe('HandsEnv', () => {
     const other = setup().env;
     expect(env.id).not.toBe(other.id);
     expect(env.id).toBe(env.id);
-    expect(new HandsEnv({ id: 'thread-1', lease: () => null }).id).toBe(
+    expect(new ExecutorEnv({ id: 'thread-1', lease: () => null }).id).toBe(
       'thread-1',
     );
   });
@@ -539,9 +539,9 @@ describe('HandsLink', () => {
 
   test('a daemon on another protocol, or none at all, is an image too old', async () => {
     const log = new RecordingLog();
-    const metrics = new RecordingHandsInstruments();
+    const metrics = new RecordingExecutorInstruments();
     for (const stream of [scripted({ protocol: 1 }), failing()]) {
-      const link = new HandsLink({
+      const link = new ExecutorLink({
         kube: { exec: async () => stream } as unknown as Kube,
         namespace: 'mate',
         log,
@@ -549,7 +549,7 @@ describe('HandsLink', () => {
         locate: async () => ({ sandbox: 'mate-1', pod: 'mate-1' }),
       });
       const error = await link.get().catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(HandsImageTooOld);
+      expect(error).toBeInstanceOf(ExecutorImageTooOld);
     }
     expect(metrics.connects.map((c) => c.result)).toEqual([
       'mismatch',
@@ -558,8 +558,8 @@ describe('HandsLink', () => {
   });
 
   test('a daemon whose home is not where credentials go is refused', async () => {
-    const metrics = new RecordingHandsInstruments();
-    const link = new HandsLink({
+    const metrics = new RecordingExecutorInstruments();
+    const link = new ExecutorLink({
       kube: {
         exec: async (opts: ExecOptions) =>
           scripted({
@@ -585,7 +585,7 @@ describe('HandsLink', () => {
   test('a failed open answers every caller for a while, then tries again', async () => {
     const clock = new FakeClock();
     let opens = 0;
-    const link = new HandsLink({
+    const link = new ExecutorLink({
       kube: {
         exec: async () => {
           opens += 1;
@@ -611,7 +611,7 @@ describe('HandsLink', () => {
 
   test('logs what the daemon prints, a line at a time and redacted', async () => {
     const log = new RecordingLog();
-    const link = new HandsLink({
+    const link = new ExecutorLink({
       kube: {
         exec: async (opts: ExecOptions) => {
           opts.onStderr?.(
@@ -630,7 +630,7 @@ describe('HandsLink', () => {
       locate: async () => ({ sandbox: 'mate-1', pod: 'mate-1' }),
     });
     await link.get();
-    const said = log.of('hands said');
+    const said = log.of('executor said');
     expect(said.map((entry) => entry.level)).toEqual(['warn', 'info']);
     expect(said[0]?.fields).toMatchObject({ sandbox: 'mate-1', pod: 'mate-1' });
     expect(String(said[0]?.fields?.line)).toContain('auth failed: [redacted]');

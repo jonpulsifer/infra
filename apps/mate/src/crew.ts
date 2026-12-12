@@ -7,6 +7,7 @@ import {
   type SessionSource,
 } from './brain.ts';
 import type { McpBridge, ModelSetup } from './brain-inputs.ts';
+import { type ChannelListener, threadKey } from './channel.ts';
 import { ChatgptAccount, ChatgptKeeper } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { Config, GithubAppConfig } from './config.ts';
@@ -19,7 +20,7 @@ import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
 import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
 import { Kube, type KubeConfig } from './kube.ts';
-import { type KubeHandsDeps, WORKSPACE } from './lease.ts';
+import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import { combineMcp, createMcpBridge } from './mcp.ts';
@@ -44,7 +45,11 @@ import {
 } from './responder.ts';
 import { fileImage } from './sandbox-image.ts';
 import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
-import { type HandsLayout, KubeHands, SPARE_SWEEP_MS } from './sandboxes.ts';
+import {
+  type ExecutorLayout,
+  KubeExecutor,
+  SPARE_SWEEP_MS,
+} from './sandboxes.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
   MemorySettingsStore,
@@ -70,7 +75,6 @@ import {
   PostgresThreadStore,
   PostgresTurnTraceStore,
 } from './store.ts';
-import { type SurfaceListener, threadKey } from './surface.ts';
 import { readerTalosconfig } from './talosconfig.ts';
 import type { TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, topicModel } from './thread-topic.ts';
@@ -91,37 +95,37 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 export interface SlackSide {
   readonly api: SlackApi;
-  readonly listener: SurfaceListener;
+  readonly listener: ChannelListener;
 }
 
-export interface MateSurfaces {
-  readonly discord: SurfaceListener;
+export interface CrewChannels {
+  readonly discord: ChannelListener;
   readonly slack: (() => Promise<SlackSide>) | null;
   readonly web?: WebSide | null;
 }
 
-export interface MateTuning {
+export interface CrewTuning {
   readonly threads?: Pick<
     ThreadsDeps,
     'editCadenceMs' | 'runGraceMs' | 'progressCadenceMs'
   >;
   readonly brain?: Pick<PiBrainDeps, 'retry' | 'timeouts'>;
-  readonly hands?: Pick<
-    KubeHandsDeps,
+  readonly executor?: Pick<
+    KubeExecutorDeps,
     'ttlMs' | 'readyTimeoutMs' | 'goneTimeoutMs'
-  > & { readonly layout?: HandsLayout };
+  > & { readonly layout?: ExecutorLayout };
   readonly drainMs?: number;
   readonly githubApiBase?: string;
 }
 
-export interface MateEdges {
+export interface CrewEdges {
   readonly config: Config;
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Instruments;
   readonly kube: KubeConfig;
   readonly database: Database;
-  readonly surfaces: MateSurfaces;
+  readonly channels: CrewChannels;
   readonly providers?: readonly Provider[];
   readonly routes?: Routes;
   readonly speechEngine?: { setLane(lane: VoiceLane | null): void };
@@ -138,7 +142,7 @@ export interface MateEdges {
     };
     currentVoice?(): { readonly id: string; readonly label: string } | null;
   };
-  readonly tuning?: MateTuning;
+  readonly tuning?: CrewTuning;
 }
 
 interface Chatgpt {
@@ -149,7 +153,7 @@ interface Chatgpt {
 
 interface Running {
   threads: Threads;
-  hands: KubeHands;
+  executor: KubeExecutor;
   brain: PiBrain;
   mcp: McpBridge | null;
   chatgpt: Chatgpt | null;
@@ -178,22 +182,22 @@ function every(clock: Clock, ms: number, fn: () => void): () => void {
   return () => clock.cancel(handle);
 }
 
-export class Mate {
+export class Crew {
   private starting: Promise<Running> | null = null;
   private stopping: Promise<void> | null = null;
 
-  constructor(private readonly edges: MateEdges) {}
+  constructor(private readonly edges: CrewEdges) {}
 
   async start(): Promise<void> {
     if (this.starting || this.stopping) {
-      throw new Error('mate starts once, before it stops');
+      throw new Error('Crew starts once, before it stops');
     }
     this.starting = this.build();
     const running = await this.starting;
     if (this.stopping) return;
     this.arm(running);
     const { config, log, database } = this.edges;
-    log.info('mate starting', {
+    log.info('Crew starting', {
       guildId: config.guildId,
       allowedUsers: config.allowedUserIds.size,
       allowedChannels: [...config.allowedChannelIds],
@@ -211,7 +215,7 @@ export class Mate {
       turnMinutes: config.sandbox.turnTimeoutMs / 60_000,
       port: config.port,
     });
-    await this.edges.surfaces.discord.start(running.threads);
+    await this.edges.channels.discord.start(running.threads);
   }
 
   stop(): Promise<void> {
@@ -259,13 +263,13 @@ export class Mate {
       });
       this.edges.speechEngine?.setLane(lane);
       this.edges.voice?.setLane(lane);
-      this.edges.surfaces.web?.setLane(lane);
+      this.edges.channels.web?.setLane(lane);
     } catch (error) {
       if (!(error instanceof ConfigError)) throw error;
       log.error('the voice lane is off', { error: plain(error) });
       this.edges.speechEngine?.setLane(null);
       this.edges.voice?.setLane(null);
-      this.edges.surfaces.web?.setLane(null);
+      this.edges.channels.web?.setLane(null);
     }
     const profileRoot = brainConfig.profileRoot ?? REPO_ROOT;
     const settings = new RuntimeSettings(
@@ -317,8 +321,8 @@ export class Mate {
     );
     const availableWebModels = webModels(setup, brainConfig.chatModel);
     const mcp = this.openMcp();
-    const { layout, ...handsTuning } = tuning?.hands ?? {};
-    const hands = new KubeHands(
+    const { layout, ...executorTuning } = tuning?.executor ?? {};
+    const executor = new KubeExecutor(
       {
         kube,
         config: sandbox,
@@ -334,12 +338,12 @@ export class Mate {
         clusterCa: this.edges.kube.ca ?? null,
         sshKey: await this.readSshKey(config.sshKeyFile),
         talosconfig: await this.readTalosconfig(config.talosconfigFile),
-        ...handsTuning,
+        ...executorTuning,
       },
       layout,
     );
-    const inherited = await hands.start().catch((error) => {
-      log.error('the hands could not start', { error: plain(error) });
+    const inherited = await executor.start().catch((error) => {
+      log.error('the executor could not start', { error: plain(error) });
       return [];
     });
     const threadStore = db.sql
@@ -348,7 +352,7 @@ export class Mate {
     const sessions: SessionSource = db.sql
       ? postgresSessions(db.sql)
       : {
-          open: () => Promise.reject(new Error('mate has no database')),
+          open: () => Promise.reject(new Error('Crew has no database')),
           delete: async () => {},
         };
     const wakes = new Wakes({
@@ -363,12 +367,12 @@ export class Mate {
           exclude: [DREAMER_PROFILE],
         })
       : null;
-    const { surfaces } = this.edges;
+    const { channels } = this.edges;
     const instructions =
-      db.sql && surfaces.web
+      db.sql && channels.web
         ? new PersonalInstructions(
             new PostgresInstructions(db.sql),
-            surfaces.web.people,
+            channels.web.people,
             log,
           )
         : undefined;
@@ -396,7 +400,7 @@ export class Mate {
       db,
       store: threadStore,
       sessions,
-      hands,
+      executor,
       ...(instructions ? { instructions } : {}),
       setup,
       profiles,
@@ -408,8 +412,8 @@ export class Mate {
       mcp,
       wakes,
       recall,
-      personName: (person) => surfaces.web?.people.get(person)?.name,
-      personLogin: (person) => surfaces.web?.people.get(person)?.logins[0],
+      personName: (person) => channels.web?.people.get(person)?.name,
+      personLogin: (person) => channels.web?.people.get(person)?.logins[0],
       kthxSites,
       kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
       artifacts,
@@ -434,8 +438,8 @@ export class Mate {
           );
         })
       : null;
-    const slack = surfaces.slack
-      ? await surfaces.slack().catch((error) => {
+    const slack = channels.slack
+      ? await channels.slack().catch((error) => {
           log.error('slack could not be opened; answering on Discord alone', {
             error: plain(error),
           });
@@ -443,7 +447,7 @@ export class Mate {
         })
       : null;
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain,
       store: threadStore,
       storeReady: db.ready,
@@ -464,12 +468,12 @@ export class Mate {
       wakes,
       streams,
       traces,
-      ...(surfaces.web
+      ...(channels.web
         ? {
-            authorName: (surface, authorId) =>
-              surfaces.web?.people.onSurface(surface, authorId)?.name,
-            resolveAuthor: (surface, authorId) =>
-              surfaces.web?.people.onSurface(surface, authorId),
+            authorName: (channel, authorId) =>
+              channels.web?.people.onChannel(channel, authorId)?.name,
+            resolveAuthor: (channel, authorId) =>
+              channels.web?.people.onChannel(channel, authorId),
           }
         : {}),
       limits: () => settings.get(),
@@ -484,16 +488,16 @@ export class Mate {
       discord: config.allowedUserIds,
       ...(config.slack ? { slack: config.slack.allowedUserIds } : {}),
     };
-    const webAdmin = surfaces.web
-      ? primaryAdmin(surfaces.web.people, owners)
+    const webAdmin = channels.web
+      ? primaryAdmin(channels.web.people, owners)
       : null;
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
     let custodian: Custodian | null = null;
     let dreams: Dreams | null = null;
-    const admin = surfaces.web
+    const admin = channels.web
       ? createAdminControl({
           config,
-          people: surfaces.web.people,
+          people: channels.web.people,
           settings,
           rows: threadStore,
           clock,
@@ -520,8 +524,8 @@ export class Mate {
             this.edges.voice?.setTranscripts?.(enabled);
           },
           meterSummary: () => meter.summary(),
-          custodianSurface: () => custodian?.surface ?? null,
-          dreamsSurface: () => dreams?.surface ?? null,
+          custodianChannel: () => custodian?.channel ?? null,
+          dreamsChannel: () => dreams?.channel ?? null,
           triggerAutomation: async (job) => {
             const target = job === 'custodian' ? custodian : dreams;
             if (!target) {
@@ -547,12 +551,12 @@ export class Mate {
       ? createFileLeetifyClient(config.leetify)
       : null;
     web =
-      surfaces.web?.open({
+      channels.web?.open({
         threads,
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
-        sandboxInventory: () => hands.inventory(),
+        sandboxInventory: () => executor.inventory(),
         messages: webMessages,
         discordCalls,
         topics,
@@ -589,10 +593,10 @@ export class Mate {
       leetify,
       memory: () => settings.get().dreamMemory,
       voicePrompt: () => settings.get().voicePrompt,
-      ...(surfaces.web
+      ...(channels.web
         ? {
             startWebTask: async (ownerDiscordId, task, onResult) => {
-              const person = surfaces.web?.people.onSurface(
+              const person = channels.web?.people.onChannel(
                 'discord',
                 ownerDiscordId,
               );
@@ -608,9 +612,9 @@ export class Mate {
                 text: `voice: ${task}`,
               });
               await threads.onMessage({
-                surface: 'web',
+                channel: 'web',
                 id: message.id,
-                channelId: ref.channelId,
+                chat: ref.chat,
                 threadId: id,
                 authorId: person.id,
                 authorIsBot: false,
@@ -621,7 +625,7 @@ export class Mate {
               return threadKey(ref);
             },
             archiveLine: async (id, owner, role, text) => {
-              const person = surfaces.web?.people.onSurface('discord', owner);
+              const person = channels.web?.people.onChannel('discord', owner);
               if (!person) return;
               const ref = discordCallRef(id);
               const key = threadKey(ref);
@@ -647,7 +651,7 @@ export class Mate {
     settings.onChange(() => this.edges.voice?.syncPrompt?.());
     settings.onChange(() => {
       threads.capsChanged();
-      hands.capacityChanged();
+      executor.capacityChanged();
     });
     const settingsReady = db.ready.then(async () => {
       const loaded = await settings.load();
@@ -676,9 +680,9 @@ export class Mate {
         ? web && webAdmin && db.sql
           ? new Custodian({
               ledger: new PostgresCustodianLedger(db.sql),
-              surface: 'web',
-              threads,
               channel: 'web',
+              threads,
+              chat: 'web',
               owner: webAdmin.id,
               enabled: () => settings.get().custodianEnabled,
               onStarted: async (id, heading) => {
@@ -693,10 +697,10 @@ export class Mate {
         : config.custodianChannel && slack && db.sql
           ? new Custodian({
               ledger: new PostgresCustodianLedger(db.sql),
-              surface: 'slack',
+              channel: 'slack',
               slack: slack.api,
               threads,
-              channel: config.custodianChannel,
+              chat: config.custodianChannel,
               owner: slackOwner,
               enabled: () => settings.get().custodianEnabled,
               log,
@@ -761,14 +765,14 @@ export class Mate {
       ? await web.start(threads).then(
           () => web,
           (error) => {
-            log.error('the web surface could not start', {
+            log.error('the web channel could not start', {
               error: plain(error),
             });
             return null;
           },
         )
       : null;
-    if (custodian && (custodian.surface !== 'web' || webUp)) {
+    if (custodian && (custodian.channel !== 'web' || webUp)) {
       void settingsReady.then(() => custodian.start());
     }
     if (dreams && webUp) {
@@ -776,7 +780,7 @@ export class Mate {
     }
     return {
       threads,
-      hands,
+      executor,
       brain,
       mcp,
       chatgpt,
@@ -794,9 +798,9 @@ export class Mate {
 
   private arm(running: Running): void {
     const { config, clock, log, metrics } = this.edges;
-    const { hands, brain, githubApp, timers } = running;
+    const { executor, brain, githubApp, timers } = running;
     const spares = () =>
-      void hands
+      void executor
         .ensureSpares()
         .catch((error) =>
           log.warn('spare sweep failed', { error: plain(error) }),
@@ -837,10 +841,10 @@ export class Mate {
   private async shutdown(): Promise<void> {
     const running = await this.starting?.catch(() => null);
     if (!running) return;
-    const { log, database, surfaces, tuning } = this.edges;
+    const { log, database, channels, tuning } = this.edges;
     const {
       threads,
-      hands,
+      executor,
       chatgpt,
       slack,
       web,
@@ -852,7 +856,7 @@ export class Mate {
     } = running;
     slack?.listener.stop();
     web?.stop();
-    surfaces.discord.stop();
+    channels.discord.stop();
     custodian?.stop();
     dreams?.stop();
     responder?.stop();
@@ -861,11 +865,11 @@ export class Mate {
     await threads
       .drain(tuning?.drainMs ?? DRAIN_MS)
       .catch((error) => log.warn('drain failed', { error: plain(error) }));
-    await hands.shutdown();
+    await executor.shutdown();
     chatgpt?.keeper.stop();
     await chatgpt?.account.stop();
     try {
-      await surfaces.discord.close();
+      await channels.discord.close();
     } catch (error) {
       log.warn('gateway destroy failed', { error: plain(error) });
     }

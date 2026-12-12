@@ -6,7 +6,7 @@ import { type Log, plain } from './log.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
-export interface MateSettings {
+export interface CrewSettings {
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
   readonly custodianEnabled: boolean;
@@ -22,7 +22,7 @@ export interface MateSettings {
   readonly sandboxCap: number | null;
 }
 
-export type SettingKey = keyof MateSettings;
+export type SettingKey = keyof CrewSettings;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const VoicePromptSchema = z.string().trim().max(VOICE_PROMPT_MAX);
@@ -50,12 +50,12 @@ export const DEFAULT_LIMIT_SETTINGS = {
   principalLimits: {},
   profileLimits: {},
 } as const satisfies Pick<
-  MateSettings,
+  CrewSettings,
   'maxTurnsPerThread' | 'maxTurnsPerDay' | 'principalLimits' | 'profileLimits'
 >;
 const CapSchema = z.number().int().min(1).max(1000).nullable();
 
-const SCHEMAS: { [K in SettingKey]: z.ZodType<MateSettings[K]> } = {
+const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
   custodianEnabled: z.boolean(),
@@ -89,8 +89,8 @@ export const EditableSettingsSchema = z.strictObject({
 export type EditableSettings = z.infer<typeof EditableSettingsSchema>;
 
 export interface SettingsStore {
-  readAll(): Promise<Partial<MateSettings>>;
-  write<K extends SettingKey>(key: K, value: MateSettings[K]): Promise<void>;
+  readAll(): Promise<Partial<CrewSettings>>;
+  write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
 }
 
 function isSettingKey(key: string): key is SettingKey {
@@ -100,7 +100,7 @@ function isSettingKey(key: string): key is SettingKey {
 function parseValue<K extends SettingKey>(
   key: K,
   raw: string,
-): { ok: true; value: MateSettings[K] } | { ok: false } {
+): { ok: true; value: CrewSettings[K] } | { ok: false } {
   let decoded: unknown;
   try {
     decoded = JSON.parse(raw);
@@ -118,7 +118,7 @@ export class PostgresSettingsStore implements SettingsStore {
     private readonly clock: Clock = systemClock,
   ) {}
 
-  async readAll(): Promise<Partial<MateSettings>> {
+  async readAll(): Promise<Partial<CrewSettings>> {
     const rows: { key: string; value: string }[] = await this
       .sql`SELECT key, value FROM mate_settings`;
     const result: Partial<Record<SettingKey, unknown>> = {};
@@ -127,12 +127,12 @@ export class PostgresSettingsStore implements SettingsStore {
       const parsed = parseValue(row.key, row.value);
       if (parsed.ok) result[row.key] = parsed.value;
     }
-    return result as Partial<MateSettings>;
+    return result as Partial<CrewSettings>;
   }
 
   async write<K extends SettingKey>(
     key: K,
-    value: MateSettings[K],
+    value: CrewSettings[K],
   ): Promise<void> {
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
@@ -146,46 +146,46 @@ export class PostgresSettingsStore implements SettingsStore {
 export class MemorySettingsStore implements SettingsStore {
   private readonly values = new Map<SettingKey, unknown>();
 
-  async readAll(): Promise<Partial<MateSettings>> {
-    return Object.fromEntries(this.values) as Partial<MateSettings>;
+  async readAll(): Promise<Partial<CrewSettings>> {
+    return Object.fromEntries(this.values) as Partial<CrewSettings>;
   }
 
   async write<K extends SettingKey>(
     key: K,
-    value: MateSettings[K],
+    value: CrewSettings[K],
   ): Promise<void> {
     this.values.set(key, value);
   }
 }
 
 export class RuntimeSettings {
-  private current: MateSettings;
-  private readonly listeners = new Set<(settings: MateSettings) => void>();
+  private current: CrewSettings;
+  private readonly listeners = new Set<(settings: CrewSettings) => void>();
 
   constructor(
     private readonly store: SettingsStore,
-    defaults: MateSettings,
+    defaults: CrewSettings,
     private readonly log: Log,
   ) {
     this.current = { ...defaults };
   }
 
-  get(): MateSettings {
+  get(): CrewSettings {
     return this.current;
   }
 
-  onChange(listener: (settings: MateSettings) => void): () => void {
+  onChange(listener: (settings: CrewSettings) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  async load(): Promise<MateSettings> {
+  async load(): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
       this.current = { ...this.current, ...saved };
       this.emit();
     } catch (error) {
-      this.log.warn('mate settings could not be loaded', {
+      this.log.warn('Crew settings could not be loaded', {
         error: plain(error),
       });
     }
@@ -194,25 +194,25 @@ export class RuntimeSettings {
 
   async set<K extends SettingKey>(
     key: K,
-    value: MateSettings[K],
-  ): Promise<MateSettings> {
+    value: CrewSettings[K],
+  ): Promise<CrewSettings> {
     await this.store.write(key, value);
     this.current = { ...this.current, [key]: value };
     this.emit();
     return this.current;
   }
 
-  async update(patch: Partial<MateSettings>): Promise<MateSettings> {
+  async update(patch: Partial<CrewSettings>): Promise<CrewSettings> {
     const entries = Object.entries(patch).filter(
       ([, value]) => value !== undefined,
-    ) as [SettingKey, MateSettings[SettingKey]][];
+    ) as [SettingKey, CrewSettings[SettingKey]][];
     for (const [key, value] of entries) {
       await this.store.write(key, value);
     }
     if (entries.length > 0) {
       this.current = {
         ...this.current,
-        ...(Object.fromEntries(entries) as Partial<MateSettings>),
+        ...(Object.fromEntries(entries) as Partial<CrewSettings>),
       };
       this.emit();
     }

@@ -1,7 +1,7 @@
+import type { Canvas, Outcome, ToolCall } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { PromptSink, Update } from './sandbox.ts';
-import type { Canvas, Outcome, ToolCall } from './surface.ts';
 
 export const STATUS_MAX = 120;
 export const EDIT_CADENCE_MS = 1_000;

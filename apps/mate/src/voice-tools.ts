@@ -476,7 +476,7 @@ export function voiceTools(
       name: START_TASK_TOOL,
       description: realtime
         ? 'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Never ask permission first unless the request is clearly destructive or irreversible. The result is read aloud when it finishes.'
-        : "Start work in the call's text thread, where mate has its tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
+        : "Start work in the call's text thread, where Crew has its tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
       parameters: START_PARAMETERS,
       sideEffect: true,
       scope: 'private',

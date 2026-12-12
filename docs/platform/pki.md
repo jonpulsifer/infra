@@ -41,7 +41,7 @@ Both clusters run the self-signed Kubernetes CA from their secrets bundle, so no
 | ESO store `gcp-secret-manager` | Both | Secret Manager in `bluenose` |
 | Prowler | offsite | Read access to the GCP organization |
 | kthx | offsite | See [Ownership and security](../apps/kthx/security.md#federation) |
-| mate database backup | offsite | Write access to the `homelab-ng-mate` bucket. See [How Rowbutt works](../apps/mate/how-it-works.md#session-store). |
+| Crew database backup | offsite | Write access to the `homelab-ng-mate` bucket. See [How Crew works](../apps/mate/how-it-works.md#session-store). |
 | `backups:backup-push` | Both | Access to the `homelab-ng-backups-<site>` bucket of its site. See [Backups](backups.md). |
 
 Each API server also accepts tokens from the other cluster, for the ServiceAccounts `atlantis/atlantis`, `mate/mate-sandbox-admin`, `mate/mate-sandbox-reader` and `spindrift/spindrift` only. RBAC in `clusters/` binds them as `federated:<subject>`.
@@ -95,7 +95,7 @@ A key never leaves its card. Its PIN policy is once and its touch policy is neve
 - Read a DevID CSR before `mise run devid:yubikey:sign`. The issuing CA makes a CA of whatever request it is given.
 - Rotate a signer with the overlap in `terraform/pki/README.md`: the JWKS carries the new key before any token names it, and the old key until no such token is alive.
 - Sign a DevID CA's request again only with the same key. A new key leaves every LDevID it issued untrusted until its node attests again.
-- On a Talos cluster, a talosconfig's client certificate lasts one year, and the Talos API cannot revoke it. Issue the owner's and Rowbutt's again before they expire, as [Issue a talosconfig](../runbooks/issue-a-talosconfig.md) says. Only `talosctl rotate-ca` withdraws a lost one, and `--kubernetes=false` limits the rotation to the Talos API CA, which is all a talosconfig needs.
+- On a Talos cluster, a talosconfig's client certificate lasts one year, and the Talos API cannot revoke it. Issue the owner's and Crew's again before they expire, as [Issue a talosconfig](../runbooks/issue-a-talosconfig.md) says. Only `talosctl rotate-ca` withdraws a lost one, and `--kubernetes=false` limits the rotation to the Talos API CA, which is all a talosconfig needs.
 - On folly, rotate the Kubernetes CA only with a plan for the workers [fleetd](../apps/fleetd.md) installed, `fleet_workers` in `clusters/folly/talos/talos.tf`. Talos deletes a kubelet certificate that no accepted CA signed, and their kubelets then bootstrap with the token the Talos root gives them, which no Secret holds, so they stay off the cluster until [they install again](#rejoin-fleetds-workers-after-a-ca-rotation).
 
 ## Rejoin fleetd's workers after a CA rotation

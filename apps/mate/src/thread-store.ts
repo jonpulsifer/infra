@@ -1,12 +1,12 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
-import type { SandboxGoneReason } from './lease.ts';
 import type {
+  ChannelName,
   MessageRef,
   Outcome,
-  SurfaceName,
   ThreadRef,
   ToolCall,
-} from './surface.ts';
+} from './channel.ts';
+import type { SandboxGoneReason } from './lease.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
 export type ThreadRowState = 'open' | 'closed';
@@ -78,7 +78,7 @@ export interface ThreadRowPatch {
 
 export interface ThreadListFilter {
   readonly state?: ThreadRowState;
-  readonly surface?: SurfaceName;
+  readonly channel?: ChannelName;
   readonly person?: string;
 }
 

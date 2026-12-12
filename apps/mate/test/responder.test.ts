@@ -14,7 +14,7 @@ import {
   rootText,
 } from '../src/responder.ts';
 import type { Start, Threads } from '../src/threads.ts';
-import { FakeSlack } from './fakesurface.ts';
+import { FakeSlack } from './fake-channel.ts';
 
 const CHANNEL = 'C062BS4GADR';
 const OWNER = 'UAR78LSKC';
@@ -153,19 +153,19 @@ class FakeThreads implements Fake {
   async start(start: Start): Promise<boolean> {
     if (this.failStart) throw this.failStart;
     this.starts.push(start);
-    if (this.rows.has(start.ref.id)) return false;
-    this.rows.add(start.ref.id);
+    if (this.rows.has(start.ref.thread)) return false;
+    this.rows.add(start.ref.thread);
     return true;
   }
 
   async wake({ ref, text }: Omit<Start, 'profile'>): Promise<boolean> {
     if (this.failWake) throw this.failWake;
-    this.wakes.push({ id: ref.id, text });
-    return this.rows.has(ref.id);
+    this.wakes.push({ id: ref.thread, text });
+    return this.rows.has(ref.thread);
   }
 
   async post(ref: Start['ref'], text: string): Promise<void> {
-    this.posts.push({ id: ref.id, text });
+    this.posts.push({ id: ref.thread, text });
   }
 }
 
@@ -280,7 +280,7 @@ describe('a firing group', () => {
     expect(threads.starts).toHaveLength(1);
     const start = threads.starts[0] as Start;
     expect(start).toMatchObject({
-      ref: { surface: 'slack', channelId: CHANNEL, id: 'p-1' },
+      ref: { channel: 'slack', chat: CHANNEL, thread: 'p-1' },
       profile: RESPONDER_PROFILE,
       asker: OWNER,
     });
@@ -315,10 +315,10 @@ describe('a firing group', () => {
     expect(threads.wakes).toHaveLength(1);
   });
 
-  test('a join refused by a draining mate is still new at the retry', async () => {
+  test('a join refused by a draining Crew is still new at the retry', async () => {
     const { post, threads, ledger } = setup();
     await post(notification([alert('a')]));
-    threads.failWake = new Error('mate is shutting down');
+    threads.failWake = new Error('Crew is shutting down');
     expect((await post(notification([alert('a'), alert('b')]))).status).toBe(
       500,
     );
@@ -340,7 +340,7 @@ describe('a firing group', () => {
     expect(slack.calls.filter((call) => call.call === 'remove')).toEqual([
       { call: 'remove', ts: 'p-1' },
     ]);
-    expect(threads.starts.map((start) => start.ref.id)).toEqual(['p-0']);
+    expect(threads.starts.map((start) => start.ref.thread)).toEqual(['p-0']);
   });
 
   test('a failed start runs at the retry under the same root', async () => {
@@ -351,7 +351,7 @@ describe('a firing group', () => {
     expect((await post(notification([alert('a')]))).status).toBe(200);
     expect(roots(slack)).toHaveLength(1);
     expect(threads.starts).toHaveLength(1);
-    expect(threads.starts[0]?.ref.id).toBe('p-1');
+    expect(threads.starts[0]?.ref.thread).toBe('p-1');
   });
 });
 
@@ -384,7 +384,10 @@ describe('a resolved group', () => {
     await post(notification([alert('a', {}, {}, 'resolved')], 'resolved'));
     await post(notification([alert('a')]));
     expect(roots(slack)).toHaveLength(2);
-    expect(threads.starts.map((start) => start.ref.id)).toEqual(['p-1', 'p-2']);
+    expect(threads.starts.map((start) => start.ref.thread)).toEqual([
+      'p-1',
+      'p-2',
+    ]);
   });
 });
 

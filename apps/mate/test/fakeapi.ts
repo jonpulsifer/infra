@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Server, ServerWebSocket, Subprocess } from 'bun';
-import { HANDS_BINARY } from '../src/hands.ts';
+import { EXECUTOR_BINARY } from '../src/executor.ts';
 import type { KubeConfig } from '../src/kube.ts';
 
 const DAEMON = Bun.resolveSync('@repo/mate-hands/main', import.meta.dir);
@@ -28,7 +28,7 @@ export function frame(channel: number, text: string | Uint8Array): Uint8Array {
   return out;
 }
 
-export interface FakeHands {
+export interface FakeExecutor {
   workspace: string;
   home: string;
   stateRoot: string;
@@ -116,7 +116,11 @@ function podLabels(sandbox: Json, name: string): Record<string, string> {
     {}) as Json;
   const labels = ((template.metadata as Json | undefined)?.labels ??
     {}) as Record<string, string>;
-  return { ...labels, 'agents.x-k8s.io/sandbox-name-hash': name };
+  return {
+    ...labels,
+    'agents.x-k8s.io/sandbox-name-hash': name,
+    'agents.x-k8s.io/sandbox-uid': (sandbox.metadata as Json).uid as string,
+  };
 }
 
 function named(object: Json, fieldSelector: string | null): boolean {
@@ -153,6 +157,11 @@ export interface Patched {
 
 export class FakeKube {
   readonly sandboxes = new Map<string, Json>();
+  readonly claims = new Map<string, Json>();
+  readonly deletedClaimUids: (string | undefined)[] = [];
+  readonly templates = new Map<string, Json>();
+  readonly pools = new Map<string, Json>();
+  private readonly claimWatchers = new Set<Watcher>();
   readonly pods = new Map<string, Json>();
   readonly secrets = new Map<string, Json>();
   readonly files = new Map<string, string>();
@@ -160,9 +169,9 @@ export class FakeKube {
   readonly patches: Patched[] = [];
   readonly requests: { method: string; path: string; query: string }[] = [];
   readonly daemons = new Map<string, Daemon[]>();
-  handsFails: string | null = null;
-  oldHands = false;
-  refuseHands = false;
+  executorFails: string | null = null;
+  oldExecutor = false;
+  refuseExecutor = false;
   readyOnCreate = true;
   patchFails = false;
   patchDelayMs = 0;
@@ -172,10 +181,6 @@ export class FakeKube {
   commandFails: string | null = null;
   writeFails: string | null = null;
   tokenRequestFails: string | null = null;
-  cepLags = 0;
-  cepFails = 0;
-  cepState = 'ready';
-  private readonly cepSeen = new Map<string, Record<string, string>>();
   readonly tokenRequests: {
     account: string;
     expirationSeconds: number;
@@ -190,7 +195,7 @@ export class FakeKube {
   private revision = 1;
   private serial = 0;
 
-  constructor(private readonly opts: { hands?: FakeHands } = {}) {
+  constructor(private readonly opts: { executor?: FakeExecutor } = {}) {
     const fake = this;
     this.server = Bun.serve<SocketData>({
       hostname: '127.0.0.1',
@@ -201,8 +206,8 @@ export class FakeKube {
       },
       websocket: {
         open(ws) {
-          if (ws.data.exec.command[0] === HANDS_BINARY) {
-            fake.startHands(ws);
+          if (ws.data.exec.command[0] === EXECUTOR_BINARY) {
+            fake.startExecutor(ws);
             return;
           }
           const said =
@@ -263,8 +268,8 @@ export class FakeKube {
     );
   }
 
-  get handsExecs(): ExecRecord[] {
-    return this.execs.filter((e) => e.command[0] === HANDS_BINARY);
+  get executorExecs(): ExecRecord[] {
+    return this.execs.filter((e) => e.command[0] === EXECUTOR_BINARY);
   }
 
   get lastExec(): ExecRecord | undefined {
@@ -277,19 +282,20 @@ export class FakeKube {
     const meta = sandbox.metadata as Json;
     sandbox.status = {
       conditions: [{ type: 'Ready', status: 'True', reason: 'SandboxReady' }],
-      selector: `agents.x-k8s.io/sandbox-name-hash=${meta.name}`,
+      selector: `agents.x-k8s.io/sandbox-name-hash=${meta.name},agents.x-k8s.io/sandbox-uid=${meta.uid}`,
       podIPs: ['10.42.0.9'],
       nodeName: 'retrofit',
     };
     this.addPod(name, meta.uid as string);
-    this.bump(sandbox);
-    this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
-  }
-
-  terminating(name: string): void {
-    const sandbox = this.sandboxes.get(name);
-    if (!sandbox) throw new Error(`no sandbox ${name}`);
-    (sandbox.metadata as Json).deletionTimestamp = new Date().toISOString();
+    for (const claim of this.claims.values()) {
+      const binding = (
+        claim.status as { sandbox?: { name: string } } | undefined
+      )?.sandbox;
+      if (binding?.name !== name) continue;
+      (claim.status as Json).conditions = [{ type: 'Ready', status: 'True' }];
+      this.bump(claim);
+      this.emit(this.claimWatchers, 'MODIFIED', claim);
+    }
     this.bump(sandbox);
     this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
   }
@@ -302,14 +308,6 @@ export class FakeKube {
     ];
     this.bump(sandbox);
     this.emit(this.sandboxWatchers, 'MODIFIED', sandbox);
-  }
-
-  recreatePod(name: string): void {
-    const sandbox = this.sandboxes.get(name);
-    if (!sandbox) throw new Error(`no sandbox ${name}`);
-    this.killPod(name);
-    this.markNotReady(name);
-    this.addPod(name, (sandbox.metadata as Json).uid as string, 'Pending');
   }
 
   killPod(name: string): void {
@@ -333,45 +331,14 @@ export class FakeKube {
         namespace: this.namespace,
         labels,
         uid: `pod-uid-${++this.serial}`,
-        ownerReferences: [{ kind: 'Sandbox', name, uid }],
+        ownerReferences: [{ kind: 'Sandbox', name, uid, controller: true }],
         resourceVersion: String(++this.revision),
       },
       spec: {},
       status: { phase },
     };
     this.pods.set(name, pod);
-    this.cepSeen.set(name, { ...labels });
     this.emit(this.podWatchers, 'ADDED', pod);
-  }
-
-  private endpoint(name: string): Response {
-    const pod = this.pods.get(name);
-    if (!pod) {
-      return status(404, `ciliumendpoints "${name}" not found`, 'NotFound');
-    }
-    if (this.cepFails > 0) {
-      this.cepFails -= 1;
-      return status(500, 'etcdserver: request timed out', 'InternalError');
-    }
-    let labels = labelsOf(pod);
-    const seen = this.cepSeen.get(name);
-    if (this.cepLags > 0 && seen) {
-      this.cepLags -= 1;
-      labels = seen;
-    } else {
-      this.cepSeen.set(name, { ...labels });
-    }
-    return Response.json({
-      apiVersion: 'cilium.io/v2',
-      kind: 'CiliumEndpoint',
-      metadata: { name, namespace: this.namespace },
-      status: {
-        state: this.cepState,
-        identity: {
-          labels: Object.entries(labels).map(([k, v]) => `k8s:${k}=${v}`),
-        },
-      },
-    });
   }
 
   putSecret(name: string, data: Record<string, string>): void {
@@ -421,7 +388,7 @@ export class FakeKube {
   }
 
   private put(path: string, content: string, secret: boolean): void {
-    if (!this.opts.hands) {
+    if (!this.opts.executor) {
       this.files.set(path, content);
       return;
     }
@@ -430,17 +397,17 @@ export class FakeKube {
   }
 
   private take(path: string): string {
-    if (!this.opts.hands) return this.files.get(path) ?? '';
+    if (!this.opts.executor) return this.files.get(path) ?? '';
     return existsSync(path) && statSync(path).isFile()
       ? readFileSync(path, 'utf8')
       : '';
   }
 
-  private startHands(ws: ServerWebSocket<SocketData>): void {
+  private startExecutor(ws: ServerWebSocket<SocketData>): void {
     const { exec } = ws.data;
-    const hands = this.opts.hands;
-    const refused = hands
-      ? this.handsFails
+    const executor = this.opts.executor;
+    const refused = executor
+      ? this.executorFails
       : 'exec: "mate-hands": executable file not found in $PATH';
     if (refused) {
       ws.send(
@@ -449,13 +416,13 @@ export class FakeKube {
       ws.close(1000, 'command failed');
       return;
     }
-    if (this.oldHands) {
+    if (this.oldExecutor) {
       ws.data.old = true;
       return;
     }
     const args = exec.command.slice(1);
     const cwd = args.indexOf('--cwd');
-    if (cwd >= 0) args[cwd + 1] = hands?.workspace ?? '';
+    if (cwd >= 0) args[cwd + 1] = executor?.workspace ?? '';
     const daemon: Daemon = Bun.spawn(
       [
         '/bin/sh',
@@ -466,7 +433,7 @@ export class FakeKube {
         DAEMON,
         ...args,
         '--state-dir',
-        join(hands?.stateRoot ?? '', exec.pod),
+        join(executor?.stateRoot ?? '', exec.pod),
       ],
       {
         stdin: 'pipe',
@@ -474,7 +441,7 @@ export class FakeKube {
         stderr: 'pipe',
         env: {
           ...process.env,
-          HOME: hands?.home ?? '',
+          HOME: executor?.home ?? '',
           BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
         },
       },
@@ -567,6 +534,13 @@ export class FakeKube {
     const pods = `/api/v1/namespaces/${this.namespace}/pods`;
 
     if (path.endsWith('/exec')) return this.upgrade(request, server, url);
+    const extension =
+      /^\/apis\/extensions\.agents\.x-k8s\.io\/v1beta1\/namespaces\/([^/]+)\/(sandboxclaims|sandboxtemplates|sandboxwarmpools)(?:\/([^/]+))?$/.exec(
+        path,
+      );
+    if (extension && extension[1] === this.namespace) {
+      return this.extension(request, url, extension[2] as string, extension[3]);
+    }
     if (path === sandboxes) {
       if (request.method === 'POST') return this.create(request);
       return this.list(this.sandboxes, this.sandboxWatchers, url);
@@ -575,10 +549,6 @@ export class FakeKube {
       return this.one(request, path.slice(sandboxes.length + 1), url);
     }
     if (path === pods) return this.list(this.pods, this.podWatchers, url);
-    const endpoints = `/apis/cilium.io/v2/namespaces/${this.namespace}/ciliumendpoints/`;
-    if (path.startsWith(endpoints) && request.method === 'GET') {
-      return this.endpoint(path.slice(endpoints.length));
-    }
     const secrets = `/api/v1/namespaces/${this.namespace}/secrets/`;
     if (path.startsWith(secrets)) {
       return this.secret(request, path.slice(secrets.length), url);
@@ -588,6 +558,229 @@ export class FakeKube {
       return this.tokenRequest(request, token[1] as string);
     }
     return status(404, `no route ${path}`, 'NotFound');
+  }
+
+  private async extension(
+    request: Request,
+    url: URL,
+    kind: string,
+    name?: string,
+  ): Promise<Response> {
+    const store =
+      kind === 'sandboxclaims'
+        ? this.claims
+        : kind === 'sandboxwarmpools'
+          ? this.pools
+          : this.templates;
+    if (request.method === 'GET') {
+      if (!name) return this.list(store, this.claimWatchers, url);
+      const object = store.get(name);
+      return object
+        ? Response.json(object)
+        : status(404, `no ${kind} ${name}`, 'NotFound');
+    }
+    if (request.method === 'DELETE' && name) {
+      const object = store.get(name);
+      if (!object) return status(404, `no ${kind} ${name}`, 'NotFound');
+      const options = (request.body ? await request.json() : {}) as {
+        preconditions?: { uid?: string };
+      };
+      if (kind === 'sandboxclaims')
+        this.deletedClaimUids.push(options.preconditions?.uid);
+      if (
+        options.preconditions?.uid &&
+        options.preconditions.uid !== (object.metadata as Json).uid
+      )
+        return status(409, 'object UID has changed', 'Conflict');
+      if (this.deleteFails)
+        return status(500, `cannot delete ${name}`, 'Error');
+      store.delete(name);
+      if (kind === 'sandboxclaims') {
+        const bound = (
+          object.status as { sandbox?: { name: string } } | undefined
+        )?.sandbox?.name;
+        const worker = bound && this.sandboxes.get(bound);
+        const owners = worker
+          ? ((worker.metadata as Json).ownerReferences as { uid: string }[])
+          : [];
+        if (
+          bound &&
+          owners.some((owner) => owner.uid === (object.metadata as Json).uid)
+        )
+          this.removeWorker(bound);
+        this.emit(this.claimWatchers, 'DELETED', object);
+      }
+      return Response.json({ status: 'Success' });
+    }
+    const body = (await request.json()) as Json;
+    if (request.method === 'POST') {
+      const meta = body.metadata as Json;
+      name = meta.name as string;
+      if (store.has(name))
+        return status(409, `${kind} ${name} exists`, 'AlreadyExists');
+      meta.uid = `uid-${++this.serial}`;
+      this.bump(body);
+      store.set(name, body);
+      if (kind === 'sandboxclaims') this.bindClaim(name, body);
+      return Response.json(body, { status: 201 });
+    }
+    if (
+      name &&
+      request.method === 'PATCH' &&
+      request.headers.get('content-type') === 'application/apply-patch+yaml'
+    ) {
+      const current = store.get(name);
+      const changed =
+        JSON.stringify(current?.spec) !== JSON.stringify(body.spec);
+      if (!current || changed) {
+        (body.metadata as Json).uid = current
+          ? (current.metadata as Json).uid
+          : `uid-${++this.serial}`;
+        this.bump(body);
+        store.set(name, body);
+        if (kind === 'sandboxtemplates') {
+          for (const [pool, value] of this.pools) {
+            if (
+              (value.spec as { sandboxTemplateRef: { name: string } })
+                .sandboxTemplateRef.name !== name
+            )
+              continue;
+            for (const worker of this.poolMembers(pool))
+              this.removeWorker(worker);
+            this.fillPool(pool);
+          }
+        }
+        if (kind === 'sandboxwarmpools') this.fillPool(name);
+      }
+      return Response.json(store.get(name), { status: current ? 200 : 201 });
+    }
+    if (!name || !store.has(name))
+      return status(404, `no ${kind} ${name}`, 'NotFound');
+    if (this.patchDelayMs) await Bun.sleep(this.patchDelayMs);
+    if (this.patchFails)
+      return status(403, `${kind} "${name}" is forbidden`, 'Forbidden');
+    const previous = store.get(name) as Json;
+    const patchUid = (body.metadata as Json | undefined)?.uid;
+    if (patchUid && patchUid !== (previous.metadata as Json).uid)
+      return status(409, 'object UID has changed', 'Conflict');
+    this.patches.push({
+      name,
+      contentType: request.headers.get('content-type'),
+      query: url.searchParams.toString(),
+      body,
+    });
+    merge(previous, body);
+    this.bump(previous);
+    if (kind === 'sandboxwarmpools') this.fillPool(name);
+    if (kind === 'sandboxclaims')
+      this.emit(this.claimWatchers, 'MODIFIED', previous);
+    return Response.json(previous);
+  }
+
+  private removeWorker(name: string): void {
+    const object = this.sandboxes.get(name);
+    if (!object) return;
+    this.sandboxes.delete(name);
+    this.killPod(name);
+    this.emit(this.sandboxWatchers, 'DELETED', object);
+  }
+
+  poolMembers(name: string): string[] {
+    return [...this.sandboxes]
+      .filter(([, sandbox]) =>
+        (
+          (sandbox.metadata as Json).ownerReferences as
+            | { kind: string; name: string }[]
+            | undefined
+        )?.some(
+          (owner) => owner.kind === 'SandboxWarmPool' && owner.name === name,
+        ),
+      )
+      .map(([worker]) => worker);
+  }
+
+  private createWorker(
+    name: string,
+    pool: string,
+    owner: { kind: string; name: string; uid: unknown; controller: boolean },
+  ): Json {
+    const spec = this.pools.get(pool)?.spec as {
+      sandboxTemplateRef: { name: string };
+    };
+    const template = this.templates.get(spec.sandboxTemplateRef.name) as Json;
+    const podTemplate = structuredClone(
+      (template.spec as Json).podTemplate as Json,
+    );
+    const sandbox: Json = {
+      apiVersion: 'agents.x-k8s.io/v1beta1',
+      kind: 'Sandbox',
+      metadata: {
+        name,
+        uid: `uid-${++this.serial}`,
+        labels: {},
+        ownerReferences: [owner],
+      },
+      spec: { podTemplate },
+    };
+    this.bump(sandbox);
+    this.sandboxes.set(name, sandbox);
+    this.emit(this.sandboxWatchers, 'ADDED', sandbox);
+    if (this.readyOnCreate) this.markReady(name);
+    return sandbox;
+  }
+
+  private fillPool(pool: string): void {
+    const members = this.poolMembers(pool);
+    const desired = this.pools.get(pool);
+    if (!desired) throw new Error(`no warm pool ${pool}`);
+    const target = (desired.spec as { replicas: number }).replicas;
+    for (const extra of members.slice(target)) this.removeWorker(extra);
+    for (let i = members.length; i < target; i++) {
+      this.createWorker(`${pool}-${++this.serial}`, pool, {
+        kind: 'SandboxWarmPool',
+        name: pool,
+        uid: (desired.metadata as Json).uid as string,
+        controller: true,
+      });
+    }
+  }
+
+  private bindClaim(name: string, claim: Json): void {
+    const pool = (claim.spec as { warmPoolRef: { name: string } }).warmPoolRef
+      .name;
+    if (!this.pools.has(pool)) return;
+    const warm = this.poolMembers(pool).find((worker) => {
+      const status = this.sandboxes.get(worker)?.status as
+        | { conditions?: { type: string; status: string }[] }
+        | undefined;
+      return status?.conditions?.some(
+        (c) => c.type === 'Ready' && c.status === 'True',
+      );
+    });
+    const owner = {
+      kind: 'SandboxClaim',
+      name,
+      uid: (claim.metadata as Json).uid,
+      controller: true,
+    };
+    const bound = warm ?? name;
+    claim.status = {
+      sandbox: { name: bound },
+      conditions: [{ type: 'Ready', status: 'False' }],
+    };
+    const worker = warm
+      ? (this.sandboxes.get(warm) as Json)
+      : this.createWorker(bound, pool, owner);
+    const meta = worker.metadata as Json;
+    meta.ownerReferences = [owner];
+    (meta.labels as Json)['agents.x-k8s.io/launch-type'] = warm
+      ? 'warm'
+      : 'cold';
+    if (warm) {
+      (claim.status as Json).conditions = [{ type: 'Ready', status: 'True' }];
+      this.fillPool(pool);
+    }
+    this.emit(this.claimWatchers, 'ADDED', claim);
   }
 
   private async create(request: Request): Promise<Response> {
@@ -759,7 +952,7 @@ export class FakeKube {
       clientClosed: false,
       podLabels: { ...labelsOf(this.pods.get(pod) ?? { metadata: {} }) },
     };
-    if (this.refuseHands && exec.command[0] === HANDS_BINARY) {
+    if (this.refuseExecutor && exec.command[0] === EXECUTOR_BINARY) {
       return status(403, `pods "${pod}" is forbidden`, 'Forbidden');
     }
     this.execs.push(exec);

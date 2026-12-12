@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import type { Inbound, ThreadRef, ToolCall } from '../src/channel.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { silentLog } from '../src/log.ts';
 import {
@@ -22,11 +23,11 @@ import {
   SlackCanvas,
   SlackError,
   type SlackMessage,
+  slackChannel,
   slackEvent,
   slackEvents,
   slackInbound,
   slackSessionStopped,
-  slackSurface,
   slackWeb,
   slackWebReply,
   TITLE_CADENCE_MS,
@@ -39,10 +40,9 @@ import {
   SocketMode,
 } from '../src/socket.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import type { Inbound, ThreadRef, ToolCall } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
 import { replayPreamble } from '../src/transcript.ts';
-import { FakeSlack, FakeSocket } from './fakesurface.ts';
+import { FakeSlack, FakeSocket } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -58,7 +58,7 @@ const STRANGER = 'U0NOPE';
 const TEAM = 'TAR78LS82';
 const CHANNEL = 'C062BS4GADR';
 const TS = '1758300000.000100';
-const THREAD: ThreadRef = { surface: 'slack', channelId: CHANNEL, id: TS };
+const THREAD: ThreadRef = { channel: 'slack', chat: CHANNEL, thread: TS };
 const KEY = `slack:${CHANNEL}:${TS}`;
 const QUIET_MS = 15 * 60_000;
 
@@ -97,9 +97,9 @@ describe('reading a message off the socket', () => {
       ME,
     );
     expect(inbound).toEqual({
-      surface: 'slack',
+      channel: 'slack',
       id: TS,
-      channelId: CHANNEL,
+      chat: CHANNEL,
       threadId: null,
       authorId: OWNER,
       authorIsBot: false,
@@ -178,7 +178,7 @@ describe('reading a message off the socket', () => {
     );
   });
 
-  test("mate's own post comes back with a bot id and no subtype, and is marked a bot", () => {
+  test("Crew's own post comes back with a bot id and no subtype, and is marked a bot", () => {
     const inbound = slackInbound(
       {
         type: 'message',
@@ -918,7 +918,7 @@ describe('the plan', () => {
     });
 
     for (const outcome of ['done', 'stopped', 'failed'] as const) {
-      test(`mate's own stop of a ${outcome} turn is the plan's last word`, async () => {
+      test(`Crew's own stop of a ${outcome} turn is the plan's last word`, async () => {
         const painter = canvas();
         await painter.tool(running('c1', '$ bun test'));
         await painter.final('answer', outcome);
@@ -1104,8 +1104,8 @@ describe('the renderer against Slack', () => {
 });
 
 describe('the surface', () => {
-  const surface = () =>
-    slackSurface({
+  const channel = () =>
+    slackChannel({
       api,
       me: ME,
       appBotId: BOT,
@@ -1117,10 +1117,10 @@ describe('the surface', () => {
     });
 
   describe('marking a message', () => {
-    const ref = { channelId: CHANNEL, id: TS };
+    const ref = { chat: CHANNEL, id: TS };
 
     test('seen adds eyes', async () => {
-      await surface().mark?.(ref, 'seen');
+      await channel().mark?.(ref, 'seen');
       expect(api.reactionsOn(CHANNEL, TS)).toEqual(['eyes']);
     });
 
@@ -1129,27 +1129,27 @@ describe('the surface', () => {
       ['failed', 'warning'],
       ['stopped', 'black_square_for_stop'],
     ] as const)('%s swaps eyes for %s', async (mark, name) => {
-      await surface().mark?.(ref, 'seen');
-      await surface().mark?.(ref, mark);
+      await channel().mark?.(ref, 'seen');
+      await channel().mark?.(ref, mark);
       expect(api.reactionsOn(CHANNEL, TS)).toEqual([name]);
     });
 
     test('a failed unreact still adds the mark and rejects once', async () => {
       api.failUnreact = new Error('boom');
-      await expect(surface().mark?.(ref, 'done')).rejects.toThrow('boom');
+      await expect(channel().mark?.(ref, 'done')).rejects.toThrow('boom');
       expect(api.reactionsOn(CHANNEL, TS)).toEqual(['white_check_mark']);
     });
 
     test('a failed react still removes eyes and rejects once', async () => {
-      await surface().mark?.(ref, 'seen');
+      await channel().mark?.(ref, 'seen');
       api.failReact = new Error('bang');
-      await expect(surface().mark?.(ref, 'done')).rejects.toThrow('bang');
+      await expect(channel().mark?.(ref, 'done')).rejects.toThrow('bang');
       expect(api.reactionsOn(CHANNEL, TS)).toEqual([]);
     });
   });
 
   test('a whisper is a message only the user sees, in the channel and not the thread', async () => {
-    await surface().whisper?.(THREAD, OWNER, 'enter <this> & that');
+    await channel().whisper?.(THREAD, OWNER, 'enter <this> & that');
     expect(api.calls).toEqual([
       {
         call: 'whisper',
@@ -1161,11 +1161,11 @@ describe('the surface', () => {
   });
 
   test('a thread needs no call to open: its parent message is the thread', async () => {
-    const opened = await surface().openThread(
+    const opened = await channel().openThread(
       {
-        surface: 'slack',
+        channel: 'slack',
         id: TS,
-        channelId: CHANNEL,
+        chat: CHANNEL,
         threadId: null,
         authorId: OWNER,
         authorIsBot: false,
@@ -1179,11 +1179,11 @@ describe('the surface', () => {
   });
 
   test('a mention inside a thread that already exists adopts it', async () => {
-    const opened = await surface().openThread(
+    const opened = await channel().openThread(
       {
-        surface: 'slack',
+        channel: 'slack',
         id: '1758300100.000200',
-        channelId: CHANNEL,
+        chat: CHANNEL,
         threadId: TS,
         authorId: OWNER,
         authorIsBot: false,
@@ -1192,11 +1192,11 @@ describe('the surface', () => {
       },
       'hi',
     );
-    expect(opened.id).toBe(TS);
+    expect(opened.thread).toBe(TS);
   });
 
   test('a notice is escaped before it is posted', async () => {
-    await surface().post(THREAD, 'the harness failed: <nil> & gone');
+    await channel().post(THREAD, 'the harness failed: <nil> & gone');
     expect(api.only('post')[0]).toMatchObject({
       threadTs: TS,
       text: 'the harness failed: &lt;nil&gt; &amp; gone',
@@ -1210,7 +1210,7 @@ describe('the surface', () => {
       { ts: '2.000002', user: ME, bot_id: BOT, text: 'an answer' },
       { ts: '3.000003', user: OWNER, text: 'newest' },
     );
-    const page = await surface().history(THREAD, { limit: 10 });
+    const page = await channel().history(THREAD, { limit: 10 });
     expect(page.map((m) => m.content)).toEqual([
       'newest',
       'an answer',
@@ -1219,7 +1219,7 @@ describe('the surface', () => {
     expect(page[0]).toMatchObject({ authorId: OWNER, authorName: 'jawn' });
     expect(page[1]?.authorIsBot).toBe(true);
 
-    const older = await surface().history(THREAD, {
+    const older = await channel().history(THREAD, {
       limit: 10,
       before: '2.000002',
     });
@@ -1233,7 +1233,7 @@ describe('the surface', () => {
       text: 'look',
       files: [{ name: 'a.log', mimetype: 'text/plain', size: 2_048 }],
     });
-    const [message] = await surface().history(THREAD, { limit: 10 });
+    const [message] = await channel().history(THREAD, { limit: 10 });
     expect(message?.content).toBe(
       slackInbound(
         {
@@ -1253,20 +1253,20 @@ describe('the surface', () => {
   });
 
   test('teardown closes the thread’s agent session', async () => {
-    await surface().archive?.(THREAD);
+    await channel().archive?.(THREAD);
     expect(api.only('session')).toEqual([
       { call: 'session', threadTs: TS, status: 'closed' },
     ]);
   });
 
   test('an idle thread puts its agent session back to ready', async () => {
-    await surface().settle?.(THREAD);
+    await channel().settle?.(THREAD);
     expect(api.only('session')).toEqual([
       { call: 'session', threadTs: TS, status: 'active' },
     ]);
   });
 
-  test("mate's own words are read from the blocks, not the text Slack folds its plan into", async () => {
+  test("Crew's own words are read from the blocks, not the text Slack folds its plan into", async () => {
     const plan = {
       type: 'plan',
       title: 'Ran 2 commands in 1 step · 4s',
@@ -1339,7 +1339,7 @@ describe('the surface', () => {
         blocks: [{ type: 'rich_text', elements: [] }],
       },
     );
-    const page = await surface().history(THREAD, { limit: 10 });
+    const page = await channel().history(THREAD, { limit: 10 });
     expect(page.map((m) => m.content)).toEqual([
       `thanks <3 <@${ME}>`,
       'a plain <line>',
@@ -1348,7 +1348,7 @@ describe('the surface', () => {
     ]);
   });
 
-  test("mate's markdown reads back from the blocks Slack stored it as", async () => {
+  test("Crew's markdown reads back from the blocks Slack stored it as", async () => {
     const section = (...elements: RichElement[]): RichElement => ({
       type: 'rich_text_section',
       elements,
@@ -1396,7 +1396,7 @@ describe('the surface', () => {
         },
       ],
     });
-    const [message] = await surface().history(THREAD, { limit: 10 });
+    const [message] = await channel().history(THREAD, { limit: 10 });
     expect(message?.content).toBe(
       [
         '## Result',
@@ -1451,7 +1451,7 @@ describe('the surface', () => {
         { type: 'emoji', name: 'partyparrot' },
       ),
     );
-    const preamble = await replayPreamble(surface(), THREAD, {
+    const preamble = await replayPreamble(channel(), THREAD, {
       me: ME,
       skip: [],
     });
@@ -1491,7 +1491,7 @@ describe('the surface', () => {
         blocks: [plan(ran), said('stopped', { italic: true })],
       },
     );
-    const preamble = await replayPreamble(surface(), THREAD, {
+    const preamble = await replayPreamble(channel(), THREAD, {
       me: ME,
       skip: [],
     });
@@ -1502,12 +1502,12 @@ describe('the surface', () => {
     expect(preamble).not.toContain('stopped');
   });
 
-  test("mate's own answer is mate's, whether or not Slack put a user on it", async () => {
+  test("Crew's own answer is Crew's, whether or not Slack put a user on it", async () => {
     api.thread.push(
       { ts: '1.000001', bot_id: BOT, username: 'rowbutt', text: 'an answer' },
       { ts: '2.000002', bot_id: 'B0OTHER', username: 'cd', text: 'a digest' },
     );
-    const page = await surface().history(THREAD, { limit: 10 });
+    const page = await channel().history(THREAD, { limit: 10 });
     expect(page.map((m) => m.authorId)).toEqual(['B0OTHER', ME]);
   });
 });
@@ -1540,13 +1540,19 @@ describe('a Web API call', () => {
         thread_ts: TS,
         unfurl_links: false,
       });
-      expect(body.text).toContain('Sent from mate web');
+      expect(body.text).toContain('Sent from Crew web');
       expect(body.text).toContain('&lt;!channel&gt;');
       const message = { ts: TS, bot_id: BOT, ...body };
       expect(slackWebReply(message, BOT)).toEqual({
         authorId: OWNER,
         content: '<!channel> hello',
       });
+      expect(
+        slackWebReply(
+          { ...message, text: body.text.replace('Crew web', 'mate web') },
+          BOT,
+        ),
+      ).toEqual({ authorId: OWNER, content: '<!channel> hello' });
       expect(slackWebReply({ ...message, bot_id: 'BOTHER' }, BOT)).toBeNull();
       expect(
         slackWebReply({ ...message, metadata: undefined }, BOT),
@@ -1822,7 +1828,7 @@ describe('the socket', () => {
     socket.stop();
   });
 
-  test('an envelope mate has nothing to do with is acknowledged all the same', async () => {
+  test('an envelope Crew has nothing to do with is acknowledged all the same', async () => {
     const { socket, sockets, events } = drive({});
     void socket.run();
     await settle();
@@ -1863,7 +1869,7 @@ describe('the socket', () => {
     socket.stop();
   });
 
-  test('an event sent while mate restarted is answered by the next process, once', async () => {
+  test('an event sent while Crew restarted is answered by the next process, once', async () => {
     const shared = claims();
     const sentWhileDown = nowS() - 90;
     const before = drive({ since: clock.now() - 600_000, claim: shared.claim });
@@ -2113,7 +2119,7 @@ describe('the events that need a claim', () => {
     ).toBe(true);
   });
 
-  test("not mate's own posts and edits, nor anyone off the allowlist", () => {
+  test("not Crew's own posts and edits, nor anyone off the allowlist", () => {
     expect(answers({ ...message, user: ME, bot_id: 'B1' })).toBe(false);
     expect(
       answers({ ...message, subtype: 'message_changed', hidden: true }),
@@ -2142,7 +2148,7 @@ describe('a turn stopped from Slack', () => {
 
   function build(script: Script) {
     const metrics = new RecordingInstruments();
-    const surface = slackSurface({
+    const channel = slackChannel({
       api,
       me: ME,
       appBotId: BOT,
@@ -2153,7 +2159,7 @@ describe('a turn stopped from Slack', () => {
       clock,
     });
     const threads = new Threads({
-      surfaces: [surface],
+      channels: [channel],
       brain: new StubBrain({ clock, script }),
       store: new MemoryThreadStore(clock),
       clock,
@@ -2221,7 +2227,7 @@ describe('a turn stopped from Slack', () => {
     expect(api.streamed()).toBe('one two ');
   });
 
-  test('a stop for a thread mate does not own is ignored', async () => {
+  test('a stop for a thread Crew does not own is ignored', async () => {
     const { metrics, deliver } = build(streaming('one two'));
     deliver(ask);
     await clock.advance(250);
@@ -2263,8 +2269,8 @@ describe('a turn stopped from Slack', () => {
     events.onStale({ event: stopping() });
     await clock.advance(3_000);
     expect(metrics.inboundDrops).toEqual([
-      { surface: 'slack', reason: 'subtype' },
-      { surface: 'slack', reason: 'stale' },
+      { channel: 'slack', reason: 'subtype' },
+      { channel: 'slack', reason: 'stale' },
     ]);
     expect(api.only('start')).toEqual([]);
     const logged = log.of('an inbound message was ignored');

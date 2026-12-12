@@ -717,7 +717,7 @@ describe('the alert responder', () => {
     MATE_SLACK_ALLOWED_CHANNEL_IDS: 'C062BS4GADR',
   };
 
-  test('leaves the web surface off without a people file, and reads its trusted peers as a list', () => {
+  test('leaves the web channel off without a people file, and reads its trusted peers as a list', () => {
     const off = readConfig(minimal);
     expect(off.web).toEqual({
       port: 8081,

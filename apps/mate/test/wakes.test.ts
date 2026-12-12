@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { validateToolArguments } from '@earendil-works/pi-ai';
-import { type ThreadRef, threadKey } from '../src/surface.ts';
+import { type ThreadRef, threadKey } from '../src/channel.ts';
 import {
   GithubPullRequests,
   MAX_WAKE_MINUTES,
@@ -19,8 +19,8 @@ import {
 import { withDatabase } from './db.ts';
 import { FakeClock, RecordingLog } from './support.ts';
 
-const THREAD: ThreadRef = { surface: 'slack', channelId: 'C1', id: '17.1' };
-const OTHER: ThreadRef = { surface: 'discord', channelId: 'c2', id: 't2' };
+const THREAD: ThreadRef = { channel: 'slack', chat: 'C1', thread: '17.1' };
+const OTHER: ThreadRef = { channel: 'discord', chat: 'c2', thread: 't2' };
 const OWNER = 'U1';
 
 class MemoryWakes implements WakeStore {
@@ -291,7 +291,7 @@ describe('firing faults', () => {
   test('a thread that refuses the wake while mate drains gets it back', async () => {
     const { wakes, store, target, clock, log } = rig();
     target.wake = async () => {
-      throw new Error('mate is shutting down');
+      throw new Error('Crew is shutting down');
     };
     await wakes.schedule({
       ref: THREAD,

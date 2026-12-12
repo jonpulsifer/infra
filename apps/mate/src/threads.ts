@@ -4,6 +4,21 @@ import {
   BrainUnavailable,
   TurnAbandoned,
 } from './brain-port.ts';
+import {
+  type AddOptions,
+  type Canvas,
+  type Channel,
+  type ChannelName,
+  type Inbound,
+  type InboundDropReason,
+  type Mark,
+  type MessageRef,
+  type Notice,
+  type Outcome,
+  type ThreadRef,
+  type ToolCall,
+  threadKey,
+} from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { Config } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
@@ -63,21 +78,6 @@ import { Progress } from './progress.ts';
 import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
-import {
-  type AddOptions,
-  type Canvas,
-  type Inbound,
-  type InboundDropReason,
-  type Mark,
-  type MessageRef,
-  type Notice,
-  type Outcome,
-  type Surface,
-  type SurfaceName,
-  type ThreadRef,
-  type ToolCall,
-  threadKey,
-} from './surface.ts';
 import type {
   ThreadRow,
   ThreadRowPatch,
@@ -121,7 +121,7 @@ interface Prompt {
 interface Thread {
   key: string;
   ref: ThreadRef;
-  surface: Surface;
+  channel: Channel;
   profile: Profile;
   state: ThreadState;
   row: ThreadRow | null;
@@ -157,7 +157,7 @@ function holdsSlot(thread: Thread): boolean {
 }
 
 export interface CommandContext {
-  readonly surface: Surface;
+  readonly channel: Channel;
   readonly thread: ThreadRef;
   readonly authorId: string;
 }
@@ -176,7 +176,7 @@ export type ThreadsConfig = Pick<
 >;
 
 export interface ThreadsDeps {
-  surfaces: readonly Surface[];
+  channels: readonly Channel[];
   brain: Brain;
   store: ThreadStore;
   storeReady?: Promise<void>;
@@ -194,9 +194,9 @@ export interface ThreadsDeps {
   instructions?: PersonalInstructions;
   streams?: SessionStreams;
   traces?: TurnTraceStore;
-  authorName?: (surface: SurfaceName, authorId: string) => string | undefined;
+  authorName?: (channel: ChannelName, authorId: string) => string | undefined;
   resolveAuthor?: (
-    surface: SurfaceName,
+    channel: ChannelName,
     authorId: string,
   ) => PersonEntry | undefined;
   limits?: () => SessionLimitsSettings;
@@ -213,7 +213,7 @@ export function stripMention(content: string, me: string): string {
 
 export function threadName(content: string, me: string): string {
   const first = stripMention(content, me).split('\n')[0]?.trim() ?? '';
-  if (!first) return 'mate';
+  if (!first) return 'Crew';
   return first.length > THREAD_NAME_MAX
     ? `${first.slice(0, THREAD_NAME_MAX - 1)}…`
     : first;
@@ -236,14 +236,14 @@ export function utcDay(now: number): string {
 }
 
 function platformMessageTime(
-  surface: SurfaceName,
+  channel: ChannelName,
   id: string,
   fallbackMs: number,
 ): string {
   let ms = fallbackMs;
-  if (surface === 'discord' && /^\d{15,22}$/.test(id)) {
+  if (channel === 'discord' && /^\d{15,22}$/.test(id)) {
     ms = Number(BigInt(id) >> 22n) + 1_420_070_400_000;
-  } else if (surface === 'slack' && /^\d+\.\d+$/.test(id)) {
+  } else if (channel === 'slack' && /^\d+\.\d+$/.test(id)) {
     ms = Number(id) * 1_000;
   }
   return new Date(ms).toISOString();
@@ -251,7 +251,7 @@ function platformMessageTime(
 
 export class Threads {
   private readonly threads = new Map<string, Thread>();
-  private readonly surfaces = new Map<SurfaceName, Surface>();
+  private readonly channels = new Map<ChannelName, Channel>();
   private readonly waiting: Record<Lane, string[]> = {
     interactive: [],
     automation: [],
@@ -282,8 +282,8 @@ export class Threads {
     const byDefault = this.profiles.get(DEFAULT_PROFILE);
     if (!byDefault) throw new Error(`no profile ${DEFAULT_PROFILE}`);
     this.byDefault = byDefault;
-    for (const surface of deps.surfaces) {
-      this.surfaces.set(surface.name, surface);
+    for (const channel of deps.channels) {
+      this.channels.set(channel.name, channel);
     }
     void deps.storeReady?.then(() => {
       this.storeUp = true;
@@ -298,31 +298,31 @@ export class Threads {
     return [...this.waiting.interactive, ...this.waiting.automation];
   }
 
-  get surfaceNames(): SurfaceName[] {
-    return [...this.surfaces.keys()];
+  get channelNames(): ChannelName[] {
+    return [...this.channels.keys()];
   }
 
   adopt(ref: ThreadRef): void {
     if (this.refused.has(threadKey(ref))) return;
-    const surface = this.surfaces.get(ref.surface);
-    if (surface) this.ensure(surface, ref);
+    const channel = this.channels.get(ref.channel);
+    if (channel) this.ensure(channel, ref);
   }
 
-  async add(surface: Surface, options: AddOptions = {}): Promise<void> {
-    this.surfaces.set(surface.name, surface);
-    if (options.rehydrate ?? true) await this.rehydrate(surface.name);
+  async add(channel: Channel, options: AddOptions = {}): Promise<void> {
+    this.channels.set(channel.name, channel);
+    if (options.rehydrate ?? true) await this.rehydrate(channel.name);
   }
 
-  async rehydrate(only?: SurfaceName): Promise<void> {
+  async rehydrate(only?: ChannelName): Promise<void> {
     const { store, log } = this.deps;
     this.hydrating += 1;
     try {
       let rows: ThreadRow[];
       try {
-        rows = await store.list({ state: 'open', surface: only });
+        rows = await store.list({ state: 'open', channel: only });
       } catch (error) {
         log.warn('rehydrate could not list the threads; it runs again', {
-          surface: only ?? null,
+          channel: only ?? null,
           error: plain(error),
         });
         this.metrics.storeFailed('rows');
@@ -331,27 +331,27 @@ export class Threads {
       }
       const restoring: Thread[] = [];
       for (const row of rows) {
-        const surface = this.surfaces.get(row.ref.surface);
-        if (!surface) continue;
+        const channel = this.channels.get(row.ref.channel);
+        if (!channel) continue;
         const profile = this.profiles.get(row.profile);
         if (!profile) {
-          log.error('a thread names a profile this mate does not declare', {
-            threadId: row.ref.id,
+          log.error('a thread names a profile this Crew does not declare', {
+            threadId: row.ref.thread,
             profile: row.profile,
           });
           await store.patch(row.key, { state: 'closed' }).catch((error) => {
             this.metrics.storeFailed('rows');
             log.warn('a thread row could not be written', {
-              threadId: row.ref.id,
+              threadId: row.ref.thread,
               error: plain(error),
             });
           });
           continue;
         }
-        const thread = this.ensure(surface, row.ref, profile);
+        const thread = this.ensure(channel, row.ref, profile);
         if (thread.state !== 'new') {
           log.warn('rehydrate skipped a thread already in motion', {
-            threadId: thread.ref.id,
+            threadId: thread.ref.thread,
             state: thread.state,
           });
           continue;
@@ -365,7 +365,7 @@ export class Threads {
       }
       const known = new Set(rows.map((row) => row.key));
       for (const ref of this.deps.inherited ?? []) {
-        if (only && ref.surface !== only) continue;
+        if (only && ref.channel !== only) continue;
         const key = threadKey(ref);
         if (known.has(key) || this.inheritedTold.has(key)) continue;
         this.inheritedTold.add(key);
@@ -383,10 +383,10 @@ export class Threads {
   }
 
   async start({ ref, profile: id, asker, text }: Start): Promise<boolean> {
-    const surface = this.surfaces.get(ref.surface);
+    const channel = this.channels.get(ref.channel);
     if (
-      !surface?.allowedChannelIds.has(ref.channelId) ||
-      !surface.allowedUserIds.has(asker)
+      !channel?.allowedChannelIds.has(ref.chat) ||
+      !channel.allowedUserIds.has(asker)
     ) {
       throw new Error('a start has no authorized destination or owner');
     }
@@ -395,8 +395,8 @@ export class Threads {
       throw new Error(`a start runs an automation or job profile, not ${id}`);
     }
     if (this.draining || this.quiesced)
-      throw new Error('mate is shutting down');
-    const thread = this.ensure(surface, ref, profile);
+      throw new Error('Crew is shutting down');
+    const thread = this.ensure(channel, ref, profile);
     if (thread.row || thread.pending.length > 0 || thread.state !== 'new') {
       return false;
     }
@@ -405,13 +405,13 @@ export class Threads {
     const row = await this.deps.store.open(
       ref,
       profile.id,
-      surface.person?.(asker)?.id ?? null,
+      channel.person?.(asker)?.id ?? null,
     );
     thread.row = row;
     thread.turns = row.turns;
-    await surface.post(ref, assignmentPost(text)).catch((error) =>
+    await channel.post(ref, assignmentPost(text)).catch((error) =>
       this.deps.log.warn('the assignment could not be posted', {
-        threadId: ref.id,
+        threadId: ref.thread,
         error: plain(error),
       }),
     );
@@ -421,31 +421,31 @@ export class Threads {
       raw: text,
       authorId: asker,
       asked: null,
-      message: { channelId: ref.channelId, id: ref.id },
+      message: { chat: ref.chat, id: ref.thread },
     });
     return true;
   }
 
   async onMessage(message: Inbound): Promise<void> {
     const { log } = this.deps;
-    const surface = this.surfaces.get(message.surface);
-    if (!surface || message.authorIsBot) return;
-    if (message.authorId === surface.me) return;
-    if (!surface.allowedUserIds.has(message.authorId)) return;
+    const channel = this.channels.get(message.channel);
+    if (!channel || message.authorIsBot) return;
+    if (message.authorId === channel.me) return;
+    if (!channel.allowedUserIds.has(message.authorId)) return;
     if (this.hydrating > 0) {
       this.backlog.push(message);
       return;
     }
     const stripped =
-      surface.name === 'web'
+      channel.name === 'web'
         ? message.content.trim()
-        : stripMention(message.content, surface.me);
+        : stripMention(message.content, channel.me);
     const tag = profileTag(stripped);
     const prompt: Prompt = {
       text: tag ? tag.text : stripped,
       raw: message.content,
       authorId: message.authorId,
-      message: { channelId: message.channelId, id: message.id },
+      message: { chat: message.chat, id: message.id },
       asked: tag?.id ?? null,
       ...(message.model ? { model: message.model } : {}),
       ...(message.image ? { image: message.image } : {}),
@@ -455,37 +455,37 @@ export class Threads {
     const command = this.deps.commands?.parse(prompt.text) ?? null;
     const inside: ThreadRef | null = message.threadId
       ? {
-          surface: surface.name,
-          channelId: message.channelId,
-          id: message.threadId,
+          channel: channel.name,
+          chat: message.chat,
+          thread: message.threadId,
         }
       : null;
     const refusal = inside && this.refused.get(threadKey(inside));
     if (inside && refusal) {
-      await this.refuse(surface, inside, prompt.message, refusal);
+      await this.refuse(channel, inside, prompt.message, refusal);
       prompt.onResult?.(refusal);
       return;
     }
     const known = inside
       ? (this.threads.get(threadKey(inside)) ??
-        (await this.recall(surface, inside)))
+        (await this.recall(channel, inside)))
       : undefined;
     if (
       known ||
-      (message.mentionsMe && surface.allowedChannelIds.has(message.channelId))
+      (message.mentionsMe && channel.allowedChannelIds.has(message.chat))
     ) {
       const line = await this.deps.instructions?.command(
-        surface.name,
+        channel.name,
         message.authorId,
         stripped,
       );
       if (line) {
         const destination = inside ?? {
-          surface: surface.name,
-          channelId: message.channelId,
-          id: surface.name === 'discord' ? message.channelId : message.id,
+          channel: channel.name,
+          chat: message.chat,
+          thread: channel.name === 'discord' ? message.chat : message.id,
         };
-        await this.say(surface, destination, line);
+        await this.say(channel, destination, line);
         message.onResult?.(line);
         return;
       }
@@ -494,7 +494,7 @@ export class Threads {
       const line = this.knownRefusal(known, tag?.id ?? null, stray);
       if (line) {
         this.mark(known, [prompt.message], 'failed');
-        await this.say(known.surface, known.ref, line);
+        await this.say(known.channel, known.ref, line);
         prompt.onResult?.(line);
         return;
       }
@@ -511,7 +511,7 @@ export class Threads {
       prompt.onResult?.(NEVER_STARTED);
       return;
     }
-    if (!surface.allowedChannelIds.has(message.channelId)) {
+    if (!channel.allowedChannelIds.has(message.chat)) {
       this.ignored(message, 'channel');
       return;
     }
@@ -525,14 +525,14 @@ export class Threads {
     }
     let ref: ThreadRef;
     try {
-      ref = await surface.openThread(
+      ref = await channel.openThread(
         message,
-        threadName(message.content, surface.me),
+        threadName(message.content, channel.me),
       );
     } catch (error) {
       log.warn('thread create failed', {
-        surface: surface.name,
-        channelId: message.channelId,
+        channel: channel.name,
+        channelId: message.chat,
         messageId: message.id,
         error: plain(error),
       });
@@ -540,8 +540,8 @@ export class Threads {
       return;
     }
     if (line) {
-      if (message.threadId && ref.id === message.threadId) {
-        await this.refuse(surface, ref, prompt.message, line);
+      if (message.threadId && ref.thread === message.threadId) {
+        await this.refuse(channel, ref, prompt.message, line);
         return;
       }
       const key = threadKey(ref);
@@ -550,22 +550,23 @@ export class Threads {
       if (early && !early.row && early.pending.length === 0) {
         this.threads.delete(key);
       }
-      await this.refuse(surface, ref, prompt.message, line);
-      await surface
-        .archive?.(ref)
-        .catch((error) =>
-          log.warn('archive failed', { threadId: ref.id, error: plain(error) }),
-        );
+      await this.refuse(channel, ref, prompt.message, line);
+      await channel.archive?.(ref).catch((error) =>
+        log.warn('archive failed', {
+          threadId: ref.thread,
+          error: plain(error),
+        }),
+      );
       return;
     }
-    const thread = this.ensure(surface, ref, profile);
+    const thread = this.ensure(channel, ref, profile);
     if (!thread.row && thread.pending.length === 0) thread.profile = profile;
     if (command) this.command(command, thread, message.authorId);
     else this.accept(thread, prompt);
   }
 
   private async recall(
-    surface: Surface,
+    channel: Channel,
     inside: ThreadRef,
   ): Promise<Thread | undefined> {
     const key = threadKey(inside);
@@ -582,7 +583,7 @@ export class Threads {
     } catch (error) {
       this.metrics.storeFailed('rows');
       this.deps.log.warn('a thread row could not be read', {
-        threadId: inside.id,
+        threadId: inside.thread,
         error: plain(error),
       });
       return undefined;
@@ -590,8 +591,8 @@ export class Threads {
     const held = this.threads.get(key);
     if (held || !row) return held;
     const profile = this.profiles.get(row.profile);
-    if (!profile) return this.ensure(surface, row.ref);
-    const thread = this.ensure(surface, row.ref, profile);
+    if (!profile) return this.ensure(channel, row.ref);
+    const thread = this.ensure(channel, row.ref, profile);
     thread.row = row;
     thread.turns = row.turns;
     return thread;
@@ -602,8 +603,8 @@ export class Threads {
       this.metrics,
       this.deps.log,
       {
-        surface: message.surface,
-        channelId: message.channelId,
+        channel: message.channel,
+        chat: message.chat,
         threadId: message.threadId,
         messageId: message.id,
       },
@@ -639,15 +640,15 @@ export class Threads {
   }
 
   private async refuse(
-    surface: Surface,
+    channel: Channel,
     ref: ThreadRef,
     message: MessageRef,
     line: string,
   ): Promise<void> {
-    await this.say(surface, ref, line);
-    await surface.mark?.(message, 'failed').catch((error) =>
+    await this.say(channel, ref, line);
+    await channel.mark?.(message, 'failed').catch((error) =>
       this.deps.log.warn('a message could not be marked', {
-        threadId: ref.id,
+        threadId: ref.thread,
         mark: 'failed',
         error: plain(error),
       }),
@@ -655,13 +656,13 @@ export class Threads {
   }
 
   private async say(
-    surface: Surface,
+    channel: Channel,
     ref: ThreadRef,
     line: string,
   ): Promise<void> {
-    await surface.post(ref, line).catch((error) =>
+    await channel.post(ref, line).catch((error) =>
       this.deps.log.warn('message failed', {
-        threadId: ref.id,
+        threadId: ref.thread,
         error: plain(error),
       }),
     );
@@ -669,10 +670,10 @@ export class Threads {
 
   private command(command: Command, thread: Thread, authorId: string): void {
     void command
-      .run({ surface: thread.surface, thread: thread.ref, authorId })
+      .run({ channel: thread.channel, thread: thread.ref, authorId })
       .catch((error) =>
         this.deps.log.warn('a command failed', {
-          threadId: thread.ref.id,
+          threadId: thread.ref.thread,
           error: plain(error),
         }),
       );
@@ -688,7 +689,7 @@ export class Threads {
       log.warn('stop ack failed', { threadId: key, error: plain(error) }),
     );
     const thread = this.threads.get(key);
-    if (!thread?.surface.allowedUserIds.has(userId)) return;
+    if (!thread?.channel.allowedUserIds.has(userId)) return;
     await this.stop(thread, false);
   }
 
@@ -700,33 +701,33 @@ export class Threads {
     }
     const cancelled = (await this.deps.wakes?.cancel(thread.ref)) ?? false;
     if (say && !running && !cancelled) {
-      await this.say(thread.surface, thread.ref, NOTHING_TO_STOP);
+      await this.say(thread.channel, thread.ref, NOTHING_TO_STOP);
     }
   }
 
   async wake({ ref, asker, text }: Omit<Start, 'profile'>): Promise<boolean> {
-    const surface = this.surfaces.get(ref.surface);
-    if (!surface?.allowedUserIds.has(asker)) return false;
+    const channel = this.channels.get(ref.channel);
+    if (!channel?.allowedUserIds.has(asker)) return false;
     if (this.draining || this.quiesced) {
-      throw new Error('mate is shutting down');
+      throw new Error('Crew is shutting down');
     }
     const thread =
-      this.threads.get(threadKey(ref)) ?? (await this.recall(surface, ref));
+      this.threads.get(threadKey(ref)) ?? (await this.recall(channel, ref));
     if (!thread?.row || thread.removed) return false;
-    await this.say(surface, ref, text);
+    await this.say(channel, ref, text);
     this.accept(thread, {
       text,
       raw: text,
       authorId: asker,
       asked: null,
-      message: { channelId: ref.channelId, id: ref.id },
+      message: { chat: ref.chat, id: ref.thread },
     });
     return true;
   }
 
   async post(ref: ThreadRef, text: string): Promise<void> {
-    const surface = this.surfaces.get(ref.surface);
-    if (surface) await this.say(surface, ref, text);
+    const channel = this.channels.get(ref.channel);
+    if (channel) await this.say(channel, ref, text);
   }
 
   async onThreadArchived(ref: ThreadRef): Promise<void> {
@@ -764,8 +765,8 @@ export class Threads {
       .catch((error) => this.storeFailed(thread, 'rows', error));
     if (held) this.pumpWaiting();
     log.info('thread deleted', {
-      surface: ref.surface,
-      threadId: ref.id,
+      channel: ref.channel,
+      threadId: ref.thread,
       turns: thread.turns,
     });
   }
@@ -809,7 +810,7 @@ export class Threads {
   }
 
   private ensure(
-    surface: Surface,
+    channel: Channel,
     ref: ThreadRef,
     profile: Profile = this.byDefault,
   ): Thread {
@@ -819,7 +820,7 @@ export class Threads {
       thread = {
         key,
         ref,
-        surface,
+        channel,
         profile,
         state: 'new',
         row: null,
@@ -844,8 +845,8 @@ export class Threads {
   private to(thread: Thread, state: ThreadState): void {
     thread.state = state;
     this.deps.log.info('thread state', {
-      surface: thread.ref.surface,
-      threadId: thread.ref.id,
+      channel: thread.ref.channel,
+      threadId: thread.ref.thread,
       state,
       turns: thread.turns,
     });
@@ -888,8 +889,8 @@ export class Threads {
     }
     thread.pending.push(prompt);
     this.mark(thread, [prompt.message], 'seen');
-    if (this.deps.streams && thread.ref.surface !== 'web') {
-      const name = this.deps.authorName?.(thread.ref.surface, prompt.authorId);
+    if (this.deps.streams && thread.ref.channel !== 'web') {
+      const name = this.deps.authorName?.(thread.ref.channel, prompt.authorId);
       this.deps.streams.message(thread.key, {
         id: prompt.message.id,
         role: 'user',
@@ -900,7 +901,7 @@ export class Threads {
         steps: [],
         outcome: null,
         createdAt: platformMessageTime(
-          thread.ref.surface,
+          thread.ref.channel,
           prompt.message.id,
           this.deps.clock.now(),
         ),
@@ -933,7 +934,7 @@ export class Threads {
       }
     } catch (error) {
       this.deps.log.error('thread pump failed', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         state: thread.state,
         error: plain(error),
       });
@@ -990,10 +991,10 @@ export class Threads {
     const line = `${TURN_WAITING} · ${ahead > 0 ? `${ahead} ahead` : 'next up'}`;
     if (thread.progress) thread.progress.say(line);
     else {
-      const nativeNotice = thread.surface.notice(thread.ref);
+      const nativeNotice = thread.channel.notice(thread.ref);
       const streams = this.deps.streams;
       const notice: Notice =
-        streams && thread.ref.surface !== 'web'
+        streams && thread.ref.channel !== 'web'
           ? {
               say: async (text) => {
                 streams.notice(thread.key, text);
@@ -1021,7 +1022,7 @@ export class Threads {
         notice,
         this.deps.clock,
         this.deps.log,
-        thread.ref.id,
+        thread.ref.thread,
         line,
         this.deps.progressCadenceMs,
       );
@@ -1061,7 +1062,7 @@ export class Threads {
         return await this.refuseProfile(thread, `${PROFILE_GONE} ${id}`);
       }
       const asker = thread.pending[0]?.authorId ?? null;
-      const beyond = asker ? this.beyond(thread.surface, asker, profile) : null;
+      const beyond = asker ? this.beyond(thread.channel, asker, profile) : null;
       if (beyond) return await this.refuseProfile(thread, beyond);
       if (!stored && profile.mode !== 'interactive') {
         if (!sweepable(this.profiles).includes(id)) {
@@ -1075,7 +1076,7 @@ export class Threads {
       const row = await store.open(
         thread.ref,
         profile.id,
-        asker ? (thread.surface.person?.(asker)?.id ?? null) : null,
+        asker ? (thread.channel.person?.(asker)?.id ?? null) : null,
       );
       if (thread.removed) {
         await store
@@ -1101,7 +1102,7 @@ export class Threads {
 
   private async storeDown(thread: Thread, error: unknown): Promise<void> {
     this.deps.log.warn('the thread could not be opened', {
-      threadId: thread.ref.id,
+      threadId: thread.ref.thread,
       error: plain(error),
     });
     if (!(error instanceof BrainUnavailable)) {
@@ -1128,7 +1129,12 @@ export class Threads {
       return;
     }
     const mark = thread.row?.turn ?? null;
-    if (session.interrupted && mark && mark.resumes < MAX_RESUMES) {
+    if (
+      session.interrupted &&
+      mark &&
+      !thread.row?.workspaceReset &&
+      mark.resumes < MAX_RESUMES
+    ) {
       thread.task = this.resume(thread, session, mark);
     } else if (session.interrupted || mark) {
       thread.task = this.settleLost(thread, session, mark);
@@ -1161,9 +1167,9 @@ export class Threads {
     }
     thread.session = { ...session, interrupted: null };
     await this.tell(thread, RESTARTED);
-    await thread.surface.settle?.(thread.ref).catch((error) =>
+    await thread.channel.settle?.(thread.ref).catch((error) =>
       this.deps.log.warn('settle failed', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         error: plain(error),
       }),
     );
@@ -1186,9 +1192,9 @@ export class Threads {
     thread.stopRequested = false;
     await this.patch(thread, { turn: { ...mark, resumes: mark.resumes + 1 } });
     await this.tell(thread, RESUMING);
-    await thread.surface.settle?.(thread.ref).catch((error) =>
+    await thread.channel.settle?.(thread.ref).catch((error) =>
       log.warn('settle failed', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         error: plain(error),
       }),
     );
@@ -1215,7 +1221,7 @@ export class Threads {
     this.metrics.turnResumed('resumed');
     await this.ended(thread, reply, [mark.message], result);
     log.info('resumed a turn a restart cut off', {
-      threadId: thread.ref.id,
+      threadId: thread.ref.thread,
       stopReason: result.stopReason,
       waitedMs: clock.now() - mark.startedAt,
     });
@@ -1236,7 +1242,7 @@ export class Threads {
     const refusal =
       prompt.asked && prompt.asked !== thread.profile.id
         ? keeps(thread.profile.id, prompt.asked)
-        : (this.beyond(thread.surface, prompt.authorId, thread.profile) ??
+        : (this.beyond(thread.channel, prompt.authorId, thread.profile) ??
           this.budgetRefusal(thread, personEntry, effective, limits));
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
@@ -1267,15 +1273,15 @@ export class Threads {
     const { profile } = thread;
     const limits = this.currentLimits();
     const personEntry = this.authorEntry(thread, prompt.authorId);
-    const surfacePerson = thread.surface.person?.(prompt.authorId);
-    const person = personEntry ?? surfacePerson;
+    const channelPerson = thread.channel.person?.(prompt.authorId);
+    const person = personEntry ?? channelPerson;
     const effective = personEntry
       ? resolvePrincipalLimits(personEntry, limits)
       : null;
     const personCap = effective
       ? effective.dailyTurns
-      : surfacePerson
-        ? surfacePerson.dailyTurns
+      : channelPerson
+        ? channelPerson.dailyTurns
         : undefined;
     const profileCap = effectiveProfileTurnsPerDay(
       profile,
@@ -1379,12 +1385,12 @@ export class Threads {
   }
 
   private beyond(
-    surface: Surface,
+    channel: Channel,
     asker: string,
     profile: Profile,
   ): string | null {
-    if (!surface.person) return null;
-    const person = surface.person(asker);
+    if (!channel.person) return null;
+    const person = channel.person(asker);
     if (!person) return NOT_A_PERSON;
     const ceiling = this.profiles.get(person.profile);
     if (ceiling && grantsWithin(profile.grants, ceiling.grants)) return null;
@@ -1392,17 +1398,17 @@ export class Threads {
   }
 
   private reply(thread: Thread, asker: string): Reply {
-    const nativeCanvas = thread.surface.canvas(thread.ref, asker);
+    const nativeCanvas = thread.channel.canvas(thread.ref, asker);
     const streams = this.deps.streams;
     const canvas: Canvas =
-      streams && thread.ref.surface !== 'web'
+      streams && thread.ref.channel !== 'web'
         ? this.mirrorCanvas(thread, nativeCanvas, streams)
         : nativeCanvas;
     return new Reply(
       canvas,
       this.deps.clock,
       this.deps.log,
-      thread.ref.id,
+      thread.ref.thread,
       this.deps.editCadenceMs ?? EDIT_CADENCE_MS,
       this.deps.runGraceMs ?? RUN_GRACE_MS,
     );
@@ -1462,7 +1468,7 @@ export class Threads {
             })
             .catch((error) =>
               this.deps.log.warn('a turn trace could not be saved', {
-                threadId: thread.ref.id,
+                threadId: thread.ref.thread,
                 error: plain(error),
               }),
             );
@@ -1475,7 +1481,7 @@ export class Threads {
           tools: toolList,
           steps,
           outcome,
-          createdAt: platformMessageTime(thread.ref.surface, id, now),
+          createdAt: platformMessageTime(thread.ref.channel, id, now),
         });
       },
       lastMessageId: () => nativeCanvas.lastMessageId?.() ?? null,
@@ -1513,7 +1519,7 @@ export class Threads {
     await this.deliver(thread, reply, 'failed');
     this.mark(thread, messages, 'failed');
     this.deps.log.warn('the brain failed mid-turn', {
-      threadId: thread.ref.id,
+      threadId: thread.ref.thread,
       error: plain(error),
     });
     await this.tell(
@@ -1550,8 +1556,8 @@ export class Threads {
     }
     try {
       const { commands } = this.deps;
-      const me = thread.surface.me;
-      const preamble = await replayPreamble(thread.surface, thread.ref, {
+      const me = thread.channel.me;
+      const preamble = await replayPreamble(thread.channel, thread.ref, {
         me,
         skip,
         command: commands
@@ -1560,13 +1566,13 @@ export class Threads {
       });
       if (!preamble) return prompt.text;
       this.deps.log.info('replaying the thread transcript', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         characters: preamble.length,
       });
       return `${preamble}${prompt.text}`;
     } catch (error) {
       this.deps.log.warn('transcript replay failed; the session starts empty', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         error: plain(error),
       });
       return prompt.text;
@@ -1582,7 +1588,7 @@ export class Threads {
       await reply.finish(outcome);
     } catch (error) {
       this.deps.log.warn('reply delivery failed', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         error: plain(error),
       });
       await this.tell(thread, `${UNDELIVERED}: ${plain(error)}`);
@@ -1604,14 +1610,14 @@ export class Threads {
     messages: readonly MessageRef[],
     mark: Mark,
   ): void {
-    const surface = thread.surface;
-    if (!surface.mark) return;
+    const channel = thread.channel;
+    if (!channel.mark) return;
     for (const message of messages) {
       thread.marks = thread.marks
-        .then(() => surface.mark?.(message, mark))
+        .then(() => channel.mark?.(message, mark))
         .catch((error) =>
           this.deps.log.warn('a message could not be marked', {
-            threadId: thread.ref.id,
+            threadId: thread.ref.thread,
             mark,
             error: plain(error),
           }),
@@ -1632,7 +1638,7 @@ export class Threads {
   private storeFailed(thread: Thread, op: StoreOp, error: unknown): void {
     this.metrics.storeFailed(op);
     this.deps.log.warn('a thread row could not be written', {
-      threadId: thread.ref.id,
+      threadId: thread.ref.thread,
       error: plain(error),
     });
   }
@@ -1652,7 +1658,7 @@ export class Threads {
     thread: Thread,
     authorId: string,
   ): PersonEntry | undefined {
-    return this.deps.resolveAuthor?.(thread.ref.surface, authorId);
+    return this.deps.resolveAuthor?.(thread.ref.channel, authorId);
   }
 
   private budgetRefusal(
@@ -1731,9 +1737,9 @@ export class Threads {
     this.to(thread, 'closed');
     if (close.line) await this.tell(thread, close.line);
     if (close.archive && thread.pending.length === 0) {
-      await thread.surface.archive?.(thread.ref).catch((error) =>
+      await thread.channel.archive?.(thread.ref).catch((error) =>
         log.warn('archive failed', {
-          threadId: thread.ref.id,
+          threadId: thread.ref.thread,
           error: plain(error),
         }),
       );
@@ -1762,7 +1768,7 @@ export class Threads {
       if (thread.removed || thread.state !== 'rehydrating') return;
       thread.restoreAttempts += 1;
       log.warn('a thread could not be restored', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         attempt: thread.restoreAttempts,
         error: plain(error),
       });
@@ -1786,7 +1792,7 @@ export class Threads {
     this.opened(thread, session);
   }
 
-  private retryRehydrate(only: SurfaceName | undefined): void {
+  private retryRehydrate(only: ChannelName | undefined): void {
     const again = () => void this.rehydrate(only);
     if (!this.storeUp && this.deps.storeReady) {
       void this.deps.storeReady.then(again);
@@ -1796,13 +1802,13 @@ export class Threads {
   }
 
   private async restarted(ref: ThreadRef): Promise<void> {
-    const surface = this.surfaces.get(ref.surface);
-    if (!surface) return;
-    const thread = this.ensure(surface, ref);
+    const channel = this.channels.get(ref.channel);
+    if (!channel) return;
+    const thread = this.ensure(channel, ref);
     await this.tell(thread, RESTARTED);
-    await surface.settle?.(ref).catch((error) =>
+    await channel.settle?.(ref).catch((error) =>
       this.deps.log.warn('settle failed', {
-        threadId: ref.id,
+        threadId: ref.thread,
         error: plain(error),
       }),
     );
@@ -1810,7 +1816,7 @@ export class Threads {
 
   private async tell(thread: Thread, content: string): Promise<void> {
     if (await this.endProgress(thread, content)) return;
-    if (this.deps.streams && thread.ref.surface !== 'web') {
+    if (this.deps.streams && thread.ref.channel !== 'web') {
       const now = this.deps.clock.now();
       this.deps.streams.message(thread.key, {
         id: `notice:${now}`,
@@ -1823,9 +1829,9 @@ export class Threads {
         createdAt: new Date(now).toISOString(),
       });
     }
-    await thread.surface.post(thread.ref, content).catch((error) =>
+    await thread.channel.post(thread.ref, content).catch((error) =>
       this.deps.log.warn('message failed', {
-        threadId: thread.ref.id,
+        threadId: thread.ref.thread,
         error: plain(error),
       }),
     );

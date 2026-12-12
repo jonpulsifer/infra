@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import type { Inbound, ThreadRef } from '../src/channel.ts';
 import { DiscordNotice } from '../src/discord.ts';
 import {
   GAVE_UP_WAITING,
@@ -10,9 +11,8 @@ import {
 } from '../src/notices.ts';
 import { escapeSlack, SlackNotice } from '../src/slack.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import type { Inbound, ThreadRef } from '../src/surface.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
-import { FakeSlack, FakeSurface } from './fakesurface.ts';
+import { FakeChannel, FakeSlack } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -35,7 +35,7 @@ const config: ThreadsConfig = {
 };
 
 let clock: FakeClock;
-let surface: FakeSurface;
+let channel: FakeChannel;
 let log: RecordingLog;
 let metrics: RecordingInstruments;
 let serial = 0;
@@ -45,9 +45,9 @@ const answering: Script = (prompt) =>
 
 function mention(content = 'go'): Inbound {
   return {
-    surface: 'slack',
+    channel: 'slack',
     id: `17583000${String(++serial).padStart(2, '0')}.000100`,
-    channelId: CHANNEL,
+    chat: CHANNEL,
     threadId: null,
     authorId: OWNER,
     authorIsBot: false,
@@ -63,7 +63,7 @@ function build(holdMs = TURN_MS) {
       : answering(prompt);
   const brain = new StubBrain({ clock, script });
   const threads = new Threads({
-    surfaces: [surface],
+    channels: [channel],
     brain,
     store: new MemoryThreadStore(clock),
     clock,
@@ -87,7 +87,7 @@ async function queued(holdMs = TURN_MS) {
 
 beforeEach(() => {
   clock = new FakeClock();
-  surface = new FakeSurface(ME, new Set([OWNER]), new Set([CHANNEL]));
+  channel = new FakeChannel(ME, new Set([OWNER]), new Set([CHANNEL]));
   log = new RecordingLog();
   metrics = new RecordingInstruments();
 });
@@ -95,18 +95,18 @@ beforeEach(() => {
 describe('the line a thread watches while it waits for a turn', () => {
   test('is in the thread before the answer is, and says where it is in the queue', async () => {
     const { start } = await queued();
-    expect(surface.linesIn(start.id)).toEqual([`${TURN_WAITING} · next up`]);
-    expect(surface.canvases.has(start.id)).toBe(false);
+    expect(channel.linesIn(start.id)).toEqual([`${TURN_WAITING} · next up`]);
+    expect(channel.canvases.has(start.id)).toBe(false);
   });
 
   test('says how long the wait has been, so a slow one reads as alive', async () => {
     const { start } = await queued();
     await clock.advance(5_000);
-    expect(surface.linesIn(start.id)).toEqual([
+    expect(channel.linesIn(start.id)).toEqual([
       `${TURN_WAITING} · next up · 5s`,
     ]);
     await clock.advance(5_000);
-    expect(surface.linesIn(start.id)).toEqual([
+    expect(channel.linesIn(start.id)).toEqual([
       `${TURN_WAITING} · next up · 10s`,
     ]);
   });
@@ -115,8 +115,8 @@ describe('the line a thread watches while it waits for a turn', () => {
     const { start } = await queued();
     await clock.advance(TURN_MS);
     await settle();
-    expect(surface.answerIn(start.id)).toBe('ok');
-    expect(surface.linesIn(start.id)).toEqual([]);
+    expect(channel.answerIn(start.id)).toBe('ok');
+    expect(channel.linesIn(start.id)).toEqual([]);
   });
 
   test('is never drawn for a turn that starts at once', async () => {
@@ -124,8 +124,8 @@ describe('the line a thread watches while it waits for a turn', () => {
     const start = mention();
     await threads.onMessage(start);
     await clock.advance(1_000);
-    expect(surface.answerIn(start.id)).toBe('ok');
-    expect(surface.notices).toEqual([]);
+    expect(channel.answerIn(start.id)).toBe('ok');
+    expect(channel.notices).toEqual([]);
   });
 });
 
@@ -135,8 +135,8 @@ describe('the line when the wait ends badly', () => {
     brain.openFails = 'connection refused';
     await clock.advance(TURN_MS);
     await settle();
-    expect(surface.linesIn(start.id)).toEqual([STORE_DOWN]);
-    const calls = surface.noticeCalls;
+    expect(channel.linesIn(start.id)).toEqual([STORE_DOWN]);
+    const calls = channel.noticeCalls;
     const first = calls[0];
     expect(first?.call).toBe('post');
     expect(calls.at(-1)).toEqual({
@@ -150,36 +150,36 @@ describe('the line when the wait ends badly', () => {
 
   test('a line that cannot be taken back is left standing, and the answer still lands', async () => {
     const { start } = await queued();
-    surface.failNotice = new Error('rate limited');
+    channel.failNotice = new Error('rate limited');
     await clock.advance(TURN_MS + 5_000);
 
-    expect(surface.answerIn(start.id)).toBe('ok');
-    expect(surface.linesIn(start.id)).toHaveLength(1);
+    expect(channel.answerIn(start.id)).toBe('ok');
+    expect(channel.linesIn(start.id)).toHaveLength(1);
     expect(log.of('the waiting line could not be drawn')).toHaveLength(1);
   });
 
   test('a wait that outlasts the quiet timer is replaced by the reason', async () => {
     const { start } = await queued(config.quietMs * 2);
     await clock.advance(config.quietMs + 1_000);
-    expect(surface.linesIn(start.id)).toEqual([GAVE_UP_WAITING]);
+    expect(channel.linesIn(start.id)).toEqual([GAVE_UP_WAITING]);
   });
 
   test('mate going down replaces every line it is holding', async () => {
     const { threads, start } = await queued();
-    expect(surface.linesIn(start.id)).toEqual([`${TURN_WAITING} · next up`]);
+    expect(channel.linesIn(start.id)).toEqual([`${TURN_WAITING} · next up`]);
 
     await threads.quiesce();
-    expect(surface.linesIn(start.id)).toEqual([NEVER_STARTED]);
+    expect(channel.linesIn(start.id)).toEqual([NEVER_STARTED]);
   });
 
   test('a surface that refuses the line still gets the sentence', async () => {
-    surface.failNotice = new Error('rate limited');
+    channel.failNotice = new Error('rate limited');
     const { brain, start } = await queued();
     brain.openFails = 'connection refused';
     await clock.advance(TURN_MS);
     await settle();
 
-    expect(surface.linesIn(start.id)).toEqual([STORE_DOWN]);
+    expect(channel.linesIn(start.id)).toEqual([STORE_DOWN]);
     expect(log.of('the waiting line could not be drawn')).toHaveLength(1);
   });
 });
@@ -221,9 +221,9 @@ describe('the line as each surface draws it', () => {
   test('Slack posts into the thread, updates it, and deletes it', async () => {
     const api = new FakeSlack();
     const thread: ThreadRef = {
-      surface: 'slack',
-      channelId: CHANNEL,
-      id: '1758300000.000100',
+      channel: 'slack',
+      chat: CHANNEL,
+      thread: '1758300000.000100',
     };
     const notice = new SlackNotice(api, thread);
 

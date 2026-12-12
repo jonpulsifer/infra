@@ -22,7 +22,7 @@ hotrod is the sandbox node of the offsite [Kubernetes](../platform/kubernetes.md
 
 Its `lolwtf.ca/sandbox` taint, declared with its label of the same name in `clusters/offsite/talos/talos.tf`, admits only the pods that tolerate it:
 
-- [Rowbutt](../apps/mate.md) sandboxes, the Kata microVMs. `MATE_SANDBOX_NODE_LABEL` in `clusters/offsite/apps/mate/deployment.yaml` names the label.
+- [Crew](../apps/mate.md) sandboxes, the Kata microVMs. `MATE_SANDBOX_NODE_LABEL` in `clusters/offsite/apps/mate/deployment.yaml` names the label.
 - The `infra-offsite` GitHub Actions runners, pinned in `clusters/offsite/apps/arc/kustomization.yaml`.
 - The [kthx](../apps/kthx.md) engine's in-cluster build Jobs, once the route in the engine's Settings names the label in `nodeSelector` and the taint in `tolerations`. See [Built apps](../apps/kthx/built-apps.md#builds).
 - The DaemonSets that tolerate the taint: Cilium, node-exporter, Vector, Velero's node agent and iperf3.

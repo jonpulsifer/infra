@@ -163,12 +163,12 @@ describe('the voice tools', () => {
     );
   });
 
-  test('recall tools come along when mate has a store, answering in text', async () => {
+  test('recall tools come along when Crew has a store, answering in text', async () => {
     const recall: RecallSource = {
       threads: async () => [
         {
           key: 'discord:1',
-          surface: 'discord',
+          channel: 'discord',
           profile: 'operator',
           turns: 2,
           updatedAt: 500,

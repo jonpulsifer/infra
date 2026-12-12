@@ -1,8 +1,8 @@
 import type { SQL } from 'bun';
+import type { ThreadRef } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { SlackApi } from './slack.ts';
-import type { ThreadRef } from './surface.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 
@@ -63,10 +63,10 @@ export function custodianPrompt(day: string): string {
 
 export interface CustodianDeps {
   readonly ledger: CustodianLedger;
-  readonly surface?: 'web' | 'slack';
+  readonly channel?: 'web' | 'slack';
   readonly slack?: SlackApi;
   readonly threads: Pick<Threads, 'start'>;
-  readonly channel: string;
+  readonly chat: string;
   readonly owner: string;
   readonly enabled?: () => boolean;
   readonly onStarted?: (id: string, heading: string) => Promise<void>;
@@ -81,8 +81,8 @@ export class Custodian {
 
   constructor(private readonly deps: CustodianDeps) {}
 
-  get surface(): 'web' | 'slack' {
-    return this.deps.surface ?? 'slack';
+  get channel(): 'web' | 'slack' {
+    return this.deps.channel ?? 'slack';
   }
 
   start(): void {
@@ -124,7 +124,7 @@ export class Custodian {
       if (day && this.deps.enabled?.() !== false) {
         const { ledger, threads, owner } = this.deps;
         let id = await ledger.root(day, now);
-        if (id && this.surface === 'web' && SLACK_TS.test(id)) return;
+        if (id && this.channel === 'web' && SLACK_TS.test(id)) return;
         if (!id) {
           id = await this.openRoot(day);
           await ledger.saved(day, id);
@@ -160,19 +160,19 @@ export class Custodian {
   }
 
   private async openRoot(day: string): Promise<string> {
-    if (this.surface === 'web') return crypto.randomUUID();
+    if (this.channel === 'web') return crypto.randomUUID();
     if (!this.deps.slack) {
       throw new Error('Slack API is required for a Slack custodian');
     }
     return this.deps.slack.postRoot(
-      this.deps.channel,
+      this.deps.chat,
       `Daily homelab check · ${day} (Atlantic)`,
     );
   }
 
   private refFor(id: string): ThreadRef {
-    return this.surface === 'web'
+    return this.channel === 'web'
       ? webRef(id)
-      : { surface: 'slack', channelId: this.deps.channel, id };
+      : { channel: 'slack', chat: this.deps.chat, thread: id };
   }
 }

@@ -1,9 +1,9 @@
 ---
-title: Add a person to mate
-description: Give someone mate's workspace in the kthx console, with their own profile, voice and daily turns.
+title: Add a person to Crew
+description: Give someone Crew's workspace in the kthx console, with their own profile, voice and daily turns.
 ---
 
-This runbook adds a person to mate's people registry, so that they can use the web app and browser calls of [Rowbutt](../apps/mate.md) at `https://kthx.<tailnet>.ts.net/mate`. The kthx console proxy reads the login from its Tailscale Ingress and passes the person's identity to Mate. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.
+This runbook adds a person to Crew's people registry, so that they can use the web app and browser calls of [Crew](../apps/mate.md) at `https://kthx.<tailnet>.ts.net/mate`. The kthx console proxy reads the login from its Tailscale Ingress and passes the person's identity to Crew. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.
 
 > [!WARNING]
 > The tailnet invite is an exception to the GitOps rule: the Tailscale admin console holds tailnet membership, and git does not. The registry entry changes through a pull request, like any other change.
@@ -26,7 +26,7 @@ The grant in `terraform/network/tailscale/policy.hujson` lets `autogroup:members
 
 ## Add the registry entry
 
-The registry is the key `people.json` of Secret `mate-people`, in `clusters/offsite/apps/mate/people.sops.yaml`. `apps/mate/src/people.ts` validates it when mate starts.
+The registry is the key `people.json` of Secret `mate-people`, in `clusters/offsite/apps/mate/people.sops.yaml`. `apps/mate/src/people.ts` validates it when Crew starts.
 
 1. Open a branch, then open the file in your editor.
 
@@ -39,12 +39,12 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
    | Field | Value |
    | --- | --- |
    | `id` | A short lowercase label. It goes into rows, logs and metrics, so it must not be a login. |
-   | `name` | The display name that mate uses for the person. |
+   | `name` | The display name that Crew uses for the person. |
    | `logins` | The tailnet logins from [Invite the person to the tailnet](#invite-the-person-to-the-tailnet). |
    | `profile` | An interactive profile, from [Before you start](#before-you-start). |
-   | `voiceId` | An ElevenLabs voice id for their calls, or `null` for mate's default voice. |
+   | `voiceId` | An ElevenLabs voice id for their calls, or `null` for Crew's default voice. |
    | `discordId`, `slackId` | Optional. With one, the web app also lists Discord or Slack threads that the person started. |
-   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, mate grants admin access to the `operator` matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or any `operator` when none match). |
+   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the `operator` matching `MATE_ALLOWED_USER_IDS` or `MATE_SLACK_ALLOWED_USER_IDS` (or any `operator` when none match). |
    | `dailyTurns` | The turns the person may start in a UTC day. |
 
 3. Close the editor. `sops` encrypts the file again.
@@ -56,11 +56,11 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
 
    Result: Every changed value is an `ENC[...]` string, and no login shows in plaintext.
 
-5. Open a pull request. After the merge, Flux applies the Secret and Reloader restarts mate.
+5. Open a pull request. After the merge, Flux applies the Secret and Reloader restarts Crew.
 
 ## Check the person
 
-1. Wait until mate restarts.
+1. Wait until Crew restarts.
 
    ```bash
    kubectl --context offsite -n mate rollout status deploy/mate
@@ -76,12 +76,12 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| The page says that mate does not know the login. | The login in `logins` is not the one that Tailscale sends. | Compare the entry with Users in the admin console. Logins are compared in lower case. |
+| The page says that Crew does not know the login. | The login in `logins` is not the one that Tailscale sends. | Compare the entry with Users in the admin console. Logins are compared in lower case. |
 | The page does not load. | The device is not on the tailnet, or it is a tagged device. A tagged device carries no login. | Sign the device in to the tailnet as the person. |
-| mate does not start after the merge, and its log shows a configuration error. | An entry fails validation, for example a repeated id or login, or a profile that is not interactive. | Correct the entry in a new pull request. |
+| Crew does not start after the merge, and its log shows a configuration error. | An entry fails validation, for example a repeated id or login, or a profile that is not interactive. | Correct the entry in a new pull request. |
 
 ## Related
 
-- [Rowbutt](../apps/mate.md)
-- [How mate works](../apps/mate/how-it-works.md)
+- [Crew](../apps/mate.md)
+- [How Crew works](../apps/mate/how-it-works.md)
 - [Manage SOPS secrets](manage-sops-secrets.md)

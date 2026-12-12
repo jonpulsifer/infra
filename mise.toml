@@ -193,7 +193,7 @@ description = "Lint every rendered PrometheusRule and run the alert unit tests"
 run = "bash .github/scripts/check-prometheus-rules.sh"
 
 [tasks."mate:profile"]
-description = "Copy mate's persona, owner AGENTS.md and skills from the dotfiles repo's main"
+description = "Copy the owner's AGENTS.md and skills from the dotfiles repo's main"
 run = "bash scripts/mate-profile.sh sync"
 
 [tasks."mate:profile:check"]

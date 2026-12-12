@@ -219,7 +219,7 @@ export class SpeechEngine {
   stop(): void {
     for (const session of [...this.sessions.values()]) {
       session.current?.abort.abort();
-      session.socket.close(1001, 'mate is restarting');
+      session.socket.close(1001, 'Crew is restarting');
       this.sessions.delete(session.socket);
     }
   }

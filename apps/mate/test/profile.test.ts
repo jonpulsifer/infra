@@ -137,7 +137,7 @@ describe('the profile mate bakes into its image', () => {
   });
 
   test('has the persona the local pi package shares', async () => {
-    expect(await repoText(PERSONA_FILE)).toStartWith('You are Rowbutt');
+    expect(await repoText(PERSONA_FILE)).toStartWith('You are Crew');
   });
 
   test('has the memory the dream keeps and the local pi package shares', async () => {
@@ -227,13 +227,13 @@ describe('loadSystemPrompts', () => {
     expect(prompts.slack).toContain('answering in a Slack thread');
     for (const [, prompt] of each(prompts)) {
       for (const fact of [
-        "this thread's own sandbox, a Kata microVM",
+        "this thread's own worker",
         'checked out at /workspace at `main`',
-        'The sandbox starts on your first tool call',
+        'Crew assigns the worker on your first tool call',
         'exist only while a turn runs',
         'Background processes do not survive the end of the turn',
         'Commit and push work worth keeping before the turn ends',
-        'mate says so at the start of the next message',
+        'Crew says so at the start of the next message',
         'its outcome is unknown, so check what it did before you run it again',
         'Nix builds run in CI, not here. Open a PR, which CI evaluates; a merge to `main` builds and pushes to Cachix',
         '`mise run format:check && mise run lint`, not `mise run check`',
@@ -249,7 +249,7 @@ describe('loadSystemPrompts', () => {
     const { all, log } = await load(root);
     for (const prompts of Object.values(all)) {
       for (const [, prompt] of each(prompts)) {
-        expect(prompt.startsWith('You are Rowbutt')).toBe(true);
+        expect(prompt.startsWith('You are Crew')).toBe(true);
         expect(prompt.startsWith(`${FALLBACK_PERSONA}\n\n`)).toBe(true);
         expect(prompt).not.toContain('# Owner');
         expect(prompt).toContain(OVERRIDES_HEADING);

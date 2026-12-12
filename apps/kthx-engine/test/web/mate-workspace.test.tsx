@@ -208,7 +208,7 @@ describe('mate voice protocol and PCM DSP', () => {
 });
 
 describe('role gating in SettingsScreen and CallPanel rendering', () => {
-  test('hides admin sections for member principals while keeping Mate & Identity', () => {
+  test('hides admin sections for member principals while keeping Crew & Identity', () => {
     const memberMarkup = renderToStaticMarkup(
       <SettingsScreen
         principal={{ id: 'm1', displayName: 'Sarah', role: 'member' }}
@@ -540,7 +540,7 @@ describe('MateScreen mounted interactions', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    expect(host.textContent).toContain('Rowbutt is in a Discord voice call');
+    expect(host.textContent).toContain('Crew is in a Discord voice call');
     expect(host.textContent).toContain('Spuds Oxley');
 
     const findByAria = (

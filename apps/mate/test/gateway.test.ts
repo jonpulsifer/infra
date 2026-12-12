@@ -31,11 +31,11 @@ describe('leaving the gateway', () => {
       calls.push('destroy');
       options = given;
     }) as never;
-    await gateway.leave('mate is shutting down');
+    await gateway.leave('Crew is shutting down');
     expect(calls).toEqual(['seal', 'destroy', 'flush']);
     expect(options).toEqual({
       code: CloseCodes.Resuming,
-      reason: 'mate is shutting down',
+      reason: 'Crew is shutting down',
     });
   });
 });

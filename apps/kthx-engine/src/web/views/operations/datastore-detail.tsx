@@ -69,7 +69,7 @@ export function DatastoreDetail({
                 )
               }
             >
-              Ask Mate
+              Ask Crew
             </Button>
             {datastore.appId !== null ? (
               <Button

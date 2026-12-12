@@ -321,7 +321,7 @@ describe('a mint', () => {
 });
 
 describe('turn tokens', () => {
-  test('mate keeps a separate token for its own reads', async () => {
+  test('Crew keeps a separate token for its own reads', async () => {
     const { app, github } = build();
     try {
       const turn = await app.token();

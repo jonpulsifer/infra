@@ -21,6 +21,7 @@ import type {
   GatewayVoiceServerUpdateDispatchData,
 } from 'discord-api-types/v10';
 import type { McpBridge } from './brain-inputs.ts';
+import { type Inbound, type ThreadRef, threadKey } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { VoiceRealtimeConfig } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
@@ -28,7 +29,6 @@ import type { LeetifyClient } from './leetify.ts';
 import { type Log, plain } from './log.ts';
 import type { RecallSource } from './recall.ts';
 import type { VoiceLane } from './speech-engine.ts';
-import { type Inbound, type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadState } from './threads.ts';
 import { realtimeDiscordPrompt } from './voice-lane.ts';
 import { Talk } from './voice-talk.ts';
@@ -574,7 +574,7 @@ export class Voice {
     this.socket = null;
     this.bridgeReady = false;
     this.stopBeat();
-    socket?.close(CLOSE_RESTARTING, 'mate restarting');
+    socket?.close(CLOSE_RESTARTING, 'Crew restarting');
   }
 
   private async handle(message: FromBridge): Promise<void> {
@@ -584,7 +584,7 @@ export class Voice {
         if (message.protocol !== PROTOCOL_VERSION) {
           log.error('voice: the bridge speaks another protocol', {
             bridge: message.protocol,
-            mate: PROTOCOL_VERSION,
+            Crew: PROTOCOL_VERSION,
           });
           this.socket?.close(CLOSE_PROTOCOL, 'protocol');
           return;
@@ -727,9 +727,9 @@ export class Voice {
             }
             const id = await rootMessage(threadId, `voice: ${task}`);
             await work.threads.onMessage({
-              surface: 'discord',
+              channel: 'discord',
               id,
-              channelId: threadId,
+              chat: threadId,
               threadId,
               authorId: call.ownerId,
               authorIsBot: false,
@@ -738,9 +738,9 @@ export class Voice {
               mentionsMe: false,
             });
             return threadKey({
-              surface: 'discord',
-              channelId: threadId,
-              id: threadId,
+              channel: 'discord',
+              chat: threadId,
+              thread: threadId,
             });
           }
         : work?.startWebTask
@@ -972,7 +972,11 @@ export class Voice {
         });
       }
       try {
-        work.threads.adopt({ surface: 'discord', channelId, id: threadId });
+        work.threads.adopt({
+          channel: 'discord',
+          chat: channelId,
+          thread: threadId,
+        });
       } catch (error) {
         log.warn('voice: the call thread could not be adopted', {
           error: plain(error),
@@ -1000,7 +1004,7 @@ export class Voice {
     void this.callThread(call)
       .then((threadId) => {
         if (!threadId || !this.copiesTranscripts()) return;
-        const who = speaker ?? (role === 'user' ? 'you' : 'mate');
+        const who = speaker ?? (role === 'user' ? 'you' : 'Crew');
         return rootMessage(threadId, `${who}: ${text.slice(0, 1_800)}`);
       })
       .catch((error) =>

@@ -1,6 +1,6 @@
+import type { Notice } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import { type Log, plain } from './log.ts';
-import type { Notice } from './surface.ts';
 
 export const PROGRESS_CADENCE_MS = 5_000;
 

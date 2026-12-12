@@ -15,7 +15,7 @@ rackpi5 is an image with no hardware of its own. `nix/hosts/default.nix` declare
 
 ## What it runs
 
-rackpi5 is a stateless system in RAM with sshd. sshd accepts the SSH keys of `jawn` and of `rowbutt`, the host user for [Rowbutt](../apps/mate.md). [spore](spore.md) signs and serves the image over HTTP. See [Netboot](../platform/nixos/netboot.md).
+rackpi5 is a stateless system in RAM with sshd. sshd accepts the SSH keys of `jawn` and of `rowbutt`, the host user for [Crew](../apps/mate.md). [spore](spore.md) signs and serves the image over HTTP. See [Netboot](../platform/nixos/netboot.md).
 
 ## Reach
 

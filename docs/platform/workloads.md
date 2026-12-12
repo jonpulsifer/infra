@@ -36,7 +36,7 @@ The render check reports errors. It does not print the objects.
 | kthx quick-site server | offsite | [Quick sites](../apps/kthx/sites.md) |
 | kthx built-app engine | offsite. It deploys built apps to both clusters. | [Built apps](../apps/kthx/built-apps.md) |
 | clankerbanker | offsite, as a kthx built app | [clankerbanker](../apps/clankerbanker.md) |
-| Rowbutt | offsite | [Rowbutt](../apps/mate.md) |
+| Crew | offsite | [Crew](../apps/mate.md) |
 | Weather Hub | offsite | [Weather Hub](../apps/hub.md) |
 | PBX | both | [PBX](../apps/pbx.md) |
 | Smiirl counter | folly | [Smiirl counter](../apps/smiirl.md) |

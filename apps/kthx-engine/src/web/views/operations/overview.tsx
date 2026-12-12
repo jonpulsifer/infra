@@ -217,7 +217,7 @@ export function Overview({
               variant={isAdmin ? 'outline' : 'default'}
               onClick={() => onNavigate('/mate')}
             >
-              Open Mate
+              Open Crew
             </Button>
             <Button variant="outline" onClick={() => onNavigate('/deploys')}>
               Deploy ledger
@@ -360,7 +360,7 @@ export function Overview({
                     Create App
                   </Button>
                 ) : (
-                  <Button onClick={() => onNavigate('/mate')}>Open Mate</Button>
+                  <Button onClick={() => onNavigate('/mate')}>Open Crew</Button>
                 )
               }
             >

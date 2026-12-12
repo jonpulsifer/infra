@@ -9,23 +9,29 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Server } from 'bun';
+import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type { McpServerConfig } from '../src/config.ts';
-import { HANDS_BINARY } from '../src/hands.ts';
-import { Epochs } from '../src/hands-env.ts';
-import { Mate } from '../src/mate.ts';
+import { Crew } from '../src/crew.ts';
+import { EXECUTOR_BINARY } from '../src/executor.ts';
+import { Epochs } from '../src/executor-env.ts';
 import { HARNESS_FAILED, RESUMING, RUNS_AS } from '../src/notices.ts';
-import {
-  CHECKOUT_LABEL,
-  sandboxName,
-  sandboxNameFor,
-} from '../src/sandboxes.ts';
+import { sandboxName, sandboxNameFor } from '../src/sandboxes.ts';
 import { PostgresThreadStore } from '../src/store.ts';
-import { type ThreadRef, threadKey } from '../src/surface.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { ABANDON_WAIT_MS } from '../src/threads.ts';
+import {
+  CHANNEL,
+  type ConfigOverrides,
+  crewConfig,
+  DiscordDriver,
+  eventually,
+  fauxModel,
+  ME,
+  OWNER,
+  RealClock,
+  testDatabase,
+} from './crew-support.ts';
 import { withDatabase } from './db.ts';
-import { FakeMcp } from './fake-mcp.ts';
-import type { ExecRecord } from './fakeapi.ts';
 import {
   alive,
   cleanUp,
@@ -35,19 +41,9 @@ import {
   rig,
   tempDir,
   until,
-} from './hands-support.ts';
-import {
-  CHANNEL,
-  type ConfigOverrides,
-  DiscordDriver,
-  eventually,
-  fauxModel,
-  ME,
-  mateConfig,
-  OWNER,
-  RealClock,
-  testDatabase,
-} from './mate-support.ts';
+} from './executor-support.ts';
+import { FakeMcp } from './fake-mcp.ts';
+import type { ExecRecord } from './fakeapi.ts';
 import { toolText, transcript } from './stored.ts';
 import {
   discordRef,
@@ -158,7 +154,7 @@ const tool = (
   });
 
 interface Booted {
-  readonly mate: Mate;
+  readonly crew: Crew;
   readonly discord: DiscordDriver;
   readonly clock: RealClock;
   readonly log: RecordingLog;
@@ -170,7 +166,7 @@ const servers: { stop(): unknown }[] = [];
 
 afterEach(async () => {
   for (const one of booted.splice(0)) {
-    await one.mate.stop();
+    await one.crew.stop();
     one.clock.stop();
   }
   await Promise.all(servers.splice(0).map((server) => server.stop()));
@@ -190,14 +186,14 @@ async function boot(
   const model = fauxModel();
   model.respond(...steps);
   const discord = new DiscordDriver(api, clock, log);
-  const mate = new Mate({
-    config: mateConfig(config),
+  const crew = new Crew({
+    config: crewConfig(config),
     clock,
     log,
     metrics,
     kube: cluster.fake.config(),
     database: testDatabase(database().sql),
-    surfaces: { discord: discord.listener, slack: null },
+    channels: { discord: discord.listener, slack: null },
     providers: [model.provider, model.budgetProvider],
     tuning: {
       threads: { editCadenceMs: 20, runGraceMs: 20 },
@@ -205,7 +201,7 @@ async function boot(
         retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
         timeouts: { mcpBootWait: 5_000 },
       },
-      hands: {
+      executor: {
         readyTimeoutMs: 4000,
         goneTimeoutMs: 4000,
         layout: {
@@ -213,22 +209,21 @@ async function boot(
           home: cluster.home,
           expectHome: cluster.home,
           epochs: new Epochs(),
-          checkout: { closeMs: 2_000, pollMs: 20 },
         },
       },
       drainMs: 0,
       ...(githubApiBase ? { githubApiBase } : {}),
     },
   });
-  const one = { mate, discord, clock, log, metrics };
+  const one = { crew, discord, clock, log, metrics };
   booted.push(one);
-  await mate.start();
+  await crew.start();
   await discord.ready();
   await eventually(() => log.of('ready').length > 0, 'the Discord surface');
   return one;
 }
 
-const sigterm = (one: Booted) => one.mate.stop();
+const sigterm = (one: Booted) => one.crew.stop();
 
 async function start(one: Booted, content: string) {
   const before = one.discord.api.threads.length;
@@ -304,10 +299,10 @@ describe('a turn', () => {
     async () => {
       const r = rig();
       const discord = new SnowflakeDiscord(ME);
-      const mate = await boot(discord, r, [
+      const crew = await boot(discord, r, [
         fauxAssistantMessage('hello there'),
       ]);
-      const { message, threadId, key } = await start(mate, 'hi');
+      const { message, threadId, key } = await start(crew, 'hi');
       await settled(discord, { channelId: CHANNEL, message }, key);
 
       expect(discord.contentsIn(threadId).at(-1)).toBe('hello there');
@@ -317,19 +312,19 @@ describe('a turn', () => {
       expect(
         r.fake.requests.filter((request) => request.method === 'POST'),
       ).toEqual([]);
-      expect(mate.metrics.turnSandboxes).toEqual(['none']);
+      expect(crew.metrics.turnSandboxes).toEqual(['none']);
     },
     SLOW,
   );
 
   test(
-    'a tool turn creates one Sandbox and one hands exec, and leaves each stamped file blank at 0600',
+    'a tool turn creates one Sandbox and one executor exec, and leaves each stamped file blank at 0600',
     async () => {
       const github = new FakeGitHub();
       servers.push(github);
       const r = rig();
       const discord = new SnowflakeDiscord(ME);
-      const mate = await boot(
+      const crew = await boot(
         discord,
         r,
         [
@@ -343,16 +338,16 @@ describe('a turn', () => {
         },
       );
       await eventually(
-        () => mate.log.of('github app ready').length > 0,
+        () => crew.log.of('github app ready').length > 0,
         'the preflight',
       );
-      const { message, threadId, key } = await start(mate, 'check the token');
+      const { message, threadId, key } = await start(crew, 'check the token');
       await settled(discord, { channelId: CHANNEL, message }, key);
 
       expect(discord.contentsIn(threadId).at(-1)).toBe('the token is there');
       expect(discord.reactionsOn(CHANNEL, message)).toEqual(['✅']);
       expect(r.fake.sandboxes.size).toBe(1);
-      expect(r.fake.handsExecs).toHaveLength(1);
+      expect(r.fake.executorExecs).toHaveLength(1);
       const [name] = [...r.fake.sandboxes.keys()];
       expect((await row(key)).sandbox).toBe(name ?? null);
       const said = await transcript(database().sql, (await row(key)).sessionId);
@@ -370,7 +365,7 @@ describe('a turn', () => {
       }
       expect(github.minted).toBe(2);
       expect(github.revoked).toEqual(['ghs-token-2']);
-      expect(mate.metrics.turnSandboxes).toEqual(['fresh']);
+      expect(crew.metrics.turnSandboxes).toEqual(['fresh']);
     },
     SLOW,
   );
@@ -414,11 +409,11 @@ describe('a restart mid-turn', () => {
       expect(first.metrics.turns).toEqual([]);
       expect((await row(key)).turn).toMatchObject({
         asker: OWNER,
-        message: { channelId: CHANNEL, id: message },
+        message: { chat: CHANNEL, id: message },
         resumes: 0,
       });
-      expect(r.fake.handsExecs).toHaveLength(1);
-      const link = r.fake.handsExecs[0] as ExecRecord;
+      expect(r.fake.executorExecs).toHaveLength(1);
+      const link = r.fake.executorExecs[0] as ExecRecord;
       const sent = methods(link);
       expect(sent).toContain('cancel');
       expect(sent.indexOf('cancel')).toBeLessThan(sent.indexOf('shutdown'));
@@ -435,8 +430,8 @@ describe('a restart mid-turn', () => {
       expect(discord.reactionsOn(CHANNEL, message)).toEqual(['✅']);
       expect(second.metrics.resumes).toEqual(['resumed']);
       expect(second.metrics.turns).toEqual(['end_turn']);
-      expect(r.fake.handsExecs).toHaveLength(2);
-      const [old, fresh] = r.fake.handsExecs as [ExecRecord, ExecRecord];
+      expect(r.fake.executorExecs).toHaveLength(2);
+      const [old, fresh] = r.fake.executorExecs as [ExecRecord, ExecRecord];
       expect(fresh.pod).toBe(old.pod);
       expect(epochOf(fresh)).toBeGreaterThan(epochOf(old));
       await until(() => !alive(pid));
@@ -526,16 +521,16 @@ describe('Stop', () => {
       const r = rig();
       r.fake.readyOnCreate = false;
       const discord = new SnowflakeDiscord(ME);
-      const mate = await boot(discord, r, [
+      const crew = await boot(discord, r, [
         tool('bash', { command: 'true' }, 'c-first'),
         tool('bash', { command: 'echo again' }, 'c-again'),
         fauxAssistantMessage('ran it again'),
       ]);
-      const { message, threadId, key } = await start(mate, 'run it');
+      const { message, threadId, key } = await start(crew, 'run it');
       await eventually(() => r.fake.sandboxes.size === 1, 'the mint');
       const [name] = [...r.fake.sandboxes.keys()] as [string];
 
-      mate.discord.stop(key);
+      crew.discord.stop(key);
       await eventually(
         async () =>
           discord.reactionsOn(CHANNEL, message).includes('⏹️') &&
@@ -543,8 +538,8 @@ describe('Stop', () => {
         'the stopped turn',
         2_000,
       );
-      expect(mate.metrics.turns).toEqual(['cancelled']);
-      expect(r.fake.handsExecs).toEqual([]);
+      expect(crew.metrics.turns).toEqual(['cancelled']);
+      expect(r.fake.executorExecs).toEqual([]);
 
       r.fake.markReady(name);
       await eventually(
@@ -552,19 +547,20 @@ describe('Stop', () => {
         'the mint to land against the thread',
       );
 
-      const again = mate.discord.say(threadId, 'try again');
+      const again = crew.discord.say(threadId, 'try again');
       await settled(discord, { channelId: threadId, message: again }, key);
       expect(discord.contentsIn(threadId).at(-1)).toBe('ran it again');
       expect(r.fake.sandboxes.size).toBe(1);
       expect(
         r.fake.requests.filter(
           (request) =>
-            request.method === 'POST' && request.path.endsWith('/sandboxes'),
+            request.method === 'POST' &&
+            request.path.endsWith('/sandboxclaims'),
         ),
       ).toHaveLength(1);
-      expect(r.fake.handsExecs).toHaveLength(1);
-      expect(r.fake.handsExecs[0]?.command[0]).toBe(HANDS_BINARY);
-      expect(mate.metrics.turnSandboxes).toEqual(['failed', 'reused']);
+      expect(r.fake.executorExecs).toHaveLength(1);
+      expect(r.fake.executorExecs[0]?.command[0]).toBe(EXECUTOR_BINARY);
+      expect(crew.metrics.turnSandboxes).toEqual(['failed', 'reused']);
     },
     SLOW,
   );
@@ -606,9 +602,12 @@ describe('profiles', () => {
     return (spec.containers[0]?.env ?? []).map((entry) => entry.name);
   }
 
-  function labelsOf(sandbox: unknown): Record<string, string> {
-    return (sandbox as { metadata: { labels: Record<string, string> } })
-      .metadata.labels;
+  function podLabelsOf(sandbox: unknown): Record<string, string> {
+    return (
+      sandbox as {
+        spec: { podTemplate: { metadata: { labels: Record<string, string> } } };
+      }
+    ).spec.podTemplate.metadata.labels;
   }
 
   test(
@@ -619,7 +618,7 @@ describe('profiles', () => {
       const r = rig();
       const heard: string[][] = [];
       const discord = new SnowflakeDiscord(ME);
-      const mate = await boot(
+      const crew = await boot(
         discord,
         r,
         [
@@ -659,11 +658,11 @@ describe('profiles', () => {
         },
       );
       await eventually(
-        () => mate.log.of('github app ready').length > 0,
+        () => crew.log.of('github app ready').length > 0,
         'the preflight',
       );
 
-      const investigating = await start(mate, '+investigator check');
+      const investigating = await start(crew, '+investigator check');
       await settled(
         discord,
         { channelId: CHANNEL, message: investigating.message },
@@ -682,7 +681,7 @@ describe('profiles', () => {
       expect(readerName).toBe(`${sandboxName(investigating.ref)}-r`);
       expect([...r.fake.sandboxes.keys()]).toEqual([readerName]);
       const readerSandbox = r.fake.sandboxes.get(readerName);
-      expect(labelsOf(readerSandbox)).toMatchObject({
+      expect(podLabelsOf(readerSandbox)).toMatchObject({
         'app.kubernetes.io/name': 'mate-sandbox-reader',
         'lolwtf.ca/minted-by': 'mate-reader',
         'lolwtf.ca/profile': 'investigator',
@@ -695,9 +694,11 @@ describe('profiles', () => {
         );
       }
       const readerExecs = r.fake.execs.filter((e) => e.pod === readerName);
-      expect(readerExecs[0]?.command[0]).toBe(HANDS_BINARY);
+      expect(readerExecs[0]?.command[0]).toBe(EXECUTOR_BINARY);
       for (const exec of readerExecs) {
-        expect(exec.podLabels[CHECKOUT_LABEL]).toBe('closed');
+        expect(exec.podLabels['app.kubernetes.io/name']).toBe(
+          'mate-sandbox-reader',
+        );
       }
       expect(r.fake.tokenRequests).toEqual([
         {
@@ -723,7 +724,7 @@ describe('profiles', () => {
       }
       expect(heard[0]).toEqual([...BASE, 'weather_now'].sort());
 
-      const fix = mate.discord.say(investigating.threadId, '+operator do it');
+      const fix = crew.discord.say(investigating.threadId, '+operator do it');
       await eventually(
         () => discord.reactionsOn(investigating.threadId, fix).length > 0,
         'the refusal',
@@ -734,7 +735,7 @@ describe('profiles', () => {
       expect(discord.reactionsOn(investigating.threadId, fix)).toEqual(['⚠️']);
       expect(heard).toHaveLength(1);
 
-      const operating = await start(mate, 'fix it');
+      const operating = await start(crew, 'fix it');
       await settled(
         discord,
         { channelId: CHANNEL, message: operating.message },
@@ -747,7 +748,7 @@ describe('profiles', () => {
       expect([...r.fake.sandboxes.keys()].sort()).toEqual(
         [operatorName, readerName].sort(),
       );
-      expect(labelsOf(r.fake.sandboxes.get(operatorName))).toMatchObject({
+      expect(podLabelsOf(r.fake.sandboxes.get(operatorName))).toMatchObject({
         'app.kubernetes.io/name': 'mate-sandbox',
         'lolwtf.ca/minted-by': 'mate',
         'lolwtf.ca/profile': 'operator',

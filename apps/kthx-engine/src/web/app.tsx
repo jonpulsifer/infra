@@ -249,7 +249,7 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
   if (path === '/mate/sessions') return pageTitle('Sessions');
-  if (path === '/mate/sandboxes') return pageTitle('Sandboxes');
+  if (path === '/mate/sandboxes') return pageTitle('Workers');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (

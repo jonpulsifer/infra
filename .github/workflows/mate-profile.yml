@@ -3,7 +3,6 @@ name: mate-profile
 on:
   pull_request:
     paths:
-      - 'apps/mate/profile/persona.md'
       - 'apps/mate/profile/owner-agents.md'
       - 'apps/mate/profile/skills/**'
       - 'scripts/mate-profile.sh'

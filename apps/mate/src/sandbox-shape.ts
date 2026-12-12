@@ -8,12 +8,14 @@ import type {
   VaultConfig,
 } from './config.ts';
 import { KUBECONFIG_PATH, kubeAccount, TOKEN_PATH } from './credentials.ts';
-import { HARNESS_CONTAINER } from './hands.ts';
+import { HARNESS_CONTAINER } from './executor.ts';
 import type { KubeObject } from './kube.ts';
 import { AGENT_HOME, WORKSPACE } from './lease.ts';
 import type { Profile } from './profiles.ts';
 
 export const SANDBOX_API = 'agents.x-k8s.io/v1beta1';
+export const EXTENSIONS_API = 'extensions.agents.x-k8s.io/v1beta1';
+export const IMAGE_ANNOTATION = 'lolwtf.ca/image';
 export const SHAPE_LABEL = 'lolwtf.ca/shape';
 export const RUNC = 'runc';
 
@@ -125,8 +127,6 @@ function shapeResources(shape: SandboxShape): Record<string, unknown> {
 function scratch(shape: SandboxShape): Record<string, string> {
   return shape.scratchLimit === null ? {} : { sizeLimit: shape.scratchLimit };
 }
-
-type Sandbox = KubeObject<Record<string, unknown>>;
 
 export const CHECKOUT_CONTAINER = 'checkout';
 export const AGENT_UID = 1337;
@@ -266,39 +266,45 @@ function switchboardEnv(
   ];
 }
 
-export interface SandboxDeclaration {
+export interface WorkerDeclaration {
   name: string;
   namespace: string;
   labels: Record<string, string>;
   config: SandboxConfig;
   image: string;
-  shutdownTime: string;
   profile: Profile;
   shape: SandboxShape;
 }
 
-export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
-  const {
-    name,
-    namespace,
-    labels,
-    config,
-    image,
-    shutdownTime,
-    profile,
-    shape,
-  } = declaration;
+export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
+  podTemplate: {
+    metadata: { labels: Record<string, string> };
+    spec: Record<string, unknown>;
+  };
+  networkPolicyManagement: 'Unmanaged';
+  envVarsInjectionPolicy: 'Disallowed';
+}> {
+  const { name, namespace, labels, config, image, profile, shape } =
+    declaration;
   const { grants } = profile;
   const gcp = grants.kthxSites ? config.kthx.gcp : null;
   return {
-    apiVersion: SANDBOX_API,
-    kind: 'Sandbox',
-    metadata: { name, namespace, labels },
+    apiVersion: EXTENSIONS_API,
+    kind: 'SandboxTemplate',
+    metadata: {
+      name,
+      namespace,
+      labels,
+      annotations: {
+        [SHAPE_LABEL]: shapeKey(shape),
+        [IMAGE_ANNOTATION]: image,
+      },
+    },
     spec: {
-      shutdownTime,
-      shutdownPolicy: 'Delete',
+      networkPolicyManagement: 'Unmanaged',
+      envVarsInjectionPolicy: 'Disallowed',
       podTemplate: {
-        metadata: { labels },
+        metadata: { labels: { ...labels, [SHAPE_LABEL]: shapeKey(shape) } },
         spec: {
           ...(shape.runtime === RUNC
             ? {}

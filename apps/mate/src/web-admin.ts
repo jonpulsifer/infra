@@ -188,8 +188,8 @@ export interface AdminControlDeps {
     readonly transcripts: boolean;
   };
   readonly setVoiceTranscripts: (enabled: boolean) => void;
-  readonly custodianSurface: () => 'web' | 'slack' | null;
-  readonly dreamsSurface: () => 'web' | 'slack' | null;
+  readonly custodianChannel: () => 'web' | 'slack' | null;
+  readonly dreamsChannel: () => 'web' | 'slack' | null;
   readonly meterSummary?: () => Promise<TurnMeterSummary | null>;
   readonly triggerAutomation?: (
     job: 'custodian' | 'dreams',
@@ -214,7 +214,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     if (!deps.chatgpt) {
       throw new AdminError(
         400,
-        'OpenAI Codex is not active on this mate instance.',
+        'OpenAI Codex is not active on this Crew instance.',
       );
     }
     return deps.chatgpt;
@@ -230,8 +230,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
     const keyReadable = await deps.keyReadable().catch(() => false);
-    const custodianSurface = deps.custodianSurface();
-    const dreamsSurface = deps.dreamsSurface();
+    const custodianChannel = deps.custodianChannel();
+    const dreamsChannel = deps.dreamsChannel();
     const day = utcDay(clock.now());
     const principals: PrincipalLimitOverview[] = await Promise.all(
       deps.people.list().map(async (person) => {
@@ -341,20 +341,20 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       },
       automation: {
         custodian: {
-          configured: custodianSurface !== null,
-          enabled: custodianSurface !== null && current.custodianEnabled,
-          surface: custodianSurface,
+          configured: custodianChannel !== null,
+          enabled: custodianChannel !== null && current.custodianEnabled,
+          surface: custodianChannel,
           schedule: 'Daily at 18:00 America/Halifax',
           canTrigger:
-            custodianSurface !== null && deps.triggerAutomation !== undefined,
+            custodianChannel !== null && deps.triggerAutomation !== undefined,
         },
         dreams: {
-          configured: dreamsSurface !== null,
-          enabled: dreamsSurface !== null && current.dreamsEnabled,
-          surface: dreamsSurface,
+          configured: dreamsChannel !== null,
+          enabled: dreamsChannel !== null && current.dreamsEnabled,
+          surface: dreamsChannel,
           schedule: 'Nightly at 03:00 America/Halifax',
           canTrigger:
-            dreamsSurface !== null && deps.triggerAutomation !== undefined,
+            dreamsChannel !== null && deps.triggerAutomation !== undefined,
         },
       },
       system: {
@@ -421,7 +421,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       if (!deps.storeUp()) {
         throw new AdminError(
           503,
-          'mate cannot save settings while its memory is unreachable',
+          'Crew cannot save settings while its memory is unreachable',
         );
       }
       let principalLimits = patch.principalLimits;

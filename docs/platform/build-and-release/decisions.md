@@ -7,7 +7,7 @@ These are the constraints behind first-party builds, image delivery and Renovate
 
 ## Renovate
 
-- Renovate groups the opentofu and d2 pins, the Atlantis image and the mate sandbox image in one PR, so a sandbox on a different d2 does not rewrite every committed SVG. `.github/renovate.json5`
+- Renovate groups the opentofu and d2 pins, the Atlantis image and the Crew sandbox image in one PR, so a sandbox on a different d2 does not rewrite every committed SVG. `.github/renovate.json5`
 - Renovate batches bumps that touch `bun.lock` or first-party and Chainguard digests into weekly or twice-weekly groups, because each bump rebuilds and redeploys every dependent image. `.github/renovate.json5`
 - First-party digests sit in their own groups, so a digest review cannot hold tool bumps back. `.github/renovate.json5`
 - Renovate stays on cosign 2.x. Cosign 3 rejects the flag that skips transparency-log upload, the signer is a KMS key with no log, and Kyverno 1.18 reads the 2.x keyed-signature format. `.github/renovate.json5`
@@ -18,7 +18,7 @@ These are the constraints behind first-party builds, image delivery and Renovate
 ## Continuous delivery
 
 - CD rewrites an image digest by matching the full `ghcr.io` image string with its `sha256` suffix, so each image reference stays one literal in a manifest. `.github/containers.json` `clusters/offsite/apps/elevenlabs/switchboard.yaml` `clusters/offsite/apps/mate/voice-deployment.yaml`
-- The mate sandbox image is digest-pinned, because the agent's tool calls run in it with no approval step. `clusters/offsite/apps/mate/voice-deployment.yaml`
+- The Crew sandbox image is digest-pinned, because the agent's tool calls run in it with no approval step. `clusters/offsite/apps/mate/voice-deployment.yaml`
 - CD pushes without a persisted checkout token. Its merge carries `[skip ci]` and its branch commit does not, so the PR's required checks report. `.github/scripts/cd-digest-step_test.sh`
 - A digest PR for the agent image that HookOS pins merges without `[skip ci]`, because `talos-images` must run. `.github/scripts/cd-digest-step_test.sh`
 - Delivery PRs open and push with the continuous-delivery App token. A push by `github-actions[bot]` holds every check at `action_required`, and `--auto` never merges it. `.github/workflows/containers.yml`
@@ -53,8 +53,8 @@ These are the constraints behind first-party builds, image delivery and Renovate
 ## Images
 
 - The runner image installs mikefarah's Go yq, the one mise installs for the repo's scripts. Ubuntu's yq package is a Python jq wrapper with different semantics. `images/actions-runner/Dockerfile`
-- Tool versions in the Atlantis and mate sandbox images match the root `mise.toml` for OpenTofu and d2. The CNPG client matches the operator chart version and talosctl stays on the clusters' Talos minor. `images/atlantis/Dockerfile`
-- The mate image pins turbo at 2.11.2 or later. Turbo 2.10.3 prune drops a nested lockfile entry that pi-ai needs, and the frozen install refuses it. `apps/mate/Dockerfile`
+- Tool versions in the Atlantis and Crew sandbox images match the root `mise.toml` for OpenTofu and d2. The CNPG client matches the operator chart version and talosctl stays on the clusters' Talos minor. `images/atlantis/Dockerfile`
+- The Crew image pins turbo at 2.11.2 or later. Turbo 2.10.3 prune drops a nested lockfile entry that pi-ai needs, and the frozen install refuses it. `apps/mate/Dockerfile`
 - The tally builder and runner stages share one Python image, so the virtualenv's interpreter links resolve in both. `apps/tally/Dockerfile`
 - The tally OCR worker has no egress, so the layout, table and OCR models ship in the image and the Hugging Face client never reaches for the network. `apps/tally/Dockerfile.ocr`
 

@@ -9,7 +9,7 @@ These are the constraints behind the Cilium network policies and the folly zone 
 
 - The clusterwide AMT policy is deny-only and leaves default deny off, so it blocks pod egress to the AMT ports without changing any other traffic. `clusters/base/networking/cilium-policies/deny-pod-egress-to-amt.yaml`
 - A `toFQDNs` rule matches only names that Cilium's DNS proxy saw resolve through the same policy. Each policy that uses `toFQDNs` needs a kube-dns rule with a `matchPattern`, or every connection to those names fails closed. `clusters/folly/apps/pbx/network-policy.yaml` `clusters/offsite/apps/mate/network-policy.yaml`
-- mate and its sandboxes reach the API server at the address in `KUBERNETES_SERVICE_HOST`, which is not a pod or ClusterIP backend. Only the `kube-apiserver` entity matches it, and no FQDN rule can. `clusters/offsite/apps/mate/network-policy.yaml`
+- Crew and its sandboxes reach the API server at the address in `KUBERNETES_SERVICE_HOST`, which is not a pod or ClusterIP backend. Only the `kube-apiserver` entity matches it, and no FQDN rule can. `clusters/offsite/apps/mate/network-policy.yaml`
 
 ## Tally egress
 

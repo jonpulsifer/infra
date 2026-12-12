@@ -8,11 +8,11 @@ import {
 } from '@repo/mate-hands/protocol';
 import { type Clock, systemClock } from '../src/clock.ts';
 import {
-  HANDS_BINARY,
-  HandsClient,
-  HandsError,
-  handsCommand,
-} from '../src/hands.ts';
+  EXECUTOR_BINARY,
+  ExecutorClient,
+  ExecutorError,
+  executorCommand,
+} from '../src/executor.ts';
 import type { ExecStream } from '../src/kube.ts';
 import {
   alive,
@@ -21,7 +21,7 @@ import {
   pidsIn,
   type Started,
   tempDir,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { RecordingLog } from './support.ts';
 
 function scripted(hello: Partial<Hello>): ExecStream {
@@ -57,31 +57,35 @@ function scripted(hello: Partial<Hello>): ExecStream {
 }
 
 async function connect(run: Started, epoch = 1, log = new RecordingLog()) {
-  return HandsClient.connect(run.exec, { epoch, log, fields: { test: true } });
+  return ExecutorClient.connect(run.exec, {
+    epoch,
+    log,
+    fields: { test: true },
+  });
 }
 
 afterEach(cleanUp);
 
-async function failure(promise: Promise<unknown>): Promise<HandsError> {
+async function failure(promise: Promise<unknown>): Promise<ExecutorError> {
   const error = await promise.then(
     () => null,
     (e: unknown) => e,
   );
-  expect(error).toBeInstanceOf(HandsError);
-  return error as HandsError;
+  expect(error).toBeInstanceOf(ExecutorError);
+  return error as ExecutorError;
 }
 
 describe('handsCommand', () => {
   test('starts the installed daemon with its epoch and workspace', () => {
-    expect(handsCommand({ epoch: 42, cwd: '/workspace' })).toEqual([
-      HANDS_BINARY,
+    expect(executorCommand({ epoch: 42, cwd: '/workspace' })).toEqual([
+      EXECUTOR_BINARY,
       '--epoch',
       '42',
       '--cwd',
       '/workspace',
     ]);
     expect(
-      handsCommand({ epoch: 1, cwd: '/w', watchdogMs: 5000 }).slice(-2),
+      executorCommand({ epoch: 1, cwd: '/w', watchdogMs: 5000 }).slice(-2),
     ).toEqual(['--watchdog-ms', '5000']);
   });
 });
@@ -119,12 +123,12 @@ describe('connect', () => {
   test('a daemon on another protocol is refused', async () => {
     const exec = scripted({ protocol: 1, epoch: 1 });
     const error = await failure(
-      HandsClient.connect(exec, { epoch: 1, log: new RecordingLog() }),
+      ExecutorClient.connect(exec, { epoch: 1, log: new RecordingLog() }),
     );
     expect(error.detail).toEqual({
       kind: 'protocol',
       code: 'mismatch',
-      message: 'hands speak protocol 1, mate speaks 2',
+      message: 'executor speaks protocol 1, Crew speaks 2',
     });
     expect(error.ownerEpoch).toBeUndefined();
   });
@@ -138,7 +142,7 @@ describe('connect', () => {
         return systemClock.after(ms, fn);
       },
     };
-    const client = await HandsClient.connect(daemon().exec, {
+    const client = await ExecutorClient.connect(daemon().exec, {
       epoch: 1,
       log: new RecordingLog(),
       clock,
@@ -358,7 +362,7 @@ describe('lifetime', () => {
     run.proc.kill('SIGSTOP');
     const error = await failure(call);
     expect(error.detail).toMatchObject({ code: 'unresponsive' });
-    expect(log.of('hands stopped answering pings')).toHaveLength(1);
+    expect(log.of('executor stopped answering pings')).toHaveLength(1);
     run.proc.kill('SIGCONT');
     expect(await run.proc.exited).toBe(3);
   });

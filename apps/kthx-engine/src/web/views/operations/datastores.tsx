@@ -486,7 +486,7 @@ export function DatastoreLedger({
                   )
                 }
               >
-                Ask Mate
+                Ask Crew
               </Button>
               {datastore.appId !== null ? (
                 <Button

@@ -7,33 +7,33 @@ import {
   fauxAssistantMessage,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { SQL } from 'bun';
+import { threadKey } from '../src/channel.ts';
 import type { BrainConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
+import { Crew, RETENTION_SWEEP_MS, type SlackSide } from '../src/crew.ts';
 import { CUSTODIAN_INTERVAL_MS } from '../src/custodian.ts';
 import type { KubeConfig } from '../src/kube.ts';
-import { Mate, RETENTION_SWEEP_MS, type SlackSide } from '../src/mate.ts';
 import { MCP_RETRY_MS } from '../src/mcp.ts';
 import { CHATGPT_PROVIDER } from '../src/model.ts';
 import { CHATGPT } from '../src/notices.ts';
 import { SPARE_SWEEP_MS } from '../src/sandboxes.ts';
-import { threadKey } from '../src/surface.ts';
-import { withDatabase } from './db.ts';
-import { FakeMcp } from './fake-mcp.ts';
-import { FakeKube } from './fakeapi.ts';
-import { FakeSlack, FakeSurface } from './fakesurface.ts';
-import { cleanUp, tempDir } from './hands-support.ts';
 import {
   CHANNEL,
   type ConfigOverrides,
+  crewConfig,
   DiscordDriver,
   eventually,
   fauxModel,
   ME,
-  mateConfig,
   RealClock,
   type TestDatabase,
   testDatabase,
-} from './mate-support.ts';
+} from './crew-support.ts';
+import { withDatabase } from './db.ts';
+import { cleanUp, tempDir } from './executor-support.ts';
+import { FakeChannel, FakeSlack } from './fake-channel.ts';
+import { FakeMcp } from './fake-mcp.ts';
+import { FakeKube } from './fakeapi.ts';
 import {
   discordRef,
   FakeDiscord,
@@ -67,7 +67,7 @@ class ShiftedClock extends RealClock {
 }
 
 interface Booted {
-  readonly mate: Mate;
+  readonly crew: Crew;
   readonly discord: DiscordDriver;
   readonly api: FakeDiscord;
   readonly slack: FakeSlack;
@@ -87,7 +87,7 @@ interface BootOptions {
   drainMs?: number;
 }
 
-const booted: { mate: Mate; clock: RealClock }[] = [];
+const booted: { crew: Crew; clock: RealClock }[] = [];
 const fakes: FakeKube[] = [];
 
 beforeEach(async () => {
@@ -98,8 +98,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  for (const { mate, clock } of booted.splice(0)) {
-    await mate.stop();
+  for (const { crew, clock } of booted.splice(0)) {
+    await crew.stop();
     clock.stop();
   }
   for (const fake of fakes.splice(0)) await fake.close();
@@ -114,7 +114,7 @@ function cluster(): KubeConfig {
 }
 
 function slackSide(events: string[], api: FakeSlack): SlackSide {
-  const surface = new FakeSurface(
+  const channel = new FakeChannel(
     'U0MATE',
     new Set([SLACK_USER]),
     new Set([SLACK_CHANNEL]),
@@ -124,7 +124,7 @@ function slackSide(events: string[], api: FakeSlack): SlackSide {
     listener: {
       async start(threads) {
         events.push('slack.start');
-        await threads.add(surface);
+        await threads.add(channel);
       },
       stop: () => void events.push('slack.stop'),
       close: async () => void events.push('slack.close'),
@@ -159,14 +159,14 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
         allowedChannelIds: new Set([SLACK_CHANNEL]),
       }
     : null;
-  const mate = new Mate({
-    config: mateConfig({ slack: slackConfig, ...options.config }),
+  const crew = new Crew({
+    config: crewConfig({ slack: slackConfig, ...options.config }),
     clock,
     log,
     metrics,
     kube: options.kube ?? cluster(),
     database: db,
-    surfaces: {
+    channels: {
       discord: {
         start: (threads) => discord.listener.start(threads),
         stop: () => {
@@ -192,15 +192,15 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
       drainMs: options.drainMs ?? 0,
     },
   });
-  booted.push({ mate, clock });
-  await mate.start();
+  booted.push({ crew, clock });
+  await crew.start();
   await discord.ready();
   await eventually(() => log.of('ready').length > 0, 'the Discord surface');
-  return { mate, discord, api, slack, db, log, metrics, events };
+  return { crew, discord, api, slack, db, log, metrics, events };
 }
 
 function starting(log: RecordingLog): Record<string, unknown> {
-  const [entry] = log.of('mate starting');
+  const [entry] = log.of('Crew starting');
   return entry?.fields ?? {};
 }
 
@@ -309,7 +309,7 @@ describe('stopping', () => {
       'the custodian and the sweep',
     );
 
-    const stopping = one.mate.stop();
+    const stopping = one.crew.stop();
     await settle();
     expect(one.events).toEqual(['slack.start', 'slack.stop', 'discord.stop']);
     expect(clock.armed()).not.toContain(CUSTODIAN_INTERVAL_MS);
@@ -355,7 +355,7 @@ describe('stopping', () => {
       expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);
 
-      await one.mate.stop();
+      await one.crew.stop();
 
       expect(clock.armed()).toEqual([]);
     } finally {
@@ -376,7 +376,7 @@ describe('stopping', () => {
 
     expect(clock.armed()).not.toContain(RETENTION_SWEEP_MS);
 
-    await one.mate.stop();
+    await one.crew.stop();
   });
 
   test('a sign-in waiting for its code hears that it no longer works before Discord closes', async () => {
@@ -399,7 +399,7 @@ describe('stopping', () => {
       await close();
     };
 
-    await one.mate.stop();
+    await one.crew.stop();
 
     expect(one.api.dms).toHaveLength(1);
     expect(shownAtClose.at(-1)).toStartWith(CHATGPT.interrupted);
@@ -443,7 +443,7 @@ describe('stopping', () => {
       savedAtClose = JSON.parse(row.credential);
     };
 
-    const stopping = one.mate.stop();
+    const stopping = one.crew.stop();
     await eventually(
       () => one.events.includes('discord.close'),
       'the gateway to close',
@@ -473,7 +473,7 @@ describe('a degraded start', () => {
       }),
     ]);
     expect(await asks(one, 'hello')).toEqual(['still here']);
-    await one.mate.stop();
+    await one.crew.stop();
     expect(one.events).toEqual([
       'discord.stop',
       'discord.close',
@@ -549,7 +549,7 @@ describe('a degraded start', () => {
     expect(await asks(one, 'hello')).toEqual(['no admin for you']);
   });
 
-  test('starts and answers when the hands cannot count the standing sandboxes', async () => {
+  test('starts and answers when the executor cannot list active claims', async () => {
     const refusing = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -565,9 +565,9 @@ describe('a degraded start', () => {
         models: [fauxAssistantMessage('chat still works')],
       });
       expect(
-        one.log.of('could not count the standing sandboxes at boot'),
+        one.log.of('could not count the standing claims at boot'),
       ).toHaveLength(1);
-      expect(one.log.of('mate starting')).toHaveLength(1);
+      expect(one.log.of('Crew starting')).toHaveLength(1);
       expect(await asks(one, 'hello')).toEqual(['chat still works']);
     } finally {
       refusing.stop(true);

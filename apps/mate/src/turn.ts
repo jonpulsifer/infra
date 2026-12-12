@@ -29,6 +29,7 @@ export type TurnEvent =
   | { type: 'auto_retry_start'; attempt: number }
   | { type: 'run_end' };
 
+import type { ToolCall } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import {
   type LeaseEvent,
@@ -49,7 +50,6 @@ import { redact } from './redact.ts';
 import { oneLine } from './reply.ts';
 import { REASONS, type Route, type RouteEvent } from './route.ts';
 import type { PromptSink, Update } from './sandbox.ts';
-import type { ToolCall } from './surface.ts';
 
 export const THINKING = 'thinking…';
 export const CARD_DELAY_MS = 1_000;

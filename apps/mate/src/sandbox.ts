@@ -1,4 +1,4 @@
-import type { ToolCall } from './surface.ts';
+import type { ToolCall } from './channel.ts';
 
 export type Update =
   | { kind: 'text'; delta: string }

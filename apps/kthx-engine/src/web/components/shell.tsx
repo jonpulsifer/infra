@@ -452,12 +452,12 @@ function AppSidebarContents({
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     isActive={winner === 'mate:sandboxes'}
-                    tooltip="Sandboxes"
-                    aria-label="Sandboxes"
+                    tooltip="Workers"
+                    aria-label="Workers"
                     icon={<Box aria-hidden="true" className="size-4" />}
                     onClick={() => navigateAndClose('/mate/sandboxes')}
                   >
-                    Sandboxes
+                    Workers
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}

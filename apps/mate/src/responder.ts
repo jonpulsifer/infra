@@ -1,10 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { SQL } from 'bun';
 import { z } from 'zod';
+import type { ThreadRef } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import type { SlackApi } from './slack.ts';
-import type { ThreadRef } from './surface.ts';
 import type { Threads } from './threads.ts';
 
 export const RESPONDER_PATH = '/alertmanager';
@@ -356,9 +356,9 @@ export class Responder {
     const now = (this.deps.clock ?? systemClock).now();
     const { groupKey } = notification;
     const ref = (row: AlertGroup, threadTs: string): ThreadRef => ({
-      surface: 'slack',
-      channelId: row.channel,
-      id: threadTs,
+      channel: 'slack',
+      chat: row.channel,
+      thread: threadTs,
     });
 
     if (notification.status === 'resolved') {

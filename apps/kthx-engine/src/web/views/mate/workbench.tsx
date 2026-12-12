@@ -979,7 +979,7 @@ export function ArtifactWorkbench({
                           }
                           className="h-7 text-xs"
                         >
-                          Send error to Mate
+                          Send error to Crew
                         </Button>
                       </div>
                     </div>

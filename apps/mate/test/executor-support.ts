@@ -6,8 +6,9 @@ import {
   BACKGROUND_CONTEXT,
   withAbortSignal,
 } from '@earendil-works/chord/context';
+import type { ThreadRef } from '../src/channel.ts';
 import type { SandboxConfig } from '../src/config.ts';
-import { Epochs } from '../src/hands-env.ts';
+import { Epochs } from '../src/executor-env.ts';
 import {
   type ExecClose,
   type ExecOptions,
@@ -15,27 +16,26 @@ import {
   Kube,
 } from '../src/kube.ts';
 import type {
+  ExecutorCallResult,
+  ExecutorConnectResult,
+  ExecutorConnectSample,
+  ExecutorDropReason,
+  ExecutorInstruments,
   GitAuthor,
-  HandsCallResult,
-  HandsConnectResult,
-  HandsConnectSample,
-  HandsDropReason,
-  HandsInstruments,
-  KubeHandsDeps,
+  KubeExecutorDeps,
   LeaseEvent,
   MintResult,
   MintSample,
   SandboxGoneReason,
   TeardownReason,
-  ThreadHands,
-  ThreadHandsHooks,
+  ThreadExecutor,
+  ThreadExecutorHooks,
   TokenSource,
   TurnSandboxSource,
 } from '../src/lease.ts';
 import { type Lane, PROFILES, type Profile } from '../src/profiles.ts';
 import type { TurnLeaseImpl } from '../src/sandbox-lease.ts';
-import { KubeHands } from '../src/sandboxes.ts';
-import type { ThreadRef } from '../src/surface.ts';
+import { KubeExecutor } from '../src/sandboxes.ts';
 import { FakeKube } from './fakeapi.ts';
 import { RecordingLog } from './support.ts';
 
@@ -45,7 +45,7 @@ export const OPERATOR = PROFILES.get('operator') as Profile;
 export const CUSTODIAN = PROFILES.get('custodian') as Profile;
 export const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
-export class RecordingHandsInstruments implements HandsInstruments {
+export class RecordingExecutorInstruments implements ExecutorInstruments {
   live = 0;
   waiters = 0;
   readonly waitersBy: Record<Lane, number> = { interactive: 0, automation: 0 };
@@ -53,12 +53,12 @@ export class RecordingHandsInstruments implements HandsInstruments {
   readonly mints: MintResult[] = [];
   readonly mintSamples: MintSample[] = [];
   readonly connects: {
-    result: HandsConnectResult;
-    sample: HandsConnectSample;
+    result: ExecutorConnectResult;
+    sample: ExecutorConnectSample;
   }[] = [];
-  readonly calls: { method: string; result: HandsCallResult; ms: number }[] =
+  readonly calls: { method: string; result: ExecutorCallResult; ms: number }[] =
     [];
-  readonly drops: HandsDropReason[] = [];
+  readonly drops: ExecutorDropReason[] = [];
   readonly tokenMints: string[] = [];
   readonly tokenStamps: string[] = [];
   readonly teardowns: TeardownReason[] = [];
@@ -78,13 +78,16 @@ export class RecordingHandsInstruments implements HandsInstruments {
     this.mints.push(result);
     if (sample) this.mintSamples.push(sample);
   }
-  handsConnected(result: HandsConnectResult, sample: HandsConnectSample): void {
+  executorConnected(
+    result: ExecutorConnectResult,
+    sample: ExecutorConnectSample,
+  ): void {
     this.connects.push({ result, sample });
   }
-  handsCall(method: string, result: HandsCallResult, ms: number): void {
+  executorCall(method: string, result: ExecutorCallResult, ms: number): void {
     this.calls.push({ method, result, ms });
   }
-  handsDropped(reason: HandsDropReason): void {
+  executorDropped(reason: ExecutorDropReason): void {
     this.drops.push(reason);
   }
   githubTokenMinted(result: string): void {
@@ -260,19 +263,19 @@ export async function until(what: () => boolean, ms = 5_000): Promise<void> {
 }
 
 export const THREAD: ThreadRef = {
-  surface: 'discord',
-  id: '1509024937422356777',
-  channelId: '1509024937422356532',
+  channel: 'discord',
+  thread: '1509024937422356777',
+  chat: '1509024937422356532',
 };
 export const OTHER_THREAD: ThreadRef = {
-  surface: 'discord',
-  id: '1509024937422356999',
-  channelId: '1509024937422356532',
+  channel: 'discord',
+  thread: '1509024937422356999',
+  chat: '1509024937422356532',
 };
 export const THIRD_THREAD: ThreadRef = {
-  surface: 'discord',
-  id: '1509024937422356888',
-  channelId: '1509024937422356532',
+  channel: 'discord',
+  thread: '1509024937422356888',
+  chat: '1509024937422356532',
 };
 export const GUILD = '1509024936717455381';
 
@@ -303,7 +306,7 @@ export const SANDBOX_CONFIG: SandboxConfig = {
   switchboard: null,
 };
 
-export class Hooks implements ThreadHandsHooks {
+export class Hooks implements ThreadExecutorHooks {
   readonly sandboxes: string[] = [];
   readonly gone: SandboxGoneReason[] = [];
   onSandbox(name: string): void {
@@ -316,13 +319,13 @@ export class Hooks implements ThreadHandsHooks {
 
 export interface Turn {
   readonly lease: TurnLeaseImpl;
-  readonly env: ThreadHands['env'];
+  readonly env: ThreadExecutor['env'];
   readonly events: LeaseEvent[];
   kinds(): string[];
   end(): void;
 }
 
-export function begin(thread: ThreadHands): Turn {
+export function begin(thread: ThreadExecutor): Turn {
   const events: LeaseEvent[] = [];
   const controller = new AbortController();
   const lease = thread.beginTurn({
@@ -373,29 +376,32 @@ export interface Rig {
   readonly fake: FakeKube;
   readonly kube: Kube;
   readonly log: RecordingLog;
-  readonly metrics: RecordingHandsInstruments;
+  readonly metrics: RecordingExecutorInstruments;
   readonly workspace: string;
   readonly home: string;
-  hands: KubeHands;
-  another(overrides?: Partial<KubeHandsDeps>): KubeHands;
+  executor: KubeExecutor;
+  another(overrides?: Partial<KubeExecutorDeps>): KubeExecutor;
 }
 
 const fakes: FakeKube[] = [];
 
 export function rig(
-  opts: { config?: Partial<SandboxConfig>; deps?: Partial<KubeHandsDeps> } = {},
+  opts: {
+    config?: Partial<SandboxConfig>;
+    deps?: Partial<KubeExecutorDeps>;
+  } = {},
 ): Rig {
   const workspace = tempDir('workspace');
   const home = tempDir('home');
   const fake = new FakeKube({
-    hands: { workspace, home, stateRoot: tempDir('state') },
+    executor: { workspace, home, stateRoot: tempDir('state') },
   });
   fakes.push(fake);
   const kube = new Kube(fake.config());
   const log = new RecordingLog();
-  const metrics = new RecordingHandsInstruments();
-  const make = (overrides: Partial<KubeHandsDeps> = {}) =>
-    new KubeHands(
+  const metrics = new RecordingExecutorInstruments();
+  const make = (overrides: Partial<KubeExecutorDeps> = {}) =>
+    new KubeExecutor(
       {
         kube,
         config: { ...SANDBOX_CONFIG, ...opts.config },
@@ -414,7 +420,6 @@ export function rig(
         home,
         expectHome: home,
         epochs: new Epochs(),
-        checkout: { closeMs: 2_000, pollMs: 20 },
       },
     );
   return {
@@ -424,7 +429,7 @@ export function rig(
     metrics,
     workspace,
     home,
-    hands: make(),
+    executor: make(),
     another: make,
   };
 }

@@ -1,18 +1,18 @@
 import { migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
+import {
+  type ChannelName,
+  type Outcome,
+  type ThreadRef,
+  type ToolCall,
+  threadKey,
+} from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { BrainConfig } from './config.ts';
 import type { SandboxGoneReason } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { DEFAULT_PROFILE } from './profiles.ts';
-import {
-  type Outcome,
-  type SurfaceName,
-  type ThreadRef,
-  type ToolCall,
-  threadKey,
-} from './surface.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -375,6 +375,12 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     );
     CREATE INDEX mate_turn_meters_started ON mate_turn_meters (started_at)`,
   ],
+  [
+    25,
+    `UPDATE mate_threads
+        SET sandbox = NULL, workspace_reset = COALESCE(workspace_reset, 'lost')
+      WHERE sandbox LIKE 'mate-%'`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -451,7 +457,7 @@ function toRow(row: Row): ThreadRow {
     row.turn_started_at !== null
       ? {
           asker: row.turn_asker,
-          message: { channelId: row.turn_channel, id: row.turn_message },
+          message: { chat: row.turn_channel, id: row.turn_message },
           startedAt: int(row.turn_started_at, 'turn_started_at'),
           resumes: row.turn_resumes ?? 0,
         }
@@ -459,9 +465,9 @@ function toRow(row: Row): ThreadRow {
   return {
     key: row.key,
     ref: {
-      surface: row.surface as SurfaceName,
-      channelId: row.channel_id,
-      id: row.thread_id,
+      channel: row.surface as ChannelName,
+      chat: row.channel_id,
+      thread: row.thread_id,
     },
     state: row.state === 'closed' ? 'closed' : 'open',
     sessionId: row.session_id,
@@ -499,7 +505,7 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
   if (patch.turn !== undefined) {
     const turn = patch.turn;
     set.turn_asker = turn?.asker ?? null;
-    set.turn_channel = turn?.message.channelId ?? null;
+    set.turn_channel = turn?.message.chat ?? null;
     set.turn_message = turn?.message.id ?? null;
     set.turn_started_at = turn?.startedAt ?? null;
     set.turn_resumes = turn?.resumes ?? null;
@@ -529,7 +535,7 @@ export class PostgresThreadStore implements ThreadStore {
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
         session_id, profile, person, created_at, updated_at)
-      VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'open',
+      VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'open',
         ${key}, ${profile}, ${person}, ${now}, ${now})
       ON CONFLICT (key) DO UPDATE SET state = 'open', updated_at = ${now}
       RETURNING *
@@ -556,7 +562,7 @@ export class PostgresThreadStore implements ThreadStore {
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
         session_id, profile, person, model, effort, visibility, space_id, created_at, updated_at)
-      VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, 'closed',
+      VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'closed',
         ${key}, ${profile}, ${person}, ${model}, ${opts?.effort ?? null}, ${visibility}, ${spaceId}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
@@ -578,7 +584,7 @@ export class PostgresThreadStore implements ThreadStore {
     const rows: Row[] = await this.sql`
       SELECT * FROM mate_threads
       WHERE (${filter.state ?? null}::text IS NULL OR state = ${filter.state ?? null})
-        AND (${filter.surface ?? null}::text IS NULL OR surface = ${filter.surface ?? null})
+        AND (${filter.channel ?? null}::text IS NULL OR surface = ${filter.channel ?? null})
         AND (${filter.person ?? null}::text IS NULL OR person = ${filter.person ?? null})
       ORDER BY created_at, key
     `;
@@ -758,7 +764,7 @@ export class MemoryThreadStore implements ThreadStore {
     return [...this.rows.values()].filter(
       (row) =>
         (!filter.state || row.state === filter.state) &&
-        (!filter.surface || row.ref.surface === filter.surface) &&
+        (!filter.channel || row.ref.channel === filter.channel) &&
         (!filter.person || row.person === filter.person),
     );
   }

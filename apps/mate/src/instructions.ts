@@ -1,7 +1,7 @@
 import type { SQL } from 'bun';
+import type { ChannelName } from './channel.ts';
 import type { Log } from './log.ts';
 import type { People } from './people.ts';
-import type { SurfaceName } from './surface.ts';
 
 export const INSTRUCTIONS_MAX = 2_000;
 
@@ -39,8 +39,8 @@ export class PersonalInstructions {
     private readonly log: Log,
   ) {}
 
-  async context(surface: SurfaceName, author: string): Promise<string | null> {
-    const id = this.people.onSurface(surface, author)?.id;
+  async context(channel: ChannelName, author: string): Promise<string | null> {
+    const id = this.people.onChannel(channel, author)?.id;
     if (!id) return null;
     try {
       const text = await this.store.read(id);
@@ -54,22 +54,22 @@ export class PersonalInstructions {
   }
 
   async command(
-    surface: SurfaceName,
+    channel: ChannelName,
     author: string,
     line: string,
   ): Promise<string | null> {
     const match =
-      /^(?:mate[,\s]+)?instructions(?:\s+(set)(?:[,:]?\s+([\s\S]+))?|\s+(clear))?[.!]?$/i.exec(
+      /^(?:(?:crew|mate)[,\s]+)?instructions(?:\s+(set)(?:[,:]?\s+([\s\S]+))?|\s+(clear))?[.!]?$/i.exec(
         line.trim(),
       );
     if (!match) return null;
-    const person = this.people.onSurface(surface, author);
+    const person = this.people.onChannel(channel, author);
     if (!person)
-      return 'Link this account to your Mate household profile to manage instructions.';
+      return 'Link this account to your Crew household profile to manage instructions.';
     const action = (match[1] ?? match[3])?.toLowerCase();
     const text = match[2]?.trim() ?? '';
     if (!(action === 'set' && text) && !(action === 'clear' && !text))
-      return 'Use “instructions set” followed by your preferences, or “instructions clear”. You can view and edit them in Mate on the web.';
+      return 'Use “instructions set” followed by your preferences, or “instructions clear”. You can view and edit them in Crew on the web.';
     if (text.length > INSTRUCTIONS_MAX)
       return `Keep your instructions under ${INSTRUCTIONS_MAX} characters.`;
     try {

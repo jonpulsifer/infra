@@ -22,7 +22,7 @@ import {
   rig,
   THREAD,
   until,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { FakeClock } from './support.ts';
 
 afterEach(cleanUp);
@@ -82,13 +82,13 @@ function mode(path: string): number {
 }
 
 function writes(r: Rig): string[] {
-  return r.fake.handsExecs.flatMap((e) =>
+  return r.fake.executorExecs.flatMap((e) =>
     e.stdin.filter((line) => line.includes('"writeFiles"')),
   );
 }
 
 async function turn(r: Rig, during?: () => void, profile = OPERATOR) {
-  const t = begin(r.hands.thread(THREAD, new Hooks(), profile));
+  const t = begin(r.executor.thread(THREAD, new Hooks(), profile));
   const result = await t.env.exec('true', undefined, C);
   during?.();
   const summary = await t.lease.finish();
@@ -99,7 +99,7 @@ async function turn(r: Rig, during?: () => void, profile = OPERATOR) {
 describe('the stamp', () => {
   test('writes each file at 0600 in directories at 0700, whatever the umask', async () => {
     const r = credentialled();
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await t.env.exec('true', undefined, C)).ok).toBe(true);
 
     expect(read(r, '.github-token')).toBe('ghs-token-1');
@@ -253,7 +253,7 @@ describe('the stamp', () => {
   test('a token that cannot be written is revoked at once', async () => {
     const r = credentialled();
     writeFileSync(home(r, '.ssh'), 'not a directory');
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await t.env.exec('true', undefined, C)).ok).toBe(true);
     expect(r.metrics.tokenStamps).toEqual(['stamp-failed']);
     expect(r.app?.revoked).toEqual(['ghs-token-1']);
@@ -407,7 +407,7 @@ describe('the retire', () => {
 
   test('with the link gone, a one-shot command blanks them with no secret in argv', async () => {
     const r = credentialled({ ssh: 'PRIVATE-KEY-BYTES', talos: 'TALOS-BYTES' });
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await t.env.exec('true', undefined, C)).ok).toBe(true);
     const client = t.lease.current();
     if (client) t.lease.drop(client, 'deadline');
@@ -443,7 +443,7 @@ describe('the retire', () => {
     const app = r.app as FakeApp;
     const held = Promise.withResolvers<void>();
     app.hold = held.promise;
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const call = t.env.exec('true', undefined, C);
     await until(() => app.asked === 1);
     const abandoning = t.lease.abandon();
@@ -466,7 +466,7 @@ describe('the retire', () => {
       config: { github: true },
       deps: { githubApp: app, clock },
     });
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const call = t.env.exec('true', undefined, C);
     await until(() => app.asked === 1);
     await clock.advance(STAMP_TIMEOUT_MS);
@@ -484,7 +484,7 @@ describe('the retire', () => {
 
   test('the token is revoked even when the blanking fails', async () => {
     const r = credentialled();
-    const t = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await t.env.exec('true', undefined, C)).ok).toBe(true);
     const client = t.lease.current();
     if (client) t.lease.drop(client, 'deadline');

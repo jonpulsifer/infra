@@ -30,7 +30,7 @@ ElevenLabs hosts the lab's voice agents and the SIP trunk that joins them to voi
 
 `desired/phone-number.json` names the agent that answers the DID number and declares its inbound trunk, and a trunk on that number that git does not declare is removed. `desired/outbound-number.json` declares the outbound number, `168847_elevenlabs`, and its trunk. Each run of `reconcile.sh` creates an agent no live one is named after, patches the declared fields that differ, binds the DID number with one PATCH of the agent and the full inbound trunk with its digest credentials, and, with the Secret in hand, patches the outbound number with its full trunk and credentials.
 
-The API never returns a password, so every write run re-sends them. It logs field names, never values. `desired/speech-engines/` holds one Speech Engine per file: `mate`, the voice of [mate](mate/how-it-works.md) on a call, which ElevenLabs dials over the offsite tunnel at the file's `ws_url`. Every leaf of an engine is git's; a created engine's id is logged for the bridge's Deployment to pin.
+The API never returns a password, so every write run re-sends them. It logs field names, never values. `desired/speech-engines/` holds one Speech Engine per file: `mate`, the voice of [Crew](mate/how-it-works.md) on a call, which ElevenLabs dials over the offsite tunnel at the file's `ws_url`. Every leaf of an engine is git's; a created engine's id is logged for the bridge's Deployment to pin.
 
 An engine speaks a library voice: ElevenLabs refuses an Instant Voice Clone, the owner's voice among them, on any custom-LLM agent, and a Speech Engine is one.
 

@@ -1,4 +1,5 @@
 import { GatewayOpcodes } from 'discord-api-types/v10';
+import type { ChannelListener } from './channel.ts';
 import { systemClock } from './clock.ts';
 import {
   ConfigError,
@@ -6,6 +7,7 @@ import {
   type SlackConfig,
   type WebConfig,
 } from './config.ts';
+import { Crew, type SlackSide } from './crew.ts';
 import {
   DISCORD_WEB_REPLY_LABEL,
   discordListener,
@@ -18,7 +20,6 @@ import { Health } from './health.ts';
 import { Routes } from './http.ts';
 import { discoverKube } from './kube.ts';
 import { jsonLog as log, plain } from './log.ts';
-import { Mate, type SlackSide } from './mate.ts';
 import { getInstruments, lazyInstruments } from './metrics.ts';
 import { type People, readPeople } from './people.ts';
 import { PROFILES, validateProfiles } from './profiles.ts';
@@ -27,8 +28,8 @@ import { memorySessionStore, postgresSessionStore } from './session.ts';
 import {
   decodeSlack,
   openSocket,
+  slackChannel,
   slackEvents,
-  slackSurface,
   slackWeb,
   slackWebReply,
   spokenSlack,
@@ -42,7 +43,6 @@ import {
   speechEngineHandlers,
 } from './speech-engine.ts';
 import { openDatabase, PostgresEventClaims } from './store.ts';
-import type { SurfaceListener } from './surface.ts';
 import {
   EXPORT_TIMEOUT_MS,
   startTelemetry,
@@ -80,12 +80,12 @@ function loadConfig() {
 
 function loadPeople(web: WebConfig): People | null {
   if (!web.peopleFile) {
-    log.info('no MATE_PEOPLE_FILE; the web surface is off');
+    log.info('no MATE_PEOPLE_FILE; the web channel is off');
     return null;
   }
   if (web.trustedProxies.length === 0) {
     log.error(
-      'MATE_WEB_TRUSTED_PROXIES is empty, so no login header can be believed; the web surface is off',
+      'MATE_WEB_TRUSTED_PROXIES is empty, so no login header can be believed; the web channel is off',
     );
     return null;
   }
@@ -160,17 +160,17 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
   archiveSources.set('slack', {
     botId: identity.userId,
     postFromWeb: (row, author, text) =>
-      api.post(row.ref.channelId, row.ref.id, text, author),
+      api.post(row.ref.chat, row.ref.thread, text, author),
     rootAuthor: async (row) => {
-      if (!slack.allowedChannelIds.has(row.ref.channelId)) return null;
-      const root = await api.rootMessage(row.ref.channelId, row.ref.id);
+      if (!slack.allowedChannelIds.has(row.ref.chat)) return null;
+      const root = await api.rootMessage(row.ref.chat, row.ref.thread);
       if (!root) return null;
       archiveTitles.set(row.key, decodeSlack(root.text ?? '').slice(0, 60));
       return root.user ?? null;
     },
     title: (row) => archiveTitles.get(row.key) || 'Slack conversation',
     messages: async (row, before, limit) => {
-      const all = await api.replies(row.ref.channelId, row.ref.id);
+      const all = await api.replies(row.ref.chat, row.ref.thread);
       const end = before
         ? all.findIndex((message) => message.ts === before)
         : all.length;
@@ -195,7 +195,7 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
                 : (message.user ?? ''),
             authorName:
               message.bot_id === identity.appBotId
-                ? 'mate'
+                ? 'Crew'
                 : (message.user ?? ''),
             authorIsBot: message.bot_id === identity.appBotId,
             content:
@@ -206,7 +206,7 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
         });
     },
   });
-  const surface = slackSurface({
+  const channel = slackChannel({
     api,
     me: identity.userId,
     appBotId: identity.appBotId,
@@ -217,9 +217,9 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
     clock: systemClock,
   });
   let socket: SocketMode | null = null;
-  const listener: SurfaceListener = {
+  const listener: ChannelListener = {
     async start(threads) {
-      await threads.add(surface);
+      await threads.add(channel);
       const events = slackEvents({
         me: identity.userId,
         allowedUserIds: slack.allowedUserIds,
@@ -258,7 +258,7 @@ async function openSlack(slack: SlackConfig): Promise<SlackSide> {
 
 async function shutdown(signal: string): Promise<void> {
   log.info('shutting down', { signal });
-  await mate.stop();
+  await crew.stop();
   await stopTelemetry().catch((error) =>
     log.warn('metrics shutdown failed', { error: plain(error) }),
   );
@@ -284,16 +284,16 @@ if (discordIdentity)
   archiveSources.set('discord', {
     botId: discordIdentity.userId,
     postFromWeb: (row, _author, text) =>
-      discordApi.createMessage(row.ref.id, {
+      discordApi.createMessage(row.ref.thread, {
         content: `${DISCORD_WEB_REPLY_LABEL}${text}`,
       }),
     rootAuthor: async (row) =>
-      config.allowedChannelIds.has(row.ref.channelId)
-        ? ((await discordApi.rootAuthor?.(row.ref.channelId, row.ref.id)) ??
+      config.allowedChannelIds.has(row.ref.chat)
+        ? ((await discordApi.rootAuthor?.(row.ref.chat, row.ref.thread)) ??
           null)
         : null,
     messages: async (row, before, limit) => {
-      const page = await discordApi.history(row.ref.id, {
+      const page = await discordApi.history(row.ref.thread, {
         limit,
         ...(before ? { before } : {}),
       });
@@ -373,7 +373,7 @@ const voice = new Voice({
         .filter((name): name is string => Boolean(name)),
     };
   },
-  ownerName: (userId) => people?.onSurface('discord', userId)?.name ?? null,
+  ownerName: (userId) => people?.onChannel('discord', userId)?.name ?? null,
 });
 let rolesOnce: Promise<Map<string, string>> | null = null;
 function guildRoles(): Promise<Map<string, string>> {
@@ -469,14 +469,14 @@ const discord = discordListener({
   clock: systemClock,
   log,
 });
-const mate = new Mate({
+const crew = new Crew({
   config,
   clock: systemClock,
   log,
   metrics: lazyInstruments(),
   kube,
   database,
-  surfaces: {
+  channels: {
     discord: {
       ...discord,
       start: (threads) => {
@@ -504,7 +504,7 @@ const mate = new Mate({
 });
 
 try {
-  await mate.start();
+  await crew.start();
 } catch (error) {
   exitOnConfigError(error);
   throw error;

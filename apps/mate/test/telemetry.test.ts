@@ -5,7 +5,7 @@ import { getInstruments } from '../src/metrics.ts';
 import {
   CONNECT_BOUNDARIES,
   COST_BOUNDARIES,
-  HANDS_CALL_BOUNDARIES,
+  EXECUTOR_CALL_BOUNDARIES,
   MINT_BOUNDARIES,
   otlpEndpoint,
   startTelemetry,
@@ -33,7 +33,7 @@ function boundsOf(body: string, metric: string): number[] {
 }
 
 describe('the OTLP endpoint', () => {
-  test('mate keeps its own name and falls back to the standard one', () => {
+  test('Crew keeps its own name and falls back to the standard one', () => {
     expect(otlpEndpoint({ MATE_OTEL_ENDPOINT: 'http://a:4318' })).toBe(
       'http://a:4318',
     );
@@ -85,12 +85,12 @@ describe('the SDK', () => {
       ).toBe(true);
       getInstruments().gatewayClosed(4004, true);
       getInstruments().minted('ok', { source: 'fresh', mintMs: 42_000 });
-      getInstruments().handsConnected('ok', {
+      getInstruments().executorConnected('ok', {
         reconnect: false,
         execOpenMs: 420,
         connectMs: 510,
       });
-      getInstruments().handsCall('exec', 'ok', 90_000);
+      getInstruments().executorCall('exec', 'ok', 90_000);
       getInstruments().turnEnded('end_turn', { costUsd: 0.4 });
       getInstruments().chatgpt({
         signedIn: true,
@@ -139,7 +139,7 @@ describe('the SDK', () => {
       expect(boundsOf(sent, name)).toEqual([...CONNECT_BOUNDARIES]);
     }
     expect(boundsOf(sent, 'mate_hands_call_milliseconds')).toEqual([
-      ...HANDS_CALL_BOUNDARIES,
+      ...EXECUTOR_CALL_BOUNDARIES,
     ]);
     expect(boundsOf(sent, 'mate_turn_cost_usd')).toEqual([...COST_BOUNDARIES]);
   });

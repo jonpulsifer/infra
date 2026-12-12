@@ -269,7 +269,7 @@ describe('a write that fails', () => {
     );
     expect(
       log.of(
-        'a credential could not be saved; mate keeps it in memory and retries',
+        'a credential could not be saved; Crew keeps it in memory and retries',
       ),
     ).toHaveLength(1);
     expect(await rows()).toEqual([]);
@@ -321,7 +321,7 @@ describe('a write that fails', () => {
       await sql`ALTER TABLE mate_credentials DROP CONSTRAINT refuse`;
     }
     const [entry] = log.of(
-      'a credential could not be saved; mate keeps it in memory and retries',
+      'a credential could not be saved; Crew keeps it in memory and retries',
     );
     expect(String(entry?.fields?.error)).toContain('23514');
     expectNoSecret(JSON.stringify(log.entries));
@@ -356,7 +356,7 @@ describe('a write that fails', () => {
     }
     await written;
     await store.close();
-    expect(log.of('mate stops with a credential it could not save')).toEqual([
+    expect(log.of('Crew stops with a credential it could not save')).toEqual([
       expect.objectContaining({ fields: { providers: [CODEX] } }),
     ]);
     expect(clock.pendingTimers).toBe(0);

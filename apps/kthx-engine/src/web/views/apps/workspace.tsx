@@ -269,7 +269,7 @@ export function Workspace({
                   )
                 }
               >
-                Ask Mate
+                Ask Crew
               </Button>
             ) : null}
             {onRebuild ? (

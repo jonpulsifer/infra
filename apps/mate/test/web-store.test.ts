@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { threadKey } from '../src/channel.ts';
 import { discordCallRef } from '../src/discord-call.ts';
 import { PostgresThreadStore } from '../src/store.ts';
-import { threadKey } from '../src/surface.ts';
 import { webRef } from '../src/web.ts';
 import {
   MemoryWebStore,
@@ -162,16 +162,18 @@ test('Discord call messages use their own thread key and follow row retention', 
   );
   const ref = discordCallRef(crypto.randomUUID());
   await rows.create(ref, 'operator', 'jo');
-  const line = await calls.add(ref.id, {
+  const line = await calls.add(ref.thread, {
     role: 'user',
     author: 'jo',
     text: 'hello',
   });
-  expect(await calls.page(ref.id, { limit: 10 })).toEqual([line]);
-  expect(await calls.firsts([ref.id])).toEqual(new Map([[ref.id, 'hello']]));
+  expect(await calls.page(ref.thread, { limit: 10 })).toEqual([line]);
+  expect(await calls.firsts([ref.thread])).toEqual(
+    new Map([[ref.thread, 'hello']]),
+  );
   await clock.advance(1_000);
   expect(await rows.deleteClosed(threadKey(ref), clock.now())).toBeDefined();
-  expect(await calls.page(ref.id, { limit: 10 })).toEqual([]);
+  expect(await calls.page(ref.thread, { limit: 10 })).toEqual([]);
 });
 
 test('indexes each pull URL once and scopes lookup to the requested threads', async () => {

@@ -72,7 +72,7 @@ export function CallPanel({
           {transcript.saying && (
             <p className="text-foreground">
               <span className="mr-1.5 font-mono text-xs uppercase text-primary">
-                Mate
+                Crew
               </span>
               {transcript.saying}
             </p>

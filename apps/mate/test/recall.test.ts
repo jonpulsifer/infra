@@ -207,7 +207,7 @@ describe('the Postgres source', () => {
     expect(found.map((t) => t.key)).toEqual([newer, legacy, inWindow]);
     expect(found[0]).toEqual({
       key: newer,
-      surface: 'slack',
+      channel: 'slack',
       profile: 'operator',
       turns: 0,
       updatedAt: NOW - HOUR,
@@ -268,7 +268,7 @@ describe('the tools', () => {
           : [
               {
                 key: 'slack:C1:p-9',
-                surface: 'slack',
+                channel: 'slack',
                 profile: 'operator',
                 turns: 3,
                 updatedAt: NOW - HOUR,

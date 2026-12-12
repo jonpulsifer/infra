@@ -2,16 +2,16 @@ import type { MintStep } from './lease.ts';
 import { NO_REPLY, STOPPED } from './reply.ts';
 
 export const RESTARTED =
-  '🔄 mate restarted mid-turn, so that answer is lost — ask again';
+  '🔄 Crew restarted mid-turn, so that answer is lost — ask again';
 export const RESUMING =
-  '🔄 mate restarted mid-turn — picking up where it left off';
+  '🔄 Crew restarted mid-turn — picking up where it left off';
 export const NEVER_STARTED =
-  '🔄 mate restarted before this could start — ask again';
+  '🔄 Crew restarted before this could start — ask again';
 export const TURN_WAITING = '⏳ waiting for a free turn';
 export const GAVE_UP_WAITING =
   '💤 gave up waiting for a free turn — reply to try again';
 export const STORE_DOWN =
-  "⚠️ mate can't reach its memory right now — try again in a minute";
+  "⚠️ Crew can't reach its memory right now — try again in a minute";
 export const THREAD_CLOSED = '💤 closed for now — reply to pick this back up';
 export const HARNESS_FAILED = '⚠️ the agent hit an error';
 export const UNDELIVERED = "⚠️ couldn't deliver the reply";
@@ -22,62 +22,61 @@ export const RUNS_AS = '🔒 this thread runs as';
 export const PROFILE_UNKNOWN = '🚫 no profile opens a thread as';
 export const PROFILE_GONE = "⚠️ this thread's profile is not declared:";
 export const RECORD_GONE =
-  "⚠️ this thread's record is gone — mention mate in a new thread";
+  "⚠️ this thread's record is gone — mention Crew in a new thread";
 export const PROFILE_PLACE = '🚫 put the profile first:';
 export const UNRUN = '⚠️ this assignment never started — reply here to run it';
 export const PROFILE_CEILING = '🚫 your profile does not reach';
-export const NOT_A_PERSON = '🚫 mate does not know who is asking';
+export const NOT_A_PERSON = '🚫 Crew does not know who is asking';
 export const PERSON_DAY_SPENT = '🛑 your daily budget of';
 export const NOTHING_TO_STOP = '✋ nothing to stop here';
 
-export const WAITING = '⏳ waiting for a free sandbox';
+export const WAITING = '⏳ waiting for a free worker';
 export const MINT_STEPS: Record<MintStep, string> = {
-  reusing: "⏳ waking this thread's sandbox",
-  adopting: '⏳ grabbing a warm sandbox',
+  reusing: "⏳ waking this thread's worker",
+  adopting: '⏳ grabbing a warm worker',
   refreshing: '⏳ updating its checkout',
-  creating: '⏳ asking for a sandbox',
-  booting: '⏳ booting a sandbox and cloning the repo',
+  creating: '⏳ asking for a worker',
+  booting: '⏳ booting a worker and cloning the repo',
 };
-export const CONNECTING = '🔌 connecting to the sandbox';
-export const SANDBOX_READY = '🖥️ sandbox ready';
-export const MINT_FAILED = "⚠️ couldn't start a sandbox";
+export const CONNECTING = '🔌 connecting to the worker';
+export const SANDBOX_READY = '🖥️ worker ready';
+export const MINT_FAILED = "⚠️ couldn't start a worker";
 export const SANDBOX_LOST =
-  '⚠️ the sandbox died, and its files with it — the next command starts a fresh one';
+  '⚠️ the worker died, and its files with it — the next command starts a fresh one';
 
 export const CHATGPT = {
   codeSent: '🔑 Sent you a sign-in code',
   codeWaiting: '🔑 A sign-in is already waiting for its code',
-  signedIn: '✅ mate is signed in to ChatGPT',
-  proofFailed: '⚠️ mate is signed in to ChatGPT, but',
+  signedIn: '✅ Crew is signed in to ChatGPT',
+  proofFailed: '⚠️ Crew is signed in to ChatGPT, but',
   codeExpired: '⌛ The sign-in code expired unused',
-  interrupted: '🔄 mate restarted before the sign-in finished',
+  interrupted: '🔄 Crew restarted before the sign-in finished',
   notSent: "⚠️ Couldn't send you the code",
-  noWhisper: '⚠️ mate cannot send a sign-in code privately here',
+  noWhisper: '⚠️ Crew cannot send a sign-in code privately here',
   deviceRefused: '⚠️ OpenAI refused to start a device sign-in',
   failed: '⚠️ ChatGPT sign-in failed',
-  signedOut: '🔓 mate signed out of ChatGPT',
-  logoutFailed: '⚠️ mate could not sign out of ChatGPT',
+  signedOut: '🔓 Crew signed out of ChatGPT',
+  logoutFailed: '⚠️ Crew could not sign out of ChatGPT',
   paused: '⏸️ ChatGPT is paused',
   resumed: '▶️ ChatGPT is not paused',
   status: 'ℹ️ ChatGPT: ',
 } as const;
 
 export const LIMIT_FALLBACK =
-  "↪️ ChatGPT's usage limit is reached, so mate answers with";
+  "↪️ ChatGPT's usage limit is reached, so Crew answers with";
 export const SIGNED_OUT =
-  '🔑 mate is not signed in to ChatGPT, so it answers with';
+  '🔑 Crew is not signed in to ChatGPT, so it answers with';
 export const SIGN_IN_BROKE =
-  "🔑 mate's ChatGPT sign-in stopped working, so it answers with";
+  "🔑 Crew's ChatGPT sign-in stopped working, so it answers with";
 export const PRIMARY_REFUSING =
-  "↪️ ChatGPT is refusing mate's requests, so it answers with";
+  "↪️ ChatGPT is refusing Crew's requests, so it answers with";
 
 export const STOPPED_WAITING =
-  '💤 gave up waiting for a sandbox — reply to try again';
-export const SANDBOX_CLOSED = '💤 sandbox closed — reply to pick this back up';
+  '💤 gave up waiting for a worker — reply to try again';
+export const SANDBOX_CLOSED = '💤 worker closed — reply to pick this back up';
 export const ATTACHING = '🔌 connecting to the agent';
-export const ATTACH_FAILED =
-  "⚠️ the sandbox started but the agent didn't answer";
-export const SANDBOX_DIED = '⚠️ the sandbox died mid-turn';
+export const ATTACH_FAILED = "⚠️ the worker started but the agent didn't answer";
+export const SANDBOX_DIED = '⚠️ the worker died mid-turn';
 
 const PREFIXES: readonly string[] = [
   RESTARTED,
@@ -122,7 +121,10 @@ const PREFIXES: readonly string[] = [
 ];
 
 export function isNotice(content: string): boolean {
-  const text = content.trim();
+  const text = content
+    .trim()
+    .replace(/\bmate\b/g, 'Crew')
+    .replace(/\bsandbox\b/g, 'worker');
   if (!text) return true;
   return PREFIXES.some((prefix) => text.startsWith(prefix));
 }

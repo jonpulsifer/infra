@@ -4,18 +4,18 @@ description: A Bun service on offsite that places phone calls through ElevenLabs
 status: live
 ---
 
-Switchboard rings the owner's cell for mate and Alertmanager: ElevenLabs dials it over voip.ms and hands the call to the `pbx-switchboard` agent, which says one message.
+Switchboard rings the owner's cell for Crew and Alertmanager: ElevenLabs dials it over voip.ms and hands the call to the `pbx-switchboard` agent, which says one message.
 
 ## Use it
 
 | Surface | Address | Who can reach it |
 | --- | --- | --- |
-| `POST /ring` | `http://switchboard.elevenlabs.svc.cluster.local:8080` | mate's sandbox pods, with the ring token |
+| `POST /ring` | `http://switchboard.elevenlabs.svc.cluster.local:8080` | Crew's sandbox pods, with the ring token |
 | `POST /alertmanager` | The same Service | offsite's Alertmanager, with the alert token |
-| `POST /mission` | The same Service | mate's sandbox pods, with the mission token |
+| `POST /mission` | The same Service | Crew's sandbox pods, with the mission token |
 | `GET /mission/:conversationId` | The same Service | The same callers, with the mission token |
 | `POST /mission/rehearse` | The same Service | The same callers, with the mission token |
-| `GET /persona`, `GET /persona/:name`, `PATCH /persona/:name` | The same Service | mate's sandbox pods, with the persona token |
+| `GET /persona`, `GET /persona/:name`, `PATCH /persona/:name` | The same Service | Crew's sandbox pods, with the persona token |
 | `POST /persona/:name/rehearse` | The same Service | The same callers, with the persona token |
 
 A mission sends `{target, keyword}` and optionally `name`, `objective`, `scenario` and `wait`. The `pbx-mission` agent phones the target with a secret objective: get them to say the keyword. `scenario` is the cover story the call stands on, a few sentences at most; without one the agent invents a reason to call.
@@ -74,7 +74,7 @@ The 1Password item `mission targets` in the `homelab` vault fills the Secret `sw
 
 No alert watches switchboard. A refused ring answers 429 with a `skipped` reason, a failed call 502. A 503 from `/mission` means the item `mission targets` is missing, has no `token` or has no target; add the field and the ExternalSecret refresh rolls the pod.
 
-Two callers on offsite are declared for it. mate gives each Rowbutt sandbox `SWITCHBOARD_URL` and the ring token, and the `switchboard` AlertmanagerConfig in `clusters/offsite/monitoring/` posts a firing `critical` alert to `/alertmanager`. That config is selected only once `switchboard` is in `alertmanagerConfigSelector` in `clusters/offsite/monitoring/kube-prometheus.yaml`. Add it in its own merge after a switchboard pod is Ready, and drop it before parking; [Alerting](../platform/observability/alerting.md) has the rule.
+Two callers on offsite are declared for it. Crew gives each Crew sandbox `SWITCHBOARD_URL` and the ring token, and the `switchboard` AlertmanagerConfig in `clusters/offsite/monitoring/` posts a firing `critical` alert to `/alertmanager`. That config is selected only once `switchboard` is in `alertmanagerConfigSelector` in `clusters/offsite/monitoring/kube-prometheus.yaml`. Add it in its own merge after a switchboard pod is Ready, and drop it before parking; [Alerting](../platform/observability/alerting.md) has the rule.
 
 ## Reference
 

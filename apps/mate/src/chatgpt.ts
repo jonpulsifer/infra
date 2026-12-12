@@ -203,7 +203,7 @@ export class ChatgptKeeper {
         this.set({ state: 'refused', expires, at: clock.now(), by: 'refresh' });
         this.options.router?.authBroken();
         log.error(
-          'OpenAI refused the ChatGPT refresh; mate stays signed out until `chatgpt login`',
+          'OpenAI refused the ChatGPT refresh; Crew stays signed out until `chatgpt login`',
           { status: failure.status },
         );
         return 'refused';
@@ -225,7 +225,7 @@ export class ChatgptKeeper {
       by: 'chatgpt',
     });
     log.error(
-      'chatgpt.com refused a fresh ChatGPT token too; mate stays signed out until `chatgpt login`',
+      'chatgpt.com refused a fresh ChatGPT token too; Crew stays signed out until `chatgpt login`',
     );
   }
 
@@ -282,7 +282,7 @@ export function loginFailure(error: unknown): LoginFailure {
   if (error instanceof ModelsError && error.code === 'auth') {
     return {
       kind: 'failed',
-      why: 'mate could not save it, because its memory is unreachable',
+      why: 'Crew could not save it, because its memory is unreachable',
     };
   }
   const text = message(error);
@@ -305,7 +305,7 @@ export function loginFailure(error: unknown): LoginFailure {
   if (/accountId|missing fields|Invalid OpenAI Codex device/i.test(text)) {
     return {
       kind: 'failed',
-      why: 'OpenAI answered with a token mate cannot use',
+      why: 'OpenAI answered with a token Crew cannot use',
     };
   }
   if (/timed? ?out/i.test(text)) return { kind: 'failed', why: 'it timed out' };
@@ -579,7 +579,7 @@ export class ChatgptAccount implements Commands {
       ) {
         return DEVICE_CODE;
       }
-      throw new Error(`mate answers no ${asked.type} prompt`);
+      throw new Error(`Crew answers no ${asked.type} prompt`);
     };
     void (async () => {
       try {
@@ -590,7 +590,7 @@ export class ChatgptAccount implements Commands {
         });
         pending.state = 'proving';
         codeReady.resolve();
-        log.info('mate is signed in to ChatGPT');
+        log.info('Crew is signed in to ChatGPT');
         await this.options.keeper.check();
         await this.prove();
       } catch (error) {
@@ -639,7 +639,7 @@ export class ChatgptAccount implements Commands {
     }
     this.proof = null;
     this.lastError = null;
-    this.options.log.info('mate signed out of ChatGPT');
+    this.options.log.info('Crew signed out of ChatGPT');
     return this.snapshot();
   }
 
@@ -679,9 +679,9 @@ export class ChatgptAccount implements Commands {
     if (reason instanceof SignInCancelled) return;
     const now = this.options.clock.now();
     if (reason instanceof SignInInterrupted) {
-      this.options.log.info('mate stops waiting for the ChatGPT sign-in code');
+      this.options.log.info('Crew stops waiting for the ChatGPT sign-in code');
       this.lastError = {
-        message: 'mate restarted before the sign-in finished.',
+        message: 'Crew restarted before the sign-in finished.',
         at: now,
       };
       return;
@@ -740,7 +740,7 @@ export class ChatgptAccount implements Commands {
   }
 
   private async login(context: CommandContext): Promise<void> {
-    const { surface, thread, authorId } = context;
+    const { channel, thread, authorId } = context;
     const { clock, log, models } = this.options;
     try {
       await this.options.credentials.read(CHATGPT_PROVIDER);
@@ -756,12 +756,12 @@ export class ChatgptAccount implements Commands {
       );
       return;
     }
-    const whisper = surface.whisper?.bind(surface);
+    const whisper = channel.whisper?.bind(channel);
     if (!whisper) {
       await this.say(
         context,
-        surface.name === 'web'
-          ? '🔑 Open Settings in Mate on the web to connect ChatGPT.'
+        channel.name === 'web'
+          ? '🔑 Open Settings in Crew on the web to connect ChatGPT.'
           : `${CHATGPT.noWhisper}, so it did not start a sign-in.`,
       );
       return;
@@ -790,12 +790,12 @@ export class ChatgptAccount implements Commands {
       pending.verificationUri = event.verificationUri;
       pending.userCode = event.userCode;
       pending.state = 'waiting';
-      const code = `Sign mate in to ChatGPT: open ${event.verificationUri} while signed in to your own ChatGPT account, and enter ${event.userCode}. The code expires at ${at(pending.until, now)}.`;
+      const code = `Sign Crew in to ChatGPT: open ${event.verificationUri} while signed in to your own ChatGPT account, and enter ${event.userCode}. The code expires at ${at(pending.until, now)}.`;
       told = whisper(thread, authorId, code).then(
         () =>
           this.say(
             context,
-            `${CHATGPT.codeSent}${surface.name === 'discord' ? ' by DM' : ' that only you can see, in this channel'}. It works for ${Math.round(seconds / 60)} minutes.`,
+            `${CHATGPT.codeSent}${channel.name === 'discord' ? ' by DM' : ' that only you can see, in this channel'}. It works for ${Math.round(seconds / 60)} minutes.`,
           ),
         (error) => {
           abort.abort(new NotWhispered(undefined, { cause: error }));
@@ -809,7 +809,7 @@ export class ChatgptAccount implements Commands {
       ) {
         return DEVICE_CODE;
       }
-      throw new Error(`mate answers no ${asked.type} prompt`);
+      throw new Error(`Crew answers no ${asked.type} prompt`);
     };
     try {
       await models.login(CHATGPT_PROVIDER, 'oauth', {
@@ -827,7 +827,7 @@ export class ChatgptAccount implements Commands {
       ended.resolve();
     }
     await told;
-    log.info('mate is signed in to ChatGPT');
+    log.info('Crew is signed in to ChatGPT');
     await this.options.keeper.check();
     await this.say(context, this.signedIn(await this.prove()));
   }
@@ -835,14 +835,14 @@ export class ChatgptAccount implements Commands {
   private async failed(context: CommandContext, reason: unknown) {
     if (reason instanceof SignInCancelled) return;
     if (reason instanceof SignInInterrupted) {
-      this.options.log.info('mate stops waiting for the ChatGPT sign-in code');
+      this.options.log.info('Crew stops waiting for the ChatGPT sign-in code');
       await this.say(
         context,
         `${CHATGPT.interrupted}. Say \`chatgpt login\` again for a new code.`,
       );
       return;
     }
-    const discord = context.surface.name === 'discord';
+    const discord = context.channel.name === 'discord';
     if (reason instanceof NotWhispered) {
       this.options.log.warn(
         'the ChatGPT sign-in code could not be sent privately',
@@ -851,8 +851,8 @@ export class ChatgptAccount implements Commands {
       await this.say(
         context,
         discord
-          ? `${CHATGPT.notSent} by DM, so mate cancelled the sign-in. Allow direct messages from members of this server, then say \`chatgpt login\` again.`
-          : `${CHATGPT.notSent} privately, so mate cancelled the sign-in. Say \`chatgpt login\` again.`,
+          ? `${CHATGPT.notSent} by DM, so Crew cancelled the sign-in. Allow direct messages from members of this server, then say \`chatgpt login\` again.`
+          : `${CHATGPT.notSent} privately, so Crew cancelled the sign-in. Say \`chatgpt login\` again.`,
       );
       return;
     }
@@ -931,14 +931,14 @@ export class ChatgptAccount implements Commands {
       if (proof.ok) {
         return `${CHATGPT.signedIn}. A test request to ${tested} answered in ${seconds(proof.ms)}. MATE_MODEL is ${lane}, so turns do not use it yet.`;
       }
-      return `${CHATGPT.proofFailed} a test request to ${tested} failed (${proof.why}). mate keeps answering with ${lane}; \`chatgpt status\` says more.`;
+      return `${CHATGPT.proofFailed} a test request to ${tested} failed (${proof.why}). Crew keeps answering with ${lane}; \`chatgpt status\` says more.`;
     }
     if (proof.ok) {
       return `${CHATGPT.signedIn}. A test request to ${tested} answered in ${seconds(proof.ms)}, so turns use it from now on${fallback ? `, with ${fallback} as the fallback` : ''}.`;
     }
     const meanwhile = fallback
-      ? `mate answers with ${fallback} while ChatGPT fails`
-      : 'mate has no fallback, so turns fail while ChatGPT does';
+      ? `Crew answers with ${fallback} while ChatGPT fails`
+      : 'Crew has no fallback, so turns fail while ChatGPT does';
     return `${CHATGPT.proofFailed} a test request to ${tested} failed (${proof.why}). ${meanwhile}; \`chatgpt status\` says more.`;
   }
 
@@ -954,7 +954,7 @@ export class ChatgptAccount implements Commands {
       return;
     }
     this.proof = null;
-    this.options.log.info('mate signed out of ChatGPT');
+    this.options.log.info('Crew signed out of ChatGPT');
     const answering = this.usesChatgpt()
       ? this.fallback()
       : spec(this.options.lane.model);
@@ -980,7 +980,7 @@ export class ChatgptAccount implements Commands {
     this.options.onPauseChange?.(until);
     await this.say(
       context,
-      `${CHATGPT.paused} until ${at(until, now)}, or until mate restarts, and ${fallback} answers. Say \`chatgpt resume\` to end it sooner.`,
+      `${CHATGPT.paused} until ${at(until, now)}, or until Crew restarts, and ${fallback} answers. Say \`chatgpt resume\` to end it sooner.`,
     );
   }
 
@@ -1049,9 +1049,9 @@ export class ChatgptAccount implements Commands {
   }
 
   private async say(context: CommandContext, text: string): Promise<void> {
-    await context.surface.post(context.thread, text).catch((error) =>
+    await context.channel.post(context.thread, text).catch((error) =>
       this.options.log.warn('a chatgpt reply failed', {
-        threadId: context.thread.id,
+        threadId: context.thread.thread,
         error: error instanceof Error ? error.name : 'unknown',
       }),
     );
@@ -1061,13 +1061,13 @@ export class ChatgptAccount implements Commands {
 function signInLine(signIn: SignIn, now: number): string {
   switch (signIn.state) {
     case 'unknown':
-      return 'unknown, because mate has not read its memory yet or cannot reach it.';
+      return 'unknown, because Crew has not read its memory yet or cannot reach it.';
     case 'none':
       return 'not signed in. Say `chatgpt login` to sign in.';
     case 'good':
       return signIn.expires > now
         ? `signed in, token good until ${at(signIn.expires, now)}.`
-        : `signed in, but its token expired at ${at(signIn.expires, now)} and mate has not refreshed it.`;
+        : `signed in, but its token expired at ${at(signIn.expires, now)} and Crew has not refreshed it.`;
     case 'refused':
       return signIn.by === 'refresh'
         ? `signed out, because OpenAI refused the token refresh at ${at(signIn.at, now)}. Say \`chatgpt login\` to sign in again.`
@@ -1126,7 +1126,7 @@ function proofFailure(
     return "ChatGPT's usage limit is reached";
   }
   if (status !== null && status >= 400) return `HTTP ${status}`;
-  if (/not configured/i.test(text)) return 'mate holds no sign-in';
+  if (/not configured/i.test(text)) return 'Crew holds no sign-in';
   if (
     status === null &&
     /fetch|connect|socket|network|ECONN|ENOTFOUND/i.test(text)

@@ -1,6 +1,6 @@
 ---
 title: Connect an agent to kthx
-description: Mint an agent token in the kthx console and connect an MCP client, Rowbutt or the owner's workstation to the kthx engine, which serves each console command as a tool.
+description: Mint an agent token in the kthx console and connect an MCP client, Crew or the owner's workstation to the kthx engine, which serves each console command as a tool.
 ---
 
 Use this runbook to give an MCP client the commands of the kthx built-apps console. The kthx engine on offsite serves each command in `apps/kthx-engine/src/commands/registry.ts` as a Model Context Protocol (MCP) tool at `https://kthx-engine.lolwtf.dev/mcp`. The endpoint accepts only an agent token, which you mint in the console at `https://kthx.lolwtf.ca`. A token lasts 90 days. The console shows it once, because kthx stores only its SHA-256 hash.
@@ -74,9 +74,9 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: The endpoint's private and public URLs, and the quick-site origin and zone.
 
-## Give Rowbutt a token
+## Give Crew a token
 
-[Rowbutt](../apps/mate.md) runs every command without approval, so the warning above applies in full. mate reaches the engine in the cluster, and the ExternalSecret `mate-kthx-agent` in namespace `mate` gives mate the token as `KTHX_AGENT_TOKEN`. mate bridges the engine's tools into the agent as `kthx_*` tools. mate reads the token when it starts. Reloader restarts mate when the Secret changes, but not when the first sync creates the Secret.
+[Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew reaches the engine in the cluster, and the ExternalSecret `mate-kthx-agent` in namespace `mate` gives Crew the token as `KTHX_AGENT_TOKEN`. Crew bridges the engine's tools into the agent as `kthx_*` tools. Crew reads the token when it starts. Reloader restarts Crew when the Secret changes, but not when the first sync creates the Secret.
 
 1. Mint an agent token as above.
 2. In the `homelab` vault in 1Password, create an API Credential item titled `mate kthx agent token`.
@@ -89,7 +89,7 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: `STATUS` is `SecretSynced`.
 
-5. Read how long ago mate started.
+5. Read how long ago Crew started.
 
    ```bash
    kubectl --context offsite -n mate get pods -l app.kubernetes.io/name=mate
@@ -97,7 +97,7 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: The pod is `Running`, and its `AGE` is the time since it started.
 
-6. If mate started before the sync, restart mate.
+6. If Crew started before the sync, restart Crew.
 
    ```bash
    kubectl --context offsite -n mate rollout restart deploy/mate
@@ -105,11 +105,11 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: `deployment.apps/mate restarted`.
 
-7. In a Rowbutt thread, ask which `kthx` tools the agent has.
+7. In a Crew thread, ask which `kthx` tools the agent has.
 
-   Result: Rowbutt names tools whose names start with `kthx_`.
+   Result: Crew names tools whose names start with `kthx_`.
 
-A revoked or expired token makes the engine refuse mate. After the next restart the agent has no `kthx_*` tools, and until then their calls fail. Mint a new token, and update the item.
+A revoked or expired token makes the engine refuse Crew. After the next restart the agent has no `kthx_*` tools, and until then their calls fail. Mint a new token, and update the item.
 
 ## Give the workstation a token
 
@@ -118,7 +118,7 @@ The `mate` pi package connects pi on the owner's workstation to the engine. `pi/
 > [!WARNING]
 > pi asks for no approval before each call, so the warning in [Connect a client](#connect-a-client) applies in full. The owner accepts this for the workstation token.
 
-1. Mint an agent token as above. Do not use Rowbutt's token.
+1. Mint an agent token as above. Do not use Crew's token.
 2. In the `homelab` vault in 1Password, create an API Credential item titled `workstation kthx agent token`.
 3. Put the token in the item's `credential` field.
 4. Put the date 90 days after the mint in the item's `expires` field.

@@ -168,7 +168,7 @@ function Chrome({
             )
           }
         >
-          Ask Mate
+          Ask Crew
         </Button>
       )}
       <dl className="ml-auto flex flex-wrap gap-x-6 gap-y-1">

@@ -6,10 +6,10 @@ import {
   TurnAbandoned,
   type TurnContext,
 } from '../src/brain-port.ts';
+import { type ThreadRef, type ToolCall, threadKey } from '../src/channel.ts';
 import { type Clock, systemClock } from '../src/clock.ts';
 import type { MintStep, SandboxSource, TeardownReason } from '../src/lease.ts';
 import type { PromptResult, PromptSink } from '../src/sandbox.ts';
-import { type ThreadRef, type ToolCall, threadKey } from '../src/surface.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { SandboxCard } from '../src/turn.ts';
 
@@ -125,7 +125,7 @@ export class StubBrain implements Brain {
       this.sessions.delete(session.key);
       return Promise.resolve({
         stopReason: 'error',
-        error: "mate set this thread's memory aside",
+        error: "Crew set this thread's memory aside",
         reset: true,
       });
     }
@@ -267,7 +267,7 @@ export class StubBrain implements Brain {
 }
 
 function shuttingDown(): TurnAbandoned {
-  return new TurnAbandoned('mate is shutting down');
+  return new TurnAbandoned('Crew is shutting down');
 }
 
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {

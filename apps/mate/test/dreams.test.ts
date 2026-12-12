@@ -115,13 +115,13 @@ test('the night starts its thread under the dreamer profile, asked by the owner,
   await job.tick();
   job.stop();
   const first: Start = {
-    ref: { surface: 'web', channelId: 'web', id: starts[0]?.ref.id ?? '' },
+    ref: { channel: 'web', chat: 'web', thread: starts[0]?.ref.thread ?? '' },
     profile: DREAMER_PROFILE,
     asker: OWNER,
     text: dreamPrompt('2026-07-03', NIGHT - FIRST_WINDOW_MS, NIGHT),
   };
   expect(starts).toEqual([first, first]);
-  expect(ledger.rows.get('2026-07-03')?.threadTs).toBe(first.ref.id);
+  expect(ledger.rows.get('2026-07-03')?.threadTs).toBe(first.ref.thread);
 });
 
 test('a failed dispatch retries the same saved root and the same window', async () => {
@@ -130,7 +130,7 @@ test('a failed dispatch retries the same saved root and the same window', async 
   const texts = new Set<string>();
   const threads: Starts = {
     async start({ ref, text }: Start) {
-      refs.push(ref.id);
+      refs.push(ref.thread);
       texts.add(text);
       if (refs.length === 1) throw new Error('store unavailable');
       return true;
@@ -161,7 +161,7 @@ test('before 03:00 nothing is claimed, and a stopped job never ticks on', async 
   expect(ledger.rows.size).toBe(0);
 });
 
-test('dreams run on the web surface without Slack and support manual triggers', async () => {
+test('dreams run on the web channel without Slack and support manual triggers', async () => {
   const ledger = new Ledger();
   const starts: Start[] = [];
   const job = new Dreams({
@@ -178,12 +178,12 @@ test('dreams run on the web surface without Slack and support manual triggers', 
   });
   await job.tick();
   expect(starts).toHaveLength(1);
-  expect(starts[0]?.ref.surface).toBe('web');
-  expect(starts[0]?.ref.channelId).toBe('web');
+  expect(starts[0]?.ref.channel).toBe('web');
+  expect(starts[0]?.ref.chat).toBe('web');
   expect(starts[0]?.asker).toBe('jo');
   const triggered = await job.triggerNow();
   expect(triggered.started).toBe(true);
-  expect(triggered.threadId).not.toBe(starts[0]?.ref.id);
+  expect(triggered.threadId).not.toBe(starts[0]?.ref.thread);
   expect(starts).toHaveLength(2);
   job.stop();
 });

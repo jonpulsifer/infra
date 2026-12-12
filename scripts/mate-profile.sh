@@ -11,7 +11,6 @@ curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar -xz 
 
 sync_pairs() {
   printf '%s\n' \
-    "pi/mate/persona.md $DEST/persona.md" \
     ".agents/AGENTS.md $DEST/owner-agents.md" \
     "skills $DEST/skills"
 }

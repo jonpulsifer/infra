@@ -11,7 +11,7 @@ Use this runbook to find, connect to, inspect or restart a Postgres database, an
 ## Before you start
 
 - Get `kubectl` access, as [Get cluster admin access](get-cluster-admin-access.md) describes.
-- Install `kubectl-cnpg`. The owner's dotfiles install it with mise, and the [Rowbutt](../apps/mate.md) sandbox image carries it at the operator's version.
+- Install `kubectl-cnpg`. The owner's dotfiles install it with mise, and the [Crew](../apps/mate.md) sandbox image carries it at the operator's version.
 - Put `--context <site>` after the `cnpg` command. `<site>` is `folly` or `offsite`.
 
 ## Find a database
@@ -96,7 +96,7 @@ A Postgres Datastore in `kthx-datastores` archives to that namespace's `garage` 
 | Database | Extra backup |
 | --- | --- |
 | kthx (`kthx-db`) | The CronJob `kthx-db-backup` writes a `pg_dumpall` to `gs://bluenose-kthx/backups/pg/` each night. The bucket deletes a dump after 30 days. |
-| mate (`mate-db`) | Its only backup. The CronJob `mate-db-backup` writes a `pg_dump` to `gs://homelab-ng-mate/backups/pg/` each night, without the ChatGPT sign-in. The bucket deletes a dump after 30 days. |
+| Crew (`mate-db`) | Its only backup. The CronJob `mate-db-backup` writes a `pg_dump` to `gs://homelab-ng-mate/backups/pg/` each night, without the ChatGPT sign-in. The bucket deletes a dump after 30 days. |
 | The engine database (`kthx-engine-db`) | None. `keepOnDelete` keeps the `Cluster` and its data if the release is deleted. |
 | Prowler (`prowler-db`), tronbyt (`tronbyt`, on folly), the Datastores | None. |
 
@@ -128,9 +128,9 @@ A Postgres Datastore in `kthx-datastores` archives to that namespace's `garage` 
 | `KubeJobFailed` fires for `backup-push`. | A Job has failed; retained failed Jobs can still alert after a later success. | Check the named Job and the CronJob's last success. Read the failed Job's pod logs. |
 | `CNPGBackupStale` fires. | A database has no backup newer than 36 hours. An immediate backup can run before a recovering Cluster has a pod. | Run `kubectl get scheduledbackup,backup -n <namespace>`, then read `kubectl cnpg status`. If the Cluster is ready without a completed base backup, run `kubectl cnpg backup` as in [Recover a re-created database](recover-a-re-created-database.md#take-a-last-backup). |
 | `KthxBackupFailing` fires. | No kthx dump has succeeded for 36 hours. | Read the logs of the last `kthx-db-backup` Job. |
-| `MateDatabaseBackupFailing` fires. | No mate dump has succeeded for 36 hours. | Read the logs of the last `mate-db-backup` Job. A 403 from `upload` is the grant in `terraform/gcp/projects/homelab-ng/mate.tf`. |
+| `MateDatabaseBackupFailing` fires. | No Crew dump has succeeded for 36 hours. | Read the logs of the last `mate-db-backup` Job. A 403 from `upload` is the grant in `terraform/gcp/projects/homelab-ng/mate.tf`. |
 
-For `backup-push`, list the pods with `kubectl --context <site> -n backups get pods -l job-name=<job>`. Read each pod's logs and check the Job's final status. If a failed pod is gone, search retained logs through [Query Grafana as mate](query-grafana-as-mate.md#search-retained-logs). Filter by cluster, `backups` namespace and Job pod name; check every attempt.
+For `backup-push`, list the pods with `kubectl --context <site> -n backups get pods -l job-name=<job>`. Read each pod's logs and check the Job's final status. If a failed pod is gone, search retained logs through [Query Grafana as Crew](query-grafana-as-mate.md#search-retained-logs). Filter by cluster, `backups` namespace and Job pod name; check every attempt.
 
 A `cryptcheck` failure can occur when new WAL files appear between sync and verification. Check whether the missing paths are new WAL files before treating it as a credential or copy failure. A later successful attempt is distinct from the failed attempts. If this race persists, change `clusters/base/platform/backups/cronjob.yaml` to verify the sync's fixed file list; do not skip verification.
 
@@ -138,5 +138,5 @@ A `cryptcheck` failure can occur when new WAL files appear between sync and veri
 
 - [Kubernetes](../platform/kubernetes.md)
 - [kthx](../apps/kthx.md)
-- [How Rowbutt works](../apps/mate/how-it-works.md#session-store)
+- [How Crew works](../apps/mate/how-it-works.md#session-store)
 - [Backups](../platform/backups.md)

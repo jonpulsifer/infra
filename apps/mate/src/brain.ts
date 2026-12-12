@@ -44,14 +44,15 @@ import {
   TurnAbandoned,
   type TurnContext,
 } from './brain-port.ts';
+import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type {
-  Hands,
+  Executor,
   SandboxGoneReason,
   TeardownReason,
-  ThreadHands,
-  ThreadHandsHooks,
+  ThreadExecutor,
+  ThreadExecutorHooks,
   TurnLease,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -77,7 +78,6 @@ import {
   siteToolsForThread,
 } from './site-tools.ts';
 import { type Database, isStoreUnavailable, storeError } from './store.ts';
-import { type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
@@ -100,11 +100,11 @@ const EXTENSION = 'mate';
 const CTX = BACKGROUND_CONTEXT;
 
 export const RECOVERING =
-  "mate is still recovering this thread's memory — try again in a minute";
+  "Crew is still recovering this thread's memory — try again in a minute";
 export const SET_ASIDE =
-  "mate set this thread's memory aside after repeated faults and starts it afresh — send that again";
+  "Crew set this thread's memory aside after repeated faults and starts it afresh — send that again";
 export const NO_TEXT =
-  '[mate: this message has no text. mate passes on only the text of a message, not its attachments.]';
+  '[Crew: this message has no text. Crew passes on only the text of a message, not its attachments.]';
 
 export interface SessionSource {
   open(id: string): Promise<Storage>;
@@ -134,7 +134,7 @@ export interface PiBrainDeps {
   db: Pick<Database, 'up'>;
   store: ThreadStore;
   sessions: SessionSource;
-  hands: Hands;
+  executor: Executor;
   setup: ModelSetup;
   profiles: ReadonlyMap<string, BrainProfile>;
   webModels?: readonly string[];
@@ -182,7 +182,7 @@ type CutOff = 'expired' | 'stopped';
 interface ThreadBrain {
   readonly key: string;
   readonly ref: ThreadRef;
-  readonly hands: ThreadHands;
+  readonly executor: ThreadExecutor;
   row: ThreadRow;
   profile: BrainProfile;
   harness: Harness;
@@ -439,7 +439,7 @@ export function askedBy(name: string): string {
 }
 
 export function resetNote(reason: SandboxGoneReason): string {
-  return `[mate: this thread's sandbox was deleted (${reason}) since your last turn. The next tool call starts a fresh checkout at /workspace; uncommitted work from earlier turns is gone.]`;
+  return `[Crew: this thread's worker was deleted (${reason}) since your last turn. The next tool call starts a fresh checkout at /workspace; uncommitted work from earlier turns is gone.]`;
 }
 
 export function providerErrorKind(routed: string): ProviderErrorKind {
@@ -558,7 +558,7 @@ export class PiBrain implements Brain {
           context.model.slice(slash + 1),
         );
         if (
-          tb.ref.surface !== 'web' ||
+          tb.ref.channel !== 'web' ||
           !selected ||
           !(this.deps.webModels ?? webModels(setup)).includes(context.model)
         ) {
@@ -570,7 +570,7 @@ export class PiBrain implements Brain {
           thinking: clampThinkingLevel(selected, profile.thinking),
         };
       }
-      if (tb.ref.surface === 'web') await this.configureProfile(tb, profile);
+      if (tb.ref.channel === 'web') await this.configureProfile(tb, profile);
       if (context.image && !profile.model.input.includes('image')) {
         return errorResult(
           'This chat model cannot read images. Open a new chat with an image-capable model.',
@@ -583,7 +583,7 @@ export class PiBrain implements Brain {
           ? 'Please look at the attached image.'
           : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
-      turn.lease = tb.hands.beginTurn(this.leaseOptions(turn));
+      turn.lease = tb.executor.beginTurn(this.leaseOptions(turn));
       const admitted = await this.admit(
         tb,
         turn,
@@ -616,7 +616,7 @@ export class PiBrain implements Brain {
         turn.translator.seed(call.id, call.name, call.args);
       }
       if (turn.abandoned) throw new ClosedUnderTurn();
-      turn.lease = tb.hands.beginTurn(this.leaseOptions(turn));
+      turn.lease = tb.executor.beginTurn(this.leaseOptions(turn));
       await turn.lease.warm();
       tb.interrupted = null;
       turn.live = true;
@@ -738,7 +738,7 @@ export class PiBrain implements Brain {
   }
 
   private opened(session: BrainSession): ThreadBrain {
-    if (this.draining) throw new TurnAbandoned('mate is shutting down');
+    if (this.draining) throw new TurnAbandoned('Crew is shutting down');
     const tb = this.threads.get(session.key);
     if (!tb) throw new BrainUnavailable('the thread is not open');
     return tb;
@@ -756,7 +756,7 @@ export class PiBrain implements Brain {
       if (tb.profile.profile.mode === 'interactive')
         turn.preferences =
           (await this.deps.instructions?.context(
-            tb.ref.surface,
+            tb.ref.channel,
             context.asker,
           )) ?? null;
       result = await body(turn);
@@ -1054,10 +1054,10 @@ export class PiBrain implements Brain {
     if (error instanceof BrainUnavailable) throw error;
     const closed = error instanceof ClosedUnderTurn;
     if (closed && turn.abandoned) {
-      throw new TurnAbandoned('mate is shutting down');
+      throw new TurnAbandoned('Crew is shutting down');
     }
     if (!(closed || error instanceof HarnessFault)) {
-      this.deps.log.error('the turn hit a bug in mate', {
+      this.deps.log.error('the turn hit a bug in Crew', {
         key: tb.key,
         error: plain(error),
       });
@@ -1065,7 +1065,7 @@ export class PiBrain implements Brain {
     }
     await this.fault(tb, error);
     return errorResult(
-      `mate lost its session state mid-turn: ${explain(error)}`,
+      `Crew lost its session state mid-turn: ${explain(error)}`,
       turn,
     );
   }
@@ -1229,7 +1229,7 @@ export class PiBrain implements Brain {
     }
     if (
       row.model &&
-      (row.ref.surface !== 'web' ||
+      (row.ref.channel !== 'web' ||
         !(this.deps.webModels ?? webModels(setup)).includes(row.model))
     ) {
       throw new BrainUnavailable('thread model is no longer available');
@@ -1250,9 +1250,9 @@ export class PiBrain implements Brain {
       );
     const profile = choice ? { ...base, ...choice } : base;
     const known = this.threads.get(row.key);
-    const hands =
-      known?.hands ??
-      this.deps.hands.thread(row.ref, this.hooks(row.key), profile.profile);
+    const executor =
+      known?.executor ??
+      this.deps.executor.thread(row.ref, this.hooks(row.key), profile.profile);
     const registry = createRegistry();
     registry.install(this.extension(profile, row));
     const storage = await sessions.open(row.sessionId);
@@ -1272,7 +1272,7 @@ export class PiBrain implements Brain {
             stream: { timeoutMs: PROVIDER_TIMEOUT_MS },
             ...(this.deps.retry ? { retry: this.deps.retry } : {}),
           },
-          env: () => hands.env,
+          env: () => executor.env,
           now: () => this.clock.now(),
           onReport: (error) => {
             if (harness) this.reported(row.key, harness, error);
@@ -1324,7 +1324,7 @@ export class PiBrain implements Brain {
         : {
             key: row.key,
             ref: row.ref,
-            hands,
+            executor,
             workspaceReset: row.workspaceReset,
             faults: 0,
             turn: null,
@@ -1390,8 +1390,8 @@ export class PiBrain implements Brain {
           'mate',
           () =>
             name
-              ? `${profile.prompts[ref.surface]}\n\n${askedBy(name)}`
-              : profile.prompts[ref.surface],
+              ? `${profile.prompts[ref.channel]}\n\n${askedBy(name)}`
+              : profile.prompts[ref.channel],
           { tag: false },
         ),
       ],
@@ -1468,7 +1468,7 @@ export class PiBrain implements Brain {
       });
   }
 
-  private hooks(key: string): ThreadHandsHooks {
+  private hooks(key: string): ThreadExecutorHooks {
     return {
       onSandbox: (name) => {
         const tb = this.threads.get(key);
@@ -1520,7 +1520,7 @@ export class PiBrain implements Brain {
         this.timeouts.harnessClose,
       );
     }
-    await this.deps.hands.release(ref, reason);
+    await this.deps.executor.release(ref, reason);
     await Promise.allSettled([...(this.writes.get(key) ?? [])]);
   }
 

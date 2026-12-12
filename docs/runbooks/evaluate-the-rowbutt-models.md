@@ -1,9 +1,9 @@
 ---
-title: Evaluate the Rowbutt models
-description: Read what Rowbutt's recorded turns say about each model, and replay its recorded tool decisions against a candidate model before changing MATE_MODEL or the fallback.
+title: Evaluate the Crew models
+description: Read what Crew's recorded turns say about each model, and replay its recorded tool decisions against a candidate model before changing MATE_MODEL or the fallback.
 ---
 
-[Rowbutt](../apps/mate.md) stores each thread's session in `mate-db`. Each recorded step names the model that answered it.
+[Crew](../apps/mate.md) stores each thread's session in `mate-db`. Each recorded step names the model that answered it.
 Use this runbook before changing `MATE_MODEL` or `MATE_FALLBACK_MODEL` in `clusters/offsite/apps/mate/deployment.yaml`.
 It also helps investigate slow or costly responses.
 
@@ -22,7 +22,7 @@ Read the thread behind each disagreement before accepting either model's decisio
 ## Before you start
 
 - Get `kubectl` access to offsite ([Get cluster admin access](get-cluster-admin-access.md)).
-- For a replay, have the key of the candidate's provider. An OpenCode Go candidate reads `OPENCODE_API_KEY`, which is the `password` of the `opencode api key` item in the `homelab` vault. Any other provider reads a pi-ai credential from the JSON file `MATE_EVALS_CREDENTIALS_FILE`, keyed by provider id; the replay refreshes an OAuth credential in place. Never use Rowbutt's own ChatGPT sign-in: mate refreshes that token, and a second refresher breaks it.
+- For a replay, have the key of the candidate's provider. An OpenCode Go candidate reads `OPENCODE_API_KEY`, which is the `password` of the `opencode api key` item in the `homelab` vault. Any other provider reads a pi-ai credential from the JSON file `MATE_EVALS_CREDENTIALS_FILE`, keyed by provider id; the replay refreshes an OAuth credential in place. Never use Crew's own ChatGPT sign-in: Crew refreshes that token, and a second refresher breaks it.
 - A replay spends the candidate's tokens: each decision sends the thread's whole context so far.
 
 ## Read the store
@@ -81,7 +81,7 @@ Read the thread behind each disagreement before accepting either model's decisio
    The candidate sees the context pi sent for that step.
    After compaction, this means the summary and retained context, not the full history.
 
-2. Decide. A candidate that agrees on most actions, answers with no tool rarely and costs less is a fair default; one that errors or answers with text where the recorded model called a tool is not ready. Change `MATE_MODEL`, `MATE_THINKING`, `MATE_FALLBACK_MODEL` or `MATE_FALLBACK_THINKING` in `clusters/offsite/apps/mate/deployment.yaml` through a pull request, and read [Operate the Rowbutt model fallback](operate-the-rowbutt-model-fallback.md) for what each pair means.
+2. Decide. A candidate that agrees on most actions, answers with no tool rarely and costs less is a fair default; one that errors or answers with text where the recorded model called a tool is not ready. Change `MATE_MODEL`, `MATE_THINKING`, `MATE_FALLBACK_MODEL` or `MATE_FALLBACK_THINKING` in `clusters/offsite/apps/mate/deployment.yaml` through a pull request, and read [Operate the Crew model fallback](operate-the-rowbutt-model-fallback.md) for what each pair means.
 
 ## Where it lives
 
