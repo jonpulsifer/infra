@@ -617,7 +617,7 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
-test('collapses phase history into one trace and only shows transcript JSON on request', () => {
+test('puts progress ahead of collapsed tool details and keeps failure badges visible', () => {
   const view = reduce(
     reduce(emptyView(), {
       type: 'tool',
@@ -641,7 +641,10 @@ test('collapses phase history into one trace and only shows transcript JSON on r
     renderToStaticMarkup(
       <MessageList
         inspect={inspect}
-        view={withUnknown}
+        view={reduce(withUnknown, {
+          type: 'step',
+          text: 'Found the title trigger.',
+        })}
         threadId="t1"
         emptyLabel=""
       />,
@@ -650,15 +653,15 @@ test('collapses phase history into one trace and only shows transcript JSON on r
   const trigger = normal.match(
     /<button[^>]*data-slot="trace-collapsible-trigger"[^>]*>(.*?)<\/button>/s,
   )?.[1];
-  expect(trigger).toContain('Tool activity');
-  expect(trigger).toContain('1 of 3 done');
+  expect(trigger).toContain('Agent activity');
   expect(trigger).toContain('1 error');
   expect(trigger).toContain('1 unknown');
-  expect(normal).toContain('aria-label="Search"');
-  expect(normal).toContain('search files');
-  expect(normal).toContain('Outcome unknown');
-  expect(normal.match(/Failure details/g)).toHaveLength(1);
-  expect(normal).toContain('File moved');
+  expect(normal.indexOf('Found the title trigger.')).toBeLessThan(
+    normal.indexOf('Tool details'),
+  );
+  expect(normal).not.toContain('search files');
+  expect(normal).not.toContain('File moved');
+  expect(render(true)).toContain('File moved');
   expect(normal).not.toContain('agent.toolcall');
   expect(render(true)).toContain('agent.toolcall');
 });
@@ -687,7 +690,7 @@ test('anchors user turns and wraps long notices', () => {
   );
   expect(markup).toContain('data-scroll-anchor="true"');
   expect(markup).toContain('data-scroll-anchor="false"');
-  expect(markup).toContain('Time to check back');
+  expect(markup).toContain('Scheduled follow-up started');
   expect(markup).toContain('Check progress');
   expect(markup).not.toContain('⏰');
   expect(markup).toContain('[overflow-wrap:anywhere]');
