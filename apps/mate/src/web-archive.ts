@@ -1,6 +1,10 @@
+import { type Clock, systemClock } from './clock.ts';
 import type { HistoryMessage } from './surface.ts';
 import type { ThreadRow } from './thread-store.ts';
 import type { WebMessage } from './web-store.ts';
+
+const OWNS_TTL_MS = 60_000;
+const OWNS_CACHE_MAX = 500;
 
 export interface WebArchive {
   owns(row: ThreadRow, personId: string): Promise<boolean>;
@@ -11,6 +15,11 @@ export interface WebArchive {
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }>;
   title(row: ThreadRow): Promise<string>;
   sendSlack?(
+    row: ThreadRow,
+    personId: string,
+    text: string,
+  ): Promise<{ id: string; authorId: string } | null>;
+  sendDiscord?(
     row: ThreadRow,
     personId: string,
     text: string,
@@ -30,19 +39,33 @@ export interface ArchiveSource {
 }
 
 export class OwnerArchive implements WebArchive {
+  private readonly ownsCache = new Map<string, number>();
+
   constructor(
     private readonly owner: string,
     private readonly identities: ReadonlyMap<string, string>,
     private readonly sources: ReadonlyMap<string, ArchiveSource>,
+    private readonly clock: Clock = systemClock,
   ) {}
 
   async owns(row: ThreadRow, personId: string): Promise<boolean> {
     if (personId !== this.owner || row.ref.surface === 'web') return false;
+    const cacheKey = `${row.key}\0${personId}`;
+    const cachedUntil = this.ownsCache.get(cacheKey);
+    const now = this.clock.now();
+    if (cachedUntil !== undefined && cachedUntil > now) return true;
     const source = this.sources.get(row.ref.surface);
     const identity = this.identities.get(row.ref.surface);
     if (!source || !identity) return false;
     try {
-      return (await source.rootAuthor(row)) === identity;
+      const ok = (await source.rootAuthor(row)) === identity;
+      if (ok) {
+        if (this.ownsCache.size >= OWNS_CACHE_MAX) {
+          this.ownsCache.delete(this.ownsCache.keys().next().value!);
+        }
+        this.ownsCache.set(cacheKey, now + OWNS_TTL_MS);
+      }
+      return ok;
     } catch {
       return false;
     }
@@ -53,10 +76,27 @@ export class OwnerArchive implements WebArchive {
     personId: string,
     text: string,
   ): Promise<{ id: string; authorId: string } | null> {
-    const source = this.sources.get('slack');
-    const authorId = this.identities.get('slack');
+    return this.sendPlatform('slack', row, personId, text);
+  }
+
+  async sendDiscord(
+    row: ThreadRow,
+    personId: string,
+    text: string,
+  ): Promise<{ id: string; authorId: string } | null> {
+    return this.sendPlatform('discord', row, personId, text);
+  }
+
+  private async sendPlatform(
+    surface: 'slack' | 'discord',
+    row: ThreadRow,
+    personId: string,
+    text: string,
+  ): Promise<{ id: string; authorId: string } | null> {
+    const source = this.sources.get(surface);
+    const authorId = this.identities.get(surface);
     if (
-      row.ref.surface !== 'slack' ||
+      row.ref.surface !== surface ||
       personId !== this.owner ||
       !source?.postFromWeb ||
       !authorId

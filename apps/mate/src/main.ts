@@ -6,7 +6,13 @@ import {
   type SlackConfig,
   type WebConfig,
 } from './config.ts';
-import { discordListener, discordOver, subtext } from './discord.ts';
+import {
+  DISCORD_WEB_REPLY_LABEL,
+  discordListener,
+  discordOver,
+  discordWebReply,
+  subtext,
+} from './discord.ts';
 import { createGateway, INTENTS } from './gateway.ts';
 import { Health } from './health.ts';
 import { Routes } from './http.ts';
@@ -265,17 +271,6 @@ const kube = await discoverKube();
 const { slack } = config;
 const discordApi = discordOver(client.api);
 const discordIdentity = await discordApi.whoAmI().catch(() => null);
-if (discordIdentity)
-  archiveSources.set('discord', {
-    botId: discordIdentity.userId,
-    rootAuthor: async (row) =>
-      config.allowedChannelIds.has(row.ref.channelId)
-        ? ((await discordApi.rootAuthor?.(row.ref.channelId, row.ref.id)) ??
-          null)
-        : null,
-    messages: (row, before, limit) =>
-      discordApi.history(row.ref.id, { limit, ...(before ? { before } : {}) }),
-  });
 const archivePeople = [...(people?.ids ?? [])]
   .map((id) => people?.get(id))
   .filter(
@@ -285,6 +280,39 @@ const archivePeople = [...(people?.ids ?? [])]
         (person.slackId && slack?.allowedUserIds.has(person.slackId))),
   );
 const archivePerson = archivePeople.length === 1 ? archivePeople[0] : null;
+if (discordIdentity)
+  archiveSources.set('discord', {
+    botId: discordIdentity.userId,
+    postFromWeb: (row, _author, text) =>
+      discordApi.createMessage(row.ref.id, {
+        content: `${DISCORD_WEB_REPLY_LABEL}${text}`,
+      }),
+    rootAuthor: async (row) =>
+      config.allowedChannelIds.has(row.ref.channelId)
+        ? ((await discordApi.rootAuthor?.(row.ref.channelId, row.ref.id)) ??
+          null)
+        : null,
+    messages: async (row, before, limit) => {
+      const page = await discordApi.history(row.ref.id, {
+        limit,
+        ...(before ? { before } : {}),
+      });
+      return page.map((message) => {
+        if (message.authorId === discordIdentity.userId) {
+          const web = discordWebReply(message.content);
+          if (web !== null) {
+            return {
+              ...message,
+              authorId: archivePerson?.discordId ?? message.authorId,
+              authorIsBot: false,
+              content: web,
+            };
+          }
+        }
+        return message;
+      });
+    },
+  });
 const archive = archivePerson
   ? new OwnerArchive(
       archivePerson.id,
@@ -422,6 +450,10 @@ const bookmarks = bookmarkUrl
             }),
     })
   : null;
+const sessionUrl = bookmarkUrl
+  ? (key: string) =>
+      `${bookmarkUrl.replace(/\/$/, '')}/${encodeURIComponent(key)}`
+  : undefined;
 const discord = discordListener({
   gateway: { client, manager, budget, leave },
   api: discordApi,
@@ -433,6 +465,7 @@ const discord = discordListener({
   ownerId: config.discordOwnerId,
   allowedUserIds: config.allowedUserIds,
   allowedChannelIds: config.allowedChannelIds,
+  ...(sessionUrl ? { sessionUrl } : {}),
   clock: systemClock,
   log,
 });

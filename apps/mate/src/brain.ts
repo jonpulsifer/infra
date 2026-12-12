@@ -146,6 +146,7 @@ export interface PiBrainDeps {
   artifacts?: ArtifactStore | null;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
+  onSandbox?: (key: string, name: string | null) => void;
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
@@ -1426,13 +1427,21 @@ export class PiBrain implements Brain {
     return {
       onSandbox: (name) => {
         const tb = this.threads.get(key);
-        if (tb) tb.workspaceReset = null;
+        if (tb) {
+          tb.workspaceReset = null;
+          tb.row = { ...tb.row, sandbox: name, workspaceReset: null };
+        }
         this.write(key, { sandbox: name, workspaceReset: null });
+        this.deps.onSandbox?.(key, name);
       },
       onSandboxGone: (reason) => {
         const tb = this.threads.get(key);
-        if (tb) tb.workspaceReset = reason;
+        if (tb) {
+          tb.workspaceReset = reason;
+          tb.row = { ...tb.row, sandbox: null, workspaceReset: reason };
+        }
         this.write(key, { sandbox: null, workspaceReset: reason });
+        this.deps.onSandbox?.(key, null);
       },
     };
   }

@@ -140,7 +140,7 @@ export function useRailSessions(enabled = true): SessionsState {
         ],
       }));
     },
-    polling ? 20_000 : null,
+    polling ? (hasActiveSession(snapshot.threads) ? 5_000 : 10_000) : null,
   );
 
   return snapshot;

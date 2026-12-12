@@ -107,6 +107,7 @@ export interface Canvas {
   tool?(call: ToolCall): Promise<void>;
   step?(text: string): Promise<void>;
   model?(model: string): Promise<void>;
+  lastMessageId?(): string | null;
 }
 
 export interface Notice {

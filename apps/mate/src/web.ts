@@ -1,39 +1,45 @@
-import type { Clock, Handle } from './clock.ts';
+import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { type People, WEB_ME } from './people.ts';
-import type {
-  Canvas,
-  HistoryMessage,
-  HistoryQuery,
-  Inbound,
-  Notice,
-  Outcome,
-  Person,
-  Surface,
-  ThreadRef,
-  ToolCall,
+import {
+  BUS_IDLE_MS,
+  type Catchup,
+  EventBus,
+  normalizeThreadKey,
+  RING_SIZE,
+  SessionStreams,
+  type WebEvent,
+  type WebEventName,
+} from './session-stream.ts';
+import {
+  type Canvas,
+  type HistoryMessage,
+  type HistoryQuery,
+  type Inbound,
+  type Notice,
+  type Outcome,
+  type Person,
+  type Surface,
+  type ThreadRef,
+  type ToolCall,
+  threadKey,
 } from './surface.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
+export {
+  BUS_IDLE_MS,
+  type Catchup,
+  EventBus,
+  RING_SIZE,
+  type WebEvent,
+  type WebEventName,
+};
+
 export const WEB_CHANNEL = 'web';
-export const RING_SIZE = 500;
-export const BUS_IDLE_MS = 10 * 60_000;
 
 export function webRef(id: string): ThreadRef {
   return { surface: 'web', channelId: WEB_CHANNEL, id };
 }
-
-export type WebEventName =
-  | 'message'
-  | 'working'
-  | 'live'
-  | 'tool'
-  | 'step'
-  | 'final'
-  | 'notice'
-  | 'artifact'
-  | 'presence'
-  | 'reset';
 
 export interface PresenceParticipant {
   readonly personId: string;
@@ -49,82 +55,13 @@ export interface PresenceSnapshot {
   }[];
 }
 
-export interface WebEvent {
-  readonly id: number;
-  readonly event: WebEventName;
-  readonly data: unknown;
-}
-
-export type Catchup =
-  | { readonly reset: false; readonly events: readonly WebEvent[] }
-  | { readonly reset: true; readonly head: number };
-
-export class EventBus {
-  private readonly ring: WebEvent[] = [];
-  private readonly listeners = new Set<(event: WebEvent) => void>();
-  private head: number;
-
-  constructor(
-    start: number,
-    private readonly quiet: () => void = () => {},
-  ) {
-    this.head = start;
-  }
-
-  get listening(): number {
-    return this.listeners.size;
-  }
-
-  emit(event: WebEventName, data: unknown): void {
-    this.head += 1;
-    const sent: WebEvent = { id: this.head, event, data };
-    if (event === 'live' && this.ring.at(-1)?.event === 'live') this.ring.pop();
-    this.ring.push(sent);
-    if (this.ring.length > RING_SIZE) this.ring.shift();
-    for (const listener of this.listeners) listener(sent);
-    if (this.listeners.size === 0) this.quiet();
-  }
-
-  emitLive(event: WebEventName, data: unknown): void {
-    const sent: WebEvent = { id: 0, event, data };
-    for (const listener of this.listeners) listener(sent);
-  }
-
-  since(last: number): Catchup {
-    if (last === this.head) return { reset: false, events: [] };
-    const oldest = this.ring[0]?.id ?? this.head + 1;
-    if (last > this.head || last < oldest - 1) {
-      return { reset: true, head: this.head };
-    }
-    return { reset: false, events: this.ring.filter((e) => e.id > last) };
-  }
-
-  get last(): number {
-    return this.head;
-  }
-
-  listen(listener: (event: WebEvent) => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      if (this.listeners.delete(listener) && this.listeners.size === 0) {
-        this.quiet();
-      }
-    };
-  }
-}
-
 export interface WebSurfaceDeps {
   readonly people: People;
   readonly store: WebStore;
   readonly clock: Clock;
   readonly log: Log;
+  readonly streams?: SessionStreams;
   busy?(threadId: string): boolean;
-}
-
-interface Held {
-  readonly bus: EventBus;
-  quietAt: number;
-  evict: Handle | null;
 }
 
 export class WebSurface implements Surface {
@@ -132,7 +69,7 @@ export class WebSurface implements Surface {
   readonly me = WEB_ME;
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string> = new Set([WEB_CHANNEL]);
-  private readonly buses = new Map<string, Held>();
+  readonly streams: SessionStreams;
   private readonly watchers = new Map<
     string,
     Map<
@@ -147,6 +84,17 @@ export class WebSurface implements Surface {
 
   constructor(private readonly deps: WebSurfaceDeps) {
     this.allowedUserIds = deps.people.ids;
+    this.streams =
+      deps.streams ??
+      new SessionStreams({
+        clock: deps.clock,
+        ...(deps.busy
+          ? {
+              busy: (key) =>
+                deps.busy!(key.startsWith('web:') ? key.slice(4) : key),
+            }
+          : {}),
+      });
   }
 
   presenceSnapshot(threadId: string): PresenceSnapshot {
@@ -235,38 +183,11 @@ export class WebSurface implements Surface {
   }
 
   bus(threadId: string): EventBus {
-    const held = this.buses.get(threadId);
-    if (held) return held.bus;
-    const { clock } = this.deps;
-    const made: Held = {
-      bus: new EventBus(clock.now() * 1000, () => {
-        made.quietAt = clock.now();
-        if (!made.evict) this.armEviction(threadId, made, BUS_IDLE_MS);
-      }),
-      quietAt: clock.now(),
-      evict: null,
-    };
-    this.buses.set(threadId, made);
-    this.armEviction(threadId, made, BUS_IDLE_MS);
-    return made.bus;
+    return this.streams.bus(normalizeThreadKey(threadId));
   }
 
   holds(threadId: string): boolean {
-    return this.buses.has(threadId);
-  }
-
-  private armEviction(threadId: string, held: Held, ms: number): void {
-    const { clock } = this.deps;
-    held.evict = clock.after(ms, () => {
-      held.evict = null;
-      if (held.bus.listening > 0) return;
-      const left = held.quietAt + BUS_IDLE_MS - clock.now();
-      if (left > 0 || this.deps.busy?.(threadId)) {
-        this.armEviction(threadId, held, Math.max(left, BUS_IDLE_MS / 10));
-        return;
-      }
-      if (this.buses.get(threadId) === held) this.buses.delete(threadId);
-    });
+    return this.streams.holds(normalizeThreadKey(threadId));
   }
 
   async store(
@@ -275,7 +196,9 @@ export class WebSurface implements Surface {
     event: 'message' | 'final' = 'message',
   ): Promise<WebMessage> {
     const stored = await this.deps.store.add(threadId, message);
-    this.bus(threadId).emit(event, stored);
+    const key = normalizeThreadKey(threadId);
+    if (event === 'final') this.streams.final(key, stored);
+    else this.streams.message(key, stored);
     return stored;
   }
 
@@ -288,11 +211,11 @@ export class WebSurface implements Surface {
   }
 
   notice(thread: ThreadRef): Notice {
-    const bus = this.bus(thread.id);
+    const key = threadKey(thread);
     return {
-      say: async (text) => bus.emit('notice', { text }),
+      say: async (text) => this.streams.notice(key, text),
       done: async (text) => {
-        bus.emit('notice', { text: null });
+        this.streams.notice(key, null);
         if (text !== null) await this.post(thread, text);
       },
     };
@@ -327,31 +250,30 @@ export class WebSurface implements Surface {
 class WebCanvas implements Canvas {
   private readonly tools = new Map<string, ToolCall>();
   private readonly steps: string[] = [];
+  private readonly key: string;
   private worked = false;
 
   constructor(
     private readonly surface: WebSurface,
     private readonly threadId: string,
     private readonly log: Log,
-  ) {}
-
-  private emit(event: 'working' | 'live' | 'tool' | 'step', data: unknown) {
-    this.surface.bus(this.threadId).emit(event, data);
+  ) {
+    this.key = normalizeThreadKey(threadId);
   }
 
   async working(): Promise<void> {
     if (this.worked) return;
     this.worked = true;
-    this.emit('working', {});
+    this.surface.streams.working(this.key);
   }
 
   async live(text: string, status: string | null): Promise<void> {
-    this.emit('live', { text, status });
+    this.surface.streams.liveUpdate(this.key, text, status);
   }
 
   async tool(call: ToolCall): Promise<void> {
     this.tools.set(call.id, call);
-    this.emit('tool', call);
+    this.surface.streams.tool(this.key, call);
   }
 
   async model(model: string): Promise<void> {
@@ -360,7 +282,7 @@ class WebCanvas implements Canvas {
 
   async step(text: string): Promise<void> {
     this.steps.push(text);
-    this.emit('step', { text });
+    this.surface.streams.step(this.key, text);
   }
 
   async final(text: string, outcome: Outcome): Promise<void> {

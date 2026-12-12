@@ -666,3 +666,183 @@ test('combines a failed turn and its diagnostic into one retry confirmation', ()
   expect(markup.match(/unavailable/g)).toHaveLength(1);
   expect(markup).toContain('>Retry<');
 });
+
+test('streams Discord sessions over SSE with sandbox badge, allows stop, and preserves traces on merge', async () => {
+  const dom = installDomShim();
+  const origFetch = globalThis.fetch;
+  const origEventSource = globalThis.EventSource;
+  const openedStreams: string[] = [];
+  const stopped: string[] = [];
+  let sourceInstance: {
+    emit(type: string, data: unknown): void;
+  } | null = null;
+
+  class FakeEventSource {
+    private readonly listeners = new Map<
+      string,
+      ((ev: MessageEvent) => void)[]
+    >();
+    constructor(readonly url: string) {
+      openedStreams.push(url);
+      sourceInstance = this;
+    }
+    addEventListener(type: string, fn: (ev: MessageEvent) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    emit(type: string, data: unknown) {
+      for (const fn of this.listeners.get(type) ?? []) {
+        fn({ data: JSON.stringify(data) } as MessageEvent);
+      }
+    }
+    close() {}
+  }
+
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url === '/api/mate/me') {
+      return Response.json({
+        person: { id: 'jon', name: 'Jon', profile: 'operator', voice: false },
+        profiles: ['operator'],
+      });
+    }
+    if (url.startsWith('/api/mate/threads?') || url === '/api/mate/threads') {
+      return Response.json({
+        threads: [
+          {
+            id: 'discord:1509024937422356777',
+            title: 'Discord deploy',
+            profile: 'operator',
+            state: 'running',
+            source: 'discord',
+            canDrive: true,
+            sandbox: 'sb-discord-1',
+            updatedAt: new Date().toISOString(),
+          },
+        ],
+      });
+    }
+    if (url.includes('/messages') && (!init?.method || init.method === 'GET')) {
+      return Response.json({ messages: [], hasEarlier: false });
+    }
+    if (url.endsWith('/stop') && init?.method === 'POST') {
+      stopped.push(url);
+      return Response.json({}, { status: 202 });
+    }
+    return Response.json({});
+  }) as typeof fetch;
+
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+
+  try {
+    await act(async () => {
+      root.render(
+        <MateScreen
+          principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+          threadId="discord:1509024937422356777"
+          onNavigate={() => undefined}
+        />,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(openedStreams).toContain(
+      '/api/mate/threads/discord%3A1509024937422356777/events',
+    );
+    expect(host.textContent).toContain('Discord');
+    expect(host.textContent).toContain('sb-discord-1');
+
+    await act(async () => {
+      sourceInstance?.emit('state', { busy: true, sandbox: 'sb-discord-2' });
+      sourceInstance?.emit('working', {});
+      sourceInstance?.emit('tool', {
+        id: 't1',
+        title: '$ kubectl get pods',
+        state: 'in_progress',
+      });
+      sourceInstance?.emit('live', {
+        text: 'Checking pods',
+        status: '$ kubectl get pods…',
+      });
+    });
+
+    expect(host.textContent).toContain('sb-discord-2');
+    expect(host.textContent).toContain('Checking pods');
+    expect(host.textContent).toContain('kubectl get pods');
+
+    const findByAria = (
+      node: typeof host,
+      label: string,
+    ): typeof host | null => {
+      if (node.getAttribute?.('aria-label') === label) return node;
+      for (const child of node.childNodes) {
+        const hit = findByAria(child as typeof host, label);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const stopBtn = findByAria(host, 'Stop');
+    expect(stopBtn).not.toBeNull();
+    const propKey = stopBtn
+      ? Object.keys(stopBtn).find((k) => k.startsWith('__reactProps$'))
+      : undefined;
+    const onClick = propKey
+      ? (stopBtn as unknown as Record<string, { onClick?: () => void }>)[
+          propKey
+        ]?.onClick
+      : undefined;
+    expect(onClick).toBeDefined();
+    await act(async () => {
+      onClick?.();
+    });
+    expect(stopped).toEqual([
+      '/api/mate/threads/discord%3A1509024937422356777/stop',
+    ]);
+
+    const merged = mergeMessages(
+      [
+        {
+          id: 'm1',
+          role: 'assistant',
+          author: 'mate',
+          text: 'Done',
+          tools: [{ id: 't1', title: '$ ls', state: 'complete' }],
+          steps: ['Model: gpt-5'],
+          outcome: 'done',
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      [
+        {
+          id: 'm1',
+          role: 'assistant',
+          author: 'mate',
+          text: 'Done',
+          tools: [],
+          steps: [],
+          outcome: null,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    );
+    expect(merged[0]?.tools).toEqual([
+      { id: 't1', title: '$ ls', state: 'complete' },
+    ]);
+    expect(merged[0]?.steps).toEqual(['Model: gpt-5']);
+    expect(merged[0]?.outcome).toBe('done');
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.EventSource = origEventSource;
+    dom.restore();
+  }
+});

@@ -6,7 +6,13 @@ import type { SandboxGoneReason } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { DEFAULT_PROFILE } from './profiles.ts';
-import { type SurfaceName, type ThreadRef, threadKey } from './surface.ts';
+import {
+  type Outcome,
+  type SurfaceName,
+  type ThreadRef,
+  type ToolCall,
+  threadKey,
+} from './surface.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -18,6 +24,8 @@ import type {
   ThreadStore,
   ThreadVisibility,
   TurnMark,
+  TurnTrace,
+  TurnTraceStore,
 } from './thread-store.ts';
 import type { ThreadTopic } from './thread-topic.ts';
 
@@ -332,6 +340,20 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       RETURN NEW;
     END; $func$;
   CREATE TRIGGER mate_web_message_pulls AFTER INSERT ON mate_web_messages FOR EACH ROW WHEN (NEW.text LIKE '%/pull/%') EXECUTE FUNCTION mate_record_pulls()`,
+  ],
+  [
+    23,
+    `CREATE TABLE mate_turn_traces (
+      thread TEXT COLLATE "C" NOT NULL
+        REFERENCES mate_threads (key) ON DELETE CASCADE,
+      message_id TEXT COLLATE "C" NOT NULL,
+      tools TEXT NOT NULL DEFAULT '[]',
+      steps TEXT NOT NULL DEFAULT '[]',
+      outcome TEXT NULL,
+      sandbox TEXT NULL,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (thread, message_id)
+    )`,
   ],
 ];
 
@@ -987,5 +1009,94 @@ export class MemoryMemberStore implements MemberStore {
       }
     }
     return counts;
+  }
+}
+
+interface TraceRow {
+  thread: string;
+  message_id: string;
+  tools: string;
+  steps: string;
+  outcome: string | null;
+  sandbox: string | null;
+  created_at: string | number;
+}
+
+function toTrace(row: TraceRow): TurnTrace {
+  return {
+    thread: row.thread,
+    messageId: row.message_id,
+    tools: JSON.parse(row.tools) as ToolCall[],
+    steps: JSON.parse(row.steps) as string[],
+    outcome: (row.outcome as Outcome | null) ?? null,
+    sandbox: row.sandbox,
+    createdAt: Number(row.created_at),
+  };
+}
+
+export class PostgresTurnTraceStore implements TurnTraceStore {
+  constructor(
+    private readonly sql: SQL,
+    private readonly clock: Clock = systemClock,
+  ) {}
+
+  async save(trace: Omit<TurnTrace, 'createdAt'>): Promise<void> {
+    const now = this.clock.now();
+    await this.sql`
+      INSERT INTO mate_turn_traces (thread, message_id, tools, steps, outcome, sandbox, created_at)
+      VALUES (${trace.thread}, ${trace.messageId}, ${JSON.stringify(trace.tools)},
+        ${JSON.stringify(trace.steps)}, ${trace.outcome ?? null}, ${trace.sandbox ?? null}, ${now})
+      ON CONFLICT (thread, message_id) DO UPDATE SET
+        tools = EXCLUDED.tools,
+        steps = EXCLUDED.steps,
+        outcome = EXCLUDED.outcome,
+        sandbox = EXCLUDED.sandbox,
+        created_at = EXCLUDED.created_at
+    `;
+  }
+
+  async forMessages(
+    thread: string,
+    messageIds: readonly string[],
+  ): Promise<Map<string, TurnTrace>> {
+    if (messageIds.length === 0) return new Map();
+    const rows = (await this.sql`
+      SELECT thread, message_id, tools, steps, outcome, sandbox, created_at
+      FROM mate_turn_traces
+      WHERE thread = ${thread} AND message_id IN ${this.sql([...messageIds])}
+    `) as TraceRow[];
+    return new Map(rows.map((row) => [row.message_id, toTrace(row)]));
+  }
+}
+
+export class MemoryTurnTraceStore implements TurnTraceStore {
+  private readonly rows = new Map<string, TurnTrace>();
+
+  constructor(private readonly clock: Clock = systemClock) {}
+
+  private key(thread: string, messageId: string): string {
+    return `${thread}\0${messageId}`;
+  }
+
+  async save(trace: Omit<TurnTrace, 'createdAt'>): Promise<void> {
+    const next: TurnTrace = {
+      ...trace,
+      tools: [...trace.tools],
+      steps: [...trace.steps],
+      createdAt: this.clock.now(),
+    };
+    this.rows.set(this.key(trace.thread, trace.messageId), next);
+  }
+
+  async forMessages(
+    thread: string,
+    messageIds: readonly string[],
+  ): Promise<Map<string, TurnTrace>> {
+    const out = new Map<string, TurnTrace>();
+    for (const id of messageIds) {
+      const found = this.rows.get(this.key(thread, id));
+      if (found) out.set(id, found);
+    }
+    return out;
   }
 }
