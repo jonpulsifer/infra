@@ -163,8 +163,7 @@ function SignIn({
           </p>
           {gatewayUnlinked && (
             <p className="mt-2 text-xs text-muted-foreground">
-              This Gateway identity is not linked yet. Sign in with the root
-              passkey, then link it in Settings.
+              This identity cannot sign in here. Use your passkey instead.
             </p>
           )}
         </div>

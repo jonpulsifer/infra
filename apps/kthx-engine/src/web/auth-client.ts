@@ -1,8 +1,5 @@
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
-import type {
-  AddPasskeyChallenge,
-  CredentialSettings,
-} from '../auth/credential-admin.ts';
+import type { EnrolmentChallenge } from '../auth/enrol.ts';
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
@@ -79,7 +76,7 @@ interface AssertionFields {
 }
 
 async function createPasskey(
-  options: AddPasskeyChallenge,
+  options: EnrolmentChallenge,
 ): Promise<RegistrationFields> {
   const created = (await navigator.credentials.create({
     publicKey: {
@@ -150,21 +147,12 @@ async function assertPasskey(
 export async function enrol(
   token: string,
 ): Promise<AuthClientResult<{ principal: Principal }>> {
-  const begun = await postAuth<{
-    challenge: string;
-    rpId: string;
-    rpName: string;
-    userName: string;
-    algorithms: number[];
-  }>('enrol/begin', { token });
+  const begun = await postAuth<EnrolmentChallenge>('enrol/begin', { token });
   if (!begun.ok) return begun;
 
   return postAuth('enrol/complete', {
     token,
-    ...(await createPasskey({
-      ...begun.value,
-      residentKey: 'required',
-    })),
+    ...(await createPasskey(begun.value)),
   });
 }
 
@@ -185,58 +173,4 @@ export async function signIn(): Promise<
 
 export async function signOut(): Promise<void> {
   await postAuth('signout', {});
-}
-
-export async function readCredentialSettings(): Promise<CredentialSettings> {
-  const result = await callAuth<CredentialSettings>('credentials', {
-    method: 'GET',
-  });
-  if (!result.ok) throw new Error(result.failure.message);
-  return result.value;
-}
-
-async function freshAssertion(): Promise<AuthClientResult<AssertionFields>> {
-  const begun = await postAuth<{ challenge: string; rpId: string }>(
-    'credentials/verify/begin',
-    {},
-  );
-  return begun.ok
-    ? {
-        ok: true,
-        value: await assertPasskey(begun.value.challenge, begun.value.rpId),
-      }
-    : begun;
-}
-
-export async function addPasskey(): Promise<AuthClientResult<unknown>> {
-  const fresh = await freshAssertion();
-  if (!fresh.ok) return fresh;
-  const begun = await postAuth<AddPasskeyChallenge>(
-    'passkeys/add/begin',
-    fresh.value,
-  );
-  if (!begun.ok) return begun;
-  return postAuth('passkeys/add/complete', await createPasskey(begun.value));
-}
-
-export async function removePasskey(
-  credentialId: string,
-): Promise<AuthClientResult<unknown>> {
-  const fresh = await freshAssertion();
-  return fresh.ok
-    ? postAuth('passkeys/remove', {
-        credentialId,
-        assertion: fresh.value,
-      })
-    : fresh;
-}
-
-export async function linkGateway(): Promise<AuthClientResult<unknown>> {
-  const fresh = await freshAssertion();
-  return fresh.ok ? postAuth('gateway/link', fresh.value) : fresh;
-}
-
-export async function unlinkGateway(): Promise<AuthClientResult<unknown>> {
-  const fresh = await freshAssertion();
-  return fresh.ok ? postAuth('gateway/unlink', fresh.value) : fresh;
 }

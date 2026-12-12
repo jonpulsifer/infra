@@ -242,10 +242,12 @@ function AccountMenu({
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
-            <Settings aria-hidden="true" />
-            Identity and passkeys
-          </DropdownMenuItem>
+          {isAdminPrincipal(principal) && (
+            <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
+              <Settings aria-hidden="true" />
+              Agent tokens
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
             <LogOut aria-hidden="true" />
             Sign out
