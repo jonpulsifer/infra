@@ -846,6 +846,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         (child) => findNodes(child, (n) => n === trigger()).length > 0,
       );
       expect(brandRow?.textContent).toContain('kthx');
+      expect(brandRow?.childNodes.at(-1)).toBe(trigger());
       expect(brandRow?.textContent).not.toContain('New chat');
 
       await act(async () => {
