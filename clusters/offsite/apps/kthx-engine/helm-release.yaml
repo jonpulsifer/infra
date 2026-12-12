@@ -27,6 +27,8 @@ spec:
         value: https://kthx.${SECRET_DOMAIN}
       - name: KTHX_ENGINE_KTHX_ZONE
         value: kthx.dev
+      - name: KTHX_ENGINE_OWNER_LOGIN
+        value: jonathan@pulsifer.ca
       - name: KTHX_ENGINE_TAILNET_HOSTNAME
         value: kthx.pirate-musical.ts.net
       - name: KTHX_ENGINE_PROXY_ISSUER

@@ -65,7 +65,7 @@ export async function beginEnrolment(
     challenge: await issueChallenge(deps, 'enrol'),
     rpId: deps.relyingParty.id,
     rpName: deps.relyingParty.name,
-    userName: OPERATOR_NAME,
+    userName: deps.owner?.login ?? OPERATOR_NAME,
     algorithms: SUPPORTED_ALGORITHMS,
     residentKey: 'required',
   });
@@ -131,7 +131,14 @@ export async function completeEnrolment(
     await tx.delete(sessions);
     await tx.delete(credentials);
 
-    const [existing] = await tx.select().from(users).limit(1);
+    const [existing] = await tx
+      .select()
+      .from(users)
+      .where(deps.owner ? eq(users.id, deps.owner.id) : undefined)
+      .limit(1);
+    if (deps.owner && existing === undefined) {
+      throw new Error('the bound installation owner is missing');
+    }
     const operator =
       existing ??
       (
@@ -159,5 +166,7 @@ export async function completeEnrolment(
     return operator;
   });
 
-  return authOk(await openSession(deps, user));
+  return authOk(
+    await openSession(deps, { ...user, personLogin: user.ownerLogin }),
+  );
 }

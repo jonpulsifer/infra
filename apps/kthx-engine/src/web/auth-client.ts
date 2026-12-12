@@ -1,5 +1,6 @@
 import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
 import type { EnrolmentChallenge } from '../auth/enrol.ts';
+import type { SessionState } from '../auth/gateway.ts';
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
@@ -41,12 +42,6 @@ function postAuth<Value>(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   });
-}
-
-export interface SessionState {
-  readonly principal: Principal | null;
-  readonly claimed: boolean;
-  readonly gatewayUnlinked: boolean;
 }
 
 export async function readSession(): Promise<SessionState> {

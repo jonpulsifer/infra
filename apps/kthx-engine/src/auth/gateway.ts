@@ -15,6 +15,7 @@ import {
 export interface GatewayDeps extends AuthDeps {
   readonly gateway: GatewayAuthConfig | null;
   readonly proxy?: ProxyAuthenticator | null;
+  readonly ownerSignInUrl?: string;
 }
 
 export function gatewayIdentityKey(
@@ -37,6 +38,17 @@ export async function authenticateRequest(
 ): Promise<RequestAuthentication> {
   const proxied = await authenticateProxyRequest(request, deps.proxy);
   if (proxied !== null) {
+    if (
+      proxied.kind === 'authenticated' &&
+      proxied.principal.role === 'admin' &&
+      deps.owner &&
+      proxied.principal.personLogin?.toLowerCase() === deps.owner.login
+    ) {
+      return {
+        kind: 'authenticated',
+        principal: { ...proxied.principal, id: deps.owner.id },
+      };
+    }
     return proxied;
   }
 
@@ -76,6 +88,7 @@ export type SessionState = {
   readonly principal: Principal | null;
   readonly claimed: boolean;
   readonly gatewayUnlinked: boolean;
+  readonly ownerSignInUrl?: string;
 };
 
 export async function readSessionState(
@@ -89,6 +102,7 @@ export async function readSessionState(
       authentication.kind === 'authenticated' ? authentication.principal : null,
     claimed: await isClaimed(deps),
     gatewayUnlinked: authentication.kind === 'forbidden',
+    ...(deps.ownerSignInUrl ? { ownerSignInUrl: deps.ownerSignInUrl } : {}),
   };
 }
 

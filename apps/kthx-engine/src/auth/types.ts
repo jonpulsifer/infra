@@ -1,5 +1,6 @@
 import type { Clock, Principal } from '../commands/types.ts';
 import type { Database } from '../db/client.ts';
+import type { InstallationOwner } from './owner.ts';
 import type { WebAuthnRejection } from './webauthn.ts';
 
 export interface RelyingParty {
@@ -12,6 +13,7 @@ export interface AuthDeps {
   readonly db: Database;
   readonly clock: Clock;
   readonly relyingParty: RelyingParty;
+  readonly owner?: InstallationOwner;
 }
 
 export type AuthFailureCode =

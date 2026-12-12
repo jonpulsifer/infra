@@ -60,6 +60,7 @@ export function App() {
     state: 'asking',
   });
   const [version, setVersion] = useState<string | null>(null);
+  const [ownerSignInUrl, setOwnerSignInUrl] = useState<string>();
 
   const screenPath = landingPath(
     route.path,
@@ -72,8 +73,9 @@ export function App() {
   useEffect(() => {
     let live = true;
     readSession()
-      .then(({ principal, claimed, gatewayUnlinked }) => {
+      .then(({ principal, claimed, gatewayUnlinked, ownerSignInUrl }) => {
         if (!live) return;
+        setOwnerSignInUrl(ownerSignInUrl);
         setGate(
           principal === null
             ? { state: 'anonymous', claimed, gatewayUnlinked }
@@ -142,6 +144,7 @@ export function App() {
       <Gate
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
+        ownerSignInUrl={ownerSignInUrl}
         onSignedIn={(principal) => {
           resetSessionsStore();
           setGate({ state: 'signed-in', principal });

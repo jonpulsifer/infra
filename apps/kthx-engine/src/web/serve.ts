@@ -1,6 +1,8 @@
+import { z } from 'zod';
 import { createAdapterRegistry } from '../adapters/registry.ts';
 import type { EnrolmentDeps } from '../auth/enrol.ts';
 import { authenticateRequest, type GatewayDeps } from '../auth/gateway.ts';
+import { bindInstallationOwner } from '../auth/owner.ts';
 import { OidcProxyVerifier } from '../auth/proxy.ts';
 import { resolveAgentToken } from '../auth/session.ts';
 import { type Principal, systemClock } from '../commands/types.ts';
@@ -22,6 +24,7 @@ import { type ClientRoute, webRoutes } from './routes.ts';
 import { type StreamSocketData, streamWebSocket } from './streams.ts';
 
 export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
+export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
 export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
 export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
 export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
@@ -147,9 +150,22 @@ export async function start(
     readEnv(Bun.env, PROXY_SUBJECT_VAR)?.trim() ||
     'system:serviceaccount:kthx-engine:kthx-proxy';
 
+  const ownerLogin = readEnv(Bun.env, OWNER_LOGIN_VAR)?.trim().toLowerCase();
+  const tailnetHost = readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null;
+  if (ownerLogin && !z.email().safeParse(ownerLogin).success) {
+    throw new Error(`${OWNER_LOGIN_VAR} must be an email address`);
+  }
+  const owner = ownerLogin
+    ? await bindInstallationOwner({ db, clock: systemClock }, ownerLogin)
+    : undefined;
+
   const auth: EnrolmentDeps & GatewayDeps = {
     db,
     clock: systemClock,
+    ...(owner ? { owner } : {}),
+    ...(owner && proxyIssuer && tailnetHost
+      ? { ownerSignInUrl: `https://${tailnetHost}/` }
+      : {}),
     relyingParty: {
       id: manifest.controlPlane.hostname,
       name: manifest.installation.name,
@@ -225,7 +241,7 @@ export async function start(
       ? instrumented
       : scopeToHost(instrumented, {
           controlPlane: manifest.controlPlane.hostname,
-          tailnet: readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null,
+          tailnet: tailnetHost,
           public: manifest.controlPlane.publicHostname,
           hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
           builds: Bun.env.KTHX_BUILDS_HOSTNAME,

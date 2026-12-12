@@ -16,14 +16,21 @@ import { Field } from '../../ui/field.tsx';
 export interface GateProps {
   readonly claimed: boolean;
   readonly gatewayUnlinked?: boolean;
+  readonly ownerSignInUrl?: string;
   readonly onSignedIn: (principal: Principal) => void;
 }
 
 export function Gate({
   claimed,
   gatewayUnlinked = false,
+  ownerSignInUrl,
   onSignedIn,
 }: GateProps) {
+  const passkey = claimed ? (
+    <SignIn gatewayUnlinked={gatewayUnlinked} onSignedIn={onSignedIn} />
+  ) : (
+    <Enrol onSignedIn={onSignedIn} />
+  );
   return (
     <>
       <Roflcopter />
@@ -36,10 +43,33 @@ export function Gate({
           </p>
           <Installation />
         </div>
-        {claimed ? (
-          <SignIn gatewayUnlinked={gatewayUnlinked} onSignedIn={onSignedIn} />
+        {ownerSignInUrl ? (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>Sign in with your household identity</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Button asChild>
+                  <a href={ownerSignInUrl}>Continue on Tailscale</a>
+                </Button>
+              </CardContent>
+            </Card>
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm">
+                  {claimed
+                    ? 'Use a passkey instead'
+                    : 'Set up a fallback passkey'}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="mt-2">
+                {passkey}
+              </CollapsibleContent>
+            </Collapsible>
+          </>
         ) : (
-          <Enrol onSignedIn={onSignedIn} />
+          passkey
         )}
       </main>
     </>

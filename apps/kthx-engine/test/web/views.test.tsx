@@ -56,7 +56,28 @@ const RED = Object.entries(DEPLOY_SCENARIOS).filter(
   ([, view]) => view.phase === 'FAILED',
 );
 
-describe('the claimed front door', () => {
+describe('installation sign-in', () => {
+  test.each([false, true])(
+    'leads with household sign-in when configured (passkey enrolled: %s)',
+    (claimed) => {
+      const url = 'https://kthx.tailnet.example.test/';
+      const markup = renderToStaticMarkup(
+        <Gate
+          claimed={claimed}
+          ownerSignInUrl={url}
+          onSignedIn={() => undefined}
+        />,
+      );
+
+      expect(markup).toContain(`href="${url}"`);
+      expect(markup).toContain('Continue on Tailscale');
+      expect(markup).toContain(
+        claimed ? 'Use a passkey instead' : 'Set up a fallback passkey',
+      );
+      expect(markup).not.toContain('name="enrolment-token"');
+    },
+  );
+
   test('offers recovery with a rotated enrolment token', () => {
     const markup = renderToStaticMarkup(
       <Gate claimed={true} onSignedIn={() => undefined} />,

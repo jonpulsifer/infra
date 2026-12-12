@@ -167,6 +167,28 @@ func TestStripsSpoofedHeadersAndInjectsVerifiedRoles(t *testing.T) {
 	}
 }
 
+func TestConsoleRejectsCrossOriginWritesAndWebSockets(t *testing.T) {
+	h := NewHandler(Config{ControlHost: "kthx.example.test", TailnetHost: "kthx.tailnet.test"})
+	for _, host := range []string{"kthx.example.test", "kthx.tailnet.test"} {
+		for _, method := range []string{http.MethodPost, http.MethodGet} {
+			req := httptest.NewRequest(method, "https://"+host+"/", nil)
+			if method == http.MethodGet {
+				req.Header.Set("Upgrade", "websocket")
+			}
+			req.Header.Set("Origin", "https://sibling.example.test")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "cross-origin") {
+				t.Fatalf("%s %s: status %d, body %s", method, host, rec.Code, rec.Body)
+			}
+			req.Header.Set("Origin", "https://"+host)
+			if !consoleOriginAllowed(req) {
+				t.Fatalf("%s %s: same-origin request refused", method, host)
+			}
+		}
+	}
+}
+
 func TestRejectsUntrustedPeerAndUnlistedLoginOnTailnetHost(t *testing.T) {
 	dummy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer dummy.Close()
@@ -466,6 +488,47 @@ func TestControlHostAuthenticatesBrowserSessionForMateAndSites(t *testing.T) {
 		if auth != "" {
 			t.Fatalf("expected no X-Kthx-Proxy-Auth on session lookup, got %q", auth)
 		}
+	}
+}
+
+func TestControlSessionUsesTheBoundLoginNotTheFirstAdmin(t *testing.T) {
+	reg, err := people.Parse([]byte(`{"people":[
+		{"id":"first","name":"First","logins":["first@example.test"],"admin":true},
+		{"id":"owner","name":"Owner","logins":["owner@example.test"],"admin":true},
+		{"id":"member","name":"Member","logins":["member@example.test"],"admin":false}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		login  string
+		id     string
+		status int
+	}{
+		{"owner@example.test", "owner", 0},
+		{"unknown@example.test", "", http.StatusForbidden},
+		{"member@example.test", "", http.StatusForbidden},
+	} {
+		t.Run(tc.login, func(t *testing.T) {
+			engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"ok":true,"value":{"principal":{"kind":"human","personLogin":%q}}}`, tc.login)
+			}))
+			defer engine.Close()
+			h := NewHandler(Config{
+				EngineUpstream: mustURL(t, engine.URL),
+				ControlHost:    "kthx.example.test",
+				People:         &stubPeople{reg: reg},
+			})
+			req := httptest.NewRequest(http.MethodGet, "https://kthx.example.test/api/mate/me", nil)
+			req.AddCookie(&http.Cookie{Name: "__Host-kthx_session", Value: "session"})
+			c, status, msg := h.authenticateControlSession(req)
+			if status != tc.status {
+				t.Fatalf("status = %d (%s), want %d", status, msg, tc.status)
+			}
+			if tc.id != "" && (c == nil || c.person.ID != tc.id || c.login != tc.login) {
+				t.Fatalf("caller = %+v, want %s (%s)", c, tc.id, tc.login)
+			}
+		})
 	}
 }
 

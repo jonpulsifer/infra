@@ -121,6 +121,31 @@ describe('proxy OIDC authentication and member role gating', () => {
       },
     });
 
+    const named = {
+      ...deps,
+      owner: { id: 'existing-account', login: 'owner@example.test' },
+    };
+    req.headers.set(PROXY_ROLE_HEADER, 'admin');
+    expect(await authenticateRequest(req, named)).toMatchObject({
+      kind: 'authenticated',
+      principal: { id: 'bob', role: 'admin' },
+    });
+    req.headers.set(PROXY_PERSON_LOGIN_HEADER, 'owner@example.test');
+    expect(await authenticateRequest(req, named)).toMatchObject({
+      kind: 'authenticated',
+      principal: {
+        id: 'existing-account',
+        personId: 'bob',
+        personLogin: 'owner@example.test',
+        role: 'admin',
+      },
+    });
+    req.headers.set(PROXY_ROLE_HEADER, 'member');
+    expect(await authenticateRequest(req, named)).toMatchObject({
+      kind: 'authenticated',
+      principal: { id: 'bob', role: 'member' },
+    });
+
     const wrongAud = await sign({
       iss: issuer,
       aud: 'mate',
@@ -132,10 +157,11 @@ describe('proxy OIDC authentication and member role gating', () => {
         [PROXY_AUTH_HEADER]: `Bearer ${wrongAud}`,
         [PROXY_PERSON_ID_HEADER]: 'bob',
         [PROXY_PERSON_NAME_HEADER]: 'Bob',
+        [PROXY_PERSON_LOGIN_HEADER]: 'owner@example.test',
         [PROXY_ROLE_HEADER]: 'admin',
       },
     });
-    expect(await authenticateRequest(badReq, deps)).toMatchObject({
+    expect(await authenticateRequest(badReq, named)).toMatchObject({
       kind: 'forbidden',
     });
   });

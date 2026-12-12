@@ -140,6 +140,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Del(key)
 	}
 
+	if (h.isTailnetHost(req.Host) || h.isControlHost(req.Host)) && !consoleOriginAllowed(req) {
+		writeJSONError(w, http.StatusForbidden, "cross-origin console request refused")
+		return
+	}
+
 	var resolved *caller
 	if h.isTailnetHost(req.Host) {
 		c, status, msg := h.authenticateTailnet(req)
@@ -259,6 +264,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func consoleOriginAllowed(r *http.Request) bool {
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) &&
+		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	return origin == "" || strings.EqualFold(origin, "https://"+r.Host)
+}
+
 func (h *Handler) tokenFor(src tokens.Source) (string, error) {
 	if src == nil {
 		return "", http.ErrMissingFile
@@ -316,10 +330,8 @@ func (h *Handler) authenticateControlSession(r *http.Request) (*caller, int, str
 		OK    bool `json:"ok"`
 		Value struct {
 			Principal *struct {
-				ID          string `json:"id"`
-				DisplayName string `json:"displayName"`
 				Kind        string `json:"kind"`
-				Role        string `json:"role"`
+				PersonLogin string `json:"personLogin"`
 			} `json:"principal"`
 		} `json:"value"`
 	}
@@ -328,6 +340,13 @@ func (h *Handler) authenticateControlSession(r *http.Request) (*caller, int, str
 	}
 	if !payload.OK || payload.Value.Principal == nil || payload.Value.Principal.Kind != "human" {
 		return nil, http.StatusForbidden, "sign in to kthx to use chat"
+	}
+	if login := strings.ToLower(strings.TrimSpace(payload.Value.Principal.PersonLogin)); login != "" {
+		person, isAdmin, ok := h.cfg.People.Lookup(r.Context(), login)
+		if !ok || !isAdmin {
+			return nil, http.StatusForbidden, "the passkey owner is not a household admin"
+		}
+		return &caller{person: person, login: login, role: "admin"}, 0, ""
 	}
 	person, ok := h.cfg.People.PrimaryAdmin(r.Context())
 	if !ok || len(person.Logins) == 0 {
