@@ -65,7 +65,7 @@ import { MessageList } from './messages.tsx';
 import { ShareModal } from './share-modal.tsx';
 import { Call, type CallState } from './voice/call.ts';
 import { emptyTranscript, type Transcript, transcribe } from './voice/talk.ts';
-import { ArtifactWorkbench } from './workbench.tsx';
+import { ArtifactWorkbench, type WorkbenchTab } from './workbench.tsx';
 
 type LoadState =
   | { readonly kind: 'loading' }
@@ -220,8 +220,11 @@ function MateWorkspace({
   });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
-  const [workbenchOpen, setWorkbenchOpen] = useState(false);
-  const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
+  const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
+    null,
+  );
+  const workbenchOpen = workbench !== null;
+  const [mobilePane, setMobilePane] = useState<'chat' | 'workbench'>('chat');
   const [workbenchPct, setWorkbenchPct] = useState(48);
   const [targetSpace, setTargetSpace] = useState<SpaceId | null>(initialSpace);
   const [presence, setPresence] = useState<PresenceState>({
@@ -320,7 +323,7 @@ function MateWorkspace({
 
   useEffect(() => {
     setArtifacts([]);
-    setWorkbenchOpen(false);
+    setWorkbench(null);
     setMobilePane('chat');
     if (!current) {
       setSelectedSite(null);
@@ -729,7 +732,7 @@ function MateWorkspace({
                   className="hidden lg:inline-flex"
                   aria-expanded={workbenchOpen}
                   onClick={() => {
-                    setWorkbenchOpen(!workbenchOpen);
+                    setWorkbench(workbenchOpen ? null : 'auto');
                     setMobilePane('chat');
                   }}
                 >
@@ -765,14 +768,14 @@ function MateWorkspace({
               <button
                 type="button"
                 role="tab"
-                aria-selected={mobilePane === 'preview'}
+                aria-selected={mobilePane === 'workbench'}
                 onClick={() => {
-                  setWorkbenchOpen(true);
-                  setMobilePane('preview');
+                  setWorkbench((tab) => tab ?? 'auto');
+                  setMobilePane('workbench');
                 }}
                 className={cn(
                   'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                  mobilePane === 'preview'
+                  mobilePane === 'workbench'
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
@@ -1042,7 +1045,7 @@ function MateWorkspace({
             <div
               className={cn(
                 'flex min-h-0 min-w-0 flex-1 flex-col',
-                mobilePane === 'preview' && 'hidden lg:flex',
+                mobilePane === 'workbench' && 'hidden lg:flex',
               )}
             >
               <Conversation key={current.id}>
@@ -1085,8 +1088,8 @@ function MateWorkspace({
                     shared={isSharedThread}
                     onOpenArtifact={(site) => {
                       setSelectedSite(site);
-                      setWorkbenchOpen(true);
-                      setMobilePane('preview');
+                      setWorkbench('preview');
+                      setMobilePane('workbench');
                     }}
                   />
                 </ConversationContent>
@@ -1174,7 +1177,7 @@ function MateWorkspace({
             </div>
           )}
 
-          {current && workbenchOpen && (
+          {current && workbench && (
             <>
               <div
                 role="separator"
@@ -1203,125 +1206,122 @@ function MateWorkspace({
               <div
                 style={{ '--wb-width': `${workbenchPct}%` } as CSSProperties}
                 className={cn(
-                  'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-200 sticky top-0 min-h-0 max-h-full w-full flex-1 overflow-y-auto overscroll-contain lg:w-[var(--wb-width)] lg:flex-none',
-                  mobilePane === 'chat'
-                    ? 'hidden lg:flex lg:flex-col'
-                    : 'flex flex-col',
+                  'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-200 min-h-0 min-w-0 w-full flex-1 overflow-hidden lg:w-[var(--wb-width)] lg:flex-none',
+                  mobilePane === 'chat' && 'hidden lg:block',
                 )}
               >
-                <section className="shrink-0 space-y-3 border-b border-border p-4 text-xs">
-                  <h2 className="text-sm font-semibold">Session summary</h2>
-                  <p>
-                    {current.summary || current.title || 'Untitled session'}
-                  </p>
-                  {[
-                    ['Latest request', lastRequest?.text],
-                    ['Latest reply', lastReply?.text],
-                  ].map(([label, text]) =>
-                    text ? (
-                      <div key={label}>
-                        <h3 className="font-semibold">{label}</h3>
-                        <p className="line-clamp-4 whitespace-pre-line break-words">
-                          {text.slice(0, 600)}
-                        </p>
-                      </div>
-                    ) : null,
-                  )}
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-                    {Object.entries({
-                      Profile: current.profile,
-                      Model: current.model,
-                      Worker: liveSandbox,
-                      Source: current.source ?? 'Web',
-                      Status: current.state,
-                      Turns: current.turns,
-                      Updated:
-                        current.updatedAt &&
-                        new Date(current.updatedAt).toLocaleString(),
-                      'Engine build': version,
-                      'Session ID': current.id,
-                    })
-                      .filter(
-                        ([, value]) =>
-                          value !== undefined && value !== null && value !== '',
-                      )
-                      .map(([key, value]) => (
-                        <div className="contents" key={key}>
-                          <dt className="text-muted-foreground">{key}</dt>
-                          <dd className="break-all">{value}</dd>
-                        </div>
-                      ))}
-                  </dl>
-                  {current.pullLinks?.length ? (
-                    <h3 className="font-semibold">
-                      Pull requests ({current.pullLinks.length})
-                    </h3>
-                  ) : null}
-                  {current.pullLinks?.map((url) => (
-                    <a
-                      key={url}
-                      className="flex items-center gap-1 underline"
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <PullMark state={current.pullStates?.[url]} />{' '}
-                      {current.pullStates?.[url]}
-                      {url.slice(19).replace('/pull/', ' #')}
-                      {current.pullDiffs?.[url] && (
-                        <span className="text-xs tabular-nums">
-                          {current.pullDiffs[url].files} files ·{' '}
-                          <span className="text-green-500">
-                            +{current.pullDiffs[url].additions}
-                          </span>{' '}
-                          /{' '}
-                          <span className="text-red-500">
-                            −{current.pullDiffs[url].deletions}
-                          </span>
-                        </span>
+                <ArtifactWorkbench
+                  artifacts={artifacts}
+                  selectedSite={selectedSite}
+                  onSelectSite={setSelectedSite}
+                  tab={
+                    artifacts.length === 0
+                      ? 'info'
+                      : workbench === 'auto'
+                        ? 'preview'
+                        : workbench
+                  }
+                  onSelectTab={setWorkbench}
+                  info={
+                    <section className="space-y-3 p-4 text-xs">
+                      <h2 className="text-sm font-semibold">Session summary</h2>
+                      <p>
+                        {current.summary || current.title || 'Untitled session'}
+                      </p>
+                      {[
+                        ['Latest request', lastRequest?.text],
+                        ['Latest reply', lastReply?.text],
+                      ].map(([label, text]) =>
+                        text ? (
+                          <div key={label}>
+                            <h3 className="font-semibold">{label}</h3>
+                            <p className="line-clamp-4 whitespace-pre-line break-words">
+                              {text.slice(0, 600)}
+                            </p>
+                          </div>
+                        ) : null,
                       )}
-                    </a>
-                  ))}
-                </section>
-                {artifacts.length > 0 && (
-                  <div className="min-h-[22rem] flex-1">
-                    <ArtifactWorkbench
-                      artifacts={artifacts}
-                      selectedSite={selectedSite}
-                      onSelectSite={setSelectedSite}
-                      threadId={current.id}
-                      me={me}
-                      onUpdateArtifact={(updated) => {
-                        setArtifacts((prev) =>
-                          prev.map((item) =>
-                            item.site === updated.site ? updated : item,
-                          ),
-                        );
-                      }}
-                      onDeleteArtifact={(site) => {
-                        setArtifacts((prev) => {
-                          const next = prev.filter(
-                            (item) => item.site !== site,
-                          );
-                          if (next.length === 0) {
-                            setWorkbenchOpen(false);
-                            setMobilePane('chat');
-                          } else {
-                            setSelectedSite(next[0]!.site);
-                          }
-                          return next;
-                        });
-                      }}
-                      onSendPrompt={(promptText) =>
-                        void handleSend({ text: promptText, attachments: [] })
-                      }
-                      onClose={() => {
-                        setWorkbenchOpen(false);
-                        setMobilePane('chat');
-                      }}
-                    />
-                  </div>
-                )}
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                        {Object.entries({
+                          Profile: current.profile,
+                          Model: current.model,
+                          Worker: liveSandbox,
+                          Source: current.source ?? 'Web',
+                          Status: current.state,
+                          Turns: current.turns,
+                          Updated:
+                            current.updatedAt &&
+                            new Date(current.updatedAt).toLocaleString(),
+                          'Engine build': version,
+                          'Session ID': current.id,
+                        })
+                          .filter(
+                            ([, value]) =>
+                              value !== undefined &&
+                              value !== null &&
+                              value !== '',
+                          )
+                          .map(([key, value]) => (
+                            <div className="contents" key={key}>
+                              <dt className="text-muted-foreground">{key}</dt>
+                              <dd className="break-all">{value}</dd>
+                            </div>
+                          ))}
+                      </dl>
+                      {current.pullLinks?.length ? (
+                        <h3 className="font-semibold">
+                          Pull requests ({current.pullLinks.length})
+                        </h3>
+                      ) : null}
+                      {current.pullLinks?.map((url) => (
+                        <a
+                          key={url}
+                          className="flex items-center gap-1 underline"
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <PullMark state={current.pullStates?.[url]} />{' '}
+                          {current.pullStates?.[url]}
+                          {url.slice(19).replace('/pull/', ' #')}
+                          {current.pullDiffs?.[url] && (
+                            <span className="text-xs tabular-nums">
+                              {current.pullDiffs[url].files} files ·{' '}
+                              <span className="text-green-500">
+                                +{current.pullDiffs[url].additions}
+                              </span>{' '}
+                              /{' '}
+                              <span className="text-red-500">
+                                −{current.pullDiffs[url].deletions}
+                              </span>
+                            </span>
+                          )}
+                        </a>
+                      ))}
+                    </section>
+                  }
+                  threadId={current.id}
+                  me={me}
+                  onUpdateArtifact={(updated) => {
+                    setArtifacts((prev) =>
+                      prev.map((item) =>
+                        item.site === updated.site ? updated : item,
+                      ),
+                    );
+                  }}
+                  onDeleteArtifact={(site) => {
+                    setArtifacts((prev) =>
+                      prev.filter((item) => item.site !== site),
+                    );
+                  }}
+                  onSendPrompt={(promptText) =>
+                    void handleSend({ text: promptText, attachments: [] })
+                  }
+                  onClose={() => {
+                    setWorkbench(null);
+                    setMobilePane('chat');
+                  }}
+                />
               </div>
             </>
           )}
