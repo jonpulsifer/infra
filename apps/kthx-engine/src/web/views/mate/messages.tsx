@@ -129,7 +129,7 @@ function ToolActivity({
                       )}
                     </CheckpointIcon>
                     <span className="font-medium text-foreground">{title}</span>
-                    <span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
                       {title === 'Wake timer'
                         ? 'Follow-up request'
                         : call.title}
@@ -515,8 +515,12 @@ function NoticeRow({ message }: { readonly message: Message }) {
               <Server aria-hidden="true" className="size-3.5" />
             )}
           </CheckpointIcon>
-          <span className="font-medium text-foreground">{section}</span>
-          <span className="truncate">{message.text}</span>
+          <span className="shrink-0 font-medium text-foreground">
+            {section}
+          </span>
+          <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
+            {message.text}
+          </span>
         </Checkpoint>
       </section>
     );

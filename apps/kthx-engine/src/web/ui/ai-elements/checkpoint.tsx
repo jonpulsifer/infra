@@ -19,15 +19,15 @@ export function Checkpoint({
     <div
       data-slot="checkpoint"
       className={cn(
-        'flex w-full items-center gap-2.5 py-1 text-xs text-muted-foreground',
+        'flex min-w-0 w-full items-center gap-2.5 py-1 text-xs text-muted-foreground',
         className,
       )}
       {...props}
     >
-      <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-xs">
+      <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1 shadow-xs">
         {children}
       </div>
-      <Separator className="flex-1" />
+      <Separator className="min-w-0 flex-1" />
     </div>
   );
 }
