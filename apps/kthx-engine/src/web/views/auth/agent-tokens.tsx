@@ -134,7 +134,10 @@ export function AgentTokensView({
   return (
     <Card>
       <CardHeader>
-        <KeyRound aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <KeyRound
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <CardTitle>Agent tokens</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">

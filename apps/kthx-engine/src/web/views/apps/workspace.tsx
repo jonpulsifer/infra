@@ -501,7 +501,7 @@ function Hero({
           <button
             type="button"
             onClick={() => onNavigate(releasePath)}
-            className="self-start text-xs text-subtle hover:text-foreground"
+            className="self-start text-xs text-muted-foreground hover:text-foreground"
           >
             {view.release} →
           </button>
@@ -567,7 +567,7 @@ function Hero({
       </div>
 
       {policy ? (
-        <div className="-mx-5 -mb-5 mt-1 flex basis-full flex-wrap items-center gap-3 border-t border-border-soft px-5 py-3">
+        <div className="-mx-5 -mb-5 mt-1 flex basis-full flex-wrap items-center gap-3 border-t border-border px-5 py-3">
           <Eyebrow>Deploy policy</Eyebrow>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {view.autoDeploy !== null && onSetAutoDeploy ? (
@@ -609,12 +609,12 @@ function LockBanner({
   };
 
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-warning">
+    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px]">
+      <span className="font-mono text-[13px] font-semibold text-amber-600 dark:text-amber-400">
         LOCKED
       </span>
       <span className="text-foreground">{lock.reason}</span>
-      <span className="text-subtle" title={lock.at}>
+      <span className="text-muted-foreground" title={lock.at}>
         by {lock.by}, {lock.since}
       </span>
       {onSetLock ? (
@@ -741,7 +741,7 @@ function Prerequisites({
 
   return (
     <Collapsible className="text-right text-xs text-muted-foreground">
-      <CollapsibleTrigger className="cursor-pointer text-warning hover:text-foreground">
+      <CollapsibleTrigger className="cursor-pointer text-amber-600 dark:text-amber-400 hover:text-foreground">
         {unmet.length === 1
           ? '1 prerequisite unmet'
           : `${unmet.length} prerequisites unmet`}
@@ -914,7 +914,7 @@ function BuildRoutePicker({
           })}
         </div>
         {refusal ? (
-          <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {refusal}
           </p>
         ) : null}
@@ -982,7 +982,7 @@ function Row({
   return (
     <div
       className={cn(
-        'flex items-center gap-3 border-b border-border-soft py-2.5 last:border-b-0',
+        'flex items-center gap-3 border-b border-border py-2.5 last:border-b-0',
         selected && 'border-l-2 border-l-accent pl-2',
       )}
     >
@@ -1033,7 +1033,7 @@ function Fact({
   return (
     <div className="min-w-0">
       <Eyebrow>{label}</Eyebrow>
-      <p className={cn('truncate text-body', mono && 'font-mono')}>{value}</p>
+      <p className={cn('truncate text-sm', mono && 'font-mono')}>{value}</p>
     </div>
   );
 }
@@ -1043,7 +1043,7 @@ function SelectedComponent({ component }: { component: ComponentView }) {
     <div className="flex flex-wrap items-start gap-x-8 gap-y-3 motion-safe:animate-rise">
       <div className="min-w-0">
         <Eyebrow>{component.kind}</Eyebrow>
-        <p className="truncate text-ui font-semibold tracking-tight">
+        <p className="truncate text-sm font-semibold tracking-tight">
           {component.name}
         </p>
       </div>
@@ -1248,7 +1248,7 @@ function DatastoreLine({
   };
 
   return (
-    <div className="mt-3 border-t border-border-soft pt-3">
+    <div className="mt-3 border-t border-border pt-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Datastores</span>
         {attached.length === 0 ? (
@@ -1260,7 +1260,7 @@ function DatastoreLine({
               type="button"
               disabled={!onNavigate}
               onClick={() => onNavigate?.(`/datastores/${datastore.id}`)}
-              className="rounded-full border border-border-soft px-2 py-0.5 font-mono text-foreground enabled:hover:border-input disabled:cursor-default"
+              className="rounded-full border border-border px-2 py-0.5 font-mono text-foreground enabled:hover:border-input disabled:cursor-default"
             >
               {datastore.name} · {datastore.engine}
               {datastore.phase === 'LIVE' ? '' : ` · ${datastore.phase}`}
@@ -1292,7 +1292,7 @@ function DatastoreLine({
         ) : null}
       </div>
       {refusal ? (
-        <p className="mt-2 rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {refusal}
         </p>
       ) : null}
@@ -1352,7 +1352,7 @@ export function NewComponentForm({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-b border-border-soft pb-3">
+    <div className="flex flex-col gap-3 border-b border-border pb-3">
       <Field
         name="component-name"
         label="Name"
@@ -1392,12 +1392,12 @@ export function NewComponentForm({
       />
 
       {outcome?.kind === 'refused' ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {outcome.message}
         </p>
       ) : null}
       {outcome?.kind === 'created' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           Created. Nothing is built and nothing is placed — select{' '}
           {outcome.name} and Deploy to build it and write its placement. It is
           private behind the proxy until Reach says otherwise.
@@ -1460,7 +1460,7 @@ export function ReachEditor({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-b border-border-soft py-3 last:border-b-0">
+    <div className="flex flex-col gap-3 border-b border-border py-3 last:border-b-0">
       <div className="grid gap-2 sm:grid-cols-3">
         {REACHES.map((option) => (
           <Choice
@@ -1487,12 +1487,12 @@ export function ReachEditor({
       ) : null}
 
       {outcome?.kind === 'refused' ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {outcome.message}
         </p>
       ) : null}
       {outcome?.kind === 'saved' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           {outcome.pendingRelease.length === 0
             ? 'Saved. Nothing is placing the previous answer, so the next release carries this one.'
             : `Saved. ${outcome.pendingRelease.join(' and ')} still ${outcome.pendingRelease.length === 1 ? 'serves' : 'serve'} the previous answer — Deploy to place this one.`}
@@ -1611,7 +1611,7 @@ export function PlacementEditor({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-b border-border-soft py-3 last:border-b-0">
+    <div className="flex flex-col gap-3 border-b border-border py-3 last:border-b-0">
       <div className="flex flex-col gap-1.5">
         <Eyebrow>Still serving</Eyebrow>
         {serving.map((pair) => (
@@ -1659,7 +1659,7 @@ export function PlacementEditor({
 
       {outcome?.kind === 'refused' ? (
         outcome.demanded.length === 0 ? (
-          <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {outcome.message}
           </p>
         ) : (
@@ -1674,7 +1674,7 @@ export function PlacementEditor({
         )
       ) : null}
       {outcome?.kind === 'moved' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           Moved to {outcome.to}. Nothing is running there yet — Deploy places
           the artifact that is already built, and where the new Target cannot
           take that Build&apos;s shape Deploy says so and Rebuild is the answer.
@@ -1685,7 +1685,7 @@ export function PlacementEditor({
         </p>
       ) : null}
       {outcome?.kind === 'retired' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           {outcome.destroyed
             ? `Torn down on ${outcome.from}. That address answers nothing now.`
             : `Retired ${outcome.from}. Nothing was running there to tear down.`}
@@ -1724,7 +1724,7 @@ export function SupplyDemand({
   const [values, setValues] = useState<Record<string, string>>({});
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-warning/40 bg-warning-soft px-3 py-3">
+    <div className="flex flex-col gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3">
       <p className="text-xs">{message}</p>
       {demanded.map((key) => (
         <Field
@@ -1917,7 +1917,7 @@ function ComponentDomainCard({
       />
       <CardContent className="flex flex-col gap-4">
         {!domain.zoneFits && domain.zone !== null ? (
-          <p className="rounded-md border border-destructive bg-destructive-soft px-3 py-2.5 text-sm text-destructive">
+          <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
             {domain.zone} does not serve {domain.reach}, so this Component's
             names are minted in {domain.servingZones[0] ?? 'no zone'} instead.
             Pick a zone that serves {domain.reach}.
@@ -2080,7 +2080,7 @@ function ConfigSection({
           />
         ) : null}
         {deleteError ? (
-          <p className="mb-2 rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+          <p className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {deleteError}
           </p>
         ) : null}
@@ -2154,7 +2154,7 @@ function ConfigVarForm({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-b border-border-soft pb-3">
+    <div className="flex flex-col gap-3 border-b border-border pb-3">
       <div className="grid gap-2 sm:grid-cols-2">
         <Field
           name="config-key"
@@ -2173,12 +2173,12 @@ function ConfigVarForm({
         />
       </div>
       {outcome?.kind === 'refused' ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {outcome.message}
         </p>
       ) : null}
       {outcome?.kind === 'saved' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           {outcome.notDeployed ??
             'Saved. Redeployed under the new configuration.'}
         </p>
@@ -2229,7 +2229,7 @@ export function DeleteConfigVarButton({
 }
 
 const MARKER_TONE = {
-  ok: 'border-success bg-success',
+  ok: 'border-emerald-500 bg-emerald-500',
   failed: 'border-destructive bg-destructive',
   info: 'border-border bg-card',
 } as const satisfies Record<ActivityEntry['status'], string>;

@@ -166,7 +166,7 @@ export function SiteDetail({
         }
       />
 
-      <div className="flex flex-wrap items-center gap-3 text-caption text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>Read from kthx when this page opened. Sites change in kthx.</span>
         {onReload ? (
           <Button
@@ -230,7 +230,7 @@ export function SiteDetail({
       <section className="flex flex-col gap-3">
         <Eyebrow>Releases</Eyebrow>
         {site.releases.length === 0 ? (
-          <p className="rounded-sm border border-border bg-card px-4 py-6 text-center text-body text-muted-foreground">
+          <p className="rounded-sm border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
             Nothing uploaded yet.
           </p>
         ) : (

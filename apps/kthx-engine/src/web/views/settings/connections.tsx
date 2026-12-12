@@ -278,7 +278,7 @@ function BucketRow({
       </div>
 
       {check.state === 'reachable' ? (
-        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 pl-6 text-[11px] text-subtle">
+        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 pl-6 text-[11px] text-muted-foreground">
           <div className="flex gap-1.5">
             <dt>Region</dt>
             <dd className="font-mono">{check.result.location}</dd>
@@ -352,7 +352,7 @@ function BosunPoolHealth({
 }) {
   if (health.lastClaimPollAgo === null) {
     return (
-      <p className="pl-6 text-xs text-warning">
+      <p className="pl-6 text-xs text-amber-600 dark:text-amber-400">
         no bosun host has polled (this process)
       </p>
     );
@@ -363,7 +363,7 @@ function BosunPoolHealth({
       : ` (oldest ${health.oldestPendingAgo})`;
   const claimed = health.claimed > 0 ? ` · ${health.claimed} claimed` : '';
   return (
-    <p className="pl-6 text-[11px] text-subtle">
+    <p className="pl-6 text-[11px] text-muted-foreground">
       last claim poll {health.lastClaimPollAgo} · {health.pending} pending
       {oldest}
       {claimed}
@@ -636,7 +636,9 @@ function RegistryRowView({
         </p>
       ) : null}
       {check.state === 'reachable' ? (
-        <p className="pl-6 text-[11px] text-subtle">{check.result.detail}</p>
+        <p className="pl-6 text-[11px] text-muted-foreground">
+          {check.result.detail}
+        </p>
       ) : null}
       {check.state === 'unreachable' ? (
         <p className="pl-6 text-xs text-destructive">{check.message}</p>
@@ -756,7 +758,7 @@ function RegistryCredentialForm({
         </Button>
       </div>
       {registry.credentialUpdatedAt !== null ? (
-        <p className="text-[11px] text-subtle">
+        <p className="text-[11px] text-muted-foreground">
           Set <Timestamp at={registry.credentialUpdatedAt} />. Forgetting it
           here does not revoke it at the registry.
         </p>
@@ -825,10 +827,10 @@ function ConnectionSection({
 
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2.5">
+    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5">
       <AlertTriangle
         aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-warning"
+        className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
       />
       <p className="text-sm">{children}</p>
     </div>
@@ -837,7 +839,7 @@ function Notice({ children }: { children: ReactNode }) {
 
 function Failure({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">
+    <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
       {children}
     </div>
   );

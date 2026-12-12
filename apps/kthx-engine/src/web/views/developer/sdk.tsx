@@ -80,16 +80,14 @@ export function SdkPage({
       </Section>
 
       <Section title="window.kthx">
-        <dl className="divide-y divide-border-soft overflow-hidden rounded-sm border border-border">
+        <dl className="divide-y divide-border overflow-hidden rounded-sm border border-border">
           {SDK_MEMBERS.map(({ name, is }) => (
             <div
               key={name}
               className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"
             >
-              <dt className="font-mono text-body text-foreground">
-                kthx.{name}
-              </dt>
-              <dd className="text-body text-muted-foreground">{is}</dd>
+              <dt className="font-mono text-sm text-foreground">kthx.{name}</dt>
+              <dd className="text-sm text-muted-foreground">{is}</dd>
             </div>
           ))}
         </dl>

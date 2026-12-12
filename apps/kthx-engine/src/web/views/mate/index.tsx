@@ -623,7 +623,7 @@ function MateWorkspace({
           </div>
         )}
         {current ? (
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
@@ -741,11 +741,11 @@ function MateWorkspace({
         ) : null}
 
         {current && (
-          <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
+          <div className="flex shrink-0 items-center justify-center border-b border-border px-3 py-1.5 lg:hidden">
             <div
               role="tablist"
               aria-label="Mobile view switcher"
-              className="inline-flex rounded-sm border border-border bg-background p-0.5"
+              className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
             >
               <button
                 type="button"
@@ -753,10 +753,10 @@ function MateWorkspace({
                 aria-selected={mobilePane === 'chat'}
                 onClick={() => setMobilePane('chat')}
                 className={cn(
-                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                   mobilePane === 'chat'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground',
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Chat
@@ -770,10 +770,10 @@ function MateWorkspace({
                   setMobilePane('preview');
                 }}
                 className={cn(
-                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                   mobilePane === 'preview'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground',
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Workbench
@@ -783,7 +783,7 @@ function MateWorkspace({
         )}
 
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/70 px-4 py-2 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
               <Dot pulse className="text-status-live" />
               <span className="font-medium text-foreground">
@@ -796,22 +796,20 @@ function MateWorkspace({
               {canDrive && me.person.voice && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   onClick={() => startCall('talk')}
-                  className="h-7 px-2.5 text-xs"
                 >
-                  <Phone aria-hidden="true" className="size-3" />
+                  <Phone aria-hidden="true" />
                   Join call
                 </Button>
               )}
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 variant="outline"
                 onClick={() => startCall('listen')}
-                className="h-7 px-2.5 text-xs"
               >
-                <Headphones aria-hidden="true" className="size-3" />
+                <Headphones aria-hidden="true" />
                 Listen in
               </Button>
             </div>
@@ -868,7 +866,7 @@ function MateWorkspace({
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-caption text-muted-foreground">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
                     <UsageDot usage={usage} />
                     <span>
@@ -969,12 +967,11 @@ function MateWorkspace({
                         )}
                         <Button
                           type="button"
-                          size="sm"
+                          size="xs"
                           variant="outline"
                           onClick={() => startCall('talk')}
-                          className="h-7 rounded-full px-2.5 text-xs"
                         >
-                          <Phone aria-hidden="true" className="size-3" />
+                          <Phone aria-hidden="true" />
                           Call
                         </Button>
                       </div>
@@ -999,7 +996,6 @@ function MateWorkspace({
                           <OptionSelector
                             label="Model"
                             searchable
-                            className="h-6 px-1.5 text-xs"
                             value={selectedModel}
                             icon={
                               <Cpu
@@ -1031,7 +1027,6 @@ function MateWorkspace({
                                 })),
                               ]}
                               onValueChange={setEffort}
-                              className="h-6 px-1.5 text-xs"
                             />
                           )}
                         </>
@@ -1107,13 +1102,12 @@ function MateWorkspace({
                   </span>
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     disabled={sending}
                     onClick={() => void handleFork()}
-                    className="h-7 px-2.5 text-xs"
                   >
-                    <GitFork aria-hidden="true" className="size-3.5" />
+                    <GitFork aria-hidden="true" />
                     Fork as Builder
                   </Button>
                 </div>

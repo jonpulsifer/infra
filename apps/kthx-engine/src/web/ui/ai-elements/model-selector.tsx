@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, SearchIcon } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import { Button } from '../button.tsx';
 import {
@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../dropdown-menu.tsx';
+import { Input } from '../input.tsx';
 import { cn } from '../utils.ts';
 
 export function ModelSelector(props: ComponentProps<typeof DropdownMenu>) {
@@ -27,17 +28,14 @@ export function ModelSelectorTrigger({
         data-slot="model-selector-trigger"
         type="button"
         variant="outline"
-        size="xs"
-        className={cn(
-          'h-7 gap-1.5 rounded-full border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-xs hover:bg-accent/60',
-          className,
-        )}
+        size="sm"
+        className={cn('gap-1.5 font-normal', className)}
         {...props}
       >
         {children}
-        <ChevronDown
+        <ChevronDownIcon
           aria-hidden="true"
-          className="size-3 shrink-0 text-muted-foreground"
+          className="size-3.5 shrink-0 text-muted-foreground"
         />
       </Button>
     </DropdownMenuTrigger>
@@ -74,21 +72,21 @@ export function ModelSelectorInput({
     <div
       data-slot="model-selector-input"
       className={cn(
-        'flex items-center gap-1.5 border-b border-border px-2 py-1.5',
+        'flex items-center gap-1.5 border-b border-border px-2 pb-1.5 pt-1',
         className,
       )}
     >
-      <Search
+      <SearchIcon
         aria-hidden="true"
         className="size-3.5 shrink-0 text-muted-foreground"
       />
-      <input
+      <Input
         type="search"
         value={value}
         onChange={(event) => onValueChange(event.currentTarget.value)}
         onKeyDown={(event) => event.stopPropagation()}
         placeholder={placeholder}
-        className="h-6 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+        className="h-7 border-0 px-0 text-xs shadow-none focus-visible:ring-0 dark:bg-transparent"
       />
     </div>
   );
@@ -165,7 +163,7 @@ export function ModelSelectorItem({
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
       {selected ? (
-        <Check
+        <CheckIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 text-foreground"
         />
@@ -271,14 +269,14 @@ export function OptionSelector({
         aria-label={label}
         disabled={disabled || options.length === 0}
         className={cn(
-          fullWidth && 'h-9 w-full justify-between rounded-md px-3',
+          fullWidth && 'h-8 w-full justify-between px-2.5',
           className,
         )}
       >
         {icon}
         <span
           className={cn(
-            'truncate font-mono',
+            'truncate',
             fullWidth ? 'min-w-0 flex-1 text-left' : 'max-w-36',
             isPlaceholder && 'text-muted-foreground',
           )}

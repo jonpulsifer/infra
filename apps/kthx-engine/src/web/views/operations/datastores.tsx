@@ -149,7 +149,7 @@ function DatastoreRowActions({
   return (
     <div className="mt-6">
       {refusal ? (
-        <p className="mb-2 rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {refusal}
         </p>
       ) : null}
@@ -280,7 +280,7 @@ function NewDatastoreForm({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border-soft p-4">
+    <div className="flex flex-col gap-3 rounded-md border border-border p-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <Field
           name="datastore-name"
@@ -325,12 +325,12 @@ function NewDatastoreForm({
         </Field>
       </div>
       {outcome?.kind === 'refused' ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive">
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {outcome.message}
         </p>
       ) : null}
       {outcome?.kind === 'created' ? (
-        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           Created, unattached. It provisions in the background — the row says
           how far it has got — and attaching it to an App is `attachDatastore`
           over the API.
@@ -427,7 +427,7 @@ export function DatastoreLedger({
           <>
             <Eyebrow>Datastore / {datastore.engine}</Eyebrow>
             <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h2 className="text-title font-semibold tracking-tight">
+              <h2 className="text-lg font-semibold tracking-tight">
                 {datastore.name}
               </h2>
               <Badge tone={datastore.attachedTo ? 'success' : 'idle'}>
@@ -437,7 +437,7 @@ export function DatastoreLedger({
                 {datastore.phase.toLowerCase()}
               </Badge>
             </div>
-            <p className="mt-2 max-w-2xl text-body leading-6 text-muted-foreground">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               {datastore.provenance === 'managed'
                 ? `Provisioned on ${datastore.target}.`
                 : `An externally authored connection, recorded against ${datastore.target}.`}{' '}

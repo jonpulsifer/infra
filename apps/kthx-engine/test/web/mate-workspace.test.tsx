@@ -628,11 +628,13 @@ test('collapses phase history into one trace and only shows transcript JSON on r
       />,
     );
   const normal = render(false);
-  const summary = normal.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1];
-  expect(summary).toContain('Tool activity');
-  expect(summary).toContain('1 of 3 done');
-  expect(summary).toContain('1 error');
-  expect(summary).toContain('1 unknown');
+  const trigger = normal.match(
+    /<button[^>]*data-slot="trace-collapsible-trigger"[^>]*>(.*?)<\/button>/s,
+  )?.[1];
+  expect(trigger).toContain('Tool activity');
+  expect(trigger).toContain('1 of 3 done');
+  expect(trigger).toContain('1 error');
+  expect(trigger).toContain('1 unknown');
   expect(normal).toContain('Outcome unknown');
   expect(normal.match(/Failure details/g)).toHaveLength(1);
   expect(normal).toContain('File moved');

@@ -338,13 +338,13 @@ export function CommandPalette({
             }}
             aria-label="Search Sessions, Apps, Deploys, Builds and Targets"
             placeholder="Search Sessions, Apps, Deploys, Builds and Targets…"
-            className="w-full bg-transparent text-ui outline-none placeholder:text-muted-foreground"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <Kbd>Esc</Kbd>
         </div>
         <ul className="max-h-[50vh] overflow-y-auto py-1">
           {shown.length === 0 ? (
-            <li className="px-3.5 py-6 text-center text-body text-muted-foreground">
+            <li className="px-3.5 py-6 text-center text-sm text-muted-foreground">
               Nothing matches “{query}”.
             </li>
           ) : (
@@ -361,7 +361,7 @@ export function CommandPalette({
                       'flex w-full items-center gap-2.5 px-3.5 py-2 text-left',
                       item === selected
                         ? 'bg-accent text-accent-foreground'
-                        : 'text-subtle',
+                        : 'text-muted-foreground',
                     )}
                   >
                     {Icon ? (
@@ -372,15 +372,15 @@ export function CommandPalette({
                     ) : (
                       <span aria-hidden="true" className="size-3.5" />
                     )}
-                    <span className="truncate text-body font-medium">
+                    <span className="truncate text-sm font-medium">
                       {item.label}
                     </span>
                     {item.hint ? (
-                      <span className="truncate font-mono text-caption text-muted-foreground">
+                      <span className="truncate font-mono text-xs text-muted-foreground">
                         {item.hint}
                       </span>
                     ) : null}
-                    <span className="ml-auto shrink-0 text-caption text-muted-foreground">
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                       {item.group}
                     </span>
                   </button>

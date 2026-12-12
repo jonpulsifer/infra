@@ -45,7 +45,7 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
         <div className="truncate font-semibold text-foreground">
           {source.app}
         </div>
-        <div className="truncate font-mono text-caption text-muted-foreground">
+        <div className="truncate font-mono text-xs text-muted-foreground">
           {source.component}
         </div>
       </div>
@@ -75,7 +75,7 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
     cell: (source) => (
       <div className="min-w-0 max-w-xs">
         {source.commitMessage ? (
-          <p className="truncate text-body font-medium text-foreground">
+          <p className="truncate text-sm font-medium text-foreground">
             {source.commitMessage}
           </p>
         ) : null}
@@ -202,11 +202,11 @@ export function SourceLedger({
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
                 <Eyebrow>Source / {shortDigest(source.digest)}</Eyebrow>
-                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">
                   {source.app} / {source.component}
                 </h2>
                 {source.commitMessage ? (
-                  <p className="mt-1 text-body text-muted-foreground">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {source.commitMessage}
                   </p>
                 ) : null}
@@ -287,7 +287,7 @@ export function SourceLedger({
       />
 
       {sources.length === limit ? (
-        <p className="text-caption text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Showing the newest {limit} Sources. Older ones are reachable from the
           App or Build that consumed them.
         </p>

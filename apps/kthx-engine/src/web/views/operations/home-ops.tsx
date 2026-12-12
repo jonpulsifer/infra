@@ -271,10 +271,10 @@ export function HomeOpsSection({
       <section aria-label="Pinned quick sites" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-3">
-            <h2 className="text-title font-semibold tracking-tight">
+            <h2 className="text-lg font-semibold tracking-tight">
               Home Ops Widgets
             </h2>
-            <p className="text-caption text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Quick sites pinned from Mate for the household.
             </p>
           </div>
@@ -347,10 +347,10 @@ export function HomeOpsSection({
       <section aria-label="Agentic Ops" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-3">
-            <h2 className="text-title font-semibold tracking-tight">
+            <h2 className="text-lg font-semibold tracking-tight">
               Agentic Ops
             </h2>
-            <p className="text-caption text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Latest Custodian and Nightly Dream runs, and active conversations.
             </p>
           </div>
@@ -422,7 +422,10 @@ export function HomeOpsSection({
                   <div className="flex items-center gap-1.5">
                     {(thread.state === 'running' ||
                       thread.state === 'queued') && (
-                      <Dot pulse className="text-warning" />
+                      <Dot
+                        pulse
+                        className="text-amber-600 dark:text-amber-400"
+                      />
                     )}
                     <span className="font-mono text-[10px] text-muted-foreground">
                       {ago(thread.updatedAt)}

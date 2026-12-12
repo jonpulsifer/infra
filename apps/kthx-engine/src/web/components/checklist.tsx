@@ -9,7 +9,7 @@ export function Checklist({ items }: { items: readonly ChecklistItem[] }) {
         <li
           key={item.name}
           className={cn(
-            'flex items-center gap-2.5 border-b border-border-soft py-1.5 last:border-b-0',
+            'flex items-center gap-2.5 border-b border-border py-1.5 last:border-b-0',
             'font-mono text-[12.5px]',
             item.status === 'waiting' && 'opacity-55',
           )}
@@ -18,7 +18,9 @@ export function Checklist({ items }: { items: readonly ChecklistItem[] }) {
           <span
             className={cn(
               'min-w-0 flex-1 truncate',
-              item.status === 'waiting' ? 'text-subtle' : 'text-foreground',
+              item.status === 'waiting'
+                ? 'text-muted-foreground'
+                : 'text-foreground',
             )}
           >
             {item.name}

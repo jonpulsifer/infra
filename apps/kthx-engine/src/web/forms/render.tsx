@@ -94,7 +94,7 @@ function SchemaFieldControl({
         {togglable ? (
           <label
             htmlFor={`${id}--present`}
-            className="flex shrink-0 cursor-pointer items-center gap-1.5 text-micro text-muted-foreground"
+            className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground"
           >
             <input
               type="checkbox"
@@ -311,7 +311,7 @@ function EnumSetControl({
               )
             }
             className={cn(
-              'rounded-full border px-2.5 py-0.5 font-mono text-micro transition-colors',
+              'rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-colors',
               'disabled:cursor-not-allowed disabled:opacity-60',
               on
                 ? 'border-primary bg-primary text-primary-foreground'
@@ -445,11 +445,11 @@ function RecordListControl({
                 <ChevronRight
                   aria-hidden="true"
                   className={cn(
-                    'size-3.5 shrink-0 text-subtle transition-transform',
+                    'size-3.5 shrink-0 text-muted-foreground transition-transform',
                     open && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 flex-1 truncate text-body font-medium">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {title ?? `#${index + 1}`}
                 </span>
                 {tag === undefined ? null : <Badge tone="idle">{tag}</Badge>}

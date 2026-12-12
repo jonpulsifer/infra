@@ -41,10 +41,10 @@ export function ExplorerPageHeader({
     <header className="flex flex-wrap items-end gap-4">
       <div>
         <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="mt-1 text-display font-semibold tracking-display">
+        <h1 className="mt-1 text-2xl font-semibold tracking-display">
           {title}
         </h1>
-        <p className="mt-1 max-w-2xl text-body leading-6 text-muted-foreground">
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
           {description}
         </p>
       </div>
@@ -75,7 +75,7 @@ function FilterField({
         onChange={(event) => onChange(event.currentTarget.value)}
         placeholder={placeholder}
         className={cn(
-          'h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-body text-foreground shadow-xs transition-[color,box-shadow]',
+          'h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-sm text-foreground shadow-xs transition-[color,box-shadow]',
           'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
         )}
       />
@@ -199,14 +199,14 @@ export function ObjectExplorer({
                     setSelectedId(item.id);
                   }}
                   className={cn(
-                    'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-border-soft px-4 py-3.5 text-left transition-colors',
+                    'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-border px-4 py-3.5 text-left transition-colors',
                     'focus-visible:-outline-offset-2',
                     isSelected
                       ? 'bg-accent font-medium text-accent-foreground'
                       : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                   )}
                 >
-                  <strong className="truncate text-body font-semibold">
+                  <strong className="truncate text-sm font-semibold">
                     {item.title}
                   </strong>
                   <Badge tone={item.tone} className="row-span-2 self-center">
@@ -219,7 +219,7 @@ export function ObjectExplorer({
                     />
                     {item.status}
                   </Badge>
-                  <small className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+                  <small className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                     <span className="truncate">{item.detail}</span>
                     {item.when ? (
                       <time
@@ -242,14 +242,14 @@ export function ObjectExplorer({
         className="min-w-0 bg-muted/25 p-5 sm:p-7"
       >
         {hidden ? (
-          <p className="mb-4 rounded-sm border border-warning/50 px-3 py-2 text-caption text-warning">
+          <p className="mb-4 rounded-sm border border-amber-500/50 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
             Still inspecting {selected?.title} — the filter hides its row.
           </p>
         ) : null}
         {selected ? (
           renderInspector(selected)
         ) : (
-          <p className="py-12 text-center text-body text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             No matching object to inspect.
           </p>
         )}
@@ -324,14 +324,14 @@ export function LedgerExplorer<T>({
                 aria-pressed={active}
                 onClick={() => setLaneId(lane.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                   active
                     ? 'border-border bg-accent text-accent-foreground'
-                    : 'border-border-soft bg-secondary/45 text-muted-foreground hover:border-border hover:text-foreground',
+                    : 'border-border bg-secondary/45 text-muted-foreground hover:border-border hover:text-foreground',
                 )}
               >
                 <span>{lane.label}</span>
-                <span className="font-mono text-micro tabular-nums opacity-80">
+                <span className="font-mono text-[11px] tabular-nums opacity-80">
                   {count}
                 </span>
               </button>
@@ -421,7 +421,7 @@ export function LedgerExplorer<T>({
         className="min-w-0 bg-muted/25 p-5 sm:p-6"
       >
         {hidden ? (
-          <p className="mb-4 rounded-sm border border-warning/50 px-3 py-2 text-caption text-warning">
+          <p className="mb-4 rounded-sm border border-amber-500/50 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
             Still inspecting {selected ? inspectorLabel(selected) : ''} — the
             filter hides its row.
           </p>
@@ -429,7 +429,7 @@ export function LedgerExplorer<T>({
         {selected ? (
           renderInspector(selected)
         ) : (
-          <p className="py-12 text-center text-body text-muted-foreground">
+          <p className="py-12 text-center text-sm text-muted-foreground">
             No matching object to inspect.
           </p>
         )}
@@ -453,9 +453,9 @@ export function DefinitionGrid({
       {entries.map((entry) => (
         <div
           key={entry.label}
-          className="min-w-0 border-b border-border-soft bg-secondary/35 p-4 last:border-b-0 sm:border-r sm:[&:nth-last-child(-n+2)]:border-b-0"
+          className="min-w-0 border-b border-border bg-secondary/35 p-4 last:border-b-0 sm:border-r sm:[&:nth-last-child(-n+2)]:border-b-0"
         >
-          <dt className="text-micro font-semibold uppercase tracking-eyebrow text-muted-foreground">
+          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {entry.label}
           </dt>
           <dd
@@ -464,7 +464,7 @@ export function DefinitionGrid({
               (typeof entry.value === 'string' ? entry.value : undefined)
             }
             className={cn(
-              'mt-1.5 truncate text-body font-semibold text-foreground',
+              'mt-1.5 truncate text-sm font-semibold text-foreground',
               entry.mono && 'font-mono',
             )}
           >

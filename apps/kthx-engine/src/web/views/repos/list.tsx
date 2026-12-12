@@ -109,7 +109,7 @@ export function RepositoryList({
       ) : null}
 
       {openedPullRequest ? (
-        <div className="rounded-md border border-success/40 bg-success-soft px-3 py-2.5 text-sm">
+        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-sm">
           Configuration PR opened:{' '}
           <a
             className="font-semibold underline underline-offset-2"
@@ -173,7 +173,7 @@ export function RepositoryList({
         />
       ) : null}
       {openedPullRequest ? (
-        <div className="rounded-md border border-success/40 bg-success-soft px-3 py-2.5 text-sm">
+        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-sm">
           Configuration PR opened:{' '}
           <a
             className="font-semibold underline underline-offset-2"
@@ -264,7 +264,10 @@ function ConnectorCard({
     <Card>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
+          <CheckCircle2
+            aria-hidden="true"
+            className="size-4 text-emerald-600 dark:text-emerald-400"
+          />
           <p className="text-sm font-semibold">Speaking as {connector.slug}</p>
           <Button variant="ghost" size="sm" className="ml-auto" asChild>
             <a
@@ -389,7 +392,7 @@ function RepositoryRow({
       </div>
 
       {open ? (
-        <div className="border-t border-border-soft bg-secondary/40 px-4 py-4">
+        <div className="border-t border-border bg-secondary/40 px-4 py-4">
           <ScanPanel
             scan={scan}
             fullName={option.fullName}
@@ -485,10 +488,10 @@ function ScanPanel({
       ) : null}
 
       {!inspection.canConnect ? (
-        <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2">
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
           <AlertTriangle
             aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-warning"
+            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
           />
           <p className="text-xs">
             This installation has published no reusable build workflow, so
@@ -529,7 +532,10 @@ function DetectedScope({ scope }: { scope: InspectedScope }) {
   return (
     <div className="rounded-md border border-border bg-card px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Check aria-hidden="true" className="size-3.5 text-success" />
+        <Check
+          aria-hidden="true"
+          className="size-3.5 text-emerald-600 dark:text-emerald-400"
+        />
         <span className="font-mono text-sm font-medium">{scope.scope}</span>
         <Badge tone="accent">
           <Icon aria-hidden="true" className="size-3" />
@@ -546,7 +552,7 @@ function DetectedScope({ scope }: { scope: InspectedScope }) {
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{scope.reason}</p>
-      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-subtle">
+      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
         <span>
           {scope.outputDirectory === null
             ? 'served by a running process'
@@ -622,7 +628,7 @@ function ConnectedRepositories({
                 ) : null}
               </div>
               {repo.error ? (
-                <div className="flex items-start gap-2 rounded-md border border-destructive bg-destructive-soft px-3 py-2">
+                <div className="flex items-start gap-2 rounded-md border border-destructive bg-destructive/10 px-3 py-2">
                   <AlertTriangle
                     aria-hidden="true"
                     className="mt-0.5 size-4 text-destructive"
@@ -631,10 +637,10 @@ function ConnectedRepositories({
                 </div>
               ) : null}
               {repo.configPullRequest !== null ? (
-                <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm">
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                   <AlertTriangle
                     aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-warning"
+                    className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
                   />
                   <p>
                     Configuration pull request{' '}
@@ -657,10 +663,10 @@ function ConnectedRepositories({
                 </div>
               ) : null}
               {repo.staleReason ? (
-                <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-warning">
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-600 dark:text-amber-400">
                   <AlertTriangle
                     aria-hidden="true"
-                    className="mt-0.5 size-4 text-warning"
+                    className="mt-0.5 size-4 text-amber-600 dark:text-amber-400"
                   />
                   <p className="text-sm">
                     This row was not refreshed: {repo.staleReason}
@@ -705,7 +711,7 @@ function ConnectedRepositories({
 
 function ErrorMessage({ message }: { message: string }) {
   return (
-    <div className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">
+    <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
       {message}
     </div>
   );

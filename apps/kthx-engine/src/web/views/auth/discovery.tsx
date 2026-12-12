@@ -82,7 +82,10 @@ export function DiscoveryPanel({
   return (
     <Card>
       <CardHeader>
-        <Search aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <Search
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <CardTitle>What this installation's cloud says</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -191,7 +194,10 @@ export function DiscoveryRefusal({ reason }: { readonly reason: string }) {
       role="alert"
       className="flex items-start gap-2 rounded-md border border-border bg-secondary p-3 text-sm text-foreground"
     >
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+      <CircleAlert
+        aria-hidden="true"
+        className="mt-0.5 size-4 text-muted-foreground"
+      />
       <div>
         <p className="font-medium">Nothing could be discovered.</p>
         <p className="mt-0.5">{reason}</p>
@@ -261,10 +267,10 @@ export function DiscoveredFactList({
             )}
           >
             <dt className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {humanize(String(fact.path[fact.path.length - 1] ?? ''))}
               </span>
-              <code className="font-mono text-micro text-subtle">
+              <code className="font-mono text-[11px] text-muted-foreground">
                 {fact.path.join('.')}
               </code>
               {current === undefined ? null : applied === undefined ? (

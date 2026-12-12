@@ -19,7 +19,12 @@ import {
   SheetTitle,
 } from './sheet.tsx';
 import { Skeleton } from './skeleton.tsx';
-import { TooltipProvider } from './tooltip.tsx';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from './tooltip.tsx';
 import { cn } from './utils.ts';
 
 export interface SidebarContextValue {
@@ -405,20 +410,19 @@ export function SidebarMenuButton({
   const { state, inMobileSheet } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
 
-  return (
+  const button = (
     <button
       data-slot="sidebar-menu-button"
       data-active={isActive}
       type="button"
-      title={tooltip}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors',
+        'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
         collapsed && 'justify-center px-0',
         isActive
           ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-          : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground',
+          : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         className,
       )}
       {...props}
@@ -435,6 +439,15 @@ export function SidebarMenuButton({
         </>
       )}
     </button>
+  );
+
+  if (!collapsed || !tooltip) return button;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="right">{tooltip}</TooltipContent>
+    </Tooltip>
   );
 }
 

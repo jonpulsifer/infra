@@ -1,10 +1,10 @@
 import {
-  CheckCircle2,
-  ChevronDown,
-  Circle,
-  Clock,
-  Minus,
-  XCircle,
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  CircleIcon,
+  ClockIcon,
+  MinusIcon,
+  XCircleIcon,
 } from 'lucide-react';
 import {
   type ComponentProps,
@@ -53,7 +53,7 @@ export function TestResults({
     <TestResultsContext.Provider value={{ summary }}>
       <Card
         data-slot="test-results"
-        className={cn('overflow-hidden shadow-xs', className)}
+        className={cn('gap-0 overflow-hidden py-0', className)}
       >
         {children}
       </Card>
@@ -69,7 +69,7 @@ export function TestResultsHeader({
     <CardHeader
       data-slot="test-results-header"
       className={cn(
-        'flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3',
+        'flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3',
         className,
       )}
       {...props}
@@ -150,10 +150,7 @@ export function TestSuite({
     <Collapsible
       data-slot="test-suite"
       defaultOpen={defaultOpen}
-      className={cn(
-        'rounded-md border border-border-soft bg-background/60',
-        className,
-      )}
+      className={cn('rounded-lg border border-border bg-card', className)}
       {...props}
     />
   );
@@ -180,7 +177,7 @@ export function TestSuiteName({
       <span className="truncate">{name}</span>
       <span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground">
         {stats}
-        <ChevronDown
+        <ChevronDownIcon
           aria-hidden="true"
           className="suite-chevron size-3.5 transition-transform duration-150"
         />
@@ -217,7 +214,7 @@ export function TestSuiteContent({
     <CollapsibleContent
       data-slot="test-suite-content"
       className={cn(
-        'divide-y divide-border-soft border-t border-border-soft px-3',
+        'divide-y divide-border border-t border-border px-3',
         className,
       )}
       {...props}
@@ -229,35 +226,35 @@ export function TestStatus({ status }: { readonly status: TestItemStatus }) {
   switch (status) {
     case 'passed':
       return (
-        <CheckCircle2
+        <CheckCircle2Icon
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-success"
+          className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
         />
       );
     case 'failed':
       return (
-        <XCircle
+        <XCircleIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 text-destructive"
         />
       );
     case 'running':
       return (
-        <Clock
+        <ClockIcon
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-warning motion-safe:animate-pulse"
+          className="size-3.5 shrink-0 text-amber-600 motion-safe:animate-pulse dark:text-amber-400"
         />
       );
     case 'skipped':
       return (
-        <Minus
+        <MinusIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 text-muted-foreground"
         />
       );
     case 'waiting':
       return (
-        <Circle
+        <CircleIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 text-muted-foreground"
         />
@@ -338,7 +335,7 @@ export function TestError({
     <div
       data-slot="test-error"
       className={cn(
-        'mt-1.5 rounded-sm border border-destructive/25 bg-destructive-soft/50 px-2.5 py-1.5 font-mono text-[11px] text-destructive',
+        'mt-1.5 rounded-sm border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 font-mono text-[11px] text-destructive',
         className,
       )}
     >

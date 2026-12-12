@@ -1,4 +1,4 @@
-import { Check, Copy, Terminal as TerminalIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, Terminal as TerminalIcon } from 'lucide-react';
 import {
   type ComponentProps,
   createContext,
@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Badge, Dot } from '../badge.tsx';
 import { Button } from '../button.tsx';
+import { CodeBlock as BaseCodeBlock } from '../code-block.tsx';
 import { cn } from '../utils.ts';
 import { Shimmer } from './shimmer.tsx';
 
@@ -46,16 +47,13 @@ export function Terminal({
   const combined = formatLines(output, lines);
   return (
     <TerminalContext.Provider value={{ output: combined, isStreaming }}>
-      <div
+      <BaseCodeBlock
         data-slot="terminal"
-        className={cn(
-          'flex w-full flex-col overflow-hidden rounded-lg border border-border bg-terminal text-terminal-foreground shadow-xs',
-          className,
-        )}
+        className={cn('bg-muted/40', className)}
         {...props}
       >
         {children}
-      </div>
+      </BaseCodeBlock>
     </TerminalContext.Provider>
   );
 }
@@ -65,7 +63,7 @@ export function TerminalHeader({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="terminal-header"
       className={cn(
-        'flex items-center justify-between gap-2 border-b border-white/10 bg-black/25 px-3.5 py-2 text-xs text-terminal-muted',
+        'flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground',
         className,
       )}
       {...props}
@@ -82,14 +80,14 @@ export function TerminalTitle({
     <div
       data-slot="terminal-title"
       className={cn(
-        'flex min-w-0 items-center gap-2 font-mono text-xs text-terminal-foreground',
+        'flex min-w-0 items-center gap-2 font-mono text-xs text-foreground',
         className,
       )}
       {...props}
     >
       <TerminalIcon
         aria-hidden="true"
-        className="size-3.5 shrink-0 text-terminal-muted"
+        className="size-3.5 shrink-0 text-muted-foreground"
       />
       <span className="truncate">{children}</span>
     </div>
@@ -106,19 +104,9 @@ export function TerminalStatus({
   const { isStreaming } = useContext(TerminalContext);
   if (!isStreaming && !label) return null;
   return (
-    <Badge
-      tone={isStreaming ? 'warning' : 'idle'}
-      className={cn(
-        'border-white/15 bg-white/10 text-terminal-foreground',
-        className,
-      )}
-    >
-      {isStreaming ? <Dot pulse /> : <Dot />}
-      {isStreaming ? (
-        <Shimmer duration={1.5}>{label ?? 'Live'}</Shimmer>
-      ) : (
-        label
-      )}
+    <Badge tone={isStreaming ? 'warning' : 'idle'} className={className}>
+      <Dot pulse={isStreaming} />
+      {isStreaming ? <Shimmer>{label ?? 'Live'}</Shimmer> : label}
     </Badge>
   );
 }
@@ -158,24 +146,21 @@ export function TerminalCopyButton({
       size="icon-xs"
       aria-label={copied ? 'Copied output' : 'Copy output'}
       onClick={() => void copy()}
-      className={cn(
-        'text-terminal-muted hover:bg-white/10 hover:text-terminal-foreground',
-        className,
-      )}
+      className={cn('text-muted-foreground hover:text-foreground', className)}
       {...props}
     >
       {copied ? (
-        <Check className="size-3.5 text-success" />
+        <CheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
       ) : (
-        <Copy className="size-3.5" />
+        <CopyIcon className="size-3.5" />
       )}
     </Button>
   );
 }
 
 const LINE_TONE = {
-  error: 'text-terminal-destructive',
-  muted: 'text-terminal-muted',
+  error: 'text-destructive',
+  muted: 'text-muted-foreground',
 } as const;
 
 export function TerminalContent({
@@ -207,7 +192,7 @@ export function TerminalContent({
       ref={pane}
       data-slot="terminal-content"
       className={cn(
-        'overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[1.65] text-terminal-foreground',
+        'overflow-x-auto px-3 py-3 font-mono text-xs leading-relaxed text-foreground',
         follow && 'max-h-[420px] overflow-y-auto scroll-smooth',
         className,
       )}
