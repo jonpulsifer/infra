@@ -51,3 +51,14 @@ export function lifecycleSection(text: string) {
     return 'Infrastructure';
   return null;
 }
+
+export function wakeCopy(text: string) {
+  const [line, ...note] = text.slice('⏰ '.length).split('\n');
+  const passed = /^PR (#\d+) at ([a-f\d]+): (\d+) success$/.exec(line);
+  const summary = passed
+    ? `${passed[1]} · ${passed[3]} ${passed[3] === '1' ? 'check' : 'checks'} passed`
+    : line === 'wake'
+      ? 'Time to check back'
+      : line.charAt(0).toUpperCase() + line.slice(1);
+  return { summary, detail: [passed?.[2], ...note].filter(Boolean).join('\n') };
+}

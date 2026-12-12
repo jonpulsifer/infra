@@ -69,7 +69,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '../../ui/trace.tsx';
-import { lifecycleSection, turnActivity } from './lib/activity.ts';
+import { lifecycleSection, turnActivity, wakeCopy } from './lib/activity.ts';
 import type { LiveTurn, ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
 import type { Artifact, Message, Outcome, ToolCall } from './lib/types.ts';
@@ -518,16 +518,30 @@ function AssistantTurn({
 
 function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
+  if (section === 'Wake timer') {
+    const { summary, detail } = wakeCopy(message.text);
+    return (
+      <Checkpoint>
+        <CheckpointIcon>
+          <Clock aria-hidden="true" className="size-3.5" />
+        </CheckpointIcon>
+        {detail ? (
+          <details className="min-w-0 [overflow-wrap:anywhere]">
+            <summary className="cursor-pointer">{summary}</summary>
+            <p className="mt-1 whitespace-pre-line text-left">{detail}</p>
+          </details>
+        ) : (
+          summary
+        )}
+      </Checkpoint>
+    );
+  }
   if (section)
     return (
       <section aria-label={section} className="w-full">
         <Checkpoint>
           <CheckpointIcon>
-            {section === 'Wake timer' ? (
-              <Clock aria-hidden="true" className="size-3.5" />
-            ) : (
-              <Server aria-hidden="true" className="size-3.5" />
-            )}
+            <Server aria-hidden="true" className="size-3.5" />
           </CheckpointIcon>
           <span className="shrink-0 font-medium text-foreground">
             {section}
