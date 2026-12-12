@@ -635,6 +635,8 @@ test('collapses phase history into one trace and only shows transcript JSON on r
   expect(trigger).toContain('1 of 3 done');
   expect(trigger).toContain('1 error');
   expect(trigger).toContain('1 unknown');
+  expect(normal).toContain('aria-label="Search"');
+  expect(normal).toContain('search files');
   expect(normal).toContain('Outcome unknown');
   expect(normal.match(/Failure details/g)).toHaveLength(1);
   expect(normal).toContain('File moved');
@@ -657,7 +659,7 @@ test('anchors user turns and wraps long notices', () => {
             ...base,
             role: 'notice',
             id: 'n',
-            text: 'a long wake notice',
+            text: '⏰ wake\nCheck progress',
             outcome: null,
           },
         ],
@@ -666,6 +668,9 @@ test('anchors user turns and wraps long notices', () => {
   );
   expect(markup).toContain('data-scroll-anchor="true"');
   expect(markup).toContain('data-scroll-anchor="false"');
+  expect(markup).toContain('Time to check back');
+  expect(markup).toContain('Check progress');
+  expect(markup).not.toContain('⏰');
   expect(markup).toContain('[overflow-wrap:anywhere]');
 });
 
