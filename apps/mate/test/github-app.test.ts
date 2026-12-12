@@ -430,3 +430,34 @@ describe('the log', () => {
 test('git is handed the constant username an installation token wants', () => {
   expect(GIT_HTTPS_USERNAME).toBe('x-access-token');
 });
+
+test('custom repository scopes never fall back to the deployment token', async () => {
+  const { app, github } = build({ extraRepos: ['wishlist'] });
+  try {
+    await app.repositoryToken(['jonpulsifer/wishlist'], 'read');
+    await app.repositoryToken(['jonpulsifer/infra'], 'read-write');
+    await expect(
+      app.repositoryToken(['other/wishlist'], 'read'),
+    ).rejects.toThrow('outside');
+    await expect(app.repositoryToken([], 'read-write')).rejects.toThrow(
+      'outside',
+    );
+    expect(
+      github
+        .of('/app/installations/42/access_tokens')
+        .map(({ body }) => JSON.parse(body)),
+    ).toEqual([
+      { repositories: ['wishlist'], permissions: { contents: 'read' } },
+      {
+        repositories: ['infra'],
+        permissions: {
+          contents: 'write',
+          pull_requests: 'write',
+          actions: 'read',
+        },
+      },
+    ]);
+  } finally {
+    github.stop();
+  }
+});

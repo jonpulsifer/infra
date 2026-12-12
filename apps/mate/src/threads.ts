@@ -227,7 +227,7 @@ function misplaced(stray: string): string {
 }
 
 function keeps(profile: string, asked: string): string {
-  return `${RUNS_AS} ${profile} — a thread keeps the profile it opened with; start a new thread for +${asked}`;
+  return `${RUNS_AS} ${profile} — a thread keeps the agent it opened with; start a new thread for +${asked}`;
 }
 
 export function ceilingRefusal(asked: string, ceiling: string): string {

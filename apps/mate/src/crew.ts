@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
+import { AgentRegistry } from './agents.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
@@ -7,7 +8,7 @@ import {
   postgresSessions,
   type SessionSource,
 } from './brain.ts';
-import type { McpBridge, ModelSetup } from './brain-inputs.ts';
+import type { BrainProfile, McpBridge, ModelSetup } from './brain-inputs.ts';
 import { type ChannelListener, threadKey } from './channel.ts';
 import { ChatgptAccount, ChatgptKeeper } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
@@ -33,8 +34,8 @@ import {
   webModelEfforts,
   webModels,
 } from './model.ts';
-import { brainProfiles, loadMemorySeed, loadSystemPrompts } from './profile.ts';
-import { DEFAULT_PROFILE, DREAMER_PROFILE, PROFILES } from './profiles.ts';
+import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
+import { DEFAULT_PROFILE, DREAMER_PROFILE } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   fileToken,
@@ -290,32 +291,59 @@ export class Crew {
       },
       log,
     );
-    const prompts = await loadSystemPrompts(
-      {
-        root: profileRoot,
-        memory: () => settings.get().dreamMemory,
-        githubLogin: () => githubApp?.botLogin ?? null,
-        workspace: WORKSPACE,
-        checkoutRef: sandbox.checkoutRef,
-        configured: {
-          github: githubApp !== null,
-          vault: sandbox.vault !== null,
-          kube: {
-            admin: sandbox.kubeServiceAccount !== null,
-            reader: sandbox.kubeReaderServiceAccount !== null,
-          },
+    const promptSource = await loadPromptSource({
+      root: profileRoot,
+      memory: () => settings.get().dreamMemory,
+      githubLogin: () => githubApp?.botLogin ?? null,
+      workspace: WORKSPACE,
+      checkoutRef: sandbox.checkoutRef,
+      configured: {
+        github: githubApp !== null,
+        vault: sandbox.vault !== null,
+        kube: {
+          admin: sandbox.kubeServiceAccount !== null,
+          reader: sandbox.kubeReaderServiceAccount !== null,
         },
-        log,
       },
-      PROFILES.values(),
+      log,
+    });
+    const agents = new AgentRegistry(
+      [...promptSource.skills.keys()].sort(),
+      githubApp ? config.githubApp : null,
     );
-    const profiles = brainProfiles(
-      setup,
-      prompts,
-      sandbox.turnTimeoutMs,
-      PROFILES,
-      brainConfig.chatModel,
-    );
+    const profiles = new Map<string, BrainProfile>();
+    const syncAgents = () => {
+      agents.load(settings.get().agentDefinitions);
+      const changed = new Map(
+        [...agents.profiles].filter(
+          ([id, profile]) => profiles.get(id)?.profile !== profile,
+        ),
+      );
+      if (changed.size === 0) return;
+      const prompts = Object.fromEntries(
+        [...changed].map(([id, profile]) => [
+          id,
+          promptSource.forProfile(profile),
+        ]),
+      );
+      for (const [id, profile] of brainProfiles(
+        setup,
+        prompts,
+        sandbox.turnTimeoutMs,
+        changed,
+        brainConfig.chatModel,
+      )) {
+        profiles.set(id, profile);
+      }
+    };
+    syncAgents();
+    settings.onChange(syncAgents);
+    let agentsLoaded = false;
+    const settingsReady = db.ready.then(async () => {
+      const loaded = await settings.load();
+      agentsLoaded = true;
+      return loaded;
+    });
     const availableWebModels = webModels(setup, brainConfig.chatModel);
     const pickerWebModels = pickerModels(
       setup,
@@ -330,6 +358,7 @@ export class Crew {
         config: sandbox,
         image: fileImage(sandbox.imageFile, log),
         guildId: config.guildId,
+        skills: promptSource.skills,
         capacity: () => settings.get().sandboxCap,
         shape: () =>
           usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
@@ -399,7 +428,7 @@ export class Crew {
       log,
     });
     const brain = new PiBrain({
-      db,
+      db: { ...db, up: () => db.up() && agentsLoaded },
       store: threadStore,
       sessions,
       executor,
@@ -452,7 +481,8 @@ export class Crew {
       channels: [],
       brain,
       store: threadStore,
-      storeReady: db.ready,
+      profiles: agents.profiles,
+      storeReady: settingsReady.then(() => {}),
       inherited,
       clock,
       log,
@@ -492,11 +522,12 @@ export class Crew {
           config,
           people: channels.web.people,
           settings,
+          agents,
           rows: threadStore,
           clock,
           chatgpt: chatgpt?.account ?? null,
           opencodeModels,
-          storeUp: () => db.up(),
+          storeUp: () => db.up() && agentsLoaded,
           keyReadable: async () =>
             Boolean(
               (
@@ -523,6 +554,7 @@ export class Crew {
       db.sql && channels.web && admin
         ? new Automations({
             store: new PostgresAutomationStore(db.sql),
+            profiles: agents.profiles,
             threads,
             admin: (id) => {
               const person = channels.web?.people.get(id);
@@ -557,6 +589,7 @@ export class Crew {
     web =
       channels.web?.open({
         threads,
+        profiles: agents.profiles,
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
@@ -662,8 +695,7 @@ export class Crew {
       threads.capsChanged();
       executor.capacityChanged();
     });
-    const settingsReady = db.ready.then(async () => {
-      const loaded = await settings.load();
+    void settingsReady.then((loaded) => {
       const runtimes = runtimesFor(sandbox);
       if (!runtimes.includes(loaded.sandboxShape.runtime)) {
         log.warn(

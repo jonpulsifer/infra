@@ -1,4 +1,5 @@
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
+import type { RepositoryAccess } from './agents.ts';
 import type { Clock } from './clock.ts';
 import type { GitAuthor } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -8,6 +9,11 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const JWT_SKEW_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 540;
 const REUSE_SLACK_MS = 5 * 60_000;
+interface TokenScope {
+  readonly repositories: readonly string[];
+  readonly permissions: Readonly<Record<string, 'read' | 'write'>>;
+}
+
 const TOKEN_PERMISSIONS = {
   contents: 'write',
   pull_requests: 'write',
@@ -115,6 +121,30 @@ export class GithubApp {
     return await this.mint();
   }
 
+  async repositoryToken(
+    names: readonly string[],
+    access: RepositoryAccess,
+  ): Promise<InstallationToken> {
+    const { owner, repo, extraRepos = [] } = this.options;
+    const allowed = new Map(
+      [repo, ...extraRepos].map((name) => [
+        `${owner}/${name}`.toLowerCase(),
+        name,
+      ]),
+    );
+    const repositories = names.flatMap((name) => allowed.get(name) ?? []);
+    if (!names.length || repositories.length !== names.length) {
+      throw new GithubAppError(
+        0,
+        'repository scope is outside the configured GitHub App',
+      );
+    }
+    return this.mint({
+      repositories,
+      permissions: access === 'read' ? { contents: 'read' } : TOKEN_PERMISSIONS,
+    });
+  }
+
   private async readToken(): Promise<InstallationToken> {
     const held = this.held;
     if (held && held.expiresAt - this.options.clock.now() > this.reuseFloorMs) {
@@ -159,10 +189,15 @@ export class GithubApp {
     };
   }
 
-  private async mint(): Promise<InstallationToken> {
+  private async mint(
+    scope: TokenScope = {
+      repositories: [this.options.repo, ...(this.options.extraRepos ?? [])],
+      permissions: TOKEN_PERMISSIONS,
+    },
+  ): Promise<InstallationToken> {
     const id = await this.installation();
     try {
-      return await this.mintOn(id);
+      return await this.mintOn(id, scope);
     } catch (error) {
       if (!(error instanceof GithubAppError) || error.status !== 404)
         throw error;
@@ -170,20 +205,20 @@ export class GithubApp {
       this.options.log.warn('github installation gone, rediscovering', {
         installationId: id,
       });
-      return await this.mintOn(await this.installation());
+      return await this.mintOn(await this.installation(), scope);
     }
   }
 
-  private async mintOn(id: number): Promise<InstallationToken> {
+  private async mintOn(
+    id: number,
+    scope: TokenScope,
+  ): Promise<InstallationToken> {
     const response = await this.call(
       `/app/installations/${id}/access_tokens`,
       this.jwt(),
       {
         method: 'POST',
-        body: JSON.stringify({
-          repositories: [this.options.repo, ...(this.options.extraRepos ?? [])],
-          permissions: TOKEN_PERMISSIONS,
-        }),
+        body: JSON.stringify(scope),
       },
     );
     if (!response.ok) throw await this.failure(response, 'mint token');

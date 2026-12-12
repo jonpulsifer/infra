@@ -23,9 +23,11 @@ Crew owns its persona in this repository. The owner's file and the skills come f
 
 The Crew image bakes these files, and the agent reads a skill from the sandbox's checkout.
 
-## Profiles
+## Agents
 
-`apps/mate/src/profiles.ts` declares each profile's mode, system prompt note, model, tools, credentials, sandbox network and budget. [Crew](../mate.md#profiles) lists them.
+`apps/mate/src/profiles.ts` declares the built-in agents’ modes, models, grants and budgets. `apps/mate/src/agents.ts` combines those definitions with `agentDefinitions` in `mate_settings`. [Crew](../mate.md#agents) describes the editor. Custom agents use the existing operator access check and a worker that has repository-scoped GitHub credentials and no cluster, vault, SSH or site credentials.
+
+The GitHub App mints separate tokens for read and read-write repositories. On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
 Each row in `mate_threads` names its profile in column `profile`. Crew writes it when the row is born and never changes it; a row with no profile runs as `operator`. A message that starts with `+<profile>` asks for that profile: on a new thread it sets the row's, and in a known thread it must match.
 
@@ -35,7 +37,7 @@ Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TU
 
 `mate_turns_running`, `mate_queue_depth` and `mate_sandbox_waiters` carry a `lane` label, and `mate_turns_total` carries `profile` and `mode`. In the sandbox cap, an interactive waiter goes ahead of an automation one, and an automation waiter never takes an interactive thread's sandbox. A job thread releases its sandbox with reason `finished` and archives itself when its turn ends.
 
-Crew reconciles a `SandboxTemplate` and a `SandboxWarmPool` for each profile. The template carries the profile’s network and grants. Profiles with warm capacity keep workers ready for a claim.
+Crew keeps built-in worker templates ready and creates custom templates on demand. The template carries the agent’s network and grants. Built-in agents with warm capacity keep workers ready for a claim.
 
 When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal `operator`'s, as `sweepable` in `profiles.ts` lists them. A deleted row is born again as `operator` at the next mention in its thread, so Crew keeps every `investigator` row.
 

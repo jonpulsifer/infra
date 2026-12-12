@@ -1,0 +1,223 @@
+import { afterEach, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import type { RepositoryAccess } from '../src/agents.ts';
+import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
+import {
+  Credentials,
+  REPOSITORY_CREDENTIALS_PATH,
+} from '../src/credentials.ts';
+import type { ExecutorClient } from '../src/executor.ts';
+import { grantsWithin, lists, PROFILES } from '../src/profiles.ts';
+import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
+import { sandboxNameFor } from '../src/sandboxes.ts';
+import {
+  begin,
+  cleanUp,
+  FakeApp,
+  Hooks,
+  rig,
+  SANDBOX_CONFIG,
+  THREAD,
+} from './executor-support.ts';
+
+const empty = AgentDefinitionSchema.parse({
+  prompt: '',
+  tools: null,
+  skills: null,
+  repositories: [],
+  setup: '',
+});
+afterEach(cleanUp);
+
+test('saved agents compose capabilities without changing existing grants', () => {
+  const agents = new AgentRegistry(['reviewer'], null);
+  agents.load({
+    operator: {
+      ...empty,
+      prompt: 'Speak plainly',
+      tools: ['read'],
+      skills: [],
+    },
+    notes: { ...empty, tools: ['read', 'weather_*'], skills: ['reviewer'] },
+  });
+  const operator = agents.profiles.get('operator')!;
+  const notes = agents.profiles.get('notes')!;
+  expect(operator.grants).toBe(PROFILES.get('operator')!.grants);
+  expect(operator.prompt).toBe('Speak plainly');
+  expect(lists(operator, 'read')).toBe(true);
+  expect(lists(operator, 'bash')).toBe(false);
+  expect(lists(operator, 'site_create')).toBe(false);
+  expect(grantsWithin(notes.grants, PROFILES.get('investigator')!.grants)).toBe(
+    false,
+  );
+  expect(grantsWithin(notes.grants, operator.grants)).toBe(true);
+  expect(notes.workspace?.skills).toEqual(['reviewer']);
+  expect(notes.grants.kube).toBeNull();
+  expect(notes.grants.vault).toBe(false);
+  expect(
+    agents.validate('investigator', { ...empty, tools: ['kthx_*'] }),
+  ).toMatch(/not available/);
+  expect(agents.validate('operator', { ...empty, setup: 'exit 0' })).toMatch(
+    /built-in/,
+  );
+  expect(
+    agents.validate('notes', {
+      ...empty,
+      repositories: [{ name: 'lab/private', access: 'read-write' }],
+    }),
+  ).toMatch(/outside Crew/);
+  expect(
+    AgentDefinitionSchema.safeParse({ ...empty, grants: { kube: 'admin' } })
+      .success,
+  ).toBe(false);
+});
+
+test('setup runs once before the first tool and edits replace the claim', async () => {
+  const agents = new AgentRegistry([], null);
+  const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };
+  agents.load({ notes: definition });
+  const first = agents.profiles.get('notes')!;
+  const r = rig();
+  const thread = r.executor.thread(THREAD, new Hooks(), first);
+  for (const _ of [1, 2]) {
+    const turn = begin(thread);
+    try {
+      expect(
+        (
+          await turn.env.exec(
+            'test -f .setup-log',
+            undefined,
+            BACKGROUND_CONTEXT,
+          )
+        ).ok,
+      ).toBe(true);
+    } finally {
+      await turn.lease.finish();
+      turn.end();
+    }
+  }
+  const name = sandboxNameFor(THREAD, first);
+  const metadata = () =>
+    r.fake.claims.get(name)?.metadata as
+      | { uid: string; labels: Record<string, string> }
+      | undefined;
+  const claim = metadata();
+  expect(claim?.labels?.[WORKSPACE_LABEL]).toEqual(first.workspace?.key);
+  expect(readFileSync(join(r.workspace, '.setup-log'), 'utf8')).toBe('one\n');
+
+  agents.load({
+    notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
+  });
+  const second = agents.profiles.get('notes')!;
+  const controller = new AbortController();
+  const lease = thread.beginTurn(
+    { signal: controller.signal, onEvent: () => {} },
+    second,
+  );
+  try {
+    expect(
+      (
+        await thread.env.exec(
+          'grep -qx two .setup-log',
+          undefined,
+          BACKGROUND_CONTEXT,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(metadata()?.uid).not.toBe(claim?.uid);
+    expect(metadata()?.labels?.[WORKSPACE_LABEL]).toEqual(
+      second.workspace?.key,
+    );
+  } finally {
+    await lease.finish();
+    controller.abort();
+  }
+});
+
+test('stamps separate Git credential entries and revokes both at the turn boundary', async () => {
+  const app = Object.assign(new FakeApp(), {
+    async repositoryToken(names: readonly string[], access: RepositoryAccess) {
+      scopes.push({ names, access });
+      return { token: `fake-${access}` };
+    },
+  });
+  const scopes: { names: readonly string[]; access: RepositoryAccess }[] = [];
+  const agents = new AgentRegistry([], null);
+  agents.load({
+    notes: {
+      ...empty,
+      repositories: [
+        { name: 'owner/one', access: 'read' },
+        { name: 'owner/two', access: 'read-write' },
+      ],
+    },
+  });
+  const r = rig();
+  const client = {
+    hello: { home: r.home },
+    isClosed: false,
+    async call(
+      method: string,
+      params: { files: { path: string; content: string }[] },
+    ) {
+      expect(method).toBe('writeFiles');
+      for (const { path, content } of params.files) {
+        await Bun.write(path, content);
+      }
+    },
+  } as unknown as ExecutorClient;
+  const turn = new Credentials({
+    kube: r.kube,
+    namespace: 'mate',
+    config: SANDBOX_CONFIG,
+    log: r.log,
+    githubApp: app,
+  }).turn(agents.profiles.get('notes')!);
+  const target = { sandbox: 'custom', pod: 'test' };
+  await turn.stamp(target, client);
+  expect(scopes).toEqual([
+    { names: ['owner/one'], access: 'read' },
+    { names: ['owner/two'], access: 'read-write' },
+  ]);
+  expect(app.minted).toBe(0);
+  const file = join(r.home, REPOSITORY_CREDENTIALS_PATH);
+  const credential = (path: string) =>
+    Bun.spawnSync(['git', 'credential-store', '--file', file, 'get'], {
+      stdin: Buffer.from(`protocol=https\nhost=github.com\npath=${path}\n\n`),
+    }).stdout.toString();
+  expect(credential('owner/one.git')).toContain('password=fake-read\n');
+  expect(credential('owner/two.git')).toContain('password=fake-read-write\n');
+  expect(credential('owner/other.git')).toBe('');
+  await turn.retire(target, client);
+  await turn.revoke();
+  expect(readFileSync(file, 'utf8')).toBe('');
+  expect(app.revoked).toEqual(['fake-read', 'fake-read-write']);
+});
+
+test('a failed setup keeps tools off the partial workspace', async () => {
+  const agents = new AgentRegistry([], null);
+  agents.load({ notes: { ...empty, setup: 'exit 17' } });
+  const profile = agents.profiles.get('notes')!;
+  const r = rig();
+  const turn = begin(r.executor.thread(THREAD, new Hooks(), profile));
+  try {
+    const result = await turn.env.exec(
+      'touch should-not-run',
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok)
+      throw new Error('workspace command ran despite failed setup');
+    expect(result.error.message).toContain('setup script failed');
+    expect(await Bun.file(join(r.workspace, 'should-not-run')).exists()).toBe(
+      false,
+    );
+    expect(r.fake.claims.has(sandboxNameFor(THREAD, profile))).toBe(false);
+  } finally {
+    await turn.lease.finish();
+    turn.end();
+  }
+});

@@ -1,3 +1,4 @@
+import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
 import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
@@ -17,6 +18,7 @@ const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 
 export const TOKEN_PATH = '.github-token';
+export const REPOSITORY_CREDENTIALS_PATH = '.mate-git-credentials';
 export const GITCONFIG_PATH = '.gitconfig';
 export const KUBECONFIG_PATH = '.kube/config';
 export const TALOSCONFIG_PATH = '.talos/config';
@@ -188,6 +190,7 @@ export class Credentials {
       this,
       profile.grants,
       turnTimeoutMs(profile, this.deps.config.turnTimeoutMs),
+      profile.workspace,
     );
   }
 
@@ -195,7 +198,7 @@ export class Credentials {
     return this.deps.home ?? AGENT_HOME;
   }
 
-  async blank(pod: string): Promise<void> {
+  async blank(pod: string, scoped = false): Promise<void> {
     const home = this.home;
     await this.command(pod, [
       '/bin/sh',
@@ -209,6 +212,7 @@ export class Credentials {
         `printf %s "$4" > ${home}/${SSH_KEY_PATH}`,
         `printf %s "$5" > ${home}/${SSH_CONFIG_PATH}`,
         `printf %s "$6" > ${home}/${TALOSCONFIG_PATH}`,
+        ...(scoped ? [`: > ${home}/${REPOSITORY_CREDENTIALS_PATH}`] : []),
       ].join('; '),
       'mate',
       '',
@@ -264,12 +268,15 @@ export class TurnCredentials {
   private minted: Promise<Minted> | null = null;
   private round = 0;
   private github: string | null = null;
+  private repositories: Promise<string> | null = null;
+  private readonly scopedTokens = new Set<string>();
   private sealed = false;
 
   constructor(
     private readonly creds: Credentials,
     private readonly grants: Grants,
     private readonly turnMs: number,
+    private readonly workspace?: AgentWorkspace,
   ) {}
 
   seal(): void {
@@ -277,6 +284,10 @@ export class TurnCredentials {
   }
 
   async stamp(target: ExecutorTarget, client: ExecutorClient): Promise<void> {
+    if (this.workspace) {
+      await this.stampRepositories(this.workspace, client);
+      return;
+    }
     const { creds, grants } = this;
     const { log, metrics } = creds.deps;
     const githubApp = grants.github ? creds.deps.githubApp : null;
@@ -336,6 +347,73 @@ export class TurnCredentials {
     }
   }
 
+  private async stampRepositories(
+    workspace: AgentWorkspace,
+    client: ExecutorClient,
+  ) {
+    if (!workspace.repositories.length || this.sealed) return;
+    this.stamped = true;
+    try {
+      await bounded(
+        this.creds.clock,
+        'stamping repository credentials',
+        async (signal) => {
+          this.repositories ??= this.mintRepositories(workspace, signal);
+          const content = await this.repositories;
+          if (this.sealed || signal.aborted) return;
+          const { home } = client.hello;
+          const author = this.creds.deps.githubApp?.author;
+          await client.call(
+            'writeFiles',
+            {
+              files: [
+                file(`${home}/${REPOSITORY_CREDENTIALS_PATH}`, content),
+                file(
+                  `${home}/${GITCONFIG_PATH}`,
+                  author ? gitUserConfig(author) : '',
+                ),
+              ],
+              dirMode: DIR_MODE,
+            },
+            { signal },
+          );
+        },
+      );
+    } catch {
+      this.seal();
+      await this.revoke();
+      throw new Error(
+        'could not configure credentials for the agent’s repositories',
+      );
+    }
+  }
+
+  private async mintRepositories(
+    workspace: AgentWorkspace,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const app = this.creds.deps.githubApp;
+    if (!app?.repositoryToken) throw new Error('Crew has no GitHub App');
+    const entries: string[] = [];
+    for (const access of ['read', 'read-write'] as const) {
+      const names = workspace.repositories
+        .filter((repo) => repo.access === access)
+        .map((repo) => repo.name);
+      if (!names.length) continue;
+      const { token } = await app.repositoryToken(names, access);
+      if (this.sealed || signal.aborted) {
+        await this.revokeToken(token);
+        throw new Error('the credential lease ended');
+      }
+      this.scopedTokens.add(token);
+      for (const name of names) {
+        const url = `https://x-access-token:${encodeURIComponent(token)}@github.com/${name}`;
+        entries.push(url, `${url}.git`);
+      }
+    }
+    return `${entries.join('\n')}\n`;
+  }
+
   async retire(
     target: ExecutorTarget,
     client: ExecutorClient | null,
@@ -358,6 +436,9 @@ export class TurnCredentials {
                   sshConfig: '',
                   talos: '',
                 }),
+                ...(this.workspace
+                  ? [file(`${home}/${REPOSITORY_CREDENTIALS_PATH}`, '')]
+                  : []),
               ],
               dirMode: DIR_MODE,
             },
@@ -365,7 +446,7 @@ export class TurnCredentials {
           );
           return;
         }
-        await creds.blank(target.pod);
+        await creds.blank(target.pod, Boolean(this.workspace));
       });
     } catch (error) {
       creds.deps.log.warn("could not clear the turn's credentials", {
@@ -378,7 +459,12 @@ export class TurnCredentials {
   async revoke(): Promise<void> {
     const token = this.github;
     this.github = null;
-    await this.revokeToken(token);
+    const scoped = [...this.scopedTokens];
+    this.scopedTokens.clear();
+    await Promise.all([
+      this.revokeToken(token),
+      ...scoped.map((value) => this.revokeToken(value)),
+    ]);
   }
 
   private async revokeToken(token: string | null): Promise<void> {

@@ -818,7 +818,7 @@ describe('profiles in chat', () => {
     await threads.onMessage(other);
     await clock.advance(5_000);
     expect(discord.contentsIn(threadId).at(-1)).toBe(
-      `${RUNS_AS} investigator — a thread keeps the profile it opened with; start a new thread for +operator`,
+      `${RUNS_AS} investigator — a thread keeps the agent it opened with; start a new thread for +operator`,
     );
     expect(discord.reactionsOn(threadId, other.id)).toEqual(['⚠️']);
 
@@ -867,7 +867,7 @@ describe('profiles in chat', () => {
     expect((await store.get(key(threadId)))?.profile).toBe('operator');
     expect(discord.contentsIn(threadId)).toEqual([
       'ok ',
-      `${RUNS_AS} operator — a thread keeps the profile it opened with; start a new thread for +investigator`,
+      `${RUNS_AS} operator — a thread keeps the agent it opened with; start a new thread for +investigator`,
     ]);
     expect(discord.reactionsOn(threadId, late.id)).toEqual(['⚠️']);
     expect(threads.stateOf(key(threadId))).toBe('idle');
@@ -887,7 +887,7 @@ describe('profiles in chat', () => {
     expect(brain.prompts).toEqual(['x']);
     expect((await store.get(key(threadId)))?.profile).toBe('investigator');
     expect(discord.contentsIn(threadId).at(-1)).toBe(
-      `${RUNS_AS} investigator — a thread keeps the profile it opened with; start a new thread for +operator`,
+      `${RUNS_AS} investigator — a thread keeps the agent it opened with; start a new thread for +operator`,
     );
   });
 
@@ -906,7 +906,7 @@ describe('profiles in chat', () => {
     );
     await clock.advance(5_000);
     expect(slack.linesIn('1758.1')).toEqual([
-      `${RUNS_AS} operator — a thread keeps the profile it opened with; start a new thread for +investigator`,
+      `${RUNS_AS} operator — a thread keeps the agent it opened with; start a new thread for +investigator`,
     ]);
     expect(await store.get(threadKey(thread))).toMatchObject({
       profile: 'operator',

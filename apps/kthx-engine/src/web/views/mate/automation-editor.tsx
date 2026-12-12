@@ -119,14 +119,14 @@ function ScheduleForm({
               />
             </label>
             <label className={FIELD}>
-              Profile
+              Agent
               <select
                 className={CONTROL}
                 required
                 value={profiles.includes(profile) ? profile : ''}
                 onChange={(event) => setProfile(event.target.value)}
               >
-                <option value="">Choose a profile</option>
+                <option value="">Choose an agent</option>
                 {profiles.map((item) => (
                   <option key={item} value={item}>
                     {item}

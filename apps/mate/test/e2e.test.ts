@@ -730,7 +730,7 @@ describe('profiles', () => {
         'the refusal',
       );
       expect(discord.contentsIn(investigating.threadId).at(-1)).toBe(
-        `${RUNS_AS} investigator — a thread keeps the profile it opened with; start a new thread for +operator`,
+        `${RUNS_AS} investigator — a thread keeps the agent it opened with; start a new thread for +operator`,
       );
       expect(discord.reactionsOn(investigating.threadId, fix)).toEqual(['⚠️']);
       expect(heard).toHaveLength(1);

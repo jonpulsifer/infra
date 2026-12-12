@@ -937,7 +937,7 @@ function MateWorkspace({
                     <div className="ml-1 flex flex-wrap items-center gap-1.5">
                       {me.profiles.length > 0 && (
                         <OptionSelector
-                          label="Profile"
+                          label="Agent"
                           value={profile}
                           icon={
                             <User
@@ -1278,7 +1278,7 @@ function MateWorkspace({
                       )}
                       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
                         {Object.entries({
-                          Profile: current.profile,
+                          Agent: current.profile,
                           Model: current.model,
                           Worker: liveSandbox,
                           Source: current.source ?? 'Web',

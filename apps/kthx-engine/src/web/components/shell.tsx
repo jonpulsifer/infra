@@ -97,6 +97,13 @@ export const WORKSPACE: readonly RailDestination[] = [
     roots: ['/apps', '/sites'],
   },
   {
+    key: 'agents',
+    label: 'Agents',
+    icon: Bot,
+    path: '/settings/mate/agents',
+    roots: ['/settings/mate/agents'],
+  },
+  {
     key: 'deploys',
     label: 'Deploys',
     icon: Rocket,
@@ -290,6 +297,7 @@ function AppSidebarContents({
   allSessions,
   sessionsLoading,
   canManageAutomations,
+  canManageAgents,
   usage,
   usageLabel,
   usageTitle,
@@ -305,6 +313,7 @@ function AppSidebarContents({
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
   readonly canManageAutomations: boolean;
+  readonly canManageAgents: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
   readonly usageTitle: string;
@@ -522,38 +531,36 @@ function AppSidebarContents({
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-workspace">
             <SidebarMenu>
-              {WORKSPACE.map(
-                ({ key, label, icon: Icon, path: destination }) => {
-                  const detail = key === 'apps' ? appsMeta.detail : undefined;
-                  const fullName = detail ? `${label}, ${detail}` : label;
-                  return (
-                    <SidebarMenuItem key={key}>
-                      <SidebarMenuButton
-                        isActive={winner === key}
-                        tooltip={fullName}
-                        aria-label={fullName}
-                        onClick={() => navigateAndClose(destination)}
-                        icon={
-                          key === 'apps' ? (
-                            <AppsSummaryDot apps={apps} />
-                          ) : (
-                            <Icon aria-hidden="true" className="size-4" />
-                          )
-                        }
-                        badge={
-                          key === 'apps' && appsMeta.badge ? (
-                            <SidebarMenuBadge>
-                              {appsMeta.badge}
-                            </SidebarMenuBadge>
-                          ) : null
-                        }
-                      >
-                        {label}
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                },
-              )}
+              {WORKSPACE.filter(
+                ({ key }) => key !== 'agents' || canManageAgents,
+              ).map(({ key, label, icon: Icon, path: destination }) => {
+                const detail = key === 'apps' ? appsMeta.detail : undefined;
+                const fullName = detail ? `${label}, ${detail}` : label;
+                return (
+                  <SidebarMenuItem key={key}>
+                    <SidebarMenuButton
+                      isActive={winner === key}
+                      tooltip={fullName}
+                      aria-label={fullName}
+                      onClick={() => navigateAndClose(destination)}
+                      icon={
+                        key === 'apps' ? (
+                          <AppsSummaryDot apps={apps} />
+                        ) : (
+                          <Icon aria-hidden="true" className="size-4" />
+                        )
+                      }
+                      badge={
+                        key === 'apps' && appsMeta.badge ? (
+                          <SidebarMenuBadge>{appsMeta.badge}</SidebarMenuBadge>
+                        ) : null
+                      }
+                    >
+                      {label}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -719,6 +726,7 @@ export function AppShell({
           apps={apps}
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
+          canManageAgents={fetchedSessions.me?.canManageAgents === true}
           canManageAutomations={
             isAdminPrincipal(principal) &&
             fetchedSessions.me?.person.admin === true

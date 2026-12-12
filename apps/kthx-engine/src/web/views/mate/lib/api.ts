@@ -2,6 +2,8 @@ import { command } from '../../../client.ts';
 import { asMessage } from './events.ts';
 import type {
   AdminOverview,
+  AgentCatalogue,
+  AgentDefinition,
   Artifact,
   ArtifactVisibility,
   Attachment,
@@ -92,6 +94,12 @@ export const api = {
       body: { text },
     }),
 
+  agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
+  saveAgent: (id: string, body: AgentDefinition) =>
+    call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body,
+    }),
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (

@@ -1,4 +1,5 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
+import type { AgentWorkspace } from './agents.ts';
 import { ConfigError } from './config.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
@@ -69,6 +70,10 @@ export interface PreambleOptions {
 
 export interface Profile {
   readonly id: string;
+  readonly prompt?: string;
+  readonly skills?: readonly string[] | null;
+  readonly siteTools?: boolean;
+  readonly workspace?: AgentWorkspace;
   readonly mode: Mode;
   readonly preamble: (channel: string, options: PreambleOptions) => string;
   readonly ownerSections: readonly string[] | null;
@@ -364,7 +369,8 @@ export function laneOf(profile: Profile): Lane {
 export function lists(profile: Profile, name: string): boolean {
   if (name === WAKE_TOOL) return profile.tools.wake;
   if (RECALL_TOOLS.includes(name)) return profile.tools.recall;
-  if (SITE_TOOL_SET.has(name)) return profile.grants.kthxSites;
+  if (SITE_TOOL_SET.has(name))
+    return profile.grants.kthxSites && profile.siteTools !== false;
   if ((BASE_TOOLS as readonly string[]).includes(name)) {
     return (profile.tools.base as readonly string[]).includes(name);
   }

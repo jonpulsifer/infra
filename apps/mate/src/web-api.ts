@@ -1,5 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { z } from 'zod';
+import { AgentDefinitionSchema } from './agents.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { Channel, ChannelListener, Inbound } from './channel.ts';
@@ -91,6 +92,7 @@ export interface WebThreads {
 }
 
 export interface WebCore {
+  readonly profiles?: ReadonlyMap<string, Profile>;
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
@@ -139,7 +141,6 @@ export interface WebApiDeps extends WebCore {
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
-  readonly profiles?: ReadonlyMap<string, Profile>;
   readonly pingMs?: number;
   readonly defaultVoice?: () => boolean;
   readonly voices?: readonly VoiceOption[];
@@ -696,6 +697,31 @@ export class WebApi {
       const patch = await this.body(request, EditableSettingsSchema);
       return json(await admin.updateSettings(patch));
     }
+    if (
+      pathname === '/api/admin/agents' ||
+      pathname.startsWith('/api/admin/agents/')
+    ) {
+      if (!admin.canManageAgents?.(person))
+        return failed(403, 'this action requires an operator admin');
+      if (
+        pathname === '/api/admin/agents' &&
+        method === 'GET' &&
+        admin.agents
+      ) {
+        return json(admin.agents());
+      }
+      const id = /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})$/.exec(
+        pathname,
+      )?.[1];
+      if (id && method === 'PUT' && admin.saveAgent) {
+        return json(
+          await admin.saveAgent(
+            id,
+            await this.body(request, AgentDefinitionSchema),
+          ),
+        );
+      }
+    }
     const automationPath =
       /^\/api\/admin\/automations(?:\/([a-f0-9-]{36})(\/run)?)?$/.exec(
         pathname,
@@ -803,6 +829,9 @@ export class WebApi {
           }
         : {}),
       profiles: profilesFor(person, this.profiles),
+      ...(this.deps.admin?.canManageAgents?.(person)
+        ? { canManageAgents: true }
+        : {}),
       models: this.pickerModels,
       modelEfforts: this.deps.modelEfforts ?? {},
       defaultModel: this.defaultModelOf(person),
@@ -1335,7 +1364,7 @@ export class WebApi {
     if (!access.canDrive && access.role !== 'owner') {
       throw new Refusal(
         403,
-        'this thread runs outside your profile ceiling or you have viewer access',
+        'this thread runs outside your agent permissions or you have viewer access',
       );
     }
     if (body.model !== undefined && !this.deps.models?.includes(body.model)) {
@@ -1388,7 +1417,7 @@ export class WebApi {
     ) {
       throw new Refusal(
         403,
-        `this ${channelLabel} thread runs outside your profile`,
+        `this ${channelLabel} thread runs outside your agent permissions`,
       );
     }
     const body = await this.body(request, Post);
@@ -2117,7 +2146,9 @@ export function webSide(options: WebSideOptions): WebSide {
         ...(core.instructions ? { instructions: core.instructions } : {}),
         work: (person, thread) => {
           const entry = people.get(person.id);
-          const profile = entry ? PROFILES.get(entry.profile) : undefined;
+          const profile = entry
+            ? (core.profiles ?? PROFILES).get(entry.profile)
+            : undefined;
           return {
             startTask: async (task, onResult) => {
               const message = await channel.store(thread, {

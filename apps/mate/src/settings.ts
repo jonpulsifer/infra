@@ -1,5 +1,6 @@
 import type { SQL } from 'bun';
 import { z } from 'zod';
+import { type AgentDefinitions, AgentDefinitionsSchema } from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
@@ -7,6 +8,7 @@ import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
+  readonly agentDefinitions: AgentDefinitions;
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
   readonly dreamMemory: string;
@@ -56,6 +58,7 @@ export const DEFAULT_LIMIT_SETTINGS = {
 const CapSchema = z.number().int().min(1).max(1000).nullable();
 
 const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
+  agentDefinitions: AgentDefinitionsSchema,
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
   dreamMemory: DreamMemorySchema,
@@ -162,10 +165,10 @@ export class RuntimeSettings {
 
   constructor(
     private readonly store: SettingsStore,
-    defaults: CrewSettings,
+    defaults: Omit<CrewSettings, 'agentDefinitions'>,
     private readonly log: Log,
   ) {
-    this.current = { ...defaults };
+    this.current = { agentDefinitions: {}, ...defaults };
   }
 
   get(): CrewSettings {

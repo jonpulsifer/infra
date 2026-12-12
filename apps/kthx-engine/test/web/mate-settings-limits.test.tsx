@@ -287,7 +287,7 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
 
     expect(container.textContent).toContain('Session defaults');
     expect(container.textContent).toContain('Principal limits');
-    expect(container.textContent).toContain('Profile budgets');
+    expect(container.textContent).toContain('Agent budgets');
     expect(container.textContent).toContain('jonathan@pulsifer.ca');
     expect(container.textContent).toContain('14 turns today (unlimited)');
 
@@ -326,4 +326,58 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     });
     dom.document.body.removeChild(container);
   });
+});
+
+test('the Workspace Agents link opens the agent editor in Chat Settings', async () => {
+  const dom = installDomShim();
+  const realFetch = globalThis.fetch;
+  const container = dom.document.createElement('div');
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  globalThis.fetch = (async (input) => {
+    switch (String(input)) {
+      case '/api/mate/me':
+        return Response.json(makeMe({ canManageAgents: true }));
+      case '/api/mate/admin/agents':
+        return Response.json({
+          agents: [],
+          skills: ['reviewer'],
+          repositories: ['owner/repo'],
+          customTools: ['read'],
+        });
+      default:
+        return new Response(null, { status: 404 });
+    }
+  }) as typeof fetch;
+  try {
+    await act(async () => {
+      root.render(
+        <MateSettingsPanel
+          path="/settings/mate/agents"
+          onNavigate={() => {}}
+        />,
+      );
+      await flush();
+    });
+    await act(async () => {
+      await flush();
+    });
+    for (const label of [
+      'New agent',
+      'Agent ID',
+      'Prompt',
+      'owner/repo',
+      'Read-write',
+      'Tools',
+      'Skills',
+      'reviewer',
+      'Setup script',
+    ]) {
+      expect(container.textContent).toContain(label);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = realFetch;
+    dom.restore();
+  }
 });

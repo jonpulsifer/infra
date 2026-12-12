@@ -14,6 +14,7 @@ import {
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
+import { AgentsTab } from './agents.tsx';
 import {
   codexBadge,
   formatTimestamp,
@@ -36,6 +37,7 @@ import type {
 } from './lib/types.ts';
 
 export type MateSettingsTab =
+  | 'agents'
   | 'general'
   | 'limits'
   | 'connections'
@@ -72,9 +74,11 @@ function StatusPill({ badge }: { readonly badge: StatusBadge }) {
 
 export function MateSettingsPanel({
   principal,
+  path = '/settings/mate',
   onNavigate,
 }: {
   readonly principal?: Principal;
+  readonly path?: string;
   readonly onNavigate: (path: string) => void;
 }) {
   const [me, setMe] = useState<Me | null>(null);
@@ -105,7 +109,13 @@ export function MateSettingsPanel({
   const adminAllowed =
     me?.person.admin === true &&
     (principal === undefined || isAdminPrincipal(principal));
-  const tab: MateSettingsTab = adminAllowed ? requestedTab : 'general';
+  const agentsRequested = path === '/settings/mate/agents';
+  const canManageAgents = me?.canManageAgents === true;
+  const tab: MateSettingsTab = agentsRequested
+    ? 'agents'
+    : adminAllowed
+      ? requestedTab
+      : 'general';
 
   const loadOverview = useCallback(async () => {
     if (!adminAllowed) return;
@@ -122,7 +132,7 @@ export function MateSettingsPanel({
   }, [adminAllowed]);
 
   useEffect(() => {
-    if (adminAllowed && tab !== 'general') {
+    if (adminAllowed && tab !== 'general' && tab !== 'agents') {
       void loadOverview();
     }
   }, [adminAllowed, tab, loadOverview]);
@@ -188,6 +198,9 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
+    ...(canManageAgents || agentsRequested
+      ? [{ id: 'agents' as const, label: 'Agents' }]
+      : []),
     ...(adminAllowed
       ? [
           { id: 'limits' as const, label: 'Limits' },
@@ -225,7 +238,13 @@ export function MateSettingsPanel({
         label="Chat settings tabs"
         items={tabs}
         current={tab}
-        onSelect={(id) => setRequestedTab(id as MateSettingsTab)}
+        onSelect={(id) => {
+          if (id === 'agents') onNavigate('/settings/mate/agents');
+          else {
+            if (agentsRequested) onNavigate('/settings/mate');
+            setRequestedTab(id as MateSettingsTab);
+          }
+        }}
       />
 
       {tab === 'general' && (
@@ -237,7 +256,16 @@ export function MateSettingsPanel({
         />
       )}
 
-      {tab !== 'general' && adminAllowed && (
+      {tab === 'agents' &&
+        (canManageAgents ? (
+          <AgentsTab />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Only an operator admin can manage agents.
+          </p>
+        ))}
+
+      {tab !== 'agents' && tab !== 'general' && adminAllowed && (
         <div className="space-y-4">
           {adminError && (
             <ErrorState
@@ -836,7 +864,7 @@ function LimitsTab({
     void savePatch(
       { profileLimits: built.value },
       'profiles',
-      'Profile limits saved.',
+      'Agent limits saved.',
     );
   }
 
@@ -999,7 +1027,7 @@ function LimitsTab({
           <CardTitle>Principal limits</CardTitle>
           <p className="text-sm text-muted-foreground">
             Per-person allowances across web, Discord, Slack, and passkey
-            sessions. Super-admins bypass all thread, profile, and daily turn
+            sessions. Super-admins bypass all thread, agent, and daily turn
             caps.
           </p>
         </CardHeader>
@@ -1205,10 +1233,10 @@ function LimitsTab({
 
       <Card>
         <CardHeader className="flex-col gap-1">
-          <CardTitle>Profile budgets</CardTitle>
+          <CardTitle>Agent budgets</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Per-profile thread and daily budgets. Leave blank for unlimited (or
-            session default when Reset), or click Reset to restore the profile
+            Per-agent thread and daily budgets. Leave blank for unlimited (or
+            session default when Reset), or click Reset to restore the agent
             default.
           </p>
         </CardHeader>
@@ -1312,7 +1340,7 @@ function LimitsTab({
               }
               onClick={submitProfileLimits}
             >
-              {busy === 'profiles' ? 'Saving…' : 'Save profile limits'}
+              {busy === 'profiles' ? 'Saving…' : 'Save agent limits'}
             </Button>
             <Button
               type="button"
@@ -1755,7 +1783,7 @@ function ControlsTab({
         <CardHeader className="flex-col gap-1">
           <CardTitle>Shared memory</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Edit the Markdown mate uses across profiles.
+            Edit the Markdown mate uses across built-in agents.
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
