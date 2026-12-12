@@ -137,7 +137,7 @@ describe('the profile mate bakes into its image', () => {
   });
 
   test('has the persona the local pi package shares', async () => {
-    expect(await repoText(PERSONA_FILE)).toStartWith('You are Rowbutt');
+    expect(await repoText(PERSONA_FILE)).toStartWith('You are Crew');
   });
 
   test('has the memory the dream keeps and the local pi package shares', async () => {

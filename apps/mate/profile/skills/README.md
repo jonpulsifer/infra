@@ -14,7 +14,7 @@ The skills pass work to each other through a gitignored context directory in the
 mise run dotfiles:check
 ```
 
-The [Rowbutt](https://wiki.lolwtf.ca/apps/mate/) sandbox loads this directory as extra skills (`apps/mate/src/sandboxes.ts`), and mate indexes it into its system prompt (`SKILL_DIRS` in `apps/mate/src/profile.ts`). The `apps/mate` tests fail if it holds no `*/SKILL.md`. `dotfiles:check` deploys the `[dotfiles]` table into scratch homes under each profile and fails on missing sources, templates that do not render, or mise warnings.
+The [Crew](https://wiki.lolwtf.ca/apps/mate/) sandbox loads this directory as extra skills (`apps/mate/src/sandboxes.ts`), and Crew indexes it into its system prompt (`SKILL_DIRS` in `apps/mate/src/profile.ts`). The `apps/mate` tests fail if it holds no `*/SKILL.md`. `dotfiles:check` deploys the `[dotfiles]` table into scratch homes under each profile and fails on missing sources, templates that do not render, or mise warnings.
 
 ## Deploy
 

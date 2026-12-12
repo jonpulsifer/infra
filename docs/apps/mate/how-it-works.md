@@ -17,9 +17,9 @@ description: How Crew runs its agent loop, leases a sandbox on the offsite clust
 
 [Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the channel and the worker, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the shared memory from `mate_settings` (seeded by `apps/mate/profile/memory.md`), then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
-The persona, the owner's file and the skills are copies of files in the owner's dotfiles repository. `mise run mate:profile` refreshes them from its `main`, and the `mate-profile` workflow fails when a copy has drifted. The investigator reads only the Protect and Communicate sections of the global file.
+Crew owns its persona in this repository. The owner's file and the skills come from the owner's dotfiles repository. `mise run mate:profile` refreshes them from its `main`, and the `mate-profile` workflow fails when a copy has drifted. The investigator reads only the Protect and Communicate sections of the global file.
 
-`profiles.ts` builds the overrides from the profile's grants that Crew's config backs: the GitHub App, 1Password Connect and the sandbox ServiceAccounts. They claim no access that the sandbox does not hold. The owner's local pi reads the same persona through the `mate` pi package in `dotfiles/pi/mate/`, and the memory from an infra checkout when the machine has one.
+`profiles.ts` builds the overrides from the profile's grants that Crew's config backs: the GitHub App, 1Password Connect and the sandbox ServiceAccounts. They claim no access that the sandbox does not hold. Local pi loads workstation instructions from `dotfiles/pi/mate/` and reads shared memory when the machine has an infra checkout.
 
 The Crew image bakes these files, and the agent reads a skill from the sandbox's checkout.
 
