@@ -369,7 +369,6 @@ function AppSidebarContents({
             collapsed && 'flex-col gap-1.5',
           )}
         >
-          {!inMobileSheet && <SidebarTrigger />}
           <button
             type="button"
             aria-label={`${PRODUCT_NAME} home`}
@@ -390,6 +389,7 @@ function AppSidebarContents({
               />
             )}
           </button>
+          {!inMobileSheet && <SidebarTrigger />}
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
