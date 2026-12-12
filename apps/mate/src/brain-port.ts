@@ -19,6 +19,7 @@ export interface BrainSession {
 export interface TurnContext {
   readonly asker: string;
   readonly message: MessageRef;
+  readonly model?: string;
   readonly image?: ImageContent;
 }
 

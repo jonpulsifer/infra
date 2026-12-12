@@ -469,6 +469,22 @@ describe('opening a thread', () => {
     expect(model.options.map((option) => option.model)).toEqual(['faux-old']);
   });
 
+  test('a web reply changes only its own turn model', async () => {
+    const model = faux('faux-new');
+    model.script(fauxAssistantMessage('one'), fauxAssistantMessage('two'));
+    const built = build(model, { webModels: ['faux/faux-old'] });
+    const { session } = await opened(built, { ...thread(), surface: 'web' });
+    await built.brain.prompt(session, 'first', new Recorder(), {
+      ...ASKER,
+      model: 'faux/faux-old',
+    });
+    await built.brain.prompt(session, 'second', new Recorder(), ASKER);
+    expect(model.options.map((option) => option.model)).toEqual([
+      'faux-old',
+      'faux-new',
+    ]);
+  });
+
   test('a fresh session is not resumed; after a release and a reopen it is', async () => {
     const model = faux();
     model.script(fauxAssistantMessage('one'));

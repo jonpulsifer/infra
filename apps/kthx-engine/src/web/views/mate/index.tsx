@@ -207,6 +207,7 @@ function MateWorkspace({
       ? initialProfile
       : me.person.profile,
   );
+  const [replyChoice, setReplyChoice] = useState({ thread: '', model: '' });
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
@@ -381,6 +382,8 @@ function MateWorkspace({
       ? model
       : (me.profileModels?.[profile] ?? me.models?.[0] ?? '');
 
+  const replyModel =
+    replyChoice.thread === current?.id ? replyChoice.model : undefined;
   const efforts = me.modelEfforts?.[selectedModel] ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : '';
 
@@ -456,6 +459,9 @@ function MateWorkspace({
         if (!running && !isNote) awaiting(true);
         const sent = await api.send(current.id, {
           ...body,
+          ...(!isNote && !current.source && replyModel
+            ? { model: replyModel }
+            : {}),
           ...(isNote ? { kind: 'note' as const } : {}),
         });
         if (sent) add(sent);
@@ -477,6 +483,7 @@ function MateWorkspace({
       current,
       profile,
       selectedModel,
+      replyModel,
       selectedEffort,
       targetSpace,
       effectiveSendKind,
@@ -1145,6 +1152,24 @@ function MateWorkspace({
                   onStop={() => void handleStop()}
                   onError={showFlash}
                 />
+                {!current.source &&
+                  canDrive &&
+                  effectiveSendKind === 'prompt' &&
+                  Boolean(me.models?.length) && (
+                    <OptionSelector
+                      label="Model"
+                      searchable
+                      value={replyModel ?? current.model ?? ''}
+                      options={(me.models ?? []).map((value) => ({
+                        value,
+                        label: value.slice(value.indexOf('/') + 1),
+                        meta: value.split('/')[0] ?? '',
+                      }))}
+                      onValueChange={(value) =>
+                        setReplyChoice({ thread: current.id, model: value })
+                      }
+                    />
+                  )}
               </div>
             </div>
           )}
