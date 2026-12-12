@@ -22,6 +22,8 @@ Start the opening message with `+investigator` after the mention (or select a pr
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
+Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. **Sandboxes** gives Mate admins a live, read-only list of session sandboxes and warm spares. A ready sandbox can be idle between turns. Session links appear only for conversations you can access.
+
 ## Settings and administration
 
 Open **Settings** in the web sidebar to manage preferences and administration:

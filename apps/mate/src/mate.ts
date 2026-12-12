@@ -552,6 +552,7 @@ export class Mate {
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
+        sandboxInventory: () => hands.inventory(),
         messages: webMessages,
         discordCalls,
         topics,

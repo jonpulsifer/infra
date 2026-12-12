@@ -17,7 +17,7 @@ import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebSurface } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
-import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
 import { StubBrain } from './stub-brain.ts';
@@ -204,7 +204,12 @@ describe('web admin API', () => {
     credentials = null;
   });
 
-  async function mount(options: { storeUp?: boolean } = {}) {
+  async function mount(
+    options: {
+      storeUp?: boolean;
+      sandboxInventory?: WebCore['sandboxInventory'];
+    } = {},
+  ) {
     const storeUp = options.storeUp ?? true;
     const log = new RecordingLog();
     const metrics = new RecordingInstruments();
@@ -330,6 +335,7 @@ describe('web admin API', () => {
       rows,
       messages,
       admin,
+      sandboxInventory: options.sandboxInventory,
       surface,
       people,
       trustedProxies: LOCAL,
@@ -376,6 +382,34 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('restricts the live sandbox inventory to Mate admins', async () => {
+    const sandboxes = [
+      {
+        name: 'warm-spare',
+        threadId: null,
+        profile: 'operator',
+        runtime: 'runc',
+        ready: true,
+      },
+    ];
+    let reads = 0;
+    const { call } = await mount({
+      sandboxInventory: async () => {
+        if (++reads === 2) throw new Error('Kubernetes unavailable');
+        return sandboxes;
+      },
+    });
+    const path = '/api/admin/sandboxes';
+    expect((await call(path, { login: OTHER_OP })).status).toBe(403);
+    expect((await call(path, { login: KID })).status).toBe(403);
+    expect(reads).toBe(0);
+    const result = await call(path);
+    expect(result.status).toBe(200);
+    expect(result.headers.get('cache-control')).toBe('no-store');
+    expect(await result.json()).toEqual({ sandboxes });
+    expect((await call(path)).status).toBe(503);
+  });
 
   test('gates admin routes to admins and exposes person.admin on /api/me', async () => {
     const { call } = await mount();

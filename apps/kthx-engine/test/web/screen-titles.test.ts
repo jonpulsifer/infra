@@ -8,6 +8,8 @@ describe('titleOf', () => {
     ['', undefined],
     ['/mate', 'Chat'],
     ['/mate/thread-1', 'Chat'],
+    ['/mate/sessions', 'Sessions'],
+    ['/mate/sandboxes', 'Sandboxes'],
     ['/apps', 'Apps'],
     ['/apps/hub', 'hub'],
     ['/hub', 'hub'],

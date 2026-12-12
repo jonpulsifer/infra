@@ -26,6 +26,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import type { SandboxInventoryItem } from './sandboxes.ts';
 import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
 import type {
@@ -96,6 +97,7 @@ export interface WebCore {
   readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
+  readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly modelEfforts?: Readonly<
@@ -635,6 +637,22 @@ export class WebApi {
     }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
+    }
+    if (pathname === '/api/admin/sandboxes' && method === 'GET') {
+      try {
+        const sandboxes = await this.deps.sandboxInventory?.();
+        if (sandboxes) {
+          return Response.json(
+            { sandboxes },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        }
+      } catch (error) {
+        this.deps.log.warn('sandbox inventory read failed', {
+          error: plain(error),
+        });
+      }
+      return failed(503, 'sandbox inventory is unavailable');
     }
     if (pathname === '/api/admin/providers/openai-codex/login') {
       if (method === 'POST') {

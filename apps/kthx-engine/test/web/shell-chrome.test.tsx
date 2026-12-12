@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
+import { Screen } from '../../src/web/app.tsx';
 import { PRODUCT_NAME, WORDMARK } from '../../src/web/brand.ts';
 import { crumbsFor } from '../../src/web/components/breadcrumbs.tsx';
 import {
@@ -18,6 +19,7 @@ import {
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
 import type { UsageLight } from '../../src/web/components/status.tsx';
+import { resetSessionsStore } from '../../src/web/views/mate/lib/sessions-store.ts';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -326,7 +328,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).not.toContain('max-h-[70dvh]');
   });
 
-  test('caps sessions at 8 with inline Show all and prioritizes running sessions first', () => {
+  test('caps the rail at 8 recent sessions and gives the full list its own destination', () => {
     const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
@@ -339,7 +341,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('session-9');
     expect(markup).not.toContain('session-0');
     expect(markup).not.toContain('session-1');
-    expect(markup).toContain('Show all (10)');
+    expect(markup).toContain('aria-label="All sessions"');
     expect(markup).not.toContain('aria-label="Search sessions"');
     expect(markup).toMatch(
       /aria-label="New chat".*aria-label="Search".*id="rail-group-sessions"/s,
@@ -525,6 +527,131 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     ? ((node as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
     : {};
 }
+
+test('opens the full sessions list and the live sandbox inventory from the rail', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const realFetch = globalThis.fetch;
+  const web = {
+    id: 'old',
+    title: 'Old automation',
+    state: 'closed',
+    profile: 'custodian',
+    updatedAt: '2025-01-01T00:00:00Z',
+  };
+  const slack = {
+    ...web,
+    id: 'slack:C123:1234567890.123456',
+    title: 'Slack deploy',
+    source: 'slack',
+    state: 'running',
+    profile: 'operator',
+  };
+  const navigated: string[] = [];
+  let reads = 0;
+  let admin = true;
+  globalThis.fetch = (async (input) => {
+    switch (String(input)) {
+      case '/api/mate/me':
+        return Response.json({ person: { id: 'member', admin } });
+      case '/api/mate/threads?scope=web':
+        return Response.json({ threads: [web] });
+      case '/api/mate/threads?scope=external':
+        return Response.json({ threads: [slack] });
+      case '/api/mate/admin/sandboxes':
+        reads++;
+        return admin
+          ? Response.json({
+              sandboxes: [
+                {
+                  name: 'mate-slack',
+                  threadId: slack.id,
+                  ready: true,
+                  profile: 'operator',
+                  runtime: 'kata',
+                },
+                {
+                  name: 'mate-spare',
+                  threadId: null,
+                  ready: false,
+                  profile: 'operator',
+                  runtime: 'runc',
+                },
+                {
+                  name: 'mate-private',
+                  threadId: 'private',
+                  ready: true,
+                  profile: 'operator',
+                  runtime: 'runc',
+                },
+              ],
+            })
+          : Response.json({ error: 'forbidden' }, { status: 403 });
+      default:
+        return Response.json({}, { status: 404 });
+    }
+  }) as typeof fetch;
+  const go = (path: string) => navigated.push(path);
+  const render = (path: string) =>
+    root.render(
+      <AppShell
+        path={path}
+        principal={MEMBER}
+        apps={[]}
+        onNavigate={go}
+        onSignOut={() => {}}
+        themeControl={null}
+      >
+        <Screen path={path} onNavigate={go} />
+      </AppShell>,
+    );
+  const find = (label: string) =>
+    findNodes(host, (node) => node.getAttribute('aria-label') === label)[0];
+  const click = (node: FakeNode) => (reactProps(node).onClick as () => void)();
+  resetSessionsStore();
+  try {
+    await act(async () => render('/mate/sessions'));
+    expect(find('All sessions')?.getAttribute('aria-current')).toBe('page');
+    expect(host.textContent).toContain('Old automation');
+    expect(host.textContent).toContain('Slack · operator · Running');
+    const search = find('Search sessions');
+    expect(search).toBeDefined();
+    await act(async () => {
+      (reactProps(search!).onChange as (event: unknown) => void)({
+        target: { value: 'Slack' },
+      });
+    });
+    expect(host.textContent).not.toContain('Old automation');
+    expect(reads).toBe(0);
+    expect(find('Sandboxes')).toBeDefined();
+    await act(async () => click(find('Sandboxes')!));
+    expect(navigated).toEqual(['/mate/sandboxes']);
+
+    await act(async () => render('/mate/sandboxes'));
+    expect(find('Sandboxes')?.getAttribute('aria-current')).toBe('page');
+    expect(host.textContent).toContain('2 ready · 1 not ready');
+    expect(host.textContent).toContain('Warm spare');
+    const inventory = find('Mate sandboxes')!;
+    const buttons = findNodes(inventory, (node) => node.tagName === 'BUTTON');
+    expect(buttons.map((node) => node.textContent)).toEqual(['Slack deploy']);
+    await act(async () => click(buttons[0]!));
+    expect(navigated.at(-1)).toBe(`/mate/${encodeURIComponent(slack.id)}`);
+
+    admin = false;
+    await act(async () => root.render(null));
+    resetSessionsStore();
+    await act(async () => render('/mate/sandboxes'));
+    expect(find('Sandboxes')).toBeUndefined();
+    expect(host.textContent).toContain('Mate admin access required');
+    expect(host.textContent).not.toContain('mate-private');
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore();
+    globalThis.fetch = realFetch;
+    dom.restore();
+  }
+});
 
 describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the same sidebar', () => {
   test('toggles desktop sidebar and opens mobile sheet on narrow viewports', async () => {

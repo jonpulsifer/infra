@@ -26,7 +26,7 @@ import {
   sandboxManifest,
   shapeKey,
 } from '../src/sandbox-shape.ts';
-import { sandboxLabels, sandboxName } from '../src/sandboxes.ts';
+import { SPARE_LABEL, sandboxLabels, sandboxName } from '../src/sandboxes.ts';
 import type { ThreadRef } from '../src/surface.ts';
 import {
   begin,
@@ -164,6 +164,55 @@ function withoutHands(labels: Record<string, string>): Record<string, string> {
   delete copy['lolwtf.ca/hands'];
   return copy;
 }
+
+test('lists only live Mate sandboxes, with readiness and session assignment', async () => {
+  const r = rig();
+  const web: ThreadRef = {
+    surface: 'web',
+    channelId: 'web',
+    id: '21f21257-7641-478a-9300-f9527f526d2c',
+  };
+  const slack: ThreadRef = {
+    surface: 'slack',
+    channelId: 'CSLACK',
+    id: '1234567890.123456',
+  };
+  const labels = sandboxLabels(THREAD, GUILD, OPERATOR);
+  await plant(r, 'assigned-web', sandboxLabels(web, GUILD, OPERATOR));
+  await plant(r, 'assigned-slack', sandboxLabels(slack, GUILD, INVESTIGATOR));
+  await plant(r, 'warm-spare', { ...labels, [SPARE_LABEL]: 'true' });
+  await plant(r, 'being-deleted', labels);
+  await plant(r, 'condemned', { ...labels, [SPARE_LABEL]: 'condemned' });
+  await plant(r, 'other-guild', sandboxLabels(THREAD, 'other-guild', OPERATOR));
+  r.fake.markReady('assigned-web');
+  r.fake.markReady('assigned-slack');
+  r.fake.markNotReady('warm-spare');
+  r.fake.terminating('being-deleted');
+
+  expect(await r.hands.inventory()).toEqual([
+    {
+      name: 'assigned-web',
+      threadId: web.id,
+      profile: OPERATOR.id,
+      runtime: 'runc',
+      ready: true,
+    },
+    {
+      name: 'assigned-slack',
+      threadId: `slack:${slack.channelId}:${slack.id}`,
+      profile: INVESTIGATOR.id,
+      runtime: 'runc',
+      ready: true,
+    },
+    {
+      name: 'warm-spare',
+      threadId: null,
+      profile: OPERATOR.id,
+      runtime: 'runc',
+      ready: false,
+    },
+  ]);
+});
 
 describe('the manifest', () => {
   test('is the sandbox a thread gets, labelled with the hands it speaks', async () => {
