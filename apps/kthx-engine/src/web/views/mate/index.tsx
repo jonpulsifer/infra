@@ -890,12 +890,13 @@ function MateWorkspace({
         >
           {!current ? (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-              <div className="contents max-sm:hidden">
-                <Roflcopter hover />
-              </div>
-              <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 py-5 sm:justify-center sm:px-6 sm:py-8">
+              <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center px-3 py-5 sm:justify-center sm:px-6 sm:py-8">
+                <div className="mb-4 hidden sm:block">
+                  <Roflcopter hover />
+                </div>
                 <Wordmark
                   setting="hero"
+                  word="CREW"
                   className="text-xl sm:text-[clamp(28px,4vw,42px)]"
                 />
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">

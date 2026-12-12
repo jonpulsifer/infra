@@ -485,7 +485,7 @@ describe('MateScreen mounted interactions', () => {
     });
 
     expect(host.textContent).toContain('___^___ _');
-    expect(host.textContent).toContain('----------/');
+    expect(host.textContent).toContain('----------/CREW_');
     expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
     expect(host.textContent).toContain('7/400 turns today');
     expect(host.textContent).not.toContain('Check cluster health');
