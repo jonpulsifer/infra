@@ -16,6 +16,7 @@ import {
   mergeMessages,
   parseEvent,
   reduce,
+  runningModel,
 } from '../../src/web/views/mate/lib/events.ts';
 import {
   classifyReference,
@@ -64,6 +65,14 @@ describe('mate event stream reducer', () => {
       { id: 't1', title: 'bash', state: 'complete' },
     ]);
     expect(view.turn?.steps).toEqual(['Model: gpt-5']);
+    expect(runningModel(view)).toBe('gpt-5');
+    const fallback = reduce(view, {
+      type: 'step',
+      text: 'Model: opencode-go/qwen3.8-max',
+    });
+    expect(
+      runningModel(reduce(fallback, { type: 'step', text: 'another step' })),
+    ).toBe('opencode-go/qwen3.8-max');
 
     view = reduce(view, {
       type: 'final',
@@ -391,6 +400,11 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
+    const modelBtn = findByAria(host, 'Model');
+    expect(modelBtn).not.toBeNull();
+    expect(modelBtn?.getAttribute('disabled')).toBeNull();
+    expect(host.textContent).toContain('Picker sets the next reply');
+
     const stopBtn = findByAria(host, 'Stop');
     expect(stopBtn).not.toBeNull();
     const propKey = stopBtn
@@ -431,6 +445,8 @@ describe('MateScreen mounted interactions', () => {
           },
           profiles: ['operator', 'builder'],
           models: ['gpt-5', 'claude-4'],
+          profileModels: { operator: 'gpt-5' },
+          defaultModel: 'claude-4',
           turnsToday: 7,
           dailyTurns: 400,
         });
@@ -489,7 +505,7 @@ describe('MateScreen mounted interactions', () => {
     };
 
     expect(findByAria(host, 'Profile')).not.toBeNull();
-    expect(findByAria(host, 'Model')).not.toBeNull();
+    expect(findByAria(host, 'Model')?.textContent).toBe('claude-4');
     expect(findByAria(host, 'Space')).not.toBeNull();
 
     await act(async () => {

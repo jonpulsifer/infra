@@ -180,6 +180,7 @@ export type Me = {
   defaultVoice?: string | null;
   models?: string[];
   modelEfforts?: Record<string, string[]>;
+  defaultModel?: string | null;
   profileModels?: Record<string, string>;
   turnsToday?: number;
   dailyTurns?: number | null;

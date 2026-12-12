@@ -13,6 +13,7 @@ import {
   chatgptModel,
   createModelSetup,
   MODEL_KEY_ENV,
+  pickerModels,
   profileModel,
   webModels,
 } from '../src/model.ts';
@@ -329,6 +330,38 @@ describe('createModelSetup', () => {
       if (saved === undefined) delete process.env[MODEL_KEY_ENV];
       else process.env[MODEL_KEY_ENV] = saved;
     }
+  });
+});
+
+describe('pickerModels', () => {
+  test('offers the curated OpenCode Go models and every ChatGPT model, and leaves the rest out', () => {
+    const made = setup();
+    const choices = pickerModels(made);
+    const all = webModels(made);
+    expect(choices).toContain(SPEC);
+    expect(choices).toContain('opencode-go/deepseek-v4.1-flash');
+    expect(choices).toContain(CODEX);
+    expect(choices).not.toContain('opencode-go/kimi-k3');
+    expect(choices).not.toContain('opencode-go/gemini-decision-1');
+    for (const choice of all.filter((one) =>
+      one.startsWith(`${CHATGPT_PROVIDER}/`),
+    )) {
+      expect(choices).toContain(choice);
+    }
+    for (const choice of choices) expect(all).toContain(choice);
+    expect(new Set(choices).size).toBe(choices.length);
+  });
+
+  test('names the chat and fallback models the deployment configures', () => {
+    const made = setup({ spec: CODEX, fallbackSpec: 'opencode-go/kimi-k3' });
+    const choices = pickerModels(
+      made,
+      'opencode-go/hy4',
+      'opencode-go/kimi-k3',
+    );
+    expect(choices).toContain('opencode-go/hy4');
+    expect(choices).toContain('opencode-go/kimi-k3');
+    expect(choices).toContain(CODEX);
   });
 });
 

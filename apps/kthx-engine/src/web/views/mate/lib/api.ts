@@ -72,6 +72,11 @@ const messages = (list: unknown): Message[] =>
 
 export const api = {
   me: () => call<Me>('/api/mate/me'),
+  setDefaultModel: (model: string | null) =>
+    call<{ defaultModel: string | null }>('/api/mate/me/model', {
+      method: 'PUT',
+      body: { model },
+    }),
   discordVoice: async (): Promise<DiscordVoice> => {
     const body = await call<Partial<DiscordVoice>>('/api/mate/discord/voice');
     return {
