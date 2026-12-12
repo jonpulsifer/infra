@@ -600,7 +600,14 @@ function AppSidebarContents({
             <span className="sr-only">{FOOTER_SETTINGS.label}</span>
           </SidebarMenuButton>
           {collapsed ? null : themeControl}
-          {!collapsed && version && <span className="ml-auto truncate font-mono text-xs text-muted-foreground" title={`${PRODUCT_NAME} ${version}`}>{version}</span>}
+          {!collapsed && version && (
+            <span
+              className="ml-auto truncate font-mono text-xs text-muted-foreground"
+              title={`${PRODUCT_NAME} ${version}`}
+            >
+              {version}
+            </span>
+          )}
         </div>
         <AccountMenu
           principal={principal}
@@ -715,7 +722,12 @@ export function AppShell({
       </Sidebar>
 
       <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
-        <header className={cn(isChat && 'md:hidden', 'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5')}>
+        <header
+          className={cn(
+            isChat && 'md:hidden',
+            'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5',
+          )}
+        >
           <SidebarTrigger className="md:hidden" />
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />

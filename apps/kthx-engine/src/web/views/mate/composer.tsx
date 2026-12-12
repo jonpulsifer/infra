@@ -326,13 +326,37 @@ export function Composer({
               aria-label="Message mode"
               className="relative ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
             >
-              <span aria-hidden="true" className={cn('pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform', canDrive && sendKind === 'note' && 'translate-x-full')} />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform',
+                  canDrive && sendKind === 'note' && 'translate-x-full',
+                )}
+              />
               {canDrive && (
-                <Button type="button" size="icon-sm" variant="ghost" className="relative size-8" aria-label="Ask Mate" title="Ask Mate" aria-pressed={sendKind !== 'note'} onClick={() => onSendKindChange('prompt')}>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="relative size-8"
+                  aria-label="Ask Mate"
+                  title="Ask Mate"
+                  aria-pressed={sendKind !== 'note'}
+                  onClick={() => onSendKindChange('prompt')}
+                >
                   <Bot aria-hidden="true" />
                 </Button>
               )}
-              <Button type="button" size="icon-sm" variant="ghost" className="relative size-8" aria-label="Post human note" title="Post human note" aria-pressed={sendKind === 'note'} onClick={() => onSendKindChange('note')}>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="relative size-8"
+                aria-label="Post human note"
+                title="Post human note"
+                aria-pressed={sendKind === 'note'}
+                onClick={() => onSendKindChange('note')}
+              >
                 <House aria-hidden="true" />
               </Button>
             </div>

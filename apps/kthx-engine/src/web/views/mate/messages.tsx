@@ -395,7 +395,9 @@ function UserBubble({
       <MessageContent from="user">
         {((showAuthor && speaker) || isNote) && (
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            {showAuthor && speaker && <span className="font-semibold text-foreground">{speaker}</span>}
+            {showAuthor && speaker && (
+              <span className="font-semibold text-foreground">{speaker}</span>
+            )}
             {isNote && <Badge tone="idle">Note</Badge>}
           </div>
         )}
@@ -619,7 +621,12 @@ export function MessageList({
               <UserBubble
                 message={message}
                 threadId={threadId}
-                showAuthor={(message.authorId ?? message.author) !== viewerId && (shared || Boolean(message.authorName) || message.kind === 'note')}
+                showAuthor={
+                  (message.authorId ?? message.author) !== viewerId &&
+                  (shared ||
+                    Boolean(message.authorName) ||
+                    message.kind === 'note')
+                }
               />
             </ConversationItem>
           );
