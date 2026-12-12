@@ -6,6 +6,7 @@ import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { SessionStreams } from '../src/session-stream.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
+import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
 import {
   BUS_IDLE_MS,
@@ -101,6 +102,7 @@ interface RigOptions {
   defaultVoice?: boolean;
   archive?: WebArchive;
   discordCalls?: MemoryWebStore;
+  topics?: ThreadTopics;
   models?: string[];
   modelEfforts?: { [model: string]: ('low' | 'high')[] };
   modelFor?: (profile: string) => string;
@@ -196,6 +198,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     ...(opts.archive ? { archive: opts.archive } : {}),
     ...(opts.discordVoice ? { discordVoice: opts.discordVoice } : {}),
     discordCalls: opts.discordCalls,
+    topics: opts.topics,
     clock,
     log,
     metrics,
@@ -1711,4 +1714,30 @@ describe('the web listener', () => {
       await listener.close();
     }
   });
+});
+
+test('queues a summary from the opening prompt without a thread-list read', async () => {
+  const rows = new MemoryThreadStore(clock);
+  const sampled = Promise.withResolvers<readonly string[]>();
+  const release = Promise.withResolvers<void>();
+  const topics = new ThreadTopics(
+    rows,
+    async (lines) => {
+      sampled.resolve(lines);
+      await release.promise;
+      return { title: 'DNS incident', summary: 'Trace lookup failures.' };
+    },
+    new RecordingLog(),
+  );
+  const r = await rig({ rows, topics });
+  try {
+    const res = await r.call('/api/threads', {
+      body: { text: 'Investigate DNS' },
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()).thread.topicPending).toBe(true);
+    expect(await sampled.promise).toEqual(['Investigate DNS']);
+  } finally {
+    release.resolve();
+  }
 });
