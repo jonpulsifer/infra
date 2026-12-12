@@ -188,7 +188,7 @@ describe('createModelSetup', () => {
   test('a fallback with the smaller context window is warned of, since compaction follows the primary', () => {
     const made = setup({
       spec: CODEX,
-      fallbackSpec: 'opencode-go/kimi-k2.7-code',
+      fallbackSpec: 'opencode-go/iceman-contributor-free',
     });
     expect(
       made.log.of('the fallback model has the smaller context window'),
