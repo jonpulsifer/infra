@@ -120,7 +120,7 @@ function PinnedWidgetCard({
             onClick={() => onNavigate(matePath)}
             className="h-7 px-2 text-xs"
           >
-            Open in Mate
+            Open in Crew
           </Button>
           <a
             href={artifact.url}
@@ -275,7 +275,7 @@ export function HomeOpsSection({
               Home Ops Widgets
             </h2>
             <p className="text-xs text-muted-foreground">
-              Quick sites pinned from Mate for the household.
+              Quick sites pinned from Crew for the household.
             </p>
           </div>
           <Button
@@ -295,7 +295,7 @@ export function HomeOpsSection({
             }
           >
             <Sparkles aria-hidden="true" className="size-3.5" />
-            New widget in Mate
+            New widget in Crew
           </Button>
         </div>
 
@@ -306,7 +306,7 @@ export function HomeOpsSection({
             <div className="flex flex-col gap-1">
               <Eyebrow>No pinned widgets yet</Eyebrow>
               <p className="text-sm text-muted-foreground">
-                Ask Mate to build a household dashboard, chore board, or ops
+                Ask Crew to build a household dashboard, chore board, or ops
                 view and pin it here.
               </p>
             </div>
@@ -318,7 +318,7 @@ export function HomeOpsSection({
                 onNavigate('/mate?space=household&profile=builder')
               }
             >
-              Open Mate
+              Open Crew
             </Button>
           </div>
         ) : (
@@ -361,7 +361,7 @@ export function HomeOpsSection({
             onClick={() => onNavigate('/mate?space=ops&profile=operator')}
           >
             <Hash aria-hidden="true" className="size-3.5" />
-            Ask Mate in #ops
+            Ask Crew in #ops
           </Button>
         </div>
 
@@ -393,10 +393,10 @@ export function HomeOpsSection({
           </Collapsible>
         )}
         {opsError ? (
-          <p role="alert">Mate activity could not be loaded.</p>
+          <p role="alert">Crew activity could not be loaded.</p>
         ) : opsFeed.length === 0 ? (
           <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-            No active Mate threads, Custodian checks, or Nightly Dream runs yet.
+            No active Crew threads, Custodian checks, or Nightly Dream runs yet.
           </div>
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

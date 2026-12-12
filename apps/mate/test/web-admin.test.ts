@@ -15,7 +15,7 @@ import {
 import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
-import { WebSurface } from '../src/web.ts';
+import { WebChannel } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
@@ -299,8 +299,8 @@ describe('web admin API', () => {
       setVoiceTranscripts: (enabled) => {
         voiceTranscripts = enabled;
       },
-      custodianSurface: () => 'slack',
-      dreamsSurface: () => 'slack',
+      custodianChannel: () => 'slack',
+      dreamsChannel: () => 'slack',
     });
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
@@ -309,7 +309,7 @@ describe('web admin API', () => {
       script: (prompt) => [{ text: `heard: ${prompt}` }],
     });
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain,
       store: rows,
       clock,
@@ -322,21 +322,21 @@ describe('web admin API', () => {
       },
       metrics,
     });
-    const surface = new WebSurface({
+    const channel = new WebChannel({
       people,
       store: messages,
       clock,
       log,
       busy: (id) => busy(threads, id),
     });
-    await threads.add(surface);
+    await threads.add(channel);
     const api = new WebApi({
       threads,
       rows,
       messages,
       admin,
       sandboxInventory: options.sandboxInventory,
-      surface,
+      channel,
       people,
       trustedProxies: LOCAL,
       fallback: () => setup.router?.status().now.route === 'fallback',
@@ -383,7 +383,7 @@ describe('web admin API', () => {
     };
   }
 
-  test('restricts the live sandbox inventory to Mate admins', async () => {
+  test('restricts the live sandbox inventory to Crew admins', async () => {
     const sandboxes = [
       {
         name: 'warm-spare',
@@ -830,7 +830,7 @@ describe('automation enabled gates', () => {
           return true;
         },
       },
-      channel: 'C1',
+      chat: 'C1',
       owner: 'U1',
       enabled: () => settings.get().custodianEnabled,
       log,

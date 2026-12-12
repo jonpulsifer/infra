@@ -1,4 +1,16 @@
 import type {
+  Canvas,
+  Channel,
+  ChannelName,
+  HistoryMessage,
+  HistoryQuery,
+  Inbound,
+  Notice,
+  Outcome,
+  ThreadRef,
+  ToolCall,
+} from '../src/channel.ts';
+import type {
   SessionStatus,
   SlackApi,
   SlackBlock,
@@ -7,18 +19,6 @@ import type {
   StreamStart,
 } from '../src/slack.ts';
 import type { SocketLike } from '../src/socket.ts';
-import type {
-  Canvas,
-  HistoryMessage,
-  HistoryQuery,
-  Inbound,
-  Notice,
-  Outcome,
-  Surface,
-  SurfaceName,
-  ThreadRef,
-  ToolCall,
-} from '../src/surface.ts';
 
 export interface Frame {
   text: string;
@@ -76,30 +76,30 @@ export type NoticeCall =
 
 class FakeNotice implements Notice {
   constructor(
-    private readonly surface: FakeSurface,
+    private readonly channel: FakeChannel,
     private readonly threadId: string,
   ) {}
 
   private id: string | null = null;
 
   async say(text: string): Promise<void> {
-    if (this.surface.failNotice) throw this.surface.failNotice;
-    this.surface.notices.push(text);
-    const held = this.id && this.surface.find(this.id);
+    if (this.channel.failNotice) throw this.channel.failNotice;
+    this.channel.notices.push(text);
+    const held = this.id && this.channel.find(this.id);
     if (held) {
       held.content = text;
-      this.surface.noticeCalls.push({ call: 'edit', id: held.id, text });
+      this.channel.noticeCalls.push({ call: 'edit', id: held.id, text });
       return;
     }
-    const id = this.surface.say(
+    const id = this.channel.say(
       this.threadId,
       text,
-      this.surface.me,
+      this.channel.me,
       'mate',
       true,
     );
     this.id = id;
-    this.surface.noticeCalls.push({ call: 'post', id, text });
+    this.channel.noticeCalls.push({ call: 'post', id, text });
   }
 
   async done(text: string | null): Promise<void> {
@@ -107,17 +107,17 @@ class FakeNotice implements Notice {
       await this.say(text);
       return;
     }
-    if (this.surface.failNotice) throw this.surface.failNotice;
+    if (this.channel.failNotice) throw this.channel.failNotice;
     const id = this.id;
     this.id = null;
     if (!id) return;
-    this.surface.remove(id);
-    this.surface.noticeCalls.push({ call: 'remove', id });
+    this.channel.remove(id);
+    this.channel.noticeCalls.push({ call: 'remove', id });
   }
 }
 
-export class FakeSurface implements Surface {
-  readonly name: SurfaceName = 'slack';
+export class FakeChannel implements Channel {
+  readonly name: ChannelName = 'slack';
   readonly canvases = new Map<string, FakeCanvas>();
   readonly posted: Posted[] = [];
   readonly opened: { channelId: string; messageId: string; title: string }[] =
@@ -139,31 +139,31 @@ export class FakeSurface implements Surface {
 
   async openThread(message: Inbound, title: string): Promise<ThreadRef> {
     this.opened.push({
-      channelId: message.channelId,
+      channelId: message.chat,
       messageId: message.id,
       title,
     });
     return {
-      surface: this.name,
-      channelId: message.channelId,
-      id: message.threadId ?? message.id,
+      channel: this.name,
+      chat: message.chat,
+      thread: message.threadId ?? message.id,
     };
   }
 
   async post(thread: ThreadRef, text: string): Promise<void> {
-    this.say(thread.id, text, this.me, 'mate', true);
+    this.say(thread.thread, text, this.me, 'mate', true);
   }
 
   async whisper(thread: ThreadRef, userId: string, text: string) {
     if (this.failWhisper) throw this.failWhisper;
-    this.whispers.push({ channelId: thread.channelId, userId, text });
+    this.whispers.push({ channelId: thread.chat, userId, text });
   }
 
   async history(
     thread: ThreadRef,
     query: HistoryQuery,
   ): Promise<HistoryMessage[]> {
-    const all = this.posted.filter((m) => m.threadId === thread.id);
+    const all = this.posted.filter((m) => m.threadId === thread.thread);
     const end = query.before
       ? all.findIndex((m) => m.id === query.before)
       : all.length;
@@ -174,11 +174,11 @@ export class FakeSurface implements Surface {
   }
 
   async settle(thread: ThreadRef): Promise<void> {
-    this.settled.push(thread.id);
+    this.settled.push(thread.thread);
   }
 
   notice(thread: ThreadRef): Notice {
-    return new FakeNotice(this, thread.id);
+    return new FakeNotice(this, thread.thread);
   }
 
   find(id: string): Posted | undefined {
@@ -193,7 +193,7 @@ export class FakeSurface implements Surface {
   canvas(thread: ThreadRef, asker: string): Canvas {
     this.askers.push(asker);
     const canvas = new FakeCanvas();
-    this.canvases.set(thread.id, canvas);
+    this.canvases.set(thread.thread, canvas);
     return canvas;
   }
 

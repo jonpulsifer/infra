@@ -1,3 +1,16 @@
+import {
+  type Canvas,
+  type Channel,
+  type HistoryMessage,
+  type HistoryQuery,
+  type Inbound,
+  type Notice,
+  type Outcome,
+  type Person,
+  type ThreadRef,
+  type ToolCall,
+  threadKey,
+} from './channel.ts';
 import type { Clock } from './clock.ts';
 import { type Log, plain } from './log.ts';
 import { type People, WEB_ME } from './people.ts';
@@ -11,19 +24,6 @@ import {
   type WebEvent,
   type WebEventName,
 } from './session-stream.ts';
-import {
-  type Canvas,
-  type HistoryMessage,
-  type HistoryQuery,
-  type Inbound,
-  type Notice,
-  type Outcome,
-  type Person,
-  type Surface,
-  type ThreadRef,
-  type ToolCall,
-  threadKey,
-} from './surface.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export {
@@ -38,7 +38,7 @@ export {
 export const WEB_CHANNEL = 'web';
 
 export function webRef(id: string): ThreadRef {
-  return { surface: 'web', channelId: WEB_CHANNEL, id };
+  return { channel: 'web', chat: WEB_CHANNEL, thread: id };
 }
 
 export interface PresenceParticipant {
@@ -55,7 +55,7 @@ export interface PresenceSnapshot {
   }[];
 }
 
-export interface WebSurfaceDeps {
+export interface WebChannelDeps {
   readonly people: People;
   readonly store: WebStore;
   readonly clock: Clock;
@@ -64,7 +64,7 @@ export interface WebSurfaceDeps {
   busy?(threadId: string): boolean;
 }
 
-export class WebSurface implements Surface {
+export class WebChannel implements Channel {
   readonly name = 'web' as const;
   readonly me = WEB_ME;
   readonly allowedUserIds: ReadonlySet<string>;
@@ -82,7 +82,7 @@ export class WebSurface implements Surface {
     Map<string, { name: string; until: number }>
   >();
 
-  constructor(private readonly deps: WebSurfaceDeps) {
+  constructor(private readonly deps: WebChannelDeps) {
     this.allowedUserIds = deps.people.ids;
     this.streams =
       deps.streams ??
@@ -207,7 +207,7 @@ export class WebSurface implements Surface {
   }
 
   async post(thread: ThreadRef, text: string): Promise<void> {
-    await this.store(thread.id, { role: 'notice', author: WEB_ME, text });
+    await this.store(thread.thread, { role: 'notice', author: WEB_ME, text });
   }
 
   notice(thread: ThreadRef): Notice {
@@ -225,7 +225,7 @@ export class WebSurface implements Surface {
     thread: ThreadRef,
     query: HistoryQuery,
   ): Promise<HistoryMessage[]> {
-    const page = await this.deps.store.page(thread.id, query);
+    const page = await this.deps.store.page(thread.thread, query);
     return page.map((message) => {
       const mine = message.role !== 'user';
       return {
@@ -243,7 +243,7 @@ export class WebSurface implements Surface {
   }
 
   canvas(thread: ThreadRef): Canvas {
-    return new WebCanvas(this, thread.id, this.deps.log);
+    return new WebCanvas(this, thread.thread, this.deps.log);
   }
 }
 
@@ -254,7 +254,7 @@ class WebCanvas implements Canvas {
   private worked = false;
 
   constructor(
-    private readonly surface: WebSurface,
+    private readonly channel: WebChannel,
     private readonly threadId: string,
     private readonly log: Log,
   ) {
@@ -264,16 +264,16 @@ class WebCanvas implements Canvas {
   async working(): Promise<void> {
     if (this.worked) return;
     this.worked = true;
-    this.surface.streams.working(this.key);
+    this.channel.streams.working(this.key);
   }
 
   async live(text: string, status: string | null): Promise<void> {
-    this.surface.streams.liveUpdate(this.key, text, status);
+    this.channel.streams.liveUpdate(this.key, text, status);
   }
 
   async tool(call: ToolCall): Promise<void> {
     this.tools.set(call.id, call);
-    this.surface.streams.tool(this.key, call);
+    this.channel.streams.tool(this.key, call);
   }
 
   async model(model: string): Promise<void> {
@@ -282,12 +282,12 @@ class WebCanvas implements Canvas {
 
   async step(text: string): Promise<void> {
     this.steps.push(text);
-    this.surface.streams.step(this.key, text);
+    this.channel.streams.step(this.key, text);
   }
 
   async final(text: string, outcome: Outcome): Promise<void> {
     try {
-      await this.surface.store(
+      await this.channel.store(
         this.threadId,
         {
           role: 'assistant',

@@ -1,7 +1,7 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
+import type { MessageRef, ThreadRef } from './channel.ts';
 import type { TeardownReason } from './lease.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
-import type { MessageRef, ThreadRef } from './surface.ts';
 import type { ThreadRow } from './thread-store.ts';
 
 export interface InterruptedRun {

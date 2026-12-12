@@ -23,8 +23,8 @@ Use this runbook to move a cluster from NixOS to Talos Linux with a fresh etcd a
 - Set `SOPS_AGE_KEY_FILE` to the operator key, as [Manage SOPS secrets](manage-sops-secrets.md) describes.
 - You need write access to objects in the `homelab-ng` state bucket.
 - On folly, the `monitoring-crds` Flux Kustomization must be ready: `flux --context folly get kustomization monitoring-crds -n flux-system`.
-- `clusters/offsite/apps/atlantis/kubeconfig-hook.sh` and Rowbutt must read the CA only from `clusters/<site>/config/kubernetes-ca.pem`, not `terraform/pki/certs/`.
-- On folly, `MATE_SANDBOX_LAB_JUMP` in `clusters/offsite/apps/mate/deployment.yaml` on `main` must not name a folly node, and that change must be deployed. A Talos node runs no sshd, so Rowbutt loses its the Anchor network SSH when that node leaves NixOS.
+- `clusters/offsite/apps/atlantis/kubeconfig-hook.sh` and Crew must read the CA only from `clusters/<site>/config/kubernetes-ca.pem`, not `terraform/pki/certs/`.
+- On folly, `MATE_SANDBOX_LAB_JUMP` in `clusters/offsite/apps/mate/deployment.yaml` on `main` must not name a folly node, and that change must be deployed. A Talos node runs no sshd, so Crew loses its the Anchor network SSH when that node leaves NixOS.
 - If your machine takes the Connector's routes, route both ranges through the local LAN, or run `tailscale set --accept-routes=false`.
 - Open the cutover pull request as a draft: the Talos root, the Talos values in `clusters/<site>/networking/cilium/helm-release.yaml` and `clusters/<site>/config/cluster-settings.yaml`, and a new `serverName` for each CloudNativePG `Cluster`.
 
@@ -131,7 +131,7 @@ A node that joins after the rebuild takes the same path: a pull request that nam
 | --- | --- | --- |
 | The plan fails with `Create the talos-<site>-secrets Secure Note`. | `secrets_item_uuid` is the placeholder. | Make the bundle. |
 | A local `tofu apply` fails with `Error acquiring the state lock`. | An Atlantis plan holds the lock. | Wait for the plan comment, then apply again. If no plan runs, do [Release a stale state lock](release-a-stale-state-lock.md). |
-| Atlantis, Rowbutt or the kthx engine fails TLS to the API server. | `kubernetes-ca.pem` holds the old CA, or a pull request predates it. | Pin the new CA, as [Make a Talos secrets bundle](make-a-talos-secrets-bundle.md#pin-the-new-ca) describes, or rebase the pull request. |
+| Atlantis, Crew or the kthx engine fails TLS to the API server. | `kubernetes-ca.pem` holds the old CA, or a pull request predates it. | Pin the new CA, as [Make a Talos secrets bundle](make-a-talos-secrets-bundle.md#pin-the-new-ca) describes, or rebase the pull request. |
 
 ## Related
 

@@ -4,9 +4,9 @@ import type {
 } from '@earendil-works/pi-durable';
 import type { SQL } from 'bun';
 import { Type } from 'typebox';
+import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
 import { type Log, plain } from './log.ts';
-import { type ThreadRef, threadKey } from './surface.ts';
 
 export const WAKE_TOOL = 'wake';
 export const WAKE_INTERVAL_MS = 60_000;
@@ -64,7 +64,7 @@ export class PostgresWakeStore implements WakeStore {
     const { key, ref, asker, note, dueAt, pr, createdAt } = wake;
     await this.sql`INSERT INTO mate_wakes
         (key, surface, channel_id, thread_id, asker, note, due_at, pr, created_at)
-      VALUES (${key}, ${ref.surface}, ${ref.channelId}, ${ref.id}, ${asker},
+      VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, ${asker},
         ${note}, ${dueAt}, ${pr}, ${createdAt})
       ON CONFLICT (key) DO UPDATE SET asker = EXCLUDED.asker,
         note = EXCLUDED.note, due_at = EXCLUDED.due_at, pr = EXCLUDED.pr,
@@ -77,9 +77,9 @@ export class PostgresWakeStore implements WakeStore {
     return rows.map((row) => ({
       key: row.key,
       ref: {
-        surface: row.surface as ThreadRef['surface'],
-        channelId: row.channel_id,
-        id: row.thread_id,
+        channel: row.surface as ThreadRef['channel'],
+        chat: row.channel_id,
+        thread: row.thread_id,
       },
       asker: row.asker,
       note: row.note,
@@ -237,7 +237,7 @@ export class Wakes {
     }
     if (pr !== null && !pulls) {
       throw new WakeRefused(
-        'mate has no GitHub App, so it cannot watch a pull request',
+        'Crew has no GitHub App, so it cannot watch a pull request',
       );
     }
     const note = request.note.trim().slice(0, NOTE_LIMIT);
@@ -264,7 +264,7 @@ export class Wakes {
       return had;
     } catch (error) {
       this.deps.log.warn('a wake could not be cancelled', {
-        threadId: ref.id,
+        threadId: ref.thread,
         error: plain(error),
       });
       return false;
@@ -291,7 +291,7 @@ export class Wakes {
         if (this.stopped) break;
         await this.consider(wake).catch((error: unknown) =>
           this.deps.log.warn('a wake could not be fired; retrying', {
-            threadId: wake.ref.id,
+            threadId: wake.ref.thread,
             error: plain(error),
           }),
         );
@@ -336,7 +336,7 @@ export class Wakes {
       );
     } catch (error) {
       this.deps.log.warn('a pull request could not be read for a wake', {
-        threadId: wake.ref.id,
+        threadId: wake.ref.thread,
         pr: wake.pr,
         error: plain(error),
       });
@@ -354,14 +354,14 @@ export class Wakes {
       woke = await target.wake({ ref: wake.ref, asker: wake.asker, text });
     } catch (error) {
       log.warn('a wake could not continue its thread; keeping it', {
-        threadId: wake.ref.id,
+        threadId: wake.ref.thread,
         error: plain(error),
       });
       await store.put(wake);
       return;
     }
     log.info(woke ? 'a wake fired' : 'a wake found no thread to continue', {
-      threadId: wake.ref.id,
+      threadId: wake.ref.thread,
       pr: wake.pr,
       lateMs: wake.pr === null ? this.clock.now() - wake.dueAt : null,
     });
@@ -394,7 +394,7 @@ const WAKE_PARAMETERS = Type.Object({
     Type.Integer({
       minimum: 1,
       description:
-        "A pull request number in the checked-out repository. mate wakes the thread once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. It does not read Atlantis's status.",
+        "A pull request number in the checked-out repository. Crew wakes the thread once the PR is merged or closed, or every GitHub Actions run on its head has finished, or at the deadline. It does not read Atlantis's status.",
     }),
   ),
   cancel: Type.Optional(

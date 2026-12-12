@@ -1,5 +1,5 @@
+import type { HistoryMessage } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
-import type { HistoryMessage } from './surface.ts';
 import type { ThreadRow } from './thread-store.ts';
 import type { WebMessage } from './web-store.ts';
 
@@ -49,13 +49,13 @@ export class OwnerArchive implements WebArchive {
   ) {}
 
   async owns(row: ThreadRow, personId: string): Promise<boolean> {
-    if (personId !== this.owner || row.ref.surface === 'web') return false;
+    if (personId !== this.owner || row.ref.channel === 'web') return false;
     const cacheKey = `${row.key}\0${personId}`;
     const cachedUntil = this.ownsCache.get(cacheKey);
     const now = this.clock.now();
     if (cachedUntil !== undefined && cachedUntil > now) return true;
-    const source = this.sources.get(row.ref.surface);
-    const identity = this.identities.get(row.ref.surface);
+    const source = this.sources.get(row.ref.channel);
+    const identity = this.identities.get(row.ref.channel);
     if (!source || !identity) return false;
     try {
       const ok = (await source.rootAuthor(row)) === identity;
@@ -88,15 +88,15 @@ export class OwnerArchive implements WebArchive {
   }
 
   private async sendPlatform(
-    surface: 'slack' | 'discord',
+    channel: 'slack' | 'discord',
     row: ThreadRow,
     personId: string,
     text: string,
   ): Promise<{ id: string; authorId: string } | null> {
-    const source = this.sources.get(surface);
-    const authorId = this.identities.get(surface);
+    const source = this.sources.get(channel);
+    const authorId = this.identities.get(channel);
     if (
-      row.ref.surface !== surface ||
+      row.ref.channel !== channel ||
       personId !== this.owner ||
       !source?.postFromWeb ||
       !authorId
@@ -111,8 +111,8 @@ export class OwnerArchive implements WebArchive {
     before: string | undefined,
     limit: number,
   ): Promise<{ messages: WebMessage[]; hasEarlier: boolean }> {
-    const source = this.sources.get(row.ref.surface);
-    const identity = this.identities.get(row.ref.surface);
+    const source = this.sources.get(row.ref.channel);
+    const identity = this.identities.get(row.ref.channel);
     if (!source || !identity) return { messages: [], hasEarlier: false };
     const selected: HistoryMessage[] = [];
     let cursor = before;
@@ -146,7 +146,7 @@ export class OwnerArchive implements WebArchive {
         steps: [],
         outcome: null,
         createdAt:
-          row.ref.surface === 'discord'
+          row.ref.channel === 'discord'
             ? new Date(
                 Number(BigInt(message.id) >> 22n) + 1_420_070_400_000,
               ).toISOString()
@@ -157,14 +157,14 @@ export class OwnerArchive implements WebArchive {
   }
 
   async title(row: ThreadRow): Promise<string> {
-    const source = this.sources.get(row.ref.surface);
-    if (!source) return row.ref.surface;
+    const source = this.sources.get(row.ref.channel);
+    if (!source) return row.ref.channel;
     if (source.title) return source.title(row);
     const messages = await source.messages(row, undefined, 100);
-    const identity = this.identities.get(row.ref.surface);
+    const identity = this.identities.get(row.ref.channel);
     const first = [...messages]
       .reverse()
       .find((message) => message.authorId === identity);
-    return first?.content.slice(0, 60) || `${row.ref.surface} conversation`;
+    return first?.content.slice(0, 60) || `${row.ref.channel} conversation`;
   }
 }

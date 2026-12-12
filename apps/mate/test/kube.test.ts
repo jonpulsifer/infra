@@ -255,7 +255,7 @@ describe('exec', () => {
             status: 'Failure',
             code: 403,
             message:
-              'pods "mate-1" is forbidden: User "system:serviceaccount:mate:mate" cannot get resource "pods/exec"',
+              'pods "mate-1" is forbidden: User "system:serviceaccount:Crew:mate" cannot get resource "pods/exec"',
           },
           { status: 403 },
         ),

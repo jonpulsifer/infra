@@ -21,7 +21,7 @@ File names are lowercase kebab-case. List every page in `docs/nav.yaml`, or the 
 
 | Page | File name | Title |
 | --- | --- | --- |
-| App | Its main directory under `apps/`, or its product name | The name people see (`mate.md` is Rowbutt) |
+| App | Its main directory under `apps/`, or its product name | The name people see (`mate.md` is Crew) |
 | Host | The host name | The host name |
 | Runbook | The title in kebab-case | An imperative verb first, as in Deploy a NixOS host |
 

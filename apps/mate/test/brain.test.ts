@@ -40,6 +40,7 @@ import {
   BrainUnavailable,
   TurnAbandoned,
 } from '../src/brain-port.ts';
+import { type ThreadRef, threadKey } from '../src/channel.ts';
 import { systemClock } from '../src/clock.ts';
 import { silentLog } from '../src/log.ts';
 import { LIMIT_FALLBACK } from '../src/notices.ts';
@@ -48,18 +49,17 @@ import type { RecallSource } from '../src/recall.ts';
 import { CHATGPT_PROVIDER, routeModels } from '../src/route.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import { POOL_OPTIONS, PostgresThreadStore } from '../src/store.ts';
-import { type ThreadRef, threadKey } from '../src/surface.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
-import { LocalHands, type LocalHandsOptions } from './local-hands.ts';
+import { LocalExecutor, type LocalExecutorOptions } from './local-executor.ts';
 import { stallingProxy } from './stall-proxy.ts';
 import { storedAgent, toolText, transcript } from './stored.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
 
 const database = withDatabase();
 const ctx = BACKGROUND_CONTEXT;
-const ASKER = { asker: 'u1', message: { channelId: 'c1', id: 'm1' } };
+const ASKER = { asker: 'u1', message: { chat: 'c1', id: 'm1' } };
 
 let root: string;
 beforeAll(() => {
@@ -142,9 +142,9 @@ let serial = 0;
 function thread(): ThreadRef {
   serial += 1;
   return {
-    surface: 'discord',
-    channelId: 'c1',
-    id: `brain-${Date.now()}-${serial}`,
+    channel: 'discord',
+    chat: 'c1',
+    thread: `brain-${Date.now()}-${serial}`,
   };
 }
 
@@ -205,7 +205,7 @@ function profilesFor(setup: ModelSetup): ReadonlyMap<string, BrainProfile> {
 
 interface Built {
   brain: PiBrain;
-  hands: LocalHands;
+  executor: LocalExecutor;
   store: PostgresThreadStore;
   log: RecordingLog;
   metrics: RecordingInstruments;
@@ -213,15 +213,15 @@ interface Built {
 
 function build(
   model: Faux,
-  opts: Omit<Partial<PiBrainDeps>, 'hands'> & {
-    hands?: LocalHandsOptions | LocalHands;
+  opts: Omit<Partial<PiBrainDeps>, 'executor'> & {
+    executor?: LocalExecutorOptions | LocalExecutor;
   } = {},
 ): Built {
   const { sql } = database();
-  const hands =
-    opts.hands instanceof LocalHands
-      ? opts.hands
-      : new LocalHands({ root, ...opts.hands });
+  const executor =
+    opts.executor instanceof LocalExecutor
+      ? opts.executor
+      : new LocalExecutor({ root, ...opts.executor });
   const store = new PostgresThreadStore(sql);
   const log = new RecordingLog();
   const metrics = new RecordingInstruments();
@@ -236,9 +236,9 @@ function build(
     metrics,
     retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
     ...opts,
-    hands,
+    executor,
   });
-  return { brain, hands, store, log, metrics };
+  return { brain, executor, store, log, metrics };
 }
 
 async function opened(built: Built, ref = thread(), profile = 'operator') {
@@ -274,8 +274,8 @@ describe('a turn', () => {
     const result = await built.brain.prompt(session, 'hi', sink, ASKER);
     expect(result.stopReason).toBe('end_turn');
     expect(sink.text).toBe('hello there');
-    expect(built.hands.acquisitions).toBe(0);
-    expect(built.hands.calls).toEqual([]);
+    expect(built.executor.acquisitions).toBe(0);
+    expect(built.executor.calls).toEqual([]);
     expect(result.firstTokenMs).toBeGreaterThanOrEqual(0);
   });
 
@@ -286,7 +286,7 @@ describe('a turn', () => {
       fauxAssistantMessage('the notes say hi'),
     );
     const built = build(model, {
-      hands: {
+      executor: {
         root,
         events: [
           { kind: 'step', step: 'creating' },
@@ -307,10 +307,10 @@ describe('a turn', () => {
     });
     expect(sink.cards.filter((card) => card.id === 'sandbox').at(-1)).toEqual({
       id: 'sandbox',
-      title: '🖥️ sandbox ready',
+      title: '🖥️ worker ready',
       state: 'complete',
     });
-    expect(built.hands.acquisitions).toBe(1);
+    expect(built.executor.acquisitions).toBe(1);
     expect(built.metrics.tools).toEqual([{ tool: 'bash', isError: false }]);
     await built.brain.release(row.ref, 'quiet');
     expect((await built.store.get(row.key))?.sandbox).toBeNull();
@@ -456,7 +456,7 @@ describe('opening a thread', () => {
     const model = faux('faux-new');
     model.script(fauxAssistantMessage('hello'));
     const built = build(model, { webModels: ['faux/faux-old'] });
-    const ref: ThreadRef = { ...thread(), surface: 'web' };
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
     await built.store.create(ref, 'operator', 'u1', 'faux/faux-old');
     const { session } = await opened(built, ref);
     const result = await built.brain.prompt(
@@ -473,7 +473,7 @@ describe('opening a thread', () => {
     const model = faux('faux-new');
     model.script(fauxAssistantMessage('one'), fauxAssistantMessage('two'));
     const built = build(model, { webModels: ['faux/faux-old'] });
-    const { session } = await opened(built, { ...thread(), surface: 'web' });
+    const { session } = await opened(built, { ...thread(), channel: 'web' });
     await built.brain.prompt(session, 'first', new Recorder(), {
       ...ASKER,
       model: 'faux/faux-old',
@@ -525,7 +525,7 @@ describe('opening a thread', () => {
     void dead.close();
   });
 
-  test("a session saved by an older mate is brought to today's model and thinking level", async () => {
+  test("a session saved by an older Crew is brought to today's model and thinking level", async () => {
     const old = faux('faux-old', 'off');
     old.script(fauxAssistantMessage('old'));
     const first = build(old);
@@ -677,7 +677,7 @@ describe('the turn timeout', () => {
     );
     expect(result.stopReason).toBe('error');
     expect(result.error).toBe('turn ran past 0.005 min');
-    expect(built.hands.log).toContain('exec-aborted');
+    expect(built.executor.log).toContain('exec-aborted');
   });
 
   test('a run that ignores the abort is closed after the grace, and the thread recovers once the close drains', async () => {
@@ -691,7 +691,7 @@ describe('the turn timeout', () => {
     );
     const built = build(model, {
       sessions,
-      hands: {
+      executor: {
         root,
         hold: (method) => (method === 'exec' ? exec.wait : null),
         holdPastAbort: true,
@@ -973,7 +973,7 @@ describe('a harness that faults', () => {
     );
     expect(first.stopReason).toBe('error');
     expect(first.error).toBe(
-      'mate lost its session state mid-turn: the connection to mate-db dropped',
+      'Crew lost its session state mid-turn: the connection to mate-db dropped',
     );
     expect(built.metrics.storeFailures).toContain('fault');
     expect(built.log.of('the harness faulted')[0]?.fields?.cause).toBe(
@@ -1168,7 +1168,7 @@ describe('a mate-db that stops answering', () => {
       const result = await running;
       expect(performance.now() - started).toBeLessThan(5_000);
       expect(result.stopReason).toBe('error');
-      expect(result.error).toContain('mate lost its session state mid-turn');
+      expect(result.error).toContain('Crew lost its session state mid-turn');
       expect(built.metrics.storeFailures).toContain('fault');
     } finally {
       proxy.stop();
@@ -1217,7 +1217,7 @@ describe('a restart mid-turn', () => {
       ),
     );
     const first = build(model, {
-      hands: {
+      executor: {
         root,
         hold: (method) => (method === 'openBinaryReader' ? held.wait : null),
       },
@@ -1231,14 +1231,14 @@ describe('a restart mid-turn', () => {
     );
     await until(() =>
       ['exec', 'openBinaryReader'].every((method) =>
-        first.hands.calls.some((call) => call.method === method),
+        first.executor.calls.some((call) => call.method === method),
       ),
     );
     const drawn = card.updates.length;
     await first.brain.abandon();
     expect(await outcome).toBeInstanceOf(TurnAbandoned);
     expect(card.updates.slice(drawn)).toEqual([]);
-    const log = first.hands.log;
+    const log = first.executor.log;
     expect(log.indexOf('exec-aborted')).toBeGreaterThanOrEqual(0);
     expect(log.indexOf('exec-aborted')).toBeLessThan(log.indexOf('abandon'));
     expect(log).not.toContain('finish');
@@ -1259,12 +1259,14 @@ describe('a restart mid-turn', () => {
       diagnostic:
         'The tool was interrupted and may have partially run. Check its effects before retrying.',
     });
-    expect(second.hands.log[0]).toBe('warm');
+    expect(second.executor.log[0]).toBe('warm');
     const said = await transcript(database().sql, row.sessionId);
     expect(toolText(said, 'c-bash')).toContain(INTERRUPTED);
     expect(toolText(said, 'c-read')).toContain('the notes');
     expect(
-      second.hands.calls.filter((call) => call.method === 'openBinaryReader'),
+      second.executor.calls.filter(
+        (call) => call.method === 'openBinaryReader',
+      ),
     ).toHaveLength(1);
     held.open();
   });
@@ -1275,7 +1277,7 @@ describe('a restart mid-turn', () => {
       const model = faux();
       model.script(tool('bash', { command: 'echo ran' }, 'c-cut'));
       const first = build(model, {
-        hands: {
+        executor: {
           root,
           hold: (method) => (method === 'exec' ? held.wait : null),
         },
@@ -1287,7 +1289,7 @@ describe('a restart mid-turn', () => {
           () => null,
           (error: unknown) => error,
         );
-      await until(() => first.hands.calls.some((c) => c.method === 'exec'));
+      await until(() => first.executor.calls.some((c) => c.method === 'exec'));
       await first.brain.abandon();
       expect(await outcome).toBeInstanceOf(TurnAbandoned);
 
@@ -1301,7 +1303,9 @@ describe('a restart mid-turn', () => {
       const result = await second.brain.prompt(reopened, 'again', sink, ASKER);
       expect(result.stopReason).toBe('end_turn');
       expect(sink.text).toBe('a fresh start');
-      expect(second.hands.calls.filter((c) => c.method === 'exec')).toEqual([]);
+      expect(second.executor.calls.filter((c) => c.method === 'exec')).toEqual(
+        [],
+      );
       expect(second.log.of('the run could not be aborted')).toEqual([]);
       held.open();
     });
@@ -1335,7 +1339,7 @@ describe('a restart mid-turn', () => {
         model.script(...steps);
       }
       const first = build(model, {
-        hands: {
+        executor: {
           root,
           hold: (method) =>
             point === 'tool start' && method === 'exec' ? held.wait : null,
@@ -1349,7 +1353,9 @@ describe('a restart mid-turn', () => {
         (error: unknown) => error,
       );
       if (point === 'tool start') {
-        await until(() => first.hands.calls.some((c) => c.method === 'exec'));
+        await until(() =>
+          first.executor.calls.some((c) => c.method === 'exec'),
+        );
       } else if (point === 'after the tool ended') {
         await until(() => sink.cards.some((card) => card.state === 'complete'));
         await Bun.sleep(20);
@@ -1474,7 +1480,7 @@ describe('putting threads away', () => {
     await built.brain.forget(ref);
     expect(await storageExists(sql, row.key)).toBe(false);
     expect(await storageExists(sql, `${row.key}~1`)).toBe(false);
-    expect(built.hands.released).toEqual([
+    expect(built.executor.released).toEqual([
       { key: threadKey(ref), reason: 'thread-deleted' },
     ]);
   });
@@ -1612,7 +1618,7 @@ describe('profiles', () => {
     expect(asked[0]?.tools).toEqual(BASE);
   });
 
-  test('an operator lists the recall tools when mate has a source, and a call reads a thread through it; a dreamer lists them and nothing bridged', async () => {
+  test('an operator lists the recall tools when Crew has a source, and a call reads a thread through it; a dreamer lists them and nothing bridged', async () => {
     const model = faux();
     const read: string[] = [];
     const recall: RecallSource = {
@@ -1660,11 +1666,11 @@ describe('profiles', () => {
     ]);
   });
 
-  test("each profile's prompt for the surface reaches pi, and the hands are made under the profile", async () => {
+  test('each channel prompt reaches pi and the executor uses the thread profile', async () => {
     const model = faux();
     const asked = seen(model);
     const built = build(model);
-    const slack: ThreadRef = { ...thread(), surface: 'slack' };
+    const slack: ThreadRef = { ...thread(), channel: 'slack' };
     const investigating = await opened(built, slack, 'investigator');
     await built.brain.prompt(
       investigating.session,
@@ -1678,7 +1684,7 @@ describe('profiles', () => {
       'You look on Slack.',
       'You help on Discord.',
     ]);
-    expect(built.hands.profiles).toEqual([
+    expect(built.executor.profiles).toEqual([
       { key: investigating.row.key, profile: 'investigator' },
       { key: operating.row.key, profile: 'operator' },
     ]);
@@ -1690,7 +1696,7 @@ describe('profiles', () => {
     const built = build(model, {
       personName: (id) => (id === 'jo' ? 'Jo' : undefined),
     });
-    const web: ThreadRef = { surface: 'web', channelId: 'web', id: 'w-1' };
+    const web: ThreadRef = { channel: 'web', chat: 'web', thread: 'w-1' };
     const row = await built.store.open(web, 'operator', 'jo');
     const session = await built.brain.open(row);
     await built.brain.prompt(session, 'hi', new Recorder(), ASKER);
@@ -1708,7 +1714,7 @@ describe('profiles', () => {
     await expect(built.brain.open(row)).rejects.toThrow(
       new BrainUnavailable('profile nope is not declared'),
     );
-    expect(built.hands.profiles).toEqual([]);
+    expect(built.executor.profiles).toEqual([]);
     expect(built.metrics.storeFailures).toEqual([]);
   });
 
@@ -1973,8 +1979,8 @@ describe('providerErrorKind', () => {
     ['GoUsageLimitError: available balance', 'limit'],
     ['401 Unauthorized', 'auth'],
     ['Provider is not configured: openai-codex', 'auth'],
-    ['mate is not signed in to ChatGPT', 'auth'],
-    ["mate's ChatGPT sign-in stopped working", 'auth'],
+    ['Crew is not signed in to ChatGPT', 'auth'],
+    ["Crew's ChatGPT sign-in stopped working", 'auth'],
     ['Request timed out', 'timeout'],
     ['model is not supported', 'other'],
     [
@@ -1982,7 +1988,7 @@ describe('providerErrorKind', () => {
       'timeout',
     ],
     [
-      "mate's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 500 server error",
+      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 500 server error",
       'other',
     ],
   ])('%p is %s', (message, kind) => {

@@ -1,6 +1,8 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import type { McpBridge } from './brain-inputs.ts';
+import type { Channel, ChannelListener, Inbound } from './channel.ts';
+import { threadKey } from './channel.ts';
 import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
@@ -38,8 +40,6 @@ import type {
 import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
-import type { Inbound, Surface, SurfaceListener } from './surface.ts';
-import { threadKey } from './surface.ts';
 import type {
   MemberStore,
   SpaceId,
@@ -53,7 +53,7 @@ import { cleanTopicText, type ThreadTopics } from './thread-topic.ts';
 import { ceilingRefusal, type ThreadState, utcDay } from './threads.ts';
 import { findVoiceById, type VoiceOption, voiceIdToOption } from './voices.ts';
 import type { RepoReader } from './wakes.ts';
-import { type WebEvent, WebSurface, webRef } from './web.ts';
+import { WebChannel, type WebEvent, webRef } from './web.ts';
 import { type AdminControl, AdminError } from './web-admin.ts';
 import type { WebArchive } from './web-archive.ts';
 import {
@@ -83,7 +83,7 @@ const BINARY_TYPE =
   /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-tar|x-7z-compressed)$/;
 
 export interface WebThreads {
-  add(surface: Surface): Promise<void>;
+  add(channel: Channel): Promise<void>;
   onMessage(message: Inbound): Promise<void>;
   onStop(key: string, userId: string, ack: () => Promise<void>): Promise<void>;
   stateOf(key: string): ThreadState | undefined;
@@ -124,7 +124,7 @@ export interface WebCore {
 }
 
 export interface WebApiDeps extends WebCore {
-  readonly surface: WebSurface;
+  readonly channel: WebChannel;
   readonly people: People;
   readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyTokenVerifier | null;
@@ -256,7 +256,7 @@ function decodeSegment(raw: string): string | null {
 
 export function title(text: string): string {
   const first = text.trim().split('\n')[0]?.trim() ?? '';
-  if (!first) return 'mate';
+  if (!first) return 'Crew';
   return first.length > TITLE_MAX ? `${first.slice(0, TITLE_MAX - 1)}…` : first;
 }
 
@@ -350,7 +350,7 @@ function frame(event: WebEvent): string {
     : `event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
-export function fromMate(request: Request): boolean {
+export function fromCrew(request: Request): boolean {
   const url = new URL(request.url);
   const expected =
     url.hostname === 'localhost' || url.hostname === '127.0.0.1'
@@ -415,8 +415,8 @@ export class WebApi {
     }
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
-    if (method !== 'GET' && method !== 'HEAD' && !fromMate(request))
-      return failed(403, 'a change must come from mate');
+    if (method !== 'GET' && method !== 'HEAD' && !fromCrew(request))
+      return failed(403, 'a change must come from Crew');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
       if (pathname === '/api/discord/voice' && method === 'GET') {
@@ -445,7 +445,7 @@ export class WebApi {
         if (!store) return failed(503, STORE_DOWN);
         if (method === 'GET') return json({ text: await store.read(who.id) });
         if (method === 'PUT') {
-          if (this.stopped) return failed(503, 'mate is restarting');
+          if (this.stopped) return failed(503, 'Crew is restarting');
           const body: unknown = await request.json().catch(() => null);
           const text =
             typeof body === 'object' &&
@@ -556,7 +556,7 @@ export class WebApi {
           return await this.page(row, new URL(request.url).searchParams);
         }
         if (action === 'messages' && method === 'POST') {
-          if (row.ref.surface === 'web') {
+          if (row.ref.channel === 'web') {
             return await this.reply(who, access, request);
           }
           if (!access.isCall) {
@@ -569,18 +569,18 @@ export class WebApi {
           if (!access.canDrive) {
             return failed(403, 'viewer access cannot stop turns');
           }
-          const surfaceUserId =
-            row.ref.surface === 'web'
+          const channelUserId =
+            row.ref.channel === 'web'
               ? who.id
-              : row.ref.surface === 'discord'
+              : row.ref.channel === 'discord'
                 ? who.discordId
                 : who.slackId;
-          if (!surfaceUserId) {
-            return failed(403, 'no linked account on this surface');
+          if (!channelUserId) {
+            return failed(403, 'no linked account on this channel');
           }
           await this.deps.threads.onStop(
             row.key,
-            surfaceUserId,
+            channelUserId,
             async () => {},
           );
           return json({}, 202);
@@ -589,7 +589,7 @@ export class WebApi {
           if (access.isCall) return failed(404, 'no such route');
           return await this.events(row, who, request);
         }
-        if (row.ref.surface !== 'web') {
+        if (row.ref.channel !== 'web') {
           return failed(404, 'no such route');
         }
         if (action === 'fork' && method === 'POST') {
@@ -597,7 +597,7 @@ export class WebApi {
         }
         if (action === 'typing' && method === 'POST') {
           const body = await this.body(request, TypingBody);
-          this.deps.surface.setTyping(row.ref.id, who, body.typing);
+          this.deps.channel.setTyping(row.ref.thread, who, body.typing);
           return json({ ok: true });
         }
       }
@@ -630,10 +630,10 @@ export class WebApi {
   ): Promise<Response> {
     const admin = this.deps.admin;
     if (!admin?.isAdmin(person)) {
-      return failed(403, 'this action requires a mate admin');
+      return failed(403, 'this action requires a Crew admin');
     }
     if (method !== 'GET' && this.stopped) {
-      return failed(503, 'mate is restarting');
+      return failed(503, 'Crew is restarting');
     }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
@@ -652,7 +652,7 @@ export class WebApi {
           error: plain(error),
         });
       }
-      return failed(503, 'sandbox inventory is unavailable');
+      return failed(503, 'worker inventory is unavailable');
     }
     if (pathname === '/api/admin/providers/openai-codex/login') {
       if (method === 'POST') {
@@ -719,7 +719,7 @@ export class WebApi {
       const person =
         (personId ? this.deps.people.get(personId) : undefined) ??
         (login ? this.deps.people.signedIn(login) : undefined);
-      if (!person) return failed(403, 'mate does not know this person');
+      if (!person) return failed(403, 'Crew does not know this person');
       return person;
     }
 
@@ -737,7 +737,7 @@ export class WebApi {
     const login = request.headers.get(LOGIN_HEADER)?.trim().toLowerCase();
     if (!login) return failed(403, 'no tailnet login came with the request');
     const person = this.deps.people.signedIn(login);
-    if (!person) return failed(403, 'mate does not know this tailnet login');
+    if (!person) return failed(403, 'Crew does not know this tailnet login');
     return person;
   }
 
@@ -822,7 +822,7 @@ export class WebApi {
     const role: ThreadMemberRole =
       !ceilingOk && rawRole !== 'owner' ? 'viewer' : rawRole;
     const canDrive =
-      row.ref.surface === 'web' &&
+      row.ref.channel === 'web' &&
       (role === 'owner' || role === 'editor') &&
       ceilingOk;
     return { row, role, canDrive };
@@ -910,7 +910,7 @@ export class WebApi {
 
   private async listWeb(person: PersonEntry): Promise<ThreadView[]> {
     const [allWeb, personMemberships] = await Promise.all([
-      this.deps.rows.list({ surface: 'web' }),
+      this.deps.rows.list({ channel: 'web' }),
       this.members.listThreadsForPerson(person.id),
     ]);
     const membershipByKey = new Map(
@@ -926,18 +926,20 @@ export class WebApi {
       if (access) accessible.push({ row, access });
     }
     const [firsts, counts, links] = await Promise.all([
-      this.deps.messages.firsts(accessible.map(({ row }) => row.ref.id)),
+      this.deps.messages.firsts(accessible.map(({ row }) => row.ref.thread)),
       this.members.countByThreads(accessible.map(({ row }) => row.key)),
-      this.deps.messages.pullLinks?.(accessible.map(({ row }) => row.ref.id)),
+      this.deps.messages.pullLinks?.(
+        accessible.map(({ row }) => row.ref.thread),
+      ),
     ]);
     return accessible.map(({ row, access }) => {
-      const first = firsts.get(row.ref.id) ?? '';
+      const first = firsts.get(row.ref.thread) ?? '';
       const pending = this.queueTopic(row, first, () =>
-        this.deps.messages.page(row.ref.id, { limit: 8 }),
+        this.deps.messages.page(row.ref.thread, { limit: 8 }),
       );
       return {
-        pullLinks: links?.get(row.ref.id),
-        ...this.pullStates(links?.get(row.ref.id) ?? [], person),
+        pullLinks: links?.get(row.ref.thread),
+        ...this.pullStates(links?.get(row.ref.thread) ?? [], person),
         ...this.view(row, first, pending, {
           role: access.role,
           canDrive: access.canDrive,
@@ -958,16 +960,16 @@ export class WebApi {
     }
     if (this.deps.discordCalls) {
       const calls = (
-        await this.deps.rows.list({ surface: 'discord', person: person.id })
+        await this.deps.rows.list({ channel: 'discord', person: person.id })
       ).filter((row) => isDiscordCall(row.ref));
       const titles = await this.deps.discordCalls.firsts(
-        calls.map((row) => row.ref.id),
+        calls.map((row) => row.ref.thread),
       );
       const store = this.deps.discordCalls;
       for (const row of calls) {
-        const first = titles.get(row.ref.id) ?? '';
+        const first = titles.get(row.ref.thread) ?? '';
         const pending = this.queueTopic(row, first, () =>
-          store.page(row.ref.id, { limit: 8 }),
+          store.page(row.ref.thread, { limit: 8 }),
         );
         views.push({
           ...this.view(row, first || 'Discord voice call', pending, {
@@ -985,7 +987,7 @@ export class WebApi {
       const candidates = others
         .filter(
           (row) =>
-            row.ref.surface !== 'web' &&
+            row.ref.channel !== 'web' &&
             !isDiscordCall(row.ref) &&
             this.profiles.get(row.profile)?.mode === 'interactive',
         )
@@ -995,7 +997,7 @@ export class WebApi {
         const found = await Promise.all(
           candidates.slice(offset, offset + 4).map(async (row) => {
             if (
-              row.ref.surface === 'web' ||
+              row.ref.channel === 'web' ||
               !(await archive.owns(row, person.id))
             )
               return null;
@@ -1012,7 +1014,7 @@ export class WebApi {
                 grantsWithin(threadProfile.grants, ceiling.grants),
             );
             const canSend =
-              row.ref.surface === 'slack'
+              row.ref.channel === 'slack'
                 ? Boolean(archive.sendSlack)
                 : Boolean(archive.sendDiscord);
             return {
@@ -1020,7 +1022,7 @@ export class WebApi {
                 canDrive: ceilingOk && canSend,
               }),
               id: row.key,
-              source: row.ref.surface,
+              source: row.ref.channel,
             };
           }),
         );
@@ -1067,16 +1069,16 @@ export class WebApi {
       readonly memberCount?: number;
     },
   ): ThreadView {
-    const callPeers = this.deps.webCalls?.peersFor(row.ref.id) ?? [];
-    const streams = this.deps.streams ?? this.deps.surface.streams;
+    const callPeers = this.deps.webCalls?.peersFor(row.ref.thread) ?? [];
+    const streams = this.deps.streams ?? this.deps.channel.streams;
     const sandbox = streams.sandboxOf(row.key) ?? row.sandbox ?? null;
     return {
-      id: row.ref.id,
+      id: row.ref.thread,
       title:
         row.topic?.title ??
         title(
           cleanTopicText(first.trim().split('\n', 1)[0] ?? '') ||
-            (row.ref.surface === 'web' ? '' : 'Conversation'),
+            (row.ref.channel === 'web' ? '' : 'Conversation'),
         ),
       ...(row.topic ? { summary: row.topic.summary } : {}),
       ...(pending ? { topicPending: true } : {}),
@@ -1087,7 +1089,7 @@ export class WebApi {
       turns: row.turns,
       updatedAt: new Date(row.updatedAt).toISOString(),
       ...(access?.canDrive !== undefined ? { canDrive: access.canDrive } : {}),
-      ...(row.ref.surface === 'web'
+      ...(row.ref.channel === 'web'
         ? {
             visibility: row.visibility ?? 'private',
             spaceId: row.spaceId ?? null,
@@ -1147,7 +1149,7 @@ export class WebApi {
     person: PersonEntry,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const body = await this.body(request, Create);
     checkFiles(body);
     const spaceId = body.spaceId ?? null;
@@ -1196,7 +1198,7 @@ export class WebApi {
       spaceId: visibility === 'space' ? spaceId : null,
     });
     const content = withFiles(body);
-    const message = await this.deps.surface.store(id, {
+    const message = await this.deps.channel.store(id, {
       role: 'user',
       author: person.id,
       authorId: person.id,
@@ -1209,7 +1211,7 @@ export class WebApi {
     const shared = visibility !== 'private';
     const llmText =
       shared && content ? `[${person.name}]: ${content}` : content;
-    if (refusal) await this.deps.surface.post(ref, refusal);
+    if (refusal) await this.deps.channel.post(ref, refusal);
     else await this.deliver(person, id, message, llmText, body.image);
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
@@ -1235,7 +1237,7 @@ export class WebApi {
     access: ThreadAccess,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const body = await this.body(
       request,
       Post.extend({ model: z.string().optional() }),
@@ -1245,7 +1247,7 @@ export class WebApi {
     const { row } = access;
     const isNote = body.kind === 'note' || body.triggerAgent === false;
     if (isNote) {
-      const message = await this.deps.surface.store(row.ref.id, {
+      const message = await this.deps.channel.store(row.ref.thread, {
         role: 'user',
         author: person.id,
         authorId: person.id,
@@ -1254,7 +1256,7 @@ export class WebApi {
         text: content,
         ...(body.image ? { image: body.image } : {}),
       });
-      this.deps.surface.setTyping(row.ref.id, person, false);
+      this.deps.channel.setTyping(row.ref.thread, person, false);
       return json({ message }, 202);
     }
     if (!access.canDrive && access.role !== 'owner') {
@@ -1272,7 +1274,7 @@ export class WebApi {
       (row.visibility ?? 'private') !== 'private' ||
       membersCount > 0 ||
       row.person !== person.id;
-    const message = await this.deps.surface.store(row.ref.id, {
+    const message = await this.deps.channel.store(row.ref.thread, {
       role: 'user',
       author: person.id,
       authorId: person.id,
@@ -1281,13 +1283,13 @@ export class WebApi {
       text: content,
       ...(body.image ? { image: body.image } : {}),
     });
-    this.deps.surface.setTyping(row.ref.id, person, false);
+    this.deps.channel.setTyping(row.ref.thread, person, false);
     this.deps.metrics.webMessage(person.id, 'reply');
     const llmText =
       isShared && content ? `[${person.name}]: ${content}` : content;
     await this.deliver(
       person,
-      row.ref.id,
+      row.ref.thread,
       message,
       llmText,
       body.image,
@@ -1301,9 +1303,9 @@ export class WebApi {
     row: ThreadRow,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
-    const isSlack = row.ref.surface === 'slack';
-    const surfaceLabel = isSlack ? 'Slack' : 'Discord';
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
+    const isSlack = row.ref.channel === 'slack';
+    const channelLabel = isSlack ? 'Slack' : 'Discord';
     const profile = this.profiles.get(row.profile);
     const ceiling = this.profiles.get(person.profile);
     if (
@@ -1313,7 +1315,7 @@ export class WebApi {
     ) {
       throw new Refusal(
         403,
-        `this ${surfaceLabel} thread runs outside your profile`,
+        `this ${channelLabel} thread runs outside your profile`,
       );
     }
     const body = await this.body(request, Post);
@@ -1333,10 +1335,10 @@ export class WebApi {
     if (!sent) throw new Refusal(404, 'no such route');
     await this.deps.threads
       .onMessage({
-        surface: row.ref.surface,
+        channel: row.ref.channel,
         id: sent.id,
-        channelId: row.ref.channelId,
-        threadId: row.ref.id,
+        chat: row.ref.chat,
+        threadId: row.ref.thread,
         authorId: sent.authorId,
         authorIsBot: false,
         content,
@@ -1344,7 +1346,7 @@ export class WebApi {
       })
       .catch((error: unknown) =>
         this.deps.log.warn(
-          `posted web reply could not reach the ${surfaceLabel} queue`,
+          `posted web reply could not reach the ${channelLabel} queue`,
           {
             error: plain(error),
           },
@@ -1379,9 +1381,9 @@ export class WebApi {
     model?: string,
   ): Promise<void> {
     await this.deps.threads.onMessage({
-      surface: 'web',
+      channel: 'web',
       id: message.id,
-      channelId: webRef(threadId).channelId,
+      chat: webRef(threadId).chat,
       threadId,
       authorId: person.id,
       authorIsBot: false,
@@ -1413,13 +1415,13 @@ export class WebApi {
   ): Promise<Response | undefined> {
     const who = await this.identify(request, server);
     if (who instanceof Response) return who;
-    if (this.stopped) return failed(503, 'mate is restarting');
+    if (this.stopped) return failed(503, 'Crew is restarting');
     if (
       request.method !== 'GET' ||
       request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
     )
       return failed(426, 'a call needs a WebSocket upgrade');
-    if (!fromMate(request)) return failed(403, 'a call must come from mate');
+    if (!fromCrew(request)) return failed(403, 'a call must come from Crew');
     try {
       const params = new URL(request.url).searchParams;
       const rawVoice = params.get('voice');
@@ -1505,7 +1507,7 @@ export class WebApi {
       );
       const canSend =
         ceilingOk &&
-        (row.ref.surface === 'slack'
+        (row.ref.channel === 'slack'
           ? Boolean(this.deps.archive?.sendSlack)
           : Boolean(this.deps.archive?.sendDiscord));
       return {
@@ -1537,7 +1539,7 @@ export class WebApi {
     access: ThreadAccess,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
     if (access.role !== 'owner' && !isAdmin) {
       throw new Refusal(403, 'only the thread owner can change sharing');
@@ -1560,8 +1562,9 @@ export class WebApi {
     const updated = await this.deps.rows.get(access.row.key);
     if (!updated) throw new Refusal(404, 'no such thread');
     const first =
-      (await this.deps.messages.firsts([updated.ref.id])).get(updated.ref.id) ??
-      '';
+      (await this.deps.messages.firsts([updated.ref.thread])).get(
+        updated.ref.thread,
+      ) ?? '';
     const counts = await this.members.countByThreads([updated.key]);
     return json({
       thread: this.view(updated, first, false, {
@@ -1601,7 +1604,7 @@ export class WebApi {
     access: ThreadAccess,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
     if (access.role !== 'owner' && !isAdmin) {
       throw new Refusal(403, 'only the thread owner can invite members');
@@ -1643,7 +1646,7 @@ export class WebApi {
     access: ThreadAccess,
     personId: string,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const isAdmin = this.deps.admin?.isAdmin(person) ?? false;
     if (access.role !== 'owner' && !isAdmin && person.id !== personId) {
       throw new Refusal(403, 'only the thread owner can remove members');
@@ -1658,7 +1661,7 @@ export class WebApi {
     source: ThreadRow,
     request: Request,
   ): Promise<Response> {
-    if (this.stopped) throw new Refusal(503, 'mate is restarting');
+    if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const raw = await request.text();
     let parsedJson: unknown = {};
     if (raw.trim()) {
@@ -1690,7 +1693,7 @@ export class WebApi {
       spaceId: null,
     });
     const history = (
-      await this.deps.messages.page(source.ref.id, { limit: 40 })
+      await this.deps.messages.page(source.ref.thread, { limit: 40 })
     ).reverse();
     let firstTitle = '';
     for (const msg of history) {
@@ -1781,7 +1784,7 @@ export class WebApi {
     const updated = await store.patch(row.key, site, patch);
     if (!updated) return failed(404, 'no such artifact');
     const view = this.artifactView(updated);
-    (this.deps.streams ?? this.deps.surface.streams).artifact(row.key, {
+    (this.deps.streams ?? this.deps.channel.streams).artifact(row.key, {
       site: view.site,
       url: view.url,
       title: view.title,
@@ -1820,7 +1823,7 @@ export class WebApi {
     }
     await store.delete(row.key, site);
     const view = this.artifactView(existing);
-    (this.deps.streams ?? this.deps.surface.streams).artifact(row.key, {
+    (this.deps.streams ?? this.deps.channel.streams).artifact(row.key, {
       site: view.site,
       url: view.url,
       title: view.title,
@@ -1839,12 +1842,12 @@ export class WebApi {
     const before = params.get('before') ?? undefined;
     const local = isDiscordCall(row.ref)
       ? this.deps.discordCalls
-      : row.ref.surface === 'web'
+      : row.ref.channel === 'web'
         ? this.deps.messages
         : undefined;
     const validBefore = local
       ? /^\d{1,15}$/.test(before ?? '')
-      : row.ref.surface === 'slack'
+      : row.ref.channel === 'slack'
         ? /^\d+\.\d+$/.test(before ?? '')
         : /^\d{15,22}$/.test(before ?? '');
     if (before !== undefined && !validBefore) {
@@ -1887,7 +1890,7 @@ export class WebApi {
       }
       return json(result);
     }
-    const page = await local.page(row.ref.id, { before, limit });
+    const page = await local.page(row.ref.thread, { before, limit });
     return json({ messages: page.reverse(), hasEarlier: page.length >= limit });
   }
 
@@ -1896,14 +1899,14 @@ export class WebApi {
     person: PersonEntry,
     request: Request,
   ): Promise<Response> {
-    const id = row.ref.id;
+    const id = row.ref.thread;
     const { clock } = this.deps;
-    const streams = this.deps.streams ?? this.deps.surface.streams;
+    const streams = this.deps.streams ?? this.deps.channel.streams;
     const bus = streams.bus(row.key);
     const header = request.headers.get('last-event-id');
     const encoder = new TextEncoder();
     const shared =
-      row.ref.surface === 'web' &&
+      row.ref.channel === 'web' &&
       ((row.visibility ?? 'private') !== 'private' ||
         (await this.members.countByThreads([row.key])).get(row.key)! > 0);
     let cleanup = () => {};
@@ -1976,8 +1979,8 @@ export class WebApi {
         }
         unlisten = bus.listen((event) => write(frame(event)));
         unwatch =
-          row.ref.surface === 'web'
-            ? this.deps.surface.watchPresence(id, person, shared)
+          row.ref.channel === 'web'
+            ? this.deps.channel.watchPresence(id, person, shared)
             : () => {};
         ping = clock.after(this.deps.pingMs ?? PING_MS, tick);
         request.signal.addEventListener('abort', () => cleanup());
@@ -1994,7 +1997,7 @@ export class WebApi {
   }
 }
 
-export interface WebListener extends SurfaceListener {
+export interface WebListener extends ChannelListener {
   readonly port: number | null;
   emitArtifact?(threadId: string, payload: ArtifactEventPayload): void;
 }
@@ -2026,7 +2029,7 @@ export function webSide(options: WebSideOptions): WebSide {
       active?.setLane(next);
     },
     open(core) {
-      const surface = new WebSurface({
+      const channel = new WebChannel({
         people,
         store: core.messages,
         clock,
@@ -2044,15 +2047,15 @@ export function webSide(options: WebSideOptions): WebSide {
           const profile = entry ? PROFILES.get(entry.profile) : undefined;
           return {
             startTask: async (task, onResult) => {
-              const message = await surface.store(thread, {
+              const message = await channel.store(thread, {
                 role: 'user',
                 author: person.id,
                 text: `voice: ${task}`,
               });
               await core.threads.onMessage({
-                surface: 'web',
+                channel: 'web',
                 id: message.id,
-                channelId: webRef(thread).channelId,
+                chat: webRef(thread).chat,
                 threadId: thread,
                 authorId: person.id,
                 authorIsBot: false,
@@ -2078,7 +2081,7 @@ export function webSide(options: WebSideOptions): WebSide {
           };
         },
         transcript: (person, thread, role, text) => {
-          void surface
+          void channel
             .store(thread, {
               role: role === 'agent' ? 'assistant' : 'user',
               author: role === 'agent' ? 'mate' : person.id,
@@ -2094,7 +2097,7 @@ export function webSide(options: WebSideOptions): WebSide {
       });
       const api = new WebApi({
         ...core,
-        surface,
+        channel,
         people,
         trustedProxies: config.trustedProxies,
         proxyAuth: config.proxyAuth
@@ -2117,10 +2120,10 @@ export function webSide(options: WebSideOptions): WebSide {
           return server?.port ?? null;
         },
         emitArtifact(threadId, payload) {
-          surface.streams.artifact(normalizeThreadKey(threadId), payload);
+          channel.streams.artifact(normalizeThreadKey(threadId), payload);
         },
         async start() {
-          await core.threads.add(surface);
+          await core.threads.add(channel);
           server = Bun.serve({
             port: config.port,
             idleTimeout: IDLE_TIMEOUT_S,
@@ -2149,7 +2152,7 @@ export function webSide(options: WebSideOptions): WebSide {
                 : api.fetch(request, served),
             websocket: handlers.websocket,
           });
-          log.info('the web surface is listening', {
+          log.info('the web channel is listening', {
             port: server.port,
             people: people.ids.size,
           });

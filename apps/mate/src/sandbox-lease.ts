@@ -1,30 +1,31 @@
 import type { Usage } from '@repo/mate-hands/protocol';
+import type { ThreadRef } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import {
   type Credentials,
   STAMP_TIMEOUT_MS,
   type TurnCredentials,
 } from './credentials.ts';
-import type { HandsClient } from './hands.ts';
+import type { ExecutorClient } from './executor.ts';
 import {
-  HandsEnv,
-  HandsImageTooOld,
-  type HandsLink,
-  type HandsTarget,
+  ExecutorEnv,
+  ExecutorImageTooOld,
+  type ExecutorLink,
+  type ExecutorTarget,
   type LeaseAccess,
   LeaseFailure,
   SandboxGone,
-} from './hands-env.ts';
+} from './executor-env.ts';
 import {
   ABANDON_BUDGET_MS,
-  type HandsDropReason,
-  type HandsInstruments,
+  type ExecutorDropReason,
+  type ExecutorInstruments,
   type LeaseEvent,
   type MintStep,
   type OnMintStep,
   type SandboxSource,
-  type ThreadHands,
-  type ThreadHandsHooks,
+  type ThreadExecutor,
+  type ThreadExecutorHooks,
   type TurnLease,
   type TurnLeaseOptions,
   type TurnLeaseSummary,
@@ -32,7 +33,6 @@ import {
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { LANES, type Lane, laneOf, type Profile } from './profiles.ts';
-import type { ThreadRef } from './surface.ts';
 import {
   type MintSteps,
   type SandboxMeter,
@@ -43,8 +43,14 @@ export const PREEMPT_IDLE_MS = 300_000;
 export const MAX_ACQUIRES_PER_TURN = 2;
 export const STATS_TIMEOUT_MS = 2_000;
 
-export interface SandboxHandle extends HandsTarget {
-  readonly podUid: string | null;
+export interface ClaimRef {
+  readonly name: string;
+  readonly uid: string;
+}
+
+export interface SandboxHandle extends ExecutorTarget {
+  readonly claim: ClaimRef;
+  readonly podUid: string;
   readonly source: SandboxSource;
   readonly shape?: string | null;
 }
@@ -70,7 +76,7 @@ export interface SlotsOptions {
   capacity(): number | null;
   readonly clock: Clock;
   readonly log: Log;
-  readonly metrics?: HandsInstruments;
+  readonly metrics?: ExecutorInstruments;
   evict(key: string, wanted: () => boolean): Promise<boolean>;
 }
 
@@ -276,7 +282,7 @@ export class SandboxSlots {
 export interface LeaseDeps {
   readonly log: Log;
   readonly clock: Clock;
-  readonly metrics?: HandsInstruments;
+  readonly metrics?: ExecutorInstruments;
   readonly slots: SandboxSlots;
   readonly credentials: Credentials;
   readonly workspace: string;
@@ -287,14 +293,14 @@ export interface LeaseDeps {
     onStep: OnMintStep,
   ): Promise<SandboxHandle>;
   find(ref: ThreadRef, profile: Profile): Promise<SandboxHandle | null>;
-  link(handle: SandboxHandle): HandsLink;
-  slide(name: string): Promise<void>;
-  lose(name: string): Promise<void>;
-  discard(name: string): Promise<void>;
+  link(handle: SandboxHandle): ExecutorLink;
+  slide(claim: ClaimRef): Promise<void>;
+  lose(claim: ClaimRef): Promise<void>;
+  discard(claim: ClaimRef): Promise<void>;
 }
 
-export class ThreadHandsImpl implements ThreadHands {
-  readonly env: HandsEnv;
+export class ThreadExecutorImpl implements ThreadExecutor {
+  readonly env: ExecutorEnv;
   holding: string | null;
   released = false;
   private acquiring: Promise<SandboxHandle> | null = null;
@@ -303,13 +309,13 @@ export class ThreadHandsImpl implements ThreadHands {
   constructor(
     readonly ref: ThreadRef,
     readonly key: string,
-    public hooks: ThreadHandsHooks,
+    public hooks: ThreadExecutorHooks,
     private readonly deps: LeaseDeps,
     readonly profile: Profile,
     holding: string | null = null,
   ) {
     this.holding = holding;
-    this.env = new HandsEnv({
+    this.env = new ExecutorEnv({
       cwd: deps.workspace,
       home: deps.home,
       clock: deps.clock,
@@ -355,7 +361,7 @@ export class ThreadHandsImpl implements ThreadHands {
     if (this.holding === name) this.holding = null;
   }
 
-  tell(say: (hooks: ThreadHandsHooks) => void): void {
+  tell(say: (hooks: ThreadExecutorHooks) => void): void {
     try {
       say(this.hooks);
     } catch (error) {
@@ -371,7 +377,7 @@ export class ThreadHandsImpl implements ThreadHands {
     try {
       const handle = await this.deps.acquire(this.ref, this.profile, onStep);
       if (this.released) {
-        await this.deps.discard(handle.sandbox);
+        await this.deps.discard(handle.claim);
         throw new Error('the thread was put away while its sandbox started');
       }
       this.found(handle);
@@ -398,9 +404,9 @@ const TURN_OVER = 'the turn is over';
 export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   private state: State = 'idle';
   private closed = false;
-  private pending: Promise<HandsClient | LeaseFailure> | null = null;
+  private pending: Promise<ExecutorClient | LeaseFailure> | null = null;
   private target: SandboxHandle | null = null;
-  private link: HandsLink | null = null;
+  private link: ExecutorLink | null = null;
   private stampedPod: string | null = null;
   private stamping: Promise<void> | null = null;
   private failure: string | null = null;
@@ -416,7 +422,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   private readonly over = new AbortController();
 
   constructor(
-    private readonly thread: ThreadHandsImpl,
+    private readonly thread: ThreadExecutorImpl,
     private readonly options: TurnLeaseOptions,
     private readonly deps: LeaseDeps,
   ) {
@@ -424,7 +430,9 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     this.creds = deps.credentials.turn(thread.profile);
   }
 
-  client(signal: AbortSignal | undefined): Promise<HandsClient | LeaseFailure> {
+  client(
+    signal: AbortSignal | undefined,
+  ): Promise<ExecutorClient | LeaseFailure> {
     if (this.closed) return Promise.resolve(new LeaseFailure(TURN_OVER));
     if (this.failure) return Promise.resolve(new LeaseFailure(this.failure));
     const live = this.state === 'ready' ? this.link?.current() : null;
@@ -439,11 +447,11 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return raceAborts(this.pending, signals);
   }
 
-  current(): HandsClient | null {
+  current(): ExecutorClient | null {
     return this.link?.current() ?? null;
   }
 
-  drop(client: HandsClient, reason: HandsDropReason): void {
+  drop(client: ExecutorClient, reason: ExecutorDropReason): void {
     this.link?.drop(client, reason);
   }
 
@@ -502,17 +510,17 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     was?.();
   }
 
-  private async advance(): Promise<HandsClient | LeaseFailure> {
+  private async advance(): Promise<ExecutorClient | LeaseFailure> {
     try {
       if (!this.target) {
         const failed = await this.acquire();
         if (failed) return failed;
       }
       const target = this.target as SandboxHandle;
-      const link = this.link as HandsLink;
+      const link = this.link as ExecutorLink;
       if (!this.announced) this.emit({ kind: 'connecting' });
       this.state = 'connecting';
-      let client: HandsClient;
+      let client: ExecutorClient;
       try {
         client = await link.get();
       } catch (error) {
@@ -605,7 +613,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   }
 
   private unreachable(error: unknown): LeaseFailure {
-    if (error instanceof SandboxGone || error instanceof HandsImageTooOld) {
+    if (error instanceof SandboxGone || error instanceof ExecutorImageTooOld) {
       return this.lose(error);
     }
     if (this.closed) return new LeaseFailure(TURN_OVER);
@@ -635,7 +643,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     this.state = 'idle';
     void link?.close();
     thread.gone(target.sandbox);
-    void deps.lose(target.sandbox);
+    void deps.lose(target.claim);
     deps.log.warn('the sandbox is gone', {
       thread: thread.key,
       sandbox: target.sandbox,
@@ -655,7 +663,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return new LeaseFailure(message);
   }
 
-  private async stamp(target: SandboxHandle, client: HandsClient) {
+  private async stamp(target: SandboxHandle, client: ExecutorClient) {
     const pod = `${target.sandbox}/${target.pod}`;
     if (this.stampedPod === pod) return;
     this.state = 'stamping';
@@ -679,7 +687,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     await this.creds.revoke();
     await link?.close();
     if (target) {
-      await deps.slide(target.sandbox).catch((error: unknown) =>
+      await deps.slide(target.claim).catch((error: unknown) =>
         deps.log.warn('shutdownTime slide failed', {
           sandbox: target.sandbox,
           error: plain(error),
@@ -689,7 +697,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return this.settle(usage);
   }
 
-  private async sample(client: HandsClient | null): Promise<Usage | null> {
+  private async sample(client: ExecutorClient | null): Promise<Usage | null> {
     if (!client) return null;
     const { clock } = this.deps;
     let timer: Handle | null = null;
@@ -706,7 +714,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     }
   }
 
-  private async usage(client: HandsClient | null) {
+  private async usage(client: ExecutorClient | null) {
     if (!this.before) return null;
     const after = await this.sample(client);
     return after ? usageBetween(this.before, after) : null;

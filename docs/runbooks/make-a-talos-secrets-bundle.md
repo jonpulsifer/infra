@@ -43,7 +43,7 @@ The owner runs this runbook, because it reads the signing key out of the cluster
 
 ## Pin the new CA
 
-Atlantis, Rowbutt and the kthx engine trust the cluster's API server through `clusters/<site>/config/kubernetes-ca.pem`.
+Atlantis, Crew and the kthx engine trust the cluster's API server through `clusters/<site>/config/kubernetes-ca.pem`.
 
 1. In the cutover pull request, replace the pin with the new CA certificate.
 

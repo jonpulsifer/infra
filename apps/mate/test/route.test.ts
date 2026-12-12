@@ -921,7 +921,7 @@ describe('a failure before any content', () => {
       BACKOFF_MAX_MS,
     ]);
     expect(made.router.claimNotice()).toBe(
-      `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Mate on the web.`,
+      `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Crew on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
     expect(made.log.of('ChatGPT failed before answering')[0]?.fields).toEqual(
@@ -1030,7 +1030,7 @@ describe('a failure before any content', () => {
     spyOn(made.metrics, 'primaryFailed').mockImplementationOnce(() => {
       throw new Error('a meter that throws');
     });
-    expect((await ask(made)).errorMessage).toBe("mate's model router failed");
+    expect((await ask(made)).errorMessage).toBe("Crew's model router failed");
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
     expect(made.codex.calls.map((call) => call.transport)).toEqual([
       undefined,
@@ -1277,7 +1277,7 @@ describe('when the fallback fails too', () => {
     made.go.script({ fail: '503 service unavailable', status: 503 });
     const answer = await ask(made);
     expect(answer.errorMessage).toBe(
-      "mate's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 503 service unavailable",
+      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: 503 service unavailable",
     );
     expect(answer.errorMessage?.match(SECRET_SHAPED)).toBeNull();
     expect(JSON.stringify(made.log.entries)).not.toContain('sk-');
@@ -1327,7 +1327,7 @@ describe('with no fallback', () => {
   test("ChatGPT's own failure is forwarded, less any sign-in words, and nothing opens", async () => {
     const made = rig({ fallback: false });
     const answer = await ask(made);
-    expect(answer.errorMessage).toBe('mate is not signed in to ChatGPT');
+    expect(answer.errorMessage).toBe('Crew is not signed in to ChatGPT');
     await made.signIn();
     made.codex.script(
       { fail: LIMIT_SSE, status: 429 },
@@ -1336,7 +1336,7 @@ describe('with no fallback', () => {
     );
     expect((await ask(made)).errorMessage).toBe(LIMIT_SSE);
     expect((await ask(made)).errorMessage).toBe(
-      "mate's ChatGPT sign-in stopped working",
+      "Crew's ChatGPT sign-in stopped working",
     );
     expect((await ask(made)).provider).toBe(CHATGPT_PROVIDER);
     expect(made.router.status().now).toEqual({ route: 'primary' });
@@ -1379,7 +1379,7 @@ describe('the notice', () => {
     made.router.authBroken();
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
+      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
     );
     expect(made.router.claimNotice()).toBeNull();
   });
@@ -1389,12 +1389,12 @@ describe('the notice', () => {
     made.go.script({ text: '1' });
     await ask(made);
     expect(made.router.claimNotice()).toBe(
-      `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Mate on the web.`,
+      `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Crew on the web.`,
     );
     await made.signIn();
     made.router.authBroken();
     expect(made.router.claimNotice()).toBe(
-      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
+      `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
     );
   });
 

@@ -1,16 +1,16 @@
-import type { ThreadRef } from './surface.ts';
+import type { ThreadRef } from './channel.ts';
 
 const CALL_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function discordCallRef(id: string): ThreadRef {
-  return { surface: 'discord', channelId: 'voice', id };
+  return { channel: 'discord', chat: 'voice', thread: id };
 }
 
 export function isDiscordCall(ref: ThreadRef): boolean {
   return (
-    ref.surface === 'discord' &&
-    ref.channelId === 'voice' &&
-    CALL_ID.test(ref.id)
+    ref.channel === 'discord' &&
+    ref.chat === 'voice' &&
+    CALL_ID.test(ref.thread)
   );
 }
 

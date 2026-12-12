@@ -1,12 +1,12 @@
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
-import { HARNESS_CONTAINER, type HandsClient } from './hands.ts';
-import type { HandsTarget } from './hands-env.ts';
+import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
+import type { ExecutorTarget } from './executor-env.ts';
 import type { ExecClose, Kube } from './kube.ts';
 import {
   AGENT_HOME,
+  type ExecutorInstruments,
   type GitAuthor,
-  type HandsInstruments,
   type TokenSource,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
@@ -153,7 +153,7 @@ export interface CredentialDeps {
   readonly config: SandboxConfig;
   readonly log: Log;
   readonly clock?: Clock;
-  readonly metrics?: HandsInstruments;
+  readonly metrics?: ExecutorInstruments;
   readonly githubApp?: TokenSource | null;
   readonly clusterCa?: string | null;
   readonly sshKey?: string | null;
@@ -276,7 +276,7 @@ export class TurnCredentials {
     this.sealed = true;
   }
 
-  async stamp(target: HandsTarget, client: HandsClient): Promise<void> {
+  async stamp(target: ExecutorTarget, client: ExecutorClient): Promise<void> {
     const { creds, grants } = this;
     const { log, metrics } = creds.deps;
     const githubApp = grants.github ? creds.deps.githubApp : null;
@@ -336,7 +336,10 @@ export class TurnCredentials {
     }
   }
 
-  async retire(target: HandsTarget, client: HandsClient | null): Promise<void> {
+  async retire(
+    target: ExecutorTarget,
+    client: ExecutorClient | null,
+  ): Promise<void> {
     const { creds } = this;
     if (!this.stamped) return;
     try {
@@ -457,8 +460,8 @@ export class TurnCredentials {
   }
 
   private async peers(
-    target: HandsTarget,
-    client: HandsClient,
+    target: ExecutorTarget,
+    client: ExecutorClient,
     workspace: string,
     signal: AbortSignal,
   ): Promise<KubeCluster[]> {

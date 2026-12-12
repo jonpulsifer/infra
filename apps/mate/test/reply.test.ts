@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { CARD_RESERVE, CHUNK_BUDGET, TEXT_CAP } from '../src/discord.ts';
 import { silentLog } from '../src/log.ts';
 import { Reply, RUN_GRACE_MS, STOPPED, splitAt } from '../src/reply.ts';
-import { FakeCanvas } from './fakesurface.ts';
+import { FakeCanvas } from './fake-channel.ts';
 import { FakeClock, FakeDiscord, RecordingLog, settle } from './support.ts';
 
 describe('the chunk rule', () => {

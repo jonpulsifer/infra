@@ -1,6 +1,6 @@
 # Memory
 
-What Rowbutt has learned, one fact a line in the present tense, with the date it was learned and the file it belongs to when there is one. This file seeds mate's shared memory and supplies the owner's local pi memory. Admin edits in the web app do not update this file. It holds facts about the lab and how the owner works, never a capability, a credential or a private detail. Keep it under 120 lines.
+What Crew has learned, one fact a line in the present tense, with the date it was learned and the file it belongs to when there is one. This file seeds Crew's shared memory and supplies the owner's local pi memory. Admin edits in the web app do not update this file. It holds facts about the lab and how the owner works, never a capability, a credential or a private detail. Keep it under 120 lines.
 
 ## How the owner works
 

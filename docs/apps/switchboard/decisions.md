@@ -20,4 +20,4 @@ These are the constraints behind the Switchboard ringer, each with the file it g
 ## Deployment
 
 - One replica runs with a Recreate strategy, because the daily caps and the cooldown live in the process and two pods would double them. `clusters/offsite/apps/elevenlabs/switchboard.yaml`
-- Only mate's sandboxes and Alertmanager may reach the pod, because any other pod could spend the daily call caps. The pod reaches only the ElevenLabs API. `clusters/offsite/apps/elevenlabs/switchboard.yaml`
+- Only Crew's sandboxes and Alertmanager may reach the pod, because any other pod could spend the daily call caps. The pod reaches only the ElevenLabs API. `clusters/offsite/apps/elevenlabs/switchboard.yaml`

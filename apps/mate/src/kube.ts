@@ -42,7 +42,12 @@ export interface ObjectMeta {
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
   deletionTimestamp?: string;
-  ownerReferences?: { kind?: string; name?: string; uid?: string }[];
+  ownerReferences?: {
+    kind?: string;
+    name?: string;
+    uid?: string;
+    controller?: boolean;
+  }[];
 }
 
 export interface KubeObject<Spec = unknown, Status = unknown> {
@@ -499,7 +504,7 @@ export class Kube {
       stdout,
       stdin,
       closed,
-      close: () => ws.close(1000, 'mate closed'),
+      close: () => ws.close(1000, 'Crew closed'),
     };
   }
 

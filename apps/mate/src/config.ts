@@ -357,7 +357,7 @@ const MODEL_SPEC = /^[a-z0-9][a-z0-9-]*\/\S+$/;
 const RENAMED: Readonly<Record<string, string>> = {
   MATE_SANDBOX_MODEL: 'MATE_MODEL',
   MATE_OPENCODE_SECRET:
-    'MATE_MODEL_KEY_FILE, with the Secret mounted into mate as a file',
+    'MATE_MODEL_KEY_FILE, with the Secret mounted into Crew as a file',
 };
 
 function refuseRenamed(env: Env): void {

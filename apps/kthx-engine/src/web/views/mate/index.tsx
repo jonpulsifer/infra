@@ -614,7 +614,7 @@ function MateWorkspace({
               className="size-3.5 text-muted-foreground"
             />
             <span className="font-medium text-foreground">
-              Rowbutt is in a Discord voice call
+              Crew is in a Discord voice call
             </span>
             {discordVoiceOption && (
               <span className="font-mono text-[11px] text-muted-foreground">
@@ -1231,7 +1231,7 @@ function MateWorkspace({
                     {Object.entries({
                       Profile: current.profile,
                       Model: current.model,
-                      Sandbox: liveSandbox,
+                      Worker: liveSandbox,
                       Source: current.source ?? 'Web',
                       Status: current.state,
                       Turns: current.turns,

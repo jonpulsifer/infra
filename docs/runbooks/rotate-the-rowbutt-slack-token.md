@@ -1,9 +1,9 @@
 ---
-title: Rotate the Rowbutt Slack token
-description: Replace the Slack App-Level Token that Rowbutt's Socket Mode connection uses, and revoke the tokens of clients that share its events.
+title: Rotate the Crew Slack token
+description: Replace the Slack App-Level Token that Crew's Socket Mode connection uses, and revoke the tokens of clients that share its events.
 ---
 
-This runbook replaces the App-Level Token of the Slack app behind [Rowbutt](../apps/mate.md). mate opens one Socket Mode connection with it, and Slack splits the app's events across every connection that holds a token. Use it when mate logs `slack is splitting events across connections`, or when the token leaks.
+This runbook replaces the App-Level Token of the Slack app behind [Crew](../apps/mate.md). Crew opens one Socket Mode connection with it, and Slack splits the app's events across every connection that holds a token. Use it when Crew logs `slack is splitting events across connections`, or when the token leaks.
 
 > [!WARNING]
 > This runbook changes the Slack app, the 1Password item and an ExternalSecret annotation by hand. It is an exception to the GitOps rule because git does not hold the token or the app settings. Do not edit the `mate-slack` Secret. External Secrets overwrites it within the hour.
@@ -16,9 +16,9 @@ This runbook replaces the App-Level Token of the Slack app behind [Rowbutt](../a
 
 ## Check the connections
 
-Slack refreshes each connection every few hours, and mate logs `slack socket ready` at each refresh.
+Slack refreshes each connection every few hours, and Crew logs `slack socket ready` at each refresh.
 
-1. Read the last socket lines of the mate log.
+1. Read the last socket lines of the Crew log.
 
    ```bash
    kubectl --context offsite -n mate logs deploy/mate | grep -E 'slack socket ready|splitting' | tail -3
@@ -49,14 +49,14 @@ The `appId` field of the `slack socket ready` line names the app.
 11. Do [Apply the change](#apply-the-change).
 
 > [!CAUTION]
-> If you revoke the old token before step 11 passes, mate loses Slack at its next refresh.
+> If you revoke the old token before step 11 passes, Crew loses Slack at its next refresh.
 
 12. In App-Level Tokens, revoke the old token.
 13. Revoke each other token from your record in step 3 that you do not know.
 
 ## Apply the change
 
-The ExternalSecret `mate-slack` in `clusters/offsite/apps/mate/external-secret.yaml` refreshes every hour. Reloader, a controller that restarts pods when their Secret changes, then restarts mate. The `Recreate` strategy stops the old connection before the new pod starts. To wait for the refresh, start at step 3.
+The ExternalSecret `mate-slack` in `clusters/offsite/apps/mate/external-secret.yaml` refreshes every hour. Reloader, a controller that restarts pods when their Secret changes, then restarts Crew. The `Recreate` strategy stops the old connection before the new pod starts. To wait for the refresh, start at step 3.
 
 1. Annotate the ExternalSecret.
 
@@ -73,7 +73,7 @@ The ExternalSecret `mate-slack` in `clusters/offsite/apps/mate/external-secret.y
 
    Result: `LAST SYNC` shows a few seconds, and `STATUS` is `SecretSynced`.
 
-3. Wait until Reloader restarts mate.
+3. Wait until Reloader restarts Crew.
 
    ```bash
    kubectl --context offsite -n mate rollout status deploy/mate
@@ -94,6 +94,6 @@ The ExternalSecret `mate-slack` in `clusters/offsite/apps/mate/external-secret.y
 
 ## Related
 
-- [Rowbutt](../apps/mate.md)
-- [Repair the Rowbutt GitHub credential](repair-the-rowbutt-github-credential.md)
+- [Crew](../apps/mate.md)
+- [Repair the Crew GitHub credential](repair-the-rowbutt-github-credential.md)
 - [Secrets](../platform/secrets.md)

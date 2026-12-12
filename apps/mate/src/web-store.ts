@@ -1,6 +1,6 @@
 import type { SQL } from 'bun';
+import { type Outcome, type ToolCall, threadKey } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
-import { type Outcome, type ToolCall, threadKey } from './surface.ts';
 import type { WebImage } from './web-image.ts';
 
 export type WebRole = 'user' | 'assistant' | 'notice';
@@ -81,7 +81,7 @@ function toMessage(row: Row): WebMessage {
 }
 
 function keyOf(thread: string): string {
-  return threadKey({ surface: 'web', channelId: 'web', id: thread });
+  return threadKey({ channel: 'web', chat: 'web', thread: thread });
 }
 
 function cursor(before: string | undefined): number | null {

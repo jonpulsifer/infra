@@ -15,6 +15,23 @@ import {
   MessageFlags,
   SeparatorSpacingSize,
 } from 'discord-api-types/v10';
+import {
+  type Canvas,
+  type Channel,
+  type ChannelListener,
+  type HistoryMessage,
+  type HistoryQuery,
+  type Inbound,
+  type Inbox,
+  type Mark,
+  type MessageRef,
+  type Notice,
+  type Outcome,
+  type ThreadRef,
+  type ToolCall,
+  type ToolState,
+  withAttachments,
+} from './channel.ts';
 import { type Clock, duration } from './clock.ts';
 import {
   clearGlobalCommands,
@@ -26,23 +43,6 @@ import type { IdentifyBudget } from './guard.ts';
 import { SANDBOX_CARD_ID } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { oneLine, splitAt } from './reply.ts';
-import {
-  type Canvas,
-  type HistoryMessage,
-  type HistoryQuery,
-  type Inbound,
-  type Inbox,
-  type Mark,
-  type MessageRef,
-  type Notice,
-  type Outcome,
-  type Surface,
-  type SurfaceListener,
-  type ThreadRef,
-  type ToolCall,
-  type ToolState,
-  withAttachments,
-} from './surface.ts';
 import { refusalLine, type Voice, voiceCommand } from './voice.ts';
 import type { VoiceOption } from './voices.ts';
 
@@ -510,7 +510,7 @@ export class DiscordNotice implements Notice {
   }
 }
 
-export interface DiscordSurfaceOptions {
+export interface DiscordChannelOptions {
   me: string;
   allowedUserIds: ReadonlySet<string>;
   allowedChannelIds: ReadonlySet<string>;
@@ -519,10 +519,10 @@ export interface DiscordSurfaceOptions {
   ownerId?: string;
 }
 
-export function discordSurface(
+export function discordChannel(
   api: Discord,
-  options: DiscordSurfaceOptions,
-): Surface {
+  options: DiscordChannelOptions,
+): Channel {
   const webReplyAuthor =
     options.ownerId ??
     (options.allowedUserIds.size === 1
@@ -534,17 +534,17 @@ export function discordSurface(
     allowedUserIds: options.allowedUserIds,
     allowedChannelIds: options.allowedChannelIds,
     async openThread(message, title) {
-      const id = await api.createThread(message.channelId, message.id, title);
-      return { surface: 'discord', channelId: message.channelId, id };
+      const id = await api.createThread(message.chat, message.id, title);
+      return { channel: 'discord', chat: message.chat, thread: id };
     },
     async post(thread, line) {
-      await api.createMessage(thread.id, { content: subtext(line) });
+      await api.createMessage(thread.thread, { content: subtext(line) });
     },
     notice(thread) {
-      return new DiscordNotice(api, thread.id);
+      return new DiscordNotice(api, thread.thread);
     },
     async history(thread, query) {
-      const page = await api.history(thread.id, query);
+      const page = await api.history(thread.thread, query);
       return page.map((message) => {
         if (message.authorId === options.me) {
           const web = discordWebReply(message.content);
@@ -561,17 +561,17 @@ export function discordSurface(
       });
     },
     canvas(thread) {
-      const key = discordKey(thread.id);
+      const key = discordKey(thread.thread);
       return new DiscordCanvas(
         api,
-        thread.id,
+        thread.thread,
         key,
         options.clock,
         options.sessionUrl?.(key),
       );
     },
     archive(thread) {
-      return api.archiveThread(thread.id);
+      return api.archiveThread(thread.thread);
     },
     mark(message, mark) {
       return markMessage(api, message, mark);
@@ -588,12 +588,12 @@ async function markMessage(
   mark: Mark,
 ): Promise<void> {
   if (mark === 'seen') {
-    await api.react(message.channelId, message.id, MARK.seen);
+    await api.react(message.chat, message.id, MARK.seen);
     return;
   }
   const results = await Promise.allSettled([
-    api.unreact(message.channelId, message.id, MARK.seen),
-    api.react(message.channelId, message.id, MARK[mark]),
+    api.unreact(message.chat, message.id, MARK.seen),
+    api.react(message.chat, message.id, MARK[mark]),
   ]);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) throw new Error(plain(failed.reason));
@@ -604,7 +604,7 @@ export function discordKey(threadId: string): string {
 }
 
 export function discordThread(threadId: string, channelId = ''): ThreadRef {
-  return { surface: 'discord', channelId, id: threadId };
+  return { channel: 'discord', chat: channelId, thread: threadId };
 }
 
 export interface DiscordMessage {
@@ -638,9 +638,9 @@ export function discordInbound(
 ): Inbound | null {
   if (message.guildId !== guildId) return null;
   return {
-    surface: 'discord',
+    channel: 'discord',
     id: message.id,
-    channelId: message.channelId,
+    chat: message.channelId,
     threadId: message.channelId,
     authorId: message.authorId,
     authorIsBot: message.authorIsBot,
@@ -677,7 +677,7 @@ export interface DiscordListenerOptions {
 
 export function discordListener(
   options: DiscordListenerOptions,
-): SurfaceListener {
+): ChannelListener {
   const { gateway, api, guildId, log, voice } = options;
   const { client } = gateway;
   let delivering = false;
@@ -734,7 +734,7 @@ export function discordListener(
       arrived = true;
       me = who.userId;
       await threads.add(
-        discordSurface(api, {
+        discordChannel(api, {
           me,
           allowedUserIds: options.allowedUserIds,
           allowedChannelIds: options.allowedChannelIds,
@@ -749,7 +749,7 @@ export function discordListener(
         userId: me,
         applicationId: who.applicationId,
         guilds,
-        surfaces: threads.surfaceNames,
+        channels: threads.channelNames,
       });
       try {
         await clearGlobalCommands(options.commands, who.applicationId, log);
@@ -809,7 +809,7 @@ export function discordListener(
     client.on(GatewayDispatchEvents.GuildCreate, ({ data }) => {
       if (!delivering) return;
       if (!voiceGuilds.has(data.id)) {
-        log.warn("ignoring a guild that is not mate's", { guildId: data.id });
+        log.warn("ignoring a guild that is not Crew's", { guildId: data.id });
         return;
       }
       voice?.onGuildCreate(data.voice_states, data.id);
@@ -1026,11 +1026,11 @@ export function discordListener(
     stop() {
       delivering = false;
       void voice?.stop();
-      leaving ??= gateway.leave('mate is shutting down');
+      leaving ??= gateway.leave('Crew is shutting down');
       leaving.catch(() => {});
     },
     async close() {
-      leaving ??= gateway.leave('mate is shutting down');
+      leaving ??= gateway.leave('Crew is shutting down');
       await leaving;
     },
   };

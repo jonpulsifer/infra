@@ -3,6 +3,7 @@ import type {
   ToolExecutionResult,
   ToolRegistration,
 } from '@earendil-works/pi-durable';
+import { threadKey } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
@@ -22,9 +23,8 @@ import {
   siteToolsForThread,
 } from '../src/site-tools.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import { threadKey } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
-import { WebSurface, webRef } from '../src/web.ts';
+import { WebChannel, webRef } from '../src/web.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { StubBrain } from './stub-brain.ts';
@@ -530,7 +530,7 @@ describe('WebApi artifact routes', () => {
       script: (prompt) => [{ text: `ok: ${prompt}` }],
     });
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain,
       store: rows,
       clock,
@@ -545,14 +545,14 @@ describe('WebApi artifact routes', () => {
       runGraceMs: 100,
       metrics,
     });
-    const surface = new WebSurface({
+    const channel = new WebChannel({
       people,
       store: messages,
       clock,
       log,
       busy: (id) => busy(threads, id),
     });
-    await threads.add(surface);
+    await threads.add(channel);
 
     const prefs = new Map<string, string>();
     const instructions = new PersonalInstructions(
@@ -571,7 +571,7 @@ describe('WebApi artifact routes', () => {
       messages,
       fallback: () => false,
       instructions,
-      surface,
+      channel,
       people,
       trustedProxies: ['127.0.0.1/32', '::1'],
       defaultVoice: () => false,

@@ -8,6 +8,14 @@ import {
   GatewayDispatchEvents,
   InteractionType,
 } from 'discord-api-types/v10';
+import type {
+  Channel,
+  ChannelName,
+  Inbound,
+  Inbox,
+  ThreadRef,
+} from '../src/channel.ts';
+import { threadKey } from '../src/channel.ts';
 import { duration } from '../src/clock.ts';
 import {
   CHUNK_BUDGET,
@@ -28,14 +36,6 @@ import {
 } from '../src/discord.ts';
 import { SANDBOX_CARD_ID } from '../src/lease.ts';
 import { isNotice, SANDBOX_CLOSED } from '../src/notices.ts';
-import type {
-  Inbound,
-  Inbox,
-  Surface,
-  SurfaceName,
-  ThreadRef,
-} from '../src/surface.ts';
-import { threadKey } from '../src/surface.ts';
 import { Voice } from '../src/voice.ts';
 import type { VoiceOption } from '../src/voices.ts';
 import {
@@ -63,11 +63,11 @@ const message = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('a gateway message', () => {
-  test("from mate's own guild becomes an inbound naming its channel as its thread", () => {
+  test("from Crew's own guild becomes an inbound naming its channel as its thread", () => {
     expect(discordInbound(message(), GUILD)).toEqual({
-      surface: 'discord',
+      channel: 'discord',
       id: 'm-1',
-      channelId: CHANNEL,
+      chat: CHANNEL,
       threadId: CHANNEL,
       authorId: OWNER,
       authorIsBot: false,
@@ -106,9 +106,9 @@ describe('a gateway message', () => {
     expect(inbound?.threadId).toBe(THREAD);
     expect(
       threadKey({
-        surface: 'discord',
-        channelId: inbound?.channelId ?? '',
-        id: inbound?.threadId ?? '',
+        channel: 'discord',
+        chat: inbound?.chat ?? '',
+        thread: inbound?.threadId ?? '',
       }),
     ).toBe(discordKey(THREAD));
   });
@@ -156,6 +156,12 @@ describe('what a message says as conversation', () => {
   test('is a plain line without its subtext mark, so the notice filter knows it', () => {
     expect(spoken({ content: subtext(SANDBOX_CLOSED) })).toBe(SANDBOX_CLOSED);
     expect(isNotice(spoken({ content: subtext(SANDBOX_CLOSED) }))).toBe(true);
+    expect(isNotice('💤 sandbox closed — reply to pick this back up')).toBe(
+      true,
+    );
+    expect(
+      isNotice('🔄 mate restarted mid-turn — picking up where it left off'),
+    ).toBe(true);
     expect(spoken({ content: 'a human said this' })).toBe('a human said this');
   });
 });
@@ -294,12 +300,12 @@ describe('a whisper', () => {
 
   test('from the surface is a DM in full words, and nothing lands in the thread', async () => {
     const discord = new FakeDiscord();
-    const surface = discord.surface({
+    const channel = discord.channel({
       me: 'bot',
       allowedUserIds: new Set([OWNER]),
       allowedChannelIds: new Set([CHANNEL]),
     });
-    await surface.whisper?.(discordThread(THREAD, CHANNEL), OWNER, 'the code');
+    await channel.whisper?.(discordThread(THREAD, CHANNEL), OWNER, 'the code');
     expect(discord.dms).toEqual([{ userId: OWNER, content: 'the code' }]);
     expect(discord.messages).toEqual([]);
   });
@@ -314,18 +320,18 @@ describe('a wait as a human reads it', () => {
 });
 
 class RecordingInbox implements Inbox {
-  readonly surfaces: Surface[] = [];
+  readonly channels: Channel[] = [];
   readonly adopted: ThreadRef[] = [];
   readonly messages: Inbound[] = [];
   readonly stops: { key: string; userId: string }[] = [];
   readonly archived: ThreadRef[] = [];
   readonly deleted: ThreadRef[] = [];
 
-  get surfaceNames(): SurfaceName[] {
-    return this.surfaces.map((surface) => surface.name);
+  get channelNames(): ChannelName[] {
+    return this.channels.map((channel) => channel.name);
   }
-  async add(surface: Surface): Promise<void> {
-    this.surfaces.push(surface);
+  async add(channel: Channel): Promise<void> {
+    this.channels.push(channel);
   }
   adopt(ref: ThreadRef): void {
     this.adopted.push(ref);
@@ -529,16 +535,16 @@ describe('the gateway listener', () => {
     const { inbox, overwrites, log, ready } = await listening({
       commands: ['help'],
     });
-    expect(inbox.surfaces).toEqual([]);
+    expect(inbox.channels).toEqual([]);
     await ready();
-    expect(inbox.surfaceNames).toEqual(['discord']);
-    expect(inbox.surfaces[0]?.me).toBe(BOT);
-    expect(inbox.surfaces[0]?.allowedUserIds).toEqual(new Set([OWNER]));
+    expect(inbox.channelNames).toEqual(['discord']);
+    expect(inbox.channels[0]?.me).toBe(BOT);
+    expect(inbox.channels[0]?.allowedUserIds).toEqual(new Set([OWNER]));
     expect(overwrites).toEqual([[]]);
     expect(log.of('ready')[0]?.fields).toMatchObject({
       userId: BOT,
       applicationId: APP,
-      surfaces: ['discord'],
+      channels: ['discord'],
     });
   });
 
@@ -548,8 +554,8 @@ describe('the gateway listener', () => {
     discord.identity = { userId: BOT, username: 'mate', applicationId: APP };
     gateway.dispatch(GatewayDispatchEvents.Resumed, {} as never);
     await settle();
-    expect(inbox.surfaceNames).toEqual(['discord']);
-    expect(inbox.surfaces[0]?.me).toBe(BOT);
+    expect(inbox.channelNames).toEqual(['discord']);
+    expect(inbox.channels[0]?.me).toBe(BOT);
     expect(guildCommands).toEqual([
       ['join', 'leave', 'voice', 'voice-transcript'],
     ]);
@@ -559,7 +565,7 @@ describe('the gateway listener', () => {
       applicationId: APP,
     });
     await ready();
-    expect(inbox.surfaceNames).toEqual(['discord']);
+    expect(inbox.channelNames).toEqual(['discord']);
     expect(log.of('ready')).toHaveLength(1);
   });
 
@@ -568,7 +574,7 @@ describe('the gateway listener', () => {
       failCommands: new Error('429'),
     });
     await ready();
-    expect(inbox.surfaceNames).toEqual(['discord']);
+    expect(inbox.channelNames).toEqual(['discord']);
     expect(log.of('global command cleanup failed')).toHaveLength(1);
   });
 
@@ -588,7 +594,7 @@ describe('the gateway listener', () => {
     expect(inbox.adopted).toEqual([discordThread('t-own', CHANNEL)]);
   });
 
-  test("ignores a guild that is not mate's", async () => {
+  test("ignores a guild that is not Crew's", async () => {
     const { gateway, inbox, log, ready } = await listening();
     await ready();
     gateway.dispatch(GatewayDispatchEvents.GuildCreate, {
@@ -598,7 +604,7 @@ describe('the gateway listener', () => {
     });
     await settle();
     expect(inbox.adopted).toEqual([]);
-    expect(log.of("ignoring a guild that is not mate's")).toHaveLength(1);
+    expect(log.of("ignoring a guild that is not Crew's")).toHaveLength(1);
   });
 
   test('adopts and joins a thread mate opens, and only that', async () => {
@@ -650,7 +656,7 @@ describe('the gateway listener', () => {
     expect(inbox.deleted).toEqual([discordThread(THREAD, CHANNEL)]);
   });
 
-  test("delivers a message from mate's guild, mentioning mate when it names the bot", async () => {
+  test("delivers a message from Crew's guild, mentioning mate when it names the bot", async () => {
     const { gateway, inbox, ready } = await listening();
     await ready();
     gateway.dispatch(
@@ -672,9 +678,9 @@ describe('the gateway listener', () => {
     await settle();
     expect(inbox.messages).toEqual([
       {
-        surface: 'discord',
+        channel: 'discord',
         id: 'm-1',
-        channelId: THREAD,
+        chat: THREAD,
         threadId: THREAD,
         authorId: OWNER,
         authorIsBot: false,
@@ -682,9 +688,9 @@ describe('the gateway listener', () => {
         mentionsMe: true,
       },
       {
-        surface: 'discord',
+        channel: 'discord',
         id: 'm-2',
-        channelId: THREAD,
+        chat: THREAD,
         threadId: THREAD,
         authorId: OWNER,
         authorIsBot: true,

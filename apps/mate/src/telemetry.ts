@@ -23,7 +23,7 @@ export const CONNECT_BOUNDARIES = [
   50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000,
 ];
 
-export const HANDS_CALL_BOUNDARIES = [
+export const EXECUTOR_CALL_BOUNDARIES = [
   5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 10_000, 60_000, 600_000,
 ];
 
@@ -60,7 +60,7 @@ const VIEWS: ViewOptions[] = [
   buckets('mate_mint_duration_milliseconds', MINT_BOUNDARIES),
   buckets('mate_exec_open_milliseconds', CONNECT_BOUNDARIES),
   buckets('mate_hands_connect_milliseconds', CONNECT_BOUNDARIES),
-  buckets('mate_hands_call_milliseconds', HANDS_CALL_BOUNDARIES),
+  buckets('mate_hands_call_milliseconds', EXECUTOR_CALL_BOUNDARIES),
   buckets('mate_turn_duration_milliseconds', TURN_BOUNDARIES),
   buckets('mate_mint_step_milliseconds', MINT_BOUNDARIES),
   buckets('mate_turn_sandbox_cpu_seconds', CPU_SECONDS_BOUNDARIES),

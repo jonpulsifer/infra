@@ -25,7 +25,7 @@ const TITLE_CHARS = 100;
 
 export interface RecalledThread {
   readonly key: string;
-  readonly surface: string;
+  readonly channel: string;
   readonly profile: string;
   readonly turns: number;
   readonly updatedAt: number;
@@ -92,7 +92,7 @@ export class PostgresRecallSource implements RecallSource {
     for (const row of rows) {
       const thread = threads.get(row.key) ?? {
         key: row.key,
-        surface: row.surface,
+        channel: row.surface,
         profile: row.profile,
         turns: row.turns,
         updatedAt: Number(row.updated_at),
@@ -248,7 +248,7 @@ function count(n: number, noun: string): string {
 
 function line(thread: RecalledThread): string {
   const title = thread.title ? ` · ${thread.title}` : '';
-  return `- ${thread.key} · ${thread.surface} · ${thread.profile} · ${count(thread.turns, 'turn')} · last ${iso(thread.updatedAt)}${title}`;
+  return `- ${thread.key} · ${thread.channel} · ${thread.profile} · ${count(thread.turns, 'turn')} · last ${iso(thread.updatedAt)}${title}`;
 }
 
 export function recallTools(
@@ -258,7 +258,7 @@ export function recallTools(
   const threads: ToolRegistration<typeof THREADS_PARAMETERS> = {
     name: RECALL_THREADS_TOOL,
     description:
-      "List mate's threads whose last message falls in a window: every Slack and Discord thread, newest first, each with the key recall_thread reads it by, its profile, its turns and its opening ask.",
+      "List Crew's threads whose last message falls in a window: every Slack and Discord thread, newest first, each with the key recall_thread reads it by, its profile, its turns and its opening ask.",
     parameters: THREADS_PARAMETERS,
     replay: 'safe',
     execute: async (args) => {
@@ -298,14 +298,14 @@ export function recallTools(
   const thread: ToolRegistration<typeof THREAD_PARAMETERS> = {
     name: RECALL_THREAD_TOOL,
     description:
-      "Read one of mate's threads as a transcript: the owner's messages, your replies, your tool calls and their results, each clipped. A long transcript comes in pages.",
+      "Read one of Crew's threads as a transcript: the owner's messages, your replies, your tool calls and their results, each clipped. A long transcript comes in pages.",
     parameters: THREAD_PARAMETERS,
     replay: 'safe',
     execute: async (args) => {
       const page = args.page ?? 1;
       try {
         const messages = await source.messages(args.key);
-        if (!messages) return said(`mate has no thread ${args.key}.`, true);
+        if (!messages) return said(`Crew has no thread ${args.key}.`, true);
         const rendered = renderTranscript(messages);
         if (!rendered) return said(`Thread ${args.key} holds no messages.`);
         const { text, pages } = pageOf(rendered, page);

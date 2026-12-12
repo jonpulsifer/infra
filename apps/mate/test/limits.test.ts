@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import type { ChannelName } from '../src/channel.ts';
 import { readConfig } from '../src/config.ts';
 import {
   effectiveProfileTurnsPerDay,
@@ -16,14 +17,13 @@ import {
   RuntimeSettings,
 } from '../src/settings.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import type { SurfaceName } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
-import { WebSurface } from '../src/web.ts';
+import { WebChannel } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
-import { FakeSurface } from './fakesurface.ts';
+import { FakeChannel } from './fake-channel.ts';
 import { StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -65,11 +65,11 @@ function createPeople(): People {
   });
 }
 
-class NamedSurface extends FakeSurface {
-  override readonly name: SurfaceName;
+class NamedChannel extends FakeChannel {
+  override readonly name: ChannelName;
 
   constructor(
-    name: SurfaceName,
+    name: ChannelName,
     me: string,
     allowedUserIds: ReadonlySet<string>,
     allowedChannelIds: ReadonlySet<string>,
@@ -155,26 +155,26 @@ describe('limits and super-admin resolution', () => {
       },
       log,
     );
-    const discord = new NamedSurface(
+    const discord = new NamedChannel(
       'discord',
       'mate-bot',
       new Set(['308072071949320204']),
       new Set(['C1']),
     );
-    const slack = new NamedSurface(
+    const slack = new NamedChannel(
       'slack',
       'U-BOT',
       new Set(['UAR78LSKC']),
       new Set(['C2']),
     );
-    const web = new WebSurface({
+    const web = new WebChannel({
       people,
       store: webMessages,
       clock,
       log,
     });
     const threads = new Threads({
-      surfaces: [discord, slack],
+      channels: [discord, slack],
       brain,
       store: rows,
       clock,
@@ -186,16 +186,16 @@ describe('limits and super-admin resolution', () => {
         maxConcurrent: 4,
       },
       metrics,
-      resolveAuthor: (surface, authorId) => people.onSurface(surface, authorId),
+      resolveAuthor: (channel, authorId) => people.onChannel(channel, authorId),
       limits: () => settings.get(),
     });
     await threads.add(web);
 
     for (let i = 1; i <= 5; i += 1) {
       await threads.onMessage({
-        surface: 'discord',
+        channel: 'discord',
         id: `d-${i}`,
-        channelId: 'C1',
+        chat: 'C1',
         threadId: i === 1 ? null : 'd-1',
         authorId: '308072071949320204',
         authorIsBot: false,
@@ -207,9 +207,9 @@ describe('limits and super-admin resolution', () => {
 
     for (let i = 1; i <= 4; i += 1) {
       await threads.onMessage({
-        surface: 'slack',
+        channel: 'slack',
         id: `s-${i}`,
-        channelId: 'C2',
+        chat: 'C2',
         threadId: i === 1 ? null : 's-1',
         authorId: 'UAR78LSKC',
         authorIsBot: false,
@@ -220,9 +220,9 @@ describe('limits and super-admin resolution', () => {
     }
 
     const webRef = await web.openThread({
-      surface: 'web',
+      channel: 'web',
       id: 'w-0',
-      channelId: 'web',
+      chat: 'web',
       threadId: null,
       authorId: 'jonathan',
       authorIsBot: false,
@@ -231,10 +231,10 @@ describe('limits and super-admin resolution', () => {
     });
     for (let i = 1; i <= 12; i += 1) {
       await threads.onMessage({
-        surface: 'web',
+        channel: 'web',
         id: `w-${i}`,
-        channelId: 'web',
-        threadId: webRef.id,
+        chat: 'web',
+        threadId: webRef.thread,
         authorId: 'jonathan',
         authorIsBot: false,
         content: `+investigator web turn ${i}`,
@@ -284,14 +284,14 @@ describe('limits and super-admin resolution', () => {
       },
       log,
     );
-    const discord = new NamedSurface(
+    const discord = new NamedChannel(
       'discord',
       'mate-bot',
       new Set(['999072071949320204']),
       new Set(['C1']),
     );
     const threads = new Threads({
-      surfaces: [discord],
+      channels: [discord],
       brain,
       store: rows,
       clock,
@@ -303,15 +303,15 @@ describe('limits and super-admin resolution', () => {
         maxConcurrent: 4,
       },
       metrics,
-      resolveAuthor: (surface, authorId) => people.onSurface(surface, authorId),
+      resolveAuthor: (channel, authorId) => people.onChannel(channel, authorId),
       limits: () => settings.get(),
     });
 
     for (let i = 1; i <= 3; i += 1) {
       await threads.onMessage({
-        surface: 'discord',
+        channel: 'discord',
         id: `a-${i}`,
-        channelId: 'C1',
+        chat: 'C1',
         threadId: i === 1 ? null : 'a-1',
         authorId: '999072071949320204',
         authorIsBot: false,
@@ -333,9 +333,9 @@ describe('limits and super-admin resolution', () => {
     });
 
     await threads.onMessage({
-      surface: 'discord',
+      channel: 'discord',
       id: 'a-4',
-      channelId: 'C1',
+      chat: 'C1',
       threadId: 'a-1',
       authorId: '999072071949320204',
       authorIsBot: false,
@@ -357,9 +357,9 @@ describe('limits and super-admin resolution', () => {
     });
 
     await threads.onMessage({
-      surface: 'discord',
+      channel: 'discord',
       id: 'a-5',
-      channelId: 'C1',
+      chat: 'C1',
       threadId: 'a-1',
       authorId: '999072071949320204',
       authorIsBot: false,
@@ -376,9 +376,9 @@ describe('limits and super-admin resolution', () => {
       principalLimits: {},
     });
     await threads.onMessage({
-      surface: 'discord',
+      channel: 'discord',
       id: 'a-6',
-      channelId: 'C1',
+      chat: 'C1',
       threadId: null,
       authorId: '999072071949320204',
       authorIsBot: false,
@@ -434,7 +434,7 @@ describe('web admin limits API (in-memory store)', () => {
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain: new StubBrain({ clock, script: () => [{ text: 'ok' }] }),
       store: rows,
       clock,
@@ -446,17 +446,17 @@ describe('web admin limits API (in-memory store)', () => {
         maxConcurrent: 3,
       },
       metrics,
-      resolveAuthor: (surface, authorId) => people.onSurface(surface, authorId),
+      resolveAuthor: (channel, authorId) => people.onChannel(channel, authorId),
       limits: () => settings.get(),
     });
-    const surface = new WebSurface({
+    const channel = new WebChannel({
       people,
       store: messages,
       clock,
       log,
       busy: (id) => busy(threads, id),
     });
-    await threads.add(surface);
+    await threads.add(channel);
     const admin = createAdminControl({
       config,
       people,
@@ -475,15 +475,15 @@ describe('web admin limits API (in-memory store)', () => {
         transcripts: false,
       }),
       setVoiceTranscripts: () => {},
-      custodianSurface: () => 'web',
-      dreamsSurface: () => 'web',
+      custodianChannel: () => 'web',
+      dreamsChannel: () => 'web',
     });
     const api = new WebApi({
       threads,
       rows,
       messages,
       admin,
-      surface,
+      channel,
       people,
       trustedProxies: LOCAL,
       fallback: () => false,

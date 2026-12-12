@@ -25,7 +25,7 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 | kthx on GitHub | The private GitHub App `kthx-bot` (ID `4576122`), installed on `jonpulsifer` only | Push branches, open pull requests and run workflows in connected repositories |
 | A quick-site owner | Write access to the sites bucket, and a Google ID token or tailnet login that the site's marker names | Deploy and delete that site, and call its owner routes |
 | The engine, at quick sites | A projected ServiceAccount token with audience `kthx`, sent to `/api/engine/*` on the control host | List and read every quick site with its owner login, and reserve and release names under the quick-site zone. It carries no login, so it opens no site and cannot delete every site. |
-| [Rowbutt](../mate.md) | An agent token from Secret `mate-kthx-agent`, which mate's pod holds, and a sandbox's federated token for `kthx-deployer@bluenose.iam.gserviceaccount.com` | What an agent on `/mcp` can, without approval, and every quick site it deploys |
+| [Crew](../mate.md) | An agent token from Secret `mate-kthx-agent`, which Crew's pod holds, and a sandbox's federated token for `kthx-deployer@bluenose.iam.gserviceaccount.com` | What an agent on `/mcp` can, without approval, and every quick site it deploys |
 
 ## Secrets
 
@@ -40,9 +40,9 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 ## Household console
 
-`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. On the tailnet host, the Tailscale Ingress supplies the login, and the proxy looks up the person in Mate's registry. Admins manage the platform, and members use Mate and their quick sites within their grants. On `kthx.lolwtf.ca`, the proxy verifies the operator's `kthx-engine` browser session against `/internal/auth/session` on Mate and quick-site routes and maps a human session to the primary admin in Mate's registry.
+`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. On the tailnet host, the Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry. Admins manage the platform, and members use Crew and their quick sites within their grants. On `kthx.lolwtf.ca`, the proxy verifies the operator's `kthx-engine` browser session against `/internal/auth/session` on Crew and quick-site routes and maps a human session to the primary admin in Crew's registry.
 
-The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Mate and kthx verify the token issuer, audience and subject. Mate uses its own token with audience `kthx` for site tools.
+The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer, audience and subject. Crew uses its own token with audience `kthx` for site tools.
 
 ## Quick-site trust
 
@@ -50,7 +50,7 @@ Quick sites trust `Tailscale-User-Login` only on [`kthx.<tailnet>`](../../hosts/
 
 The console shares an origin with kthx's `/api` and `/cli` on `kthx.lolwtf.ca`, so kthx's same-origin write guard trusts console script.
 
-The engine's read of quick sites includes each owner login. That login is no secret inside the cluster: any cluster-admin, Rowbutt's sandbox included, can mint the engine's token or read `kthx-db`. Keeping it from agents is hygiene, and it is no security boundary.
+The engine's read of quick sites includes each owner login. That login is no secret inside the cluster: any cluster-admin, Crew's sandbox included, can mint the engine's token or read `kthx-db`. Keeping it from agents is hygiene, and it is no security boundary.
 
 ## Federation
 

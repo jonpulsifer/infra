@@ -528,7 +528,7 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     : {};
 }
 
-test('opens the full sessions list and the live sandbox inventory from the rail', async () => {
+test('opens the full sessions list and the live worker inventory from the rail', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -624,15 +624,15 @@ test('opens the full sessions list and the live sandbox inventory from the rail'
     });
     expect(host.textContent).not.toContain('Old automation');
     expect(reads).toBe(0);
-    expect(find('Sandboxes')).toBeDefined();
-    await act(async () => click(find('Sandboxes')!));
+    expect(find('Workers')).toBeDefined();
+    await act(async () => click(find('Workers')!));
     expect(navigated).toEqual(['/mate/sandboxes']);
 
     await act(async () => render('/mate/sandboxes'));
-    expect(find('Sandboxes')?.getAttribute('aria-current')).toBe('page');
+    expect(find('Workers')?.getAttribute('aria-current')).toBe('page');
     expect(host.textContent).toContain('2 ready · 1 not ready');
-    expect(host.textContent).toContain('Warm spare');
-    const inventory = find('Mate sandboxes')!;
+    expect(host.textContent).toContain('Warm worker');
+    const inventory = find('Crew workers')!;
     const buttons = findNodes(inventory, (node) => node.tagName === 'BUTTON');
     expect(buttons.map((node) => node.textContent)).toEqual(['Slack deploy']);
     await act(async () => click(buttons[0]!));
@@ -642,8 +642,8 @@ test('opens the full sessions list and the live sandbox inventory from the rail'
     await act(async () => root.render(null));
     resetSessionsStore();
     await act(async () => render('/mate/sandboxes'));
-    expect(find('Sandboxes')).toBeUndefined();
-    expect(host.textContent).toContain('Mate admin access required');
+    expect(find('Workers')).toBeUndefined();
+    expect(host.textContent).toContain('Crew admin access required');
     expect(host.textContent).not.toContain('mate-private');
   } finally {
     await act(async () => root.unmount());

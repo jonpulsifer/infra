@@ -517,7 +517,7 @@ describe('a mention', () => {
           });
         },
         stateOf: () => 'turn',
-        adopt: (ref) => adopted.push(ref.id),
+        adopt: (ref) => adopted.push(ref.thread),
       },
       recall: null,
     });
@@ -550,7 +550,7 @@ describe('a mention', () => {
     expect(voice.current?.threadId).toBe('t1');
     expect(posts.slice(1)).toEqual([
       ['t1', 'you: hello'],
-      ['t1', 'mate: hi'],
+      ['t1', 'Crew: hi'],
     ]);
     voice.transcripts(false);
     await from(socket, {
@@ -595,7 +595,7 @@ describe('a mention', () => {
       threads: {
         onMessage: async () => {},
         stateOf: () => undefined,
-        adopt: (ref) => adopted.push(ref.id),
+        adopt: (ref) => adopted.push(ref.thread),
       },
       recall: null,
     });
@@ -619,7 +619,7 @@ describe('a mention', () => {
     expect(voice.current?.threadId).toBe(TEXT);
     expect(posts.slice(1)).toEqual([
       [TEXT, 'you: hello'],
-      [TEXT, 'mate: hi'],
+      [TEXT, 'Crew: hi'],
     ]);
     expect(socket.frames.some((frame) => frame.type === 'speak')).toBe(true);
     expect(log.of('voice: the call keeps to its channel')).toHaveLength(1);

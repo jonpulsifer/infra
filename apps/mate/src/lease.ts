@@ -1,4 +1,5 @@
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env';
+import type { ThreadRef } from './channel.ts';
 import type { Clock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
 import type { Kube } from './kube.ts';
@@ -6,14 +7,13 @@ import type { Log } from './log.ts';
 import type { Lane, Profile } from './profiles.ts';
 import type { SandboxImage } from './sandbox-image.ts';
 import type { SandboxShape } from './sandbox-shape.ts';
-import type { ThreadRef } from './surface.ts';
 import type { SandboxMeter } from './turn-meter.ts';
 
 export const WORKSPACE = '/workspace';
 export const AGENT_HOME = '/home/agent';
 export const TTL_MS = 2 * 60 * 60_000;
 export const SANDBOX_CARD_ID = 'sandbox';
-export const HANDS_LABEL = 'lolwtf.ca/hands';
+export const EXECUTOR_LABEL = 'lolwtf.ca/hands';
 export const ABANDON_BUDGET_MS = 3_000;
 export const START_BUDGET_MS = 30_000;
 
@@ -54,7 +54,7 @@ export type LeaseEvent =
   | { readonly kind: 'failed'; readonly error: string }
   | { readonly kind: 'lost'; readonly sandbox: string; readonly error: string };
 
-export interface ThreadHandsHooks {
+export interface ThreadExecutorHooks {
   onSandbox(name: string): void;
   onSandboxGone(reason: SandboxGoneReason): void;
 }
@@ -77,17 +77,17 @@ export interface TurnLease {
   abandon(): Promise<void>;
 }
 
-export interface ThreadHands {
+export interface ThreadExecutor {
   readonly env: ExecutionEnv;
   beginTurn(options: TurnLeaseOptions): TurnLease;
 }
 
-export interface Hands {
+export interface Executor {
   thread(
     ref: ThreadRef,
-    hooks: ThreadHandsHooks,
+    hooks: ThreadExecutorHooks,
     profile: Profile,
-  ): ThreadHands;
+  ): ThreadExecutor;
   release(ref: ThreadRef, reason: TeardownReason): Promise<void>;
   ensureSpares(): Promise<void>;
   start(): Promise<readonly ThreadRef[]>;
@@ -105,7 +105,7 @@ export interface TokenSource {
   revoke(token: string): Promise<void>;
 }
 
-export interface KubeHandsDeps {
+export interface KubeExecutorDeps {
   kube: Kube;
   config: SandboxConfig;
   image: SandboxImage;
@@ -114,7 +114,7 @@ export interface KubeHandsDeps {
   shape?: () => SandboxShape;
   log: Log;
   clock?: Clock;
-  metrics?: HandsInstruments;
+  metrics?: ExecutorInstruments;
   githubApp?: TokenSource | null;
   clusterCa?: string | null;
   sshKey?: string | null;
@@ -131,30 +131,38 @@ export interface MintSample {
   mintMs?: number | null;
 }
 
-export type HandsConnectResult = 'ok' | 'superseded' | 'mismatch' | 'failed';
+export type ExecutorConnectResult = 'ok' | 'superseded' | 'mismatch' | 'failed';
 
-export interface HandsConnectSample {
+export interface ExecutorConnectSample {
   reconnect: boolean;
   execOpenMs?: number | null;
   connectMs?: number | null;
 }
 
-export type HandsCallResult = 'ok' | 'error' | 'aborted' | 'deadline' | 'lost';
+export type ExecutorCallResult =
+  | 'ok'
+  | 'error'
+  | 'aborted'
+  | 'deadline'
+  | 'lost';
 
-export type HandsDropReason =
+export type ExecutorDropReason =
   | 'closed'
   | 'unresponsive'
   | 'deadline'
   | 'abort-grace';
 
-export interface HandsInstruments {
+export interface ExecutorInstruments {
   sandboxesLive(count: number): void;
   sandboxWaiters(count: number, lane: Lane): void;
   spares(ready: number, wanted: number): void;
   minted(result: MintResult, sample?: MintSample): void;
-  handsConnected(result: HandsConnectResult, sample: HandsConnectSample): void;
-  handsCall(method: string, result: HandsCallResult, ms: number): void;
-  handsDropped(reason: HandsDropReason): void;
+  executorConnected(
+    result: ExecutorConnectResult,
+    sample: ExecutorConnectSample,
+  ): void;
+  executorCall(method: string, result: ExecutorCallResult, ms: number): void;
+  executorDropped(reason: ExecutorDropReason): void;
   githubTokenMinted(result: string): void;
   githubTokenStamped(result: string): void;
   teardown(reason: TeardownReason): void;

@@ -3,6 +3,18 @@ import {
   createModels,
   type ModelThinkingLevel as ThinkingLevel,
 } from '@earendil-works/pi-ai';
+import type {
+  Canvas,
+  Channel,
+  ChannelListener,
+  HistoryMessage,
+  Inbound,
+  Inbox,
+  Notice,
+  Outcome,
+  ThreadRef,
+  ToolCall,
+} from './channel.ts';
 import { systemClock } from './clock.ts';
 import {
   type BrainConfig,
@@ -12,10 +24,10 @@ import {
   readSandboxConfig,
   readVoiceConfig,
 } from './config.ts';
-import { discoverKube, Kube, type KubeList } from './kube.ts';
-import { type HandsConnectSample, SANDBOX_CARD_ID } from './lease.ts';
+import { Crew } from './crew.ts';
+import { discoverKube, Kube, type KubeList, kubeError } from './kube.ts';
+import { type ExecutorConnectSample, SANDBOX_CARD_ID } from './lease.ts';
 import { jsonLog, plain } from './log.ts';
-import { Mate } from './mate.ts';
 import {
   type Instruments,
   lazyInstruments,
@@ -23,8 +35,9 @@ import {
   type TurnSample,
 } from './metrics.ts';
 import { CHATGPT_PROVIDER, defaultProviders } from './model.ts';
-import { SANDBOX_API } from './sandbox-shape.ts';
+import { EXTENSIONS_API, SANDBOX_API } from './sandbox-shape.ts';
 import {
+  type Claim,
   GUILD_LABEL,
   resolvePod,
   type Sandbox,
@@ -32,18 +45,6 @@ import {
   waitForPodGone,
 } from './sandboxes.ts';
 import { openDatabase } from './store.ts';
-import type {
-  Canvas,
-  HistoryMessage,
-  Inbound,
-  Inbox,
-  Notice,
-  Outcome,
-  Surface,
-  SurfaceListener,
-  ThreadRef,
-  ToolCall,
-} from './surface.ts';
 
 const PROMPT =
   'Read AGENTS.md and reply with the file:line of the rule about `tofu apply`';
@@ -91,7 +92,7 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
   }
   if (!brain.databaseUrl) {
     throw new ConfigError(
-      'DATABASE_URL is required: mate keeps no session without mate-db',
+      'DATABASE_URL is required: Crew keeps no session without mate-db',
     );
   }
   const answering = answeringModel(brain);
@@ -131,13 +132,13 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
   };
 }
 
-class Terminal implements Surface {
+class Terminal implements Channel {
   readonly name = 'discord';
   readonly me = ME;
   readonly allowedUserIds = new Set([OWNER]);
   readonly allowedChannelIds = new Set([CHANNEL]);
   inbox: Inbox | null = null;
-  readonly listener: SurfaceListener = {
+  readonly listener: ChannelListener = {
     start: async (threads) => {
       await threads.add(this, { rehydrate: false });
       this.inbox = threads;
@@ -160,9 +161,9 @@ class Terminal implements Surface {
 
   async openThread(message: Inbound): Promise<ThreadRef> {
     this.thread = {
-      surface: this.name,
-      channelId: message.channelId,
-      id: message.id,
+      channel: this.name,
+      chat: message.chat,
+      thread: message.id,
     };
     return this.thread;
   }
@@ -258,30 +259,35 @@ const kube = new Kube(kubeConfig);
 const namespace = config.sandbox.namespace ?? kube.namespace;
 const sandboxes = `/apis/${SANDBOX_API}/namespaces/${namespace}/sandboxes`;
 
-async function sandboxOf(thread: ThreadRef): Promise<Sandbox | null> {
-  const list = await kube.json<KubeList<Sandbox>>(sandboxes, {
+const claims = `/apis/${EXTENSIONS_API}/namespaces/${namespace}/sandboxclaims`;
+
+async function claimOf(thread: ThreadRef): Promise<Claim | null> {
+  const list = await kube.json<KubeList<Claim>>(claims, {
     query: {
-      labelSelector: `${GUILD_LABEL}=${GUILD},${THREAD_LABEL}=${thread.id}`,
+      labelSelector: `${GUILD_LABEL}=${GUILD},${THREAD_LABEL}=${thread.thread}`,
     },
   });
   return list.items[0] ?? null;
 }
 
-async function deleteSandbox(thread: ThreadRef): Promise<void> {
-  const sandbox = await sandboxOf(thread);
-  if (!sandbox) return;
-  const name = sandbox.metadata.name;
-  jsonLog.warn('deleting the sandbox mid-turn', { sandbox: name });
-  const response = await kube.request(`${sandboxes}/${name}`, {
+async function deleteClaim(thread: ThreadRef): Promise<void> {
+  const claim = await claimOf(thread);
+  if (!claim) throw new Error('the smoke thread has no worker claim');
+  const name = claim.metadata.name;
+  jsonLog.warn('deleting the worker claim mid-turn', { claim: name });
+  const response = await kube.request(`${claims}/${name}`, {
     method: 'DELETE',
   });
+  if (!response.ok) throw await kubeError(response);
   await response.body?.cancel().catch(() => {});
 }
 
 async function podOf(thread: ThreadRef): Promise<string | null> {
   try {
-    const sandbox = await sandboxOf(thread);
-    return sandbox ? await resolvePod(kube, namespace, sandbox) : null;
+    const name = (await claimOf(thread))?.status?.sandbox?.name;
+    if (!name) return null;
+    const sandbox = await kube.json<Sandbox>(`${sandboxes}/${name}`);
+    return await resolvePod(kube, namespace, sandbox);
   } catch {
     return null;
   }
@@ -295,12 +301,12 @@ if (!database.sql || (await within(database.ready, STORE_WAIT_MS)) === null) {
 }
 
 const recorded: {
-  connect: HandsConnectSample | null;
+  connect: ExecutorConnectSample | null;
   ended: { reason: TurnEnd; sample: TurnSample } | null;
 } = { connect: null, ended: null };
 const metrics: Instruments = {
   ...lazyInstruments(),
-  handsConnected: (_, sample) => {
+  executorConnected: (_, sample) => {
     recorded.connect ??= sample;
   },
   turnEnded: (reason, sample) => {
@@ -309,14 +315,14 @@ const metrics: Instruments = {
 };
 
 const terminal = new Terminal();
-const mate = new Mate({
+const crew = new Crew({
   config,
   clock: systemClock,
   log: jsonLog,
   metrics,
   kube: kubeConfig,
   database,
-  surfaces: { discord: terminal.listener, slack: null },
+  channels: { discord: terminal.listener, slack: null },
 });
 
 async function forget(): Promise<void> {
@@ -335,7 +341,7 @@ async function interrupt(signal: string): Promise<void> {
   interrupted = true;
   jsonLog.warn('smoke interrupted', { signal });
   await forget();
-  await mate.stop();
+  await crew.stop();
   process.exit(1);
 }
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
@@ -343,7 +349,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 }
 
 try {
-  await mate.start();
+  await crew.start();
 } catch (error) {
   await database.close().catch(() => {});
   const bad = error instanceof ConfigError;
@@ -358,7 +364,7 @@ let failed = false;
 let deleted = false;
 try {
   const threads = terminal.inbox;
-  if (!threads) throw new Error('mate did not start the smoke surface');
+  if (!threads) throw new Error('Crew did not start the smoke channel');
   jsonLog.info('smoke starting', {
     namespace,
     imageFile: config.sandbox.imageFile,
@@ -370,9 +376,9 @@ try {
   const promptedAt = Date.now();
   void threads
     .onMessage({
-      surface: terminal.name,
+      channel: terminal.name,
       id,
-      channelId: CHANNEL,
+      chat: CHANNEL,
       threadId: null,
       authorId: OWNER,
       authorIsBot: false,
@@ -387,7 +393,7 @@ try {
     const thread = terminal.thread;
     if (killed || !thread) return;
     killed = true;
-    void deleteSandbox(thread).catch((error) =>
+    void deleteClaim(thread).catch((error) =>
       jsonLog.warn('the sandbox could not be deleted', {
         error: plain(error),
       }),
@@ -437,7 +443,7 @@ try {
         ? terminal.readyAt - terminal.firstToolAt
         : null,
     ],
-    ['hands connect', recorded.connect?.connectMs],
+    ['executor connect', recorded.connect?.connectMs],
     [
       'prompt → final',
       terminal.finalAt === null ? null : terminal.finalAt - promptedAt,
@@ -448,7 +454,7 @@ try {
   jsonLog.error('smoke failed', { error: plain(error) });
 } finally {
   if (!deleted) await forget();
-  await mate.stop();
+  await crew.stop();
 }
 
 process.exitCode = failed ? 1 : 0;

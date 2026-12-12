@@ -7,6 +7,7 @@ import {
   test,
 } from 'bun:test';
 import type { ModelSetup } from '../src/brain-inputs.ts';
+import type { Channel, ThreadRef } from '../src/channel.ts';
 import {
   CHECK_MS,
   ChatgptAccount,
@@ -23,9 +24,8 @@ import {
   createModelSetup,
 } from '../src/model.ts';
 import { CHATGPT, isNotice, STORE_DOWN } from '../src/notices.ts';
-import type { Surface, ThreadRef } from '../src/surface.ts';
 import { withDatabase } from './db.ts';
-import { FakeSurface } from './fakesurface.ts';
+import { FakeChannel } from './fake-channel.ts';
 import {
   discordRef,
   FakeClock,
@@ -214,7 +214,7 @@ let setup: ModelSetup;
 let keeper: ChatgptKeeper;
 let account: ChatgptAccount;
 let discord: FakeDiscord;
-let surface: Surface;
+let channel: Channel;
 let reads: number;
 
 beforeEach(async () => {
@@ -235,7 +235,7 @@ beforeEach(async () => {
   });
   wire(DEPLOYED, FALLBACK);
   discord = new FakeDiscord(ME);
-  surface = discord.surface({
+  channel = discord.channel({
     me: ME,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set([CHANNEL]),
@@ -289,10 +289,10 @@ afterEach(async () => {
   globalThis.fetch = original;
 });
 
-function command(text: string, on: Surface = surface): Promise<void> {
+function command(text: string, on: Channel = channel): Promise<void> {
   const parsed = account.parse(text);
   if (!parsed) throw new Error(`not a command: ${text}`);
-  return parsed.run({ surface: on, thread: ref, authorId: OWNER });
+  return parsed.run({ channel: on, thread: ref, authorId: OWNER });
 }
 
 const said = () => discord.contentsIn(THREAD);
@@ -401,7 +401,7 @@ describe('signing in', () => {
     openai.codex = 403;
     await command('chatgpt login');
     expect(said().at(-1)).toBe(
-      `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (HTTP 403). mate keeps answering with opencode-go/qwen3.8-max; \`chatgpt status\` says more.`,
+      `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (HTTP 403). Crew keeps answering with opencode-go/qwen3.8-max; \`chatgpt status\` says more.`,
     );
   });
 
@@ -413,7 +413,7 @@ describe('signing in', () => {
   });
 
   test('on Slack the code goes to a message only the owner sees, in the channel', async () => {
-    const slack = new FakeSurface(ME, new Set([OWNER]), new Set([CHANNEL]));
+    const slack = new FakeChannel(ME, new Set([OWNER]), new Set([CHANNEL]));
     await command('chatgpt login', slack);
     expect(slack.whispers).toEqual([
       {
@@ -438,7 +438,7 @@ describe('signing in', () => {
     await command('chatgpt login');
     expect(discord.dms).toEqual([]);
     expect(said()).toEqual([
-      `${CHATGPT.notSent} by DM, so mate cancelled the sign-in. Allow direct messages from members of this server, then say \`chatgpt login\` again.`,
+      `${CHATGPT.notSent} by DM, so Crew cancelled the sign-in. Allow direct messages from members of this server, then say \`chatgpt login\` again.`,
     ]);
     expect(openai.of('/oauth/token')).toEqual([]);
     expect(await store.read(CHATGPT_PROVIDER)).toBeUndefined();
@@ -451,7 +451,7 @@ describe('signing in', () => {
   });
 
   test('a surface that cannot whisper starts no sign-in', async () => {
-    const plain = { ...surface, whisper: undefined };
+    const plain = { ...channel, whisper: undefined };
     await command('chatgpt login', plain);
     expect(said()).toEqual([
       `${CHATGPT.noWhisper}, so it did not start a sign-in.`,
@@ -507,7 +507,7 @@ describe('signing in', () => {
     expect(clock.pendingTimers).toBe(0);
   });
 
-  test('a restart while the code waits tells the thread before mate stops', async () => {
+  test('a restart while the code waits tells the thread before Crew stops', async () => {
     openai.pollGate = new Promise(() => {});
     const waiting = command('chatgpt login');
     await until(() => said().length === 1);
@@ -521,7 +521,7 @@ describe('signing in', () => {
     for (const line of said()) expect(isNotice(line)).toBe(true);
   });
 
-  test('a store mate cannot read starts no sign-in, so nobody enters a code for nothing', async () => {
+  test('a store Crew cannot read starts no sign-in, so nobody enters a code for nothing', async () => {
     up = false;
     await command('chatgpt login');
     expect(said()).toEqual([STORE_DOWN]);
@@ -566,7 +566,7 @@ describe('signing in', () => {
       openai.codex = outcome;
       await command('chatgpt login');
       expect(said().at(-1)).toBe(
-        `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (${why}). mate answers with opencode-go/qwen3.8-max while ChatGPT fails; \`chatgpt status\` says more.`,
+        `${CHATGPT.proofFailed} a test request to openai-codex/gpt-6-sol failed (${why}). Crew answers with opencode-go/qwen3.8-max while ChatGPT fails; \`chatgpt status\` says more.`,
       );
       expect(await store.read(CHATGPT_PROVIDER)).toBeDefined();
       await command('chatgpt status');
@@ -686,7 +686,7 @@ describe('the keeper', () => {
     openai.codex = 401;
     const refused = await ask();
     expect(refused.errorMessage).toStartWith(
-      "mate's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: ",
+      "Crew's ChatGPT sign-in stopped working; opencode-go/qwen3.8-max: ",
     );
     await until(() => setup.router?.status().now.route === 'primary');
     expect(openai.of('/oauth/token')).toEqual([
@@ -701,7 +701,7 @@ describe('the keeper', () => {
     expect(openai.of('/oauth/token')).toHaveLength(1);
     expect(setup.router?.status().now).toMatchObject({ reason: 'auth' });
     openai.codex = 'ok';
-    expect((await ask()).errorMessage).toStartWith("mate's ChatGPT sign-in");
+    expect((await ask()).errorMessage).toStartWith("Crew's ChatGPT sign-in");
     expect(JSON.stringify(refused)).not.toContain('SECRET');
     expectNothingSecret();
   });
@@ -727,12 +727,12 @@ describe('the keeper', () => {
     });
     expect(
       log.of(
-        'chatgpt.com refused a fresh ChatGPT token too; mate stays signed out until `chatgpt login`',
+        'chatgpt.com refused a fresh ChatGPT token too; Crew stays signed out until `chatgpt login`',
       ),
     ).toHaveLength(1);
     await command('chatgpt status');
     expect(said().at(-1)).toMatch(
-      /^ℹ️ ChatGPT: signed out, because chatgpt\.com refused a fresh token too, at \d\d:\d\d UTC\. Say `chatgpt login` to sign in again\. .*Now: fallback since \d\d:\d\d UTC \(mate's ChatGPT sign-in stopped working, HTTP 401\), until a sign-in\./,
+      /^ℹ️ ChatGPT: signed out, because chatgpt\.com refused a fresh token too, at \d\d:\d\d UTC\. Say `chatgpt login` to sign in again\. .*Now: fallback since \d\d:\d\d UTC \(Crew's ChatGPT sign-in stopped working, HTTP 401\), until a sign-in\./,
     );
     await keeper.check();
     expect(keeper.state().state).toBe('refused');
@@ -851,12 +851,12 @@ describe('the keeper', () => {
 });
 
 describe('status, logout and pause', () => {
-  test('status says what mate holds, which model answers now and why', async () => {
+  test('status says what Crew holds, which model answers now and why', async () => {
     await keeper.check();
     await command('chatgpt status');
     expect(said()).toEqual([
       expect.stringMatching(
-        /^ℹ️ ChatGPT: not signed in\. Say `chatgpt login` to sign in\. Route: openai-codex\/gpt-6-sol \(medium\), fallback opencode-go\/qwen3\.8-max \(medium\)\. Now: fallback since \d\d:\d\d UTC \(mate is not signed in to ChatGPT\), until a sign-in\. Since start: 0 requests on ChatGPT, 0 on the fallback\.$/,
+        /^ℹ️ ChatGPT: not signed in\. Say `chatgpt login` to sign in\. Route: openai-codex\/gpt-6-sol \(medium\), fallback opencode-go\/qwen3\.8-max \(medium\)\. Now: fallback since \d\d:\d\d UTC \(Crew is not signed in to ChatGPT\), until a sign-in\. Since start: 0 requests on ChatGPT, 0 on the fallback\.$/,
       ),
     ]);
     await signIn(5);
@@ -934,7 +934,7 @@ describe('status, logout and pause', () => {
     expect(setup.router?.status().now).toMatchObject({ reason: 'paused' });
     expect(said()).toEqual([
       expect.stringMatching(
-        /^⏸️ ChatGPT is paused until (?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC, or until mate restarts, and opencode-go\/qwen3\.8-max answers\. Say `chatgpt resume` to end it sooner\.$/,
+        /^⏸️ ChatGPT is paused until (?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC, or until Crew restarts, and opencode-go\/qwen3\.8-max answers\. Say `chatgpt resume` to end it sooner\.$/,
       ),
     ]);
     await command('chatgpt resume');
@@ -954,7 +954,7 @@ describe('status, logout and pause', () => {
     await keeper.check();
     await command('chatgpt resume');
     expect(said()).toEqual([
-      `${CHATGPT.resumed}, but mate is not signed in to ChatGPT, so opencode-go/qwen3.8-max answers until a sign-in.`,
+      `${CHATGPT.resumed}, but Crew is not signed in to ChatGPT, so opencode-go/qwen3.8-max answers until a sign-in.`,
     ]);
   });
 
@@ -985,7 +985,7 @@ describe('status, logout and pause', () => {
 });
 
 describe('the egress', () => {
-  test("mate's network policy admits every host the sign-in reaches, on 443", async () => {
+  test("Crew's network policy admits every host the sign-in reaches, on 443", async () => {
     await command('chatgpt login');
     await signIn(1);
     await keeper.check();

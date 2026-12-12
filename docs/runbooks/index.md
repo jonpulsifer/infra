@@ -27,7 +27,7 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 - [Install Cilium and Flux on Talos](install-cilium-and-flux-on-talos.md): write a new cluster's kubeconfig context, install Cilium with its BGP peering, and bootstrap Flux
 - [Move a cluster's data through a Talos rebuild](move-a-clusters-data-through-a-talos-rebuild.md): freeze the writers, take the last backups, and restore the databases, volumes and kthx Apps
 - [Verify a Talos cluster](verify-a-talos-cluster.md): check the nodes, network, identity and workloads of a cluster that runs Talos
-- [Issue a talosconfig](issue-a-talosconfig.md): mint the owner's and Rowbutt's Talos API credentials and store them in 1Password
+- [Issue a talosconfig](issue-a-talosconfig.md): mint the owner's and Crew's Talos API credentials and store them in 1Password
 - [Rotate the cluster bootstrap token](rotate-the-cluster-bootstrap-token.md): replace folly's cluster-wide bootstrap token in the Talos bundle, apply it, and delete the old one
 - [Add a TPM node to SPIRE](add-a-tpm-node-to-spire.md): read a node's TPM endorsement key hash, admit it on spore, and make sure its agent serves SVIDs
 - [Operate Postgres](operate-postgres.md): connect to, inspect and restart the CloudNativePG databases
@@ -58,13 +58,13 @@ Runbooks are the step-by-step procedures that the owner and agents follow to cha
 ## Apps
 
 - [Install kthx](install-kthx.md): install the kthx engine on the offsite cluster
-- [Connect an agent to kthx](connect-an-agent-to-kthx.md): mint an agent token and connect an MCP client, Rowbutt or the workstation
-- [Add a person to mate](add-a-person-to-mate.md): give someone mate's web app with their own profile, voice and daily turns
-- [Repair the Rowbutt GitHub credential](repair-the-rowbutt-github-credential.md): check, rotate and replace the GitHub App credential of Rowbutt
-- [Rotate the Rowbutt Slack token](rotate-the-rowbutt-slack-token.md): replace Rowbutt's Slack App-Level Token, and revoke tokens that other clients hold
-- [Sign Rowbutt in to ChatGPT](sign-rowbutt-in-to-chatgpt.md): sign mate in to the owner's ChatGPT subscription from chat, and sign it out
-- [Operate the Rowbutt model fallback](operate-the-rowbutt-model-fallback.md): check which model answers Rowbutt, keep turns off ChatGPT, and drill the fallback
-- [Evaluate the Rowbutt models](evaluate-the-rowbutt-models.md): read what the recorded turns say about each model, and replay the recorded tool decisions against a candidate
+- [Connect an agent to kthx](connect-an-agent-to-kthx.md): mint an agent token and connect an MCP client, Crew or the workstation
+- [Add a person to Crew](add-a-person-to-mate.md): give someone Crew's web app with their own profile, voice and daily turns
+- [Repair the Crew GitHub credential](repair-the-rowbutt-github-credential.md): check, rotate and replace the GitHub App credential of Crew
+- [Rotate the Crew Slack token](rotate-the-rowbutt-slack-token.md): replace Crew's Slack App-Level Token, and revoke tokens that other clients hold
+- [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md): sign Crew in to the owner's ChatGPT subscription from chat, and sign it out
+- [Operate the Crew model fallback](operate-the-rowbutt-model-fallback.md): check which model answers Crew, keep turns off ChatGPT, and drill the fallback
+- [Evaluate the Crew models](evaluate-the-rowbutt-models.md): read what the recorded turns say about each model, and replay the recorded tool decisions against a candidate
 - [Operate the Smiirl counter](operate-the-smiirl-counter.md): check, calibrate and repair the Smiirl counter
 - [Operate the Flame Boss exporter](operate-the-flame-boss-exporter.md): check a cook, act on its alerts, and replace the Flame Boss token
 - [Repair a kiosk](repair-a-kiosk.md): restart or start a Weather Hub kiosk

@@ -99,7 +99,7 @@ describe('artifact workbench contracts and inline cards', () => {
     const markup = renderToStaticMarkup(
       <MessageList
         threadId={null}
-        emptyLabel="Mate"
+        emptyLabel="Crew"
         artifacts={[ARTIFACT_V1]}
         onOpenArtifact={() => undefined}
         view={{
@@ -279,7 +279,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     await act(async () => root.unmount());
   });
 
-  test('supports visibility patching, Pin to Home Ops, Inspector tabs, and Send error to Mate', async () => {
+  test('supports visibility patching, Pin to Home Ops, Inspector tabs, and Send error to Crew', async () => {
     const patches: unknown[] = [];
     const sentPrompts: string[] = [];
 
@@ -473,7 +473,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     const sendErrBtn = findNodes(
       host,
       (n) =>
-        n.tagName === 'BUTTON' && n.textContent.includes('Send error to Mate'),
+        n.tagName === 'BUTTON' && n.textContent.includes('Send error to Crew'),
     )[0];
     await act(async () => (reactProps(sendErrBtn!).onClick as () => void)?.());
     expect(sentPrompts[0]).toContain('TypeError: boom');

@@ -1,11 +1,6 @@
-import { type Clock, duration, type Handle } from './clock.ts';
-import { SANDBOX_CARD_ID } from './lease.ts';
-import { type Log, plain } from './log.ts';
-import { type Instruments, inboundIgnored } from './metrics.ts';
-import { NO_REPLY, oneLine, STOPPED, splitAt } from './reply.ts';
-import type { EventPayload } from './socket.ts';
 import {
   type Canvas,
+  type Channel,
   type HistoryMessage,
   type Inbound,
   type InboundDropReason,
@@ -13,13 +8,18 @@ import {
   type Mark,
   type Notice,
   type Outcome,
-  type Surface,
   type ThreadRef,
   type ToolCall,
   type ToolState,
   threadKey,
   withAttachments,
-} from './surface.ts';
+} from './channel.ts';
+import { type Clock, duration, type Handle } from './clock.ts';
+import { SANDBOX_CARD_ID } from './lease.ts';
+import { type Log, plain } from './log.ts';
+import { type Instruments, inboundIgnored } from './metrics.ts';
+import { NO_REPLY, oneLine, STOPPED, splitAt } from './reply.ts';
+import type { EventPayload } from './socket.ts';
 
 export const SLACK_API = 'https://slack.com/api/';
 export const CALL_TIMEOUT_MS = 15_000;
@@ -122,23 +122,28 @@ export function slackFiles(files: readonly SlackFile[] | undefined) {
 }
 
 const WEB_REPLY_EVENT = 'mate_web_reply';
-const WEB_REPLY_LABEL = '*Sent from mate web by the thread owner*\n';
+const WEB_REPLY_LABEL = '*Sent from Crew web by the thread owner*\n';
+const OLD_WEB_REPLY_LABEL = '*Sent from mate web by the thread owner*\n';
 export const SLACK_WEB_REPLY_MAX = 4_000 - WEB_REPLY_LABEL.length;
 
 export function slackWebReply(message: SlackMessage, botId: string) {
   const metadata = message.metadata;
+  const label = [WEB_REPLY_LABEL, OLD_WEB_REPLY_LABEL].find((value) =>
+    message.text?.startsWith(value),
+  );
   const authorId = metadata?.event_payload?.author;
   if (
     message.bot_id !== botId ||
     metadata?.event_type !== WEB_REPLY_EVENT ||
     typeof authorId !== 'string' ||
     !/^U[A-Z0-9]+$/.test(authorId) ||
-    !message.text?.startsWith(WEB_REPLY_LABEL)
+    !message.text ||
+    !label
   )
     return null;
   return {
     authorId,
-    content: decodeSlack(message.text.slice(WEB_REPLY_LABEL.length)),
+    content: decodeSlack(message.text.slice(label.length)),
   };
 }
 
@@ -765,7 +770,7 @@ export class SlackCanvas implements Canvas {
 
   async working(): Promise<void> {
     this.renew();
-    await this.api.session(this.thread.channelId, this.thread.id, 'processing');
+    await this.api.session(this.thread.chat, this.thread.thread, 'processing');
   }
 
   private renew(): void {
@@ -773,10 +778,10 @@ export class SlackCanvas implements Canvas {
     const tick = () => {
       this.renewing = this.clock.after(PROCESSING_RENEW_MS, tick);
       void this.api
-        .session(this.thread.channelId, this.thread.id, 'processing')
+        .session(this.thread.chat, this.thread.thread, 'processing')
         .catch((error) =>
           this.log.warn('the agent session could not be held processing', {
-            threadId: this.thread.id,
+            threadId: this.thread.thread,
             error: plain(error),
           }),
         );
@@ -835,14 +840,14 @@ export class SlackCanvas implements Canvas {
     this.streamTs = null;
     if (!ts || this.over) return;
     await this.api
-      .stopStream(this.thread.channelId, ts, this.closing(outcome))
+      .stopStream(this.thread.chat, ts, this.closing(outcome))
       .catch((error) => {
         if (alreadyOver(error)) {
           this.ended(error, ts);
           return;
         }
         this.log.warn('the stream could not be stopped', {
-          threadId: this.thread.id,
+          threadId: this.thread.thread,
           error: plain(error),
         });
       });
@@ -865,18 +870,18 @@ export class SlackCanvas implements Canvas {
       return;
     }
     this.lastTs = await this.api.post(
-      this.thread.channelId,
-      this.thread.id,
+      this.thread.chat,
+      this.thread.thread,
       escapeSlack(NO_REPLY),
     );
   }
 
   private async settle(): Promise<void> {
     await this.api
-      .session(this.thread.channelId, this.thread.id, 'active')
+      .session(this.thread.chat, this.thread.thread, 'active')
       .catch((error) =>
         this.log.warn('the agent session could not be settled', {
-          threadId: this.thread.id,
+          threadId: this.thread.thread,
           error: plain(error),
         }),
       );
@@ -888,8 +893,8 @@ export class SlackCanvas implements Canvas {
     if (!ts) return;
     try {
       const stored = await this.api.message(
-        this.thread.channelId,
-        this.thread.id,
+        this.thread.chat,
+        this.thread.thread,
         ts,
       );
       const blocks = stored?.blocks ?? [];
@@ -901,7 +906,7 @@ export class SlackCanvas implements Canvas {
       const was = typeof plan.title === 'string' ? plan.title : '';
       const text = stored?.text ?? '';
       await this.api.edit(
-        this.thread.channelId,
+        this.thread.chat,
         ts,
         escapeMentions(was ? text.replace(was, () => title) : text),
         blocks.map((block) =>
@@ -910,7 +915,7 @@ export class SlackCanvas implements Canvas {
       );
     } catch (error) {
       this.log.warn('the stopped plan could not be retitled', {
-        threadId: this.thread.id,
+        threadId: this.thread.thread,
         error: plain(error),
       });
     }
@@ -926,15 +931,11 @@ export class SlackCanvas implements Canvas {
     if (batch.length === 0) return;
     try {
       if (this.streamTs) {
-        await this.api.appendStream(
-          this.thread.channelId,
-          this.streamTs,
-          batch,
-        );
+        await this.api.appendStream(this.thread.chat, this.streamTs, batch);
       } else {
         this.streamTs = await this.api.startStream({
-          channel: this.thread.channelId,
-          threadTs: this.thread.id,
+          channel: this.thread.chat,
+          threadTs: this.thread.thread,
           userId: this.recipient.userId,
           teamId: this.recipient.teamId,
           chunks: batch,
@@ -971,7 +972,7 @@ export class SlackCanvas implements Canvas {
       this.retitling = null;
       void this.serial(() => this.send([])).catch((error) =>
         this.log.warn('the plan title could not be updated', {
-          threadId: this.thread.id,
+          threadId: this.thread.thread,
           error: plain(error),
         }),
       );
@@ -987,7 +988,7 @@ export class SlackCanvas implements Canvas {
     this.over = true;
     if (ts && this.planned) this.cut = ts;
     this.log.info('the stream was already over', {
-      threadId: this.thread.id,
+      threadId: this.thread.thread,
       error: plain(error),
     });
   }
@@ -1009,7 +1010,7 @@ export class SlackCanvas implements Canvas {
     const ts = this.streamTs;
     if (!ts) return;
     try {
-      await this.api.stopStream(this.thread.channelId, ts, this.closing(null));
+      await this.api.stopStream(this.thread.chat, ts, this.closing(null));
     } catch (error) {
       if (!alreadyOver(error)) throw error;
       this.ended(error, ts);
@@ -1032,10 +1033,10 @@ export class SlackNotice implements Notice {
   async say(text: string): Promise<void> {
     const body = escapeSlack(text);
     if (this.ts) {
-      await this.api.edit(this.thread.channelId, this.ts, body);
+      await this.api.edit(this.thread.chat, this.ts, body);
       return;
     }
-    this.ts = await this.api.post(this.thread.channelId, this.thread.id, body);
+    this.ts = await this.api.post(this.thread.chat, this.thread.thread, body);
   }
 
   async done(text: string | null): Promise<void> {
@@ -1045,11 +1046,11 @@ export class SlackNotice implements Notice {
     }
     const ts = this.ts;
     this.ts = null;
-    if (ts) await this.api.remove(this.thread.channelId, ts);
+    if (ts) await this.api.remove(this.thread.chat, ts);
   }
 }
 
-export interface SlackSurfaceDeps {
+export interface SlackChannelDeps {
   api: SlackApi;
   me: string;
   appBotId: string;
@@ -1068,7 +1069,7 @@ function tolerate(code: string): (error: unknown) => void {
   };
 }
 
-export function slackSurface(deps: SlackSurfaceDeps): Surface {
+export function slackChannel(deps: SlackChannelDeps): Channel {
   async function author(message: SlackMessage): Promise<string> {
     if (message.bot_id) return message.username ?? 'bot';
     return message.user ? deps.api.userName(message.user) : 'someone';
@@ -1086,31 +1087,31 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
     allowedChannelIds: deps.allowedChannelIds,
     async openThread(message) {
       return {
-        surface: 'slack',
-        channelId: message.channelId,
-        id: message.threadId ?? message.id,
+        channel: 'slack',
+        chat: message.chat,
+        thread: message.threadId ?? message.id,
       };
     },
     async post(thread, text) {
-      await deps.api.post(thread.channelId, thread.id, escapeSlack(text));
+      await deps.api.post(thread.chat, thread.thread, escapeSlack(text));
     },
     notice(thread) {
       return new SlackNotice(deps.api, thread);
     },
     async mark(message, mark) {
       if (mark === 'seen') {
-        await deps.api.react(message.channelId, message.id, REACTION.seen);
+        await deps.api.react(message.chat, message.id, REACTION.seen);
         return;
       }
       const results = await Promise.allSettled([
-        deps.api.unreact(message.channelId, message.id, REACTION.seen),
-        deps.api.react(message.channelId, message.id, REACTION[mark]),
+        deps.api.unreact(message.chat, message.id, REACTION.seen),
+        deps.api.react(message.chat, message.id, REACTION[mark]),
       ]);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw new Error(plain(failed.reason));
     },
     async history(thread, query) {
-      const all = await deps.api.replies(thread.channelId, thread.id);
+      const all = await deps.api.replies(thread.chat, thread.thread);
       const end = query.before
         ? all.findIndex((message) => message.ts === query.before)
         : all.length;
@@ -1158,13 +1159,13 @@ export function slackSurface(deps: SlackSurfaceDeps): Surface {
       );
     },
     async archive(thread) {
-      await deps.api.session(thread.channelId, thread.id, 'closed');
+      await deps.api.session(thread.chat, thread.thread, 'closed');
     },
     async settle(thread) {
-      await deps.api.session(thread.channelId, thread.id, 'active');
+      await deps.api.session(thread.chat, thread.thread, 'active');
     },
     async whisper(thread, userId, text) {
-      await deps.api.whisper(thread.channelId, userId, escapeSlack(text));
+      await deps.api.whisper(thread.chat, userId, escapeSlack(text));
     },
   };
 }
@@ -1195,9 +1196,9 @@ export function slackInbound(event: SlackEvent, me: string): Inbound | null {
   if (!event.channel || !event.ts) return null;
   const raw = event.text ?? '';
   return {
-    surface: 'slack',
+    channel: 'slack',
     id: event.ts,
-    channelId: event.channel,
+    chat: event.channel,
     threadId: event.thread_ts ?? null,
     authorId: event.user ?? event.bot_id ?? '',
     authorIsBot: Boolean(event.bot_id),
@@ -1213,9 +1214,9 @@ export function slackSessionStopped(
   if (!event.channel || !event.thread_ts) return null;
   return {
     key: threadKey({
-      surface: 'slack',
-      channelId: event.channel,
-      id: event.thread_ts,
+      channel: 'slack',
+      chat: event.channel,
+      thread: event.thread_ts,
     }),
     userId: event.user ?? '',
   };
@@ -1260,8 +1261,8 @@ export function slackEvents(deps: SlackEventsDeps): {
       deps.metrics,
       deps.log,
       {
-        surface: 'slack',
-        channelId: event.channel ?? null,
+        channel: 'slack',
+        chat: event.channel ?? null,
         threadId: event.thread_ts ?? null,
         messageId: event.ts ?? null,
       },

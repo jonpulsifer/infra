@@ -1,5 +1,5 @@
+import type { Channel, HistoryMessage, ThreadRef } from './channel.ts';
 import { isNotice } from './notices.ts';
-import type { HistoryMessage, Surface, ThreadRef } from './surface.ts';
 
 export const REPLAY_MESSAGES = 40;
 export const REPLAY_CHARS = 8_000;
@@ -60,7 +60,7 @@ function eligible(
 }
 
 export async function replayPreamble(
-  surface: Surface,
+  channel: Channel,
   thread: ThreadRef,
   options: ReplayOptions,
 ): Promise<string | null> {
@@ -71,7 +71,7 @@ export async function replayPreamble(
   let whole = false;
   let first: HistoryMessage | null = null;
   for (let page = 0; page < REPLAY_PAGES && !full; page += 1) {
-    const batch = await surface.history(thread, { limit: PAGE, before });
+    const batch = await channel.history(thread, { limit: PAGE, before });
     if (batch.length === 0) {
       whole = true;
       break;
@@ -80,12 +80,12 @@ export async function replayPreamble(
     for (const message of batch) {
       if (
         message.authorId === options.me &&
-        message.id !== thread.id &&
+        message.id !== thread.thread &&
         !isNotice(message.content)
       ) {
         first = message;
       }
-      if (!eligible(message, surface.allowedUserIds, options)) continue;
+      if (!eligible(message, channel.allowedUserIds, options)) continue;
       const line = render(message, options.me);
       if (characters + line.length + 1 > REPLAY_CHARS) {
         full = true;

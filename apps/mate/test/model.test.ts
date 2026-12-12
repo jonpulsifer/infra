@@ -223,11 +223,11 @@ describe('createModelSetup', () => {
         };
       };
     };
-    const mate = deployment.spec.template.spec.containers.find(
+    const crew = deployment.spec.template.spec.containers.find(
       (container) => container.name === 'mate',
     );
     const env = Object.fromEntries(
-      (mate?.env ?? []).flatMap((one) =>
+      (crew?.env ?? []).flatMap((one) =>
         one.name.startsWith('MATE_') && one.value !== undefined
           ? [[one.name, one.value]]
           : [],

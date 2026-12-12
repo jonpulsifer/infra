@@ -21,7 +21,7 @@ Atlantis plans each root with a changed file that matches `ATLANTIS_AUTOPLAN_FIL
 
 A comment of `atlantis apply` applies the plans, and Atlantis then merges the PR. Before an apply or an `atlantis import`, the hook `apply-hook.sh` checks the commenter against `appliers.rego`, which admits the owner and `jonpulsifer[bot]`. Both hooks run conftest from the policy mount, so a `conftest.toml` in a PR cannot change the result. Atlantis ignores the `atlantis.yaml` files in `clusters/<site>/bootstrap/`.
 
-`only-me.rego` and `appliers.rego` also list `jonpulsifer[bot]`, the GitHub App of [Rowbutt](../apps/mate.md), so Rowbutt can plan and apply any PR. A plan runs the PR's code with Atlantis's credentials, so every identity in `only-me.rego` is trusted. The Atlantis ServiceAccount is `cluster-admin` on both clusters.
+`only-me.rego` and `appliers.rego` also list `jonpulsifer[bot]`, the GitHub App of [Crew](../apps/mate.md), so Crew can plan and apply any PR. A plan runs the PR's code with Atlantis's credentials, so every identity in `only-me.rego` is trusted. The Atlantis ServiceAccount is `cluster-admin` on both clusters.
 
 Atlantis also runs drift detection, an experimental feature: a CronJob in `clusters/offsite/apps/atlantis/` POSTs the drift-detect API each day, and Atlantis plans every root outside a pull request. It reports drift to Slack with the `event: drift` webhook in the repo config. Drift results live in memory only, so they are lost when the Atlantis pod restarts; the Slack notification is the durable record. Drift detection does not apply, and it is authenticated by `ATLANTIS_API_SECRET`, so `plan-hook.sh` lets its synthetic non-PR plan through the conftest user gate.
 

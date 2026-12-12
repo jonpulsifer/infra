@@ -239,7 +239,7 @@ describe('a browser call', () => {
     expect(call.counts.bargeIns).toBe(1);
   });
 
-  test('words after mate has finished playing are not a barge-in', async () => {
+  test('words after Crew has finished playing are not a barge-in', async () => {
     const h = harness();
     const { call, browser } = h.open();
     await settle();

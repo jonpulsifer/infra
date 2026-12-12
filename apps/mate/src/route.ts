@@ -58,11 +58,11 @@ export type Failure = Exclude<RouteReason, 'paused'>;
 
 export const REASONS: Readonly<Record<RouteReason, string>> = {
   limit: "ChatGPT's usage limit is reached",
-  auth: "mate's ChatGPT sign-in stopped working",
-  unconfigured: 'mate is not signed in to ChatGPT',
+  auth: "Crew's ChatGPT sign-in stopped working",
+  unconfigured: 'Crew is not signed in to ChatGPT',
   transient: 'ChatGPT is not answering',
   rejected: 'ChatGPT refused the request',
-  store: 'mate cannot read its ChatGPT sign-in',
+  store: 'Crew cannot read its ChatGPT sign-in',
   paused: 'ChatGPT is paused',
 };
 
@@ -367,13 +367,13 @@ class Router implements ModelRouter {
             : `${LIMIT_FALLBACK} ${answering} and tries ChatGPT again every few minutes.`;
         break;
       case 'unconfigured':
-        notice = `${SIGNED_OUT} ${answering}. Sign in from Settings in Mate on the web.`;
+        notice = `${SIGNED_OUT} ${answering}. Sign in from Settings in Crew on the web.`;
         break;
       case 'auth':
-        notice = `${SIGN_IN_BROKE} ${answering}. Sign in again from Settings in Mate on the web.`;
+        notice = `${SIGN_IN_BROKE} ${answering}. Sign in again from Settings in Crew on the web.`;
         break;
       case 'rejected':
-        notice = `${PRIMARY_REFUSING} ${answering} for a while. Check Settings in Mate on the web.`;
+        notice = `${PRIMARY_REFUSING} ${answering} for a while. Check Settings in Crew on the web.`;
         break;
       default:
         return null;
@@ -477,7 +477,7 @@ class Router implements ModelRouter {
       this.options.log.error('the model router failed', {
         error: plain(error),
       });
-      const message = failure(this.primary, "mate's model router failed");
+      const message = failure(this.primary, "Crew's model router failed");
       out.push({ type: 'error', reason: 'error', error: message });
       out.end(message);
     });

@@ -122,7 +122,7 @@ Use this runbook after [Rebuild a cluster on Talos](rebuild-a-cluster-on-talos.m
 
    Result: `401`, no `diff` output, and `1`.
 
-5. On folly, make sure that the kthx engine reaches the API server after its restart, and that Rowbutt can run `kubectl --context folly get ns` in a sandbox.
+5. On folly, make sure that the kthx engine reaches the API server after its restart, and that Crew can run `kubectl --context folly get ns` in a sandbox.
 
    ```bash
    kubectl --context offsite -n spindrift logs deploy/spindrift-reconciler --since 1h | grep -ci x509

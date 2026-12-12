@@ -18,7 +18,7 @@ Hosts resolve as `<host>.lolwtf.ca`. The Kubernetes nodes come from folly's [nod
 | Cloudflare Tunnel | Runs on | Serves |
 | --- | --- | --- |
 | folly | folly | `spire.lolwtf.ca` on `/.well-known/openid-configuration` and `/keys`, the SPIRE discovery documents that GCP reads. See [Identity](../identity.md). |
-| offsite | offsite | `tf.lolwtf.ca` for Atlantis, and `voice.lolwtf.ca` on `/speech-engine` for ElevenLabs Speech Engine to reach mate, which verifies each connection's JWT |
+| offsite | offsite | `tf.lolwtf.ca` for Atlantis, and `voice.lolwtf.ca` on `/speech-engine` for ElevenLabs Speech Engine to reach Crew, which verifies each connection's JWT |
 | kthx Apps | offsite | Public [kthx](../../apps/kthx.md) App names, quick sites at `<name>.kthx.dev`, the kthx GitHub webhook, and the [kthx builds](../../apps/bosun.md) queue at `https://builds.kthx.dev/v1/` |
 
 Each cluster that serves kthx Apps has an Apps Gateway with its own VIP. An App with `reach: private` gets an A record at that VIP, and `reach: public` gets a proxied CNAME to the kthx Apps tunnel.

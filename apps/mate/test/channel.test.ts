@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { type Channel, type Inbound, threadKey } from '../src/channel.ts';
 import {
   RESUMING,
   STORE_DOWN,
@@ -7,9 +8,8 @@ import {
 } from '../src/notices.ts';
 import { sandboxName } from '../src/sandboxes.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import { type Inbound, type Surface, threadKey } from '../src/surface.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
-import { FakeSurface } from './fakesurface.ts';
+import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
@@ -33,7 +33,7 @@ const config: ThreadsConfig = {
 };
 
 let clock: FakeClock;
-let surface: FakeSurface;
+let channel: FakeChannel;
 let log: RecordingLog;
 let metrics: RecordingInstruments;
 let serial = 0;
@@ -50,9 +50,9 @@ const streaming =
 
 function mention(content: string, overrides: Partial<Inbound> = {}): Inbound {
   return {
-    surface: 'slack',
+    channel: 'slack',
     id: `17583000${String(++serial).padStart(2, '0')}.000100`,
-    channelId: CHANNEL,
+    chat: CHANNEL,
     threadId: null,
     authorId: OWNER,
     authorIsBot: false,
@@ -67,11 +67,11 @@ function inThread(
   content: string,
   authorId = OWNER,
 ): Inbound {
-  surface.say(threadId, content, authorId);
+  channel.say(threadId, content, authorId);
   return {
-    surface: 'slack',
+    channel: 'slack',
     id: `17583001${String(++serial).padStart(2, '0')}.000100`,
-    channelId: CHANNEL,
+    chat: CHANNEL,
     threadId,
     authorId,
     authorIsBot: false,
@@ -85,14 +85,14 @@ function build(
     script?: Script;
     brain?: StubBrain;
     store?: MemoryThreadStore;
-    surfaces?: Surface[];
+    channels?: Channel[];
     config?: Partial<ThreadsConfig>;
   } = {},
 ) {
   const brain = opts.brain ?? new StubBrain({ clock, script: opts.script });
   const store = opts.store ?? new MemoryThreadStore(clock);
   const threads = new Threads({
-    surfaces: opts.surfaces ?? [surface],
+    channels: opts.channels ?? [channel],
     brain,
     store,
     clock,
@@ -105,11 +105,11 @@ function build(
 }
 
 const key = (threadId: string) =>
-  threadKey({ surface: 'slack', channelId: CHANNEL, id: threadId });
+  threadKey({ channel: 'slack', chat: CHANNEL, thread: threadId });
 
 beforeEach(() => {
   clock = new FakeClock();
-  surface = new FakeSurface(ME, new Set([OWNER]), new Set([CHANNEL]));
+  channel = new FakeChannel(ME, new Set([OWNER]), new Set([CHANNEL]));
   log = new RecordingLog();
   metrics = new RecordingInstruments();
 });
@@ -120,17 +120,17 @@ describe('a thread on a surface that is not Discord', () => {
     const start = mention('say hi');
     await threads.onMessage(start);
     await settle();
-    expect(surface.opened).toHaveLength(1);
-    expect(surface.opened[0]).toMatchObject({
+    expect(channel.opened).toHaveLength(1);
+    expect(channel.opened[0]).toMatchObject({
       channelId: CHANNEL,
       messageId: start.id,
       title: 'say hi',
     });
     await clock.advance(5_000);
     expect(threads.stateOf(key(start.id))).toBe('idle');
-    expect(surface.answerIn(start.id)).toBe('hello there ');
-    expect(surface.canvases.get(start.id)?.outcome).toBe('done');
-    expect(surface.askers).toEqual([OWNER]);
+    expect(channel.answerIn(start.id)).toBe('hello there ');
+    expect(channel.canvases.get(start.id)?.outcome).toBe('done');
+    expect(channel.askers).toEqual([OWNER]);
   });
 
   test('a turn hands the surface every tool call, beside the same answer', async () => {
@@ -146,12 +146,12 @@ describe('a thread on a surface that is not Discord', () => {
     const start = mention('go');
     await threads.onMessage(start);
     await clock.advance(5_000);
-    expect(surface.canvases.get(start.id)?.cards).toEqual([
+    expect(channel.canvases.get(start.id)?.cards).toEqual([
       { id: 'c1', title: 'read files', state: 'in_progress' },
       { id: 'c1', title: 'read files', state: 'complete' },
     ]);
-    expect(surface.answerIn(start.id)).toBe('found it');
-    expect(surface.canvases.get(start.id)?.outcome).toBe('done');
+    expect(channel.answerIn(start.id)).toBe('found it');
+    expect(channel.canvases.get(start.id)?.outcome).toBe('done');
   });
 
   test('a restart under a running turn clears the working sign and picks the turn up', async () => {
@@ -170,10 +170,10 @@ describe('a thread on a surface that is not Discord', () => {
     const after = build({ brain: before.brain, store: before.store });
     await after.threads.rehydrate();
     await clock.advance(5_000);
-    expect(surface.settled).toEqual([start.id]);
-    expect(surface.linesIn(start.id)).toContain(RESUMING);
-    expect(surface.answerIn(start.id)).toBe('resumed');
-    expect(surface.askers).toEqual([OWNER, OWNER]);
+    expect(channel.settled).toEqual([start.id]);
+    expect(channel.linesIn(start.id)).toContain(RESUMING);
+    expect(channel.answerIn(start.id)).toBe('resumed');
+    expect(channel.askers).toEqual([OWNER, OWNER]);
   });
 
   test('a restart over an idle thread tells it nothing', async () => {
@@ -185,21 +185,21 @@ describe('a thread on a surface that is not Discord', () => {
     const after = build({ brain: before.brain, store: before.store });
     await after.threads.rehydrate();
     await settle();
-    expect(surface.settled).toEqual([]);
+    expect(channel.settled).toEqual([]);
     expect(after.threads.stateOf(key(start.id))).toBe('idle');
   });
 
   test('a mention from anyone else, or outside an allowed channel, is silence', async () => {
     const { threads } = build();
     await threads.onMessage(mention('hi', { authorId: STRANGER }));
-    await threads.onMessage(mention('hi', { channelId: 'C0OTHER' }));
+    await threads.onMessage(mention('hi', { chat: 'C0OTHER' }));
     await threads.onMessage(mention('hi', { mentionsMe: false }));
     await settle();
-    expect(surface.opened).toHaveLength(0);
-    expect(surface.posted).toHaveLength(0);
+    expect(channel.opened).toHaveLength(0);
+    expect(channel.posted).toHaveLength(0);
   });
 
-  test('mate does not answer itself, even unmarked, in a thread it owns', async () => {
+  test('Crew does not answer itself, even unmarked, in a thread it owns', async () => {
     const { threads, brain } = build({ script: streaming('ok') });
     const start = mention('start');
     await threads.onMessage(start);
@@ -220,7 +220,7 @@ describe('a thread on a surface that is not Discord', () => {
     await threads.onMessage(inThread(start.id, 'and again'));
     await clock.advance(5_000);
     expect(brain.prompts).toEqual(['start', 'and again']);
-    expect(surface.askers).toEqual([OWNER, OWNER]);
+    expect(channel.askers).toEqual([OWNER, OWNER]);
   });
 
   test('a reply from anyone else in a thread mate owns is silence', async () => {
@@ -233,7 +233,7 @@ describe('a thread on a surface that is not Discord', () => {
     await threads.onMessage({ ...stranger, mentionsMe: true });
     await clock.advance(5_000);
     expect(brain.prompts).toEqual(['start']);
-    expect(surface.askers).toEqual([OWNER]);
+    expect(channel.askers).toEqual([OWNER]);
     expect(threads.stateOf(key(start.id))).toBe('idle');
   });
 
@@ -248,8 +248,8 @@ describe('a thread on a surface that is not Discord', () => {
     await threads.onStop(key(start.id), OWNER, async () => {});
     await clock.advance(2_000);
     expect(threads.stateOf(key(start.id))).toBe('idle');
-    expect(surface.canvases.get(start.id)?.outcome).toBe('stopped');
-    expect(surface.answerIn(start.id)).not.toContain('five');
+    expect(channel.canvases.get(start.id)?.outcome).toBe('stopped');
+    expect(channel.answerIn(start.id)).not.toContain('five');
   });
 
   test('quiet releases the thread and tells it, with nothing to archive', async () => {
@@ -260,7 +260,7 @@ describe('a thread on a surface that is not Discord', () => {
     await clock.advance(QUIET_MS);
     expect(threads.stateOf(key(start.id))).toBe('closed');
     expect(brain.released).toEqual([{ key: key(start.id), reason: 'quiet' }]);
-    expect(surface.linesIn(start.id).at(-1)).toBe(THREAD_CLOSED);
+    expect(channel.linesIn(start.id).at(-1)).toBe(THREAD_CLOSED);
     expect(log.of('archive failed')).toHaveLength(0);
   });
 
@@ -288,53 +288,53 @@ describe('a thread on a surface that is not Discord', () => {
     const start = mention('go');
     await threads.onMessage(start);
     await settle();
-    expect(surface.linesIn(start.id)).toEqual([STORE_DOWN]);
+    expect(channel.linesIn(start.id)).toEqual([STORE_DOWN]);
   });
 });
 
 describe('a thread key', () => {
   test('carries the surface, and the channel where the id alone is not unique', () => {
-    expect(threadKey({ surface: 'discord', channelId: 'c', id: '123' })).toBe(
+    expect(threadKey({ channel: 'discord', chat: 'c', thread: '123' })).toBe(
       'discord:123',
     );
     expect(
       threadKey({
-        surface: 'slack',
-        channelId: CHANNEL,
-        id: '1758300000.000100',
+        channel: 'slack',
+        chat: CHANNEL,
+        thread: '1758300000.000100',
       }),
     ).toBe(`slack:${CHANNEL}:1758300000.000100`);
   });
 
   test('the same timestamp in two channels is two threads', () => {
     const a = threadKey({
-      surface: 'slack',
-      channelId: 'CARBAMA05',
-      id: '1758300000.000100',
+      channel: 'slack',
+      chat: 'CARBAMA05',
+      thread: '1758300000.000100',
     });
     const b = threadKey({
-      surface: 'slack',
-      channelId: CHANNEL,
-      id: '1758300000.000100',
+      channel: 'slack',
+      chat: CHANNEL,
+      thread: '1758300000.000100',
     });
     expect(a).not.toBe(b);
   });
 });
 
 describe('the sandbox a thread is named after', () => {
-  test('is a valid Kubernetes name and label value on either surface', () => {
+  test('is a valid Kubernetes name and label value on either channel', () => {
     const discord = sandboxName({
-      surface: 'discord',
-      channelId: '1509024937422356532',
-      id: '1509024937422356777',
+      channel: 'discord',
+      chat: '1509024937422356532',
+      thread: '1509024937422356777',
     });
     const slack = sandboxName({
-      surface: 'slack',
-      channelId: CHANNEL,
-      id: '1758300000.000100',
+      channel: 'slack',
+      chat: CHANNEL,
+      thread: '1758300000.000100',
     });
-    expect(discord).toBe('mate-1509024937422356777');
-    expect(slack).toBe('mate-slack-c062bs4gadr-1758300000-000100');
+    expect(discord).toBe('crew-1509024937422356777');
+    expect(slack).toBe('crew-slack-c062bs4gadr-1758300000-000100');
     for (const name of [discord, slack]) {
       expect(name).toMatch(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/);
       expect(name.length).toBeLessThanOrEqual(63);
@@ -350,22 +350,22 @@ describe('the sandbox a thread is named after', () => {
   test('refuses ids that are not the surface they claim', () => {
     expect(() =>
       sandboxName({
-        surface: 'slack',
-        channelId: '../escape',
-        id: '1758300000.000100',
+        channel: 'slack',
+        chat: '../escape',
+        thread: '1758300000.000100',
       }),
     ).toThrow(/not a Slack thread/);
     expect(() =>
-      sandboxName({ surface: 'slack', channelId: CHANNEL, id: 'nope' }),
+      sandboxName({ channel: 'slack', chat: CHANNEL, thread: 'nope' }),
     ).toThrow(/not a Slack thread/);
   });
 });
 
 describe('two surfaces, one mate', () => {
   const discordMention = (content: string): Inbound => ({
-    surface: 'discord',
+    channel: 'discord',
     id: `m-${++serial}`,
-    channelId: '1509024937422356532',
+    chat: '1509024937422356532',
     threadId: '1509024937422356532',
     authorId: '308072071949320204',
     authorIsBot: false,
@@ -377,7 +377,7 @@ describe('two surfaces, one mate', () => {
     const discord = new FakeDiscord('900000000000000001');
     return {
       discord,
-      surface: discord.surface({
+      channel: discord.channel({
         me: '900000000000000001',
         allowedUserIds: new Set(['308072071949320204']),
         allowedChannelIds: new Set(['1509024937422356532']),
@@ -386,10 +386,10 @@ describe('two surfaces, one mate', () => {
   };
 
   test('each comes up on its own and claims only its own threads', async () => {
-    const { discord, surface: discordSurface } = fakeDiscord();
+    const { discord, channel: discordChannel } = fakeDiscord();
     const before = build({
       script: streaming('ok'),
-      surfaces: [surface, discordSurface],
+      channels: [channel, discordChannel],
     });
     const onSlack = mention('slack first');
     await before.threads.onMessage(onSlack);
@@ -400,32 +400,32 @@ describe('two surfaces, one mate', () => {
     const after = build({
       brain: before.brain,
       store: before.store,
-      surfaces: [],
+      channels: [],
     });
-    await after.threads.add(surface);
+    await after.threads.add(channel);
     await settle();
-    expect(after.threads.surfaceNames).toEqual(['slack']);
+    expect(after.threads.channelNames).toEqual(['slack']);
     expect(after.threads.stateOf(key(onSlack.id))).toBe('idle');
     expect(after.threads.stateOf(`discord:${discordThreadId}`)).toBeUndefined();
 
-    await after.threads.add(discordSurface);
+    await after.threads.add(discordChannel);
     await settle();
-    expect(after.threads.surfaceNames).toEqual(['slack', 'discord']);
+    expect(after.threads.channelNames).toEqual(['slack', 'discord']);
     expect(after.threads.stateOf(`discord:${discordThreadId}`)).toBe('idle');
   });
 
   test('share the concurrency cap, and each is answered on its own', async () => {
-    const { discord, surface: discordSurface } = fakeDiscord();
+    const { discord, channel: discordChannel } = fakeDiscord();
     const { threads } = build({
       script: streaming('ok'),
-      surfaces: [discordSurface, surface],
+      channels: [discordChannel, channel],
       config: { maxConcurrent: 1 },
     });
 
     await threads.onMessage({
-      surface: 'discord',
+      channel: 'discord',
       id: 'm-1',
-      channelId: '1509024937422356532',
+      chat: '1509024937422356532',
       threadId: '1509024937422356532',
       authorId: '308072071949320204',
       authorIsBot: false,
@@ -439,11 +439,11 @@ describe('two surfaces, one mate', () => {
     const discordThreadId = discord.threads[0]?.id ?? '';
     expect(threads.stateOf(`discord:${discordThreadId}`)).toBe('turn');
     expect(threads.stateOf(key(second.id))).toBe('waiting');
-    expect(surface.linesIn(second.id)).toEqual([`${TURN_WAITING} · next up`]);
+    expect(channel.linesIn(second.id)).toEqual([`${TURN_WAITING} · next up`]);
 
     await clock.advance(5_000);
     expect(threads.stateOf(key(second.id))).toBe('idle');
-    expect(surface.answerIn(second.id)).toBe('ok ');
+    expect(channel.answerIn(second.id)).toBe('ok ');
     expect(discord.contentsIn(discordThreadId).at(-1)).toBe('ok ');
   });
 });

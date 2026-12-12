@@ -616,7 +616,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Teardowns per hour, by reason",
-      "description": "quiet and archived are the sandbox being reaped as designed. preempted is an idle thread's sandbox given to a waiting turn. inherited is a sandbox an older mate minted, condemned at boot. restart is a mate that died holding one, and error a sandbox torn down under a failure.",
+      "description": "quiet and archived are the sandbox being reaped as designed. preempted releases an idle thread's claim to make room for a waiting turn. inherited releases a claim whose executor protocol is incompatible at startup. restart is a mate that died holding one, and error a sandbox torn down under a failure.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

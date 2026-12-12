@@ -6,22 +6,22 @@ import {
   FileError,
 } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
+import { type ThreadRef, threadKey } from '../src/channel.ts';
 import type {
-  Hands,
+  Executor,
   LeaseEvent,
   TeardownReason,
-  ThreadHands,
-  ThreadHandsHooks,
+  ThreadExecutor,
+  ThreadExecutorHooks,
   TurnLease,
   TurnLeaseOptions,
   TurnLeaseSummary,
 } from '../src/lease.ts';
 import type { Profile } from '../src/profiles.ts';
-import { type ThreadRef, threadKey } from '../src/surface.ts';
 
 const LOCAL = new Set(['cwd', 'absolutePath', 'joinPath', 'cleanup']);
 
-export interface LocalHandsOptions {
+export interface LocalExecutorOptions {
   readonly root: string;
   readonly events?: readonly LeaseEvent[];
   readonly hold?: (method: string, args: unknown[]) => Promise<void> | null;
@@ -47,14 +47,14 @@ async function heldUntilAbort(
   }
 }
 
-export class LocalHands implements Hands {
+export class LocalExecutor implements Executor {
   readonly log: string[] = [];
   readonly calls: { method: string; path: string | null }[] = [];
   readonly released: { key: string; reason: TeardownReason }[] = [];
   readonly profiles: { key: string; profile: string }[] = [];
-  private readonly threads = new Map<string, LocalThreadHands>();
+  private readonly threads = new Map<string, LocalThreadExecutor>();
 
-  constructor(readonly options: LocalHandsOptions) {}
+  constructor(readonly options: LocalExecutorOptions) {}
 
   get acquisitions(): number {
     return this.log.filter((entry) => entry === 'acquire').length;
@@ -62,9 +62,9 @@ export class LocalHands implements Hands {
 
   thread(
     ref: ThreadRef,
-    hooks: ThreadHandsHooks,
+    hooks: ThreadExecutorHooks,
     profile: Profile,
-  ): ThreadHands {
+  ): ThreadExecutor {
     const key = threadKey(ref);
     this.profiles.push({ key, profile: profile.id });
     const known = this.threads.get(key);
@@ -72,12 +72,12 @@ export class LocalHands implements Hands {
       known.hooks = hooks;
       return known;
     }
-    const made = new LocalThreadHands(this, key, hooks);
+    const made = new LocalThreadExecutor(this, key, hooks);
     this.threads.set(key, made);
     return made;
   }
 
-  of(key: string): LocalThreadHands | undefined {
+  of(key: string): LocalThreadExecutor | undefined {
     return this.threads.get(key);
   }
 
@@ -101,15 +101,15 @@ export class LocalHands implements Hands {
   }
 }
 
-export class LocalThreadHands implements ThreadHands {
+export class LocalThreadExecutor implements ThreadExecutor {
   readonly env: ExecutionEnv;
   lease: LocalLease | null = null;
   sandbox: string | null = null;
 
   constructor(
-    readonly owner: LocalHands,
+    readonly owner: LocalExecutor,
     readonly key: string,
-    public hooks: ThreadHandsHooks,
+    public hooks: ThreadExecutorHooks,
   ) {
     this.env = this.facade(new NodeExecutionEnv({ cwd: owner.options.root }));
   }
@@ -169,7 +169,7 @@ export class LocalLease implements TurnLease {
   private stamped = false;
 
   constructor(
-    private readonly thread: LocalThreadHands,
+    private readonly thread: LocalThreadExecutor,
     private readonly options: TurnLeaseOptions,
   ) {}
 

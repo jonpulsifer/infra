@@ -193,7 +193,7 @@ export function MateSettingsPanel({
           { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
-          { id: 'sandboxes' as const, label: 'Sandboxes' },
+          { id: 'sandboxes' as const, label: 'Workers' },
           { id: 'channels' as const, label: 'Channels' },
         ]
       : []),
@@ -2110,7 +2110,7 @@ function SandboxesTab({
         setTurnCapDraft(null);
         setSandboxCapDraft(null);
       }
-      setMessage(label === 'shape' ? 'Sandbox shape saved.' : 'Caps saved.');
+      setMessage(label === 'shape' ? 'Worker shape saved.' : 'Caps saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2161,9 +2161,10 @@ function SandboxesTab({
 
       <Card>
         <CardHeader className="flex-col gap-1">
-          <CardTitle>Sandbox shape</CardTitle>
+          <CardTitle>Worker shape</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Saving replaces warm spares; only new sandboxes get the new shape.
+            Saving updates the warm pool. Workers assigned to sessions keep
+            their current shape.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -2235,7 +2236,7 @@ function SandboxesTab({
             </div>
             <div>
               <dt className="font-mono text-caption uppercase text-muted-foreground">
-                Warm spares
+                Warm workers
               </dt>
               <dd className="mt-0.5 font-mono text-sm">{sandboxes.spares}</dd>
             </div>
@@ -2266,7 +2267,7 @@ function SandboxesTab({
               />
             </label>
             <label className="block text-xs text-muted-foreground">
-              Concurrent sandboxes
+              Concurrent workers
               <input
                 type="number"
                 min={1}
@@ -2320,7 +2321,7 @@ function TurnMeterCard({
         ['Duration', meter.durationMs, fmtSeconds],
         ['First token', meter.firstTokenMs, fmtSeconds],
         ['Mint', meter.mintMs, fmtSeconds],
-        ['Sandbox CPU', meter.cpuSeconds, fmtCpu],
+        ['Worker CPU', meter.cpuSeconds, fmtCpu],
         ['Peak memory', meter.memoryPeakBytes, fmtBytes],
         ['IO written', meter.ioWriteBytes, fmtBytes],
         ['Network received', meter.netRxBytes, fmtBytes],
@@ -2527,7 +2528,7 @@ function ChannelsTab({
               </dt>
               <dd className="mt-0.5 font-mono text-sm">
                 {capLabel(overview.settings.turnCap)} turns ·{' '}
-                {capLabel(overview.settings.sandboxCap)} sandboxes
+                {capLabel(overview.settings.sandboxCap)} workers
               </dd>
             </div>
             <div>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CommitOutcomeUnknownError, migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
+import type { ThreadRef } from '../src/channel.ts';
 import { PostgresInstructions } from '../src/instructions.ts';
 import { silentLog } from '../src/log.ts';
 import {
@@ -17,7 +18,6 @@ import {
   PostgresThreadStore,
   storeError,
 } from '../src/store.ts';
-import type { ThreadRef } from '../src/surface.ts';
 import type { ThreadStore } from '../src/thread-store.ts';
 import { withDatabase } from './db.ts';
 import { stallingProxy } from './stall-proxy.ts';
@@ -28,7 +28,7 @@ const database = withDatabase();
 let serial = 0;
 function ref(): ThreadRef {
   serial += 1;
-  return { surface: 'discord', channelId: 'c1', id: `t${serial}` };
+  return { channel: 'discord', chat: 'c1', thread: `t${serial}` };
 }
 
 function storeAt(clock: FakeClock) {
@@ -42,6 +42,44 @@ describe('the migrations', () => {
     await migrate(sql);
     const [row] = await sql`SELECT count(*)::int AS n FROM mate_migrations`;
     expect(row.n).toBe(MIGRATIONS.length);
+  });
+  test('retires pre-claim workspace bindings while preserving sessions and reset reasons', async () => {
+    const store = storeAt(new FakeClock());
+    const legacy = await store.open(ref(), 'operator');
+    const spare = await store.open(ref(), 'operator');
+    const current = await store.open(ref(), 'operator');
+    const idle = await store.open(ref(), 'operator');
+    await store.patch(legacy.key, {
+      sandbox: 'mate-123456789012345678',
+      turns: 4,
+      sessionId: `${legacy.key}~2`,
+    });
+    await store.patch(spare.key, {
+      sandbox: 'mate-spare-abc',
+      workspaceReset: 'preempted',
+    });
+    await store.patch(current.key, { sandbox: 'crew-123456789012345678' });
+    const migration = MIGRATIONS.find(([version]) => version === 25)?.[1];
+    if (!migration) throw new Error('missing worker claim migration');
+    await database().sql.unsafe(migration);
+    await database().sql.unsafe(migration);
+    expect(await store.get(legacy.key)).toEqual({
+      ...legacy,
+      turns: 4,
+      sessionId: `${legacy.key}~2`,
+      sandbox: null,
+      workspaceReset: 'lost',
+    });
+    expect(await store.get(spare.key)).toEqual({
+      ...spare,
+      sandbox: null,
+      workspaceReset: 'preempted',
+    });
+    expect(await store.get(current.key)).toEqual({
+      ...current,
+      sandbox: 'crew-123456789012345678',
+    });
+    expect(await store.get(idle.key)).toEqual(idle);
   });
 });
 
@@ -91,10 +129,10 @@ describe('a thread row', () => {
     const thread = ref();
     const row = await store.open(thread, 'operator');
     expect(row).toMatchObject({
-      key: `discord:${thread.id}`,
+      key: `discord:${thread.thread}`,
       ref: thread,
       state: 'open',
-      sessionId: `discord:${thread.id}`,
+      sessionId: `discord:${thread.thread}`,
       quarantined: [],
       sandbox: null,
       workspaceReset: null,
@@ -127,7 +165,7 @@ describe('a thread row', () => {
     const row = await store.open(ref(), 'operator');
     const turn = {
       asker: 'u1',
-      message: { channelId: 'c1', id: 'm1' },
+      message: { chat: 'c1', id: 'm1' },
       startedAt: 1_700_000_000_123,
       resumes: 1,
     };
@@ -154,19 +192,19 @@ describe('a thread row', () => {
     const store = storeAt(new FakeClock());
     const open = await store.open(ref(), 'operator');
     const slack: ThreadRef = {
-      surface: 'slack',
-      channelId: 'C1',
-      id: `1758300000.${++serial}`,
+      channel: 'slack',
+      chat: 'C1',
+      thread: `1758300000.${++serial}`,
     };
     await store.open(slack, 'operator');
     const closed = await store.open(ref(), 'operator');
     await store.patch(closed.key, { state: 'closed' });
-    const discordOpen = await store.list({ state: 'open', surface: 'discord' });
+    const discordOpen = await store.list({ state: 'open', channel: 'discord' });
     expect(discordOpen.map((row) => row.key)).toContain(open.key);
     expect(discordOpen.map((row) => row.key)).not.toContain(closed.key);
     expect(
-      (await store.list({ surface: 'slack' })).every(
-        (row) => row.ref.surface === 'slack',
+      (await store.list({ channel: 'slack' })).every(
+        (row) => row.ref.channel === 'slack',
       ),
     ).toBe(true);
   });
@@ -274,9 +312,9 @@ for (const [kind, storeOf] of stores) {
 for (const [kind, storeOf] of stores) {
   describe(`people in the ${kind} store`, () => {
     const web = (): ThreadRef => ({
-      surface: 'web',
-      channelId: 'web',
-      id: crypto.randomUUID(),
+      channel: 'web',
+      chat: 'web',
+      thread: crypto.randomUUID(),
     });
 
     test('a web row is created closed under its person, who it keeps when it opens', async () => {
@@ -285,7 +323,7 @@ for (const [kind, storeOf] of stores) {
       const person = `jo${++serial}`;
       expect(await store.create(thread, 'investigator', person)).toBe(true);
       expect(await store.create(thread, 'operator', 'kid')).toBe(false);
-      const created = await store.get(`web:${thread.id}`);
+      const created = await store.get(`web:${thread.thread}`);
       expect(created).toMatchObject({
         state: 'closed',
         profile: 'investigator',
@@ -307,9 +345,9 @@ for (const [kind, storeOf] of stores) {
       const mine = [web(), web()];
       for (const thread of mine) await store.create(thread, 'operator', person);
       await store.create(web(), 'operator', `${person}-other`);
-      const listed = await store.list({ surface: 'web', person });
-      expect(listed.map((row) => row.ref.id).sort()).toEqual(
-        mine.map((thread) => thread.id).sort(),
+      const listed = await store.list({ channel: 'web', person });
+      expect(listed.map((row) => row.ref.thread).sort()).toEqual(
+        mine.map((thread) => thread.thread).sort(),
       );
     });
 
@@ -355,11 +393,11 @@ describe('a row from before profiles', () => {
     const clock = new FakeClock();
     const store = storeAt(clock);
     const thread = ref();
-    const key = `discord:${thread.id}`;
+    const key = `discord:${thread.thread}`;
     await database().sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
         session_id, created_at, updated_at)
-      VALUES (${key}, 'discord', ${thread.channelId}, ${thread.id}, 'closed',
+      VALUES (${key}, 'discord', ${thread.chat}, ${thread.thread}, 'closed',
         ${key}, ${clock.now()}, ${clock.now()})
     `;
     expect((await store.get(key))?.profile).toBe('operator');

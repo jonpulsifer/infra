@@ -4,13 +4,14 @@ import {
   type ObservableGauge,
 } from '@opentelemetry/api';
 import type { McpInstruments } from './brain-inputs.ts';
+import type { ChannelName, InboundDropReason } from './channel.ts';
 import type { SessionStartLimit } from './guard.ts';
 import type {
-  HandsCallResult,
-  HandsConnectResult,
-  HandsConnectSample,
-  HandsDropReason,
-  HandsInstruments,
+  ExecutorCallResult,
+  ExecutorConnectResult,
+  ExecutorConnectSample,
+  ExecutorDropReason,
+  ExecutorInstruments,
   MintResult,
   MintSample,
   TurnSandboxSource,
@@ -19,7 +20,6 @@ import type { Log } from './log.ts';
 import { LANES, type Lane, type Mode } from './profiles.ts';
 import type { Failure, Route, RouteReason } from './route.ts';
 import type { StopReason } from './sandbox.ts';
-import type { InboundDropReason, SurfaceName } from './surface.ts';
 import type {
   TurnMeterInstruments,
   TurnRecord,
@@ -60,7 +60,7 @@ export function toolLabel(tool: string): ToolLabel {
 }
 
 export interface Instruments
-  extends HandsInstruments,
+  extends ExecutorInstruments,
     McpInstruments,
     TurnMeterInstruments {
   identifyLimit(limit: SessionStartLimit): void;
@@ -74,7 +74,7 @@ export interface Instruments
   toolEnded(tool: string, isError: boolean): void;
   providerError(kind: ProviderErrorKind): void;
   storeFailed(op: StoreOp): void;
-  inboundDropped(surface: SurfaceName, reason: InboundDropReason): void;
+  inboundDropped(channel: ChannelName, reason: InboundDropReason): void;
   chatgpt(state: ChatgptSignIn | null): void;
   modelRouted(route: Route, reason: RouteReason | null): void;
   modelUsage(model: string, profile: string, tokens: TurnTokens): void;
@@ -87,8 +87,8 @@ export interface Instruments
 export type WebMessageKind = 'thread' | 'reply';
 
 export interface IgnoredMessage {
-  readonly surface: SurfaceName;
-  readonly channelId: string | null;
+  readonly channel: ChannelName;
+  readonly chat: string | null;
   readonly threadId: string | null;
   readonly messageId: string | null;
 }
@@ -99,7 +99,7 @@ export function inboundIgnored(
   message: IgnoredMessage,
   reason: InboundDropReason,
 ): void {
-  metrics.inboundDropped(message.surface, reason);
+  metrics.inboundDropped(message.channel, reason);
   log.info('an inbound message was ignored', { ...message, reason });
 }
 
@@ -225,11 +225,11 @@ export function getInstruments(): Instruments {
   const execOpen = meter.createHistogram('mate_exec_open_milliseconds', {
     unit: 'ms',
   });
-  const handsConnect = meter.createHistogram(
+  const executorConnect = meter.createHistogram(
     'mate_hands_connect_milliseconds',
     { unit: 'ms' },
   );
-  const handsCall = meter.createHistogram('mate_hands_call_milliseconds', {
+  const executorCall = meter.createHistogram('mate_hands_call_milliseconds', {
     unit: 'ms',
   });
   const turnDuration = meter.createHistogram(
@@ -284,21 +284,21 @@ export function getInstruments(): Instruments {
         mintDuration.record(sample.mintMs, { source: sample.source });
       }
     },
-    handsConnected: (
-      result: HandsConnectResult,
-      sample: HandsConnectSample,
+    executorConnected: (
+      result: ExecutorConnectResult,
+      sample: ExecutorConnectSample,
     ) => {
       connects.add(1, { result, reconnect: String(sample.reconnect) });
       if (typeof sample.execOpenMs === 'number') {
         execOpen.record(sample.execOpenMs);
       }
       if (typeof sample.connectMs === 'number') {
-        handsConnect.record(sample.connectMs);
+        executorConnect.record(sample.connectMs);
       }
     },
-    handsCall: (method: string, result: HandsCallResult, ms: number) =>
-      handsCall.record(ms, { method, result }),
-    handsDropped: (reason: HandsDropReason) => drops.add(1, { reason }),
+    executorCall: (method: string, result: ExecutorCallResult, ms: number) =>
+      executorCall.record(ms, { method, result }),
+    executorDropped: (reason: ExecutorDropReason) => drops.add(1, { reason }),
     teardown: (reason) => teardowns.add(1, { reason }),
     turnSandbox: (source: TurnSandboxSource) =>
       turnSandboxes.add(1, { source }),
@@ -322,8 +322,8 @@ export function getInstruments(): Instruments {
       }),
     providerError: (kind) => providerErrors.add(1, { kind }),
     storeFailed: (op) => storeFailures.add(1, { op }),
-    inboundDropped: (surface, reason) =>
-      inboundDrops.add(1, { surface, reason }),
+    inboundDropped: (channel, reason) =>
+      inboundDrops.add(1, { surface: channel, reason }),
     chatgpt: (state) => {
       chatgpt = state;
     },
@@ -397,11 +397,11 @@ export function lazyInstruments(): Instruments {
     turnsRunning: (count, lane) => getInstruments().turnsRunning(count, lane),
     spares: (ready, wanted) => getInstruments().spares(ready, wanted),
     minted: (result, sample) => getInstruments().minted(result, sample),
-    handsConnected: (result, sample) =>
-      getInstruments().handsConnected(result, sample),
-    handsCall: (method, result, ms) =>
-      getInstruments().handsCall(method, result, ms),
-    handsDropped: (reason) => getInstruments().handsDropped(reason),
+    executorConnected: (result, sample) =>
+      getInstruments().executorConnected(result, sample),
+    executorCall: (method, result, ms) =>
+      getInstruments().executorCall(method, result, ms),
+    executorDropped: (reason) => getInstruments().executorDropped(reason),
     githubAppReady: (ready) => getInstruments().githubAppReady(ready),
     githubTokenMinted: (result) => getInstruments().githubTokenMinted(result),
     githubTokenStamped: (result) => getInstruments().githubTokenStamped(result),
@@ -415,8 +415,8 @@ export function lazyInstruments(): Instruments {
     toolEnded: (tool, isError) => getInstruments().toolEnded(tool, isError),
     providerError: (kind) => getInstruments().providerError(kind),
     storeFailed: (op) => getInstruments().storeFailed(op),
-    inboundDropped: (surface, reason) =>
-      getInstruments().inboundDropped(surface, reason),
+    inboundDropped: (channel, reason) =>
+      getInstruments().inboundDropped(channel, reason),
     chatgpt: (state) => getInstruments().chatgpt(state),
     modelRouted: (route, reason) => getInstruments().modelRouted(route, reason),
     modelUsage: (...args) => getInstruments().modelUsage(...args),

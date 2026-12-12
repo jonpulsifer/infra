@@ -2,23 +2,22 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { HANDS_BINARY } from '../src/hands.ts';
+import type { ThreadRef } from '../src/channel.ts';
+import { EXECUTOR_BINARY } from '../src/executor.ts';
 import {
   type ExecOptions,
   type ExecStream,
   Kube,
   type RequestOptions,
 } from '../src/kube.ts';
-import { HANDS_LABEL, START_BUDGET_MS } from '../src/lease.ts';
+import { EXECUTOR_LABEL, START_BUDGET_MS } from '../src/lease.ts';
 import { PREEMPT_IDLE_MS, SandboxSlots } from '../src/sandbox-lease.ts';
-import { DEFAULT_SHAPE, sandboxManifest } from '../src/sandbox-shape.ts';
 import {
   sandboxLabels,
   sandboxName,
   THREAD_LABEL,
   TURN_ANNOTATION,
 } from '../src/sandboxes.ts';
-import type { ThreadRef } from '../src/surface.ts';
 import {
   aborting,
   alive,
@@ -31,15 +30,13 @@ import {
   OPERATOR,
   OTHER_THREAD,
   pidsIn,
-  RecordingHandsInstruments,
+  RecordingExecutorInstruments,
   type Rig,
   rig,
-  SANDBOX_CONFIG,
-  SANDBOX_IMAGE,
   THIRD_THREAD,
   THREAD,
   until,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { FakeClock, RecordingLog, settle } from './support.ts';
 
 afterEach(cleanUp);
@@ -49,26 +46,26 @@ const NAME = sandboxName(THREAD);
 
 function posts(r: Rig): number {
   return r.fake.requests.filter(
-    (q) => q.method === 'POST' && q.path.endsWith('/sandboxes'),
+    (q) => q.method === 'POST' && q.path.endsWith('/sandboxclaims'),
   ).length;
 }
 
 function shutdownOf(r: Rig, name: string): number {
-  const spec = r.fake.sandboxes.get(name)?.spec as
-    | { shutdownTime?: string }
+  const spec = r.fake.claims.get(name)?.spec as
+    | { lifecycle: { shutdownTime?: string } }
     | undefined;
-  return Date.parse(spec?.shutdownTime ?? '');
+  return Date.parse(spec?.lifecycle.shutdownTime ?? '');
 }
 
 function labelsOf(r: Rig, name: string): Record<string, string> {
-  const meta = r.fake.sandboxes.get(name)?.metadata as
+  const meta = r.fake.claims.get(name)?.metadata as
     | { labels?: Record<string, string> }
     | undefined;
   return meta?.labels ?? {};
 }
 
 function writesPerExec(r: Rig): number[] {
-  return r.fake.handsExecs.map(
+  return r.fake.executorExecs.map(
     (e) => e.stdin.filter((line) => line.includes('"writeFiles"')).length,
   );
 }
@@ -89,7 +86,7 @@ class HeldKube extends Kube {
   }
 
   override async exec(opts: ExecOptions): Promise<ExecStream> {
-    if (this.holding === 'hands' && opts.command[0] === HANDS_BINARY) {
+    if (this.holding === 'hands' && opts.command[0] === EXECUTOR_BINARY) {
       await this.hold();
     }
     return super.exec(opts);
@@ -100,7 +97,7 @@ class HeldKube extends Kube {
     if (
       this.holding === 'thread-list' &&
       selector.includes(THREAD_LABEL) &&
-      !selector.includes(HANDS_LABEL)
+      !selector.includes(EXECUTOR_LABEL)
     ) {
       await this.hold();
     }
@@ -120,7 +117,7 @@ describe('a turn', () => {
       config: { kubeServiceAccount: 'mate-sandbox-admin', github: true },
       deps: { githubApp: app },
     });
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const summary = await turn.lease.finish();
     turn.end();
     expect(summary).toEqual({
@@ -138,7 +135,7 @@ describe('a turn', () => {
   test('mints on its first tool call, and says so in order', async () => {
     const r = rig();
     const hooks = new Hooks();
-    const turn = begin(r.hands.thread(THREAD, hooks, OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, hooks, OPERATOR));
     expect(r.fake.sandboxes.size).toBe(0);
     const said = await turn.env.exec('echo hi', undefined, C);
     expect(said.ok && said.value.exitCode).toBe(0);
@@ -154,7 +151,7 @@ describe('a turn', () => {
       source: 'fresh',
     });
     expect(hooks.sandboxes).toEqual([NAME]);
-    expect(labelsOf(r, NAME)[HANDS_LABEL]).toBe('2');
+    expect(labelsOf(r, NAME)[EXECUTOR_LABEL]).toBe('2');
     expect(r.metrics.mints).toEqual(['ok']);
     expect(r.metrics.mintSamples[0]?.source).toBe('fresh');
     const summary = await turn.lease.finish();
@@ -175,7 +172,7 @@ describe('a turn', () => {
 
   test('five calls at once share one mint, one connect and one stamp', async () => {
     const r = rig({ config: { kubeServiceAccount: 'mate-sandbox-admin' } });
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const found = await Promise.all(
       Array.from({ length: 5 }, () => turn.env.exists('.', C)),
     );
@@ -187,9 +184,9 @@ describe('a turn', () => {
       true,
     ]);
     expect(posts(r)).toBe(1);
-    expect(r.fake.handsExecs).toHaveLength(1);
+    expect(r.fake.executorExecs).toHaveLength(1);
     expect(r.fake.tokenRequests).toHaveLength(1);
-    const writes = r.fake.handsExecs[0]?.stdin.filter((line) =>
+    const writes = r.fake.executorExecs[0]?.stdin.filter((line) =>
       line.includes('"writeFiles"'),
     );
     expect(writes).toHaveLength(1);
@@ -200,7 +197,7 @@ describe('a turn', () => {
     const r = rig();
     r.fake.readyOnCreate = false;
     const hooks = new Hooks();
-    const thread = r.hands.thread(THREAD, hooks, OPERATOR);
+    const thread = r.executor.thread(THREAD, hooks, OPERATOR);
     const turn = begin(thread);
     const { context, abort } = aborting();
     const call = turn.env.exec('true', undefined, context);
@@ -236,7 +233,7 @@ describe('a turn', () => {
   test('remembers a failed mint for the rest of the turn, and the next turn retries', async () => {
     const r = rig({ deps: { readyTimeoutMs: 200 } });
     r.fake.readyOnCreate = false;
-    const thread = r.hands.thread(THREAD, new Hooks(), OPERATOR);
+    const thread = r.executor.thread(THREAD, new Hooks(), OPERATOR);
     const turn = begin(thread);
     const first = await turn.env.exists('.', C);
     const said = first.ok ? '' : first.error.message;
@@ -258,7 +255,7 @@ describe('a turn', () => {
 
   test('the next turn reuses the sandbox, with a full TTL from its start', async () => {
     const r = rig();
-    const thread = r.hands.thread(THREAD, new Hooks(), OPERATOR);
+    const thread = r.executor.thread(THREAD, new Hooks(), OPERATOR);
     const first = begin(thread);
     expect((await first.env.exists('.', C)).ok).toBe(true);
     await first.lease.finish();
@@ -281,14 +278,14 @@ describe('a turn', () => {
 
   test('a link that drops mid-turn reconnects to the same pod and stamps nothing again', async () => {
     const r = rig({ config: { kubeServiceAccount: 'mate-sandbox-admin' } });
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await turn.env.exists('.', C)).ok).toBe(true);
     const first = r.fake.daemons.get(NAME)?.[0];
     first?.kill('SIGKILL');
     await until(() => turn.lease.current() === null);
 
     expect((await turn.env.exists('.', C)).ok).toBe(true);
-    expect(r.fake.handsExecs.map((e) => e.pod)).toEqual([NAME, NAME]);
+    expect(r.fake.executorExecs.map((e) => e.pod)).toEqual([NAME, NAME]);
     expect(writesPerExec(r)).toEqual([1, 0]);
     expect(r.fake.tokenRequests).toHaveLength(1);
     expect(r.metrics.drops).toEqual(['closed']);
@@ -299,7 +296,7 @@ describe('a turn', () => {
   test('a sandbox that dies is lost, replaced once, and not twice', async () => {
     const r = rig();
     const hooks = new Hooks();
-    const turn = begin(r.hands.thread(THREAD, hooks, OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, hooks, OPERATOR));
     expect((await turn.env.exists('.', C)).ok).toBe(true);
 
     r.fake.killPod(NAME);
@@ -329,9 +326,9 @@ describe('a turn', () => {
 
   test('an image with no daemon mate speaks to is condemned as lost', async () => {
     const r = rig();
-    r.fake.oldHands = true;
+    r.fake.oldExecutor = true;
     const hooks = new Hooks();
-    const turn = begin(r.hands.thread(THREAD, hooks, OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, hooks, OPERATOR));
     expect((await turn.env.exists('.', C)).ok).toBe(false);
     expect(turn.kinds()).toEqual([
       'step:creating',
@@ -348,8 +345,8 @@ describe('a turn', () => {
 
   test('a sandbox it cannot connect to fails the turn once', async () => {
     const r = rig();
-    r.fake.refuseHands = true;
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    r.fake.refuseExecutor = true;
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const first = await turn.env.exists('.', C);
     const said = first.ok ? '' : first.error.message;
     expect(said).toContain('could not reach the sandbox');
@@ -364,10 +361,10 @@ describe('a turn', () => {
 describe('the slots', () => {
   test('a thread waits in line while every slot is busy, and leaves when its turn ends', async () => {
     const r = rig({ deps: { capacity: () => 1 } });
-    const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const a = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
-    const c = begin(r.hands.thread(THIRD_THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const c = begin(r.executor.thread(THIRD_THREAD, new Hooks(), OPERATOR));
     const bCall = b.env.exists('.', C);
     const cCall = c.env.exists('.', C);
     await until(() => r.metrics.waiters === 2);
@@ -391,12 +388,12 @@ describe('the slots', () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
-    const a = begin(r.hands.thread(THREAD, aHooks, OPERATOR));
+    const a = begin(r.executor.thread(THREAD, aHooks, OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     await a.lease.finish();
     a.end();
     await clock.advance(PREEMPT_IDLE_MS);
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     expect((await b.env.exists('.', C)).ok).toBe(true);
     expect(aHooks.gone).toEqual(['preempted']);
     expect(r.metrics.teardowns).toEqual(['preempted']);
@@ -409,14 +406,14 @@ describe('the slots', () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
-    const aThread = r.hands.thread(THREAD, aHooks, OPERATOR);
+    const aThread = r.executor.thread(THREAD, aHooks, OPERATOR);
     const first = begin(aThread);
     expect((await first.env.exists('.', C)).ok).toBe(true);
     await first.lease.finish();
     first.end();
     const second = begin(aThread);
     await clock.advance(2 * PREEMPT_IDLE_MS);
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     let served = false;
     const bCall = b.env.exists('.', C).then((result) => {
       served = true;
@@ -440,10 +437,10 @@ describe('the slots', () => {
   test('a turn that ends while it waits for a slot leaves the line, before its signal aborts', async () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
-    const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const a = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     const bHooks = new Hooks();
-    const b = begin(r.hands.thread(OTHER_THREAD, bHooks, OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, bHooks, OPERATOR));
     const { context, abort } = aborting();
     const bCall = b.env.exists('.', context);
     await until(() => r.metrics.waiters === 1);
@@ -467,16 +464,16 @@ describe('the slots', () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const kube = new HeldKube(r, 'thread-list');
-    const hands = r.another({ kube });
+    const executor = r.another({ kube });
     const aHooks = new Hooks();
-    const aThread = hands.thread(THREAD, aHooks, OPERATOR);
+    const aThread = executor.thread(THREAD, aHooks, OPERATOR);
     const first = begin(aThread);
     expect((await first.env.exists('.', C)).ok).toBe(true);
     await first.lease.finish();
     first.end();
     await clock.advance(PREEMPT_IDLE_MS);
 
-    const b = begin(hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const b = begin(executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     const bCall = b.env.exists('.', C);
     await until(() => kube.held === 1);
     const second = begin(aThread);
@@ -498,7 +495,7 @@ describe('the slots', () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const aHooks = new Hooks();
-    const aThread = r.hands.thread(THREAD, aHooks, OPERATOR);
+    const aThread = r.executor.thread(THREAD, aHooks, OPERATOR);
     const first = begin(aThread);
     expect((await first.env.exists('.', C)).ok).toBe(true);
     await first.lease.finish();
@@ -509,7 +506,7 @@ describe('the slots', () => {
     const patched = () =>
       r.fake.requests.filter((q) => q.method === 'PATCH').length;
     const before = patched();
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     const bCall = b.env.exists('.', C);
     await until(() => patched() > before);
     const second = begin(aThread);
@@ -528,7 +525,7 @@ describe('the slots', () => {
       kind: 'ready',
       source: 'fresh',
     });
-    const c = begin(r.hands.thread(THIRD_THREAD, new Hooks(), OPERATOR));
+    const c = begin(r.executor.thread(THIRD_THREAD, new Hooks(), OPERATOR));
     const cCall = c.env.exists('.', C);
     await until(() => r.metrics.waiters === 1);
     await clock.advance(2 * PREEMPT_IDLE_MS);
@@ -541,12 +538,12 @@ describe('the slots', () => {
 
   test('a turn that ends holding no sandbox hands its slot to the head of the line at once', async () => {
     const r = rig({ deps: { capacity: () => 1 } });
-    const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const a = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     r.fake.killPod(NAME);
     await until(() => a.lease.current() === null);
     expect((await a.env.exists('.', C)).ok).toBe(false);
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     const bCall = b.env.exists('.', C);
     await until(() => r.metrics.waiters === 1);
     await a.lease.finish();
@@ -559,7 +556,7 @@ describe('the slots', () => {
 describe('the lanes', () => {
   function slots(capacity: number) {
     const clock = new FakeClock();
-    const metrics = new RecordingHandsInstruments();
+    const metrics = new RecordingExecutorInstruments();
     const evicted: string[] = [];
     const made = new SandboxSlots({
       capacity: () => capacity,
@@ -754,14 +751,14 @@ describe('the lanes', () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const ownerHooks = new Hooks();
-    const owner = begin(r.hands.thread(THREAD, ownerHooks, OPERATOR));
+    const owner = begin(r.executor.thread(THREAD, ownerHooks, OPERATOR));
     expect((await owner.env.exists('.', C)).ok).toBe(true);
     await owner.lease.finish();
     owner.end();
     await clock.advance(PREEMPT_IDLE_MS);
 
     const custodian = begin(
-      r.hands.thread(OTHER_THREAD, new Hooks(), CUSTODIAN),
+      r.executor.thread(OTHER_THREAD, new Hooks(), CUSTODIAN),
     );
     const call = custodian.env.exists('.', C);
     await until(() => r.metrics.waitersBy.automation === 1);
@@ -771,7 +768,7 @@ describe('the lanes', () => {
     expect(ownerHooks.gone).toEqual([]);
     expect(custodian.kinds()).toEqual(['waiting']);
 
-    await r.hands.release(THREAD, 'quiet');
+    await r.executor.release(THREAD, 'quiet');
     expect((await call).ok).toBe(true);
     expect(r.metrics.waitersBy.automation).toBe(0);
     await custodian.lease.finish();
@@ -782,7 +779,7 @@ describe('the lanes', () => {
 describe('warm', () => {
   test('reconnects to a standing sandbox with a new epoch, which kills what a dead mate left', async () => {
     const r = rig();
-    const before = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const before = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     const pids = join(r.workspace, 'pids');
     void before.env.exec(`sleep 300 & echo $! > ${pids}; wait`, undefined, C);
     const [sleeper] = await pidsIn(pids, 1);
@@ -792,7 +789,7 @@ describe('warm', () => {
     const hooks = new Hooks();
     const after = begin(restarted.thread(THREAD, hooks, OPERATOR));
     await after.lease.warm();
-    expect(r.fake.handsExecs).toHaveLength(2);
+    expect(r.fake.executorExecs).toHaveLength(2);
     expect(posts(r)).toBe(1);
     await until(() => !alive(sleeper as number));
     expect(hooks.sandboxes).toEqual([NAME]);
@@ -801,13 +798,13 @@ describe('warm', () => {
       kind: 'ready',
       source: 'reused',
     });
-    expect(r.fake.handsExecs).toHaveLength(2);
+    expect(r.fake.executorExecs).toHaveLength(2);
     await after.lease.finish();
   });
 
   test('cut short by the end of the turn, it closes what it opens and says nothing', async () => {
     const r = rig();
-    const before = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const before = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await before.env.exists('.', C)).ok).toBe(true);
     await before.lease.finish();
     before.end();
@@ -821,8 +818,8 @@ describe('warm', () => {
     await turn.lease.finish();
     kube.open();
     await warming;
-    await until(() => r.fake.handsExecs.length === 2);
-    const late = r.fake.handsExecs[1];
+    await until(() => r.fake.executorExecs.length === 2);
+    const late = r.fake.executorExecs[1];
     await until(() => late?.clientClosed === true);
     expect(turn.lease.current()).toBeNull();
     expect(
@@ -833,10 +830,10 @@ describe('warm', () => {
 
   test('with no sandbox standing it mints nothing', async () => {
     const r = rig();
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     await turn.lease.warm();
     expect(posts(r)).toBe(0);
-    expect(r.fake.handsExecs).toHaveLength(0);
+    expect(r.fake.executorExecs).toHaveLength(0);
     expect(turn.events).toEqual([]);
     await turn.lease.finish();
   });
@@ -849,7 +846,7 @@ describe('the end of a turn', () => {
       config: { kubeServiceAccount: 'mate-sandbox-admin', github: true },
       deps: { githubApp: app },
     });
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
     expect((await turn.env.exists('.', C)).ok).toBe(true);
     const daemon = r.fake.daemons.get(NAME)?.[0];
     await turn.lease.abandon();
@@ -869,8 +866,8 @@ describe('the end of a turn', () => {
     test(`${end} while the link is still connecting closes what the connect opens`, async () => {
       const r = rig({ config: { kubeServiceAccount: 'mate-sandbox-admin' } });
       const kube = new HeldKube(r, 'hands');
-      const hands = r.another({ kube });
-      const turn = begin(hands.thread(THREAD, new Hooks(), OPERATOR));
+      const executor = r.another({ kube });
+      const turn = begin(executor.thread(THREAD, new Hooks(), OPERATOR));
       const { context, abort } = aborting();
       const call = turn.env.exists('.', context);
       await until(() => kube.held === 1);
@@ -880,8 +877,8 @@ describe('the end of a turn', () => {
       await turn.lease[end]();
 
       kube.open();
-      await until(() => r.fake.handsExecs.length === 1);
-      const [exec] = r.fake.handsExecs;
+      await until(() => r.fake.executorExecs.length === 1);
+      const [exec] = r.fake.executorExecs;
       await until(() => exec?.clientClosed === true);
       expect(await r.fake.daemons.get(NAME)?.[0]?.exited).toBe(0);
       expect(turn.lease.current()).toBeNull();
@@ -897,7 +894,7 @@ describe('the end of a turn', () => {
       config: { github: true },
       deps: { githubApp: app },
     });
-    const thread = r.hands.thread(THREAD, new Hooks(), OPERATOR);
+    const thread = r.executor.thread(THREAD, new Hooks(), OPERATOR);
     const first = begin(thread);
     expect((await first.env.exists('.', C)).ok).toBe(true);
     const summary = await first.lease.finish();
@@ -916,11 +913,11 @@ describe('the end of a turn', () => {
 
   test('shutdown abandons every open lease', async () => {
     const r = rig();
-    const a = begin(r.hands.thread(THREAD, new Hooks(), OPERATOR));
-    const b = begin(r.hands.thread(OTHER_THREAD, new Hooks(), OPERATOR));
+    const a = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+    const b = begin(r.executor.thread(OTHER_THREAD, new Hooks(), OPERATOR));
     expect((await a.env.exists('.', C)).ok).toBe(true);
     expect((await b.env.exists('.', C)).ok).toBe(true);
-    await r.hands.shutdown();
+    await r.executor.shutdown();
     expect(a.lease.current()).toBeNull();
     expect(b.lease.current()).toBeNull();
     const requests = r.fake.requests.length;
@@ -936,28 +933,28 @@ describe('boot and release', () => {
     labels: Record<string, string>,
     annotations: Record<string, string> = {},
   ): Promise<void> {
-    const manifest = sandboxManifest({
-      name,
-      namespace: 'mate',
-      labels,
-      config: SANDBOX_CONFIG,
-      image: SANDBOX_IMAGE,
-      shutdownTime: new Date(Date.now() + 3_600_000).toISOString(),
-      profile: OPERATOR,
-      shape: DEFAULT_SHAPE,
-    });
-    manifest.metadata.annotations = annotations;
-    const kube = new Kube(r.fake.config());
-    const response = await kube.request(
-      '/apis/agents.x-k8s.io/v1beta1/namespaces/mate/sandboxes',
-      { method: 'POST', body: manifest },
+    await r.executor.ensureSpares();
+    const pool = [...r.fake.pools.keys()].find((key) =>
+      key.endsWith('-operator'),
+    );
+    const response = await r.kube.request(
+      '/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/mate/sandboxclaims',
+      {
+        method: 'POST',
+        body: {
+          apiVersion: 'extensions.agents.x-k8s.io/v1beta1',
+          kind: 'SandboxClaim',
+          metadata: { name, labels, annotations },
+          spec: { warmPoolRef: { name: pool } },
+        },
+      },
     );
     expect(response.status).toBe(201);
   }
 
   function unlabelled(thread: ThreadRef): Record<string, string> {
     const labels = sandboxLabels(thread, GUILD, OPERATOR);
-    delete labels[HANDS_LABEL];
+    delete labels[EXECUTOR_LABEL];
     return labels;
   }
 
@@ -967,15 +964,6 @@ describe('boot and release', () => {
       [TURN_ANNOTATION]: new Date().toISOString(),
     });
     await plant(r, 'mate-old-idle', unlabelled(OTHER_THREAD));
-    const spare = unlabelled(THREAD);
-    for (const key of [
-      'lolwtf.ca/surface',
-      'lolwtf.ca/thread',
-      'lolwtf.ca/channel',
-    ]) {
-      delete spare[key];
-    }
-    await plant(r, 'mate-spare-old', { ...spare, 'lolwtf.ca/spare': 'true' });
     await plant(
       r,
       'mate-current',
@@ -984,7 +972,7 @@ describe('boot and release', () => {
     r.fake.patchDelayMs = 1_000;
 
     const started = Date.now();
-    const cut = await r.hands.start();
+    const cut = await r.executor.start();
     expect(Date.now() - started).toBeLessThan(START_BUDGET_MS);
     expect(Date.now() - started).toBeLessThan(900);
     expect(cut).toEqual([THREAD]);
@@ -993,8 +981,7 @@ describe('boot and release', () => {
     await until(
       () =>
         !r.fake.sandboxes.has('mate-old-busy') &&
-        !r.fake.sandboxes.has('mate-old-idle') &&
-        !r.fake.sandboxes.has('mate-spare-old'),
+        !r.fake.sandboxes.has('mate-old-idle'),
       10_000,
     );
     expect(r.fake.sandboxes.has('mate-current')).toBe(true);
@@ -1019,31 +1006,27 @@ describe('boot and release', () => {
     });
     expect(await offline.start()).toEqual([]);
     expect(
-      r.log.of('could not count the standing sandboxes at boot'),
-    ).toHaveLength(1);
-    await offline.ensureSpares();
-    expect(
-      r.log.of('could not list sandboxes an earlier mate left'),
+      r.log.of('could not count the standing claims at boot'),
     ).toHaveLength(1);
   });
 
   test('release deletes the sandbox and says so, only when there was one', async () => {
     const r = rig();
     const hooks = new Hooks();
-    const turn = begin(r.hands.thread(THREAD, hooks, OPERATOR));
+    const turn = begin(r.executor.thread(THREAD, hooks, OPERATOR));
     expect((await turn.env.exists('.', C)).ok).toBe(true);
     await turn.lease.finish();
     turn.end();
     expect(r.metrics.live).toBe(1);
-    await r.hands.release(THREAD, 'quiet');
+    await r.executor.release(THREAD, 'quiet');
     expect(hooks.gone).toEqual(['quiet']);
     expect(r.fake.sandboxes.has(NAME)).toBe(false);
     expect(r.metrics.teardowns).toEqual(['quiet']);
     expect(r.metrics.live).toBe(0);
 
     const idle = new Hooks();
-    r.hands.thread(OTHER_THREAD, idle, OPERATOR);
-    await r.hands.release(OTHER_THREAD, 'quiet');
+    r.executor.thread(OTHER_THREAD, idle, OPERATOR);
+    await r.executor.release(OTHER_THREAD, 'quiet');
     expect(idle.gone).toEqual([]);
     expect(r.metrics.teardowns).toEqual(['quiet']);
     expect(r.log.entries.filter((e) => e.level !== 'info')).toEqual([]);

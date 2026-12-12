@@ -1,17 +1,17 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
 
-export type SurfaceName = 'discord' | 'slack' | 'web';
+export type ChannelName = 'discord' | 'slack' | 'web';
 
 export interface ThreadRef {
-  readonly surface: SurfaceName;
-  readonly channelId: string;
-  readonly id: string;
+  readonly channel: ChannelName;
+  readonly chat: string;
+  readonly thread: string;
 }
 
 export function threadKey(thread: ThreadRef): string {
-  return thread.surface === 'slack'
-    ? `slack:${thread.channelId}:${thread.id}`
-    : `${thread.surface}:${thread.id}`;
+  return thread.channel === 'slack'
+    ? `slack:${thread.chat}:${thread.thread}`
+    : `${thread.channel}:${thread.thread}`;
 }
 
 export interface Person {
@@ -22,9 +22,9 @@ export interface Person {
 }
 
 export interface Inbound {
-  readonly surface: SurfaceName;
+  readonly channel: ChannelName;
   readonly id: string;
-  readonly channelId: string;
+  readonly chat: string;
   readonly threadId: string | null;
   readonly authorId: string;
   readonly authorIsBot: boolean;
@@ -117,14 +117,14 @@ export interface Notice {
 }
 
 export interface MessageRef {
-  readonly channelId: string;
+  readonly chat: string;
   readonly id: string;
 }
 
 export type Mark = 'seen' | Outcome;
 
-export interface Surface {
-  readonly name: SurfaceName;
+export interface Channel {
+  readonly name: ChannelName;
   readonly me: string;
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string>;
@@ -145,8 +145,8 @@ export interface AddOptions {
 }
 
 export interface Inbox {
-  readonly surfaceNames: readonly SurfaceName[];
-  add(surface: Surface, options?: AddOptions): Promise<void>;
+  readonly channelNames: readonly ChannelName[];
+  add(channel: Channel, options?: AddOptions): Promise<void>;
   adopt(ref: ThreadRef): void;
   onMessage(message: Inbound): Promise<void>;
   onStop(key: string, userId: string, ack: () => Promise<void>): Promise<void>;
@@ -154,7 +154,7 @@ export interface Inbox {
   onThreadDeleted(ref: ThreadRef): Promise<void>;
 }
 
-export interface SurfaceListener {
+export interface ChannelListener {
   start(threads: Inbox): Promise<void>;
   stop(): void;
   close(): Promise<void>;

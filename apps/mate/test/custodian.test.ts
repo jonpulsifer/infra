@@ -8,7 +8,7 @@ import {
 import { silentLog } from '../src/log.ts';
 import type { SlackApi } from '../src/slack.ts';
 import type { Start, Threads } from '../src/threads.ts';
-import { FakeSlack } from './fakesurface.ts';
+import { FakeSlack } from './fake-channel.ts';
 import { FakeClock } from './support.ts';
 
 const at = (iso: string) => Date.parse(iso);
@@ -75,7 +75,7 @@ test('a failed dispatch retries the same saved root', async () => {
   const refs: string[] = [];
   const threads: Starts = {
     async start({ ref }: Start) {
-      refs.push(ref.id);
+      refs.push(ref.thread);
       if (refs.length === 1) throw new Error('store unavailable');
       return true;
     },
@@ -90,7 +90,7 @@ test('a failed dispatch retries the same saved root', async () => {
     ledger,
     slack,
     threads,
-    channel: 'C062BS4GADR',
+    chat: 'C062BS4GADR',
     owner: 'UAR78LSKC',
     log: silentLog,
     clock: fixed,
@@ -122,7 +122,7 @@ test('the day starts its thread under the custodian profile, asked by the owner'
     ledger,
     slack,
     threads,
-    channel: 'C062BS4GADR',
+    chat: 'C062BS4GADR',
     owner: 'UAR78LSKC',
     log: silentLog,
     clock: fixed,
@@ -131,7 +131,7 @@ test('the day starts its thread under the custodian profile, asked by the owner'
   await job.tick();
   job.stop();
   const first: Start = {
-    ref: { surface: 'slack', channelId: 'C062BS4GADR', id: 'p-1' },
+    ref: { channel: 'slack', chat: 'C062BS4GADR', thread: 'p-1' },
     profile: 'custodian',
     asker: 'UAR78LSKC',
     text: custodianPrompt('2026-07-03'),
@@ -163,7 +163,7 @@ test('one root and one queued assignment per day, including after restart', asyn
       ledger,
       slack: slack as SlackApi,
       threads,
-      channel: 'C062BS4GADR',
+      chat: 'C062BS4GADR',
       owner: 'UAR78LSKC',
       log: silentLog,
       clock: fixed,
@@ -178,7 +178,7 @@ test('one root and one queued assignment per day, including after restart', asyn
   expect(prompts).toHaveLength(1);
 });
 
-test('runs on the web surface without Slack and supports on-demand triggers', async () => {
+test('runs on the web channel without Slack and supports on-demand triggers', async () => {
   const ledger = new Ledger();
   const starts: Start[] = [];
   const threads: Starts = {
@@ -195,21 +195,21 @@ test('runs on the web surface without Slack and supports on-demand triggers', as
   };
   const job = new Custodian({
     ledger,
-    surface: 'web',
-    threads,
     channel: 'web',
+    threads,
+    chat: 'web',
     owner: 'jo',
     log: silentLog,
     clock: fixed,
   });
   await job.tick();
   expect(starts).toHaveLength(1);
-  expect(starts[0]?.ref.surface).toBe('web');
-  expect(starts[0]?.ref.channelId).toBe('web');
+  expect(starts[0]?.ref.channel).toBe('web');
+  expect(starts[0]?.ref.chat).toBe('web');
   expect(starts[0]?.asker).toBe('jo');
   const triggered = await job.triggerNow();
   expect(triggered.started).toBe(true);
-  expect(triggered.threadId).not.toBe(starts[0]?.ref.id);
+  expect(triggered.threadId).not.toBe(starts[0]?.ref.thread);
   expect(starts).toHaveLength(2);
   job.stop();
 });
@@ -220,14 +220,14 @@ test('skips a day on web when Slack already recorded a run for that day', async 
   const starts: Start[] = [];
   const job = new Custodian({
     ledger,
-    surface: 'web',
+    channel: 'web',
     threads: {
       async start(start: Start) {
         starts.push(start);
         return true;
       },
     },
-    channel: 'web',
+    chat: 'web',
     owner: 'jo',
     log: silentLog,
     clock: {

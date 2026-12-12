@@ -1,8 +1,8 @@
 import {
+  HandsError as ExecutorError,
   encode,
   execError,
   fileError,
-  HandsError,
   type Hello,
   LineSplitter,
   type Method,
@@ -18,23 +18,23 @@ import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { ExecClose, ExecStream } from './kube.ts';
 import { type Log, plain } from './log.ts';
 
-export { HandsError };
+export { ExecutorError };
 
-export const HANDS_BINARY = '/usr/local/bin/mate-hands';
+export const EXECUTOR_BINARY = '/usr/local/bin/mate-hands';
 export const HARNESS_CONTAINER = 'harness';
 const HELLO_TIMEOUT_MS = 30_000;
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 const CLOSE_GRACE_MS = 1_000;
 
-export interface HandsCommand {
+export interface ExecutorCommand {
   epoch: number;
   cwd: string;
   watchdogMs?: number;
 }
 
-export function handsCommand(opts: HandsCommand): string[] {
+export function executorCommand(opts: ExecutorCommand): string[] {
   return [
-    HANDS_BINARY,
+    EXECUTOR_BINARY,
     '--epoch',
     String(opts.epoch),
     '--cwd',
@@ -48,7 +48,7 @@ export interface CallOptions {
   onUpdate?: (update: ShellOutputUpdate) => void;
 }
 
-export interface HandsOptions {
+export interface ExecutorOptions {
   epoch: number;
   log: Log;
   clock?: Clock;
@@ -59,26 +59,26 @@ export interface HandsOptions {
 
 interface Pending {
   resolve(value: unknown): void;
-  reject(error: HandsError): void;
+  reject(error: ExecutorError): void;
   onUpdate?: (update: ShellOutputUpdate) => void;
-  failed?: HandsError;
+  failed?: ExecutorError;
 }
 
-function aborted(method: Method): HandsError {
+function aborted(method: Method): ExecutorError {
   return method === 'exec'
     ? execError('aborted', 'aborted')
     : fileError('aborted', 'aborted');
 }
 
-function closedBy(close: ExecClose): HandsError {
+function closedBy(close: ExecClose): ExecutorError {
   const said = close.status?.message ?? close.reason;
   return protocolError(
     'closed',
-    `hands stream closed (${close.code}${said ? ` ${said}` : ''})`,
+    `executor stream closed (${close.code}${said ? ` ${said}` : ''})`,
   );
 }
 
-export class HandsClient {
+export class ExecutorClient {
   readonly closed: Promise<ExecClose>;
   private greeting: Hello | null = null;
   private readonly clock: Clock;
@@ -87,12 +87,12 @@ export class HandsClient {
   private readonly encoder = new TextEncoder();
   private readonly pending = new Map<number, Pending>();
   private nextId = 1;
-  private ended: HandsError | null = null;
+  private ended: ExecutorError | null = null;
   private pinger: Handle | null = null;
 
   private constructor(
     private readonly exec: ExecStream,
-    private readonly opts: HandsOptions,
+    private readonly opts: ExecutorOptions,
   ) {
     this.clock = opts.clock ?? systemClock;
     this.fields = opts.fields ?? {};
@@ -106,9 +106,9 @@ export class HandsClient {
 
   static async connect(
     exec: ExecStream,
-    opts: HandsOptions,
-  ): Promise<HandsClient> {
-    const client = new HandsClient(exec, opts);
+    opts: ExecutorOptions,
+  ): Promise<ExecutorClient> {
+    const client = new ExecutorClient(exec, opts);
     try {
       const hello = await client.bounded(
         client.call('hello', {}),
@@ -118,13 +118,13 @@ export class HandsClient {
       if (hello.protocol !== PROTOCOL_VERSION) {
         throw protocolError(
           'mismatch',
-          `hands speak protocol ${hello.protocol}, mate speaks ${PROTOCOL_VERSION}`,
+          `executor speaks protocol ${hello.protocol}, Crew speaks ${PROTOCOL_VERSION}`,
         );
       }
       if (hello.epoch !== opts.epoch) {
         throw protocolError(
           'mismatch',
-          `hands answered for epoch ${hello.epoch}, not ${opts.epoch}`,
+          `executor answered for epoch ${hello.epoch}, not ${opts.epoch}`,
         );
       }
       client.greeting = hello;
@@ -137,7 +137,7 @@ export class HandsClient {
   }
 
   get hello(): Hello {
-    if (!this.greeting) throw new Error('hands are not connected');
+    if (!this.greeting) throw new Error('executor is not connected');
     return this.greeting;
   }
 
@@ -145,7 +145,7 @@ export class HandsClient {
     return this.ended !== null;
   }
 
-  get failure(): HandsError | null {
+  get failure(): ExecutorError | null {
     return this.ended;
   }
 
@@ -193,7 +193,7 @@ export class HandsClient {
         'shutdown',
       ).catch(() => {});
     }
-    this.end(protocolError('closed', 'hands closed by mate'));
+    this.end(protocolError('closed', 'executor closed by Crew'));
     this.exec.close();
   }
 
@@ -213,7 +213,7 @@ export class HandsClient {
       await this.bounded(this.call('ping', {}), this.hello.watchdogMs, 'ping');
     } catch (error) {
       if (this.ended) return;
-      this.opts.log.warn('hands stopped answering pings', {
+      this.opts.log.warn('executor stopped answering pings', {
         ...this.fields,
         error: plain(error),
       });
@@ -240,7 +240,9 @@ export class HandsClient {
 
   private write(line: string): void {
     this.writer.write(this.encoder.encode(line)).catch((error) => {
-      this.end(protocolError('closed', `hands stream failed: ${plain(error)}`));
+      this.end(
+        protocolError('closed', `executor stream failed: ${plain(error)}`),
+      );
     });
   }
 
@@ -256,7 +258,9 @@ export class HandsClient {
       MAX_MESSAGE_BYTES,
       (line) => this.onLine(line),
       () => {
-        this.end(protocolError('too_large', 'hands sent an oversized message'));
+        this.end(
+          protocolError('too_large', 'executor sent an oversized message'),
+        );
         this.exec.close();
       },
     );
@@ -269,7 +273,7 @@ export class HandsClient {
       }
     } catch {}
     await Promise.race([this.closed, this.clock.sleep(CLOSE_GRACE_MS)]);
-    this.end(protocolError('closed', 'hands output ended'));
+    this.end(protocolError('closed', 'executor output ended'));
   }
 
   private onLine(line: string): void {
@@ -283,7 +287,7 @@ export class HandsClient {
     try {
       message = JSON.parse(line);
     } catch {
-      this.opts.log.warn('hands sent a line that is not JSON', this.fields);
+      this.opts.log.warn('executor sent a line that is not JSON', this.fields);
       return;
     }
     if (message.method === 'exec.update') {
@@ -293,7 +297,7 @@ export class HandsClient {
     const pending =
       message.id === undefined ? undefined : this.pending.get(message.id);
     if (!pending || message.id === undefined) {
-      this.opts.log.warn('hands answered an unknown call', {
+      this.opts.log.warn('executor answered an unknown call', {
         ...this.fields,
         id: message.id ?? null,
       });
@@ -301,7 +305,7 @@ export class HandsClient {
     }
     this.pending.delete(message.id);
     if (pending.failed) pending.reject(pending.failed);
-    else if (message.error) pending.reject(new HandsError(message.error));
+    else if (message.error) pending.reject(new ExecutorError(message.error));
     else pending.resolve(message.result);
   }
 
@@ -318,7 +322,7 @@ export class HandsClient {
     }
   }
 
-  private end(error: HandsError): void {
+  private end(error: ExecutorError): void {
     if (this.ended) return;
     this.ended = error;
     if (this.pinger) this.clock.cancel(this.pinger);

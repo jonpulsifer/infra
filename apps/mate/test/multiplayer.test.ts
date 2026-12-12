@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { threadKey } from '../src/channel.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { parsePeople } from '../src/people.ts';
 import { MemoryArtifactStore } from '../src/site-tools.ts';
 import { MemoryMemberStore, MemoryThreadStore } from '../src/store.ts';
-import { threadKey } from '../src/surface.ts';
 import { Threads } from '../src/threads.ts';
-import { WebSurface, webRef } from '../src/web.ts';
+import { WebChannel, webRef } from '../src/web.ts';
 import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
 import { WebCalls } from '../src/web-call.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
@@ -102,7 +102,7 @@ describe('multiplayer threads backend', () => {
       script: (prompt) => [{ text: `reply to ${prompt}` }],
     });
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain,
       store: rows,
       clock,
@@ -117,7 +117,7 @@ describe('multiplayer threads backend', () => {
       runGraceMs: 100,
       metrics,
     });
-    const surface = new WebSurface({
+    const channel = new WebChannel({
       people,
       store: messages,
       clock,
@@ -143,7 +143,7 @@ describe('multiplayer threads backend', () => {
       artifacts,
       fallback: () => false,
       instructions,
-      surface,
+      channel,
       people,
       admin: {
         isAdmin: (p) => p.admin === true,
@@ -196,14 +196,14 @@ describe('multiplayer threads backend', () => {
       members,
       artifacts,
       brain,
-      surface,
+      channel,
       call,
     };
   }
 
   test('reply model choices reach their own prompts and unknown models are rejected', async () => {
     const rig = setup();
-    await rig.threads.add(rig.surface);
+    await rig.threads.add(rig.channel);
     const prompt = spyOn(rig.brain, 'prompt');
     const res = await rig.call('/api/threads', { body: { text: 'hello' } });
     const { thread } = await res.json();
@@ -227,7 +227,7 @@ describe('multiplayer threads backend', () => {
 
   test('isolates private threads, exposes space & household threads, and manages member invites', async () => {
     const rig = setup();
-    await rig.threads.add(rig.surface);
+    await rig.threads.add(rig.channel);
 
     const privRes = await rig.call('/api/threads', {
       body: { text: 'secret plan' },
@@ -286,7 +286,7 @@ describe('multiplayer threads backend', () => {
 
   test('blocks non-admin from driving operator turn, permits human notes and builder co-driving, and forks cleanly', async () => {
     const rig = setup();
-    await rig.threads.add(rig.surface);
+    await rig.threads.add(rig.channel);
 
     const opRes = await rig.call('/api/threads', {
       body: {
@@ -364,7 +364,7 @@ describe('multiplayer threads backend', () => {
 
   test('broadcasts multi-subscriber SSE presence and typing events without corrupting history', async () => {
     const rig = setup();
-    await rig.threads.add(rig.surface);
+    await rig.threads.add(rig.channel);
 
     const created = await rig.call('/api/threads', {
       body: {

@@ -5,22 +5,31 @@ import {
   ComponentType,
   type GatewayDispatchEvents,
 } from 'discord-api-types/v10';
+import type {
+  Canvas,
+  Channel,
+  ChannelName,
+  HistoryMessage,
+  HistoryQuery,
+  InboundDropReason,
+  ThreadRef,
+} from '../src/channel.ts';
 import type { Clock, Handle } from '../src/clock.ts';
 import {
   type Discord,
   DiscordCanvas,
   type DiscordGateway,
-  discordSurface,
+  discordChannel,
   type OutMessage,
   STOP_PREFIX,
   spoken,
 } from '../src/discord.ts';
 import type { SessionStartLimit } from '../src/guard.ts';
 import type {
-  HandsCallResult,
-  HandsConnectResult,
-  HandsConnectSample,
-  HandsDropReason,
+  ExecutorCallResult,
+  ExecutorConnectResult,
+  ExecutorConnectSample,
+  ExecutorDropReason,
   MintResult,
   MintSample,
   TeardownReason,
@@ -39,15 +48,6 @@ import type {
 } from '../src/metrics.ts';
 import type { Lane, Mode } from '../src/profiles.ts';
 import type { Failure, Route, RouteReason } from '../src/route.ts';
-import type {
-  Canvas,
-  HistoryMessage,
-  HistoryQuery,
-  InboundDropReason,
-  Surface,
-  SurfaceName,
-  ThreadRef,
-} from '../src/surface.ts';
 import type { TurnRecord, TurnTokens } from '../src/turn-meter.ts';
 
 export interface Entry {
@@ -198,13 +198,13 @@ export class RecordingInstruments implements Instruments {
   readonly providerErrors: ProviderErrorKind[] = [];
   readonly storeFailures: StoreOp[] = [];
   readonly inboundDrops: {
-    surface: SurfaceName;
+    channel: ChannelName;
     reason: InboundDropReason;
   }[] = [];
   readonly turnSandboxes: TurnSandboxSource[] = [];
-  readonly connects: HandsConnectResult[] = [];
-  readonly calls: { method: string; result: HandsCallResult }[] = [];
-  readonly drops: HandsDropReason[] = [];
+  readonly connects: ExecutorConnectResult[] = [];
+  readonly calls: { method: string; result: ExecutorCallResult }[] = [];
+  readonly drops: ExecutorDropReason[] = [];
   readonly mcpCalls: string[] = [];
   started = 0;
   readonly startedBy: { profile: string; mode: Mode }[] = [];
@@ -288,13 +288,16 @@ export class RecordingInstruments implements Instruments {
   spares(ready: number, wanted: number): void {
     this.pool = { ready, wanted };
   }
-  handsConnected(result: HandsConnectResult, _sample: HandsConnectSample) {
+  executorConnected(
+    result: ExecutorConnectResult,
+    _sample: ExecutorConnectSample,
+  ) {
     this.connects.push(result);
   }
-  handsCall(method: string, result: HandsCallResult, _ms: number): void {
+  executorCall(method: string, result: ExecutorCallResult, _ms: number): void {
     this.calls.push({ method, result });
   }
-  handsDropped(reason: HandsDropReason): void {
+  executorDropped(reason: ExecutorDropReason): void {
     this.drops.push(reason);
   }
   turnSandbox(source: TurnSandboxSource): void {
@@ -326,8 +329,8 @@ export class RecordingInstruments implements Instruments {
   storeFailed(op: StoreOp): void {
     this.storeFailures.push(op);
   }
-  inboundDropped(surface: SurfaceName, reason: InboundDropReason): void {
-    this.inboundDrops.push({ surface, reason });
+  inboundDropped(channel: ChannelName, reason: InboundDropReason): void {
+    this.inboundDrops.push({ channel, reason });
   }
   teardown(reason: TeardownReason): void {
     this.teardowns.push(reason);
@@ -505,18 +508,18 @@ export class FakeDiscord implements Discord {
     return new DiscordCanvas(this, threadId, `discord:${threadId}`, clock);
   }
 
-  surface(options: {
+  channel(options: {
     me: string;
     allowedUserIds: ReadonlySet<string>;
     allowedChannelIds: ReadonlySet<string>;
     clock?: Clock;
-  }): Surface {
-    return discordSurface(this, { clock: new FakeClock(), ...options });
+  }): Channel {
+    return discordChannel(this, { clock: new FakeClock(), ...options });
   }
 }
 
 export function discordRef(id: string, channelId: string): ThreadRef {
-  return { surface: 'discord', channelId, id };
+  return { channel: 'discord', chat: channelId, thread: id };
 }
 
 type Dispatch = Parameters<Parameters<Gateway['on']>[1]>[0];

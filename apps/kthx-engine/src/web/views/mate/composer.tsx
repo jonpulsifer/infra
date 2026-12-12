@@ -339,8 +339,8 @@ export function Composer({
                   size="icon-sm"
                   variant="ghost"
                   className="relative size-8"
-                  aria-label="Ask Mate"
-                  title="Ask Mate"
+                  aria-label="Ask Crew"
+                  title="Ask Crew"
                   aria-pressed={sendKind !== 'note'}
                   onClick={() => onSendKindChange('prompt')}
                 >

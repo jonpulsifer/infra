@@ -57,13 +57,13 @@ describe('the people registry', () => {
     refused({ people: [{ ...jo, profile: 'nope' }] }, 'names profile nope');
   });
 
-  test('refuses a repeated id, a shared login and mate’s own id', () => {
+  test('refuses a repeated id, a shared login and Crew’s own id', () => {
     refused({ people: [jo, { ...kid, id: 'jo' }] }, 'person jo appears twice');
     refused(
       { people: [jo, { ...kid, logins: ['jo@example.com'] }] },
       'person kid shares a login with another person',
     );
-    refused({ people: [{ ...jo, id: 'mate' }] }, "mate's own id");
+    refused({ people: [{ ...jo, id: 'mate' }] }, "Crew's own id");
   });
 
   test('requires distinct, well-formed platform identities for archive ownership', () => {

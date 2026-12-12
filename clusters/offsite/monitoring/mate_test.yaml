@@ -298,8 +298,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              message: "mate cannot give a thread a sandbox"
-              description: "More than two sandbox mints or connects failed in the last thirty minutes, so turns that need a command or a file get tool errors instead of results. A mint failure is the Sandbox never going Ready — the sandbox image digest, a runtime in the sandbox shape the node lacks, a pod left `Pending` because the sandbox node is full, or the namespace's restricted PSA. A connect is `pods/exec` into a Ready pod and then the mate-hands hello: a failure is the Role in ../../apps/mate/rbac.yaml, or a daemon that speaks another protocol, which mate condemns as too old so the next call mints a new sandbox. `mate_hands_connects_total` by `result` says which."
+              message: "Crew cannot connect a thread to a worker"
+              description: "Crew failed to acquire or connect to a worker more than twice in thirty minutes. Check `kubectl --context offsite -n mate get sandboxclaims` for binding failures, then inspect the bound Sandbox and Pod for image, runtime or scheduling failures. For ready workers, check pods/exec permissions and the executor protocol version. The result label on mate_hands_connects_total records connection outcomes."
       - eval_time: 60m
         alertname: MateTurnsFailing
         exp_alerts: []
@@ -829,8 +829,8 @@ tests:
               namespace: monitoring
               instance: 10.101.1.173:8889
             exp_annotations:
-              message: "mate is not keeping a sandbox warm"
-              description: "For twenty minutes mate has held fewer Ready spares than MATE_SPARES asks for, so a thread with no sandbox of its own pays the full cold mint at its turn's first tool call, which waits tens of seconds on the thread's sandbox card. A turn that only talks mints nothing and waits for nothing. `kubectl --context offsite get sandboxes -n mate -l lolwtf.ca/spare` is what is standing: a spare that stops being Ready is condemned and replaced on the next sweep, so one that is still there is a delete the apiserver refused. mate's log names which half failed — `could not condemn a spare that stopped being ready`, or `warming a spare failed` with the reason the node or the apiserver gave."
+              message: "Crew has too few ready workers"
+              description: "For twenty minutes the operator pool has had fewer ready workers than MATE_SPARES requests. New threads may wait for a cold start. Check the desired and ready replica counts with `kubectl --context offsite -n mate get sandboxwarmpools`, then inspect the pool events and its SandboxTemplate."
 
   - interval: 1m
     input_series:

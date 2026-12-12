@@ -57,7 +57,7 @@ function findTag(node: FakeNode, tag: string): FakeNode | undefined {
   }
 }
 
-test('an Ask Mate link seeds a new member thread with the resource context', async () => {
+test('an Ask Crew link seeds a new member thread with the resource context', async () => {
   const dom = installDomShim();
   const original = globalThis.fetch;
   const host = dom.document.createElement('div');

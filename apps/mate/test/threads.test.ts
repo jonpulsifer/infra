@@ -4,6 +4,7 @@ import {
   BrainUnavailable,
   TurnAbandoned,
 } from '../src/brain-port.ts';
+import { type Channel, type ThreadRef, threadKey } from '../src/channel.ts';
 import { CHUNK_BUDGET } from '../src/discord.ts';
 import {
   CHATGPT,
@@ -32,7 +33,6 @@ import {
 } from '../src/notices.ts';
 import { PROFILES, type Profile } from '../src/profiles.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import { type Surface, type ThreadRef, threadKey } from '../src/surface.ts';
 import type { ThreadListFilter, ThreadRow } from '../src/thread-store.ts';
 import {
   ABANDON_MS,
@@ -48,7 +48,7 @@ import {
   threadName,
 } from '../src/threads.ts';
 import { assignmentPost } from '../src/transcript.ts';
-import { FakeSurface } from './fakesurface.ts';
+import { FakeChannel } from './fake-channel.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   discordRef,
@@ -113,7 +113,7 @@ class HeldBrain extends StubBrain {
 
 let clock: FakeClock;
 let discord: FakeDiscord;
-let surface: Surface;
+let channel: Channel;
 let log: RecordingLog;
 let metrics: RecordingInstruments;
 let serial = 0;
@@ -123,9 +123,9 @@ const key = (threadId: string) => threadKey(ref(threadId));
 
 function mention(content: string, overrides: Partial<Inbound> = {}): Inbound {
   return {
-    surface: 'discord',
+    channel: 'discord',
     id: `m-${++serial}`,
-    channelId: CHANNEL,
+    chat: CHANNEL,
     threadId: CHANNEL,
     authorId: OWNER,
     authorIsBot: false,
@@ -142,9 +142,9 @@ function inThread(
 ): Inbound {
   discord.post(threadId, content, authorId);
   return {
-    surface: 'discord',
+    channel: 'discord',
     id: `m-${++serial}`,
-    channelId: threadId,
+    chat: threadId,
     threadId,
     authorId,
     authorIsBot: false,
@@ -161,7 +161,7 @@ class RecordingCommands implements Commands {
     return {
       run: async (context) => {
         this.runs.push({ text, context });
-        await context.surface.post(context.thread, `${CHATGPT.status}noted`);
+        await context.channel.post(context.thread, `${CHATGPT.status}noted`);
       },
     };
   }
@@ -176,7 +176,7 @@ interface BuildOptions {
   store?: TestStore;
   storeReady?: Promise<void>;
   inherited?: readonly ThreadRef[];
-  surfaces?: Surface[];
+  channels?: Channel[];
   commands?: Commands;
   profiles?: ReadonlyMap<string, Profile>;
   wakes?: RecordingWakes;
@@ -202,7 +202,7 @@ function build(opts: BuildOptions = {}) {
     });
   const store = opts.store ?? new TestStore(clock);
   const threads = new Threads({
-    surfaces: opts.surfaces ?? [surface],
+    channels: opts.channels ?? [channel],
     brain,
     store,
     storeReady: opts.storeReady,
@@ -257,7 +257,7 @@ function gate(): { wait: Promise<void>; open: () => void } {
 beforeEach(() => {
   clock = new FakeClock();
   discord = new FakeDiscord(ME);
-  surface = discord.surface({
+  channel = discord.channel({
     me: ME,
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set([CHANNEL]),
@@ -268,9 +268,9 @@ beforeEach(() => {
 });
 
 const daily: ThreadRef = {
-  surface: 'slack',
-  channelId: CHANNEL,
-  id: 'daily-root',
+  channel: 'slack',
+  chat: CHANNEL,
+  thread: 'daily-root',
 };
 
 const testAuto: Profile = {
@@ -290,9 +290,9 @@ function slackIn(
   overrides: Partial<Inbound> = {},
 ): Inbound {
   return {
-    surface: 'slack',
+    channel: 'slack',
     id: `s-${++serial}`,
-    channelId: CHANNEL,
+    chat: CHANNEL,
     threadId,
     authorId: OWNER,
     authorIsBot: false,
@@ -302,13 +302,13 @@ function slackIn(
   };
 }
 
-const slackSurface = () =>
-  new FakeSurface(ME, new Set([OWNER]), new Set([CHANNEL]));
+const slackChannel = () =>
+  new FakeChannel(ME, new Set([OWNER]), new Set([CHANNEL]));
 
 describe('trusted starts', () => {
   test('a stranger, an unknown profile or an interactive profile throws', async () => {
-    const slack = slackSurface();
-    const { threads, store } = build({ surfaces: [slack] });
+    const slack = slackChannel();
+    const { threads, store } = build({ channels: [slack] });
     const start = (profile: string, asker = OWNER) =>
       threads.start({ ref: daily, profile, asker, text: 'check' });
     await expect(start('custodian', STRANGER)).rejects.toThrow('authorized');
@@ -317,7 +317,7 @@ describe('trusted starts', () => {
     await expect(start('investigator')).rejects.toThrow('not investigator');
     await expect(
       threads.start({
-        ref: { ...daily, channelId: OTHER_CHANNEL },
+        ref: { ...daily, chat: OTHER_CHANNEL },
         profile: 'custodian',
         asker: OWNER,
         text: 'check',
@@ -328,9 +328,9 @@ describe('trusted starts', () => {
   });
 
   test('creates the row with its profile, posts the assignment and runs one turn, once', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads, store, brain } = build({
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('all green'),
     });
     expect(
@@ -366,8 +366,8 @@ describe('trusted starts', () => {
   });
 
   test('a spent day cap is told once, whatever the trigger does next', async () => {
-    const slack = slackSurface();
-    const { threads, store, brain } = build({ surfaces: [slack] });
+    const slack = slackChannel();
+    const { threads, store, brain } = build({ channels: [slack] });
     const day = new Date(clock.now()).toISOString().slice(0, 10);
     for (let i = 0; i < 10; i += 1) {
       await store.claimTurn('custodian', day, 10);
@@ -397,8 +397,8 @@ describe('trusted starts', () => {
   });
 
   test('a store that is down at the open is told once, and the next start does nothing', async () => {
-    const slack = slackSurface();
-    const { threads, brain } = build({ surfaces: [slack] });
+    const slack = slackChannel();
+    const { threads, brain } = build({ channels: [slack] });
     brain.openFails = 'connection refused';
     const start = () =>
       threads.start({
@@ -420,13 +420,13 @@ describe('trusted starts', () => {
   });
 
   test('a job restored before its first turn says so, and a reply runs it under its profile', async () => {
-    const slack = slackSurface();
-    const before = build({ surfaces: [slack] });
+    const slack = slackChannel();
+    const before = build({ channels: [slack] });
     await before.store.open(daily, 'custodian');
     slack.say('daily-root', assignmentPost('check'), ME, 'mate', true);
 
     const { threads, brain } = rebuild(before, {
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('done'),
     });
     await threads.rehydrate();
@@ -454,10 +454,10 @@ describe('trusted starts', () => {
   test.each(['quiet', 'archived'])(
     'a job that leaves the queue %s closes its row and is not told again at the next boot',
     async (how) => {
-      const slack = slackSurface();
+      const slack = slackChannel();
       const brain = new HeldBrain({ clock, script: stuck });
-      const before = build({ surfaces: [slack], brain });
-      const busy: ThreadRef = { ...daily, id: 'busy-root' };
+      const before = build({ channels: [slack], brain });
+      const busy: ThreadRef = { ...daily, thread: 'busy-root' };
       const start = (ref: ThreadRef) =>
         before.threads.start({
           ref,
@@ -478,7 +478,7 @@ describe('trusted starts', () => {
         turns: 0,
       });
 
-      const { threads } = rebuild(before, { surfaces: [slack] });
+      const { threads } = rebuild(before, { channels: [slack] });
       await threads.rehydrate();
       await clock.advance(1_000);
       expect(slack.linesIn('daily-root')).not.toContain(UNRUN);
@@ -487,9 +487,9 @@ describe('trusted starts', () => {
   );
 
   test('a reply in a job thread that finished before a restart runs under its profile, with the report in its session', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const before = build({
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('1 green, 2 broken'),
     });
     await before.threads.start({
@@ -504,7 +504,7 @@ describe('trusted starts', () => {
       profile: 'custodian',
     });
 
-    const { threads, brain, store } = rebuild(before, { surfaces: [slack] });
+    const { threads, brain, store } = rebuild(before, { channels: [slack] });
     await threads.rehydrate();
     await settle();
     expect(threads.stateOf(threadKey(daily))).toBeUndefined();
@@ -528,9 +528,9 @@ describe('trusted starts', () => {
   });
 
   test('a reply in a job thread whose closed row was swept runs as the default', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads, store, brain } = build({
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('ok'),
     });
     await threads.start({
@@ -568,9 +568,9 @@ describe('trusted starts', () => {
       grants: (PROFILES.get('investigator') as Profile).grants,
       sandbox: (PROFILES.get('investigator') as Profile).sandbox,
     };
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads, store, brain } = build({
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('ok'),
       profiles: new Map([...PROFILES, [reader.id, reader]]),
     });
@@ -825,12 +825,12 @@ describe('profiles in chat', () => {
   });
 
   test('a tagged mention in a thread whose closed row is operator is refused at the open', async () => {
-    const slack = slackSurface();
-    const { threads, store, brain } = build({ surfaces: [slack] });
+    const slack = slackChannel();
+    const { threads, store, brain } = build({ channels: [slack] });
     const thread: ThreadRef = {
-      surface: 'slack',
-      channelId: CHANNEL,
-      id: '1758.1',
+      channel: 'slack',
+      chat: CHANNEL,
+      thread: '1758.1',
     };
     await store.open(thread, 'operator');
     await store.patch(threadKey(thread), { state: 'closed' });
@@ -849,15 +849,15 @@ describe('profiles in chat', () => {
   });
 
   test('a stray or unknown tag in an existing Slack thread refuses only that message', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads, store, brain } = build({
-      surfaces: [slack],
+      channels: [slack],
       script: streaming('ok'),
     });
     const thread: ThreadRef = {
-      surface: 'slack',
-      channelId: CHANNEL,
-      id: '1758.1',
+      channel: 'slack',
+      chat: CHANNEL,
+      thread: '1758.1',
     };
     await store.open(thread, 'operator');
     await store.patch(threadKey(thread), { state: 'closed' });
@@ -896,7 +896,7 @@ describe('profiles in chat', () => {
     await threads.rehydrate();
     await threads.rehydrate();
     await settle();
-    const said = 'a thread names a profile this mate does not declare';
+    const said = 'a thread names a profile this Crew does not declare';
     expect(log.of(said)).toHaveLength(1);
     expect((await store.get(key('thread-g')))?.state).toBe('closed');
     expect(threads.stateOf(key('thread-g'))).toBeUndefined();
@@ -908,9 +908,9 @@ describe('lanes', () => {
     prompt.startsWith('auto') ? stuck(prompt) : streaming('ok')(prompt);
 
   test('an interactive turn runs beside an automation turn', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads } = build({
-      surfaces: [surface, slack],
+      channels: [channel, slack],
       profiles: withAuto,
       script: lanes,
       config: { maxConcurrent: 1 },
@@ -929,14 +929,14 @@ describe('lanes', () => {
   });
 
   test('a second automation start queues behind the first and never blocks a chat prompt', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads } = build({
-      surfaces: [surface, slack],
+      channels: [channel, slack],
       profiles: withAuto,
       script: lanes,
       config: { maxConcurrent: 1 },
     });
-    const other = { ...daily, id: 'other-root' };
+    const other = { ...daily, thread: 'other-root' };
     for (const ref_ of [daily, other]) {
       await threads.start({
         ref: ref_,
@@ -992,9 +992,9 @@ describe('modes', () => {
   });
 
   test('an automation thread waits for quiet', async () => {
-    const slack = slackSurface();
+    const slack = slackChannel();
     const { threads, brain } = build({
-      surfaces: [slack],
+      channels: [slack],
       profiles: withAuto,
       script: streaming('done'),
     });
@@ -1029,7 +1029,7 @@ describe('modes', () => {
     );
   });
 
-  test('a restarted mate keeps the thread profile', async () => {
+  test('a restarted Crew keeps the thread profile', async () => {
     const before = build({ script: streaming('ok') });
     await before.threads.onMessage(mention('+investigator look'));
     await clock.advance(5_000);
@@ -1078,7 +1078,7 @@ describe('starting a thread', () => {
     expect(threadName(`<@${ME}>   fix the  docs\nsecond line`, ME)).toBe(
       'fix the docs',
     );
-    expect(threadName(`<@!${ME}>`, ME)).toBe('mate');
+    expect(threadName(`<@!${ME}>`, ME)).toBe('Crew');
     expect(threadName('x'.repeat(150), ME)).toHaveLength(100);
   });
 
@@ -1093,7 +1093,7 @@ describe('starting a thread', () => {
   test('a mention outside an allowed channel, without a mention, or from a bot is silence', async () => {
     const { threads } = build();
     await threads.onMessage(
-      mention('hi', { channelId: OTHER_CHANNEL, threadId: OTHER_CHANNEL }),
+      mention('hi', { chat: OTHER_CHANNEL, threadId: OTHER_CHANNEL }),
     );
     await threads.onMessage(mention('hi', { mentionsMe: false }));
     await threads.onMessage(mention('hi', { authorIsBot: true }));
@@ -1105,7 +1105,7 @@ describe('starting a thread', () => {
   test("the allowlisted user's ignored messages are counted and logged without their words", async () => {
     const { threads } = build();
     await threads.onMessage(
-      mention('hi', { channelId: OTHER_CHANNEL, threadId: OTHER_CHANNEL }),
+      mention('hi', { chat: OTHER_CHANNEL, threadId: OTHER_CHANNEL }),
     );
     await threads.onMessage(mention('secret words', { mentionsMe: false }));
     await threads.onMessage(mention('hi', { authorId: STRANGER }));
@@ -1114,9 +1114,9 @@ describe('starting a thread', () => {
     await threads.onMessage(mention('hi'));
     await settle();
     expect(metrics.inboundDrops).toEqual([
-      { surface: 'discord', reason: 'channel' },
-      { surface: 'discord', reason: 'no-mention' },
-      { surface: 'discord', reason: 'thread-create' },
+      { channel: 'discord', reason: 'channel' },
+      { channel: 'discord', reason: 'no-mention' },
+      { channel: 'discord', reason: 'thread-create' },
     ]);
     const logged = log.of('an inbound message was ignored');
     expect(logged.map((entry) => entry.fields?.reason)).toEqual([
@@ -1210,7 +1210,7 @@ describe('commands to mate', () => {
     expect(commands.runs).toEqual([
       {
         text: 'chatgpt status',
-        context: { surface, thread: ref(threadId), authorId: OWNER },
+        context: { channel, thread: ref(threadId), authorId: OWNER },
       },
     ]);
     expect(brain.prompts).toEqual(['start']);
@@ -1233,7 +1233,7 @@ describe('commands to mate', () => {
     expect(brain.prompts).toEqual(['start']);
   });
 
-  test("a top-level command opens a thread and answers there with no turn, and the thread stays mate's", async () => {
+  test("a top-level command opens a thread and answers there with no turn, and the thread stays Crew's", async () => {
     const commands = new RecordingCommands();
     const { threads, brain } = build({ script: streaming('ok'), commands });
     await threads.onMessage(mention('chatgpt login'));
@@ -1848,7 +1848,7 @@ async function interrupted(
 ) {
   const thread = ref(threadId);
   const row = await built.store.open(thread, 'operator');
-  const message = { channelId: threadId, id: 'm-asked' };
+  const message = { chat: threadId, id: 'm-asked' };
   await built.store.patch(row.key, {
     turns: 1,
     turn: { asker: OWNER, message, startedAt: clock.now(), resumes },
@@ -1931,8 +1931,8 @@ describe('a mate restart', () => {
   });
 
   test('a Slack reply in a thread closed before the restart continues it', async () => {
-    const slack = slackSurface();
-    const before = build({ surfaces: [slack], script: streaming('back') });
+    const slack = slackChannel();
+    const before = build({ channels: [slack], script: streaming('back') });
     await before.threads.onMessage(
       slackIn(null, `<@${ME}> go`, { mentionsMe: true }),
     );
@@ -1941,7 +1941,7 @@ describe('a mate restart', () => {
     await clock.advance(QUIET_MS);
     expect(slack.linesIn(root).at(-1)).toBe(THREAD_CLOSED);
 
-    const after = rebuild(before, { surfaces: [slack] });
+    const after = rebuild(before, { channels: [slack] });
     await after.threads.rehydrate();
     await settle();
     await after.threads.onMessage(slackIn(root, 'picking this back up'));
@@ -1970,16 +1970,16 @@ describe('a mate restart', () => {
     expect(before.brain.prompts).toEqual(['go']);
     expect(metrics.storeFailures).toContain('rows');
     expect(metrics.inboundDrops).toEqual([
-      { surface: 'discord', reason: 'no-mention' },
+      { channel: 'discord', reason: 'no-mention' },
     ]);
   });
 
   test('a surface added without rehydrating leaves the stored threads alone, and still answers', async () => {
-    const built = build({ surfaces: [], script: streaming('fresh') });
+    const built = build({ channels: [], script: streaming('fresh') });
     const cut = await interrupted(built, 'thread-cut');
     await built.store.open(ref('thread-idle'), 'operator');
 
-    await built.threads.add(surface, { rehydrate: false });
+    await built.threads.add(channel, { rehydrate: false });
     await built.threads.onMessage(mention('go'));
     await clock.advance(5_000);
     expect(built.threads.stateOf(cut.key)).toBeUndefined();
@@ -2001,10 +2001,25 @@ describe('a mate restart', () => {
     expect(said[0]).toBe(RESUMING);
     expect(said.at(-1)).toBe('resumed');
     expect(built.brain.resumes).toEqual([{ key: threadKey_, asker: OWNER }]);
-    expect(discord.reactionsOn(message.channelId, message.id)).toEqual(['✅']);
+    expect(discord.reactionsOn(message.chat, message.id)).toEqual(['✅']);
     expect((await built.store.get(threadKey_))?.turn).toBeNull();
     expect(metrics.resumes).toEqual(['resumed']);
     expect(built.threads.stateOf(threadKey_)).toBe('idle');
+  });
+
+  test('an interrupted turn with a lost workspace leaves recovery to the next message', async () => {
+    const built = build();
+    const cut = await interrupted(built, 'thread-1');
+    await built.store.patch(cut.key, { sandbox: null, workspaceReset: 'lost' });
+    await built.threads.rehydrate();
+    await clock.advance(1_000);
+    expect(built.brain.resumes).toEqual([]);
+    expect(built.brain.discarded).toEqual([cut.key]);
+    expect(discord.contentsIn('thread-1')).toEqual([RESTARTED]);
+    expect(await built.store.get(cut.key)).toMatchObject({
+      turn: null,
+      workspaceReset: 'lost',
+    });
   });
 
   test('a turn mark with no open run was lost, and says so', async () => {
@@ -2078,7 +2093,7 @@ describe('a mate restart', () => {
     expect(built.brain.resumes).toHaveLength(4);
     expect(built.brain.discarded).toEqual([]);
     expect(discord.contentsIn('thread-cut').at(-1)).toBe('resumed');
-    expect(discord.reactionsOn(message.channelId, message.id)).toEqual(['✅']);
+    expect(discord.reactionsOn(message.chat, message.id)).toEqual(['✅']);
   });
 
   test('a resume still to come at boot holds a turn slot until it ends', async () => {
@@ -2123,33 +2138,33 @@ describe('a mate restart', () => {
 
     await clock.advance(RESTORE_RETRY_MS * RESTORE_ATTEMPTS);
     expect(discord.contentsIn('thread-cut')).toEqual([STORE_DOWN]);
-    expect(
-      discord.reactionsOn(cutOff.message.channelId, cutOff.message.id),
-    ).toEqual(['⚠️']);
+    expect(discord.reactionsOn(cutOff.message.chat, cutOff.message.id)).toEqual(
+      ['⚠️'],
+    );
     await clock.advance(5_000);
     expect(discord.contentsIn(other).at(-1)).toBe('fresh ');
   });
 
   test('a resume that waits never holds back a surface or another thread', async () => {
     const hold = gate();
-    const slack = new FakeSurface('U0BOT', new Set([OWNER]), new Set(['C1']));
+    const slack = new FakeChannel('U0BOT', new Set([OWNER]), new Set(['C1']));
     const built = build({
       script: streaming('ok'),
       resumeScript: () => [{ until: hold.wait }, { text: 'resumed' }],
-      surfaces: [surface, slack],
+      channels: [channel, slack],
     });
     await interrupted(built, 'thread-cut');
     await built.store.open(ref('thread-2'), 'operator');
 
-    await built.threads.add(surface);
+    await built.threads.add(channel);
     await settle();
     expect(built.threads.stateOf(key('thread-cut'))).toBe('turn');
 
     await built.threads.onMessage(inThread('thread-2', 'other thread'));
     await built.threads.onMessage({
-      surface: 'slack',
+      channel: 'slack',
       id: '1758300000.000100',
-      channelId: 'C1',
+      chat: 'C1',
       threadId: null,
       authorId: OWNER,
       authorIsBot: false,
@@ -2293,7 +2308,7 @@ describe('shutting down', () => {
     expect(discord.reactionsOn(CHANNEL, start.id)).toEqual(['👀']);
     expect((await first.store.get(key(threadId)))?.turn).toMatchObject({
       asker: OWNER,
-      message: { channelId: CHANNEL, id: start.id },
+      message: { chat: CHANNEL, id: start.id },
       resumes: 0,
     });
     expect(metrics.turns).toEqual([]);
@@ -2414,7 +2429,7 @@ describe('shutting down', () => {
       interrupted: null,
     };
     const sink = { update: () => {} };
-    const turn = { asker: OWNER, message: { channelId: CHANNEL, id: 'm' } };
+    const turn = { asker: OWNER, message: { chat: CHANNEL, id: 'm' } };
     await expect(
       brain.prompt(session, 'go', sink, turn),
     ).rejects.toBeInstanceOf(TurnAbandoned);
@@ -2576,9 +2591,9 @@ describe('a model outage', () => {
   test.each([
     NOTICE,
     `${LIMIT_FALLBACK} opencode-go/qwen3.8-max and tries ChatGPT again every few minutes.`,
-    `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Mate on the web.`,
-    `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Mate on the web.`,
-    `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Mate on the web.`,
+    `${SIGNED_OUT} opencode-go/qwen3.8-max. Sign in from Settings in Crew on the web.`,
+    `${SIGN_IN_BROKE} opencode-go/qwen3.8-max. Sign in again from Settings in Crew on the web.`,
+    `${PRIMARY_REFUSING} opencode-go/qwen3.8-max for a while. Check Settings in Crew on the web.`,
   ])('a replay leaves out %p', async (notice) => {
     const { threads, brain, threadId } = await preCutover();
     discord.post(threadId, notice, ME, 'mate');
@@ -2771,7 +2786,7 @@ describe('the log', () => {
     const states = () => log.of('thread state').map((e) => e.fields?.state);
     expect(states()).toEqual(['opening', 'idle', 'turn', 'idle']);
     expect(
-      log.of('thread state').every((e) => e.fields?.surface === 'discord'),
+      log.of('thread state').every((e) => e.fields?.channel === 'discord'),
     ).toBe(true);
     expect(
       log.of('thread state').find((e) => e.fields?.state === 'turn')?.fields,

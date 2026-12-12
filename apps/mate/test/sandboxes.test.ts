@@ -9,11 +9,11 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import type { ThreadRef } from '../src/channel.ts';
 import type { KthxConfig, SandboxConfig } from '../src/config.ts';
-import { HARNESS_CONTAINER } from '../src/hands.ts';
-import { Kube } from '../src/kube.ts';
+import { HARNESS_CONTAINER } from '../src/executor.ts';
 import {
-  type KubeHandsDeps,
+  type KubeExecutorDeps,
   type TurnLeaseSummary,
   WORKSPACE,
 } from '../src/lease.ts';
@@ -23,11 +23,10 @@ import {
   DEFAULT_SHAPE,
   type SandboxShape,
   SHAPE_LABEL,
-  sandboxManifest,
   shapeKey,
+  workerTemplate,
 } from '../src/sandbox-shape.ts';
-import { SPARE_LABEL, sandboxLabels, sandboxName } from '../src/sandboxes.ts';
-import type { ThreadRef } from '../src/surface.ts';
+import { sandboxLabels, sandboxName } from '../src/sandboxes.ts';
 import {
   begin,
   CUSTODIAN,
@@ -43,7 +42,7 @@ import {
   SANDBOX_IMAGE,
   THREAD,
   until,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { FakeClock } from './support.ts';
 
 afterEach(cleanUp);
@@ -72,7 +71,7 @@ async function mint(
   r: Rig,
   thread: ThreadRef = THREAD,
 ): Promise<TurnLeaseSummary & { error: string | null }> {
-  const turn = begin(r.hands.thread(thread, new Hooks(), OPERATOR));
+  const turn = begin(r.executor.thread(thread, new Hooks(), OPERATOR));
   const result = await turn.env.exists('.', C);
   const summary = await turn.lease.finish();
   turn.end();
@@ -95,8 +94,10 @@ function envOf(container: Json): Json {
 
 function spareNames(r: Rig): string[] {
   return [...r.fake.sandboxes.entries()]
-    .filter(
-      ([, o]) => (o.metadata as Json).labels['lolwtf.ca/spare'] === 'true',
+    .filter(([, o]) =>
+      (o.metadata as Json).ownerReferences?.some(
+        (owner: Json) => owner.kind === 'SandboxWarmPool',
+      ),
     )
     .map(([name]) => name);
 }
@@ -135,77 +136,32 @@ function credential(
   });
 }
 
-async function plant(
-  r: Rig,
-  name: string,
-  labels: Record<string, string>,
-): Promise<void> {
-  const response = await new Kube(r.fake.config()).request(
-    '/apis/agents.x-k8s.io/v1beta1/namespaces/mate/sandboxes',
-    {
-      method: 'POST',
-      body: sandboxManifest({
-        name,
-        namespace: 'mate',
-        labels,
-        config: SANDBOX_CONFIG,
-        image: SANDBOX_IMAGE,
-        shutdownTime: new Date(Date.now() + 3_600_000).toISOString(),
-        profile: OPERATOR,
-        shape: DEFAULT_SHAPE,
-      }),
-    },
-  );
-  expect(response.status).toBe(201);
-}
-
-function withoutHands(labels: Record<string, string>): Record<string, string> {
-  const copy = { ...labels };
-  delete copy['lolwtf.ca/hands'];
-  return copy;
-}
-
-test('lists only live Mate sandboxes, with readiness and session assignment', async () => {
-  const r = rig();
+test('inventory relates live claims to their workers and includes unclaimed pool members', async () => {
+  const r = rig({ config: { spares: 1 } });
+  await r.executor.ensureSpares();
   const web: ThreadRef = {
-    surface: 'web',
-    channelId: 'web',
-    id: '21f21257-7641-478a-9300-f9527f526d2c',
+    channel: 'web',
+    chat: 'web',
+    thread: '21f21257-7641-478a-9300-f9527f526d2c',
   };
-  const slack: ThreadRef = {
-    surface: 'slack',
-    channelId: 'CSLACK',
-    id: '1234567890.123456',
-  };
-  const labels = sandboxLabels(THREAD, GUILD, OPERATOR);
-  await plant(r, 'assigned-web', sandboxLabels(web, GUILD, OPERATOR));
-  await plant(r, 'assigned-slack', sandboxLabels(slack, GUILD, INVESTIGATOR));
-  await plant(r, 'warm-spare', { ...labels, [SPARE_LABEL]: 'true' });
-  await plant(r, 'being-deleted', labels);
-  await plant(r, 'condemned', { ...labels, [SPARE_LABEL]: 'condemned' });
-  await plant(r, 'other-guild', sandboxLabels(THREAD, 'other-guild', OPERATOR));
-  r.fake.markReady('assigned-web');
-  r.fake.markReady('assigned-slack');
-  r.fake.markNotReady('warm-spare');
-  r.fake.terminating('being-deleted');
-
-  expect(await r.hands.inventory()).toEqual([
+  expect((await mint(r, web)).error).toBeNull();
+  const [warm] = spareNames(r);
+  r.fake.markNotReady(warm as string);
+  const foreign = structuredClone(r.fake.claims.get(sandboxName(web)) as Json);
+  foreign.metadata.name = 'foreign';
+  foreign.metadata.labels['lolwtf.ca/guild'] = 'some-other-guild';
+  r.fake.claims.set('foreign', foreign);
+  r.fake.sandboxes.set('unowned', { metadata: { name: 'unowned' }, spec: {} });
+  expect(await r.executor.inventory()).toEqual([
     {
-      name: 'assigned-web',
-      threadId: web.id,
+      name: sandboxName(web),
+      threadId: web.thread,
       profile: OPERATOR.id,
       runtime: 'runc',
       ready: true,
     },
     {
-      name: 'assigned-slack',
-      threadId: `slack:${slack.channelId}:${slack.id}`,
-      profile: INVESTIGATOR.id,
-      runtime: 'runc',
-      ready: true,
-    },
-    {
-      name: 'warm-spare',
+      name: warm as string,
       threadId: null,
       profile: OPERATOR.id,
       runtime: 'runc',
@@ -214,8 +170,51 @@ test('lists only live Mate sandboxes, with readiness and session assignment', as
   ]);
 });
 
+test('a stale claim binding cannot connect a thread to another claim’s worker', async () => {
+  const r = rig({ config: { kubeServiceAccount: 'mate-sandbox-admin' } });
+  const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+  expect((await turn.env.exists('.', C)).ok).toBe(true);
+  object(r).metadata.ownerReferences[0].uid = 'another-claim';
+  r.fake.daemons.get(NAME)?.[0]?.kill('SIGKILL');
+  await until(() => turn.lease.current() === null);
+  expect((await turn.env.exists('.', C)).ok).toBe(false);
+  await until(() => !r.fake.claims.has(NAME));
+  expect(r.fake.sandboxes.has(NAME)).toBe(true);
+  expect(r.fake.executorExecs).toHaveLength(1);
+  expect(r.fake.tokenRequests).toHaveLength(1);
+  await turn.lease.finish();
+});
+
+test('a finishing turn cannot renew a replacement claim with the same name', async () => {
+  const r = rig();
+  const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+  expect((await turn.env.exists('.', C)).ok).toBe(true);
+  const claim = r.fake.claims.get(NAME) as Json;
+  claim.metadata.uid = 'replacement';
+  claim.spec.lifecycle.shutdownTime = '2035-01-01T00:00:00Z';
+  await turn.lease.finish();
+  expect(claim.spec.lifecycle.shutdownTime).toBe('2035-01-01T00:00:00Z');
+});
+
+test('a disconnected turn cannot remove a replacement claim with the same name', async () => {
+  const r = rig();
+  const turn = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+  expect((await turn.env.exists('.', C)).ok).toBe(true);
+  const claim = r.fake.claims.get(NAME) as Json;
+  const previousUid = claim.metadata.uid;
+  claim.metadata.uid = 'replacement';
+  r.fake.daemons.get(NAME)?.[0]?.kill('SIGKILL');
+  await until(() => turn.lease.current() === null);
+  expect((await turn.env.exists('.', C)).ok).toBe(false);
+  await until(() => r.fake.deletedClaimUids.length > 0);
+  expect(r.fake.deletedClaimUids).toEqual([previousUid]);
+  expect(r.fake.claims.get(NAME)).toBe(claim);
+  expect(r.fake.executorExecs).toHaveLength(1);
+  await turn.lease.finish();
+});
+
 describe('the manifest', () => {
-  test('is the sandbox a thread gets, labelled with the hands it speaks', async () => {
+  test('binds the thread claim to a worker with its profile and shape', async () => {
     const r = rig({ config: FULL });
     expect(await mint(r)).toMatchObject({
       source: 'fresh',
@@ -226,23 +225,20 @@ describe('the manifest', () => {
     const sandbox = object(r);
     expect(sandbox.apiVersion).toBe('agents.x-k8s.io/v1beta1');
     expect(sandbox.kind).toBe('Sandbox');
-    expect(sandbox.metadata.labels).toEqual({
-      'app.kubernetes.io/name': 'mate-sandbox',
-      'app.kubernetes.io/part-of': 'mate',
-      'lolwtf.ca/minted-by': 'mate',
-      'lolwtf.ca/guild': GUILD,
-      'lolwtf.ca/hands': '2',
-      'lolwtf.ca/profile': 'operator',
-      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
-      'lolwtf.ca/surface': 'discord',
-      'lolwtf.ca/thread': THREAD.id,
-      'lolwtf.ca/channel': THREAD.channelId,
-    });
-    expect(sandbox.spec.podTemplate.metadata.labels).toEqual(
-      sandbox.metadata.labels,
+    const claim = r.fake.claims.get(NAME) as Json;
+    expect(claim.metadata.labels).toEqual(
+      sandboxLabels(THREAD, GUILD, OPERATOR),
     );
-    expect(sandbox.spec.shutdownPolicy).toBe('Delete');
-    const ttl = Date.parse(sandbox.spec.shutdownTime) - Date.now();
+    expect(sandbox.spec.podTemplate.metadata.labels).toMatchObject({
+      'app.kubernetes.io/name': 'mate-sandbox',
+      'lolwtf.ca/profile': OPERATOR.id,
+      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
+    });
+    expect(
+      sandbox.spec.podTemplate.metadata.labels['lolwtf.ca/thread'],
+    ).toBeUndefined();
+    expect(claim.spec.lifecycle.shutdownPolicy).toBe('Delete');
+    const ttl = Date.parse(claim.spec.lifecycle.shutdownTime) - Date.now();
     expect(ttl).toBeGreaterThan(110 * 60_000);
     expect(ttl).toBeLessThanOrEqual(120 * 60_000);
 
@@ -311,7 +307,7 @@ describe('the manifest', () => {
       scratchLimit: null,
     };
     const r = rig({ config: { spares: 1 }, deps: { shape: () => shape } });
-    await r.hands.ensureSpares();
+    await r.executor.ensureSpares();
     const [first] = spareNames(r);
     const pod = podTemplate(r, first);
     expect(pod.runtimeClassName).toBe('kata-clh');
@@ -320,17 +316,19 @@ describe('the manifest', () => {
       limits: { memory: '2Gi' },
     });
     expect(pod.volumes[0]).toEqual({ name: 'home', emptyDir: {} });
-    expect(object(r, first).metadata.labels[SHAPE_LABEL]).toBe(shapeKey(shape));
+    expect(object(r, first).spec.podTemplate.metadata.labels[SHAPE_LABEL]).toBe(
+      shapeKey(shape),
+    );
 
     shape = { ...shape, runtime: 'runc', memoryLimit: '3Gi' };
-    await r.hands.ensureSpares();
+    await r.executor.ensureSpares();
     await until(() => !r.fake.sandboxes.has(first ?? ''));
     const [second] = spareNames(r);
     expect(second).not.toBe(first);
     expect(podTemplate(r, second).runtimeClassName).toBeUndefined();
-    expect(object(r, second).metadata.labels[SHAPE_LABEL]).toBe(
-      shapeKey(shape),
-    );
+    expect(
+      object(r, second).spec.podTemplate.metadata.labels[SHAPE_LABEL],
+    ).toBe(shapeKey(shape));
   });
 
   test('selects the sandbox node and tolerates its taint when a label is named', async () => {
@@ -586,13 +584,12 @@ describe('the manifest', () => {
     const KTHX = { origin: 'https://kthx.example.test', gcp: GCP };
 
     function manifestFor(profile: Profile, kthx: KthxConfig = KTHX): Json {
-      const spec = sandboxManifest({
+      const spec = workerTemplate({
         name: NAME,
         namespace: 'mate',
         labels: sandboxLabels(THREAD, GUILD, profile),
         config: { ...SANDBOX_CONFIG, ...FULL, kthx },
         image: SANDBOX_IMAGE,
-        shutdownTime: new Date().toISOString(),
         profile,
         shape: DEFAULT_SHAPE,
       }) as Json;
@@ -677,7 +674,7 @@ describe('the manifest', () => {
     });
   });
 
-  test('git fills a github.com credential from the file mate stamped', async () => {
+  test('git fills a github.com credential from the file Crew stamped', async () => {
     const r = rig({ config: FULL });
     await mint(r);
     const token = tokenFile('ghs-a-token');
@@ -767,18 +764,18 @@ describe('the manifest', () => {
   });
 
   test('refuses a thread id that is not a snowflake', () => {
-    expect(() => sandboxName({ ...THREAD, id: '../escape' })).toThrow(
+    expect(() => sandboxName({ ...THREAD, thread: '../escape' })).toThrow(
       /not a snowflake/,
     );
   });
 
   test('names a web thread by its id, and refuses one that is not a web id', () => {
     const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
-    expect(sandboxName({ surface: 'web', channelId: 'web', id })).toBe(
-      `mate-web-${id}`,
+    expect(sandboxName({ channel: 'web', chat: 'web', thread: id })).toBe(
+      `crew-web-${id}`,
     );
     expect(() =>
-      sandboxName({ surface: 'web', channelId: 'web', id: '../escape' }),
+      sandboxName({ channel: 'web', chat: 'web', thread: '../escape' }),
     ).toThrow(/not a web thread/);
   });
 });
@@ -798,7 +795,11 @@ describe('the mint', () => {
     const r = rig();
     await mint(r);
     expect((await mint(r)).source).toBe('reused');
-    expect(r.log.of('sandbox already existed')).toHaveLength(1);
+    expect(
+      r.fake.requests.filter(
+        (q) => q.method === 'POST' && q.path.endsWith('/sandboxclaims'),
+      ),
+    ).toHaveLength(1);
   });
 
   test('gives up when Ready never arrives, saying why and taking the sandbox with it', async () => {
@@ -810,34 +811,12 @@ describe('the mint', () => {
     await until(() => !r.fake.sandboxes.has(NAME));
   });
 
-  test('passes over a sandbox an earlier mate minted, and its name', async () => {
+  test('ignores a pod with the expected selector but the wrong owner uid', async () => {
     const r = rig();
-    await plant(r, NAME, withoutHands(sandboxLabels(THREAD, GUILD, OPERATOR)));
-    const minted = await mint(r);
-    expect(minted.source).toBe('fresh');
-    expect(minted.sandbox).toMatch(new RegExp(`^${NAME}-[0-9a-f]{4}$`));
-    expect(object(r, minted.sandbox as string).metadata.labels).toMatchObject({
-      'lolwtf.ca/hands': '2',
-      'lolwtf.ca/thread': THREAD.id,
-    });
-    expect(r.fake.sandboxes.has(NAME)).toBe(true);
-  });
-
-  test('ignores a pod it does not own', async () => {
-    const r = rig();
-    await plant(r, NAME, sandboxLabels(THREAD, GUILD, OPERATOR));
-    r.fake.pods.delete(NAME);
-    r.fake.pods.set('someone-elses', {
-      apiVersion: 'v1',
-      kind: 'Pod',
-      metadata: {
-        name: 'someone-elses',
-        labels: { 'agents.x-k8s.io/sandbox-name-hash': NAME },
-        ownerReferences: [{ kind: 'Sandbox', name: NAME, uid: 'other' }],
-      },
-      spec: {},
-      status: { phase: 'Running' },
-    });
+    expect((await mint(r)).error).toBeNull();
+    const pod = r.fake.pods.get(NAME) as Json;
+    pod.metadata.ownerReferences[0].uid = 'another-sandbox';
+    r.executor = r.another();
     expect((await mint(r)).error).toMatch(/no running pod/);
   });
 });
@@ -846,307 +825,149 @@ describe('release', () => {
   test('deletes the sandbox and waits for it to be gone', async () => {
     const r = rig();
     await mint(r);
-    await r.hands.release(THREAD, 'quiet');
+    await r.executor.release(THREAD, 'quiet');
     expect(r.fake.sandboxes.has(NAME)).toBe(false);
     expect(r.fake.pods.has(NAME)).toBe(false);
-    expect(r.fake.handsExecs.every((e) => e.clientClosed)).toBe(true);
+    expect(r.fake.executorExecs.every((e) => e.clientClosed)).toBe(true);
   });
 
   test('a release of something already gone is not an error', async () => {
     const r = rig();
-    await r.hands.release(THREAD, 'archived');
+    await r.executor.release(THREAD, 'archived');
     expect(r.fake.sandboxes.size).toBe(0);
     expect(r.log.entries.filter((e) => e.level !== 'info')).toEqual([]);
   });
 });
 
 describe('the warm pool', () => {
-  function pool(spares: number): Rig {
-    return rig({ config: { spares } });
-  }
-
-  test('warms a sandbox that belongs to no thread', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-
-    const [name] = spareNames(r);
-    expect(name).toMatch(/^mate-spare-/);
-    const spare = object(r, name);
-    expect(spare.metadata.labels).toEqual({
-      'app.kubernetes.io/name': 'mate-sandbox',
-      'app.kubernetes.io/part-of': 'mate',
-      'lolwtf.ca/minted-by': 'mate',
-      'lolwtf.ca/guild': GUILD,
-      'lolwtf.ca/hands': '2',
-      'lolwtf.ca/profile': 'operator',
-      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
-      'lolwtf.ca/spare': 'true',
-    });
-    expect(spare.spec.podTemplate.metadata.labels).toEqual(
-      spare.metadata.labels,
+  test('an adopted worker keeps its pod identity while the claim records the thread', async () => {
+    const r = rig({ config: { spares: 1 } });
+    await r.executor.ensureSpares();
+    const [warm] = spareNames(r);
+    const before = structuredClone(
+      (r.fake.pods.get(warm as string) as Json).metadata,
     );
-    const ttl = Date.parse(spare.spec.shutdownTime) - Date.now();
-    expect(ttl).toBeGreaterThan(25 * 60_000);
-    expect(ttl).toBeLessThanOrEqual(30 * 60_000);
-
-    await r.hands.ensureSpares();
-    expect(spareNames(r)).toHaveLength(1);
-  });
-
-  test('a thread takes the spare, and the spare takes its labels', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [name] = spareNames(r);
-
-    const minted = await mint(r);
-    expect(minted).toMatchObject({ source: 'spare', sandbox: name });
-
-    const adopted = object(r, name);
-    expect(adopted.metadata.labels['lolwtf.ca/thread']).toBe(THREAD.id);
-    expect(adopted.metadata.labels['lolwtf.ca/channel']).toBe(THREAD.channelId);
-    expect(adopted.metadata.labels['lolwtf.ca/surface']).toBe('discord');
-    expect(adopted.metadata.labels['lolwtf.ca/spare']).toBeUndefined();
-    expect(Date.parse(adopted.spec.shutdownTime) - Date.now()).toBeGreaterThan(
-      110 * 60_000,
+    expect(await mint(r)).toMatchObject({
+      sandbox: NAME,
+      source: 'spare',
+      error: null,
+    });
+    const claim = r.fake.claims.get(NAME) as Json;
+    expect(claim.status.sandbox.name).toBe(warm);
+    expect(claim.metadata.labels).toMatchObject(
+      sandboxLabels(THREAD, GUILD, OPERATOR),
+    );
+    expect((r.fake.pods.get(warm as string) as Json).metadata.uid).toEqual(
+      before.uid,
     );
     const refresh = r.fake.execs.find((e) => e.command[0] === '/bin/sh');
+    expect(refresh?.pod).toBe(warm);
     expect(refresh?.container).toBe(HARNESS_CONTAINER);
-    expect(refresh?.command).toEqual([
-      '/bin/sh',
-      '-c',
-      `set -e; cd ${WORKSPACE}; git fetch --depth 1 origin "$1"; git reset --hard FETCH_HEAD`,
-      'mate',
-      'main',
-    ]);
-    expect(adopted.spec.podTemplate.metadata.labels).toEqual(
-      adopted.metadata.labels,
-    );
-    await until(() => spareNames(r).length === 1);
-  });
-
-  test('a second thread cannot take the spare the first one took', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [spare] = spareNames(r);
-
-    const [first, second] = await Promise.all([
-      mint(r, THREAD),
-      mint(r, OTHER_THREAD),
-    ]);
-    expect(first.sandbox).not.toBe(second.sandbox);
-    expect(
-      [first, second].filter((minted) => minted.sandbox === spare),
-    ).toHaveLength(1);
-    const loser = first.sandbox === spare ? second : first;
-    expect(loser.source).toBe('fresh');
-  });
-
-  test('the thread is found again by its label, not by a name it no longer has', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const first = await mint(r);
-
-    const again = await mint(r);
-    expect(again.sandbox).toBe(first.sandbox);
-    expect(again.source).toBe('reused');
-    expect(r.fake.sandboxes.has(NAME)).toBe(false);
-  });
-
-  test('a spare an earlier mate minted is never handed out', async () => {
-    const r = pool(1);
-    const labels = withoutHands(sandboxLabels(THREAD, GUILD, OPERATOR));
-    for (const key of [
-      'lolwtf.ca/surface',
-      'lolwtf.ca/thread',
-      'lolwtf.ca/channel',
-    ]) {
-      delete labels[key];
-    }
-    await plant(r, 'mate-spare-older', {
-      ...labels,
-      'lolwtf.ca/spare': 'true',
+    expect(refresh?.command[2]).toContain('git fetch');
+    expect(await mint(r)).toMatchObject({
+      sandbox: NAME,
+      source: 'reused',
+      error: null,
     });
-    expect((await mint(r)).source).toBe('fresh');
-  });
-
-  test('with no pool configured, a mint never looks for a spare', async () => {
-    const r = rig();
-    await r.hands.ensureSpares();
-    expect(r.fake.requests).toEqual([]);
-
-    expect((await mint(r)).source).toBe('fresh');
-    expect([...r.fake.sandboxes.keys()]).toEqual([NAME]);
-    expect(r.fake.requests.some((q) => q.query.includes('spare'))).toBe(false);
-  });
-
-  test('renews what it holds, and only what still is one', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [name] = spareNames(r);
-    const spare = object(r, name);
-    const first = Date.parse(spare.spec.shutdownTime);
-
-    await Bun.sleep(10);
-    await r.hands.ensureSpares();
-    expect(Date.parse(spare.spec.shutdownTime)).toBeGreaterThan(first);
-    const slide = r.fake.patches.filter((p) => p.name === name).at(-1);
-    expect(
-      (slide?.body.metadata as Json | undefined)?.resourceVersion,
-    ).toBeDefined();
-  });
-
-  test('a call that lands mid-pass gets a pass of its own', async () => {
-    const r = pool(1);
-    r.fake.readyOnCreate = false;
-    const first = r.hands.ensureSpares();
-    await until(() => spareNames(r).length === 1);
-
-    const second = r.hands.ensureSpares();
-    r.fake.markReady(spareNames(r)[0] ?? '');
-    await Promise.all([first, second]);
-
-    expect(
-      r.fake.patches.filter((p) => p.name.startsWith('mate-spare-')),
-    ).toHaveLength(1);
-  });
-
-  test('keeps none of the spares an earlier mate left behind', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [inherited] = spareNames(r);
-
-    r.hands = r.another();
-    await r.hands.ensureSpares();
-    await until(() => !r.fake.sandboxes.has(inherited ?? ''));
     expect(spareNames(r)).toHaveLength(1);
-    expect(spareNames(r)[0]).not.toBe(inherited);
+    expect(spareNames(r)).not.toContain(warm);
   });
 
-  test('a new sandbox image reaches the next mint and replaces the spare', async () => {
+  test('different threads receive independent claims and bound workers', async () => {
+    const r = rig({ config: { spares: 1 } });
+    await r.executor.ensureSpares();
+    const results = await Promise.all([mint(r), mint(r, OTHER_THREAD)]);
+    expect(results.map((result) => result.error)).toEqual([null, null]);
+    const bindings = [...r.fake.claims.values()].map(
+      (claim) => (claim.status as Json).sandbox.name,
+    );
+    expect(new Set(bindings).size).toBe(2);
+  });
+
+  test('reconciling unchanged templates and pools preserves their identities', async () => {
+    const r = rig();
+    await r.executor.ensureSpares();
+    expect(r.fake.templates.size).toBeGreaterThan(0);
+    for (const pool of r.fake.pools.values()) {
+      expect(pool.spec).toMatchObject({
+        replicas: 0,
+        updateStrategy: { type: 'Recreate' },
+      });
+      expect(
+        r.fake.templates.has((pool.spec as Json).sandboxTemplateRef.name),
+      ).toBe(true);
+    }
+    const before = [...r.fake.pools.values(), ...r.fake.templates.values()].map(
+      (value) => (value.metadata as Json).resourceVersion,
+    );
+    await r.executor.ensureSpares();
+    expect(
+      [...r.fake.pools.values(), ...r.fake.templates.values()].map(
+        (value) => (value.metadata as Json).resourceVersion,
+      ),
+    ).toEqual(before);
+    expect((await mint(r)).source).toBe('fresh');
+  });
+
+  test('an image change is applied to the template and unclaimed workers', async () => {
     let image = SANDBOX_IMAGE;
     const r = rig({
       config: { spares: 1 },
       deps: { image: async () => image },
     });
-    await r.hands.ensureSpares();
+    await r.executor.ensureSpares();
     const [old] = spareNames(r);
-
     image = SANDBOX_IMAGE.replace(/[0-9a-f]{64}$/, '2'.repeat(64));
-    expect(await mint(r)).toMatchObject({ sandbox: NAME, source: 'fresh' });
-    expect(podTemplate(r).containers[0].image).toBe(image);
-    expect(podTemplate(r).initContainers[0].image).toBe(image);
-
-    await r.hands.ensureSpares();
-    await until(() => !r.fake.sandboxes.has(old ?? ''));
-    expect(
-      r.log.of('condemned a spare that runs an older image or shape'),
-    ).toHaveLength(1);
+    await r.executor.ensureSpares();
+    expect(r.fake.sandboxes.has(old as string)).toBe(false);
     const [fresh] = spareNames(r);
     expect(podTemplate(r, fresh).containers[0].image).toBe(image);
+    expect(podTemplate(r, fresh).initContainers[0].image).toBe(image);
   });
 
-  test('will not hand out a spare whose pod has gone', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [name] = spareNames(r);
-    r.fake.markNotReady(name ?? '');
-
-    const minted = await mint(r);
-    expect(minted).toMatchObject({ sandbox: NAME, source: 'fresh' });
-  });
-
-  test('replaces a spare that stopped being ready', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [broken] = spareNames(r);
-    const spare = object(r, broken);
-    const held = Date.parse(spare.spec.shutdownTime);
-    r.fake.markNotReady(broken ?? '');
-
-    await r.hands.ensureSpares();
-    expect(Date.parse(spare.spec.shutdownTime)).toBe(held);
-    await until(() => !r.fake.sandboxes.has(broken ?? ''));
-    expect(r.log.of('condemned a spare that stopped being ready')).toHaveLength(
-      1,
-    );
-    const took = r.fake.patches.filter((patch) => patch.name === broken).at(0);
-    expect(
-      (took?.body.metadata as Json | undefined)?.resourceVersion,
-    ).toBeDefined();
-
-    const standing = spareNames(r);
-    expect(standing).toHaveLength(1);
-    expect(standing[0]).not.toBe(broken);
-    expect((await mint(r)).source).toBe('spare');
-  });
-
-  test('reports what the pool holds against what it is for', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
+  test('pool readiness reflects only ready, unclaimed workers', async () => {
+    const r = rig({ config: { spares: 1 } });
+    await r.executor.ensureSpares();
     expect(r.metrics.pool).toEqual({ ready: 1, wanted: 1 });
-
-    const [broken] = spareNames(r);
-    r.fake.markNotReady(broken ?? '');
-    r.fake.patchFails = true;
-    await r.hands.ensureSpares();
+    r.fake.markNotReady(spareNames(r)[0] as string);
+    await r.executor.ensureSpares();
     expect(r.metrics.pool).toEqual({ ready: 0, wanted: 1 });
   });
 
-  test('a spare it could not take out is not joined by a replacement', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [broken] = spareNames(r);
-    r.fake.markNotReady(broken ?? '');
-    r.fake.patchFails = true;
-
-    await r.hands.ensureSpares();
-    expect(spareNames(r)).toEqual([broken ?? '']);
-    expect(
-      r.log.of('could not condemn a spare that stopped being ready'),
-    ).toHaveLength(1);
-  });
-
-  test('a refresh that fails takes the spare out rather than the thread', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
+  test('a failed checkout refresh releases its claim before a tool can run', async () => {
+    const r = rig({ config: { spares: 1 } });
+    await r.executor.ensureSpares();
     const [spare] = spareNames(r);
-    r.fake.commandFails = 'fatal: could not read from remote repository';
-
-    const minted = await mint(r);
-    expect(minted).toMatchObject({ sandbox: NAME, source: 'fresh' });
-    expect(
-      r.log.of('could not bring an adopted spare up to date; minting one'),
-    ).toHaveLength(1);
-    await until(() => !r.fake.sandboxes.has(spare ?? ''));
-  });
-
-  test('a spare that cannot be deleted still stops being the thread', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const [spare] = spareNames(r);
-    r.fake.commandFails = 'fatal: could not read from remote repository';
-    r.fake.deleteFails = true;
-
-    await mint(r);
-    const wearing = [...r.fake.sandboxes.entries()]
-      .filter(([, o]) => (o.metadata as Json).labels['lolwtf.ca/thread'])
-      .map(([name]) => name);
-    expect(wearing).toEqual([NAME]);
-    expect(object(r, spare).metadata.labels['lolwtf.ca/spare']).toBe(
-      'condemned',
+    r.fake.commandFails = 'fetch failed';
+    expect((await mint(r)).error).toContain(
+      'could not bring a warm worker up to date',
     );
+    expect(r.fake.claims.has(NAME)).toBe(false);
+    expect(r.fake.sandboxes.has(spare as string)).toBe(false);
+    expect(r.fake.executorExecs).toEqual([]);
   });
+  test('a failed deletion after checkout failure cannot hand out a stale workspace on retry', async () => {
+    const r = rig({ config: { spares: 1 } });
+    await r.executor.ensureSpares();
+    r.fake.commandFails = 'fetch failed';
+    r.fake.deleteFails = true;
+    expect((await mint(r)).error).toContain('fetch failed');
+    expect(r.fake.claims.has(NAME)).toBe(true);
 
-  test('a thread whose sandbox is terminating gets a new one, not a refusal', async () => {
-    const r = pool(1);
-    await r.hands.ensureSpares();
-    const adopted = await mint(r);
-    await until(() => spareNames(r).length === 1);
-    r.fake.terminating(adopted.sandbox as string);
+    r.executor = r.another();
+    expect((await mint(r)).error).toContain('fetch failed');
+    expect(r.fake.executorExecs).toEqual([]);
 
-    const again = await mint(r);
-    expect(again.sandbox).not.toBe(adopted.sandbox);
-    expect(again.source).toBe('spare');
+    r.fake.commandFails = null;
+    expect((await mint(r)).error).toBeNull();
+    const refreshes = r.fake.execs.filter((exec) =>
+      exec.command[2]?.includes('git fetch'),
+    );
+    expect(refreshes).toHaveLength(3);
+    expect((await mint(r)).error).toBeNull();
+    expect(
+      r.fake.execs.filter((exec) => exec.command[2]?.includes('git fetch')),
+    ).toHaveLength(3);
   });
 });
 
@@ -1157,7 +978,7 @@ describe('profiles', () => {
   function reader(
     opts: {
       config?: Partial<SandboxConfig>;
-      deps?: Partial<KubeHandsDeps>;
+      deps?: Partial<KubeExecutorDeps>;
     } = {},
   ): Rig {
     return rig({
@@ -1176,7 +997,7 @@ describe('profiles', () => {
     profile: Profile,
     thread: ThreadRef = THREAD,
   ): Promise<TurnLeaseSummary & { error: string | null }> {
-    const turn = begin(r.hands.thread(thread, new Hooks(), profile));
+    const turn = begin(r.executor.thread(thread, new Hooks(), profile));
     const result = await turn.env.exists('.', C);
     const summary = await turn.lease.finish();
     turn.end();
@@ -1184,7 +1005,7 @@ describe('profiles', () => {
   }
 
   function labelsOf(r: Rig, name: string): Json {
-    return object(r, name).metadata.labels;
+    return (r.fake.claims.get(name) as Json).metadata.labels;
   }
 
   test('an operator sandbox carries every credential path, and its profile', async () => {
@@ -1220,22 +1041,12 @@ describe('profiles', () => {
       error: null,
     });
     expect(r.fake.sandboxes.has(NAME)).toBe(false);
-    expect(labelsOf(r, READER)).toEqual({
-      'app.kubernetes.io/name': 'mate-sandbox-reader',
-      'app.kubernetes.io/part-of': 'mate',
-      'lolwtf.ca/minted-by': 'mate-reader',
-      'lolwtf.ca/guild': GUILD,
-      'lolwtf.ca/hands': '2',
-      'lolwtf.ca/profile': 'investigator',
-      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
-      'lolwtf.ca/checkout': 'closed',
-      'lolwtf.ca/surface': 'discord',
-      'lolwtf.ca/thread': THREAD.id,
-      'lolwtf.ca/channel': THREAD.channelId,
-    });
-    expect(
-      sandboxLabels(THREAD, GUILD, INVESTIGATOR)['lolwtf.ca/checkout'],
-    ).toBe('open');
+    expect(labelsOf(r, READER)).toEqual(
+      sandboxLabels(THREAD, GUILD, INVESTIGATOR),
+    );
+    const workerLabels = object(r, READER).spec.podTemplate.metadata.labels;
+    expect(workerLabels['app.kubernetes.io/name']).toBe('mate-sandbox-reader');
+    expect(workerLabels['lolwtf.ca/checkout']).toBeUndefined();
     const env = envOf(podTemplate(r, READER).containers[0]);
     for (const name of Object.keys(env)) {
       expect(name).not.toMatch(/^(SWITCHBOARD_|OP_)/);
@@ -1245,13 +1056,12 @@ describe('profiles', () => {
     expect(env.GIT_CONFIG_COUNT.value).toBe('1');
     expect(env.KUBECONFIG.value).toBe('/home/agent/.kube/config');
 
-    const without = sandboxManifest({
+    const without = workerTemplate({
       name: READER,
       namespace: 'mate',
       labels: sandboxLabels(THREAD, GUILD, INVESTIGATOR),
       config: { ...SANDBOX_CONFIG, ...FULL, kubeReaderServiceAccount: null },
       image: SANDBOX_IMAGE,
-      shutdownTime: new Date().toISOString(),
       profile: INVESTIGATOR,
       shape: DEFAULT_SHAPE,
     }) as Json;
@@ -1260,14 +1070,14 @@ describe('profiles', () => {
     ).toBeUndefined();
   });
 
-  test('mate lists both kinds of sandbox; an image from before profiles lists only its own', async () => {
+  test('claim discovery includes both profile selectors and isolates the operator selector', async () => {
     const r = reader();
     await mint(r, OTHER_THREAD);
     await mintAs(r, INVESTIGATOR);
     const list = (selector: string) =>
       r.kube
         .json<{ items: Json[] }>(
-          '/apis/agents.x-k8s.io/v1beta1/namespaces/mate/sandboxes',
+          '/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/mate/sandboxclaims',
           { query: { labelSelector: selector } },
         )
         .then(({ items }) => items.map((item) => item.metadata.name));
@@ -1279,195 +1089,60 @@ describe('profiles', () => {
     expect(
       await list(`lolwtf.ca/minted-by=mate,lolwtf.ca/guild=${GUILD}`),
     ).toEqual([sandboxName(OTHER_THREAD)]);
-    await r.hands.release(THREAD, 'quiet');
+    await r.executor.release(THREAD, 'quiet');
     expect(r.fake.sandboxes.has(READER)).toBe(false);
   });
 
   test('an investigator never adopts a spare', async () => {
     const r = reader({ config: { spares: 1 } });
-    await r.hands.ensureSpares();
+    await r.executor.ensureSpares();
     const [spare] = spareNames(r);
     expect((await mintAs(r, INVESTIGATOR)).source).toBe('fresh');
     expect(spareNames(r)).toEqual([spare ?? '']);
   });
 
-  test('a thread keeps its profile: its hands refuse another', () => {
+  test('a thread keeps its profile when another executor is requested', () => {
     const r = reader();
-    r.hands.thread(THREAD, new Hooks(), OPERATOR);
-    expect(() => r.hands.thread(THREAD, new Hooks(), INVESTIGATOR)).toThrow(
+    r.executor.thread(THREAD, new Hooks(), OPERATOR);
+    expect(() => r.executor.thread(THREAD, new Hooks(), INVESTIGATOR)).toThrow(
       /held under profile operator, not investigator/,
     );
   });
 
-  test('an operator sandbox found for an investigator thread is condemned', async () => {
+  test('a name collision with a different guild leaves its claim intact', async () => {
     const r = reader();
-    await mint(r);
-    r.hands = r.another();
+    expect((await mint(r)).error).toBeNull();
+    const existing = r.fake.claims.get(NAME) as Json;
+    existing.metadata.labels['lolwtf.ca/guild'] = 'another-guild';
+    r.executor = r.another();
+    expect((await mint(r)).error).toContain(
+      'belongs to another thread or guild',
+    );
+    expect(r.fake.claims.get(NAME)).toEqual(existing);
+    expect(r.fake.requests.some((q) => q.method === 'DELETE')).toBe(false);
+  });
+
+  test('a claim labelled for a different profile is replaced before reuse', async () => {
+    const r = reader();
+    expect((await mintAs(r, INVESTIGATOR)).error).toBeNull();
+    const old = r.fake.claims.get(READER) as Json;
+    old.metadata.labels['lolwtf.ca/profile'] = 'operator';
+    r.executor = r.another();
     expect(await mintAs(r, INVESTIGATOR)).toMatchObject({
-      sandbox: READER,
       source: 'fresh',
-    });
-    expect(
-      r.log.of('a sandbox of this thread is labelled for another profile'),
-    ).toHaveLength(1);
-    await until(() => !r.fake.sandboxes.has(NAME));
-  });
-
-  test('a reader sandbox labelled operator is condemned', async () => {
-    const r = reader();
-    await plant(r, 'mate-forged', {
-      ...sandboxLabels(THREAD, GUILD, INVESTIGATOR),
-      'lolwtf.ca/profile': 'operator',
-      [SHAPE_LABEL]: shapeKey(DEFAULT_SHAPE),
-    });
-    expect((await mintAs(r, INVESTIGATOR)).sandbox).toBe(READER);
-    expect(
-      r.log.of('a sandbox of this thread is labelled for another profile'),
-    ).toHaveLength(1);
-    await until(() => !r.fake.sandboxes.has('mate-forged'));
-  });
-
-  test('a reader sandbox whose pod came back after the window closed is replaced at once', async () => {
-    const r = reader();
-    expect((await mintAs(r, INVESTIGATOR)).source).toBe('fresh');
-    r.fake.recreatePod(READER);
-    const started = Date.now();
-    const again = await mintAs(r, INVESTIGATOR);
-    expect(again).toMatchObject({ source: 'fresh', error: null });
-    expect(Date.now() - started).toBeLessThan(3_000);
-    expect(
-      r.log.of('condemned a read-only sandbox whose pod cannot clone again'),
-    ).toHaveLength(1);
-  });
-
-  test('a reader sandbox still booting with its window open is waited for and reused', async () => {
-    const r = reader();
-    r.fake.readyOnCreate = false;
-    await plant(r, READER, sandboxLabels(THREAD, GUILD, INVESTIGATOR));
-    setTimeout(() => r.fake.markReady(READER), 60);
-    expect(await mintAs(r, INVESTIGATOR)).toMatchObject({
-      sandbox: READER,
-      source: 'reused',
       error: null,
     });
-  });
-
-  test('the window closes on the object, the template and the pod, and Cilium sees it, before the first command', async () => {
-    const r = reader();
-    r.fake.cepLags = 2;
-    expect((await mintAs(r, INVESTIGATOR)).error).toBeNull();
-    const closing = r.fake.patches.find(
-      (p) =>
-        p.name === READER &&
-        (p.body.metadata as Json | undefined)?.labels?.['lolwtf.ca/checkout'],
+    expect((r.fake.claims.get(READER) as Json).metadata.uid).not.toBe(
+      old.metadata.uid,
     );
-    expect(closing?.body).toEqual({
-      metadata: { labels: { 'lolwtf.ca/checkout': 'closed' } },
-      spec: {
-        podTemplate: {
-          metadata: { labels: { 'lolwtf.ca/checkout': 'closed' } },
-        },
-      },
-    });
-    const pod = r.fake.pods.get(READER) as Json;
-    expect(pod.metadata.labels['lolwtf.ca/checkout']).toBe('closed');
-    const endpoints = r.fake.requests
-      .map((q, at) => ({ ...q, at }))
-      .filter((q) => q.path.includes('/ciliumendpoints/'));
-    expect(endpoints.length).toBeGreaterThanOrEqual(3);
-    const firstExec = r.fake.requests.findIndex((q) =>
-      q.path.endsWith('/exec'),
-    );
-    expect(firstExec).toBeGreaterThan(endpoints.at(-1)?.at ?? -1);
-  });
-
-  test('a window Cilium never sees closed takes the sandbox down and fails the turn', async () => {
-    const r = reader();
-    r.fake.cepLags = Number.MAX_SAFE_INTEGER;
-    const failed = await mintAs(r, INVESTIGATOR);
-    expect(failed.error).toMatch(
-      /could not close its checkout window: last observed state: labelled/,
-    );
-    expect(failed.source).toBe('failed');
-    expect(r.fake.handsExecs).toEqual([]);
-    await until(() => !r.fake.sandboxes.has(READER));
-  });
-
-  test('a closed window whose check fails once is checked again, and its sandbox kept', async () => {
-    const r = reader();
-    expect((await mintAs(r, INVESTIGATOR)).error).toBeNull();
-    r.fake.cepFails = 1;
-    expect(await mintAs(r, INVESTIGATOR)).toMatchObject({
-      sandbox: READER,
-      source: 'reused',
-      error: null,
-    });
-    expect(r.fake.cepFails).toBe(0);
-    expect(r.fake.sandboxes.has(READER)).toBe(true);
-  });
-
-  test('a closed window Cilium cannot confirm fails the turn and keeps the sandbox', async () => {
-    const r = reader();
-    const hooks = new Hooks();
-    const thread = r.hands.thread(THREAD, hooks, INVESTIGATOR);
-    const first = begin(thread);
-    expect((await first.env.exists('.', C)).ok).toBe(true);
-    await first.lease.finish();
-    first.end();
-    r.fake.cepState = 'regenerating';
-    const second = begin(thread);
-    const result = await second.env.exists('.', C);
-    expect(result.ok ? null : result.error.message).toMatch(
-      /could not close its checkout window: last observed state: labelled/,
-    );
-    await second.lease.finish();
-    second.end();
-    expect(hooks.gone).toEqual([]);
-    expect(r.fake.sandboxes.has(READER)).toBe(true);
-    expect(r.fake.handsExecs).toHaveLength(1);
-  });
-
-  test('a held sandbox deleted with its window open is gone, and frees its slot', async () => {
-    const r = reader();
-    await plant(r, READER, sandboxLabels(THREAD, GUILD, INVESTIGATOR));
-    await r.hands.start();
-    expect(r.metrics.live).toBe(1);
-    r.fake.cepState = 'regenerating';
-    const hooks = new Hooks();
-    const turn = begin(r.hands.thread(THREAD, hooks, INVESTIGATOR));
-    expect((await turn.env.exists('.', C)).ok).toBe(false);
-    await turn.lease.finish();
-    turn.end();
-    expect(hooks.gone).toEqual(['lost']);
-    await until(() => !r.fake.sandboxes.has(READER));
-    expect(r.metrics.live).toBe(0);
-    expect(r.fake.handsExecs).toEqual([]);
-  });
-
-  test('a reader pod whose window is open again is never spoken to', async () => {
-    const r = reader();
-    const turn = begin(r.hands.thread(THREAD, new Hooks(), INVESTIGATOR));
-    expect((await turn.env.exists('.', C)).ok).toBe(true);
-    const client = turn.lease.current();
-    if (client) turn.lease.drop(client, 'deadline');
-    (r.fake.pods.get(READER) as Json).metadata.labels['lolwtf.ca/checkout'] =
-      'open';
-    expect((await turn.env.exists('.', C)).ok).toBe(false);
-    expect(turn.events).toContainEqual(
-      expect.objectContaining({
-        kind: 'lost',
-        error: expect.stringContaining('still has its checkout window open'),
-      }),
-    );
-    await turn.lease.finish();
-    turn.end();
   });
 
   test('a standing custodian sandbox counts in the automation lane', async () => {
     const clock = new FakeClock();
     const r = reader({ deps: { capacity: () => 1, clock } });
-    await plant(r, NAME, sandboxLabels(THREAD, GUILD, CUSTODIAN));
-    await r.hands.start();
+    expect((await mintAs(r, CUSTODIAN)).error).toBeNull();
+    r.executor = r.another();
+    await r.executor.start();
     expect(r.metrics.live).toBe(1);
     await clock.advance(PREEMPT_IDLE_MS);
     expect((await mintAs(r, CUSTODIAN, OTHER_THREAD)).error).toBeNull();

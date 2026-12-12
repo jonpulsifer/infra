@@ -12,18 +12,18 @@ import {
   GatewayDispatchEvents,
   InteractionType,
 } from 'discord-api-types/v10';
+import type { ChannelListener } from '../src/channel.ts';
 import { type Clock, type Handle, systemClock } from '../src/clock.ts';
 import type { BrainConfig, Config, SandboxConfig } from '../src/config.ts';
 import { discordListener, STOP_PREFIX } from '../src/discord.ts';
 import type { Log } from '../src/log.ts';
 import type { Database } from '../src/store.ts';
-import type { SurfaceListener } from '../src/surface.ts';
 import {
   GUILD,
   SANDBOX_CONFIG,
   SANDBOX_IMAGE,
   tempDir,
-} from './hands-support.ts';
+} from './executor-support.ts';
 import { type FakeDiscord, FakeGateway, settle } from './support.ts';
 
 export const ME = '900000000000000001';
@@ -79,7 +79,7 @@ export interface ConfigOverrides
   readonly brain?: Partial<BrainConfig>;
 }
 
-export function mateConfig(overrides: ConfigOverrides = {}): Config {
+export function crewConfig(overrides: ConfigOverrides = {}): Config {
   const { sandbox, brain, ...rest } = overrides;
   const imageFile = join(tempDir('sandbox-image'), 'image');
   writeFileSync(imageFile, SANDBOX_IMAGE);
@@ -194,7 +194,7 @@ let serial = 0;
 
 export class DiscordDriver {
   readonly gateway = new FakeGateway();
-  readonly listener: SurfaceListener;
+  readonly listener: ChannelListener;
 
   constructor(
     readonly api: FakeDiscord,

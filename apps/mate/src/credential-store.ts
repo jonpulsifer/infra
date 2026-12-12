@@ -77,7 +77,7 @@ export class PostgresCredentialStore implements CredentialStore {
   ): Promise<Credential | undefined> {
     if (KEY_FILE_PROVIDERS.has(providerId)) {
       return Promise.reject(
-        new Error(`mate stores no ${providerId} credential; its key is a file`),
+        new Error(`Crew stores no ${providerId} credential; its key is a file`),
       );
     }
     if (this.closed) return Promise.reject(closedError());
@@ -129,7 +129,7 @@ export class PostgresCredentialStore implements CredentialStore {
     await Promise.allSettled([...this.chains.values()]);
     await this.flush();
     if (this.unsaved.size > 0) {
-      this.options.log.error('mate stops with a credential it could not save', {
+      this.options.log.error('Crew stops with a credential it could not save', {
         providers: [...this.unsaved],
       });
     }
@@ -184,7 +184,7 @@ export class PostgresCredentialStore implements CredentialStore {
         if (wait === undefined) {
           this.unsaved.add(providerId);
           this.options.log.error(
-            'a credential could not be saved; mate keeps it in memory and retries',
+            'a credential could not be saved; Crew keeps it in memory and retries',
             { provider: providerId, error: failure(error) },
           );
           this.schedule();

@@ -317,7 +317,7 @@ describe('the production entry carries no build toolchain', () => {
   });
 });
 
-test('Mate bookmarks keep threads and settings through the console redirect', () => {
+test('Crew bookmarks keep threads and settings through the console redirect', () => {
   expect(routePath('/mate', '')).toBe('/mate');
   expect(routePath('/mate', '#abc')).toBe('/mate/abc');
   expect(routePath('/mate', '#slack%3A123')).toBe('/mate/slack%3A123');

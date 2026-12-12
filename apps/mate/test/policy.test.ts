@@ -1,9 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
-import { HANDS_LABEL } from '../src/lease.ts';
+import { EXECUTOR_LABEL } from '../src/lease.ts';
 import { NETWORKS } from '../src/profiles.ts';
-import { CHECKOUT_LABEL, sandboxLabels } from '../src/sandboxes.ts';
-import { GUILD, INVESTIGATOR, OPERATOR, THREAD } from './hands-support.ts';
+import { DEFAULT_SHAPE, workerTemplate } from '../src/sandbox-shape.ts';
+import { workerLabels } from '../src/sandboxes.ts';
+import {
+  GUILD,
+  INVESTIGATOR,
+  OPERATOR,
+  SANDBOX_CONFIG,
+  SANDBOX_IMAGE,
+} from './executor-support.ts';
 
 type Json = Record<string, any>;
 
@@ -61,16 +68,10 @@ describe('the read-only sandbox network', () => {
 
   test("the reader policies select what an investigator's sandbox is stamped with", async () => {
     const all = await policies();
-    const stamped = sandboxLabels(THREAD, GUILD, INVESTIGATOR);
+    const stamped = workerLabels(GUILD, INVESTIGATOR);
     expect(
       policyNamed(all, 'mate-sandbox-reader').spec.endpointSelector,
     ).toEqual({ matchLabels: { [NAME]: stamped[NAME] } });
-    expect(
-      policyNamed(all, 'mate-sandbox-reader-checkout').spec.endpointSelector,
-    ).toEqual({
-      matchLabels: { [NAME]: stamped[NAME], [CHECKOUT_LABEL]: 'open' },
-    });
-    expect(stamped[CHECKOUT_LABEL]).toBe('open');
   });
 
   test('the reader reaches DNS and the two API servers, and nothing else', async () => {
@@ -122,11 +123,45 @@ describe('the read-only sandbox network', () => {
     expect(rules).toHaveLength(dns.length + fqdns.length + 1);
   });
 
-  test('the checkout window opens github.com on 443 only', async () => {
-    const checkout = policyNamed(
-      await policies(),
-      'mate-sandbox-reader-checkout',
-    );
+  test('a new reader uses the mirror and never matches the legacy checkout egress rule', async () => {
+    const all = await policies();
+    const { spec } = workerTemplate({
+      name: 'reader',
+      namespace: 'mate',
+      labels: workerLabels(GUILD, INVESTIGATOR),
+      config: SANDBOX_CONFIG,
+      image: SANDBOX_IMAGE,
+      profile: INVESTIGATOR,
+      shape: DEFAULT_SHAPE,
+    });
+    const labels = spec!.podTemplate.metadata.labels;
+    const selected = all.filter(({ policy }) => {
+      const { matchLabels = {}, matchExpressions = [] } =
+        policy.spec.endpointSelector;
+      return (
+        Object.entries(matchLabels).every(
+          ([key, value]) => labels[key] === value,
+        ) &&
+        matchExpressions.every(({ key, operator }: Json) => {
+          expect(operator).toBe('Exists');
+          return key in labels;
+        })
+      );
+    });
+    expect(selected.map(({ policy }) => policy.metadata.name).sort()).toEqual([
+      'mate-sandbox-baseline',
+      'mate-sandbox-reader',
+    ]);
+    const baseline = policyNamed(selected, 'mate-sandbox-baseline');
+    expect(baseline.spec.egress).toContainEqual({
+      toEndpoints: [{ matchLabels: { [NAME]: 'mate-git-mirror' } }],
+      toPorts: [{ ports: [{ port: '9418', protocol: 'TCP' }] }],
+    });
+    const checkout = policyNamed(all, 'mate-sandbox-reader-checkout');
+    expect(checkout.spec.endpointSelector.matchLabels).toEqual({
+      [NAME]: labels[NAME],
+      'lolwtf.ca/checkout': 'open',
+    });
     expect(checkout.spec.egress).toEqual([
       {
         toFQDNs: [{ matchName: 'github.com' }],
@@ -142,7 +177,7 @@ describe('the read-only sandbox network', () => {
     );
     expect(baseline?.file).toBe('sandbox-network-policy.yaml');
     expect(baseline?.policy.spec.endpointSelector).toEqual({
-      matchExpressions: [{ key: HANDS_LABEL, operator: 'Exists' }],
+      matchExpressions: [{ key: EXECUTOR_LABEL, operator: 'Exists' }],
     });
   });
 });

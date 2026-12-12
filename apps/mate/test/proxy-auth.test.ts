@@ -4,7 +4,7 @@ import { OidcTokenVerifier } from '../src/oidc.ts';
 import { parsePeople } from '../src/people.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
-import { WebSurface } from '../src/web.ts';
+import { WebChannel } from '../src/web.ts';
 import {
   LOGIN_HEADER,
   PROXY_AUTH_HEADER,
@@ -101,7 +101,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
     });
     const rows = new MemoryThreadStore();
     const messages = new MemoryWebStore();
-    const surface = new WebSurface({
+    const channel = new WebChannel({
       people,
       store: messages,
       clock,
@@ -109,7 +109,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       busy: () => false,
     });
     const threads = new Threads({
-      surfaces: [],
+      channels: [],
       brain: new StubBrain(),
       store: rows,
       clock,
@@ -128,7 +128,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       threads,
       rows,
       messages,
-      surface,
+      channel,
       people,
       trustedProxies: ['127.0.0.1/32', '::1'],
       proxyAuth: new OidcTokenVerifier(

@@ -52,7 +52,7 @@ export function SessionsScreen({ onNavigate }: Navigate) {
   return (
     <Page width="reading">
       <PageHeader
-        eyebrow="Mate"
+        eyebrow="Crew"
         title="Sessions"
         description="Browse conversations you can access, including closed sessions and automation."
         actions={<Button onClick={() => onNavigate('/mate')}>New chat</Button>}
@@ -60,7 +60,7 @@ export function SessionsScreen({ onNavigate }: Navigate) {
       {web === 'refused' ? (
         <ErrorState
           title="Household sign-in required"
-          message="Only registered Mate users can list sessions."
+          message="Only registered Crew users can list sessions."
         />
       ) : (
         <>
@@ -83,7 +83,7 @@ export function SessionsScreen({ onNavigate }: Navigate) {
           )}
           {matches.length > 0 ? (
             <ul
-              aria-label="Mate sessions"
+              aria-label="Crew sessions"
               className="divide-y divide-border overflow-hidden rounded-xl border border-border"
             >
               {matches.map((thread) => (
@@ -170,36 +170,36 @@ export function SandboxesScreen({ onNavigate }: Navigate) {
   return (
     <Page width="reading">
       <PageHeader
-        eyebrow="Mate"
-        title="Sandboxes"
-        description="Live inventory of session sandboxes and warm spares. A ready sandbox can be idle between turns."
+        eyebrow="Crew"
+        title="Workers"
+        description="Workers assigned to sessions and available in warm pools. A ready worker can be idle between turns."
       />
       {inventory.kind === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground">
-          Loading sandboxes…
+          Loading workers…
         </p>
       )}
       {inventory.kind === 'refused' && (
         <ErrorState
-          title="Mate admin access required"
-          message="Only Mate admins can see the sandbox inventory."
+          title="Crew admin access required"
+          message="Only Crew admins can see the worker inventory."
         />
       )}
       {inventory.kind === 'failed' && (
         <p role="alert" className="text-sm text-muted-foreground">
-          Could not load the sandbox inventory. Retrying…
+          Could not load the worker inventory. Retrying…
         </p>
       )}
       {sandboxes &&
         (sandboxes.length === 0 ? (
-          <EmptyState title="No sandboxes" />
+          <EmptyState title="No workers" />
         ) : (
           <>
             <p className="text-sm text-muted-foreground">
               {ready} ready · {sandboxes.length - ready} not ready
             </p>
             <ul
-              aria-label="Mate sandboxes"
+              aria-label="Crew workers"
               className="divide-y divide-border overflow-hidden rounded-xl border border-border"
             >
               {sandboxes.map((item) => {
@@ -215,8 +215,8 @@ export function SandboxesScreen({ onNavigate }: Navigate) {
                       <p className="text-xs text-muted-foreground">
                         {item.profile} · {item.runtime} ·{' '}
                         {item.threadId === null
-                          ? 'Warm spare'
-                          : 'Session sandbox'}
+                          ? 'Warm worker'
+                          : 'Session worker'}
                       </p>
                       {thread && (
                         <Button

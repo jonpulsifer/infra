@@ -1,9 +1,9 @@
 ---
-title: Query Grafana as mate
-description: Authenticate with mate's cluster identity and search metrics or retained logs on either cluster through Grafana.
+title: Query Grafana as Crew
+description: Authenticate with Crew's cluster identity and search metrics or retained logs on either cluster through Grafana.
 ---
 
-Mate uses its short-lived Kubernetes token to reach a query-only Grafana endpoint on each cluster. Operator, investigator and responder threads can use it.
+Crew uses its short-lived Kubernetes token to reach a query-only Grafana endpoint on each cluster. Operator, investigator and responder threads can use it.
 
 ## Authenticate and discover data sources
 
@@ -93,5 +93,5 @@ The network policy admits the API server and the Grafana node's host-network pod
 
 ## Related
 
-- [Rowbutt](../apps/mate.md)
-- [How Rowbutt works](../apps/mate/how-it-works.md)
+- [Crew](../apps/mate.md)
+- [How Crew works](../apps/mate/how-it-works.md)

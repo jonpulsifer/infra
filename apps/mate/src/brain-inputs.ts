@@ -7,12 +7,12 @@ import type {
   ModelThinkingLevel as ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { ToolRegistration } from '@earendil-works/pi-durable';
+import type { ChannelName } from './channel.ts';
 import type { Clock } from './clock.ts';
 import type { Log } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import type { Configured, Profile } from './profiles.ts';
 import type { ModelRouter } from './route.ts';
-import type { SurfaceName } from './surface.ts';
 
 export interface ModelSetupOptions {
   readonly spec: string;
@@ -48,7 +48,7 @@ export interface ProfileOptions {
   readonly log: Log;
 }
 
-export type SystemPrompts = Readonly<Record<SurfaceName, string>>;
+export type SystemPrompts = Readonly<Record<ChannelName, string>>;
 
 export type ProfilePrompts = Readonly<Record<string, SystemPrompts>>;
 

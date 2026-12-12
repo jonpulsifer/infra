@@ -28,6 +28,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | `cluster-gateway` | The shared Gateway that apps on a cluster attach routes to | [Ingress and DNS](../platform/network/ingress-and-dns.md#private-names) |
 | Component | A `service`, `website` or `job` in a kthx App | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Connector | The Tailscale Connector that routes tailnet traffic into a site | [Remote access](../platform/network/remote-access.md) |
+| Crew | The coding and operations assistant in the kthx console, Discord and Slack | [Crew](../apps/mate.md) |
 | Datastore | A Postgres or Valkey instance that kthx gives to Apps | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Deploy | A kthx Artifact and config applied to a Target | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | Fleet baseline | The NixOS modules of each deployable host | [NixOS](../platform/nixos.md) |
@@ -46,7 +47,6 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | kthx Apps tunnel | The Cloudflare Tunnel named `spindrift`, for public kthx names | [Ingress and DNS](../platform/network/ingress-and-dns.md#public-names) |
 | kthx engine | The controller in `apps/kthx-engine` that builds and deploys built apps | [kthx](../apps/kthx.md#how-it-works) |
 | Lab resolvers | capsule and spore, which serve lab DNS and time | [Ingress and DNS](../platform/network/ingress-and-dns.md#lab-dns-and-time) |
-| mate | The code name and process of Rowbutt | [How Rowbutt works](../apps/mate/how-it-works.md) |
 | `nest` | folly's console name for offsite | [Network](../platform/network.md) |
 | offsite | The remote site and its Kubernetes cluster | [Network](../platform/network.md) |
 | Operator key | The owner's age key, a recipient of every SOPS file | [Secrets](../platform/secrets.md#keys-and-recipients) |
@@ -56,8 +56,6 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Reach | A kthx Component's exposure: `none`, `private` or `public` | [Built apps](../apps/kthx/built-apps.md#addresses-and-config) |
 | Registry | `nix/hosts/default.nix`, the list of every host, image and package | [NixOS](../platform/nixos.md#registry) |
 | Root | An OpenTofu directory with its own state | [OpenTofu and Atlantis](../platform/opentofu.md) |
-| Rowbutt | The chat bot that gives the owner a coding agent in Discord and Slack | [Rowbutt](../apps/mate.md) |
-| Sandbox | The Kata microVM pod in which Rowbutt runs one thread's tools | [Rowbutt](../apps/mate.md) |
 | Site Magic | UniFi's WireGuard tunnel between the folly and offsite gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
@@ -66,8 +64,9 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Token signer | The key that signs a cluster's ServiceAccount tokens | [PKI](../platform/pki.md#chain) |
 | Tronbyt | The self-hosted Tidbyt server on folly | [Tidbyt apps](../apps/tidbyt.md) |
 | trusted-builds | The GCP project that holds the kthx signing key and attestor | [Cloud accounts](../platform/cloud.md#google-cloud) |
-| Turn | One prompt to Rowbutt and the agent's answer | [Rowbutt](../apps/mate.md) |
+| Turn | One prompt to Crew and the agent's answer | [Crew](../apps/mate.md) |
 | Vessel | A cluster, GCP project, Vercel team or Cloudflare account that kthx deploys to | [Built apps](../apps/kthx/built-apps.md#concepts) |
 | VIP | A load-balancer address from `LB_RANGE`, announced over BGP | [Routing and firewall](../platform/network/routing-and-firewall.md#routes) |
+| Worker | The sandbox pod in which the executor runs one Crew thread’s tools | [How Crew works](../apps/mate/how-it-works.md#worker-shape) |
 | Workload identity | GCP access from an OIDC token of a cluster, GitHub Actions or Vercel, with no stored key | [PKI](../platform/pki.md#workload-identity) |
 | Zone | A group of UniFi networks that the gateway filters traffic between | [Routing and firewall](../platform/network/routing-and-firewall.md#firewall) |

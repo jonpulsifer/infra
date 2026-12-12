@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import type { ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
 import { PROFILES, type Profile, withinCeiling } from './profiles.ts';
-import type { Person, SurfaceName } from './surface.ts';
 
 export const WEB_ME = 'mate';
 
@@ -75,11 +75,11 @@ export class People {
     return this.byId.get(id);
   }
 
-  onSurface(surface: SurfaceName, author: string): PersonEntry | undefined {
-    if (surface === 'web') return this.get(author);
+  onChannel(channel: ChannelName, author: string): PersonEntry | undefined {
+    if (channel === 'web') return this.get(author);
     for (const person of this.byId.values()) {
-      if (surface === 'discord' && person.discordId === author) return person;
-      if (surface === 'slack' && person.slackId === author) return person;
+      if (channel === 'discord' && person.discordId === author) return person;
+      if (channel === 'slack' && person.slackId === author) return person;
     }
     return undefined;
   }
@@ -109,7 +109,7 @@ export function parsePeople(
     const fail = (why: string): never => {
       throw new ConfigError(`MATE_PEOPLE_FILE: person ${person.id} ${why}`);
     };
-    if (person.id === WEB_ME) fail(`may not take mate's own id, ${WEB_ME}`);
+    if (person.id === WEB_ME) fail(`may not take Crew's own id, ${WEB_ME}`);
     if (ids.has(person.id)) fail('appears twice');
     ids.add(person.id);
     if (person.discordId) {
