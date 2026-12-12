@@ -540,9 +540,16 @@ export class Crew {
           threadKey(discordCallRef(id)),
         )
       : new MemoryWebStore(clock);
-    const titleModel = setup.direct.getModel('opencode-go', 'gpt-6-luna');
-    const topics = titleModel
-      ? new ThreadTopics(threadStore, topicModel(setup.direct, titleModel), log)
+    const titleModels = [
+      setup.direct.getModel('opencode-go', 'deepseek-v4.1-flash'),
+      setup.direct.getModel(CHATGPT_PROVIDER, 'gpt-6-luna'),
+    ].filter((model) => model !== undefined);
+    const topics = titleModels.length
+      ? new ThreadTopics(
+          threadStore,
+          topicModel(setup.direct, titleModels),
+          log,
+        )
       : undefined;
     const leetify = config.leetify
       ? createFileLeetifyClient(config.leetify)

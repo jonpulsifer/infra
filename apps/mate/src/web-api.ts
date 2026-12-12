@@ -1111,7 +1111,7 @@ export class WebApi {
   private queueTopic(
     row: ThreadRow,
     first: string,
-    recent: () => Promise<WebMessage[]>,
+    recent: () => Promise<WebMessage[]> = async () => [],
   ): boolean {
     if (
       row.topic ||
@@ -1287,12 +1287,13 @@ export class WebApi {
     else await this.deliver(person, id, message, llmText, body.image);
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row) throw new Error('a new web thread has no row');
+    const pending = !refusal && this.queueTopic(row, body.text);
     return json(
       {
         thread: this.view(
           row,
           content || (body.image ? 'Screenshot' : ''),
-          false,
+          pending,
           {
             role: 'owner',
             canDrive: true,

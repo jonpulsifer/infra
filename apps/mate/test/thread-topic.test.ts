@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
+import { createModels } from '@earendil-works/pi-ai';
+import { defaultProviders } from '../src/model.ts';
 import type { ThreadTopic } from '../src/thread-topic.ts';
-import { cleanTopicText, ThreadTopics } from '../src/thread-topic.ts';
+import {
+  cleanTopicText,
+  ThreadTopics,
+  topicModel,
+} from '../src/thread-topic.ts';
 import { RecordingLog } from './support.ts';
 
 test('cleans source markup, links, pasted code and token-shaped text', () => {
@@ -41,3 +47,61 @@ test('coalesces concurrent reads and saves one topic from bounded clean excerpts
   expect(seen[0]?.[0]).toBe('DNS failed');
   expect(seen[0]?.[1]).toHaveLength(320);
 });
+
+test.each(['valid', 'malformed', 'unavailable'])(
+  'uses Codex only if DeepSeek is not usable (%s)',
+  async (primary) => {
+    const models = createModels();
+    for (const provider of defaultProviders()) models.setProvider(provider);
+    const flash = models.getModel('opencode-go', 'deepseek-v4.1-flash');
+    const luna = models.getModel('openai-codex', 'gpt-6-luna');
+    if (!flash || !luna) throw new Error('summary models missing from catalog');
+    const calls: string[] = [];
+    const topic = { title: 'DNS incident', summary: 'Trace lookup failures.' };
+    const generate = topicModel(
+      {
+        async completeSimple(model) {
+          calls.push(model.provider);
+          if (model === flash && primary === 'unavailable')
+            throw new Error('offline');
+          return {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text:
+                  model === flash && primary === 'malformed'
+                    ? '{}'
+                    : JSON.stringify(topic),
+              },
+            ],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            stopReason: 'stop',
+            timestamp: 0,
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                total: 0,
+              },
+            },
+          };
+        },
+      },
+      [flash, luna],
+    );
+    expect(await generate(['Investigate DNS'])).toEqual(topic);
+    expect(calls).toEqual(
+      primary === 'valid' ? ['opencode-go'] : ['opencode-go', 'openai-codex'],
+    );
+  },
+);
