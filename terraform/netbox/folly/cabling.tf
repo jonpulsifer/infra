@@ -16,14 +16,8 @@ resource "netbox_cable" "oldschool_node" {
   for_each   = local.oldschool_node_ports
   status     = "connected"
   tags       = [local.managed_tag]
-  a_termination {
-    object_type = "dcim.interface"
-    object_id   = netbox_device_interface.lab[each.key].id
-  }
-  b_termination {
-    object_type = "dcim.rearport"
-    object_id   = netbox_device_rear_port.oldschool[each.key].id
-  }
+  a_side     = { device_interface_ids = [netbox_device_interface.lab[each.key].id] }
+  b_side     = { rear_port_ids = [netbox_device_rear_port.oldschool[each.key].id] }
 }
 
 resource "netbox_device_rear_port" "oldschool" {
@@ -76,14 +70,8 @@ resource "netbox_cable" "oldschool_patch_switch" {
   for_each   = local.oldschool_node_ports
   status     = "connected"
   tags       = [local.managed_tag]
-  a_termination {
-    object_type = "dcim.frontport"
-    object_id   = netbox_device_front_port.oldschool[each.key].id
-  }
-  b_termination {
-    object_type = "dcim.interface"
-    object_id   = netbox_device_interface.oldschool_node_port[each.key].id
-  }
+  a_side     = { front_port_ids = [netbox_device_front_port.oldschool[each.key].id] }
+  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_node_port[each.key].id] }
 }
 
 resource "netbox_device_interface" "oldschool_switch_uplink" {
@@ -104,26 +92,14 @@ resource "netbox_cable" "oldschool_uplink_switch" {
   depends_on = [restapi_object.oldschool_panel_mapping]
   status     = "connected"
   tags       = [local.managed_tag]
-  a_termination {
-    object_type = "dcim.frontport"
-    object_id   = netbox_device_front_port.oldschool["uplink"].id
-  }
-  b_termination {
-    object_type = "dcim.interface"
-    object_id   = netbox_device_interface.oldschool_switch_uplink.id
-  }
+  a_side     = { front_port_ids = [netbox_device_front_port.oldschool["uplink"].id] }
+  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_switch_uplink.id] }
 }
 
 resource "netbox_cable" "oldschool_uplink_gateway" {
   depends_on = [restapi_object.oldschool_panel_mapping]
   status     = "connected"
   tags       = [local.managed_tag]
-  a_termination {
-    object_type = "dcim.rearport"
-    object_id   = netbox_device_rear_port.oldschool["uplink"].id
-  }
-  b_termination {
-    object_type = "dcim.interface"
-    object_id   = netbox_device_interface.oldschool_gateway_lan.id
-  }
+  a_side     = { rear_port_ids = [netbox_device_rear_port.oldschool["uplink"].id] }
+  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_gateway_lan.id] }
 }
