@@ -130,6 +130,7 @@ export interface MateEdges {
       readonly inCall: boolean;
       readonly transcripts: boolean;
     };
+    currentVoice?(): { readonly id: string; readonly label: string } | null;
   };
   readonly tuning?: MateTuning;
 }
@@ -511,6 +512,10 @@ export class Mate {
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         voicePrompt: () => settings.get().voicePrompt,
+        discordVoice: () => ({
+          inCall: this.edges.voice?.status?.().inCall ?? false,
+          voice: this.edges.voice?.currentVoice?.()?.id ?? null,
+        }),
         fallback: () => setup.router?.status().now.route === 'fallback',
         models: availableWebModels,
         modelEfforts: webModelEfforts(setup, availableWebModels),

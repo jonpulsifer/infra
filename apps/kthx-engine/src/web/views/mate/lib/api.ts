@@ -6,6 +6,7 @@ import type {
   ArtifactVisibility,
   Attachment,
   CodexSnapshot,
+  DiscordVoice,
   EditableAdminSettings,
   Me,
   Message,
@@ -67,6 +68,13 @@ const messages = (list: unknown): Message[] =>
 
 export const api = {
   me: () => call<Me>('/api/mate/me'),
+  discordVoice: async (): Promise<DiscordVoice> => {
+    const body = await call<Partial<DiscordVoice>>('/api/mate/discord/voice');
+    return {
+      inCall: body.inCall === true,
+      voice: typeof body.voice === 'string' ? body.voice : null,
+    };
+  },
   people: async (): Promise<PersonSummary[]> =>
     (await call<{ people?: PersonSummary[] }>('/api/mate/people')).people ?? [],
   instructions: () => call<{ text: string }>('/api/mate/instructions'),

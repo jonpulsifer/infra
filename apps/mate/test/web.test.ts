@@ -100,6 +100,7 @@ interface RigOptions {
   models?: string[];
   modelEfforts?: { [model: string]: ('low' | 'high')[] };
   modelFor?: (profile: string) => string;
+  discordVoice?: () => { inCall: boolean; voice: string | null };
 }
 
 async function rig(opts: RigOptions = {}): Promise<Rig> {
@@ -169,6 +170,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     voices,
     defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
     ...(opts.archive ? { archive: opts.archive } : {}),
+    ...(opts.discordVoice ? { discordVoice: opts.discordVoice } : {}),
     discordCalls: opts.discordCalls,
     clock,
     log,
@@ -404,6 +406,26 @@ describe('GET /api/me', () => {
       profiles: ['investigator', 'default'],
       turnsToday: 0,
       fallback: true,
+    });
+  });
+});
+
+describe('GET /api/discord/voice', () => {
+  test('reports no call when the voice bridge is unconfigured', async () => {
+    const r = await rig();
+    expect(await (await r.call('/api/discord/voice')).json()).toEqual({
+      inCall: false,
+      voice: null,
+    });
+  });
+
+  test('reports the call and the voice in use', async () => {
+    const r = await rig({
+      discordVoice: () => ({ inCall: true, voice: 'spuds' }),
+    });
+    expect(await (await r.call('/api/discord/voice')).json()).toEqual({
+      inCall: true,
+      voice: 'spuds',
     });
   });
 });

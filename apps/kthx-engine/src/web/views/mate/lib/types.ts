@@ -54,6 +54,11 @@ export type CallPeer = {
   mode: 'talk' | 'listen';
 };
 
+export type DiscordVoice = {
+  inCall: boolean;
+  voice: string | null;
+};
+
 export type Thread = {
   id: string;
   title: string;

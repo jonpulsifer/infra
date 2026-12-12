@@ -100,6 +100,10 @@ export interface WebCore {
   readonly leetify?: LeetifyClient | null;
   readonly memory?: () => string;
   readonly voicePrompt?: () => string;
+  readonly discordVoice?: () => {
+    readonly inCall: boolean;
+    readonly voice: string | null;
+  };
   readonly artifacts?: ArtifactStore | null;
   readonly members?: MemberStore | null;
   readonly kthxSites?: KthxSitesClient | null;
@@ -399,6 +403,13 @@ export class WebApi {
       return failed(403, 'a change must come from mate');
     try {
       if (pathname === '/api/me' && method === 'GET') return await this.me(who);
+      if (pathname === '/api/discord/voice' && method === 'GET') {
+        const voice = this.deps.discordVoice?.();
+        return json({
+          inCall: voice?.inCall ?? false,
+          voice: voice?.voice ?? null,
+        });
+      }
       if (pathname === '/api/people' && method === 'GET') {
         return json({
           people: this.deps.people.list().map((p) => ({
