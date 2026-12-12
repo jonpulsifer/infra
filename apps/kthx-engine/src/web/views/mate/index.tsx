@@ -580,7 +580,10 @@ function MateWorkspace({
     [current?.id, selectedVoice, onNavigate, refreshThreads, showFlash],
   );
 
-  const capped = me.dailyTurns !== undefined && me.turnsToday !== undefined;
+  const capped =
+    !me.unlimited &&
+    typeof me.dailyTurns === 'number' &&
+    me.turnsToday !== undefined;
 
   const draftKey = current
     ? `thread:${current.id}`
@@ -592,6 +595,7 @@ function MateWorkspace({
   const usage = {
     turnsToday: me.turnsToday,
     dailyTurns: me.dailyTurns,
+    unlimited: me.unlimited,
     fallback: me.fallback,
   };
   return (
@@ -870,7 +874,9 @@ function MateWorkspace({
                     <span>
                       {capped
                         ? `${me.turnsToday}/${me.dailyTurns} turns today`
-                        : `${threads.length} sessions`}
+                        : me.unlimited
+                          ? `${me.turnsToday ?? 0} turns today · unlimited`
+                          : `${threads.length} sessions`}
                     </span>
                   </span>
                   {me.fallback && (

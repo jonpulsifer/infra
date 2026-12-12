@@ -92,6 +92,7 @@ export type PersonSummary = {
   name: string;
   profile: string;
   admin: boolean;
+  superAdmin?: boolean;
 };
 
 export type ThreadMember = {
@@ -148,6 +149,7 @@ export type Me = {
     profile: string;
     voice: boolean;
     admin?: boolean;
+    superAdmin?: boolean;
   };
   profiles: string[];
   voices?: { id: string; label: string }[];
@@ -156,8 +158,48 @@ export type Me = {
   modelEfforts?: Record<string, string[]>;
   profileModels?: Record<string, string>;
   turnsToday?: number;
-  dailyTurns?: number;
+  dailyTurns?: number | null;
+  turnsPerThread?: number | null;
+  unlimited?: boolean;
   fallback?: boolean;
+};
+
+export type PrincipalLimitOverride = {
+  superAdmin?: boolean;
+  unlimited?: boolean;
+  dailyTurns?: number | null;
+  turnsPerThread?: number | null;
+};
+
+export type ProfileLimitOverride = {
+  turnsPerThread?: number | null;
+  turnsPerDay?: number | null;
+};
+
+export type PrincipalLimitEntry = {
+  id: string;
+  name: string;
+  logins: string[];
+  profile: string;
+  admin: boolean;
+  superAdmin: boolean;
+  defaultSuperAdmin: boolean;
+  unlimited: boolean;
+  defaultDailyTurns: number;
+  dailyTurns: number | null;
+  turnsPerThread: number | null;
+  turnsToday: number;
+  override: PrincipalLimitOverride | null;
+};
+
+export type ProfileLimitEntry = {
+  id: string;
+  mode: 'interactive' | 'automation' | 'job';
+  defaultTurnsPerThread: number | null;
+  defaultTurnsPerDay: number | null;
+  turnsPerThread: number | null;
+  turnsPerDay: number | null;
+  override: ProfileLimitOverride | null;
 };
 
 export type CodexSignIn =
@@ -230,6 +272,14 @@ export type AdminOverview = {
     custodianEnabled: boolean;
     dreamsEnabled: boolean;
     dreamMemory: string;
+    maxTurnsPerThread?: number | null;
+    maxTurnsPerDay?: number | null;
+    defaultMaxTurnsPerThread?: number;
+    defaultMaxTurnsPerDay?: number;
+  };
+  limits?: {
+    principals: PrincipalLimitEntry[];
+    profiles: ProfileLimitEntry[];
   };
   channels: {
     web: {
@@ -282,4 +332,8 @@ export type EditableAdminSettings = {
   custodianEnabled?: boolean;
   dreamsEnabled?: boolean;
   dreamMemory?: string;
+  maxTurnsPerThread?: number | null;
+  maxTurnsPerDay?: number | null;
+  principalLimits?: Record<string, PrincipalLimitOverride>;
+  profileLimits?: Record<string, ProfileLimitOverride>;
 };

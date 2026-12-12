@@ -675,6 +675,7 @@ export function AppShell({
         ? {
             turnsToday: fetchedSessions.me.turnsToday,
             dailyTurns: fetchedSessions.me.dailyTurns,
+            unlimited: fetchedSessions.me.unlimited,
             fallback: fetchedSessions.me.fallback,
           }
         : null;
@@ -686,7 +687,9 @@ export function AppShell({
       (s.callPeers?.length ?? 0) > 0,
   ).length;
   const usageLabel =
-    usage?.dailyTurns && usage.dailyTurns > 0
+    !usage?.unlimited &&
+    typeof usage?.dailyTurns === 'number' &&
+    usage.dailyTurns > 0
       ? `${usage.turnsToday ?? 0}/${usage.dailyTurns}`
       : activeSessionsCount > 0
         ? `${activeSessionsCount} live`
@@ -694,9 +697,11 @@ export function AppShell({
           ? `${allSessions.length}`
           : null;
   const usageTitle = [
-    usage?.dailyTurns && usage.dailyTurns > 0
-      ? `${usage.turnsToday ?? 0} of ${usage.dailyTurns} turns today`
-      : null,
+    usage?.unlimited
+      ? `${usage.turnsToday ?? 0} turns today (unlimited)`
+      : typeof usage?.dailyTurns === 'number' && usage.dailyTurns > 0
+        ? `${usage.turnsToday ?? 0} of ${usage.dailyTurns} turns today`
+        : null,
     activeSessionsCount > 0 ? `${activeSessionsCount} running` : null,
     usage?.fallback ? 'Fallback routing active' : null,
   ]

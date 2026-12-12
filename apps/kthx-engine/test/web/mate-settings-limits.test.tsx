@@ -1,0 +1,318 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { AdminOverview, Me } from '../../src/web/views/mate/lib/types.ts';
+import { MateSettingsPanel } from '../../src/web/views/mate/settings.tsx';
+import { type DomShim, installDomShim } from '../harness/dom.ts';
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function makeMe(overrides: Partial<Me> = {}): Me {
+  return {
+    person: {
+      id: 'jonathan',
+      name: 'Jonathan',
+      profile: 'operator',
+      voice: true,
+      admin: true,
+      superAdmin: true,
+    },
+    profiles: ['operator', 'investigator', 'default', 'builder'],
+    turnsToday: 14,
+    dailyTurns: null,
+    turnsPerThread: null,
+    unlimited: true,
+    fallback: false,
+    ...overrides,
+  };
+}
+
+function makeOverview(
+  overrides: Partial<AdminOverview['settings']> = {},
+): AdminOverview {
+  return {
+    providers: {
+      codex: {
+        enabled: true,
+        usesPrimary: true,
+        model: 'openai-codex/gpt-6-sol',
+        signIn: {
+          state: 'good',
+          expiresAt: '2027-01-01T00:00:00Z',
+          expired: false,
+        },
+        route: null,
+        pendingLogin: null,
+        proof: null,
+        lastError: null,
+      },
+      opencodeGo: {
+        configured: true,
+        readable: true,
+        models: ['opencode-go/deepseek-v4.1-flash'],
+      },
+    },
+    settings: {
+      voiceTranscripts: false,
+      voicePrompt: 'Voice prompt',
+      defaultVoicePrompt: 'Voice prompt',
+      custodianEnabled: true,
+      dreamsEnabled: true,
+      dreamMemory: '# Memory',
+      maxTurnsPerThread: 30,
+      maxTurnsPerDay: 400,
+      defaultMaxTurnsPerThread: 30,
+      defaultMaxTurnsPerDay: 400,
+      ...overrides,
+    },
+    limits: {
+      principals: [
+        {
+          id: 'jonathan',
+          name: 'Jonathan',
+          logins: ['jonathan@pulsifer.ca'],
+          profile: 'operator',
+          admin: true,
+          superAdmin: true,
+          defaultSuperAdmin: true,
+          unlimited: true,
+          defaultDailyTurns: 200,
+          dailyTurns: null,
+          turnsPerThread: null,
+          turnsToday: 14,
+          override: null,
+        },
+        {
+          id: 'alex',
+          name: 'Alex',
+          logins: ['alex@example.com'],
+          profile: 'operator',
+          admin: false,
+          superAdmin: false,
+          defaultSuperAdmin: false,
+          unlimited: false,
+          defaultDailyTurns: 50,
+          dailyTurns: 50,
+          turnsPerThread: 30,
+          turnsToday: 3,
+          override: null,
+        },
+      ],
+      profiles: [
+        {
+          id: 'operator',
+          mode: 'interactive',
+          defaultTurnsPerThread: null,
+          defaultTurnsPerDay: null,
+          turnsPerThread: null,
+          turnsPerDay: null,
+          override: null,
+        },
+        {
+          id: 'builder',
+          mode: 'interactive',
+          defaultTurnsPerThread: 30,
+          defaultTurnsPerDay: null,
+          turnsPerThread: 30,
+          turnsPerDay: null,
+          override: null,
+        },
+      ],
+    },
+    channels: {
+      web: { enabled: true, peopleCount: 2, voiceEnabled: true },
+      discord: {
+        configured: true,
+        allowedChannels: 2,
+        voiceBridgeConnected: true,
+        inCall: false,
+      },
+      slack: { configured: true, connected: true, allowedChannels: 3 },
+    },
+    automation: {
+      custodian: {
+        configured: true,
+        enabled: true,
+        surface: 'web',
+        schedule: 'Daily at 18:00 America/Halifax',
+        canTrigger: true,
+      },
+      dreams: {
+        configured: true,
+        enabled: true,
+        surface: 'web',
+        schedule: 'Nightly at 03:00 America/Halifax',
+        canTrigger: true,
+      },
+    },
+    system: {
+      storeUp: true,
+      githubConfigured: true,
+      mcpServers: ['kthx'],
+      maxConcurrent: 6,
+      maxSandboxes: 4,
+      turnMinutes: 45,
+      voiceModel: 'eleven_realtime_v1_max',
+    },
+  };
+}
+
+describe('MateSettingsPanel limits and super-admin UI', () => {
+  let dom: DomShim;
+  const realFetch = globalThis.fetch;
+
+  beforeAll(() => {
+    dom = installDomShim();
+  });
+
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+    dom.restore();
+  });
+
+  test('renders Super-admin badge and Unlimited limits in General and updates session limits in Limits tab', async () => {
+    const patches: unknown[] = [];
+    let currentOverview = makeOverview();
+    const currentMe = makeMe();
+
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const path = new URL(url, 'http://kthx.test').pathname;
+      const method = init?.method ?? 'GET';
+      if (path === '/api/mate/me' && method === 'GET') {
+        return Response.json(currentMe);
+      }
+      if (path === '/api/mate/instructions' && method === 'GET') {
+        return Response.json({ text: '' });
+      }
+      if (path === '/api/mate/admin/overview' && method === 'GET') {
+        return Response.json(currentOverview);
+      }
+      if (path === '/api/mate/admin/settings' && method === 'PATCH') {
+        const patch = JSON.parse(String(init?.body ?? '{}')) as Record<
+          string,
+          unknown
+        >;
+        patches.push(patch);
+        currentOverview = makeOverview({
+          maxTurnsPerThread:
+            'maxTurnsPerThread' in patch
+              ? (patch.maxTurnsPerThread as number | null)
+              : currentOverview.settings.maxTurnsPerThread,
+          maxTurnsPerDay:
+            'maxTurnsPerDay' in patch
+              ? (patch.maxTurnsPerDay as number | null)
+              : currentOverview.settings.maxTurnsPerDay,
+        });
+        return Response.json(currentOverview);
+      }
+      return Response.json(
+        { error: `unexpected ${method} ${path}` },
+        { status: 404 },
+      );
+    }) as typeof fetch;
+
+    const container = dom.document.createElement('div');
+    dom.document.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+
+    await act(async () => {
+      root.render(
+        <MateSettingsPanel
+          principal={{
+            id: 'jonathan',
+            displayName: 'Jonathan',
+            kind: 'human',
+            role: 'admin',
+          }}
+          onNavigate={() => {}}
+        />,
+      );
+      await flush();
+      await flush();
+    });
+
+    expect(container.textContent).toContain('Super-admin');
+    expect(container.textContent).toContain('14 · Unlimited');
+    expect(container.textContent).toContain('Unlimited');
+
+    const findButtonsByText = (
+      node: typeof container,
+      label: string,
+    ): (typeof container)[] => {
+      const hits: (typeof container)[] = [];
+      if (node.tagName === 'BUTTON' && node.textContent?.trim() === label) {
+        hits.push(node);
+      }
+      for (const child of node.childNodes) {
+        hits.push(...findButtonsByText(child as typeof container, label));
+      }
+      return hits;
+    };
+
+    const clickNode = (node: typeof container) => {
+      const propKey = Object.keys(node).find((k) =>
+        k.startsWith('__reactProps$'),
+      );
+      const onClick = propKey
+        ? (node as unknown as Record<string, { onClick?: () => void }>)[propKey]
+            ?.onClick
+        : undefined;
+      expect(onClick).toBeDefined();
+      onClick?.();
+    };
+
+    const limitsTab = findButtonsByText(container, 'Limits')[0];
+    expect(limitsTab).toBeDefined();
+
+    await act(async () => {
+      clickNode(limitsTab!);
+      await flush();
+      await flush();
+    });
+
+    expect(container.textContent).toContain('Session defaults');
+    expect(container.textContent).toContain('Principal limits');
+    expect(container.textContent).toContain('Profile budgets');
+    expect(container.textContent).toContain('jonathan@pulsifer.ca');
+    expect(container.textContent).toContain('14 turns today (unlimited)');
+
+    const unlimitedButtons = findButtonsByText(container, 'Unlimited');
+    expect(unlimitedButtons.length).toBeGreaterThanOrEqual(1);
+
+    await act(async () => {
+      clickNode(unlimitedButtons[0]!);
+      await flush();
+    });
+
+    const saveSessionBtn = findButtonsByText(
+      container,
+      'Save session limits',
+    )[0];
+    expect(saveSessionBtn).toBeDefined();
+
+    await act(async () => {
+      clickNode(saveSessionBtn!);
+      await flush();
+      await flush();
+    });
+
+    expect(patches).toEqual([{ maxTurnsPerThread: null, maxTurnsPerDay: 400 }]);
+    expect(container.textContent).toContain('Session limits saved.');
+
+    await act(async () => {
+      root.unmount();
+    });
+    dom.document.body.removeChild(container);
+  });
+});

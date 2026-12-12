@@ -8,6 +8,11 @@ import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { INSTRUCTIONS_MAX, type PersonalInstructions } from './instructions.ts';
 import type { LeetifyClient } from './leetify.ts';
+import {
+  isDefaultSuperAdmin,
+  resolvePrincipalLimits,
+  type SessionLimitsSettings,
+} from './limits.ts';
 import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { PROFILE_UNKNOWN, STORE_DOWN } from './notices.ts';
@@ -113,6 +118,7 @@ export interface WebCore {
   readonly kthxPublicZone?: string;
   readonly streams?: SessionStreams;
   readonly traces?: TurnTraceStore;
+  readonly limits?: () => SessionLimitsSettings;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -425,6 +431,7 @@ export class WebApi {
             name: p.name,
             profile: p.profile,
             admin: this.deps.admin?.isAdmin(p) ?? p.admin ?? false,
+            ...(this.deps.admin?.isSuperAdmin?.(p) ? { superAdmin: true } : {}),
           })),
         });
       }
@@ -721,6 +728,11 @@ export class WebApi {
     const defaultVoice = this.deps.defaultVoice?.() === true;
     const voices = this.deps.voices ?? [];
     const defaultVoiceId = person.voiceId ?? this.deps.defaultVoiceId ?? '';
+    const limits = this.deps.limits?.();
+    const effective =
+      limits || isDefaultSuperAdmin(person)
+        ? resolvePrincipalLimits(person, limits)
+        : null;
     return json({
       person: {
         id: person.id,
@@ -728,6 +740,7 @@ export class WebApi {
         profile: person.profile,
         voice: person.voiceId !== null || defaultVoice,
         admin: this.deps.admin?.isAdmin(person) ?? false,
+        ...(effective?.superAdmin ? { superAdmin: true } : {}),
       },
       ...(defaultVoice && voices.length > 0
         ? {
@@ -749,7 +762,9 @@ export class WebApi {
           }
         : {}),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
-      dailyTurns: person.dailyTurns,
+      dailyTurns: effective ? effective.dailyTurns : person.dailyTurns,
+      ...(effective?.unlimited ? { unlimited: true } : {}),
+      ...(effective ? { turnsPerThread: effective.turnsPerThread } : {}),
       fallback: this.deps.fallback(),
     });
   }

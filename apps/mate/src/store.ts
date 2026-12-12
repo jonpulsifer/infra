@@ -580,8 +580,18 @@ export class PostgresThreadStore implements ThreadStore {
   async claimPersonTurn(
     person: string,
     day: string,
-    cap: number,
+    cap: number | null,
   ): Promise<boolean> {
+    if (cap === null) {
+      await this.sql`
+        INSERT INTO mate_person_turns (person, day, turns)
+        VALUES (${person}, ${day}, 1)
+        ON CONFLICT (person, day) DO UPDATE
+          SET turns = mate_person_turns.turns + 1
+        RETURNING turns
+      `;
+      return true;
+    }
     const rows = await this.sql`
       INSERT INTO mate_person_turns (person, day, turns)
       SELECT ${person}, ${day}, 1 WHERE ${cap} > 0
@@ -744,8 +754,13 @@ export class MemoryThreadStore implements ThreadStore {
   async claimPersonTurn(
     person: string,
     day: string,
-    cap: number,
+    cap: number | null,
   ): Promise<boolean> {
+    if (cap === null) {
+      const key = `person:${person}\n${day}`;
+      this.claimTurns.set(key, (this.claimTurns.get(key) ?? 0) + 1);
+      return true;
+    }
     return this.claimTurn(`person:${person}`, day, cap);
   }
 

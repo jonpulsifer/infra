@@ -246,6 +246,10 @@ describe('web admin API', () => {
         dreamsEnabled: true,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
+        maxTurnsPerThread: 30,
+        maxTurnsPerDay: 120,
+        principalLimits: {},
+        profileLimits: {},
       },
       log,
     );
@@ -270,6 +274,8 @@ describe('web admin API', () => {
       config,
       people,
       settings,
+      rows: new MemoryThreadStore(clock),
+      clock,
       chatgpt: account,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
       storeUp: () => storeUp,
@@ -579,6 +585,10 @@ describe('web admin API', () => {
         custodianEnabled: boolean;
         dreamsEnabled: boolean;
         dreamMemory: string;
+        maxTurnsPerThread: number | null;
+        maxTurnsPerDay: number | null;
+        defaultMaxTurnsPerThread: number;
+        defaultMaxTurnsPerDay: number;
       };
       automation: {
         custodian: { enabled: boolean };
@@ -592,6 +602,10 @@ describe('web admin API', () => {
       custodianEnabled: false,
       dreamsEnabled: false,
       dreamMemory: '# Seed memory',
+      maxTurnsPerThread: 30,
+      maxTurnsPerDay: 120,
+      defaultMaxTurnsPerThread: 30,
+      defaultMaxTurnsPerDay: 120,
     });
     expect(body.automation.custodian.enabled).toBe(false);
     expect(body.automation.dreams.enabled).toBe(false);
@@ -647,6 +661,39 @@ describe('web admin API', () => {
     expect((await resetPrompt.json()).settings.voicePrompt).toBe(
       DEFAULT_VOICE_PERSONA,
     );
+
+    const savedLimits = await call('/api/admin/settings', {
+      method: 'PATCH',
+      body: {
+        maxTurnsPerThread: null,
+        maxTurnsPerDay: 500,
+        principalLimits: {
+          alex: { unlimited: true },
+        },
+        profileLimits: {
+          investigator: { turnsPerThread: 40 },
+        },
+      },
+    });
+    expect(savedLimits.status).toBe(200);
+    const savedLimitsBody = (await savedLimits.json()) as {
+      settings: {
+        maxTurnsPerThread: number | null;
+        maxTurnsPerDay: number | null;
+      };
+      limits: { principals: { id: string; unlimited: boolean }[] };
+    };
+    expect(savedLimitsBody.settings.maxTurnsPerThread).toBeNull();
+    expect(savedLimitsBody.settings.maxTurnsPerDay).toBe(500);
+    expect(
+      savedLimitsBody.limits.principals.find((p) => p.id === 'alex')?.unlimited,
+    ).toBe(true);
+    expect(await settingsStore.readAll()).toMatchObject({
+      maxTurnsPerThread: null,
+      maxTurnsPerDay: 500,
+      principalLimits: { alex: { unlimited: true } },
+      profileLimits: { investigator: { turnsPerThread: 40 } },
+    });
   });
 
   test('refuses settings updates while the database is unavailable', async () => {
@@ -674,6 +721,10 @@ describe('automation enabled gates', () => {
         dreamsEnabled: false,
         dreamMemory: '',
         chatgptPausedUntil: null,
+        maxTurnsPerThread: 30,
+        maxTurnsPerDay: 120,
+        principalLimits: {},
+        profileLimits: {},
       },
       log,
     );

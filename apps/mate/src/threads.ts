@@ -8,6 +8,13 @@ import type { Clock, Handle } from './clock.ts';
 import type { Config } from './config.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason } from './lease.ts';
+import {
+  type EffectivePrincipalLimits,
+  effectiveProfileTurnsPerDay,
+  effectiveTurnsPerThread,
+  resolvePrincipalLimits,
+  type SessionLimitsSettings,
+} from './limits.ts';
 import { type Log, plain } from './log.ts';
 import {
   type Instruments,
@@ -38,7 +45,7 @@ import {
   UNDELIVERED,
   UNRUN,
 } from './notices.ts';
-import { WEB_ME } from './people.ts';
+import { type PersonEntry, WEB_ME } from './people.ts';
 import {
   AUTOMATION_CONCURRENCY,
   DEFAULT_PROFILE,
@@ -65,7 +72,6 @@ import {
   type MessageRef,
   type Notice,
   type Outcome,
-  type Person,
   type Surface,
   type SurfaceName,
   type ThreadRef,
@@ -188,6 +194,11 @@ export interface ThreadsDeps {
   streams?: SessionStreams;
   traces?: TurnTraceStore;
   authorName?: (surface: SurfaceName, authorId: string) => string | undefined;
+  resolveAuthor?: (
+    surface: SurfaceName,
+    authorId: string,
+  ) => PersonEntry | undefined;
+  limits?: () => SessionLimitsSettings;
 }
 
 export const STOP_WORD = 'stop';
@@ -1211,11 +1222,16 @@ export class Threads {
     const prompt = thread.pending.shift();
     if (!prompt || !thread.session) return;
     thread.unrun = false;
+    const limits = this.currentLimits();
+    const personEntry = this.authorEntry(thread, prompt.authorId);
+    const effective = personEntry
+      ? resolvePrincipalLimits(personEntry, limits)
+      : null;
     const refusal =
       prompt.asked && prompt.asked !== thread.profile.id
         ? keeps(thread.profile.id, prompt.asked)
         : (this.beyond(thread.surface, prompt.authorId, thread.profile) ??
-          this.budgetRefusal(thread));
+          this.budgetRefusal(thread, personEntry, effective, limits));
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
       this.drop(thread);
@@ -1228,7 +1244,9 @@ export class Threads {
     }
     thread.turns += 1;
     thread.stopRequested = false;
-    if (thread.profile.mode === 'interactive') this.dayTurns.push(clock.now());
+    if (thread.profile.mode === 'interactive' && !effective?.unlimited) {
+      this.dayTurns.push(clock.now());
+    }
     this.to(thread, 'turn');
     this.disarmQuiet(thread);
     const task = this.turn(thread, prompt);
@@ -1237,16 +1255,41 @@ export class Threads {
   }
 
   private async turn(thread: Thread, prompt: Prompt): Promise<void> {
-    const { brain, clock } = this.deps;
+    const { brain, clock, store } = this.deps;
     const session = thread.session;
     if (!session) return;
     const { profile } = thread;
-    const cap = profile.budget.turnsPerDay;
-    const person = thread.surface.person?.(prompt.authorId);
-    if (cap !== null || person) {
+    const limits = this.currentLimits();
+    const personEntry = this.authorEntry(thread, prompt.authorId);
+    const surfacePerson = thread.surface.person?.(prompt.authorId);
+    const person = personEntry ?? surfacePerson;
+    const effective = personEntry
+      ? resolvePrincipalLimits(personEntry, limits)
+      : null;
+    const personCap = effective
+      ? effective.dailyTurns
+      : surfacePerson
+        ? surfacePerson.dailyTurns
+        : undefined;
+    const profileCap = effectiveProfileTurnsPerDay(
+      profile,
+      personEntry,
+      limits,
+    );
+    const day = utcDay(clock.now());
+    if (person && personCap === null) {
+      await store
+        .claimPersonTurn(person.id, day, null)
+        .catch((error) => this.storeFailed(thread, 'rows', error));
+    }
+    const boundedPerson =
+      person && typeof personCap === 'number'
+        ? { id: person.id, dailyTurns: personCap }
+        : undefined;
+    if (profileCap !== null || boundedPerson) {
       let refusal: string | null = null;
       try {
-        refusal = await this.claimDay(profile, person, utcDay(clock.now()));
+        refusal = await this.claimDay(profile, boundedPerson, profileCap, day);
       } catch (error) {
         this.storeFailed(thread, 'rows', error);
         refusal = STORE_DOWN;
@@ -1307,7 +1350,8 @@ export class Threads {
 
   private async claimDay(
     profile: Profile,
-    person: Person | undefined,
+    person: { readonly id: string; readonly dailyTurns: number } | undefined,
+    profileCap: number | null,
     day: string,
   ): Promise<string | null> {
     const { store } = this.deps;
@@ -1318,9 +1362,11 @@ export class Threads {
       this.metrics.personCapped(person.id);
       return `${PERSON_DAY_SPENT} ${person.dailyTurns} turns is spent — it resets at 00:00 UTC`;
     }
-    const cap = profile.budget.turnsPerDay;
-    if (cap !== null && !(await store.claimTurn(profile.id, day, cap))) {
-      return `${DAY_SPENT} ${cap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
+    if (
+      profileCap !== null &&
+      !(await store.claimTurn(profile.id, day, profileCap))
+    ) {
+      return `${DAY_SPENT} ${profileCap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
     }
     return null;
   }
@@ -1584,11 +1630,34 @@ export class Threads {
     });
   }
 
-  private budgetRefusal(thread: Thread): string | null {
-    const { config, clock } = this.deps;
-    const perThread =
-      thread.profile.budget.turnsPerThread ?? config.maxTurnsPerThread;
-    if (thread.turns >= perThread) {
+  private currentLimits(): SessionLimitsSettings {
+    if (this.deps.limits) return this.deps.limits();
+    const { config } = this.deps;
+    return {
+      maxTurnsPerThread: config.maxTurnsPerThread,
+      maxTurnsPerDay: config.maxTurnsPerDay,
+      principalLimits: {},
+      profileLimits: {},
+    };
+  }
+
+  private authorEntry(
+    thread: Thread,
+    authorId: string,
+  ): PersonEntry | undefined {
+    return this.deps.resolveAuthor?.(thread.ref.surface, authorId);
+  }
+
+  private budgetRefusal(
+    thread: Thread,
+    person: PersonEntry | undefined,
+    effective: EffectivePrincipalLimits | null,
+    limits: SessionLimitsSettings,
+  ): string | null {
+    const { clock } = this.deps;
+    if (effective?.unlimited) return null;
+    const perThread = effectiveTurnsPerThread(thread.profile, person, limits);
+    if (perThread !== null && thread.turns >= perThread) {
       return `${THREAD_SPENT} ${perThread} turns — start a new thread`;
     }
     if (thread.profile.mode !== 'interactive') return null;
@@ -1596,8 +1665,11 @@ export class Threads {
     while (this.dayTurns.length > 0 && (this.dayTurns[0] ?? 0) < floor) {
       this.dayTurns.shift();
     }
-    if (this.dayTurns.length >= config.maxTurnsPerDay) {
-      return `${DAY_SPENT} ${config.maxTurnsPerDay} turns is spent — try again later`;
+    if (
+      limits.maxTurnsPerDay !== null &&
+      this.dayTurns.length >= limits.maxTurnsPerDay
+    ) {
+      return `${DAY_SPENT} ${limits.maxTurnsPerDay} turns is spent — try again later`;
     }
     return null;
   }

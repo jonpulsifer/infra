@@ -275,6 +275,10 @@ export class Mate {
         dreamsEnabled: true,
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
+        maxTurnsPerThread: config.maxTurnsPerThread,
+        maxTurnsPerDay: config.maxTurnsPerDay,
+        principalLimits: {},
+        profileLimits: {},
       },
       log,
     );
@@ -441,8 +445,11 @@ export class Mate {
         ? {
             authorName: (surface, authorId) =>
               surfaces.web?.people.onSurface(surface, authorId)?.name,
+            resolveAuthor: (surface, authorId) =>
+              surfaces.web?.people.onSurface(surface, authorId),
           }
         : {}),
+      limits: () => settings.get(),
       ...tuning?.threads,
     });
     streams.setBusy((key) => webBusy(threads, key));
@@ -465,6 +472,8 @@ export class Mate {
           config,
           people: surfaces.web.people,
           settings,
+          rows: threadStore,
+          clock,
           chatgpt: chatgpt?.account ?? null,
           opencodeModels,
           storeUp: () => db.up(),
@@ -534,6 +543,7 @@ export class Mate {
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
         voicePrompt: () => settings.get().voicePrompt,
+        limits: () => settings.get(),
         discordVoice: () => ({
           inCall: this.edges.voice?.status?.().inCall ?? false,
           voice: this.edges.voice?.currentVoice?.()?.id ?? null,
