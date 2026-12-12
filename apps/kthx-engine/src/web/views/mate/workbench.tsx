@@ -427,7 +427,7 @@ export function ArtifactWorkbench({
       aria-label="Artifact workbench"
       className="flex h-full min-h-0 flex-col bg-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {artifacts.length > 1 ? (
             <OptionSelector

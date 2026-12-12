@@ -5,7 +5,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -80,11 +80,20 @@ export function ConversationContent({
   const { scrollRef, isAtBottom, updatePosition } =
     useContext(ConversationContext);
 
-  useEffect(() => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node || !isAtBottom) return;
-    node.scrollTop = node.scrollHeight;
-  });
+    const follow = () => {
+      node.scrollTop = node.scrollHeight;
+    };
+    follow();
+    if (typeof ResizeObserver === 'undefined' || !bodyRef.current) return;
+    const observer = new ResizeObserver(follow);
+    observer.observe(node);
+    observer.observe(bodyRef.current);
+    return () => observer.disconnect();
+  }, [isAtBottom, scrollRef]);
 
   const assignRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -103,10 +112,16 @@ export function ConversationContent({
       data-slot="conversation-content"
       ref={assignRef}
       onScroll={updatePosition}
-      className={cn('flex-1 overflow-y-auto px-4 py-5 sm:px-6', className)}
+      className={cn(
+        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6',
+        className,
+      )}
       {...props}
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <div
+        ref={bodyRef}
+        className="mx-auto flex w-full max-w-3xl flex-col gap-5"
+      >
         {children}
       </div>
     </div>

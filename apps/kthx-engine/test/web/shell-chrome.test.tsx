@@ -430,6 +430,7 @@ test.each(['/mate', '/mate/thread-1'])(
         updatedAt: new Date().toISOString(),
       },
     ]);
+    expect(markup).toContain('h-dvh overflow-hidden');
     expect(markup).not.toContain('chat-desk');
     expect(markup).toContain('data-slot="sidebar"');
     expect(markup).toContain('Toggle Sidebar');

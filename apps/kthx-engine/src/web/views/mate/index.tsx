@@ -224,7 +224,6 @@ function MateWorkspace({
   const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
 
@@ -363,12 +362,6 @@ function MateWorkspace({
   const lastReply = newestFirst.find(
     (message) => message.role === 'assistant' && message.text.trim(),
   );
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [view.messages.length, view.turn?.text, threadId]);
 
   const selectedModel =
     model && me.models?.includes(model)
@@ -567,10 +560,10 @@ function MateWorkspace({
     fallback: me.fallback,
   };
   return (
-    <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
+    <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         {current ? (
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
+          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
@@ -963,8 +956,8 @@ function MateWorkspace({
                 mobilePane === 'preview' && 'hidden lg:flex',
               )}
             >
-              <Conversation>
-                <ConversationContent ref={viewportRef}>
+              <Conversation key={current.id}>
+                <ConversationContent>
                   {hasEarlier && (
                     <div className="mb-2 flex justify-center">
                       <Button
