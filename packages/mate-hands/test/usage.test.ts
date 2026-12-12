@@ -16,13 +16,17 @@ function fixture(files: Record<string, string>): {
   const cgroup = join(root, 'cgroup');
   mkdirSync(cgroup);
   for (const [name, body] of Object.entries(files)) {
-    writeFileSync(name === 'net' ? join(root, 'net') : join(cgroup, name), body);
+    writeFileSync(
+      name === 'net' ? join(root, 'net') : join(cgroup, name),
+      body,
+    );
   }
   return { cgroup, netDev: join(root, 'net') };
 }
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 const NET_DEV = `Inter-|   Receive                                                |  Transmit
