@@ -497,8 +497,8 @@ function Serving({
       sortable: true,
       sortValue: (deploy) => deploy.phase,
       cell: (deploy) => (
-        <Badge tone={deployTone(deploy.phase, deploy.faulty)}>
-          {deployWord(deploy.phase, deploy.faulty)}
+        <Badge tone={deployTone(deploy.phase, deploy.faulty, deploy.current)}>
+          {deployWord(deploy.phase, deploy.faulty, deploy.current)}
         </Badge>
       ),
     },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { deployApp } from '../../src/commands/apps/deploy.ts';
 import { uploadArchive } from '../../src/commands/apps/upload-archive.ts';
 import { getAppWorkspace } from '../../src/commands/apps/workspace.ts';
@@ -144,6 +144,69 @@ async function scaffold(
   };
 }
 
+async function supersedeRelease(
+  ctx: CommandContext,
+  spot: { readonly componentId: string; readonly targetId: string },
+) {
+  const [replaced] = await ctx.db
+    .insert(builds)
+    .values({
+      componentId: spot.componentId,
+      commit: 'ccc3333',
+      targetShape: 'image',
+      artifactType: 'image',
+      artifactDigest: `sha256:${'c'.repeat(64)}`,
+      status: 'SUCCEEDED',
+      runner: 'hosted runner',
+    })
+    .returning();
+  const [newer] = await ctx.db
+    .insert(builds)
+    .values({
+      componentId: spot.componentId,
+      commit: 'ddd4444',
+      targetShape: 'image',
+      artifactType: 'image',
+      artifactDigest: `sha256:${'d'.repeat(64)}`,
+      status: 'SUCCEEDED',
+      runner: 'hosted runner',
+    })
+    .returning();
+
+  const [first] = await ctx.db
+    .insert(deploys)
+    .values({
+      componentId: spot.componentId,
+      desired: aDesiredDocument(),
+      targetId: spot.targetId,
+      buildId: replaced!.id,
+      phase: 'LIVE',
+    })
+    .returning();
+  const [second] = await ctx.db
+    .insert(deploys)
+    .values({
+      componentId: spot.componentId,
+      desired: aDesiredDocument(),
+      targetId: spot.targetId,
+      buildId: newer!.id,
+      phase: 'LIVE',
+    })
+    .returning();
+
+  await ctx.db
+    .update(componentTargetDesired)
+    .set({ desiredBuildId: newer!.id, desiredDeployId: second!.id })
+    .where(
+      and(
+        eq(componentTargetDesired.componentId, spot.componentId),
+        eq(componentTargetDesired.targetId, spot.targetId),
+      ),
+    );
+
+  return { replaced: replaced!, newer: newer!, first: first!, second: second! };
+}
+
 describe('getBuildDetail command', () => {
   test('projects a Build with no Deploy as an attempt with a null id', async () => {
     const ctx = context();
@@ -210,6 +273,41 @@ describe('getBuildDetail command', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.deployId).toBe(deploy!.id);
+  });
+
+  test('a Build whose release a newer one replaced reads superseded', async () => {
+    const ctx = context();
+    const { componentId, target, label } = await scaffold(ctx, {
+      prefix: 'replaced',
+    });
+    const { replaced, newer, first } = await supersedeRelease(ctx, {
+      componentId,
+      targetId: target.id,
+    });
+
+    const older = await getBuildDetail({ id: replaced.id }, ctx);
+    expect(older.ok).toBe(true);
+    if (!older.ok) return;
+    const { attempt } = older.value;
+    expect(attempt.id).toBeNull();
+    expect(attempt.buildId).toBe(replaced.id);
+    expect(attempt.phase).toBe('LIVE');
+    expect(attempt.phaseWord).toBe('Superseded');
+    expect(attempt.superseded).toBe(true);
+    expect(attempt.current).toBe(false);
+    expect(attempt.moving).toBe(false);
+    expect(attempt.headline).toContain('superseded');
+    expect(attempt.headline).not.toContain('ready to deploy');
+    expect(attempt.previousDeployId).toBeNull();
+
+    const latest = await getBuildDetail({ id: newer.id }, ctx);
+    expect(latest.ok).toBe(true);
+    if (!latest.ok) return;
+    expect(latest.value.attempt.phaseWord).toBe('Live');
+    expect(latest.value.attempt.superseded).toBe(false);
+    expect(latest.value.attempt.current).toBe(true);
+    expect(latest.value.attempt.previousDeployId).toBe(first.id);
+    expect(latest.value.attempt.target).toBe(label);
   });
 
   test('an uploaded artifact has a source and no build', async () => {
@@ -781,6 +879,48 @@ describe('the workspace as a way into the system', () => {
     }
   });
 
+  test('a checkpoint for a release a newer one replaced reads superseded', async () => {
+    const ctx = context();
+    const { appName, appId, componentId, target } = await scaffold(ctx, {
+      prefix: 'timeline',
+    });
+    const { first, second } = await supersedeRelease(ctx, {
+      componentId,
+      targetId: target.id,
+    });
+
+    await ctx.db.insert(attemptEvents).values([
+      {
+        appId,
+        componentId,
+        attemptKind: 'deploy',
+        deployId: first.id,
+        eventType: 'status',
+        phase: 'LIVE',
+      },
+      {
+        appId,
+        componentId,
+        attemptKind: 'deploy',
+        deployId: second.id,
+        eventType: 'status',
+        phase: 'LIVE',
+      },
+    ]);
+
+    const result = await getAppWorkspace({ name: appName }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const activity = result.value.workspace.activity;
+    expect(activity.map((entry) => entry.title)).toEqual([
+      `Deploy ${second.id} live`,
+      `Deploy ${first.id} superseded`,
+    ]);
+    expect(activity[0]?.status).toBe('ok');
+    expect(activity[1]?.status).toBe('info');
+  });
+
   test('states the first Build while it is still the whole attempt', async () => {
     const ctx = context();
     const { appName, componentId } = await scaffold(ctx, { prefix: 'fresh' });
@@ -918,6 +1058,27 @@ describe('getDeployDetail command', () => {
     expect(view.current).toBe(true);
     expect(view.rollbackable).toBe(false);
     expect(view.previousDeployId).toBeNull();
+  });
+
+  test('a release a newer one replaced says what replaced it', async () => {
+    const ctx = context();
+    const { componentId, target, label } = await scaffold(ctx, {
+      prefix: 'superseded',
+    });
+    const { first, second } = await supersedeRelease(ctx, {
+      componentId,
+      targetId: target.id,
+    });
+
+    const result = await getDeployDetail({ id: first.id }, ctx);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { deploy: view } = result.value;
+    expect(view.phaseWord).toBe('Superseded');
+    expect(view.superseded).toBe(true);
+    expect(view.current).toBe(false);
+    expect(view.urlLive).toBe(true);
+    expect(view.headline).toBe(`Superseded by Deploy ${second.id} on ${label}`);
   });
 
   test('returns NOT_FOUND for an unknown deploy id', async () => {

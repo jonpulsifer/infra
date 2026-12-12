@@ -233,14 +233,19 @@ function Hero({
   view: DeployView;
   actions: AttemptActions;
 }) {
-  const moving = isInFlight(view.phase);
+  const moving = view.moving ?? isInFlight(view.phase);
 
   return (
     <Card className="flex flex-col gap-4 px-5 py-5">
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <PhasePill phase={view.phase} faulty={view.faultyAt !== undefined}>
+            <PhasePill
+              phase={view.phase}
+              faulty={view.faultyAt !== undefined}
+              superseded={view.superseded === true}
+              moving={moving}
+            >
               {view.phaseWord}
             </PhasePill>
             {moving ? (
@@ -251,6 +256,9 @@ function Hero({
               <Eyebrow>{view.when}</Eyebrow>
             )}
             {view.current ? <Eyebrow>· current release</Eyebrow> : null}
+            {view.superseded === true ? (
+              <Eyebrow>· replaced by a newer release</Eyebrow>
+            ) : null}
           </div>
           <h1 className="text-[27px] font-semibold leading-tight tracking-[-0.02em]">
             {view.headline}
@@ -304,14 +312,16 @@ function stagesOf(view: DeployView): readonly ProgressStage[] {
     },
     view.faultyAt !== undefined
       ? { name: 'Live', status: 'failed', detail: 'faulty' }
-      : view.urlLive
-        ? { name: 'Live', status: 'done', detail: 'serving' }
-        : view.previousReleaseServing
-          ? { name: 'Live', status: 'waiting', detail: 'previous release' }
-          : {
-              name: 'Live',
-              status: view.phase === 'FAILED' ? 'failed' : 'waiting',
-            },
+      : view.superseded === true
+        ? { name: 'Live', status: 'done', detail: 'superseded' }
+        : view.urlLive
+          ? { name: 'Live', status: 'done', detail: 'serving' }
+          : view.previousReleaseServing
+            ? { name: 'Live', status: 'waiting', detail: 'previous release' }
+            : {
+                name: 'Live',
+                status: view.phase === 'FAILED' ? 'failed' : 'waiting',
+              },
   ];
 }
 

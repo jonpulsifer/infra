@@ -40,7 +40,11 @@ const PHASE_WORD = {
   FAILED: 'Deploy failed',
 } as const satisfies Record<DeployPhase, string>;
 
-export function deployPhaseWord(phase: DeployPhase): string {
+export function deployPhaseWord(
+  phase: DeployPhase,
+  superseded = false,
+): string {
+  if (superseded) return 'Superseded';
   return PHASE_WORD[phase];
 }
 
@@ -137,6 +141,8 @@ export interface DeployView {
   readonly when: string;
   readonly at: string;
   readonly current: boolean;
+  readonly superseded?: boolean;
+  readonly moving?: boolean;
   readonly configVersion: string | null;
   readonly artifactDigest: string | null;
   readonly previousDeployId: number | null;

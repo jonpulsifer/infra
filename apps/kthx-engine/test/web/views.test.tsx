@@ -7,6 +7,7 @@ import type {
 } from '../../src/commands/views.ts';
 import { logos } from '../../src/web/client/logos/index.ts';
 import type { AppDeletionControls } from '../../src/web/components/delete-app.tsx';
+import { PhasePill } from '../../src/web/components/status.tsx';
 import { DeployDetail } from '../../src/web/views/apps/deploy-detail.tsx';
 import { AppList, appsEyebrow } from '../../src/web/views/apps/list.tsx';
 import {
@@ -24,6 +25,10 @@ import {
 import { Gate } from '../../src/web/views/auth/gate.tsx';
 import { CredentialSettingsView } from '../../src/web/views/auth/settings.tsx';
 import { DatastoreLedger } from '../../src/web/views/operations/datastores.tsx';
+import {
+  deployTone,
+  deployWord,
+} from '../../src/web/views/operations/deploys.tsx';
 import { Overview } from '../../src/web/views/operations/overview.tsx';
 import { RepositoryList } from '../../src/web/views/repos/list.tsx';
 import { TargetList } from '../../src/web/views/targets/list.tsx';
@@ -1664,5 +1669,39 @@ describe('the Apps list holds both kinds', () => {
       />,
     );
     expect(markup).not.toMatch(/spindrift/i);
+  });
+});
+
+describe('a release a newer one replaced', () => {
+  const replaced: DeployView = {
+    ...DEPLOY_SCENARIOS.live,
+    current: false,
+    superseded: true,
+    phaseWord: 'Superseded',
+    headline: 'Superseded by Deploy 43 on Metal',
+  };
+
+  test('says superseded rather than live, and names what replaced it', () => {
+    const markup = deploy(replaced);
+    expect(markup).toContain('Superseded');
+    expect(markup).toContain('replaced by a newer release');
+    expect(markup).not.toContain('current release');
+  });
+
+  test('the Ledger words a superseded release as neither live nor moving', () => {
+    expect(deployWord('LIVE', false, false)).toBe('superseded');
+    expect(deployTone('LIVE', false, false)).toBe('idle');
+    expect(deployWord('LIVE', false, true)).toBe('live');
+    expect(deployTone('LIVE', false, true)).toBe('success');
+  });
+
+  test('a Build that has finished does not read as still moving', () => {
+    const markup = renderToStaticMarkup(
+      <PhasePill phase="WAITING" moving={false}>
+        Built
+      </PhasePill>,
+    );
+    expect(markup).toContain('Built');
+    expect(markup).not.toContain('animate-pulse');
   });
 });

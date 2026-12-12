@@ -185,9 +185,35 @@ export const getAppWorkspace: Command<
     limit: 10,
   });
 
+  const desiredDeployByPair = new Map<string, number | null>();
+  for (const comp of app.components) {
+    for (const pair of comp.desiredTargets) {
+      desiredDeployByPair.set(
+        `${comp.id}@${pair.targetId}`,
+        pair.desiredDeployId,
+      );
+    }
+  }
+
+  const eventDeployIds = events
+    .map((ev) => ev.deployId)
+    .filter((id): id is number => id !== null);
+  const eventDeploys =
+    eventDeployIds.length === 0
+      ? []
+      : await context.db.query.deploys.findMany({
+          where: (deploys, { inArray }) => inArray(deploys.id, eventDeployIds),
+          columns: { id: true, componentId: true, targetId: true, phase: true },
+        });
+  const eventDeploysById = new Map(eventDeploys.map((row) => [row.id, row]));
+
   const activity: ActivityEntry[] = [];
   if (events.length > 0) {
     for (const ev of events) {
+      const release =
+        ev.deployId === null ? undefined : eventDeploysById.get(ev.deployId);
+      const superseded =
+        release !== undefined && isSuperseded(release, desiredDeployByPair);
       activity.push({
         kind: ev.attemptKind,
         title: checkpointTitle(
@@ -195,28 +221,40 @@ export const getAppWorkspace: Command<
           ev.phase,
           ev.deployId,
           ev.buildId,
+          superseded,
         ),
         detail: ev.resource ?? ev.reason ?? '',
         when: elapsedSince(ev.createdAt, now),
         status: ev.reason
           ? 'failed'
-          : ev.phase === 'LIVE' || ev.phase === 'SUCCEEDED'
-            ? 'ok'
-            : 'info',
+          : superseded
+            ? 'info'
+            : ev.phase === 'LIVE' || ev.phase === 'SUCCEEDED'
+              ? 'ok'
+              : 'info',
         deployId: ev.deployId,
         buildId: ev.buildId,
       });
     }
   } else if (latestDeploy) {
+    const superseded = isSuperseded(latestDeploy, desiredDeployByPair);
     activity.push({
       kind: 'deploy',
-      title: `Deploy ${latestDeploy.id} ${latestDeploy.faultyAt ? 'faulty' : latestDeploy.phase.toLowerCase()}`,
+      title: `Deploy ${latestDeploy.id} ${
+        latestDeploy.faultyAt
+          ? 'faulty'
+          : superseded
+            ? 'superseded'
+            : latestDeploy.phase.toLowerCase()
+      }`,
       detail: latestDeploy.detail ?? `Target: ${targetRowLabel(latestTarget)}`,
       when: elapsedSince(latestDeploy.createdAt, now),
       status: latestDeploy.faultyAt
         ? 'failed'
         : latestDeploy.phase === 'LIVE'
-          ? 'ok'
+          ? superseded
+            ? 'info'
+            : 'ok'
           : latestDeploy.phase === 'FAILED'
             ? 'failed'
             : 'info',
@@ -568,15 +606,33 @@ async function executionsOf(
   };
 }
 
+function isSuperseded(
+  release: {
+    readonly id: number;
+    readonly componentId: string;
+    readonly targetId: string;
+    readonly phase: string;
+  },
+  desiredDeployByPair: ReadonlyMap<string, number | null>,
+): boolean {
+  if (release.phase !== 'LIVE') return false;
+  const desired =
+    desiredDeployByPair.get(`${release.componentId}@${release.targetId}`) ??
+    null;
+  return desired !== null && desired !== release.id;
+}
+
 function checkpointTitle(
   kind: 'build' | 'deploy',
   phase: string | null,
   deployId: number | null,
   buildId: number | null,
+  superseded = false,
 ): string {
   const id = kind === 'deploy' ? deployId : buildId;
   const noun = kind === 'deploy' ? 'Deploy' : 'Build';
   const subject = id === null ? noun : `${noun} ${id}`;
+  if (superseded) return `${subject} superseded`;
   return phase ? `${subject} ${phase.toLowerCase()}` : subject;
 }
 
