@@ -352,27 +352,34 @@ function AppSidebarContents({
   return (
     <>
       <SidebarHeader>
-        {!inMobileSheet && <SidebarTrigger />}
-        <button
-          type="button"
-          aria-label={`${PRODUCT_NAME} home`}
-          onClick={() => navigateAndClose('/mate')}
+        <div
           className={cn(
-            'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
-            collapsed && 'justify-center px-0',
+            'flex items-center gap-2',
+            collapsed && 'flex-col gap-1.5',
           )}
         >
-          {collapsed ? (
-            <span className="font-mono text-sm font-bold text-sidebar-foreground">
-              k_
-            </span>
-          ) : (
-            <Wordmark
-              setting="rail"
-              className="truncate text-sidebar-foreground"
-            />
-          )}
-        </button>
+          {!inMobileSheet && <SidebarTrigger />}
+          <button
+            type="button"
+            aria-label={`${PRODUCT_NAME} home`}
+            onClick={() => navigateAndClose('/mate')}
+            className={cn(
+              'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
+              collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
+            )}
+          >
+            {collapsed ? (
+              <span className="font-mono text-sm font-bold text-sidebar-foreground">
+                k_
+              </span>
+            ) : (
+              <Wordmark
+                setting="rail"
+                className="truncate text-sidebar-foreground"
+              />
+            )}
+          </button>
+        </div>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton

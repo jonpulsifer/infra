@@ -570,6 +570,17 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         )[0];
 
       expect(aside()?.getAttribute('data-state')).toBe('expanded');
+
+      const header = findNodes(
+        host,
+        (n) => n.getAttribute('data-slot') === 'sidebar-header',
+      )[0];
+      const brandRow = header?.childNodes.find(
+        (child) => findNodes(child, (n) => n === trigger()).length > 0,
+      );
+      expect(brandRow?.textContent).toContain('kthx');
+      expect(brandRow?.textContent).not.toContain('New chat');
+
       await act(async () => {
         (reactProps(trigger()!).onClick as () => void)?.();
       });
