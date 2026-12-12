@@ -3,9 +3,11 @@ import { cn } from '../ui/utils.ts';
 
 export function Wordmark({
   setting,
+  word = WORDMARK,
   className,
 }: {
   readonly setting: 'rail' | 'hero';
+  readonly word?: string;
   readonly className?: string;
 }) {
   return (
@@ -17,7 +19,7 @@ export function Wordmark({
         className,
       )}
     >
-      {WORDMARK}
+      {word}
       <span aria-hidden="true" className="text-brand">
         _
       </span>
