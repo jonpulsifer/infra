@@ -105,7 +105,7 @@ export function McpPage({
             <KeyRound aria-hidden="true" />
             Mint a token in Settings › Identity
           </Button>
-          <span className="text-caption text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             A token shows once. Revoke it there too.
           </span>
         </div>
@@ -128,16 +128,14 @@ export function McpPage({
               label="the site add command"
               text={addCommand('kthx-<site>', siteUrl, 'SITE_TOKEN')}
             />
-            <dl className="divide-y divide-border-soft overflow-hidden rounded-sm border border-border">
+            <dl className="divide-y divide-border overflow-hidden rounded-sm border border-border">
               {SITE_MCP_TOOLS.map(({ name, does }) => (
                 <div
                   key={name}
                   className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
                 >
-                  <dt className="font-mono text-body text-foreground">
-                    {name}
-                  </dt>
-                  <dd className="text-body text-muted-foreground">{does}</dd>
+                  <dt className="font-mono text-sm text-foreground">{name}</dt>
+                  <dd className="text-sm text-muted-foreground">{does}</dd>
                 </div>
               ))}
             </dl>

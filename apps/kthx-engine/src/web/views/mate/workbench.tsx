@@ -427,7 +427,7 @@ export function ArtifactWorkbench({
       aria-label="Artifact workbench"
       className="flex h-full min-h-0 flex-col bg-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {artifacts.length > 1 ? (
             <OptionSelector
@@ -632,7 +632,7 @@ export function ArtifactWorkbench({
               disabled={saving}
               aria-label="Delete artifact"
               onClick={() => setConfirmDelete(true)}
-              className="h-7 px-2 text-destructive hover:bg-destructive-soft"
+              className="h-7 px-2 text-destructive hover:bg-destructive/10"
             >
               <Trash2 aria-hidden="true" className="size-3.5" />
             </Button>
@@ -666,7 +666,7 @@ export function ArtifactWorkbench({
       {statusError && (
         <div
           role="alert"
-          className="border-b border-destructive/40 bg-destructive-soft px-3 py-1.5 text-xs text-destructive"
+          className="border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
         >
           {statusError}
         </div>
@@ -775,7 +775,7 @@ export function ArtifactWorkbench({
                 )}
               </div>
 
-              <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-terminal text-terminal-ink">
+              <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
                 {currentFile ? (
                   <CodeBlock
                     code={
@@ -798,7 +798,7 @@ export function ArtifactWorkbench({
                           size="sm"
                           variant="ghost"
                           onClick={() => downloadFile(currentFile)}
-                          className="h-6 px-2 text-xs text-terminal-ink"
+                          className="h-6 px-2 text-xs text-foreground"
                         >
                           <Download aria-hidden="true" className="size-3" />
                           Download
@@ -952,7 +952,7 @@ export function ArtifactWorkbench({
                   consoleErrors.map((err) => (
                     <div
                       key={err.id}
-                      className="rounded-sm border border-destructive/40 bg-destructive-soft p-2.5 text-xs"
+                      className="rounded-sm border border-destructive/40 bg-destructive/10 p-2.5 text-xs"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-mono font-medium text-destructive">

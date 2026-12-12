@@ -628,16 +628,45 @@ test('collapses phase history into one trace and only shows transcript JSON on r
       />,
     );
   const normal = render(false);
-  const summary = normal.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1];
-  expect(summary).toContain('Tool activity');
-  expect(summary).toContain('1 of 3 done');
-  expect(summary).toContain('1 error');
-  expect(summary).toContain('1 unknown');
+  const trigger = normal.match(
+    /<button[^>]*data-slot="trace-collapsible-trigger"[^>]*>(.*?)<\/button>/s,
+  )?.[1];
+  expect(trigger).toContain('Tool activity');
+  expect(trigger).toContain('1 of 3 done');
+  expect(trigger).toContain('1 error');
+  expect(trigger).toContain('1 unknown');
   expect(normal).toContain('Outcome unknown');
   expect(normal.match(/Failure details/g)).toHaveLength(1);
   expect(normal).toContain('File moved');
   expect(normal).not.toContain('agent.toolcall');
   expect(render(true)).toContain('agent.toolcall');
+});
+
+test('anchors user turns and wraps long notices', () => {
+  const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        messages: [
+          { ...base, role: 'user', id: 'u', text: 'hi', outcome: null },
+          { ...base, role: 'assistant', id: 'a', text: 'yo', outcome: null },
+          {
+            ...base,
+            role: 'notice',
+            id: 'n',
+            text: 'a long wake notice',
+            outcome: null,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(markup).toContain('data-scroll-anchor="true"');
+  expect(markup).toContain('data-scroll-anchor="false"');
+  expect(markup).toContain('[overflow-wrap:anywhere]');
 });
 
 test('combines a failed turn and its diagnostic into one retry confirmation', () => {

@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:c6f0ce4912ee98a0d1caf0391ebb6faa5e5275d74d0cef58ca4731ce81123aaf
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:ef6e66a01f7973da2c69b362386c1d9e9339e55bb7ee2f0c240f0da0a2587862
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -103,12 +103,12 @@ spec:
               value: "30"
             - name: MATE_MAX_TURNS_PER_DAY
               value: "400"
-            - name: MATE_MAX_CONCURRENT
-              value: "6"
             - name: MATE_SANDBOX_NODE_LABEL
               value: lolwtf.ca/sandbox=true
-            - name: MATE_MAX_SANDBOXES
-              value: "4"
+            - name: MATE_SANDBOX_RUNTIME_CLASSES
+              value: kata-clh
+            - name: MATE_CHECKOUT_MIRROR
+              value: git://mate-git-mirror.mate.svc.cluster.local/infra.git
             - name: MATE_SPARES
               value: "1"
             - name: MATE_PORT

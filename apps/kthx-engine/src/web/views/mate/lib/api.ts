@@ -11,6 +11,7 @@ import type {
   Me,
   Message,
   PersonSummary,
+  SandboxInventoryItem,
   SiteFileItem,
   SiteUploadItem,
   SpaceId,
@@ -85,6 +86,8 @@ export const api = {
     }),
 
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
+  sandboxInventory: () =>
+    call<{ sandboxes: SandboxInventoryItem[] }>('/api/mate/admin/sandboxes'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (
       await call<{ codex: CodexSnapshot }>(
@@ -253,6 +256,7 @@ export const api = {
       text: string;
       attachments?: Attachment[];
       image?: UploadImage;
+      model?: string;
       kind?: 'prompt' | 'note';
     },
   ): Promise<Message | null> =>

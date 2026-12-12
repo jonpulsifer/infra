@@ -100,8 +100,7 @@ describe('the SDK', () => {
       getInstruments().modelUsage(
         'opencode-go/deepseek-v4.1-flash',
         'operator',
-        100,
-        10,
+        { input: 40, cacheRead: 50, cacheWrite: 10, output: 10 },
       );
       getInstruments().primaryFailed('transient');
       getInstruments().primaryUp(false);

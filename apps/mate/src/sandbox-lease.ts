@@ -1,3 +1,4 @@
+import type { Usage } from '@repo/mate-hands/protocol';
 import type { Clock, Handle } from './clock.ts';
 import {
   type Credentials,
@@ -19,6 +20,7 @@ import {
   type HandsDropReason,
   type HandsInstruments,
   type LeaseEvent,
+  type MintStep,
   type OnMintStep,
   type SandboxSource,
   type ThreadHands,
@@ -31,13 +33,20 @@ import {
 import { type Log, plain } from './log.ts';
 import { LANES, type Lane, laneOf, type Profile } from './profiles.ts';
 import type { ThreadRef } from './surface.ts';
+import {
+  type MintSteps,
+  type SandboxMeter,
+  usageBetween,
+} from './turn-meter.ts';
 
 export const PREEMPT_IDLE_MS = 300_000;
 export const MAX_ACQUIRES_PER_TURN = 2;
+export const STATS_TIMEOUT_MS = 2_000;
 
 export interface SandboxHandle extends HandsTarget {
   readonly podUid: string | null;
   readonly source: SandboxSource;
+  readonly shape?: string | null;
 }
 
 interface Holder {
@@ -58,7 +67,7 @@ interface Waiter {
 }
 
 export interface SlotsOptions {
-  readonly capacity: number;
+  capacity(): number | null;
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics?: HandsInstruments;
@@ -154,8 +163,13 @@ export class SandboxSlots {
     this.pump();
   }
 
+  recheck(): void {
+    this.pump();
+  }
+
   private free(): boolean {
-    return this.holders.size < this.opts.capacity;
+    const cap = this.opts.capacity();
+    return cap === null || this.holders.size < cap;
   }
 
   private hold(key: string, lane: Lane): void {
@@ -394,6 +408,8 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
   private announced = false;
   private source: SandboxSource | null = null;
   private minting: { source: SandboxSource; mintMs: number } | null = null;
+  private mint: { mintMs: number; mintSteps: MintSteps } | null = null;
+  private before: Usage | null = null;
   private terminal: Promise<TurnLeaseSummary> | null = null;
   private busy: (() => void) | null;
   private readonly creds: TurnCredentials;
@@ -509,6 +525,8 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
       if (this.closed) return new LeaseFailure(TURN_OVER);
       await this.stamp(target, client);
       if (this.closed) return new LeaseFailure(TURN_OVER);
+      if (!this.announced) this.before ??= await this.sample(client);
+      if (this.closed) return new LeaseFailure(TURN_OVER);
       this.state = 'ready';
       if (!this.announced) {
         this.announced = true;
@@ -550,19 +568,31 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     if (this.closed) return new LeaseFailure(TURN_OVER);
     this.markBusy();
     const started = deps.clock.now();
+    const steps: MintSteps = {};
+    let step: MintStep | null = null;
+    let stepAt = started;
+    const mark = (next: MintStep | null) => {
+      const now = deps.clock.now();
+      if (step) steps[step] = (steps[step] ?? 0) + now - stepAt;
+      step = next;
+      stepAt = now;
+    };
     let handle: SandboxHandle;
     try {
-      handle = await thread.acquire((step) =>
-        this.emit({ kind: 'step', step }),
-      );
+      handle = await thread.acquire((next) => {
+        mark(next);
+        this.emit({ kind: 'step', step: next });
+      });
     } catch (error) {
       deps.metrics?.minted('mint-failed');
       return this.fail(`could not start a sandbox: ${plain(error)}`);
     }
+    mark(null);
     const minted = {
       source: handle.source,
       mintMs: deps.clock.now() - started,
     };
+    this.mint = { mintMs: minted.mintMs, mintSteps: steps };
     if (this.closed) {
       deps.metrics?.minted('ok', minted);
       return new LeaseFailure(TURN_OVER);
@@ -600,6 +630,8 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     this.link = null;
     this.stampedPod = null;
     this.announced = false;
+    this.before = null;
+    this.mint = null;
     this.state = 'idle';
     void link?.close();
     thread.gone(target.sandbox);
@@ -642,6 +674,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
       await within(deps.clock, this.stamping, STAMP_TIMEOUT_MS);
     }
     const { target, link } = this;
+    const usage = await this.usage(link?.current() ?? null);
     if (target) await this.creds.retire(target, link?.current() ?? null);
     await this.creds.revoke();
     await link?.close();
@@ -653,7 +686,30 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
         }),
       );
     }
-    return this.settle();
+    return this.settle(usage);
+  }
+
+  private async sample(client: HandsClient | null): Promise<Usage | null> {
+    if (!client) return null;
+    const { clock } = this.deps;
+    let timer: Handle | null = null;
+    const expired = new Promise<null>((resolve) => {
+      timer = clock.after(STATS_TIMEOUT_MS, () => resolve(null));
+    });
+    try {
+      return await Promise.race([
+        client.call('stats', {}).catch(() => null),
+        expired,
+      ]);
+    } finally {
+      if (timer) clock.cancel(timer);
+    }
+  }
+
+  private async usage(client: HandsClient | null) {
+    if (!this.before) return null;
+    const after = await this.sample(client);
+    return after ? usageBetween(this.before, after) : null;
   }
 
   private async giveUp(): Promise<TurnLeaseSummary> {
@@ -668,12 +724,20 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     return this.settle();
   }
 
-  private settle(): TurnLeaseSummary {
-    const { deps, thread } = this;
+  private settle(usage: SandboxMeter['usage'] = null): TurnLeaseSummary {
+    const { deps, thread, target, mint } = this;
     const summary: TurnLeaseSummary = {
       source: this.summarySource(),
-      sandbox: this.target?.sandbox ?? null,
+      sandbox: target?.sandbox ?? null,
       stamped: this.creds.stamped,
+      meter: target
+        ? {
+            shape: target.shape ?? null,
+            mintMs: mint?.mintMs ?? null,
+            mintSteps: mint?.mintSteps ?? {},
+            usage,
+          }
+        : null,
     };
     deps.metrics?.turnSandbox(summary.source);
     this.busy?.();

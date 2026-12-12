@@ -48,11 +48,9 @@ export function PageHeader({
       <div className="min-w-0">
         {breadcrumb}
         {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
-        <h1 className="mt-1 text-display font-semibold tracking-display">
-          {title}
-        </h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-2xl text-ui leading-6 text-muted-foreground">
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
             {description}
           </p>
         ) : null}

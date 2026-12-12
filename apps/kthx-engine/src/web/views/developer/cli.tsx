@@ -101,14 +101,14 @@ export function CliPage({
       </Section>
 
       <Section title="Commands">
-        <dl className="divide-y divide-border-soft overflow-hidden rounded-sm border border-border">
+        <dl className="divide-y divide-border overflow-hidden rounded-sm border border-border">
           {CLI_VERBS.map(({ usage, does }) => (
             <div
               key={usage}
               className="grid gap-1 px-4 py-3 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4"
             >
-              <dt className="font-mono text-body text-foreground">{usage}</dt>
-              <dd className="text-body text-muted-foreground">{does}</dd>
+              <dt className="font-mono text-sm text-foreground">{usage}</dt>
+              <dd className="text-sm text-muted-foreground">{does}</dd>
             </div>
           ))}
         </dl>

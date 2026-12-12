@@ -232,7 +232,10 @@ function Body({ state }: { state: AppDeletion }) {
             </p>
             <ul className="mt-1.5 flex flex-col gap-1">
               {state.retainedWorkloads.map((workload) => (
-                <li key={workload} className="font-mono text-xs text-subtle">
+                <li
+                  key={workload}
+                  className="font-mono text-xs text-muted-foreground"
+                >
                   {workload}
                 </li>
               ))}
@@ -247,7 +250,10 @@ function Body({ state }: { state: AppDeletion }) {
             </p>
             <ul className="mt-1.5 flex flex-col gap-1">
               {state.retainedSecrets.map((secret) => (
-                <li key={secret} className="font-mono text-xs text-subtle">
+                <li
+                  key={secret}
+                  className="font-mono text-xs text-muted-foreground"
+                >
                   {secret}
                 </li>
               ))}
@@ -313,7 +319,7 @@ function Stranded({ stranded }: { stranded: readonly StrandedWorkload[] }) {
             <span className="font-semibold">{workload.component}</span>
             <span className="text-muted-foreground">on {workload.target}</span>
             {workload.url ? (
-              <span className="text-subtle">{workload.url}</span>
+              <span className="text-muted-foreground">{workload.url}</span>
             ) : null}
           </li>
         ))}

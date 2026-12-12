@@ -32,7 +32,7 @@ export function Row({
 }) {
   const showing = open === true && children !== undefined;
   return (
-    <div className="border-b border-border-soft last:border-b-0">
+    <div className="border-b border-border last:border-b-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
         <span className="w-[84px] shrink-0 text-xs text-muted-foreground">
           {label}
@@ -64,7 +64,7 @@ export function Row({
         ))}
       </div>
       {showing ? (
-        <div className="border-t border-border-soft bg-secondary/40 px-4 py-4">
+        <div className="border-t border-border bg-secondary/40 px-4 py-4">
           {children}
         </div>
       ) : null}
@@ -74,7 +74,7 @@ export function Row({
 
 function Blocked({ blocker }: { blocker: Blocker }) {
   return (
-    <div className="mt-1 flex w-full items-start gap-2.5 rounded-md border border-destructive bg-destructive-soft px-3 py-2.5">
+    <div className="mt-1 flex w-full items-start gap-2.5 rounded-md border border-destructive bg-destructive/10 px-3 py-2.5">
       <AlertTriangle
         aria-hidden="true"
         className="mt-0.5 size-4 shrink-0 text-destructive"
@@ -83,7 +83,7 @@ function Blocked({ blocker }: { blocker: Blocker }) {
         <p className="text-sm font-semibold text-destructive">
           {blocker.title}
         </p>
-        <p className="text-xs text-subtle">{blocker.remediation}</p>
+        <p className="text-xs text-muted-foreground">{blocker.remediation}</p>
       </div>
     </div>
   );
@@ -187,7 +187,7 @@ export function VesselNote({
   ready: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-border-soft pt-3 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
       <span>
         Runs in <span className="font-mono text-foreground">{name}</span>.{' '}
         {note}

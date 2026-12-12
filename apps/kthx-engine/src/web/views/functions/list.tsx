@@ -39,7 +39,7 @@ const COLUMNS: readonly Column<FunctionListItem>[] = [
           target="_blank"
           rel="noreferrer noopener"
           onClick={(event) => event.stopPropagation()}
-          className="truncate font-mono text-body text-primary underline-offset-2 hover:underline"
+          className="truncate font-mono text-sm text-primary underline-offset-2 hover:underline"
         >
           {fn.url}
         </a>
@@ -69,7 +69,7 @@ const COLUMNS: readonly Column<FunctionListItem>[] = [
     width: '2.5rem',
     cell: (fn) =>
       fn.error ? (
-        <span className="text-warning" title={fn.error}>
+        <span className="text-amber-600 dark:text-amber-400" title={fn.error}>
           <Dot />
         </span>
       ) : null,

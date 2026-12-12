@@ -149,39 +149,39 @@ function RowCells({
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-2">
           <Badge className="normal-case">{kind}</Badge>
-          <span className="truncate font-mono text-ui font-semibold tracking-tight">
+          <span className="truncate font-mono text-sm font-semibold tracking-tight">
             {name}
           </span>
         </span>
         {subtitle === null ? null : (
-          <span className="truncate font-mono text-caption text-muted-foreground">
+          <span className="truncate font-mono text-xs text-muted-foreground">
             {subtitle}
           </span>
         )}
       </span>
 
-      <span className="flex items-center gap-2 justify-self-end text-body lg:justify-self-start">
+      <span className="flex items-center gap-2 justify-self-end text-sm lg:justify-self-start">
         {dot}
         {status}
       </span>
 
-      <span className="col-span-2 truncate font-mono text-caption text-muted-foreground lg:hidden">
+      <span className="col-span-2 truncate font-mono text-xs text-muted-foreground lg:hidden">
         {deployment} · {domain}
       </span>
 
       <span
-        className="hidden truncate font-mono text-body text-muted-foreground lg:block"
+        className="hidden truncate font-mono text-sm text-muted-foreground lg:block"
         title={deployment}
       >
         {deployment}
       </span>
       <span
-        className="hidden truncate font-mono text-body text-subtle lg:block"
+        className="hidden truncate font-mono text-sm text-muted-foreground lg:block"
         title={domain}
       >
         {domain}
       </span>
-      <span className="hidden truncate text-right text-body text-muted-foreground lg:block">
+      <span className="hidden truncate text-right text-sm text-muted-foreground lg:block">
         {at ? <Timestamp at={at} when={when} /> : '—'}
       </span>
     </>
@@ -189,7 +189,7 @@ function RowCells({
 }
 
 const ROW =
-  'flex items-stretch border-b border-border-soft last:border-b-0 hover:bg-secondary/60';
+  'flex items-stretch border-b border-border last:border-b-0 hover:bg-secondary/60';
 const ROW_BUTTON =
   'grid min-w-0 flex-1 items-center gap-x-4 gap-y-1 px-4 py-3 text-left';
 
@@ -280,7 +280,7 @@ function SitesFooter({
   return (
     <>
       {loadError ? (
-        <p className="text-body text-destructive">{loadError}</p>
+        <p className="text-sm text-destructive">{loadError}</p>
       ) : null}
       {view.next !== null ? (
         <div className="flex justify-center">
@@ -289,7 +289,7 @@ function SitesFooter({
           </Button>
         </div>
       ) : (
-        <p className="text-center text-caption text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           Every site loaded.
         </p>
       )}
@@ -311,7 +311,7 @@ export function ActivityAside({
   let body: ReactNode;
   if (failure !== null) {
     body = (
-      <p className="px-4 py-3 text-caption text-muted-foreground">
+      <p className="px-4 py-3 text-xs text-muted-foreground">
         Activity could not be read: {failure}
       </p>
     );
@@ -319,7 +319,7 @@ export function ActivityAside({
     body = <SkeletonRows rows={3} />;
   } else if (entries.length === 0) {
     body = (
-      <p className="px-4 py-3 text-caption text-muted-foreground">
+      <p className="px-4 py-3 text-xs text-muted-foreground">
         No Build or Deploy yet.
       </p>
     );
@@ -327,24 +327,21 @@ export function ActivityAside({
     body = (
       <ol>
         {entries.slice(0, ACTIVITY_ROWS).map((entry) => (
-          <li
-            key={entry.id}
-            className="border-b border-border-soft last:border-b-0"
-          >
+          <li key={entry.id} className="border-b border-border last:border-b-0">
             <button
               type="button"
               onClick={() => onNavigate(entry.path)}
               className="flex w-full min-w-0 flex-col gap-1 px-4 py-2.5 text-left hover:bg-secondary/60"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-mono text-body font-semibold tracking-tight">
+                <span className="truncate font-mono text-sm font-semibold tracking-tight">
                   {entry.title}
                 </span>
                 <Badge tone={entry.tone} className="ml-auto shrink-0">
                   {entry.status}
                 </Badge>
               </span>
-              <span className="flex min-w-0 items-baseline gap-2 text-caption text-muted-foreground">
+              <span className="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
                 <span className="truncate" title={entry.detail}>
                   {entry.detail}
                 </span>
@@ -365,14 +362,14 @@ export function ActivityAside({
       aria-label="Activity"
       className="flex min-w-0 flex-col self-start overflow-hidden rounded-sm border border-border bg-card"
     >
-      <div className="flex items-center gap-3 border-b border-border-soft bg-secondary/60 px-4 py-2">
-        <h2 className="font-mono text-micro font-bold uppercase tracking-eyebrow text-muted-foreground">
+      <div className="flex items-center gap-3 border-b border-border bg-secondary/60 px-4 py-2">
+        <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
           Activity
         </h2>
         <button
           type="button"
           onClick={() => onNavigate('/deploys')}
-          className="ml-auto text-caption text-muted-foreground hover:text-foreground"
+          className="ml-auto text-xs text-muted-foreground hover:text-foreground"
         >
           View all
         </button>
@@ -470,7 +467,7 @@ export function AppList({
           {view.sites.state === 'unreadable' ? (
             <p
               role="status"
-              className="rounded-sm border border-border bg-card px-4 py-3 text-body text-muted-foreground"
+              className="rounded-sm border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
             >
               kthx sites are missing from this list: {view.sites.reason}
             </p>
@@ -478,7 +475,7 @@ export function AppList({
 
           {rows.length === 0 ? (
             <div className="rounded-sm border border-border bg-card px-6 py-12 text-center">
-              <p className="text-body text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 No Apps yet. Create one to establish its first deployment
                 contract.
               </p>
@@ -504,7 +501,7 @@ export function AppList({
                   onChange={(event) => onFilter?.(event.target.value)}
                   placeholder={`Filter the ${rows.length} loaded Apps`}
                   aria-label="Filter the loaded Apps"
-                  className="w-full bg-transparent py-2 text-body outline-none placeholder:text-muted-foreground"
+                  className="w-full bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground"
                 />
                 {filter === '' ? <Kbd>/</Kbd> : null}
               </label>
@@ -512,12 +509,12 @@ export function AppList({
               <div className="overflow-hidden rounded-sm border border-border bg-card">
                 <div
                   aria-hidden="true"
-                  className="hidden border-b border-border-soft bg-secondary/60 lg:flex"
+                  className="hidden border-b border-border bg-secondary/60 lg:flex"
                 >
                   <div
                     className={cn(
                       'grid flex-1 gap-x-4 px-4 py-2',
-                      'font-mono text-micro font-bold uppercase tracking-eyebrow text-muted-foreground',
+                      'font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground',
                       COLUMNS,
                     )}
                   >
@@ -533,7 +530,7 @@ export function AppList({
                 </div>
 
                 {shown.length === 0 ? (
-                  <p className="px-4 py-10 text-center text-body text-muted-foreground">
+                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                     No loaded App matches “{filter}”.
                   </p>
                 ) : (

@@ -37,10 +37,7 @@ export function Suggestion({
       variant={variant}
       size={size}
       onClick={() => onClick?.(suggestion)}
-      className={cn(
-        'h-auto rounded-full px-3.5 py-1.5 text-caption font-medium text-subtle shadow-xs hover:border-primary/60 hover:text-foreground',
-        className,
-      )}
+      className={cn('rounded-full', className)}
       {...props}
     >
       {children ?? suggestion}

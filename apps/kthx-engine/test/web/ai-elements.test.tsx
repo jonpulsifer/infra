@@ -16,7 +16,10 @@ import {
 } from '../../src/web/ui/ai-elements/code-block.tsx';
 import {
   Conversation,
+  ConversationContent,
   ConversationEmptyState,
+  ConversationItem,
+  ConversationScrollButton,
 } from '../../src/web/ui/ai-elements/conversation.tsx';
 import {
   Message,
@@ -89,6 +92,24 @@ import {
 } from '../../src/web/ui/ai-elements/tool.tsx';
 
 describe('shadcn AI Elements', () => {
+  test('Conversation anchors user turns as scroller items', () => {
+    const html = renderToStaticMarkup(
+      <Conversation>
+        <ConversationContent>
+          <ConversationItem messageId="u1" scrollAnchor>
+            hi
+          </ConversationItem>
+          <ConversationItem messageId="a1">hello</ConversationItem>
+        </ConversationContent>
+        <ConversationScrollButton />
+      </Conversation>,
+    );
+    expect(html).toContain('data-slot="conversation"');
+    expect(html).toContain('data-scroll-anchor="true"');
+    expect(html).toContain('data-scroll-anchor="false"');
+    expect(html).toContain('data-slot="message-scroller-button"');
+  });
+
   test('renders MessageResponse with code block header and leaves external markdown images as text', () => {
     const html = renderToStaticMarkup(
       <Message from="assistant">
@@ -268,6 +289,7 @@ describe('shadcn AI Elements', () => {
     );
 
     expect(html).toContain('data-slot="checkpoint"');
+    expect(html).toContain('data-slot="marker-content"');
     expect(html).toContain('Sandbox checkpoint');
     expect(html).toContain('aria-label="Model"');
     expect(html).toContain('claude-4');

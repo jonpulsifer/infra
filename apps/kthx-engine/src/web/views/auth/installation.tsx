@@ -201,7 +201,10 @@ export function InstallationSettingsView({
     >
       <div className="flex flex-col gap-1">
         <h2 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <Sliders aria-hidden="true" className="size-4 text-subtle" />
+          <Sliders
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
           Installation manifest
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -414,7 +417,10 @@ export function Outcome({ outcome }: { readonly outcome: SaveOutcome | null }) {
         role="alert"
         className="flex items-start gap-2 rounded-md border border-border bg-secondary p-3 text-sm text-foreground"
       >
-        <CircleAlert aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <CircleAlert
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <p className="font-medium">
             This installation cannot take that manifest.

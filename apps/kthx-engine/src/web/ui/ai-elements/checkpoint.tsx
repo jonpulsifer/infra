@@ -1,7 +1,7 @@
-import { Bookmark } from 'lucide-react';
+import { BookmarkIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { Button } from '../button.tsx';
-import { Separator } from '../separator.tsx';
+import { Marker, MarkerContent, MarkerIcon } from '../marker.tsx';
 import {
   Tooltip,
   TooltipContent,
@@ -16,19 +16,19 @@ export function Checkpoint({
   ...props
 }: ComponentProps<'div'>) {
   return (
-    <div
+    <Marker
+      variant="separator"
       data-slot="checkpoint"
       className={cn(
-        'flex w-full items-center gap-2.5 py-1 text-xs text-muted-foreground',
+        'min-w-0 py-1 text-xs before:min-w-4 after:min-w-4',
         className,
       )}
       {...props}
     >
-      <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 shadow-xs">
+      <MarkerContent className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1.5 group-data-[variant=separator]/marker:flex-initial">
         {children}
-      </div>
-      <Separator className="flex-1" />
-    </div>
+      </MarkerContent>
+    </Marker>
   );
 }
 
@@ -38,16 +38,13 @@ export function CheckpointIcon({
   ...props
 }: ComponentProps<'span'>) {
   return (
-    <span
+    <MarkerIcon
       data-slot="checkpoint-icon"
-      className={cn(
-        'inline-flex shrink-0 items-center text-muted-foreground',
-        className,
-      )}
+      className={cn('inline-flex items-center', className)}
       {...props}
     >
-      {children ?? <Bookmark aria-hidden="true" className="size-3.5" />}
-    </span>
+      {children ?? <BookmarkIcon aria-hidden="true" className="size-3.5" />}
+    </MarkerIcon>
   );
 }
 
@@ -67,7 +64,7 @@ export function CheckpointTrigger({
       type="button"
       variant={variant}
       size={size}
-      className={cn('h-6 rounded-full px-2 text-xs', className)}
+      className={className}
       {...props}
     >
       {children}
@@ -77,7 +74,7 @@ export function CheckpointTrigger({
   if (!tooltip) return trigger;
 
   return (
-    <TooltipProvider delayDuration={150}>
+    <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>{trigger}</TooltipTrigger>
         <TooltipContent>{tooltip}</TooltipContent>

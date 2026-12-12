@@ -179,7 +179,7 @@ export function DataTable<T>({
       data-slot="data-table"
       className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
     >
-      <table className="w-full border-collapse text-body">
+      <table className="w-full border-collapse text-sm">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-xs">
           <tr className="border-b border-border">
@@ -313,10 +313,10 @@ export function DataTable<T>({
                 }
                 onKeyDown={selectable ? onKeyDown : undefined}
                 className={cn(
-                  'border-b border-border-soft last:border-0',
+                  'border-b border-border last:border-0',
                   selectable &&
-                    'cursor-pointer focus-visible:-outline-offset-2 hover:bg-secondary/60',
-                  selected && 'bg-secondary',
+                    'cursor-pointer focus-visible:-outline-offset-2 hover:bg-muted/60',
+                  selected && 'bg-muted',
                 )}
               >
                 {cells(row)}

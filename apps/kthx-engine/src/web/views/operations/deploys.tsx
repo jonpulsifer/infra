@@ -91,7 +91,7 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
             </Badge>
           ) : null}
         </div>
-        <div className="truncate font-mono text-caption text-muted-foreground">
+        <div className="truncate font-mono text-xs text-muted-foreground">
           {deploy.component}
         </div>
       </div>
@@ -103,7 +103,7 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
     sortable: true,
     sortValue: (deploy) => deploy.target,
     cell: (deploy) => (
-      <span className="inline-flex items-center rounded-md border border-border-soft bg-secondary/45 px-2 py-0.5 text-caption text-foreground">
+      <span className="inline-flex items-center rounded-md border border-border bg-secondary/45 px-2 py-0.5 text-xs text-foreground">
         {deploy.target}
       </span>
     ),
@@ -122,7 +122,7 @@ const COLUMNS: readonly Column<DeployLedgerItem>[] = [
     cell: (deploy) => (
       <div className="min-w-0 max-w-xs">
         {deploy.commitMessage ? (
-          <p className="truncate text-body font-medium text-foreground">
+          <p className="truncate text-sm font-medium text-foreground">
             {deploy.commitMessage}
           </p>
         ) : null}
@@ -242,7 +242,7 @@ export function DeployLedger({
             >
               <CheckCircle2
                 aria-hidden="true"
-                className="size-3.5 shrink-0 text-success"
+                className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
               />
               <span className="font-medium text-foreground">
                 {deploy.app}/{deploy.component}
@@ -288,11 +288,11 @@ export function DeployLedger({
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
                 <Eyebrow>Deploy / #{deploy.id}</Eyebrow>
-                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">
                   {deploy.app} / {deploy.component} on {deploy.target}
                 </h2>
                 {deploy.commitMessage ? (
-                  <p className="mt-1 text-body text-muted-foreground">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {deploy.commitMessage}
                   </p>
                 ) : null}
@@ -307,7 +307,7 @@ export function DeployLedger({
                 <Timestamp
                   at={deploy.at}
                   when={deploy.when}
-                  className="text-caption text-muted-foreground"
+                  className="text-xs text-muted-foreground"
                 />
               </div>
             </div>
@@ -332,7 +332,7 @@ export function DeployLedger({
               </Alert>
             ) : null}
 
-            <p className="mt-4 text-body leading-6 text-subtle">
+            <p className="mt-4 text-sm leading-6 text-muted-foreground">
               Placing Build {deploy.buildId} on {deploy.target}. This attempt
               was requested by {deploy.requestedBy ?? 'an automatic sync'} at
               commit <Ref value={deploy.commit} kind="commit" />.
@@ -394,7 +394,7 @@ export function DeployLedger({
       />
 
       {hasMore && onLoadMore ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-body text-muted-foreground shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-xs">
           <span>
             {loadError ? (
               <span className="text-destructive">{loadError}</span>
@@ -524,7 +524,7 @@ function DeployEvidence({ deployId }: { readonly deployId: number }) {
           <SkeletonRows rows={4} />
         </div>
       ) : state.type === 'error' ? (
-        <p className="mt-2 text-body text-destructive">{state.message}</p>
+        <p className="mt-2 text-sm text-destructive">{state.message}</p>
       ) : (
         <EvidenceResults
           title="Observed evidence"

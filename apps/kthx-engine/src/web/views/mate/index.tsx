@@ -29,6 +29,7 @@ import { usePoll } from '../../poll.ts';
 import {
   Conversation,
   ConversationContent,
+  ConversationItem,
   ConversationScrollButton,
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
@@ -135,7 +136,7 @@ export function MateScreen({
 
   if (load.kind === 'loading') {
     return (
-      <div className="flex h-[calc(100dvh-3rem)] items-center justify-center p-6 text-sm text-muted-foreground">
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
         Loading chat…
       </div>
     );
@@ -206,6 +207,7 @@ function MateWorkspace({
       ? initialProfile
       : me.person.profile,
   );
+  const [replyChoice, setReplyChoice] = useState({ thread: '', model: '' });
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [voice, setVoice] = useState(() => me.defaultVoice ?? '');
@@ -231,7 +233,6 @@ function MateWorkspace({
   const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
 
   const drafts = useMemo(() => new Drafts(me.person.id), [me.person.id]);
 
@@ -376,17 +377,13 @@ function MateWorkspace({
     (message) => message.role === 'assistant' && message.text.trim(),
   );
 
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [view.messages.length, view.turn?.text, threadId]);
-
   const selectedModel =
     model && me.models?.includes(model)
       ? model
       : (me.profileModels?.[profile] ?? me.models?.[0] ?? '');
 
+  const replyModel =
+    replyChoice.thread === current?.id ? replyChoice.model : undefined;
   const efforts = me.modelEfforts?.[selectedModel] ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : '';
 
@@ -462,6 +459,9 @@ function MateWorkspace({
         if (!running && !isNote) awaiting(true);
         const sent = await api.send(current.id, {
           ...body,
+          ...(!isNote && !current.source && replyModel
+            ? { model: replyModel }
+            : {}),
           ...(isNote ? { kind: 'note' as const } : {}),
         });
         if (sent) add(sent);
@@ -483,6 +483,7 @@ function MateWorkspace({
       current,
       profile,
       selectedModel,
+      replyModel,
       selectedEffort,
       targetSpace,
       effectiveSendKind,
@@ -599,7 +600,7 @@ function MateWorkspace({
     fallback: me.fallback,
   };
   return (
-    <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
+    <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         {discordVoice.inCall && (
           <div
@@ -623,7 +624,7 @@ function MateWorkspace({
           </div>
         )}
         {current ? (
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
+          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
@@ -741,11 +742,11 @@ function MateWorkspace({
         ) : null}
 
         {current && (
-          <div className="flex shrink-0 items-center justify-center border-b border-border bg-secondary/40 px-3 py-1.5 lg:hidden">
+          <div className="flex shrink-0 items-center justify-center border-b border-border px-3 py-1.5 lg:hidden">
             <div
               role="tablist"
               aria-label="Mobile view switcher"
-              className="inline-flex rounded-sm border border-border bg-background p-0.5"
+              className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
             >
               <button
                 type="button"
@@ -753,10 +754,10 @@ function MateWorkspace({
                 aria-selected={mobilePane === 'chat'}
                 onClick={() => setMobilePane('chat')}
                 className={cn(
-                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                   mobilePane === 'chat'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground',
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Chat
@@ -770,10 +771,10 @@ function MateWorkspace({
                   setMobilePane('preview');
                 }}
                 className={cn(
-                  'rounded-sm px-3 py-1 text-xs font-medium',
+                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                   mobilePane === 'preview'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground',
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Workbench
@@ -783,7 +784,7 @@ function MateWorkspace({
         )}
 
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/70 px-4 py-2 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
               <Dot pulse className="text-status-live" />
               <span className="font-medium text-foreground">
@@ -796,22 +797,20 @@ function MateWorkspace({
               {canDrive && me.person.voice && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   onClick={() => startCall('talk')}
-                  className="h-7 px-2.5 text-xs"
                 >
-                  <Phone aria-hidden="true" className="size-3" />
+                  <Phone aria-hidden="true" />
                   Join call
                 </Button>
               )}
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 variant="outline"
                 onClick={() => startCall('listen')}
-                className="h-7 px-2.5 text-xs"
               >
-                <Headphones aria-hidden="true" className="size-3" />
+                <Headphones aria-hidden="true" />
                 Listen in
               </Button>
             </div>
@@ -868,7 +867,7 @@ function MateWorkspace({
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-caption text-muted-foreground">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
                     <UsageDot usage={usage} />
                     <span>
@@ -969,12 +968,11 @@ function MateWorkspace({
                         )}
                         <Button
                           type="button"
-                          size="sm"
+                          size="xs"
                           variant="outline"
                           onClick={() => startCall('talk')}
-                          className="h-7 rounded-full px-2.5 text-xs"
                         >
-                          <Phone aria-hidden="true" className="size-3" />
+                          <Phone aria-hidden="true" />
                           Call
                         </Button>
                       </div>
@@ -993,54 +991,50 @@ function MateWorkspace({
                         ? `Start a session in #${targetSpace}…`
                         : 'Ask anything…'
                     }
-                    toolbarLeft={
-                      (me.models?.length ?? 0) > 0 ? (
-                        <>
-                          <OptionSelector
-                            label="Model"
-                            searchable
-                            className="h-6 px-1.5 text-xs"
-                            value={selectedModel}
-                            icon={
-                              <Cpu
-                                aria-hidden="true"
-                                className="size-3.5 text-muted-foreground"
-                              />
-                            }
-                            options={
-                              me.models?.map((m) => ({
-                                value: m,
-                                label: m.slice(m.indexOf('/') + 1),
-                                meta: m.split('/')[0],
-                              })) ?? []
-                            }
-                            onValueChange={(value) => {
-                              setModel(value);
-                              setEffort('');
-                            }}
-                          />
-                          {efforts.length > 0 && (
-                            <OptionSelector
-                              label="Effort"
-                              value={selectedEffort}
-                              options={[
-                                { value: '', label: 'Default' },
-                                ...efforts.map((level) => ({
-                                  value: level,
-                                  label: level,
-                                })),
-                              ]}
-                              onValueChange={setEffort}
-                              className="h-6 px-1.5 text-xs"
-                            />
-                          )}
-                        </>
-                      ) : null
-                    }
                     onSend={handleSend}
                     onStop={() => void handleStop()}
                     onError={showFlash}
                   />
+                  {(me.models?.length ?? 0) > 0 && (
+                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
+                      <OptionSelector
+                        label="Model"
+                        searchable
+                        value={selectedModel}
+                        icon={
+                          <Cpu
+                            aria-hidden="true"
+                            className="size-3.5 text-muted-foreground"
+                          />
+                        }
+                        options={
+                          me.models?.map((m) => ({
+                            value: m,
+                            label: m.slice(m.indexOf('/') + 1),
+                            meta: m.split('/')[0],
+                          })) ?? []
+                        }
+                        onValueChange={(value) => {
+                          setModel(value);
+                          setEffort('');
+                        }}
+                      />
+                      {efforts.length > 0 && (
+                        <OptionSelector
+                          label="Effort"
+                          value={selectedEffort}
+                          options={[
+                            { value: '', label: 'Default' },
+                            ...efforts.map((level) => ({
+                              value: level,
+                              label: level,
+                            })),
+                          ]}
+                          onValueChange={setEffort}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1051,21 +1045,24 @@ function MateWorkspace({
                 mobilePane === 'preview' && 'hidden lg:flex',
               )}
             >
-              <Conversation>
-                <ConversationContent ref={viewportRef}>
+              <Conversation key={current.id}>
+                <ConversationContent>
                   {hasEarlier && (
-                    <div className="mb-2 flex justify-center">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void loadEarlier()}
-                      >
-                        Load earlier messages
-                      </Button>
-                    </div>
+                    <ConversationItem messageId="load-earlier">
+                      <div className="flex justify-center">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void loadEarlier()}
+                        >
+                          Load earlier messages
+                        </Button>
+                      </div>
+                    </ConversationItem>
                   )}
                   <MessageList
+                    viewerId={me.person.id}
                     onRetry={
                       canDrive &&
                       !busy &&
@@ -1107,13 +1104,12 @@ function MateWorkspace({
                   </span>
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     disabled={sending}
                     onClick={() => void handleFork()}
-                    className="h-7 px-2.5 text-xs"
                   >
-                    <GitFork aria-hidden="true" className="size-3.5" />
+                    <GitFork aria-hidden="true" />
                     Fork as Builder
                   </Button>
                 </div>
@@ -1156,6 +1152,24 @@ function MateWorkspace({
                   onStop={() => void handleStop()}
                   onError={showFlash}
                 />
+                {!current.source &&
+                  canDrive &&
+                  effectiveSendKind === 'prompt' &&
+                  Boolean(me.models?.length) && (
+                    <OptionSelector
+                      label="Model"
+                      searchable
+                      value={replyModel ?? current.model ?? ''}
+                      options={(me.models ?? []).map((value) => ({
+                        value,
+                        label: value.slice(value.indexOf('/') + 1),
+                        meta: value.split('/')[0] ?? '',
+                      }))}
+                      onValueChange={(value) =>
+                        setReplyChoice({ thread: current.id, model: value })
+                      }
+                    />
+                  )}
               </div>
             </div>
           )}

@@ -9,7 +9,7 @@ import { isAdminPrincipal } from './role.ts';
 import { useRoute } from './router.ts';
 import { SESSION_EXPIRED_EVENT } from './session-events.ts';
 import { type Theme, useTheme } from './theme.ts';
-import { cn } from './ui/utils.ts';
+import { Button } from './ui/button.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
 import { NewAppScreen } from './views/apps/new/index.tsx';
@@ -22,6 +22,8 @@ import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
 import { MateScreen } from './views/mate/index.tsx';
+import { SandboxesScreen, SessionsScreen } from './views/mate/inventory.tsx';
+import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
@@ -139,7 +141,10 @@ export function App() {
       <Gate
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
-        onSignedIn={(principal) => setGate({ state: 'signed-in', principal })}
+        onSignedIn={(principal) => {
+          resetSessionsStore();
+          setGate({ state: 'signed-in', principal });
+        }}
       />
     );
   }
@@ -243,6 +248,8 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
+  if (path === '/mate/sessions') return pageTitle('Sessions');
+  if (path === '/mate/sandboxes') return pageTitle('Sandboxes');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
@@ -286,6 +293,10 @@ export function Screen({
   onNavigate: (path: string) => void;
 }) {
   const { pathname: path, search } = splitPath(rawPath);
+  if (path === '/mate/sessions')
+    return <SessionsScreen onNavigate={onNavigate} />;
+  if (path === '/mate/sandboxes')
+    return <SandboxesScreen onNavigate={onNavigate} />;
   if (path === '/mate' || path.startsWith('/mate/')) {
     const params = new URLSearchParams(search);
     const rawThread = path.replace(/^\/mate\/?/, '') || (params.get('t') ?? '');
@@ -473,24 +484,20 @@ function ThemeToggle() {
   const [theme, setTheme] = useTheme();
 
   return (
-    <div className="flex rounded-md border border-border">
+    <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
       {THEMES.map(({ id, icon: Icon, label }) => (
-        <button
+        <Button
           key={id}
           type="button"
+          variant={theme === id ? 'secondary' : 'ghost'}
+          size="icon-xs"
           title={label}
           aria-label={label}
           aria-pressed={theme === id}
           onClick={() => setTheme(id)}
-          className={cn(
-            'px-2 py-1.5 first:rounded-l-md last:rounded-r-md',
-            theme === id
-              ? 'bg-secondary text-foreground'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
         >
-          <Icon aria-hidden="true" className="size-4" />
-        </button>
+          <Icon aria-hidden="true" className="size-3.5" />
+        </Button>
       ))}
     </div>
   );

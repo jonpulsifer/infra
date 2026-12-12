@@ -209,7 +209,14 @@ describe('the translator', () => {
       'openai-codex/gpt-6-sol',
       'opencode-go/deepseek-v4.1-flash',
     ]);
-    expect(samples).toEqual(shown.map((model) => [model, 'operator', 15, 5]));
+    const tokens = { input: 10, cacheRead: 2, cacheWrite: 3, output: 5 };
+    expect(samples).toEqual(shown.map((model) => [model, 'operator', tokens]));
+    expect(translator.tokens).toEqual({
+      input: 20,
+      cacheRead: 4,
+      cacheWrite: 6,
+      output: 10,
+    });
   });
   test('streams text and times the first token from the turn start', async () => {
     await clock.advance(1_200);

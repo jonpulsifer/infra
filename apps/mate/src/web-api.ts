@@ -26,6 +26,7 @@ import {
   profileTag,
 } from './profiles.ts';
 import type { RecallSource } from './recall.ts';
+import type { SandboxInventoryItem } from './sandboxes.ts';
 import { normalizeThreadKey, type SessionStreams } from './session-stream.ts';
 import { EditableSettingsSchema } from './settings.ts';
 import type {
@@ -96,6 +97,7 @@ export interface WebCore {
   readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
+  readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
   readonly modelEfforts?: Readonly<
@@ -635,6 +637,22 @@ export class WebApi {
     }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
+    }
+    if (pathname === '/api/admin/sandboxes' && method === 'GET') {
+      try {
+        const sandboxes = await this.deps.sandboxInventory?.();
+        if (sandboxes) {
+          return Response.json(
+            { sandboxes },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        }
+      } catch (error) {
+        this.deps.log.warn('sandbox inventory read failed', {
+          error: plain(error),
+        });
+      }
+      return failed(503, 'sandbox inventory is unavailable');
     }
     if (pathname === '/api/admin/providers/openai-codex/login') {
       if (method === 'POST') {
@@ -1218,7 +1236,10 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'mate is restarting');
-    const body = await this.body(request, Post);
+    const body = await this.body(
+      request,
+      Post.extend({ model: z.string().optional() }),
+    );
     checkFiles(body);
     const content = withFiles(body);
     const { row } = access;
@@ -1242,6 +1263,9 @@ export class WebApi {
         'this thread runs outside your profile ceiling or you have viewer access',
       );
     }
+    if (body.model !== undefined && !this.deps.models?.includes(body.model)) {
+      throw new Refusal(400, 'this model is not available');
+    }
     const membersCount =
       (await this.members.countByThreads([row.key])).get(row.key) ?? 0;
     const isShared =
@@ -1261,7 +1285,14 @@ export class WebApi {
     this.deps.metrics.webMessage(person.id, 'reply');
     const llmText =
       isShared && content ? `[${person.name}]: ${content}` : content;
-    await this.deliver(person, row.ref.id, message, llmText, body.image);
+    await this.deliver(
+      person,
+      row.ref.id,
+      message,
+      llmText,
+      body.image,
+      body.model,
+    );
     return json({ message }, 202);
   }
 
@@ -1345,6 +1376,7 @@ export class WebApi {
     message: WebMessage,
     content: string,
     image?: WebImage,
+    model?: string,
   ): Promise<void> {
     await this.deps.threads.onMessage({
       surface: 'web',
@@ -1354,6 +1386,7 @@ export class WebApi {
       authorId: person.id,
       authorIsBot: false,
       content,
+      ...(model ? { model } : {}),
       ...(image
         ? {
             image: {

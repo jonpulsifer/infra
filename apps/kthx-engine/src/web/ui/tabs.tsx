@@ -80,7 +80,7 @@ export function Tabs({
               }
             }}
             className={cn(
-              'inline-flex items-center gap-2 text-body font-semibold transition-colors',
+              'inline-flex items-center gap-2 text-sm font-medium transition-colors',
               variant === 'line'
                 ? cn(
                     '-mb-px border-b-2 px-0.5 pb-2.5',
@@ -92,7 +92,7 @@ export function Tabs({
                     'rounded-full px-3 py-1.5',
                     selected
                       ? 'bg-accent text-accent-foreground'
-                      : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   ),
             )}
           >
@@ -100,10 +100,10 @@ export function Tabs({
             {item.count === undefined ? null : (
               <span
                 className={cn(
-                  'rounded-full px-1.5 py-0.5 text-micro font-mono font-medium tabular-nums leading-none',
+                  'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums',
                   selected
                     ? 'bg-accent text-accent-foreground'
-                    : 'bg-secondary text-muted-foreground',
+                    : 'bg-muted text-muted-foreground',
                 )}
               >
                 {item.count}
@@ -134,7 +134,7 @@ const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-secondary',
+        default: 'bg-muted',
         line: 'gap-1 rounded-none border-b border-border bg-transparent p-0',
       },
     },
@@ -168,10 +168,10 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-body font-medium text-muted-foreground transition-all',
-        'hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium text-muted-foreground transition-all',
+        'hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
         'disabled:pointer-events-none disabled:opacity-50',
-        'data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs',
+        'data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs',
         className,
       )}
       {...props}

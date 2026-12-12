@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -34,12 +34,22 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-export function applyTheme(theme: Theme): void {
-  if (theme === 'system') {
-    document.documentElement.removeAttribute('data-theme');
-  } else {
-    document.documentElement.setAttribute('data-theme', theme);
+function prefersDark(): boolean {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return true;
   }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function applyTheme(theme: Theme): void {
+  const root = document.documentElement;
+  const isDark = theme === 'dark' || (theme === 'system' && prefersDark());
+  root.classList.remove('light', 'dark');
+  root.classList.add(isDark ? 'dark' : 'light');
+  root.removeAttribute('data-theme');
 }
 
 export function restoreTheme(): void {
@@ -48,6 +58,20 @@ export function restoreTheme(): void {
 
 export function useTheme(): [Theme, (theme: Theme) => void] {
   const theme = useSyncExternalStore(subscribe, read, readOnServer);
+
+  useEffect(() => {
+    if (
+      theme !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme('system');
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, [theme]);
 
   const set = useCallback((next: Theme) => {
     localStorage.setItem(KEY, next);

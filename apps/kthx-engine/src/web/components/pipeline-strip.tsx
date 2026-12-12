@@ -97,7 +97,7 @@ export function EvidenceResults({
             return (
               <div
                 key={suite.name}
-                className="rounded-md border border-border-soft bg-background/60 px-3 py-2 text-xs text-muted-foreground"
+                className="rounded-md border border-border bg-background/60 px-3 py-2 text-xs text-muted-foreground"
               >
                 <p className="font-medium text-foreground">{suite.name}</p>
                 {suite.empty ? <p className="mt-1">{suite.empty}</p> : null}

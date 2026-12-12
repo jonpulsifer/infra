@@ -178,7 +178,7 @@ describe('a field the schema will refuse', () => {
   });
 
   test('and a good one is not', () => {
-    expect(render(clean)).not.toContain('aria-invalid');
+    expect(render(clean)).not.toContain('aria-invalid=');
   });
 
   test('the Component name carries the schema’s rule too', () => {

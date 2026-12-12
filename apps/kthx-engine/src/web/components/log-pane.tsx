@@ -51,7 +51,7 @@ export function Notice({
     <div
       className={cn(
         'flex items-start gap-2.5 rounded-r-md border-l-2 bg-secondary px-3 py-2.5',
-        'text-[12.5px] text-subtle',
+        'text-[12.5px] text-muted-foreground',
         tone === 'accent' ? 'border-l-primary' : 'border-l-destructive',
       )}
     >

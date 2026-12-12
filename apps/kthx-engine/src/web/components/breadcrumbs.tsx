@@ -59,6 +59,12 @@ function trail(path: string): Crumb[] {
   }
 
   if (head === 'mate') {
+    if (
+      rest.length === 1 &&
+      (rest[0] === 'sessions' || rest[0] === 'sandboxes')
+    ) {
+      return [{ label: 'Mate', path: '/mate' }, { label: sentence(rest[0]) }];
+    }
     if (!rest[0]) return [{ label: 'Chat', path: '/mate' }];
     let label = rest[0];
     try {
@@ -109,7 +115,7 @@ export function Breadcrumbs({
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex min-w-0 items-center gap-1.5 font-mono text-micro font-bold tracking-eyebrow text-muted-foreground">
+      <ol className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-muted-foreground">
         <li className="shrink-0">{WORDMARK} /</li>
         {crumbs.map((crumb, index) => (
           <li key={crumb.label} className="flex min-w-0 items-center gap-1.5">

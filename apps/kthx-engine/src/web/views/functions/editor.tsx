@@ -175,7 +175,7 @@ function EnvironmentSection({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border-soft p-4">
+    <div className="flex flex-col gap-3 rounded-md border border-border p-4">
       <div className="flex items-center gap-2">
         <Label htmlFor="env-new-name">Environment</Label>
         {changeCount > 0 ? (
@@ -193,7 +193,7 @@ function EnvironmentSection({
         <div className="flex flex-col gap-1.5">
           {rows.map((name) => (
             <div key={name} className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-body">{name}</span>
+              <span className="font-mono text-sm">{name}</span>
               {revealing === name ? (
                 <>
                   <Input
@@ -216,7 +216,7 @@ function EnvironmentSection({
                   </Button>
                 </>
               ) : (
-                <span className="font-mono text-caption text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   ••••••••
                 </span>
               )}
@@ -529,7 +529,7 @@ function FunctionEditor({
                 type="button"
                 onClick={() => setTarget(candidate)}
                 className={cn(
-                  'px-3 py-1.5 text-body first:rounded-l-sm last:rounded-r-sm',
+                  'px-3 py-1.5 text-sm first:rounded-l-sm last:rounded-r-sm',
                   target === candidate
                     ? 'bg-secondary text-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -554,7 +554,7 @@ function FunctionEditor({
         </Notice>
       ) : null}
       {row?.url ? (
-        <div className="flex items-center gap-1.5 text-body">
+        <div className="flex items-center gap-1.5 text-sm">
           <a
             href={row.url}
             target="_blank"
@@ -580,11 +580,11 @@ function FunctionEditor({
         >
           {saving ? 'Saving…' : 'Save'}
         </Button>
-        <span className="text-caption text-muted-foreground">⌘S / Ctrl+S</span>
+        <span className="text-xs text-muted-foreground">⌘S / Ctrl+S</span>
         <Button variant="outline" onClick={() => void format()}>
           Format
         </Button>
-        <span className="text-caption text-muted-foreground">also on save</span>
+        <span className="text-xs text-muted-foreground">also on save</span>
         <OptionSelector
           label="Insert snippet"
           placeholder="Insert snippet…"
@@ -600,7 +600,7 @@ function FunctionEditor({
         />
       </div>
 
-      <div className="flex flex-col gap-3 rounded-md border border-border-soft p-4">
+      <div className="flex flex-col gap-3 rounded-md border border-border p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-28">
             <Label htmlFor="run-method">Method</Label>
@@ -635,7 +635,7 @@ function FunctionEditor({
               value={body}
               onChange={(event) => setBody(event.currentTarget.value)}
               rows={3}
-              className="w-full rounded-sm border border-input bg-background px-3 py-2 font-mono text-body text-foreground"
+              className="w-full rounded-sm border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
             />
           </div>
         ) : null}
@@ -646,20 +646,18 @@ function FunctionEditor({
               <Badge tone={result.ok ? 'success' : 'destructive'}>
                 {result.status ?? 'no response'}
               </Badge>
-              <span className="text-caption text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {result.durationMs}ms
               </span>
               {result.error ? (
-                <span className="text-caption text-destructive">
-                  {result.error}
-                </span>
+                <span className="text-xs text-destructive">{result.error}</span>
               ) : null}
             </div>
             <Collapsible>
-              <CollapsibleTrigger className="text-left text-caption text-muted-foreground hover:text-foreground">
+              <CollapsibleTrigger className="text-left text-xs text-muted-foreground hover:text-foreground">
                 Response headers ({Object.keys(result.headers).length})
               </CollapsibleTrigger>
-              <CollapsibleContent className="mt-1.5 font-mono text-caption text-muted-foreground">
+              <CollapsibleContent className="mt-1.5 font-mono text-xs text-muted-foreground">
                 {Object.entries(result.headers).map(([key, value]) => (
                   <div key={key}>
                     {key}: {value}
@@ -667,7 +665,7 @@ function FunctionEditor({
                 ))}
               </CollapsibleContent>
             </Collapsible>
-            <pre className="overflow-x-auto rounded-sm border border-border-soft bg-secondary/40 p-3 font-mono text-body">
+            <pre className="overflow-x-auto rounded-sm border border-border bg-secondary/40 p-3 font-mono text-sm">
               {result.body}
               {result.truncated ? '\n… truncated' : ''}
             </pre>

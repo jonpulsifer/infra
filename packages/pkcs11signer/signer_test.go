@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eclipse-keypont/crypto11"
+	"github.com/eclipse-keypont/crypto11/v2"
 	"github.com/miekg/pkcs11"
 )
 

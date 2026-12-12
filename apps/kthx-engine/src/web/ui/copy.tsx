@@ -51,7 +51,7 @@ export function CopyButton({
       )}
     >
       {copied ? (
-        <Check className="size-3.5 text-success" />
+        <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
       ) : (
         <Copy className="size-3.5" />
       )}
@@ -93,18 +93,21 @@ export function Ref({
           target="_blank"
           rel="noreferrer noopener"
           title={value}
-          className="truncate font-mono text-body underline decoration-border underline-offset-2 transition-colors duration-100 ease-out hover:decoration-current hover:text-accent-foreground"
+          className="truncate font-mono text-sm underline decoration-border underline-offset-2 transition-colors duration-100 ease-out hover:decoration-current hover:text-accent-foreground"
         >
           {short}
         </a>
       ) : (
-        <span className="truncate font-mono text-body" title={value}>
+        <span className="truncate font-mono text-sm" title={value}>
           {short}
         </span>
       )}
       <CopyButton value={value} label={kind} />
       {headline ? (
-        <span className="truncate text-body text-subtle" title={headline}>
+        <span
+          className="truncate text-sm text-muted-foreground"
+          title={headline}
+        >
           {headline}
         </span>
       ) : null}

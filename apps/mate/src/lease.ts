@@ -5,7 +5,9 @@ import type { Kube } from './kube.ts';
 import type { Log } from './log.ts';
 import type { Lane, Profile } from './profiles.ts';
 import type { SandboxImage } from './sandbox-image.ts';
+import type { SandboxShape } from './sandbox-shape.ts';
 import type { ThreadRef } from './surface.ts';
+import type { SandboxMeter } from './turn-meter.ts';
 
 export const WORKSPACE = '/workspace';
 export const AGENT_HOME = '/home/agent';
@@ -66,6 +68,7 @@ export interface TurnLeaseSummary {
   source: TurnSandboxSource;
   sandbox: string | null;
   stamped: boolean;
+  meter: SandboxMeter | null;
 }
 
 export interface TurnLease {
@@ -107,7 +110,8 @@ export interface KubeHandsDeps {
   config: SandboxConfig;
   image: SandboxImage;
   guildId: string;
-  maxSandboxes: number;
+  capacity?: () => number | null;
+  shape?: () => SandboxShape;
   log: Log;
   clock?: Clock;
   metrics?: HandsInstruments;

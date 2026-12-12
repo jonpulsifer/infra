@@ -1,73 +1,54 @@
-import { ArrowDown } from 'lucide-react';
 import {
   type ComponentProps,
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
-  useEffect,
-  useRef,
-  useState,
 } from 'react';
-import { Button } from '../button.tsx';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '../empty.tsx';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '../message-scroller.tsx';
 import { cn } from '../utils.ts';
 
-interface ConversationContextValue {
-  scrollRef: React.RefObject<HTMLDivElement | null>;
-  isAtBottom: boolean;
-  scrollToBottom: () => void;
-  updatePosition: () => void;
-}
-
-const ConversationContext = createContext<ConversationContextValue>({
-  scrollRef: { current: null },
-  isAtBottom: true,
-  scrollToBottom: () => {},
-  updatePosition: () => {},
-});
+const InConversationContext = createContext(false);
 
 export function Conversation({
   className,
   children,
+  autoScroll = true,
+  defaultScrollPosition = 'end',
   ...props
-}: ComponentProps<'div'>) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [isAtBottom, setIsAtBottom] = useState(true);
-
-  const updatePosition = useCallback(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    setIsAtBottom(distance <= 48);
-  }, []);
-
-  const scrollToBottom = useCallback(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    if (typeof node.scrollTo === 'function') {
-      node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
-    } else {
-      node.scrollTop = node.scrollHeight;
-    }
-    setIsAtBottom(true);
-  }, []);
-
+}: ComponentProps<'div'> & {
+  autoScroll?: boolean;
+  defaultScrollPosition?: 'start' | 'end' | 'last-anchor';
+}) {
   return (
-    <ConversationContext.Provider
-      value={{ scrollRef, isAtBottom, scrollToBottom, updatePosition }}
-    >
-      <div
-        data-slot="conversation"
-        role="log"
-        className={cn(
-          'relative flex min-h-0 flex-1 flex-col overflow-hidden',
-          className,
-        )}
-        {...props}
+    <InConversationContext.Provider value={true}>
+      <MessageScrollerProvider
+        autoScroll={autoScroll}
+        defaultScrollPosition={defaultScrollPosition}
       >
-        {children}
-      </div>
-    </ConversationContext.Provider>
+        <MessageScroller
+          data-slot="conversation"
+          className={cn('min-h-0 flex-1', className)}
+          {...props}
+        >
+          {children}
+        </MessageScroller>
+      </MessageScrollerProvider>
+    </InConversationContext.Provider>
   );
 }
 
@@ -75,41 +56,49 @@ export function ConversationContent({
   className,
   children,
   ref,
+  preserveScrollOnPrepend = true,
   ...props
-}: ComponentProps<'div'>) {
-  const { scrollRef, isAtBottom, updatePosition } =
-    useContext(ConversationContext);
-
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node || !isAtBottom) return;
-    node.scrollTop = node.scrollHeight;
-  });
-
-  const assignRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      scrollRef.current = node;
-      if (typeof ref === 'function') {
-        ref(node);
-      } else if (ref && 'current' in ref) {
-        ref.current = node;
-      }
-    },
-    [ref, scrollRef],
-  );
-
+}: ComponentProps<'div'> & { preserveScrollOnPrepend?: boolean }) {
   return (
-    <div
+    <MessageScrollerViewport
       data-slot="conversation-content"
-      ref={assignRef}
-      onScroll={updatePosition}
-      className={cn('flex-1 overflow-y-auto px-4 py-5 sm:px-6', className)}
+      ref={ref}
+      preserveScrollOnPrepend={preserveScrollOnPrepend}
+      className={cn('px-4 py-5 sm:px-6', className)}
       {...props}
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6">
         {children}
-      </div>
-    </div>
+      </MessageScrollerContent>
+    </MessageScrollerViewport>
+  );
+}
+
+export function ConversationItem({
+  className,
+  messageId,
+  scrollAnchor = false,
+  ...props
+}: ComponentProps<typeof MessageScrollerItem>) {
+  const inConversation = useContext(InConversationContext);
+  if (inConversation) {
+    return (
+      <MessageScrollerItem
+        messageId={messageId}
+        scrollAnchor={scrollAnchor}
+        className={className}
+        {...props}
+      />
+    );
+  }
+  return (
+    <div
+      data-slot="message-scroller-item"
+      data-message-id={messageId}
+      data-scroll-anchor={scrollAnchor ? 'true' : 'false'}
+      className={cn('min-w-0 shrink-0', className)}
+      {...props}
+    />
   );
 }
 
@@ -126,49 +115,33 @@ export function ConversationEmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div
+    <Empty
       data-slot="conversation-empty-state"
-      className={cn(
-        'flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center',
-        className,
-      )}
+      className={cn('p-8', className)}
       {...props}
     >
-      {icon ? <div className="text-muted-foreground">{icon}</div> : null}
-      <div className="flex flex-col gap-1">
-        <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      <EmptyHeader>
+        {icon ? <EmptyMedia variant="icon">{icon}</EmptyMedia> : null}
+        <EmptyTitle>{title}</EmptyTitle>
         {description ? (
-          <p className="max-w-md text-body text-muted-foreground">
-            {description}
-          </p>
+          <EmptyDescription>{description}</EmptyDescription>
         ) : null}
-      </div>
-      {children}
-    </div>
+      </EmptyHeader>
+      {children ? <EmptyContent>{children}</EmptyContent> : null}
+    </Empty>
   );
 }
 
 export function ConversationScrollButton({
   className,
   ...props
-}: ComponentProps<typeof Button>) {
-  const { isAtBottom, scrollToBottom } = useContext(ConversationContext);
-  if (isAtBottom) return null;
-
+}: ComponentProps<typeof MessageScrollerButton>) {
   return (
-    <Button
-      type="button"
+    <MessageScrollerButton
       variant="outline"
       size="icon-sm"
-      aria-label="Scroll to bottom"
-      onClick={scrollToBottom}
-      className={cn(
-        'absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 shadow-md backdrop-blur-xs',
-        className,
-      )}
+      className={cn('rounded-full shadow-sm', className)}
       {...props}
-    >
-      <ArrowDown className="size-4" />
-    </Button>
+    />
   );
 }

@@ -307,9 +307,12 @@ export function OnboardingView({
     <>
       <Card key={step} className="motion-safe:animate-rise">
         <CardHeader>
-          <Rocket aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+          <Rocket
+            aria-hidden="true"
+            className="mt-0.5 size-4 text-muted-foreground"
+          />
           <div>
-            <p className="text-caption font-semibold uppercase tracking-eyebrow text-muted-foreground">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Step {step + 1} of {ONBOARDING_ASKS.length}
             </p>
             <CardTitle>{ask.title}</CardTitle>
@@ -415,7 +418,10 @@ function AskedField({
         role="alert"
         className="flex items-start gap-2 rounded-md border border-border bg-secondary p-3 text-sm text-foreground"
       >
-        <CircleAlert aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <CircleAlert
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <p className="font-medium">
             This build cannot ask that question here.
@@ -442,7 +448,10 @@ function OnboardingDone({
   return (
     <Card>
       <CardHeader>
-        <PartyPopper aria-hidden="true" className="mt-0.5 size-4 text-subtle" />
+        <PartyPopper
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
         <div>
           <CardTitle>This installation is configured.</CardTitle>
           {targets.length === 0 ? (

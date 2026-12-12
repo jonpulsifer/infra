@@ -143,9 +143,9 @@ function Chrome({
           <span className="font-semibold">{view.app}</span>
         )}
         <span className="mx-1.5 text-muted-foreground">/</span>
-        <span className="text-subtle">{view.component}</span>
+        <span className="text-muted-foreground">{view.component}</span>
         <span className="mx-1.5 text-muted-foreground">/</span>
-        <span className="text-subtle">{attemptName(view)}</span>
+        <span className="text-muted-foreground">{attemptName(view)}</span>
       </p>
       {onNavigate && (
         <Button
@@ -221,7 +221,7 @@ function Meta({ label, value }: { label: string; value: ReactNode }) {
       <dt>
         <Eyebrow>{label}</Eyebrow>
       </dt>
-      <dd className="font-mono text-xs text-subtle">{value}</dd>
+      <dd className="font-mono text-xs text-muted-foreground">{value}</dd>
     </div>
   );
 }
@@ -269,7 +269,7 @@ function Hero({
       </div>
       <StageProgress
         stages={stagesOf(view)}
-        className="border-t border-border-soft pt-4"
+        className="border-t border-border pt-4"
       />
     </Card>
   );
@@ -539,7 +539,7 @@ function Provenance({
         <button
           type="button"
           onClick={() => onNavigate(`/deploys/${view.previousDeployId}`)}
-          className="flex items-center gap-1.5 self-start text-xs text-subtle hover:text-foreground"
+          className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft aria-hidden="true" className="size-3.5" />
           Deploy {view.previousDeployId} — the release before this one
@@ -567,7 +567,7 @@ function Fact({
         <span
           className={cn(
             'truncate font-mono text-xs',
-            value === null ? 'text-muted-foreground' : 'text-subtle',
+            value === null ? 'text-muted-foreground' : 'text-muted-foreground',
           )}
           title={value ?? undefined}
         >
@@ -651,7 +651,7 @@ function Stage({
       isStreaming={status === 'running'}
     >
       <PlanHeader>
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-xs font-semibold uppercase tracking-[0.07em] text-subtle hover:text-foreground">
+        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-xs font-semibold uppercase tracking-[0.07em] text-muted-foreground hover:text-foreground">
           <span className="font-mono text-[11px] text-muted-foreground">
             {ordinal}
           </span>
@@ -733,7 +733,7 @@ function Transcript({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col">
-      <CollapsibleTrigger className="flex items-center gap-2 self-start text-[12.5px] text-subtle hover:text-foreground">
+      <CollapsibleTrigger className="flex items-center gap-2 self-start text-[12.5px] text-muted-foreground hover:text-foreground">
         <ChevronRight
           aria-hidden="true"
           className={cn('size-3.5 transition-transform', open && 'rotate-90')}

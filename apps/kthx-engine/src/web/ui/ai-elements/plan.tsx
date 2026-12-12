@@ -1,11 +1,11 @@
 import {
-  CheckCircle2,
-  ChevronDown,
-  Circle,
-  Clock,
-  ListChecks,
-  Minus,
-  XCircle,
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  CircleIcon,
+  ClockIcon,
+  ListChecksIcon,
+  MinusIcon,
+  XCircleIcon,
 } from 'lucide-react';
 import {
   type ComponentProps,
@@ -48,7 +48,7 @@ export function Plan({
       <Collapsible asChild {...props}>
         <Card
           data-slot="plan"
-          className={cn('w-full overflow-hidden shadow-xs', className)}
+          className={cn('w-full gap-0 overflow-hidden py-0', className)}
         >
           {children}
         </Card>
@@ -83,12 +83,12 @@ export function PlanTitle({
     <div
       data-slot="plan-title"
       className={cn(
-        'flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground',
+        'flex min-w-0 items-center gap-2 text-sm font-medium text-foreground',
         className,
       )}
       {...props}
     >
-      <ListChecks
+      <ListChecksIcon
         aria-hidden="true"
         className="size-4 shrink-0 text-muted-foreground"
       />
@@ -148,7 +148,7 @@ export function PlanTrigger({
         )}
         {...props}
       >
-        <ChevronDown
+        <ChevronDownIcon
           aria-hidden="true"
           className="size-3.5 transition-transform duration-150"
         />
@@ -165,7 +165,7 @@ export function PlanContent({
   return (
     <CollapsibleContent data-slot="plan-content" {...props}>
       <CardContent
-        className={cn('border-t border-border-soft px-4 py-3', className)}
+        className={cn('border-t border-border px-4 py-3', className)}
       >
         {children}
       </CardContent>
@@ -177,24 +177,35 @@ function StepIcon({ status }: { readonly status: PlanStepStatus }) {
   switch (status) {
     case 'done':
       return (
-        <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
+        <CheckCircle2Icon
+          aria-hidden="true"
+          className="size-4 text-emerald-600 dark:text-emerald-400"
+        />
       );
     case 'active':
       return (
-        <Clock
+        <ClockIcon
           aria-hidden="true"
-          className="size-4 text-warning motion-safe:animate-pulse"
+          className="size-4 text-amber-600 motion-safe:animate-pulse dark:text-amber-400"
         />
       );
     case 'failed':
-      return <XCircle aria-hidden="true" className="size-4 text-destructive" />;
+      return (
+        <XCircleIcon aria-hidden="true" className="size-4 text-destructive" />
+      );
     case 'skipped':
       return (
-        <Minus aria-hidden="true" className="size-4 text-muted-foreground" />
+        <MinusIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
       );
     case 'pending':
       return (
-        <Circle aria-hidden="true" className="size-4 text-muted-foreground" />
+        <CircleIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
       );
   }
 }
@@ -227,9 +238,9 @@ export function PlanStep({
     <li
       data-slot="plan-step"
       className={cn(
-        'flex items-start gap-2.5 rounded-md px-2.5 py-2 text-body transition-colors',
-        status === 'active' && 'bg-warning-soft/35',
-        status === 'failed' && 'bg-destructive-soft/35',
+        'flex items-start gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors',
+        status === 'active' && 'bg-amber-500/10',
+        status === 'failed' && 'bg-destructive/10',
         className,
       )}
     >
@@ -267,7 +278,7 @@ export function PlanFooter({
     <CardFooter
       data-slot="plan-footer"
       className={cn(
-        'border-t border-border-soft bg-muted/30 px-4 py-2 text-xs text-muted-foreground',
+        'border-t border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground',
         className,
       )}
       {...props}

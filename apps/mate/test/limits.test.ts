@@ -9,6 +9,7 @@ import {
 import { DAY_SPENT, PERSON_DAY_SPENT, THREAD_SPENT } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { PROFILES } from '../src/profiles.ts';
+import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   DEFAULT_LIMIT_SETTINGS,
   MemorySettingsStore,
@@ -148,6 +149,9 @@ describe('limits and super-admin resolution', () => {
         maxTurnsPerDay: 2,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: null,
+        sandboxCap: null,
       },
       log,
     );
@@ -274,6 +278,9 @@ describe('limits and super-admin resolution', () => {
         maxTurnsPerDay: 5,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: null,
+        sandboxCap: null,
       },
       log,
     );
@@ -418,6 +425,9 @@ describe('web admin limits API (in-memory store)', () => {
         maxTurnsPerDay: 120,
         principalLimits: {},
         profileLimits: {},
+        sandboxShape: DEFAULT_SHAPE,
+        turnCap: null,
+        sandboxCap: null,
       },
       log,
     );

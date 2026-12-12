@@ -69,7 +69,7 @@ function kindIcon(kind: ComponentKind) {
 function AbsentSurfaces({ absent }: { absent: readonly string[] }) {
   if (absent.length === 0) return null;
   return (
-    <div className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm">
+    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
       {absent.map((sentence) => (
         <p key={sentence}>{sentence}</p>
       ))}
@@ -92,7 +92,7 @@ function ChecklistRow({
         {item.met ? (
           <Check
             aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-success"
+            className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
           />
         ) : (
           <X
@@ -107,7 +107,7 @@ function ChecklistRow({
       </div>
       {item.remediation === undefined ? null : item.remediation.kind ===
         'none' ? (
-        <p className="pl-5 text-[11px] text-subtle">
+        <p className="pl-5 text-[11px] text-muted-foreground">
           No generated remediation — {item.remediation.reason}
         </p>
       ) : (
@@ -197,7 +197,7 @@ function RemediationDisclosure({
           {remediation.summary}
         </p>
         {destination.kind === 'absent' ? (
-          <p className="text-[11px] text-subtle">
+          <p className="text-[11px] text-muted-foreground">
             {vessel} has no Terraform root. This is what one would contain, in a{' '}
             <span className="font-mono">{destination.file}</span> inside it.
           </p>
@@ -225,7 +225,7 @@ function RemediationDisclosure({
                   : 'Open a pull request'}
             </Button>
           ) : null}
-          <span className="text-[11px] text-subtle">
+          <span className="text-[11px] text-muted-foreground">
             kthx changes nothing here. Applying this is what clears the row, and
             the standing check is what notices.
           </span>
@@ -366,7 +366,7 @@ export function TargetList({
             </p>
           </div>
           <div>
-            <ol className="divide-y divide-border-soft border-y border-border-soft">
+            <ol className="divide-y divide-border border-y border-border">
               {[...configured]
                 .sort((left, right) => left.rank - right.rank)
                 .map((target) => (
@@ -423,7 +423,7 @@ export function TargetList({
       </header>
 
       {error ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       ) : null}
@@ -633,17 +633,19 @@ function ZonesFact({
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
                 isMinted
-                  ? 'border-success/40 text-foreground'
+                  ? 'border-emerald-500/40 text-foreground'
                   : 'border-border',
               )}
             >
               <span className="break-all">{zone.name}</span>
               {zone.status !== 'active' && (
-                <span className="text-warning">{zone.status}</span>
+                <span className="text-amber-600 dark:text-amber-400">
+                  {zone.status}
+                </span>
               )}
               {isMinted ? (
                 <Check
-                  className="size-3 shrink-0 text-success"
+                  className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
                   aria-label={`App names are minted in ${zone.name}`}
                 />
               ) : (
@@ -772,7 +774,7 @@ function TargetCollection({
         />
       ) : null}
       {targets.length === 0 && pending.length === 0 ? (
-        <div className="border-y border-border-soft py-5 text-sm leading-6 text-muted-foreground">
+        <div className="border-y border-border py-5 text-sm leading-6 text-muted-foreground">
           {empty}
         </div>
       ) : (
@@ -827,7 +829,7 @@ function VesselChecklists({
             {vessel.prerequisites.map((item) => (
               <ChecklistRow key={item.name} vessel={vessel.name} item={item} />
             ))}
-            <p className="text-[11px] text-subtle">
+            <p className="text-[11px] text-muted-foreground">
               {vessel.inspectedAt === null ? (
                 'never inspected'
               ) : (
@@ -857,13 +859,13 @@ function PendingConnections({
   return (
     <section className="flex flex-col gap-2">
       <Eyebrow>Waiting to be connected</Eyebrow>
-      <Card className="divide-y divide-border border-warning/40">
+      <Card className="divide-y divide-border border-amber-500/40">
         {pending.map((entry) => (
           <div key={entry.vessel}>
             <div className="flex flex-wrap items-center gap-3 px-4 py-3">
               <AlertTriangle
                 aria-hidden="true"
-                className="size-4 shrink-0 text-warning"
+                className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
               />
               <span className="font-mono text-sm font-medium">
                 {entry.vessel}
@@ -888,7 +890,7 @@ function PendingConnections({
               </Button>
             </div>
             {open === entry.vessel ? (
-              <div className="border-t border-border-soft bg-secondary/40 px-4 py-4">
+              <div className="border-t border-border bg-secondary/40 px-4 py-4">
                 <ConnectTargetForm
                   kind={entry.kind}
                   vessel={entry.vessel}
@@ -964,7 +966,7 @@ function TargetCard({
                 className={cn(
                   'size-5',
                   target.health === 'healthy'
-                    ? 'text-success'
+                    ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-destructive',
                 )}
               />
@@ -983,7 +985,7 @@ function TargetCard({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {target.canonical === null ? (
-                  <span className="text-xs text-subtle">
+                  <span className="text-xs text-muted-foreground">
                     platform names its own
                   </span>
                 ) : (
@@ -991,7 +993,9 @@ function TargetCard({
                     {target.canonical}
                   </span>
                 )}
-                <span className="text-xs text-subtle">rank {target.rank}</span>
+                <span className="text-xs text-muted-foreground">
+                  rank {target.rank}
+                </span>
               </div>
             </div>
           </div>
@@ -1022,10 +1026,10 @@ function TargetCard({
         </div>
 
         {target.connectionDivergence.length > 0 ? (
-          <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
             <AlertTriangle
               aria-hidden="true"
-              className="mt-0.5 size-3.5 shrink-0 text-warning"
+              className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
             />
             <span>
               This Target's connection differs from what the installation
@@ -1040,7 +1044,7 @@ function TargetCard({
         ) : null}
 
         {declared === null ? null : (
-          <div className="flex items-start gap-2 rounded-md border border-border-soft bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+          <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
             <Server aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             <span>
               {target.vessel} is {declared}. It is declared by the installation
@@ -1052,7 +1056,7 @@ function TargetCard({
         )}
 
         {editing && target.edit ? (
-          <div className="rounded-md border border-border-soft bg-secondary/40 px-4 py-4">
+          <div className="rounded-md border border-border bg-secondary/40 px-4 py-4">
             <ConnectTargetForm
               kind={target.edit.kind}
               vessel={target.vessel}
@@ -1068,7 +1072,7 @@ function TargetCard({
 
         {target.prerequisites.length > 0 ? (
           <Collapsible open={checklistOpen} onOpenChange={setChecklistOpen}>
-            <CollapsibleTrigger className="group flex w-full items-center gap-1.5 border-t border-border-soft pt-3 text-xs text-muted-foreground hover:text-foreground">
+            <CollapsibleTrigger className="group flex w-full items-center gap-1.5 border-t border-border pt-3 text-xs text-muted-foreground hover:text-foreground">
               <ChevronRight
                 aria-hidden="true"
                 className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
@@ -1087,7 +1091,7 @@ function TargetCard({
                   item={item}
                 />
               ))}
-              <p className="mt-1 text-[11px] text-subtle">
+              <p className="mt-1 text-[11px] text-muted-foreground">
                 {target.inspectedAt === null ? (
                   'never inspected'
                 ) : (
@@ -1181,7 +1185,7 @@ function DisconnectTargetControl({
   }
   if (state.type === 'error') {
     return (
-      <div className="basis-full rounded-sm border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
+      <div className="basis-full rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
         {state.message}{' '}
         <button
           type="button"
@@ -1196,7 +1200,7 @@ function DisconnectTargetControl({
 
   const count = state.impact.stranded.length;
   return (
-    <div className="basis-full rounded-sm border border-warning/50 bg-warning-soft p-3 text-sm">
+    <div className="basis-full rounded-sm border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
       <p className="font-semibold">
         {state.type === 'done'
           ? `${target.vessel}/${target.adapter} is disconnected.`

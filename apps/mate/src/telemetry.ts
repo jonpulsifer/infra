@@ -29,6 +29,18 @@ export const HANDS_CALL_BOUNDARIES = [
 
 export const COST_BOUNDARIES = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 
+export const TURN_BOUNDARIES = [
+  1_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000,
+  2_700_000,
+];
+
+export const CPU_SECONDS_BOUNDARIES = [0.1, 0.5, 1, 5, 15, 30, 60, 300, 900];
+
+const MIB = 2 ** 20;
+export const BYTE_BOUNDARIES = [
+  1, 4, 16, 64, 128, 256, 512, 1_024, 2_048, 4_096, 8_192,
+].map((mib) => mib * MIB);
+
 function buckets(instrumentName: string, boundaries: number[]): ViewOptions {
   return {
     instrumentName,
@@ -49,6 +61,12 @@ const VIEWS: ViewOptions[] = [
   buckets('mate_exec_open_milliseconds', CONNECT_BOUNDARIES),
   buckets('mate_hands_connect_milliseconds', CONNECT_BOUNDARIES),
   buckets('mate_hands_call_milliseconds', HANDS_CALL_BOUNDARIES),
+  buckets('mate_turn_duration_milliseconds', TURN_BOUNDARIES),
+  buckets('mate_mint_step_milliseconds', MINT_BOUNDARIES),
+  buckets('mate_turn_sandbox_cpu_seconds', CPU_SECONDS_BOUNDARIES),
+  buckets('mate_turn_sandbox_memory_peak_bytes', BYTE_BOUNDARIES),
+  buckets('mate_turn_sandbox_io_bytes', BYTE_BOUNDARIES),
+  buckets('mate_turn_sandbox_network_bytes', BYTE_BOUNDARIES),
 ];
 
 type Env = Record<string, string | undefined>;

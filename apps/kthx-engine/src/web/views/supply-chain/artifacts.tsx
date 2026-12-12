@@ -43,7 +43,7 @@ const COLUMNS: readonly Column<ArtifactListItem>[] = [
         <div className="truncate font-semibold text-foreground">
           {artifact.app}
         </div>
-        <div className="truncate font-mono text-caption text-muted-foreground">
+        <div className="truncate font-mono text-xs text-muted-foreground">
           {artifact.component}
         </div>
       </div>
@@ -80,7 +80,7 @@ const COLUMNS: readonly Column<ArtifactListItem>[] = [
     header: 'Image ref',
     cell: (artifact) =>
       artifact.refs[0] ? (
-        <span className="block max-w-64 truncate font-mono text-caption text-subtle">
+        <span className="block max-w-64 truncate font-mono text-xs text-muted-foreground">
           {artifact.refs[0]}
         </span>
       ) : (
@@ -206,7 +206,7 @@ export function ArtifactLedger({
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
                 <Eyebrow>Artifact / {shortDigest(artifact.digest)}</Eyebrow>
-                <h2 className="mt-1 text-title font-semibold tracking-tight">
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">
                   {artifact.app} / {artifact.component}
                 </h2>
               </div>
@@ -233,7 +233,7 @@ export function ArtifactLedger({
               className="mt-4"
             />
 
-            <p className="mt-4 text-body leading-6 text-subtle">
+            <p className="mt-4 text-sm leading-6 text-muted-foreground">
               {artifact.supplied
                 ? 'Uploaded finished output: no builder ran, and the staged digest is the artifact.'
                 : `Built from commit ${artifact.commit.slice(0, 12)} by Build #${artifact.buildId}.`}{' '}
@@ -280,9 +280,9 @@ export function ArtifactLedger({
             />
 
             {artifact.refs.length > 0 ? (
-              <div className="mt-4 rounded-lg border border-border-soft bg-card p-3.5">
+              <div className="mt-4 rounded-lg border border-border bg-card p-3.5">
                 <Eyebrow>Registry references</Eyebrow>
-                <ul className="mt-2 space-y-1 font-mono text-caption text-foreground">
+                <ul className="mt-2 space-y-1 font-mono text-xs text-foreground">
                   {artifact.refs.map((ref) => (
                     <li key={ref} className="truncate" title={ref}>
                       {ref}
@@ -308,7 +308,7 @@ export function ArtifactLedger({
       />
 
       {artifacts.length === limit ? (
-        <p className="text-caption text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Showing the newest {limit} Artifacts. Older ones are reachable from
           the App or Build that made them.
         </p>

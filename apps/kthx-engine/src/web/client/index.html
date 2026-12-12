@@ -30,14 +30,14 @@
             localStorage.removeItem("spindrift.theme");
           }
         }
-        if (choice !== "system") {
-          document.documentElement.setAttribute(
-            "data-theme",
-            choice === "light" ? "light" : "dark",
-          );
-        }
+        const isDark =
+          choice === "system"
+            ? window.matchMedia("(prefers-color-scheme: dark)").matches
+            : choice !== "light";
+        document.documentElement.classList.remove("light", "dark");
+        document.documentElement.classList.add(isDark ? "dark" : "light");
       } catch {
-        document.documentElement.setAttribute("data-theme", "dark");
+        document.documentElement.classList.add("dark");
       }
       // kthx's landing kept site owner bearers under this key when it held this
       // origin. Console script never reads them, so a browser that still holds

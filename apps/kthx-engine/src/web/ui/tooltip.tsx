@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { cn } from './utils.ts';
 
 export function TooltipProvider({
-  delayDuration = 150,
+  delayDuration = 0,
   ...props
 }: ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
@@ -29,7 +29,7 @@ export function TooltipTrigger({
 
 export function TooltipContent({
   className,
-  sideOffset = 6,
+  sideOffset = 4,
   children,
   ...props
 }: ComponentProps<typeof TooltipPrimitive.Content>) {
@@ -39,8 +39,8 @@ export function TooltipContent({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
-          'z-50 w-fit max-w-xs rounded-md border border-border bg-popover px-2.5 py-1.5',
-          'text-caption text-popover-foreground shadow-md',
+          'z-50 w-fit max-w-xs rounded-md bg-foreground px-3 py-1.5',
+          'text-xs text-background',
           'animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           className,
         )}

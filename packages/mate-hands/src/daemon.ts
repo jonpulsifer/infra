@@ -27,6 +27,7 @@ import {
   type ShellOutputUpdate,
   supersededBy,
 } from './protocol.ts';
+import { readUsage, type UsageSources } from './usage.ts';
 
 export type Fields = Record<string, unknown>;
 
@@ -45,6 +46,7 @@ export interface DaemonOptions {
   watchdogMs: number;
   limits: Limits;
   log: Log;
+  usage?: UsageSources;
 }
 
 export interface Stdio {
@@ -376,6 +378,7 @@ export class Daemon {
       this.files.readLine(requiredInteger(p, 'reader'), signal),
     'reader.close': (p) => this.files.closeReader(requiredInteger(p, 'reader')),
     exec: (p, signal, id) => this.exec(p, signal, id),
+    stats: () => readUsage(this.options.usage),
     cleanup: async () => {
       await this.files.closeAll();
       for (const call of this.calls.values()) {

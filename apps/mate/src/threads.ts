@@ -113,6 +113,7 @@ interface Prompt {
   authorId: string;
   message: MessageRef;
   readonly asked: string | null;
+  readonly model?: string;
   readonly image?: Inbound['image'];
   readonly onResult?: NonNullable<Inbound['onResult']>;
 }
@@ -446,6 +447,7 @@ export class Threads {
       authorId: message.authorId,
       message: { channelId: message.channelId, id: message.id },
       asked: tag?.id ?? null,
+      ...(message.model ? { model: message.model } : {}),
       ...(message.image ? { image: message.image } : {}),
       ...(message.onResult ? { onResult: message.onResult } : {}),
     };
@@ -950,9 +952,13 @@ export class Threads {
     }
     const slots =
       lane === 'interactive'
-        ? this.deps.config.maxConcurrent
+        ? (this.deps.config.maxConcurrent ?? Number.POSITIVE_INFINITY)
         : AUTOMATION_CONCURRENCY;
     return slots - held - this.forgetting[lane];
+  }
+
+  capsChanged(): void {
+    this.pumpWaiting();
   }
 
   private pumpWaiting(): void {
@@ -1332,6 +1338,7 @@ export class Threads {
       result = await brain.prompt(session, text, reply, {
         asker: prompt.authorId,
         message: prompt.message,
+        ...(prompt.model ? { model: prompt.model } : {}),
         ...(prompt.image ? { image: prompt.image } : {}),
       });
     } catch (error) {

@@ -210,6 +210,7 @@ export class LocalLease implements TurnLease {
       source: this.acquired ? 'fresh' : 'none',
       sandbox: this.thread.sandbox,
       stamped: this.stamped,
+      meter: null,
     };
   }
 

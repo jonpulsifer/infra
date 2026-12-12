@@ -42,7 +42,9 @@ export function Declaration({
         <pre className="overflow-x-auto rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs text-foreground">
           {text}
         </pre>
-        {caveat ? <p className="text-xs text-warning">{caveat}</p> : null}
+        {caveat ? (
+          <p className="text-xs text-amber-600 dark:text-amber-400">{caveat}</p>
+        ) : null}
         <div>
           <CopyButton value={text} label={label} />
         </div>

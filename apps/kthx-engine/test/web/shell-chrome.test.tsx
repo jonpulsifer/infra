@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
+import { Screen } from '../../src/web/app.tsx';
 import { PRODUCT_NAME, WORDMARK } from '../../src/web/brand.ts';
 import { crumbsFor } from '../../src/web/components/breadcrumbs.tsx';
 import {
@@ -18,6 +19,7 @@ import {
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
 import type { UsageLight } from '../../src/web/components/status.tsx';
+import { resetSessionsStore } from '../../src/web/views/mate/lib/sessions-store.ts';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -100,25 +102,77 @@ describe('the shell names where it goes', () => {
     }
   });
 
-  test('renders a unified shadcn Sidebar landmark and header trigger without a bottom bar', () => {
+  test('renders a Sidebar landmark and responsive rail triggers without a bottom bar', () => {
     const markup = shell('/');
 
     expect(occurrences(markup, 'aria-label="Primary navigation"')).toBe(1);
-    expect(occurrences(markup, 'aria-label="Toggle Sidebar"')).toBe(1);
+    expect(occurrences(markup, 'aria-label="Toggle Sidebar"')).toBe(2);
     expect(markup).not.toContain('Primary navigation (compact)');
   });
 
-  test('the operator is a control, not a title attribute', () => {
+  test('the operator is a control, not a title attribute', async () => {
     const markup = shell('/');
-
     expect(markup).toContain('aria-label="Account: Ada Operator"');
-    expect(markup).toContain('Identity and passkeys');
-    expect(markup).toContain('Sign out');
+
+    const dom = installDomShim();
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const navigated: string[] = [];
+    let signedOut = 0;
+    try {
+      await act(async () => {
+        root.render(
+          <AppShell
+            path="/"
+            principal={OPERATOR}
+            apps={[]}
+            sessions={[]}
+            mateUsage={null}
+            onNavigate={(path) => navigated.push(path)}
+            onSignOut={() => {
+              signedOut += 1;
+            }}
+            themeControl={<span>theme</span>}
+          >
+            <p>screen</p>
+          </AppShell>,
+        );
+      });
+
+      const trigger = findNodes(
+        host,
+        (n) => n.getAttribute('aria-label') === 'Account: Ada Operator',
+      )[0];
+      expect(trigger).toBeDefined();
+
+      await act(async () => {
+        const props = reactProps(trigger!);
+        (props.onPointerDown as ((ev: unknown) => void) | undefined)?.({
+          button: 0,
+          ctrlKey: false,
+          pointerType: 'mouse',
+          preventDefault() {},
+        });
+      });
+
+      const content = dom.document.body.textContent;
+      expect(content).toContain('Identity and passkeys');
+      expect(content).toContain('Sign out');
+      expect(navigated).toEqual([]);
+      expect(signedOut).toBe(0);
+    } finally {
+      await act(async () => root.unmount());
+      dom.restore();
+    }
   });
 
   test('results have somewhere to land on every screen', () => {
     expect(shell('/')).toContain('aria-label="Recent results"');
   });
+});
+
+test('a non-chat route keeps the page scroll', () => {
+  expect(shell('/apps')).not.toContain('h-dvh overflow-hidden');
 });
 
 describe('the active-entry rule: the most specific matching root wins', () => {
@@ -270,9 +324,11 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('text-status-idle');
     expect(markup).toContain('text-status-failed');
     expect(markup).toContain('1 err');
+    expect(markup).not.toContain('data-slot="tooltip-content"');
+    expect(markup).not.toContain('max-h-[70dvh]');
   });
 
-  test('caps sessions at 8 with inline Show all and prioritizes running sessions first', () => {
+  test('caps the rail at 8 recent sessions and gives the full list its own destination', () => {
     const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
@@ -285,7 +341,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).toContain('session-9');
     expect(markup).not.toContain('session-0');
     expect(markup).not.toContain('session-1');
-    expect(markup).toContain('Show all (10)');
+    expect(markup).toContain('aria-label="All sessions"');
     expect(markup).not.toContain('aria-label="Search sessions"');
     expect(markup).toMatch(
       /aria-label="New chat".*aria-label="Search".*id="rail-group-sessions"/s,
@@ -325,12 +381,17 @@ describe('the footer says what is running', () => {
       </AppShell>,
     );
 
-    expect(markup).toContain('<footer');
-    expect(markup).toContain(`${PRODUCT_NAME} sha256:57fa33c28109`);
+    const footer = markup
+      .split('data-slot="sidebar-footer"')[1]
+      ?.split('</aside>')[0];
+    expect(footer).toContain(
+      `title="${PRODUCT_NAME} sha256:57fa33c28109">sha256:57fa33c28109</span>`,
+    );
+    expect(markup).not.toContain('<footer');
   });
 
   test('and nothing where the deployment states none', () => {
-    expect(shell('/')).not.toContain('<footer');
+    expect(shell('/')).not.toContain(`title="${PRODUCT_NAME} sha256:`);
   });
 });
 
@@ -441,6 +502,7 @@ test.each(['/mate', '/mate/thread-1'])(
         updatedAt: new Date().toISOString(),
       },
     ]);
+    expect(markup).toContain('min-h-0 overflow-hidden');
     expect(markup).not.toContain('chat-desk');
     expect(markup).toContain('data-slot="sidebar"');
     expect(markup).toContain('Toggle Sidebar');
@@ -465,6 +527,131 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     ? ((node as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
     : {};
 }
+
+test('opens the full sessions list and the live sandbox inventory from the rail', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const realFetch = globalThis.fetch;
+  const web = {
+    id: 'old',
+    title: 'Old automation',
+    state: 'closed',
+    profile: 'custodian',
+    updatedAt: '2025-01-01T00:00:00Z',
+  };
+  const slack = {
+    ...web,
+    id: 'slack:C123:1234567890.123456',
+    title: 'Slack deploy',
+    source: 'slack',
+    state: 'running',
+    profile: 'operator',
+  };
+  const navigated: string[] = [];
+  let reads = 0;
+  let admin = true;
+  globalThis.fetch = (async (input) => {
+    switch (String(input)) {
+      case '/api/mate/me':
+        return Response.json({ person: { id: 'member', admin } });
+      case '/api/mate/threads?scope=web':
+        return Response.json({ threads: [web] });
+      case '/api/mate/threads?scope=external':
+        return Response.json({ threads: [slack] });
+      case '/api/mate/admin/sandboxes':
+        reads++;
+        return admin
+          ? Response.json({
+              sandboxes: [
+                {
+                  name: 'mate-slack',
+                  threadId: slack.id,
+                  ready: true,
+                  profile: 'operator',
+                  runtime: 'kata',
+                },
+                {
+                  name: 'mate-spare',
+                  threadId: null,
+                  ready: false,
+                  profile: 'operator',
+                  runtime: 'runc',
+                },
+                {
+                  name: 'mate-private',
+                  threadId: 'private',
+                  ready: true,
+                  profile: 'operator',
+                  runtime: 'runc',
+                },
+              ],
+            })
+          : Response.json({ error: 'forbidden' }, { status: 403 });
+      default:
+        return Response.json({}, { status: 404 });
+    }
+  }) as typeof fetch;
+  const go = (path: string) => navigated.push(path);
+  const render = (path: string) =>
+    root.render(
+      <AppShell
+        path={path}
+        principal={MEMBER}
+        apps={[]}
+        onNavigate={go}
+        onSignOut={() => {}}
+        themeControl={null}
+      >
+        <Screen path={path} onNavigate={go} />
+      </AppShell>,
+    );
+  const find = (label: string) =>
+    findNodes(host, (node) => node.getAttribute('aria-label') === label)[0];
+  const click = (node: FakeNode) => (reactProps(node).onClick as () => void)();
+  resetSessionsStore();
+  try {
+    await act(async () => render('/mate/sessions'));
+    expect(find('All sessions')?.getAttribute('aria-current')).toBe('page');
+    expect(host.textContent).toContain('Old automation');
+    expect(host.textContent).toContain('Slack · operator · Running');
+    const search = find('Search sessions');
+    expect(search).toBeDefined();
+    await act(async () => {
+      (reactProps(search!).onChange as (event: unknown) => void)({
+        target: { value: 'Slack' },
+      });
+    });
+    expect(host.textContent).not.toContain('Old automation');
+    expect(reads).toBe(0);
+    expect(find('Sandboxes')).toBeDefined();
+    await act(async () => click(find('Sandboxes')!));
+    expect(navigated).toEqual(['/mate/sandboxes']);
+
+    await act(async () => render('/mate/sandboxes'));
+    expect(find('Sandboxes')?.getAttribute('aria-current')).toBe('page');
+    expect(host.textContent).toContain('2 ready · 1 not ready');
+    expect(host.textContent).toContain('Warm spare');
+    const inventory = find('Mate sandboxes')!;
+    const buttons = findNodes(inventory, (node) => node.tagName === 'BUTTON');
+    expect(buttons.map((node) => node.textContent)).toEqual(['Slack deploy']);
+    await act(async () => click(buttons[0]!));
+    expect(navigated.at(-1)).toBe(`/mate/${encodeURIComponent(slack.id)}`);
+
+    admin = false;
+    await act(async () => root.render(null));
+    resetSessionsStore();
+    await act(async () => render('/mate/sandboxes'));
+    expect(find('Sandboxes')).toBeUndefined();
+    expect(host.textContent).toContain('Mate admin access required');
+    expect(host.textContent).not.toContain('mate-private');
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore();
+    globalThis.fetch = realFetch;
+    dom.restore();
+  }
+});
 
 describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the same sidebar', () => {
   test('toggles desktop sidebar and opens mobile sheet on narrow viewports', async () => {
@@ -510,6 +697,17 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         )[0];
 
       expect(aside()?.getAttribute('data-state')).toBe('expanded');
+
+      const header = findNodes(
+        host,
+        (n) => n.getAttribute('data-slot') === 'sidebar-header',
+      )[0];
+      const brandRow = header?.childNodes.find(
+        (child) => findNodes(child, (n) => n === trigger()).length > 0,
+      );
+      expect(brandRow?.textContent).toContain('kthx');
+      expect(brandRow?.textContent).not.toContain('New chat');
+
       await act(async () => {
         (reactProps(trigger()!).onClick as () => void)?.();
       });

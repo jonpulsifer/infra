@@ -69,7 +69,13 @@ These are the constraints behind [how Rowbutt works](../how-it-works.md). Each b
 
 - Every sandbox carries its guild id label, Slack threads included, so two mates in one namespace never list each other's sandboxes. `apps/mate/src/sandboxes.ts`
 - mate finds a sandbox's pod through the Sandbox status selector, because the agent-sandbox controller sets no pod-name annotation. `apps/mate/src/sandboxes.ts`
-- The kubelet can rerun the checkout init container while the workspace emptyDir survives, so only a finished clone's marker skips the checkout, and the script never cleans a populated workspace. `apps/mate/src/sandboxes.ts`
+- The kubelet can rerun the checkout init container while the workspace emptyDir survives, so only a finished clone's marker skips the checkout, and the script never cleans a populated workspace. `apps/mate/src/sandbox-shape.ts`
+- The checkout falls back to GitHub when the mirror refuses, and git removes a failed clone's files itself, so a mirror outage slows a mint and never fails it. `apps/mate/test/sandboxes.test.ts`
+- The mirror polls GitHub rather than waiting on a push hook, and a fresh sandbox can start up to 30 seconds behind `main`. A claimed spare still fetches forward from GitHub. `clusters/offsite/apps/mate/git-mirror.yaml`
+- The mirror fetches branches only, because a `--mirror` refspec also pulls every pull request head on each poll. Its repository lives on a PersistentVolumeClaim, because every `mate-sandbox` build restarts it and a fresh clone crosses the offsite uplink. `clusters/offsite/apps/mate/git-mirror.yaml`
+- Raising or clearing a cap in the console re-checks the waiting turns and sandboxes at once. A saved runtime missing from `MATE_SANDBOX_RUNTIME_CLASSES` runs on `runc`, and mate logs it at start. `apps/mate/src/mate.ts`
+- A spare is minted with the shape of its day, so the sweep condemns a spare whose `lolwtf.ca/shape` differs from the current shape, as it does one on an older image. `apps/mate/src/sandboxes.ts`
+- The turn meter asks `mate-hands` for `stats` and treats an unknown method as no sample, so a sandbox on an older image keeps working without one. `apps/mate/src/sandbox-lease.ts`
 - The spare pool metric counts only spares a thread could adopt now. A pool that stopped refilling would otherwise look healthy while threads still get answers. `apps/mate/src/sandboxes.ts`
 - A spare's pod template carries the same labels as the Sandbox, including `app.kubernetes.io/name`. The network policy selects on it, and a spare without it could reach the LAN. `apps/mate/test/sandboxes.test.ts`
 - A spare has its own short TTL, because only the pool sweep renews it. Renewal and condemn patches carry the `resourceVersion`, so a stale write cannot land on a spare a thread just claimed. `apps/mate/test/sandboxes.test.ts`

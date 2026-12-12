@@ -32,7 +32,9 @@ export function CallPanel({
           <Dot
             pulse
             className={
-              state === 'connecting' ? 'text-warning' : 'text-status-live'
+              state === 'connecting'
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-status-live'
             }
           />
           <span>
@@ -50,23 +52,26 @@ export function CallPanel({
             </span>
           )}
         </div>
-        <div className="space-y-0.5 text-xs text-subtle" aria-live="polite">
+        <div
+          className="space-y-0.5 text-xs text-muted-foreground"
+          aria-live="polite"
+        >
           {transcript.heard && (
             <p className={transcript.heardFinal ? 'text-foreground' : ''}>
-              <span className="mr-1.5 font-mono text-caption uppercase text-muted-foreground">
+              <span className="mr-1.5 font-mono text-xs uppercase text-muted-foreground">
                 {transcript.speakerName ?? 'You'}
               </span>
               {transcript.heard}
             </p>
           )}
           {transcript.tool && (
-            <p className="font-mono text-caption text-warning">
+            <p className="font-mono text-xs text-amber-600 dark:text-amber-400">
               Using {transcript.tool}…
             </p>
           )}
           {transcript.saying && (
             <p className="text-foreground">
-              <span className="mr-1.5 font-mono text-caption uppercase text-primary">
+              <span className="mr-1.5 font-mono text-xs uppercase text-primary">
                 Mate
               </span>
               {transcript.saying}

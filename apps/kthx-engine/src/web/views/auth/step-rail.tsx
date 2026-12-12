@@ -29,7 +29,7 @@ export function StepRail({
             <span className="min-w-0 flex-1">
               <span
                 className={cn(
-                  'block truncate text-body',
+                  'block truncate text-sm',
                   here
                     ? 'font-semibold text-foreground'
                     : 'text-muted-foreground',
@@ -38,7 +38,7 @@ export function StepRail({
                 {step.title}
               </span>
               {step.value === undefined || step.value === '' ? null : (
-                <span className="block truncate font-mono text-micro text-subtle">
+                <span className="block truncate font-mono text-[11px] text-muted-foreground">
                   {step.value}
                 </span>
               )}

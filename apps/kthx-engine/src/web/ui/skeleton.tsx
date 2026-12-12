@@ -6,7 +6,7 @@ export function Skeleton({ className }: { className?: string }) {
       data-slot="skeleton"
       aria-hidden="true"
       className={cn(
-        'motion-safe:animate-pulse rounded-md bg-secondary',
+        'motion-safe:animate-pulse rounded-md bg-muted',
         'h-4 w-full',
         className,
       )}
@@ -29,7 +29,7 @@ export function SkeletonText({ lines = 3 }: { lines?: number }) {
 
 export function SkeletonRows({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="flex flex-col divide-y divide-border-soft">
+    <div className="flex flex-col divide-y divide-border">
       {Array.from({ length: Math.max(1, rows) }, (_, index) => (
         <div key={index} className="flex items-center gap-4 px-3 py-2.5">
           <Skeleton className="h-3 w-1/4" />

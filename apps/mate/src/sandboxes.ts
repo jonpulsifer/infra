@@ -1,18 +1,6 @@
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 import { type Clock, systemClock } from './clock.ts';
-import type {
-  KthxConfig,
-  KthxGcpConfig,
-  SandboxConfig,
-  SwitchboardConfig,
-  VaultConfig,
-} from './config.ts';
-import {
-  Credentials,
-  KUBECONFIG_PATH,
-  kubeAccount,
-  TOKEN_PATH,
-} from './credentials.ts';
+import { Credentials } from './credentials.ts';
 import { HARNESS_CONTAINER } from './hands.ts';
 import {
   type Epochs,
@@ -59,9 +47,16 @@ import {
   SandboxSlots,
   ThreadHandsImpl,
 } from './sandbox-lease.ts';
+import {
+  DEFAULT_SHAPE,
+  RUNC,
+  type SandboxShape,
+  SHAPE_LABEL,
+  sandboxManifest,
+  shapeKey,
+} from './sandbox-shape.ts';
 import { type SurfaceName, type ThreadRef, threadKey } from './surface.ts';
 
-export const SANDBOX_API = 'agents.x-k8s.io/v1beta1';
 const SANDBOXES = '/apis/agents.x-k8s.io/v1beta1';
 const PODS = '/api/v1';
 const CEPS = '/apis/cilium.io/v2';
@@ -80,16 +75,6 @@ const SPARE = 'true';
 const CONDEMNED = 'condemned';
 const HANDS = String(PROTOCOL_VERSION);
 export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
-
-export const CHECKOUT_CONTAINER = 'checkout';
-export const AGENT_UID = 1337;
-const GIT_HTTPS_USER = 'x-access-token';
-const CHECKOUT_DEPTH = 50;
-const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
-const TOKEN_FILE = `${AGENT_HOME}/${TOKEN_PATH}`;
-const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
-const CREDENTIAL_KEY = 'credential.https://github.com.helper';
-const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
 
 export const SPARE_TTL_MS = 30 * 60_000;
 export const SPARE_SWEEP_MS = 5 * 60_000;
@@ -138,6 +123,15 @@ export interface SandboxStatus {
 }
 
 export type Sandbox = KubeObject<Record<string, unknown>, SandboxStatus>;
+
+export interface SandboxInventoryItem {
+  readonly name: string;
+  readonly threadId: string | null;
+  readonly profile: string;
+  readonly runtime: string;
+  readonly ready: boolean;
+}
+
 type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
 
 const SNOWFLAKE = /^\d{15,22}$/;
@@ -177,14 +171,6 @@ function spareName(): string {
   return `mate-spare-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-const CHECKOUT_SCRIPT = `set -e
-workspace=$1
-shift
-marker="$workspace/.git/mate-checkout-complete"
-if [ -f "$marker" ]; then exit 0; fi
-git clone "$@" "$workspace"
-: > "$marker"`;
-
 function refreshScript(): string {
   return `set -e; cd ${WORKSPACE}; git fetch --depth 1 origin "$1"; git reset --hard FETCH_HEAD`;
 }
@@ -203,124 +189,6 @@ function whyNotReady(sandbox: Sandbox): string {
   return (
     [ready.reason, ready.message].filter(Boolean).join(': ') || 'not ready'
   );
-}
-
-const CONTAINER_SECURITY = {
-  allowPrivilegeEscalation: false,
-  capabilities: { drop: ['ALL'] },
-  runAsNonRoot: true,
-  runAsUser: AGENT_UID,
-  seccompProfile: { type: 'RuntimeDefault' },
-};
-
-function pullPolicy(image: string): string {
-  return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
-}
-
-export function gitEnv(github: boolean): { name: string; value: string }[] {
-  const settings: [string, string][] = [['safe.directory', WORKSPACE]];
-  if (github) {
-    settings.push([CREDENTIAL_KEY, ''], [CREDENTIAL_KEY, CREDENTIAL_HELPER]);
-  }
-  return [
-    { name: 'GIT_CONFIG_COUNT', value: String(settings.length) },
-    ...settings.flatMap(([key, value], index) => [
-      { name: `GIT_CONFIG_KEY_${index}`, value: key },
-      { name: `GIT_CONFIG_VALUE_${index}`, value },
-    ]),
-    ...(github
-      ? [
-          { name: 'GIT_TERMINAL_PROMPT', value: '0' },
-          { name: TOKEN_FILE_ENV, value: TOKEN_FILE },
-        ]
-      : []),
-  ];
-}
-
-function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
-  return [
-    { name: 'OP_CONNECT_HOST', value: vault.connectHost },
-    {
-      name: 'OP_CONNECT_TOKEN',
-      valueFrom: {
-        secretKeyRef: {
-          name: vault.connectSecret,
-          key: 'OP_CONNECT_TOKEN',
-          optional: true,
-        },
-      },
-    },
-  ];
-}
-
-function kthxEnv(kthx: KthxConfig): Record<string, unknown>[] {
-  return [
-    ...(kthx.origin ? [{ name: 'KTHX_ORIGIN', value: kthx.origin }] : []),
-    ...(kthx.gcp
-      ? [
-          {
-            name: 'GOOGLE_APPLICATION_CREDENTIALS',
-            value: `${KTHX_GCP_DIR}/${KTHX_GCP_CREDENTIALS}`,
-          },
-        ]
-      : []),
-  ];
-}
-
-const KTHX_GCP_DIR = '/var/run/kthx';
-const KTHX_GCP_CREDENTIALS = 'gcp-credentials.json';
-const KTHX_GCP_TOKEN = 'gcp-token';
-const KTHX_GCP_VOLUME = 'kthx-gcp';
-const KTHX_GCP_TOKEN_SECONDS = 3600;
-
-function kthxGcpVolume(gcp: KthxGcpConfig): Record<string, unknown> {
-  return {
-    name: KTHX_GCP_VOLUME,
-    projected: {
-      sources: [
-        {
-          serviceAccountToken: {
-            audience: gcp.audience,
-            expirationSeconds: KTHX_GCP_TOKEN_SECONDS,
-            path: KTHX_GCP_TOKEN,
-          },
-        },
-        {
-          configMap: {
-            name: gcp.credentialsConfigMap,
-            items: [{ key: KTHX_GCP_CREDENTIALS, path: KTHX_GCP_CREDENTIALS }],
-          },
-        },
-      ],
-    },
-  };
-}
-
-function switchboardEnv(
-  switchboard: SwitchboardConfig,
-): Record<string, unknown>[] {
-  const token = (key: string) => ({
-    name: key,
-    valueFrom: {
-      secretKeyRef: { name: switchboard.secret, key, optional: true },
-    },
-  });
-  return [
-    { name: 'SWITCHBOARD_URL', value: switchboard.url },
-    token('SWITCHBOARD_RING_TOKEN'),
-    token('SWITCHBOARD_MISSION_TOKEN'),
-    token('SWITCHBOARD_PERSONA_TOKEN'),
-  ];
-}
-
-export interface SandboxDeclaration {
-  name: string;
-  namespace: string;
-  labels: Record<string, string>;
-  config: SandboxConfig;
-  image: string;
-  shutdownTime: string;
-  profile: Profile;
 }
 
 function defaultProfile(): Profile {
@@ -402,6 +270,25 @@ function harnessImage(sandbox: Sandbox): string | undefined {
     ?.image;
 }
 
+function fits(sandbox: Sandbox, image: string, shape: string): boolean {
+  return (
+    harnessImage(sandbox) === image &&
+    sandbox.metadata.labels?.[SHAPE_LABEL] === shape
+  );
+}
+
+function runtimeOf(sandbox: Sandbox): string {
+  const template = sandbox.spec?.podTemplate as
+    | { spec?: { runtimeClassName?: string } }
+    | undefined;
+  return template?.spec?.runtimeClassName ?? RUNC;
+}
+
+function shapeOf(sandbox: Sandbox): string | null {
+  const key = sandbox.metadata.labels?.[SHAPE_LABEL];
+  return key ? `${runtimeOf(sandbox)}/${key}` : null;
+}
+
 function templateLabels(sandbox: Sandbox): Record<string, string> {
   const template = sandbox.spec?.podTemplate as
     | { metadata?: { labels?: Record<string, string> } }
@@ -416,145 +303,6 @@ function belongsTo(sandbox: Sandbox, thread: ThreadRef): boolean {
     (labels[SURFACE_LABEL] ?? 'discord') === thread.surface &&
     (labels[CHANNEL_LABEL] ?? thread.channelId) === thread.channelId
   );
-}
-
-export function sandboxManifest(declaration: SandboxDeclaration): Sandbox {
-  const { name, namespace, labels, config, image, shutdownTime, profile } =
-    declaration;
-  const { grants } = profile;
-  const gcp = grants.kthxSites ? config.kthx.gcp : null;
-  return {
-    apiVersion: SANDBOX_API,
-    kind: 'Sandbox',
-    metadata: { name, namespace, labels },
-    spec: {
-      shutdownTime,
-      shutdownPolicy: 'Delete',
-      podTemplate: {
-        metadata: { labels },
-        spec: {
-          runtimeClassName: config.runtimeClass,
-          affinity: {
-            nodeAffinity: {
-              requiredDuringSchedulingIgnoredDuringExecution: {
-                nodeSelectorTerms: [
-                  {
-                    matchExpressions: [
-                      {
-                        key: 'node-role.kubernetes.io/control-plane',
-                        operator: 'DoesNotExist',
-                      },
-                      ...(config.nodeLabel === null
-                        ? []
-                        : [
-                            {
-                              key: config.nodeLabel.key,
-                              operator: 'In',
-                              values: [config.nodeLabel.value],
-                            },
-                          ]),
-                    ],
-                  },
-                ],
-              },
-            },
-          },
-          ...(config.nodeLabel === null
-            ? {}
-            : {
-                tolerations: [
-                  {
-                    key: config.nodeLabel.key,
-                    operator: 'Equal',
-                    value: config.nodeLabel.value,
-                    effect: 'NoSchedule',
-                  },
-                ],
-              }),
-          restartPolicy: 'Always',
-          ...(gcp ? { serviceAccountName: gcp.serviceAccount } : {}),
-          automountServiceAccountToken: false,
-          enableServiceLinks: false,
-          securityContext: {
-            runAsNonRoot: true,
-            runAsUser: AGENT_UID,
-            runAsGroup: AGENT_UID,
-            fsGroup: AGENT_UID,
-            seccompProfile: { type: 'RuntimeDefault' },
-          },
-          initContainers: [
-            {
-              name: CHECKOUT_CONTAINER,
-              image,
-              imagePullPolicy: pullPolicy(image),
-              command: [
-                '/bin/sh',
-                '-c',
-                CHECKOUT_SCRIPT,
-                'mate-checkout',
-                WORKSPACE,
-                '--depth',
-                String(CHECKOUT_DEPTH),
-                '--branch',
-                config.checkoutRef,
-                config.checkoutRepo,
-              ],
-              env: gitEnv(false),
-              volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
-              securityContext: CONTAINER_SECURITY,
-              resources: {
-                requests: { cpu: '100m', memory: '128Mi' },
-                limits: { memory: '512Mi' },
-              },
-            },
-          ],
-          containers: [
-            {
-              name: HARNESS_CONTAINER,
-              image,
-              imagePullPolicy: pullPolicy(image),
-              env: [
-                ...(config.vault && grants.vault
-                  ? connectEnv(config.vault)
-                  : []),
-                ...(grants.kthxSites ? kthxEnv(config.kthx) : []),
-                ...(config.switchboard && grants.switchboard
-                  ? switchboardEnv(config.switchboard)
-                  : []),
-                ...gitEnv(config.github && grants.github),
-                ...(kubeAccount(config, grants.kube)
-                  ? [{ name: 'KUBECONFIG', value: KUBECONFIG_FILE }]
-                  : []),
-              ],
-              volumeMounts: [
-                { name: 'home', mountPath: AGENT_HOME },
-                { name: 'workspace', mountPath: WORKSPACE },
-                ...(gcp
-                  ? [
-                      {
-                        name: KTHX_GCP_VOLUME,
-                        mountPath: KTHX_GCP_DIR,
-                        readOnly: true,
-                      },
-                    ]
-                  : []),
-              ],
-              securityContext: CONTAINER_SECURITY,
-              resources: {
-                requests: { cpu: '250m', memory: '512Mi' },
-                limits: { cpu: '2000m', memory: '4Gi' },
-              },
-            },
-          ],
-          volumes: [
-            { name: 'home', emptyDir: {} },
-            { name: 'workspace', emptyDir: {} },
-            ...(gcp ? [kthxGcpVolume(gcp)] : []),
-          ],
-        },
-      },
-    },
-  };
 }
 
 async function runningPod(
@@ -674,7 +422,7 @@ export class KubeHands implements Hands {
   ) {
     this.clock = deps.clock ?? systemClock;
     this.slots = new SandboxSlots({
-      capacity: deps.maxSandboxes,
+      capacity: () => deps.capacity?.() ?? null,
       clock: this.clock,
       log: deps.log,
       metrics: deps.metrics,
@@ -866,15 +614,18 @@ export class KubeHands implements Hands {
     if (want === 0) return;
     if (this.inheritedSpares) await this.discardSpares();
     const image = await this.deps.image();
+    const shape = shapeKey(this.shape());
     const ready: Sandbox[] = [];
     let stuck = 0;
     for (const spare of await this.spares()) {
-      const current = harnessImage(spare) === image;
+      const current = fits(spare, image, shape);
       if (isReady(spare) && current) {
         ready.push(spare);
         continue;
       }
-      const why = current ? 'stopped being ready' : 'runs an older image';
+      const why = current
+        ? 'stopped being ready'
+        : 'runs an older image or shape';
       const name = spare.metadata.name;
       try {
         await this.condemn(name, spare.metadata.resourceVersion);
@@ -998,6 +749,7 @@ export class KubeHands implements Hands {
       pod: pod.metadata.name,
       podUid: pod.metadata.uid ?? null,
       source,
+      shape: shapeOf(sandbox),
     };
   }
 
@@ -1178,9 +930,30 @@ export class KubeHands implements Hands {
     return true;
   }
 
-  private async list(): Promise<Sandbox[]> {
+  async inventory(): Promise<SandboxInventoryItem[]> {
+    const sandboxes = await this.list(5_000);
+    return sandboxes.flatMap((sandbox) => {
+      const labels = sandbox.metadata.labels ?? {};
+      const thread = threadOf(labels);
+      if (!thread && labels[SPARE_LABEL] !== SPARE) return [];
+      return {
+        name: sandbox.metadata.name,
+        threadId: thread
+          ? thread.surface === 'web'
+            ? thread.id
+            : threadKey(thread)
+          : null,
+        profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
+        runtime: runtimeOf(sandbox),
+        ready: isReady(sandbox),
+      };
+    });
+  }
+
+  private async list(timeoutMs?: number): Promise<Sandbox[]> {
     const list = await this.deps.kube.json<KubeList<Sandbox>>(this.path(), {
       query: { labelSelector: this.selector() },
+      timeoutMs,
     });
     return list.items.filter((s) => !s.metadata.deletionTimestamp);
   }
@@ -1214,6 +987,14 @@ export class KubeHands implements Hands {
 
   private handsSelector(): string {
     return `${this.selector()},${HANDS_LABEL}=${HANDS}`;
+  }
+
+  capacityChanged(): void {
+    this.slots.recheck();
+  }
+
+  private shape(): SandboxShape {
+    return this.deps.shape?.() ?? DEFAULT_SHAPE;
   }
 
   private shutdownTime(): string {
@@ -1329,16 +1110,18 @@ export class KubeHands implements Hands {
     profile: Profile,
     shutdownTime = this.shutdownTime(),
   ): Promise<Response> {
+    const shape = this.shape();
     return this.deps.kube.request(this.path(), {
       method: 'POST',
       body: sandboxManifest({
         name,
         namespace: this.namespace,
-        labels,
+        labels: { ...labels, [SHAPE_LABEL]: shapeKey(shape) },
         config: this.deps.config,
         image: await this.deps.image(),
         shutdownTime,
         profile,
+        shape,
       }),
     });
   }
@@ -1366,8 +1149,9 @@ export class KubeHands implements Hands {
     if (config.spares === 0) return null;
     const labels = claimLabels(thread, profile);
     const image = await this.deps.image();
+    const shape = shapeKey(this.shape());
     for (const spare of await this.spares()) {
-      if (!isReady(spare) || harnessImage(spare) !== image) continue;
+      if (!isReady(spare) || !fits(spare, image, shape)) continue;
       const name = spare.metadata.name;
       onStep('adopting');
       try {

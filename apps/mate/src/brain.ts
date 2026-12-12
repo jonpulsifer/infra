@@ -80,6 +80,7 @@ import { type Database, isStoreUnavailable, storeError } from './store.ts';
 import { type ThreadRef, threadKey } from './surface.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator } from './turn.ts';
+import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 
 export const PROVIDER_TIMEOUT_MS = 240_000;
@@ -150,6 +151,7 @@ export interface PiBrainDeps {
   log: Log;
   clock?: Clock;
   metrics?: Instruments;
+  meter?: TurnMeter | null;
   retry?: Partial<ConversationRetryPolicy>;
   timeouts?: Partial<BrainTimeouts>;
 }
@@ -547,7 +549,29 @@ export class PiBrain implements Brain {
       const refused = await this.ready(tb);
       if (refused) return refused;
       if (turn.abandoned) throw new ClosedUnderTurn();
-      if (context.image && !tb.profile.model.input.includes('image')) {
+      let profile = tb.profile;
+      if (context.model) {
+        const { setup } = this.deps;
+        const slash = context.model.indexOf('/');
+        const selected = setup.direct.getModel(
+          context.model.slice(0, slash),
+          context.model.slice(slash + 1),
+        );
+        if (
+          tb.ref.surface !== 'web' ||
+          !selected ||
+          !(this.deps.webModels ?? webModels(setup)).includes(context.model)
+        ) {
+          return errorResult('This model is not available.');
+        }
+        profile = {
+          ...profile,
+          model: selected,
+          thinking: clampThinkingLevel(selected, profile.thinking),
+        };
+      }
+      if (tb.ref.surface === 'web') await this.configureProfile(tb, profile);
+      if (context.image && !profile.model.input.includes('image')) {
         return errorResult(
           'This chat model cannot read images. Open a new chat with an image-capable model.',
         );
@@ -564,6 +588,7 @@ export class PiBrain implements Brain {
         tb,
         turn,
         context.image ? [{ type: 'text', text: input }, context.image] : input,
+        profile,
       );
       if (typeof admitted !== 'number') return admitted;
       if (tb.workspaceReset) {
@@ -816,6 +841,22 @@ export class PiBrain implements Brain {
     if (!turn.abandoned) {
       const summary = turn.lease ? await turn.lease.finish() : null;
       const failed = result?.stopReason === 'error';
+      const { translator } = turn;
+      this.deps.meter?.record({
+        thread: tb.key,
+        profile: tb.profile.profile.id,
+        model: translator.model,
+        stopReason: result?.stopReason ?? 'none',
+        startedAt: translator.started,
+        durationMs: this.clock.now() - translator.started,
+        firstTokenMs: translator.firstTokenMs,
+        sandbox: summary?.sandbox ?? null,
+        source: summary?.source ?? null,
+        meter: summary?.meter ?? null,
+        tokens: { ...translator.tokens },
+        costUsd: translator.costUsd,
+        tools: translator.toolCount,
+      });
       this.deps.log[failed ? 'warn' : 'info']('turn ended', {
         key: tb.key,
         stopReason: result?.stopReason ?? null,
@@ -852,6 +893,7 @@ export class PiBrain implements Brain {
     tb: ThreadBrain,
     turn: Turn,
     input: UserInput,
+    profile: BrainProfile,
   ): Promise<SubmissionId | PromptResult> {
     for (let attempt = 0; ; attempt++) {
       turn.live = true;
@@ -874,23 +916,26 @@ export class PiBrain implements Brain {
       if (attempt > 0 || !(await this.discardOpen(tb))) {
         return errorResult(RECOVERING);
       }
-      await this.configureProfile(tb);
+      await this.configureProfile(tb, profile);
     }
   }
 
-  private async configureProfile(tb: ThreadBrain): Promise<void> {
+  private async configureProfile(
+    tb: ThreadBrain,
+    profile = tb.profile,
+  ): Promise<void> {
     const model = {
-      provider: tb.profile.model.provider,
-      modelId: tb.profile.model.id,
+      provider: profile.model.provider,
+      modelId: profile.model.id,
     };
     const agent = await this.pi(() => tb.root.agent(CTX));
     if (
       agent.model?.provider !== model.provider ||
       agent.model.modelId !== model.modelId ||
-      agent.thinkingLevel !== tb.profile.thinking
+      agent.thinkingLevel !== profile.thinking
     ) {
       await this.pi(() =>
-        tb.root.configure({ model, thinkingLevel: tb.profile.thinking }, CTX),
+        tb.root.configure({ model, thinkingLevel: profile.thinking }, CTX),
       );
     }
   }

@@ -51,7 +51,7 @@ export function Section({
 
 export function Prose({ children }: { readonly children: ReactNode }) {
   return (
-    <p className="max-w-3xl text-body leading-6 text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">
+    <p className="max-w-3xl text-sm leading-6 text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">
       {children}
     </p>
   );

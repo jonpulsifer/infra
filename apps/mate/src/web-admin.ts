@@ -17,9 +17,15 @@ import {
 } from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
 import { type Mode, PROFILES } from './profiles.ts';
+import {
+  DEFAULT_SHAPE,
+  runtimesFor,
+  type SandboxShape,
+} from './sandbox-shape.ts';
 import type { EditableSettings, RuntimeSettings } from './settings.ts';
 import type { ThreadStore } from './thread-store.ts';
 import { utcDay } from './threads.ts';
+import type { TurnMeterSummary } from './turn-meter.ts';
 import { DEFAULT_VOICE_PERSONA } from './voice-lane.ts';
 
 export class AdminError extends Error {
@@ -77,10 +83,20 @@ export interface AdminOverview {
     readonly maxTurnsPerDay: number | null;
     readonly defaultMaxTurnsPerThread: number;
     readonly defaultMaxTurnsPerDay: number;
+    readonly sandboxShape: SandboxShape;
+    readonly defaultSandboxShape: SandboxShape;
+    readonly turnCap: number | null;
+    readonly sandboxCap: number | null;
   };
   readonly limits: {
     readonly principals: readonly PrincipalLimitOverview[];
     readonly profiles: readonly ProfileLimitOverview[];
+  };
+  readonly sandboxes: {
+    readonly runtimes: readonly string[];
+    readonly mirror: string | null;
+    readonly spares: number;
+    readonly meter: TurnMeterSummary | null;
   };
   readonly channels: {
     readonly web: {
@@ -120,8 +136,6 @@ export interface AdminOverview {
     readonly storeUp: boolean;
     readonly githubConfigured: boolean;
     readonly mcpServers: readonly string[];
-    readonly maxConcurrent: number;
-    readonly maxSandboxes: number;
     readonly turnMinutes: number;
     readonly voiceModel: string;
   };
@@ -176,6 +190,7 @@ export interface AdminControlDeps {
   readonly setVoiceTranscripts: (enabled: boolean) => void;
   readonly custodianSurface: () => 'web' | 'slack' | null;
   readonly dreamsSurface: () => 'web' | 'slack' | null;
+  readonly meterSummary?: () => Promise<TurnMeterSummary | null>;
   readonly triggerAutomation?: (
     job: 'custodian' | 'dreams',
   ) => Promise<{ readonly started: boolean; readonly threadId?: string }>;
@@ -266,6 +281,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         };
       },
     );
+    const meter = deps.meterSummary
+      ? await deps.meterSummary().catch(() => null)
+      : null;
     return {
       providers: {
         codex:
@@ -288,10 +306,20 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         maxTurnsPerDay: current.maxTurnsPerDay,
         defaultMaxTurnsPerThread: deps.config.maxTurnsPerThread,
         defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,
+        sandboxShape: current.sandboxShape,
+        defaultSandboxShape: DEFAULT_SHAPE,
+        turnCap: current.turnCap,
+        sandboxCap: current.sandboxCap,
       },
       limits: {
         principals,
         profiles,
+      },
+      sandboxes: {
+        runtimes: runtimesFor(deps.config.sandbox),
+        mirror: deps.config.sandbox.checkoutMirror,
+        spares: deps.config.sandbox.spares,
+        meter,
       },
       channels: {
         web: {
@@ -333,8 +361,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         storeUp: deps.storeUp(),
         githubConfigured: deps.githubConfigured,
         mcpServers: deps.config.brain.mcpServers.map((server) => server.name),
-        maxConcurrent: deps.config.maxConcurrent,
-        maxSandboxes: deps.config.maxSandboxes,
         turnMinutes: Math.round(deps.config.sandbox.turnTimeoutMs / 60_000),
         voiceModel:
           deps.config.voice.realtime?.model ?? deps.config.voice.model,
@@ -415,6 +441,16 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           }
         }
         profileLimits = cleanProfileOverrides(profileLimits);
+      }
+      const runtimes = runtimesFor(deps.config.sandbox);
+      if (
+        patch.sandboxShape &&
+        !runtimes.includes(patch.sandboxShape.runtime)
+      ) {
+        throw new AdminError(
+          400,
+          `the sandbox runtime must be one of ${runtimes.join(', ')}`,
+        );
       }
       const normalized: EditableSettings = {
         ...patch,

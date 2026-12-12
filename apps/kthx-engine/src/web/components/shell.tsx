@@ -1,12 +1,12 @@
 import {
   Bot,
+  Box,
   Boxes,
-  ChevronDown,
-  ChevronUp,
   Code,
   Database,
   Hammer,
   LayoutDashboard,
+  List,
   LogOut,
   type LucideIcon,
   MessageSquarePlus,
@@ -19,7 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Principal } from '../../commands/types.ts';
 import { type AppListItem, isInFlight } from '../../commands/views.ts';
 import { PRODUCT_NAME } from '../brand.ts';
@@ -27,7 +27,14 @@ import { isReconnecting, onConnectionChange } from '../connection-status.ts';
 import { useRead } from '../poll.ts';
 import { isAdminPrincipal } from '../role.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
-import { Separator } from '../ui/separator.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu.tsx';
 import {
   Sidebar,
   SidebarContent,
@@ -48,7 +55,6 @@ import {
   useSidebar,
 } from '../ui/sidebar.tsx';
 import { ToastHost } from '../ui/toast.tsx';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx';
 import { cn } from '../ui/utils.ts';
 import { isAutomationThread } from '../views/mate/lib/admin.ts';
 import { useRailSessions } from '../views/mate/lib/sessions-store.ts';
@@ -193,56 +199,52 @@ function AccountMenu({
   readonly onNavigate: (path: string) => void;
   readonly onSignOut: () => void;
 }) {
-  const menuId = useId();
   const { state, inMobileSheet } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
+  const [open, setOpen] = useState(false);
   return (
-    <>
-      <button
-        type="button"
-        popoverTarget={menuId}
-        aria-label={`Account: ${principal.displayName}`}
-        className="flex items-center gap-2 rounded-md p-1 text-body hover:bg-sidebar-accent"
-      >
-        <Avatar className="size-7 rounded-sm">
-          <AvatarFallback className="rounded-sm font-mono text-caption font-bold">
-            {initials(principal.displayName)}
-          </AvatarFallback>
-        </Avatar>
-        <span className={cn('max-w-40 truncate', collapsed && 'hidden')}>
-          {principal.displayName}
-        </span>
-      </button>
-      <div
-        id={menuId}
-        popover="auto"
-        className="fixed inset-auto left-3 bottom-16 m-0 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
-      >
-        <p className="truncate px-2 py-1.5 text-caption text-muted-foreground">
-          Signed in as{' '}
-          <span className="text-foreground">{principal.displayName}</span>
-        </p>
-        <Separator className="my-1" />
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
-          popoverTarget={menuId}
-          popoverTargetAction="hide"
-          onClick={() => onNavigate('/settings/identity')}
-          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-body hover:bg-secondary"
+          aria-label={`Account: ${principal.displayName}`}
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md p-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent',
+            collapsed && 'justify-center',
+          )}
         >
-          <Settings aria-hidden="true" className="size-3.5" />
-          Identity and passkeys
+          <Avatar className="size-7 rounded-md">
+            <AvatarFallback className="rounded-md font-mono text-xs font-semibold">
+              {initials(principal.displayName)}
+            </AvatarFallback>
+          </Avatar>
+          <span
+            className={cn('min-w-0 flex-1 truncate', collapsed && 'hidden')}
+          >
+            {principal.displayName}
+          </span>
         </button>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-body text-destructive hover:bg-secondary"
-        >
-          <LogOut aria-hidden="true" className="size-3.5" />
-          Sign out
-        </button>
-      </div>
-    </>
+      </DropdownMenuTrigger>
+      {open ? (
+        <DropdownMenuContent side="top" align="start" className="w-56">
+          <DropdownMenuLabel className="truncate font-normal">
+            Signed in as{' '}
+            <span className="font-medium text-foreground">
+              {principal.displayName}
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
+            <Settings aria-hidden="true" />
+            Identity and passkeys
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
+            <LogOut aria-hidden="true" />
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      ) : null}
+    </DropdownMenu>
   );
 }
 
@@ -297,9 +299,11 @@ function AppSidebarContents({
   apps,
   allSessions,
   sessionsLoading,
+  canReadSandboxes,
   usage,
   usageLabel,
   usageTitle,
+  version,
   themeControl,
   onSignOut,
   onNavigate,
@@ -310,9 +314,11 @@ function AppSidebarContents({
   readonly apps: readonly AppListItem[] | undefined;
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
+  readonly canReadSandboxes: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
   readonly usageTitle: string;
+  readonly version: string | null;
   readonly themeControl: ReactNode;
   readonly onSignOut: () => void;
   readonly onSearch: () => void;
@@ -321,16 +327,13 @@ function AppSidebarContents({
   const { state, inMobileSheet, setOpenMobile } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
-  const [showAllSessions, setShowAllSessions] = useState(false);
 
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
     onNavigate(destination);
   };
 
-  const visibleSessions = showAllSessions
-    ? allSessions
-    : allSessions.slice(0, RAIL_SESSIONS_CAP);
+  const visibleSessions = allSessions.slice(0, RAIL_SESSIONS_CAP);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -338,6 +341,8 @@ function AppSidebarContents({
   }));
   const winner = activeKey(path, [
     { key: 'mate:new', roots: ['/mate'] },
+    { key: 'mate:sessions', roots: ['/mate/sessions'] },
+    { key: 'mate:sandboxes', roots: ['/mate/sandboxes'] },
     ...sessionEntries,
     ...WORKSPACE,
     ...DEVELOPER,
@@ -348,26 +353,34 @@ function AppSidebarContents({
   return (
     <>
       <SidebarHeader>
-        <button
-          type="button"
-          aria-label={`${PRODUCT_NAME} home`}
-          onClick={() => navigateAndClose('/mate')}
+        <div
           className={cn(
-            'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
-            collapsed && 'justify-center px-0',
+            'flex items-center gap-2',
+            collapsed && 'flex-col gap-1.5',
           )}
         >
-          {collapsed ? (
-            <span className="font-mono text-sm font-bold text-sidebar-foreground">
-              k_
-            </span>
-          ) : (
-            <Wordmark
-              setting="rail"
-              className="truncate text-sidebar-foreground"
-            />
-          )}
-        </button>
+          {!inMobileSheet && <SidebarTrigger />}
+          <button
+            type="button"
+            aria-label={`${PRODUCT_NAME} home`}
+            onClick={() => navigateAndClose('/mate')}
+            className={cn(
+              'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
+              collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
+            )}
+          >
+            {collapsed ? (
+              <span className="font-mono text-sm font-bold text-sidebar-foreground">
+                k_
+              </span>
+            ) : (
+              <Wordmark
+                setting="rail"
+                className="truncate text-sidebar-foreground"
+              />
+            )}
+          </button>
+        </div>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -424,6 +437,30 @@ function AppSidebarContents({
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-sessions">
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={winner === 'mate:sessions'}
+                  tooltip="All sessions"
+                  aria-label="All sessions"
+                  icon={<List aria-hidden="true" className="size-4" />}
+                  onClick={() => navigateAndClose('/mate/sessions')}
+                >
+                  All sessions
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {canReadSandboxes && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={winner === 'mate:sandboxes'}
+                    tooltip="Sandboxes"
+                    aria-label="Sandboxes"
+                    icon={<Box aria-hidden="true" className="size-4" />}
+                    onClick={() => navigateAndClose('/mate/sandboxes')}
+                  >
+                    Sandboxes
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
               {sessionsLoading ? (
                 Array.from({ length: 4 }, (_, index) => (
                   <SidebarMenuItem key={index}>
@@ -438,87 +475,40 @@ function AppSidebarContents({
                     const badge = sessionTrailing(session);
                     return (
                       <SidebarMenuItem key={session.id}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <SidebarMenuButton
-                              isActive={winner === `mate:${session.id}`}
-                              className="h-auto min-h-8 py-1 text-[11px]"
-                              aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
-                              onClick={() =>
-                                navigateAndClose(
-                                  `/mate/${encodeURIComponent(session.id)}`,
-                                )
-                              }
-                              icon={<SessionDot thread={session} />}
-                              badge={
-                                badge ? (
-                                  <SidebarMenuBadge>{badge}</SidebarMenuBadge>
-                                ) : null
-                              }
-                            >
-                              <span className="block truncate">{label}</span>
-                              {session.pullLinks?.length ? (
-                                <span
-                                  className="block text-[11px] text-muted-foreground"
-                                  title="Linked pull requests"
-                                >
-                                  <PullMark
-                                    state={
-                                      session.pullStates?.[
-                                        session.pullLinks[0]!
-                                      ]
-                                    }
-                                  />{' '}
-                                  #{session.pullLinks[0]?.split('/').pop()}{' '}
-                                  {session.pullLinks.length > 1 &&
-                                    `+${session.pullLinks.length - 1}`}
-                                </span>
-                              ) : null}
-                            </SidebarMenuButton>
-                          </TooltipTrigger>
-                          <TooltipContent
-                            side="right"
-                            className="max-h-[70dvh] overflow-y-auto"
-                          >
-                            <strong>{label}</strong>
-                            <div>{detail}</div>
-                            {session.pullLinks?.map((url) => (
-                              <div key={url}>
-                                <PullMark state={session.pullStates?.[url]} />{' '}
-                                {url.slice(19).replace('/pull/', ' #')}{' '}
-                                {session.pullStates?.[url]}
-                              </div>
-                            ))}
-                          </TooltipContent>
-                        </Tooltip>
+                        <SidebarMenuButton
+                          isActive={winner === `mate:${session.id}`}
+                          tooltip={label}
+                          className="h-auto min-h-8 py-1.5"
+                          aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
+                          onClick={() =>
+                            navigateAndClose(
+                              `/mate/${encodeURIComponent(session.id)}`,
+                            )
+                          }
+                          icon={<SessionDot thread={session} />}
+                          badge={
+                            badge ? (
+                              <SidebarMenuBadge>{badge}</SidebarMenuBadge>
+                            ) : null
+                          }
+                        >
+                          <span className="block truncate">{label}</span>
+                          {session.pullLinks?.length ? (
+                            <span className="block text-xs text-muted-foreground">
+                              <PullMark
+                                state={
+                                  session.pullStates?.[session.pullLinks[0]!]
+                                }
+                              />{' '}
+                              #{session.pullLinks[0]?.split('/').pop()}{' '}
+                              {session.pullLinks.length > 1 &&
+                                `+${session.pullLinks.length - 1}`}
+                            </span>
+                          ) : null}
+                        </SidebarMenuButton>
                       </SidebarMenuItem>
                     );
                   })}
-                  {!collapsed && allSessions.length > RAIL_SESSIONS_CAP ? (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        onClick={() => setShowAllSessions((prev) => !prev)}
-                        icon={
-                          showAllSessions ? (
-                            <ChevronUp
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                          ) : (
-                            <ChevronDown
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                          )
-                        }
-                        className="h-8 text-xs text-muted-foreground"
-                      >
-                        {showAllSessions
-                          ? 'Show fewer'
-                          : `Show all (${allSessions.length})`}
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ) : null}
                 </>
               )}
             </SidebarMenu>
@@ -612,11 +602,19 @@ function AppSidebarContents({
             }
             icon={<Settings aria-hidden="true" className="size-4" />}
             badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
-            className={collapsed ? undefined : 'flex-1'}
+            className="size-8 justify-center p-0"
           >
-            {FOOTER_SETTINGS.label}
+            <span className="sr-only">{FOOTER_SETTINGS.label}</span>
           </SidebarMenuButton>
           {collapsed ? null : themeControl}
+          {!collapsed && version && (
+            <span
+              className="ml-auto truncate font-mono text-xs text-muted-foreground"
+              title={`${PRODUCT_NAME} ${version}`}
+            >
+              {version}
+            </span>
+          )}
         </div>
         <AccountMenu
           principal={principal}
@@ -666,7 +664,7 @@ export function AppShell({
   );
   const sessionsLoading =
     sessionsProp === undefined &&
-    fetchedSessions.loading &&
+    fetchedSessions.web === 'loading' &&
     fetchedSessions.threads.length === 0;
   const usage: UsageLight | null =
     mateUsageProp !== undefined
@@ -708,8 +706,13 @@ export function AppShell({
     .filter(Boolean)
     .join(' · ');
 
+  const isChat =
+    (path === '/mate' || path.startsWith('/mate/')) &&
+    path !== '/mate/sessions' &&
+    path !== '/mate/sandboxes';
+
   return (
-    <SidebarProvider>
+    <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>
       <Sidebar>
         <AppSidebarContents
           path={path}
@@ -717,9 +720,11 @@ export function AppShell({
           apps={apps}
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
+          canReadSandboxes={fetchedSessions.me?.person.admin === true}
           usage={usage}
           usageLabel={usageLabel}
           usageTitle={usageTitle}
+          version={version}
           onSignOut={onSignOut}
           onSearch={() => setPaletteOpen(true)}
           themeControl={themeControl}
@@ -727,10 +732,14 @@ export function AppShell({
         />
       </Sidebar>
 
-      <SidebarInset>
-        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
-          <SidebarTrigger />
-          <Separator orientation="vertical" className="h-4" />
+      <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
+        <header
+          className={cn(
+            isChat && 'md:hidden',
+            'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5',
+          )}
+        >
+          <SidebarTrigger className="md:hidden" />
           <Roflcopter flyover />
           <Breadcrumbs path={path} onNavigate={onNavigate} />
         </header>
@@ -744,13 +753,6 @@ export function AppShell({
           </div>
         ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
-        {version && !path.startsWith('/mate/') ? (
-          <footer className="px-4 pb-3 pt-2 text-[11px] text-muted-foreground sm:px-6">
-            <span className="font-mono" title={`Running ${version}`}>
-              {PRODUCT_NAME} {version}
-            </span>
-          </footer>
-        ) : null}
       </SidebarInset>
 
       <CommandPalette

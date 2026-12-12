@@ -54,14 +54,14 @@ function ToastIcon({ tone }: { tone: Tone }) {
       return (
         <CheckCircle2
           aria-hidden="true"
-          className="size-4 shrink-0 text-success"
+          className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
         />
       );
     case 'warning':
       return (
         <AlertTriangle
           aria-hidden="true"
-          className="size-4 shrink-0 text-warning"
+          className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
         />
       );
     case 'destructive':

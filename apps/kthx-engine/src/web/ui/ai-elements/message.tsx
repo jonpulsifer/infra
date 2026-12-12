@@ -6,7 +6,14 @@ import {
 } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Bubble, BubbleContent } from '../bubble.tsx';
 import { Button } from '../button.tsx';
+import {
+  Message as BaseMessage,
+  MessageContent as BaseMessageContent,
+  MessageHeader as BaseMessageHeader,
+  MessageFooter,
+} from '../message.tsx';
 import {
   Tooltip,
   TooltipContent,
@@ -50,18 +57,14 @@ export function Message({
   from,
   className,
   ...props
-}: ComponentProps<'article'> & {
+}: ComponentProps<'div'> & {
   from: MessageRole;
 }) {
   return (
-    <article
-      data-slot="message"
+    <BaseMessage
       data-from={from}
-      className={cn(
-        'group flex w-full flex-col gap-2',
-        from === 'user' ? 'items-end' : 'items-start',
-        className,
-      )}
+      align={from === 'user' ? 'end' : 'start'}
+      className={className}
       {...props}
     />
   );
@@ -70,38 +73,33 @@ export function Message({
 export function MessageHeader({
   className,
   ...props
-}: ComponentProps<'header'>) {
-  return (
-    <header
-      data-slot="message-header"
-      className={cn(
-        'flex w-full flex-wrap items-center gap-2 text-caption text-muted-foreground',
-        className,
-      )}
-      {...props}
-    />
-  );
+}: ComponentProps<typeof BaseMessageHeader>) {
+  return <BaseMessageHeader className={className} {...props} />;
 }
 
 export function MessageContent({
   className,
   from = 'assistant',
+  children,
   ...props
 }: ComponentProps<'div'> & {
   from?: MessageRole;
 }) {
+  if (from === 'user') {
+    return (
+      <BaseMessageContent {...props}>
+        <Bubble align="end" variant="muted">
+          <BubbleContent className={cn('flex flex-col gap-2', className)}>
+            {children}
+          </BubbleContent>
+        </Bubble>
+      </BaseMessageContent>
+    );
+  }
   return (
-    <div
-      data-slot="message-content"
-      className={cn(
-        'flex max-w-full flex-col gap-2.5 text-body leading-relaxed',
-        from === 'user'
-          ? 'max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-4 py-2.5 text-secondary-foreground shadow-xs'
-          : 'w-full text-foreground',
-        className,
-      )}
-      {...props}
-    />
+    <BaseMessageContent className={className} {...props}>
+      {children}
+    </BaseMessageContent>
   );
 }
 
@@ -110,7 +108,7 @@ export function MessageActions({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="message-actions"
       className={cn(
-        'flex items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100',
+        'flex items-center gap-1 opacity-80 transition-opacity group-hover/message:opacity-100',
         className,
       )}
       {...props}
@@ -143,7 +141,7 @@ export function MessageAction({
 
   if (!tooltip) return button;
   return (
-    <TooltipProvider delayDuration={150}>
+    <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>{button}</TooltipTrigger>
         <TooltipContent>{tooltip}</TooltipContent>
@@ -154,12 +152,9 @@ export function MessageAction({
 
 export function MessageToolbar({ className, ...props }: ComponentProps<'div'>) {
   return (
-    <div
+    <MessageFooter
       data-slot="message-toolbar"
-      className={cn(
-        'mt-1 flex w-full items-center justify-between gap-2',
-        className,
-      )}
+      className={cn('px-0 pt-0.5', className)}
       {...props}
     />
   );
@@ -177,15 +172,15 @@ export function MessageResponse({
     <div
       data-slot="message-response"
       className={cn(
-        'min-w-0 space-y-2.5 break-words text-body leading-relaxed',
-        '[&_a]:text-accent-foreground [&_a]:underline [&_a]:underline-offset-2',
+        'min-w-0 space-y-2.5 break-words text-sm leading-relaxed',
+        '[&_a]:underline [&_a]:underline-offset-4 [&_a:hover]:text-primary',
         '[&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
-        '[&_code]:rounded-sm [&_code]:bg-secondary [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em]',
+        '[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em]',
         '[&_pre_code]:bg-transparent [&_pre_code]:p-0',
         '[&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-5',
         '[&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5',
-        '[&_h1]:text-title [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-body [&_h3]:font-semibold',
-        '[&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:bg-secondary/60 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-caption [&_td]:border [&_td]:border-border-soft [&_td]:px-2.5 [&_td]:py-1.5',
+        '[&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold',
+        '[&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:bg-muted/60 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5',
         className,
       )}
     >
@@ -194,7 +189,7 @@ export function MessageResponse({
         skipHtml
         components={{
           img: ({ alt }: { alt?: string }): ReactNode => (
-            <span className="font-mono text-caption text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               {alt ?? ''}
             </span>
           ),

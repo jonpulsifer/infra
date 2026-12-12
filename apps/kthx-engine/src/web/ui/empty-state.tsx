@@ -1,4 +1,12 @@
 import type { ReactNode } from 'react';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from './empty.tsx';
 import { cn } from './utils.ts';
 
 export type EmptyTone = 'idle' | 'accent' | 'warning' | 'success';
@@ -6,8 +14,8 @@ export type EmptyTone = 'idle' | 'accent' | 'warning' | 'success';
 const TONE = {
   idle: 'border-border text-foreground',
   accent: 'border-border text-foreground',
-  warning: 'border-warning/40 text-warning',
-  success: 'border-success/40 text-success',
+  warning: 'border-amber-500/40 text-amber-600 dark:text-amber-400',
+  success: 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400',
 } as const satisfies Record<EmptyTone, string>;
 
 export function EmptyState({
@@ -26,29 +34,16 @@ export function EmptyState({
   readonly className?: string;
 }) {
   return (
-    <div
+    <Empty
       data-slot="empty-state"
-      className={cn(
-        'flex flex-col items-center rounded-lg border border-dashed bg-card/50 px-6 py-10 text-center',
-        TONE[tone],
-        className,
-      )}
+      className={cn('border px-6 py-10', TONE[tone], className)}
     >
-      {icon ? (
-        <span
-          aria-hidden="true"
-          className="mb-3 flex size-10 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground [&_svg]:size-5"
-        >
-          {icon}
-        </span>
-      ) : null}
-      <p className="text-sm font-semibold text-foreground">{title}</p>
-      {children ? (
-        <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          {children}
-        </p>
-      ) : null}
-      {action ? <div className="mt-4">{action}</div> : null}
-    </div>
+      <EmptyHeader>
+        {icon ? <EmptyMedia variant="icon">{icon}</EmptyMedia> : null}
+        <EmptyTitle>{title}</EmptyTitle>
+        {children ? <EmptyDescription>{children}</EmptyDescription> : null}
+      </EmptyHeader>
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
+    </Empty>
   );
 }

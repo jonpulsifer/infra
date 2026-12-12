@@ -3,18 +3,20 @@ import { usePoll } from '../../../poll.ts';
 import { ApiError, api } from './api.ts';
 import type { Me, Thread } from './types.ts';
 
+type ListState = 'loading' | 'ready' | 'failed' | 'refused';
+
 export interface SessionsState {
   readonly me: Me | null;
   readonly threads: readonly Thread[];
-  readonly loading: boolean;
-  readonly unavailable: boolean;
+  readonly web: ListState;
+  readonly external: ListState;
 }
 
 const INITIAL_STATE: SessionsState = {
   me: null,
   threads: [],
-  loading: true,
-  unavailable: false,
+  web: 'loading',
+  external: 'loading',
 };
 
 let state: SessionsState = INITIAL_STATE;
@@ -55,8 +57,8 @@ export function publishMateThreads(threads: readonly Thread[]): void {
   setState((prev) => ({
     ...prev,
     threads,
-    loading: false,
-    unavailable: false,
+    web: 'ready',
+    external: 'ready',
   }));
 }
 
@@ -64,8 +66,6 @@ export function upsertMateThread(thread: Thread): void {
   setState((prev) => ({
     ...prev,
     threads: [thread, ...prev.threads.filter((item) => item.id !== thread.id)],
-    loading: false,
-    unavailable: false,
   }));
 }
 
@@ -87,9 +87,37 @@ export function useSessionSnapshot(): SessionsState {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
+async function readScope(
+  scope: 'web' | 'external',
+  signal: AbortSignal,
+): Promise<void> {
+  try {
+    const threads = await api.threads(scope);
+    if (signal.aborted || state.web === 'refused') return;
+    setState((prev) => ({
+      ...prev,
+      [scope]: 'ready',
+      threads: [
+        ...threads,
+        ...prev.threads.filter(
+          (item) => Boolean(item.source) === (scope === 'web'),
+        ),
+      ],
+    }));
+  } catch (error) {
+    if (signal.aborted || state.web === 'refused') return;
+    setState((prev) =>
+      error instanceof ApiError && error.status === 403
+        ? { ...INITIAL_STATE, web: 'refused' }
+        : { ...prev, [scope]: 'failed' },
+    );
+  }
+}
+
 export function useRailSessions(enabled = true): SessionsState {
   const snapshot = useSessionSnapshot();
-  const polling = enabled && !snapshot.unavailable;
+  const polling = enabled && snapshot.web !== 'refused';
+  const live = hasActiveSession(snapshot.threads);
 
   usePoll(
     async (signal) => {
@@ -101,46 +129,13 @@ export function useRailSessions(enabled = true): SessionsState {
   );
 
   usePoll(
-    async (signal) => {
-      if (!polling) return;
-      try {
-        const threads = await api.threads('web');
-        if (signal.aborted) return;
-        setState((prev) => ({
-          ...prev,
-          threads: [
-            ...threads.filter((item) => !item.source),
-            ...prev.threads.filter((item) => item.source),
-          ],
-          loading: false,
-          unavailable: false,
-        }));
-      } catch (error) {
-        if (signal.aborted) return;
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          unavailable: error instanceof ApiError && error.status === 403,
-        }));
-      }
-    },
-    polling ? (hasActiveSession(snapshot.threads) ? 3_000 : 5_000) : null,
+    (signal) => (polling ? readScope('web', signal) : Promise.resolve()),
+    polling ? (live ? 3_000 : 5_000) : null,
   );
 
   usePoll(
-    async (signal) => {
-      if (!polling) return;
-      const threads = await api.threads('external');
-      if (signal.aborted) return;
-      setState((prev) => ({
-        ...prev,
-        threads: [
-          ...prev.threads.filter((item) => !item.source),
-          ...threads.filter((item) => item.source),
-        ],
-      }));
-    },
-    polling ? (hasActiveSession(snapshot.threads) ? 5_000 : 10_000) : null,
+    (signal) => (polling ? readScope('external', signal) : Promise.resolve()),
+    polling ? (live ? 5_000 : 10_000) : null,
   );
 
   return snapshot;

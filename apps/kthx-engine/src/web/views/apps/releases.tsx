@@ -204,7 +204,7 @@ export function Releases({
         caption={`Releases of ${page.deploys[0]?.app ?? 'this App'}, newest first`}
       />
       {page.nextBefore === null ? (
-        <p className="text-center text-caption text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           Every release of this App is loaded.
         </p>
       ) : (
