@@ -3,7 +3,7 @@ module github.com/jonpulsifer/infra/apps/fleetd
 go 1.27.0
 
 require (
-	github.com/bmc-toolbox/bmclib/v2 v2.3.5
+	github.com/bmc-toolbox/bmclib/v2 v2.3.6
 	github.com/google/go-attestation v0.6.4
 	github.com/google/go-tpm v0.9.8
 	github.com/google/go-tpm-tools v0.4.11
@@ -23,7 +23,7 @@ require (
 	github.com/google/go-tdx-guest v0.3.2-0.20250814004405-ffb0869e6f4d // indirect
 	github.com/google/logger v1.1.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/jacobweinstock/iamt v0.0.0-20230502042727-d7cdbe67d9ef // indirect
+	github.com/jacobweinstock/iamt v0.0.0-20260519145820-aa85bf8aad4e // indirect
 	github.com/jacobweinstock/registrar v0.4.7 // indirect
 	github.com/satori/go.uuid v1.2.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
