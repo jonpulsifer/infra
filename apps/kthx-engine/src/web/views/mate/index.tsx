@@ -1055,6 +1055,7 @@ function MateWorkspace({
                     </ConversationItem>
                   )}
                   <MessageList
+                    viewerId={me.person.id}
                     onRetry={
                       canDrive &&
                       !busy &&
