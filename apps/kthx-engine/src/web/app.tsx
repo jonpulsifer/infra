@@ -22,6 +22,8 @@ import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
 import { MateScreen } from './views/mate/index.tsx';
+import { SandboxesScreen, SessionsScreen } from './views/mate/inventory.tsx';
+import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
 import { DeploysScreen } from './views/operations/deploys.tsx';
@@ -139,7 +141,10 @@ export function App() {
       <Gate
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
-        onSignedIn={(principal) => setGate({ state: 'signed-in', principal })}
+        onSignedIn={(principal) => {
+          resetSessionsStore();
+          setGate({ state: 'signed-in', principal });
+        }}
       />
     );
   }
@@ -243,6 +248,8 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
+  if (path === '/mate/sessions') return pageTitle('Sessions');
+  if (path === '/mate/sandboxes') return pageTitle('Sandboxes');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
@@ -286,6 +293,10 @@ export function Screen({
   onNavigate: (path: string) => void;
 }) {
   const { pathname: path, search } = splitPath(rawPath);
+  if (path === '/mate/sessions')
+    return <SessionsScreen onNavigate={onNavigate} />;
+  if (path === '/mate/sandboxes')
+    return <SandboxesScreen onNavigate={onNavigate} />;
   if (path === '/mate' || path.startsWith('/mate/')) {
     const params = new URLSearchParams(search);
     const rawThread = path.replace(/^\/mate\/?/, '') || (params.get('t') ?? '');

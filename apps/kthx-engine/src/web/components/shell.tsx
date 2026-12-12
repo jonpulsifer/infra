@@ -1,12 +1,12 @@
 import {
   Bot,
+  Box,
   Boxes,
-  ChevronDown,
-  ChevronUp,
   Code,
   Database,
   Hammer,
   LayoutDashboard,
+  List,
   LogOut,
   type LucideIcon,
   MessageSquarePlus,
@@ -299,6 +299,7 @@ function AppSidebarContents({
   apps,
   allSessions,
   sessionsLoading,
+  canReadSandboxes,
   usage,
   usageLabel,
   usageTitle,
@@ -313,6 +314,7 @@ function AppSidebarContents({
   readonly apps: readonly AppListItem[] | undefined;
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
+  readonly canReadSandboxes: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
   readonly usageTitle: string;
@@ -325,16 +327,13 @@ function AppSidebarContents({
   const { state, inMobileSheet, setOpenMobile } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
-  const [showAllSessions, setShowAllSessions] = useState(false);
 
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
     onNavigate(destination);
   };
 
-  const visibleSessions = showAllSessions
-    ? allSessions
-    : allSessions.slice(0, RAIL_SESSIONS_CAP);
+  const visibleSessions = allSessions.slice(0, RAIL_SESSIONS_CAP);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -342,6 +341,8 @@ function AppSidebarContents({
   }));
   const winner = activeKey(path, [
     { key: 'mate:new', roots: ['/mate'] },
+    { key: 'mate:sessions', roots: ['/mate/sessions'] },
+    { key: 'mate:sandboxes', roots: ['/mate/sandboxes'] },
     ...sessionEntries,
     ...WORKSPACE,
     ...DEVELOPER,
@@ -429,6 +430,30 @@ function AppSidebarContents({
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-sessions">
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={winner === 'mate:sessions'}
+                  tooltip="All sessions"
+                  aria-label="All sessions"
+                  icon={<List aria-hidden="true" className="size-4" />}
+                  onClick={() => navigateAndClose('/mate/sessions')}
+                >
+                  All sessions
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {canReadSandboxes && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={winner === 'mate:sandboxes'}
+                    tooltip="Sandboxes"
+                    aria-label="Sandboxes"
+                    icon={<Box aria-hidden="true" className="size-4" />}
+                    onClick={() => navigateAndClose('/mate/sandboxes')}
+                  >
+                    Sandboxes
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
               {sessionsLoading ? (
                 Array.from({ length: 4 }, (_, index) => (
                   <SidebarMenuItem key={index}>
@@ -477,31 +502,6 @@ function AppSidebarContents({
                       </SidebarMenuItem>
                     );
                   })}
-                  {!collapsed && allSessions.length > RAIL_SESSIONS_CAP ? (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        onClick={() => setShowAllSessions((prev) => !prev)}
-                        icon={
-                          showAllSessions ? (
-                            <ChevronUp
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                          ) : (
-                            <ChevronDown
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                          )
-                        }
-                        className="h-8 text-xs text-muted-foreground"
-                      >
-                        {showAllSessions
-                          ? 'Show fewer'
-                          : `Show all (${allSessions.length})`}
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ) : null}
                 </>
               )}
             </SidebarMenu>
@@ -657,7 +657,7 @@ export function AppShell({
   );
   const sessionsLoading =
     sessionsProp === undefined &&
-    fetchedSessions.loading &&
+    fetchedSessions.web === 'loading' &&
     fetchedSessions.threads.length === 0;
   const usage: UsageLight | null =
     mateUsageProp !== undefined
@@ -699,7 +699,10 @@ export function AppShell({
     .filter(Boolean)
     .join(' · ');
 
-  const isChat = path === '/mate' || path.startsWith('/mate/');
+  const isChat =
+    (path === '/mate' || path.startsWith('/mate/')) &&
+    path !== '/mate/sessions' &&
+    path !== '/mate/sandboxes';
 
   return (
     <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>
@@ -710,6 +713,7 @@ export function AppShell({
           apps={apps}
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
+          canReadSandboxes={fetchedSessions.me?.person.admin === true}
           usage={usage}
           usageLabel={usageLabel}
           usageTitle={usageTitle}

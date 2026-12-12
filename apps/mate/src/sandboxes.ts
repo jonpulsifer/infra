@@ -123,6 +123,15 @@ export interface SandboxStatus {
 }
 
 export type Sandbox = KubeObject<Record<string, unknown>, SandboxStatus>;
+
+export interface SandboxInventoryItem {
+  readonly name: string;
+  readonly threadId: string | null;
+  readonly profile: string;
+  readonly runtime: string;
+  readonly ready: boolean;
+}
+
 type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
 
 const SNOWFLAKE = /^\d{15,22}$/;
@@ -268,13 +277,16 @@ function fits(sandbox: Sandbox, image: string, shape: string): boolean {
   );
 }
 
-function shapeOf(sandbox: Sandbox): string | null {
-  const key = sandbox.metadata.labels?.[SHAPE_LABEL];
-  if (!key) return null;
+function runtimeOf(sandbox: Sandbox): string {
   const template = sandbox.spec?.podTemplate as
     | { spec?: { runtimeClassName?: string } }
     | undefined;
-  return `${template?.spec?.runtimeClassName ?? RUNC}/${key}`;
+  return template?.spec?.runtimeClassName ?? RUNC;
+}
+
+function shapeOf(sandbox: Sandbox): string | null {
+  const key = sandbox.metadata.labels?.[SHAPE_LABEL];
+  return key ? `${runtimeOf(sandbox)}/${key}` : null;
 }
 
 function templateLabels(sandbox: Sandbox): Record<string, string> {
@@ -918,9 +930,30 @@ export class KubeHands implements Hands {
     return true;
   }
 
-  private async list(): Promise<Sandbox[]> {
+  async inventory(): Promise<SandboxInventoryItem[]> {
+    const sandboxes = await this.list(5_000);
+    return sandboxes.flatMap((sandbox) => {
+      const labels = sandbox.metadata.labels ?? {};
+      const thread = threadOf(labels);
+      if (!thread && labels[SPARE_LABEL] !== SPARE) return [];
+      return {
+        name: sandbox.metadata.name,
+        threadId: thread
+          ? thread.surface === 'web'
+            ? thread.id
+            : threadKey(thread)
+          : null,
+        profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
+        runtime: runtimeOf(sandbox),
+        ready: isReady(sandbox),
+      };
+    });
+  }
+
+  private async list(timeoutMs?: number): Promise<Sandbox[]> {
     const list = await this.deps.kube.json<KubeList<Sandbox>>(this.path(), {
       query: { labelSelector: this.selector() },
+      timeoutMs,
     });
     return list.items.filter((s) => !s.metadata.deletionTimestamp);
   }
