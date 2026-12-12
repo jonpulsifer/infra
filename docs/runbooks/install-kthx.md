@@ -1,6 +1,6 @@
 ---
 title: Install kthx
-description: Install the kthx engine on the offsite cluster, from the OpenTofu roots to the first passkey.
+description: Install the kthx engine on the offsite cluster, from the OpenTofu roots to household sign-in.
 ---
 
 Use this runbook to install the kthx engine on the offsite cluster, or to rebuild it. The engine is the `web` and `reconciler` processes of `apps/kthx-engine/` and their database. [kthx](../apps/kthx.md#use-it) lists the live addresses.
@@ -8,7 +8,7 @@ Use this runbook to install the kthx engine on the offsite cluster, or to rebuil
 ## Before you start
 
 - Get Atlantis access ([Apply an OpenTofu change](apply-an-opentofu-change.md)), the operator age key ([Manage SOPS secrets](manage-sops-secrets.md)), and offsite access ([Get cluster admin access](get-cluster-admin-access.md)).
-- The console hostname, `<hostname>`, is kthx's `control.host` in `clusters/offsite/apps/kthx/helm-release.yaml`. The first passkey is registered to it, so browsers must reach it.
+- Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. The fallback passkey uses kthx's `control.host` in `clusters/offsite/apps/kthx/helm-release.yaml`.
 - `<public-hostname>` is the `KTHX_ENGINE_PUBLIC_HOSTNAME` value in `helm-release.yaml`. The Cloudflare tunnel forwards the GitHub webhook and `/mcp` to it.
 - For another namespace, change `spindrift` in `namespace.yaml` and on each line that this command prints:
 
@@ -124,30 +124,31 @@ The roots `terraform/gcp/projects/bluenose/` and `terraform/gcp/projects/trusted
 
    Result: `READY` is `True`, the Cluster is healthy, the `spindrift-migrate-*` Job is `Complete`, and then both Deployments are `1/1`.
 
-## Enrol the first passkey
+## Configure the console
 
-> [!NOTE]
-> The enrolment token works once. A new token replaces every passkey and ends every session.
+1. Open the household console from [kthx](../apps/kthx.md#use-it) and sign in to Tailscale as the installation owner.
 
-1. Open `https://<hostname>`.
+   Result: The onboarding wizard opens if the installation needs configuration.
 
-   Result: "Claim this installation", or "Sign in" if the database existed.
-
-2. If the page shows "Sign in", sign in with your passkey. Skip steps 3 to 8.
-3. Enter the value of `KTHX_ENGINE_ENROLMENT_TOKEN`.
-4. Select "Enrol a passkey".
-5. Register the passkey when the browser asks.
-
-   Result: The onboarding wizard opens.
-
-6. If you have a file from "Download this installation" in Settings, select "Restore from a file".
-7. Complete the wizard.
+2. If you have a file from "Download this installation" in Settings, select "Restore from a file".
+3. Complete the wizard.
 
    For "Where artifacts are published", use `registry` from the `supply_chain_manifest_block` output in the last trusted-builds apply comment.
 
-8. Select "Configure this installation".
+4. Select "Configure this installation".
 
    Result: The page shows "This installation is configured."
+
+## Set up a fallback passkey
+
+Use this if you need browser access without Tailscale. An existing passkey still works.
+
+1. Open the fallback console from [kthx](../apps/kthx.md#use-it).
+2. Select "Set up a fallback passkey" and enter `KTHX_ENGINE_ENROLMENT_TOKEN`.
+3. Select "Enrol a passkey" and register it in the browser.
+
+> [!NOTE]
+> The enrolment token works once. Recovery with a new token replaces every passkey and ends every session.
 
 ## Connect GitHub and Targets
 
@@ -167,7 +168,7 @@ The roots `terraform/gcp/projects/bluenose/` and `terraform/gcp/projects/trusted
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | A credential fails with "cannot be opened by this keyring". | The keyring lost its key. | Restore that key. |
-| You cannot sign in. | The passkey is lost. | Rotate the enrolment token in `secret.sops.yaml` and merge. Select "Recover with a rotated token". |
+| You lose the fallback passkey. | The browser has no credential for the fallback address. | Use the household console. To replace the passkey, rotate the enrolment token in `secret.sops.yaml` and merge. Select "Use a passkey instead", then "Recover with a rotated token". |
 
 ## Related
 

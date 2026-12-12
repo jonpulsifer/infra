@@ -85,9 +85,24 @@ export interface OpenedSession {
   readonly principal: Principal;
 }
 
+type SessionUser = Pick<Principal, 'id' | 'displayName'> & {
+  readonly personLogin?: string | null;
+};
+
+function sessionPrincipal(user: SessionUser, kind: SessionKind): Principal {
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    kind: PRINCIPAL_KIND[kind],
+    ...(kind === 'browser' && user.personLogin
+      ? { personLogin: user.personLogin }
+      : {}),
+  };
+}
+
 async function mint(
   deps: SessionStore,
-  user: { id: string; displayName: string },
+  user: SessionUser,
   kind: SessionKind,
   lifetimeMs: number,
 ): Promise<OpenedSession & { readonly expiresAt: Date }> {
@@ -108,17 +123,13 @@ async function mint(
   return {
     token,
     expiresAt,
-    principal: {
-      id: user.id,
-      displayName: user.displayName,
-      kind: PRINCIPAL_KIND[kind],
-    },
+    principal: sessionPrincipal(user, kind),
   };
 }
 
 export function openSession(
   deps: AuthDeps,
-  user: { id: string; displayName: string },
+  user: SessionUser,
 ): Promise<OpenedSession> {
   return mint(deps, user, 'browser', SESSION_LIFETIME_MS);
 }
@@ -140,6 +151,7 @@ async function resolveRow(
       sessionId: sessions.id,
       id: users.id,
       displayName: users.displayName,
+      personLogin: users.ownerLogin,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
@@ -155,11 +167,7 @@ async function resolveRow(
     ? null
     : {
         sessionId: row.sessionId,
-        principal: {
-          id: row.id,
-          displayName: row.displayName,
-          kind: PRINCIPAL_KIND[kind],
-        },
+        principal: sessionPrincipal(row, kind),
       };
 }
 
@@ -413,13 +421,21 @@ export async function verifyPasskeyAssertion(
     .where(eq(credentials.id, credential.id));
 
   const [user] = await deps.db
-    .select({ id: users.id, displayName: users.displayName })
+    .select({
+      id: users.id,
+      displayName: users.displayName,
+      personLogin: users.ownerLogin,
+    })
     .from(users)
     .where(eq(users.id, credential.userId));
 
   return user === undefined
     ? authFailed('CREDENTIAL_UNKNOWN', 'that passkey has no account behind it')
-    : authOk({ id: user.id, displayName: user.displayName });
+    : authOk({
+        id: user.id,
+        displayName: user.displayName,
+        ...(user.personLogin ? { personLogin: user.personLogin } : {}),
+      });
 }
 
 export async function completeSignIn(

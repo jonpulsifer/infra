@@ -20,7 +20,7 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 | Caller | Credential | Can |
 | --- | --- | --- |
-| The owner | A console passkey, enrolled once with `KTHX_ENGINE_ENROLMENT_TOKEN` | Every console and MCP action |
+| The owner | Household Tailscale identity or a fallback console passkey | Every console and MCP action |
 | An agent on `/mcp` | An agent token, valid 90 days | Every action except minting tokens, replacing the engine settings, and connecting or probing a Target |
 | kthx on GitHub | The private GitHub App `kthx-bot` (ID `4576122`), installed on `jonpulsifer` only | Push branches, open pull requests and run workflows in connected repositories |
 | A quick-site owner | Write access to the sites bucket, and a Google ID token or tailnet login that the site's marker names | Deploy and delete that site, and call its owner routes |
@@ -40,7 +40,9 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 
 ## Household console
 
-`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. On the tailnet host, the Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry. Admins manage the platform, and members use Crew and their quick sites within their grants. On `kthx.lolwtf.ca`, the proxy verifies the operator's `kthx-engine` browser session against `/internal/auth/session` on Crew and quick-site routes and maps a human session to the primary admin in Crew's registry.
+`kthx-proxy --mode=console` fronts both `kthx.<tailnet>` and `kthx.lolwtf.ca`. The Tailscale Ingress supplies the login, and the proxy looks up the person in Crew's registry. Admins manage the platform, and members use Crew and their quick sites within their grants.
+
+`KTHX_ENGINE_OWNER_LOGIN` binds the engine's operator account to a household admin login. The account keeps its ID, passkeys and agent tokens. On `kthx.lolwtf.ca`, a fallback passkey opens a browser session for the same login. The proxy checks that login against Crew's registry before it forwards Crew or quick-site requests.
 
 The proxy strips client identity headers and supplies its own identity and projected ServiceAccount token to each upstream. The engine, Crew and kthx verify the token issuer, audience and subject. Crew uses its own token with audience `kthx` for site tools.
 

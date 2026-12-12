@@ -19,7 +19,7 @@ kthx is the lab's hosting product. The owner and agents use it to put apps on th
 | --- | --- | --- |
 | Quick sites | `https://<name>.kthx.dev` | Public and unlisted sites accept internet visitors. Household sites require a household session. |
 | Public site showcase, read-only directory, SDK, agent reference and CLI | `https://kthx.dev` | Anyone |
-| Console | `https://kthx.lolwtf.ca` | The lab, the offsite LAN and the tailnet owner. The console needs a passkey. |
+| Console | `https://kthx.lolwtf.ca` | Fallback for the owner on the lab or offsite LAN. This address needs a passkey. |
 | Household console, Crew and quick sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) | Members of the household registry |
 | MCP endpoint for built apps | `https://kthx-engine.lolwtf.dev/mcp` | The internet, with an agent token |
 

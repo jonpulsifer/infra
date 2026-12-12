@@ -59,6 +59,7 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 
 - WebAuthn challenges are single-use rows, deleted and read back in one statement so racing requests cannot both spend one. A signed cookie cannot prove a challenge is unanswered. `apps/kthx-engine/src/auth/challenge.ts`
 - Unknown, spent and expired challenges and sessions fail alike, so a caller cannot tell which guess came closest. `apps/kthx-engine/src/auth/challenge.ts`
+- The deployment binds one owner login to the existing User ID. Only a verified proxy admin with that login can act as that User. `apps/kthx-engine/src/auth/owner.ts`
 - Every credential change spends a fresh User-bound passkey assertion, because a session alone cannot change how a User signs in. Removal locks the User row. `apps/kthx-engine/src/auth/credential-admin.ts`
 - Enrolment spends the challenge, re-checks the token, then writes in one transaction. A new token replaces every passkey and session but keeps the one operator account. `apps/kthx-engine/src/auth/enrol.ts`
 - The enrolment token is compared in constant time, because an early exit leaks its prefix through timing. `apps/kthx-engine/src/auth/enrol.ts`
@@ -90,6 +91,7 @@ These are the constraints behind [kthx ownership and security](../security.md), 
 ## Console and command surface
 
 - The command transport accepts POST only, because a GET would be link-followable, prefetchable and cacheable. `apps/kthx-engine/src/web/dispatch.ts`
+- The console proxy refuses cross-origin writes and WebSocket upgrades, because the Tailscale login applies without a browser cookie. `apps/kthx-proxy/internal/console/console.go`
 - The HTTP deploy schema omits `commit` and is strict, so a browser cannot stage and place an arbitrary ref. Only the auto-deploy pass names the commit. `apps/kthx-engine/src/commands/apps/deploy.ts`
 - Remediation pull requests come from the stored Target row and never from client-supplied Terraform. `apps/kthx-engine/src/commands/targets/remediate.ts`
 - The GitHub setup route requires the operator's session and never logs or caches its query. It trusts only the `code=` leg, and `installation_id` only prompts a fresh enumeration. `apps/kthx-engine/src/web/github-setup-route.ts`

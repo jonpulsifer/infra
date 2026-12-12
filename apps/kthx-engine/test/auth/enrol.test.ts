@@ -4,6 +4,16 @@ import {
   completeEnrolment,
   type EnrolmentDeps,
 } from '../../src/auth/enrol.ts';
+import { bindInstallationOwner } from '../../src/auth/owner.ts';
+import {
+  beginSignIn,
+  completeSignIn,
+  listAgentTokens,
+  openAgentToken,
+  resolveAgentToken,
+  resolveSession,
+  SESSION_COOKIE,
+} from '../../src/auth/session.ts';
 import {
   credentials,
   enrolments,
@@ -103,6 +113,72 @@ describe('a first visit', () => {
     expect(begun.ok).toBe(false);
     if (begun.ok) return;
     expect(begun.failure.code).toBe('TOKEN_INVALID');
+  });
+});
+
+describe('a named installation owner', () => {
+  const login = 'owner@example.test';
+
+  test('starts with a named account and enrols any fallback passkey to it', async () => {
+    const deps = depsWith();
+    const owner = await bindInstallationOwner(deps, login);
+    expect(await bindInstallationOwner(deps, login)).toEqual(owner);
+    expect(await deps.db.select().from(credentials)).toHaveLength(0);
+
+    const result = await enrol({ ...deps, owner });
+    expect(result.begun).toMatchObject({
+      ok: true,
+      value: { userName: login },
+    });
+    expect(result.completed).toMatchObject({
+      ok: true,
+      value: { principal: { id: owner.id, personLogin: login } },
+    });
+  });
+
+  test('keeps the legacy passkey, browser session and agent token on the same account', async () => {
+    const deps = depsWith();
+    const previous = await enrol(deps);
+    if (!previous.completed?.ok || !previous.authenticator) {
+      throw new Error('could not enrol the legacy operator');
+    }
+    const { principal, token } = previous.completed.value;
+    const agent = await openAgentToken(deps, principal);
+    const agentTokens = await listAgentTokens(deps, principal.id);
+    const owner = await bindInstallationOwner(deps, login);
+    expect(owner.id).toBe(principal.id);
+    expect(
+      await resolveSession(
+        new Request(RELYING_PARTY.origin, {
+          headers: { cookie: `${SESSION_COOKIE}=${token}` },
+        }),
+        deps,
+      ),
+    ).toMatchObject({ id: principal.id, personLogin: login });
+
+    const begun = await beginSignIn(deps);
+    if (!begun.ok) throw new Error('could not start legacy passkey sign-in');
+    const signin = await completeSignIn(
+      deps,
+      await previous.authenticator.assert(begun.value.challenge),
+    );
+    expect(signin).toMatchObject({
+      ok: true,
+      value: { principal: { id: owner.id, personLogin: login } },
+    });
+    expect(agentTokens).toHaveLength(1);
+    expect(await listAgentTokens(deps, owner.id)).toEqual(agentTokens);
+    expect(
+      await resolveAgentToken(
+        new Request(RELYING_PARTY.origin, {
+          headers: { authorization: `Bearer ${agent.token}` },
+        }),
+        deps,
+      ),
+    ).toMatchObject({ id: owner.id, kind: 'agent' });
+    await expect(
+      bindInstallationOwner(deps, 'another@example.test'),
+    ).rejects.toThrow('a different login');
   });
 });
 

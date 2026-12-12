@@ -3,12 +3,11 @@ title: Connect an agent to kthx
 description: Mint an agent token in the kthx console and connect an MCP client, Crew or the owner's workstation to the kthx engine, which serves each console command as a tool.
 ---
 
-Use this runbook to give an MCP client the commands of the kthx built-apps console. The kthx engine on offsite serves each command in `apps/kthx-engine/src/commands/registry.ts` as a Model Context Protocol (MCP) tool at `https://kthx-engine.lolwtf.dev/mcp`. The endpoint accepts only an agent token, which you mint in the console at `https://kthx.lolwtf.ca`. A token lasts 90 days. The console shows it once, because kthx stores only its SHA-256 hash.
+Use this runbook to give an MCP client the commands of the kthx built-apps console. The kthx engine on offsite serves each command in `apps/kthx-engine/src/commands/registry.ts` as a Model Context Protocol (MCP) tool at `https://kthx-engine.lolwtf.dev/mcp`. The endpoint accepts only an agent token, which you mint in the household console. A token lasts 90 days. The console shows it once, because kthx stores only its SHA-256 hash.
 
 ## Before you start
 
-- Get a passkey on the installation ([Install kthx](install-kthx.md)).
-- The console resolves to a private address, so your browser must reach the offsite network. The Cloudflare tunnel forwards `/mcp` from the internet. [kthx](../apps/kthx.md#use-it) lists both addresses, and `hostname` and `KTHX_ENGINE_PUBLIC_HOSTNAME` in `clusters/offsite/apps/kthx-engine/helm-release.yaml` declare them.
+- Sign in as the installation owner ([Install kthx](install-kthx.md#configure-the-console)). The Cloudflare tunnel forwards `/mcp` from the internet.
 - Get an MCP client that speaks streamable HTTP, such as Claude Code.
 
 ## Mint an agent token
@@ -16,14 +15,13 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 > [!NOTE]
 > An agent token cannot mint another token. The browser session cookie does not work as a bearer token.
 
-1. Open `https://kthx.lolwtf.ca`.
-2. Sign in with your passkey.
-3. Go to Settings, then Identity.
-4. In the "Agent tokens" card, select "Mint an agent token".
+1. Open the household console from [kthx](../apps/kthx.md#use-it).
+2. Go to Settings, then Identity.
+3. In the "Agent tokens" card, select "Mint an agent token".
 
    Result: The card shows the token and "Copy this now — it is not shown again."
 
-5. Copy the token into your password manager.
+4. Copy the token into your password manager.
 
 ## Connect a client
 

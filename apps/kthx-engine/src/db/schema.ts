@@ -467,6 +467,7 @@ export const users = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     displayName: text('display_name').notNull(),
     gatewayIdentity: text('gateway_identity'),
+    ownerLogin: text('owner_login'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
