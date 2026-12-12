@@ -379,12 +379,17 @@ describe('the footer says what is running', () => {
       </AppShell>,
     );
 
-    expect(markup).toContain('<footer');
-    expect(markup).toContain(`${PRODUCT_NAME} sha256:57fa33c28109`);
+    const footer = markup
+      .split('data-slot="sidebar-footer"')[1]
+      ?.split('</aside>')[0];
+    expect(footer).toContain(
+      `title="${PRODUCT_NAME} sha256:57fa33c28109">sha256:57fa33c28109</span>`,
+    );
+    expect(markup).not.toContain('<footer');
   });
 
   test('and nothing where the deployment states none', () => {
-    expect(shell('/')).not.toContain('<footer');
+    expect(shell('/')).not.toContain(`title="${PRODUCT_NAME} sha256:`);
   });
 });
 
