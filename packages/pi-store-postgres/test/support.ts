@@ -94,7 +94,7 @@ export async function commitOne(
     },
     ctx,
   );
-  if (result.refused) throw result.refused;
+  if (result.kind === 'refused') throw result.refused;
   if (seq === undefined) throw new Error('commit stored no batch');
   return seq;
 }

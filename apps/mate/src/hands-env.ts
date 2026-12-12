@@ -558,6 +558,13 @@ export class HandsEnv implements ExecutionEnv {
     return notSupported('flushFile', this.resolve(path));
   }
 
+  async flushDir(
+    path: string,
+    _context: Context,
+  ): Promise<Result<void, FileError>> {
+    return notSupported('flushDir', this.resolve(path));
+  }
+
   renameFile(
     sourcePath: string,
     destinationPath: string,

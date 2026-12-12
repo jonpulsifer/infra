@@ -88,6 +88,7 @@ test('batched commits receipt only durable batches and stop at a validation refu
     ctx,
   );
   expect(result.stored).toBe(2);
+  if (result.kind !== 'refused') throw new Error('expected commit refusal');
   expect(result.refused).toBeInstanceOf(Error);
   expect(String(result.refused)).toBe('Error: ID 2 already belongs to entry');
   expect(receipts).toEqual([

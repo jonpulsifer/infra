@@ -107,11 +107,15 @@ class PostgresStorage implements Storage {
         deliver();
         if (failed) {
           if (failure instanceof CommitRefusedError) {
-            return { stored: receipts.length, refused: failure };
+            return {
+              kind: 'refused',
+              stored: receipts.length,
+              refused: failure,
+            };
           }
           throw failure;
         }
-        return { stored: receipts.length };
+        return { kind: 'stored', stored: receipts.length };
       });
       this.tail = result.catch(() => {});
       return result;
