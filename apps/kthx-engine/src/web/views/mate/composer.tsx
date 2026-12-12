@@ -1,4 +1,4 @@
-import { Link2, Paperclip, Send, Square } from 'lucide-react';
+import { Bot, House, Link2, Paperclip, Send, Square } from 'lucide-react';
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -324,31 +324,16 @@ export function Composer({
             <div
               role="group"
               aria-label="Message mode"
-              className="ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
+              className="relative ml-1 inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
             >
+              <span aria-hidden="true" className={cn('pointer-events-none absolute left-0.5 size-8 rounded-md bg-background shadow-xs motion-safe:transition-transform', canDrive && sendKind === 'note' && 'translate-x-full')} />
               {canDrive && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={sendKind !== 'note' ? 'secondary' : 'ghost'}
-                  aria-pressed={sendKind !== 'note'}
-                  onClick={() => onSendKindChange('prompt')}
-                  className={cn(
-                    sendKind !== 'note' && 'bg-background shadow-xs',
-                  )}
-                >
-                  Ask Mate
+                <Button type="button" size="icon-sm" variant="ghost" className="relative size-8" aria-label="Ask Mate" title="Ask Mate" aria-pressed={sendKind !== 'note'} onClick={() => onSendKindChange('prompt')}>
+                  <Bot aria-hidden="true" />
                 </Button>
               )}
-              <Button
-                type="button"
-                size="xs"
-                variant={sendKind === 'note' ? 'secondary' : 'ghost'}
-                aria-pressed={sendKind === 'note'}
-                onClick={() => onSendKindChange('note')}
-                className={cn(sendKind === 'note' && 'bg-background shadow-xs')}
-              >
-                Post human note
+              <Button type="button" size="icon-sm" variant="ghost" className="relative size-8" aria-label="Post human note" title="Post human note" aria-pressed={sendKind === 'note'} onClick={() => onSendKindChange('note')}>
+                <House aria-hidden="true" />
               </Button>
             </div>
           )}
