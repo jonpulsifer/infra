@@ -193,7 +193,7 @@ export function MateSettingsPanel({
           { id: 'limits' as const, label: 'Limits' },
           { id: 'connections' as const, label: 'Connections' },
           { id: 'controls' as const, label: 'Controls' },
-          { id: 'sandboxes' as const, label: 'Workers' },
+          { id: 'sandboxes' as const, label: 'Worker config' },
           { id: 'channels' as const, label: 'Channels' },
         ]
       : []),
@@ -207,7 +207,7 @@ export function MateSettingsPanel({
           <h2 className="mt-1 text-2xl font-semibold tracking-tight">Chat</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {adminAllowed
-              ? 'Personal response instructions, session and principal limits, model routing, and household automation.'
+              ? 'Personal response instructions, session and principal limits, model routing, and household controls.'
               : 'Personal response instructions and daily allowance.'}
           </p>
         </div>
@@ -268,13 +268,7 @@ export function MateSettingsPanel({
             />
           )}
           {overview && tab === 'controls' && (
-            <ControlsTab
-              overview={overview}
-              onOverviewChange={setOverview}
-              onOpenThread={(threadId) =>
-                onNavigate(`/mate/${encodeURIComponent(threadId)}`)
-              }
-            />
+            <ControlsTab overview={overview} onOverviewChange={setOverview} />
           )}
           {overview && tab === 'sandboxes' && (
             <SandboxesTab overview={overview} onOverviewChange={setOverview} />
@@ -1701,11 +1695,9 @@ function ConnectionsTab({
 function ControlsTab({
   overview,
   onOverviewChange,
-  onOpenThread,
 }: {
   readonly overview: AdminOverview;
   onOverviewChange(next: AdminOverview): void;
-  onOpenThread(threadId: string): void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -1743,30 +1735,6 @@ function ControlsTab({
     }
   }
 
-  async function trigger(job: 'custodian' | 'dreams') {
-    setBusy(`trigger-${job}`);
-    setError('');
-    setMessage('');
-    try {
-      const result = await api.triggerAutomation(job);
-      if (result.threadId) {
-        onOpenThread(result.threadId);
-      } else {
-        setMessage(
-          result.started
-            ? `Started ${job} run.`
-            : `${job} run already exists for today.`,
-        );
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const { custodian, dreams } = overview.automation;
-
   return (
     <div className="space-y-4">
       {error && (
@@ -1782,101 +1750,6 @@ function ControlsTab({
           {message}
         </p>
       )}
-
-      <Card>
-        <CardHeader className="flex-col gap-1">
-          <CardTitle>Scheduled automation</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Enable or pause recurring jobs without editing deployment manifests.
-          </p>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">Daily custodian</span>
-                <StatusPill
-                  badge={
-                    custodian.surface
-                      ? { label: custodian.surface, tone: 'ok' }
-                      : { label: 'Unconfigured', tone: 'muted' }
-                  }
-                />
-              </div>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                {custodian.schedule}
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              {custodian.canTrigger && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy !== null}
-                  onClick={() => void trigger('custodian')}
-                >
-                  {busy === 'trigger-custodian' ? 'Starting…' : 'Run now'}
-                </Button>
-              )}
-              <input
-                type="checkbox"
-                aria-label="Enable daily custodian"
-                checked={overview.settings.custodianEnabled}
-                disabled={busy !== null || !custodian.configured}
-                onChange={(event) =>
-                  void save(
-                    { custodianEnabled: event.target.checked },
-                    'custodian',
-                  )
-                }
-                className="size-4 accent-primary"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">Nightly dreams</span>
-                <StatusPill
-                  badge={
-                    dreams.surface
-                      ? { label: dreams.surface, tone: 'ok' }
-                      : { label: 'Unconfigured', tone: 'muted' }
-                  }
-                />
-              </div>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                {dreams.schedule}
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              {dreams.canTrigger && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy !== null}
-                  onClick={() => void trigger('dreams')}
-                >
-                  {busy === 'trigger-dreams' ? 'Starting…' : 'Run now'}
-                </Button>
-              )}
-              <input
-                type="checkbox"
-                aria-label="Enable nightly dreams"
-                checked={overview.settings.dreamsEnabled}
-                disabled={busy !== null || !dreams.configured}
-                onChange={(event) =>
-                  void save({ dreamsEnabled: event.target.checked }, 'dreams')
-                }
-                className="size-4 accent-primary"
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader className="flex-col gap-1">

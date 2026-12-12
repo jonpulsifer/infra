@@ -2,6 +2,7 @@ import {
   Bot,
   Box,
   Boxes,
+  CalendarClock,
   Code,
   Database,
   Hammer,
@@ -131,6 +132,13 @@ export const WORKSPACE: readonly RailDestination[] = [
     path: '/targets',
     roots: ['/targets', '/repos', '/storage'],
   },
+  {
+    key: 'workers',
+    label: 'Workers',
+    icon: Box,
+    path: '/mate/sandboxes',
+    roots: ['/mate/sandboxes'],
+  },
 ];
 
 export const DEVELOPER: readonly RailDestination[] = [
@@ -147,7 +155,7 @@ export const FOOTER_SETTINGS: RailDestination = {
   roots: ['/settings'],
 };
 
-const RAIL_SESSIONS_CAP = 8;
+const RAIL_SESSIONS_CAP = 5;
 
 function under(path: string, root: string): boolean {
   if (root === '/') return path === '/';
@@ -255,14 +263,7 @@ function sessionPriority(thread: Thread): number {
 }
 
 function sortSessions(threads: readonly Thread[]): readonly Thread[] {
-  const visible = threads.filter(
-    (thread) =>
-      !isAutomationThread(thread) ||
-      thread.state === 'running' ||
-      thread.state === 'queued',
-  );
-  const pool = visible.length > 0 ? visible : threads;
-  return [...pool].sort((left, right) => {
+  return [...threads].sort((left, right) => {
     const priority = sessionPriority(left) - sessionPriority(right);
     if (priority !== 0) return priority;
     return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
@@ -273,11 +274,6 @@ function sessionDetail(thread: Thread): string {
   const parts = [sessionStatusWord(thread)];
   if (thread.profile) parts.push(thread.profile);
   return parts.join(' · ');
-}
-
-function sessionTrailing(thread: Thread): string | null {
-  if (thread.spaceId) return `#${thread.spaceId}`;
-  return null;
 }
 
 function useRailApps(): {
@@ -300,6 +296,7 @@ function AppSidebarContents({
   allSessions,
   sessionsLoading,
   canReadSandboxes,
+  canManageAutomations,
   usage,
   usageLabel,
   usageTitle,
@@ -315,6 +312,7 @@ function AppSidebarContents({
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
   readonly canReadSandboxes: boolean;
+  readonly canManageAutomations: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
   readonly usageTitle: string;
@@ -333,7 +331,17 @@ function AppSidebarContents({
     onNavigate(destination);
   };
 
-  const visibleSessions = allSessions.slice(0, RAIL_SESSIONS_CAP);
+  const visibleSessions = allSessions
+    .filter(
+      (thread) =>
+        !isAutomationThread(thread) ||
+        thread.state === 'running' ||
+        thread.state === 'queued',
+    )
+    .slice(0, RAIL_SESSIONS_CAP);
+  const workspace = WORKSPACE.filter(
+    (item) => item.key !== 'workers' || canReadSandboxes,
+  );
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -342,7 +350,7 @@ function AppSidebarContents({
   const winner = activeKey(path, [
     { key: 'mate:new', roots: ['/mate'] },
     { key: 'mate:sessions', roots: ['/mate/sessions'] },
-    { key: 'mate:sandboxes', roots: ['/mate/sandboxes'] },
+    { key: 'mate:automations', roots: ['/mate/automations'] },
     ...sessionEntries,
     ...WORKSPACE,
     ...DEVELOPER,
@@ -448,23 +456,25 @@ function AppSidebarContents({
                   All sessions
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {canReadSandboxes && (
+              {canManageAutomations && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    isActive={winner === 'mate:sandboxes'}
-                    tooltip="Workers"
-                    aria-label="Workers"
-                    icon={<Box aria-hidden="true" className="size-4" />}
-                    onClick={() => navigateAndClose('/mate/sandboxes')}
+                    isActive={winner === 'mate:automations'}
+                    tooltip="Automations"
+                    aria-label="Automations"
+                    icon={
+                      <CalendarClock aria-hidden="true" className="size-4" />
+                    }
+                    onClick={() => navigateAndClose('/mate/automations')}
                   >
-                    Workers
+                    Automations
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
               {sessionsLoading ? (
-                Array.from({ length: 4 }, (_, index) => (
+                Array.from({ length: 3 }, (_, index) => (
                   <SidebarMenuItem key={index}>
-                    <SidebarMenuSkeleton />
+                    <SidebarMenuSkeleton className="h-7" />
                   </SidebarMenuItem>
                 ))
               ) : (
@@ -472,14 +482,15 @@ function AppSidebarContents({
                   {visibleSessions.map((session) => {
                     const label = session.title || 'Untitled session';
                     const detail = sessionDetail(session);
-                    const badge = sessionTrailing(session);
+                    const pull = session.pullLinks?.[0];
+                    const pullCount = session.pullLinks?.length ?? 0;
                     return (
                       <SidebarMenuItem key={session.id}>
                         <SidebarMenuButton
                           isActive={winner === `mate:${session.id}`}
                           tooltip={label}
-                          className="h-auto min-h-8 py-1.5"
-                          aria-label={`${label}, ${detail}${session.pullLinks?.length ? `, ${session.pullLinks.length} linked pull requests` : ''}`}
+                          className="h-7 text-xs"
+                          aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
                           onClick={() =>
                             navigateAndClose(
                               `/mate/${encodeURIComponent(session.id)}`,
@@ -487,24 +498,20 @@ function AppSidebarContents({
                           }
                           icon={<SessionDot thread={session} />}
                           badge={
-                            badge ? (
-                              <SidebarMenuBadge>{badge}</SidebarMenuBadge>
+                            pull ? (
+                              <SidebarMenuBadge>
+                                <PullMark state={session.pullStates?.[pull]} />{' '}
+                                #{pull.split('/').pop()}
+                                {pullCount > 1 && ` +${pullCount - 1}`}
+                              </SidebarMenuBadge>
+                            ) : session.spaceId ? (
+                              <SidebarMenuBadge className="max-w-16 truncate">
+                                #{session.spaceId}
+                              </SidebarMenuBadge>
                             ) : null
                           }
                         >
-                          <span className="block truncate">{label}</span>
-                          {session.pullLinks?.length ? (
-                            <span className="block text-xs text-muted-foreground">
-                              <PullMark
-                                state={
-                                  session.pullStates?.[session.pullLinks[0]!]
-                                }
-                              />{' '}
-                              #{session.pullLinks[0]?.split('/').pop()}{' '}
-                              {session.pullLinks.length > 1 &&
-                                `+${session.pullLinks.length - 1}`}
-                            </span>
-                          ) : null}
+                          {label}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     );
@@ -518,12 +525,15 @@ function AppSidebarContents({
         <SidebarSeparator />
 
         <SidebarGroup>
-          <SidebarGroupLabel id="rail-group-workspace">
+          <SidebarGroupLabel
+            id="rail-group-workspace"
+            className="[&>h2]:font-semibold [&>h2]:text-sidebar-foreground"
+          >
             Workspace
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-workspace">
             <SidebarMenu>
-              {WORKSPACE.map(
+              {workspace.map(
                 ({ key, label, icon: Icon, path: destination }) => {
                   const detail = key === 'apps' ? appsMeta.detail : undefined;
                   const fullName = detail ? `${label}, ${detail}` : label;
@@ -709,7 +719,8 @@ export function AppShell({
   const isChat =
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
-    path !== '/mate/sandboxes';
+    path !== '/mate/sandboxes' &&
+    path !== '/mate/automations';
 
   return (
     <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>
@@ -721,6 +732,10 @@ export function AppShell({
           allSessions={allSessions}
           sessionsLoading={sessionsLoading}
           canReadSandboxes={fetchedSessions.me?.person.admin === true}
+          canManageAutomations={
+            isAdminPrincipal(principal) &&
+            fetchedSessions.me?.person.admin === true
+          }
           usage={usage}
           usageLabel={usageLabel}
           usageTitle={usageTitle}

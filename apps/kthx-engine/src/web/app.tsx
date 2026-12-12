@@ -21,6 +21,7 @@ import { McpScreen } from './views/developer/mcp.tsx';
 import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
+import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
 import { SandboxesScreen, SessionsScreen } from './views/mate/inventory.tsx';
 import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
@@ -250,6 +251,7 @@ export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
   if (path === '/mate/sessions') return pageTitle('Sessions');
   if (path === '/mate/sandboxes') return pageTitle('Workers');
+  if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
   if (
@@ -297,6 +299,13 @@ export function Screen({
     return <SessionsScreen onNavigate={onNavigate} />;
   if (path === '/mate/sandboxes')
     return <SandboxesScreen onNavigate={onNavigate} />;
+  if (path === '/mate/automations')
+    return (
+      <AutomationsScreen
+        admin={isAdminPrincipal(principal)}
+        onNavigate={onNavigate}
+      />
+    );
   if (path === '/mate' || path.startsWith('/mate/')) {
     const params = new URLSearchParams(search);
     const rawThread = path.replace(/^\/mate\/?/, '') || (params.get('t') ?? '');

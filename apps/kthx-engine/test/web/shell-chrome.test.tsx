@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AppListItem } from '../../src/commands/views.ts';
-import { Screen } from '../../src/web/app.tsx';
+import { Screen, titleOf } from '../../src/web/app.tsx';
 import { PRODUCT_NAME, WORDMARK } from '../../src/web/brand.ts';
 import { crumbsFor } from '../../src/web/components/breadcrumbs.tsx';
 import {
@@ -171,9 +171,10 @@ describe('the shell names where it goes', () => {
   });
 });
 
-test('a non-chat route keeps the page scroll', () => {
-  expect(shell('/apps')).not.toContain('h-dvh overflow-hidden');
-});
+test.each(['/apps', '/mate/automations', '/mate/sandboxes', '/mate/sessions'])(
+  '%s keeps the page scroll',
+  (path) => expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
+);
 
 describe('the active-entry rule: the most specific matching root wins', () => {
   const ALL = [...WORKSPACE, ...DEVELOPER, FOOTER_SETTINGS];
@@ -328,7 +329,7 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).not.toContain('max-h-[70dvh]');
   });
 
-  test('caps the rail at 8 recent sessions and gives the full list its own destination', () => {
+  test('caps the rail at 5 recent sessions and gives the full list its own destination', () => {
     const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
@@ -340,7 +341,8 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
 
     expect(markup).toContain('session-9');
     expect(markup).not.toContain('session-0');
-    expect(markup).not.toContain('session-1');
+    expect(markup).toContain('session-5');
+    expect(markup).not.toContain('session-4');
     expect(markup).toContain('aria-label="All sessions"');
     expect(markup).not.toContain('aria-label="Search sessions"');
     expect(markup).toMatch(
@@ -528,7 +530,7 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     : {};
 }
 
-test('opens the full sessions list and the live worker inventory from the rail', async () => {
+test('opens full sessions, Automations and Workspace workers from the rail', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -549,9 +551,24 @@ test('opens the full sessions list and the live worker inventory from the rail',
     profile: 'operator',
   };
   const navigated: string[] = [];
+  const writes: unknown[] = [];
   let reads = 0;
+  let automationReads = 0;
+  const schedule = {
+    configured: true,
+    enabled: true,
+    surface: 'web',
+    schedule: 'Daily at 18:00 America/Halifax',
+    canTrigger: true,
+  };
+  const overview = {
+    automation: {
+      custodian: schedule,
+      dreams: { ...schedule, schedule: 'Nightly at 03:00 America/Halifax' },
+    },
+  };
   let admin = true;
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = (async (input, init) => {
     switch (String(input)) {
       case '/api/mate/me':
         return Response.json({ person: { id: 'member', admin } });
@@ -559,6 +576,22 @@ test('opens the full sessions list and the live worker inventory from the rail',
         return Response.json({ threads: [web] });
       case '/api/mate/threads?scope=external':
         return Response.json({ threads: [slack] });
+      case '/api/mate/admin/overview':
+        automationReads++;
+        return admin
+          ? Response.json(overview)
+          : Response.json({ error: 'forbidden' }, { status: 403 });
+      case '/api/mate/admin/settings':
+        writes.push([init?.method, JSON.parse(String(init?.body))]);
+        return Response.json({
+          automation: {
+            ...overview.automation,
+            custodian: { ...schedule, enabled: false },
+          },
+        });
+      case '/api/mate/admin/automation/dreams/run':
+        writes.push(init?.method);
+        return Response.json({ started: true, threadId: 'dream:id' });
       case '/api/mate/admin/sandboxes':
         reads++;
         return admin
@@ -593,17 +626,17 @@ test('opens the full sessions list and the live worker inventory from the rail',
     }
   }) as typeof fetch;
   const go = (path: string) => navigated.push(path);
-  const render = (path: string) =>
+  const render = (path: string, principal = OPERATOR) =>
     root.render(
       <AppShell
         path={path}
-        principal={MEMBER}
+        principal={principal}
         apps={[]}
         onNavigate={go}
         onSignOut={() => {}}
         themeControl={null}
       >
-        <Screen path={path} onNavigate={go} />
+        <Screen path={path} principal={principal} onNavigate={go} />
       </AppShell>,
     );
   const find = (label: string) =>
@@ -624,9 +657,15 @@ test('opens the full sessions list and the live worker inventory from the rail',
     });
     expect(host.textContent).not.toContain('Old automation');
     expect(reads).toBe(0);
-    expect(find('Workers')).toBeDefined();
+    const workspace = findNodes(
+      host,
+      (node) => node.getAttribute('aria-labelledby') === 'rail-group-workspace',
+    )[0]!;
+    expect(
+      findNodes(workspace, (node) => node.tagName === 'BUTTON').at(-1),
+    ).toBe(find('Workers'));
     await act(async () => click(find('Workers')!));
-    expect(navigated).toEqual(['/mate/sandboxes']);
+    expect(navigated.at(-1)).toBe('/mate/sandboxes');
 
     await act(async () => render('/mate/sandboxes'));
     expect(find('Workers')?.getAttribute('aria-current')).toBe('page');
@@ -638,6 +677,40 @@ test('opens the full sessions list and the live worker inventory from the rail',
     await act(async () => click(buttons[0]!));
     expect(navigated.at(-1)).toBe(`/mate/${encodeURIComponent(slack.id)}`);
 
+    await act(async () => click(find('Automations')!));
+    expect(navigated.at(-1)).toBe('/mate/automations');
+    await act(async () => render('/mate/automations'));
+    expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
+    expect(titleOf('/mate/automations')).toContain('Automations');
+    expect(crumbsFor('/mate/automations').at(-1)?.label).toBe('Automations');
+    expect(host.textContent).toContain('Daily at 18:00 America/Halifax');
+    expect(host.textContent).toContain('Nightly at 03:00 America/Halifax');
+    const runs = find('Recent automation runs')!;
+    expect(runs.textContent).toContain('Old automation');
+    expect(runs.textContent).not.toContain('Slack deploy');
+    await act(async () =>
+      click(findNodes(runs, (node) => node.tagName === 'BUTTON')[0]!),
+    );
+    expect(navigated.at(-1)).toBe('/mate/old');
+    const toggle = () => reactProps(find('Enable Custodian')!);
+    expect(toggle().checked).toBe(true);
+    await act(async () => {
+      (toggle().onChange as (event: unknown) => void)({
+        target: { checked: false },
+      });
+    });
+    expect(toggle().checked).toBe(false);
+    expect(writes).toEqual([['PATCH', { custodianEnabled: false }]]);
+    await act(async () => click(find('Run Nightly Dreams now')!));
+    expect(writes.at(-1)).toBe('POST');
+    expect(navigated.at(-1)).toBe('/mate/dream%3Aid');
+
+    const beforeMember = automationReads;
+    await act(async () => render('/mate/automations', MEMBER));
+    expect(find('Automations')).toBeUndefined();
+    expect(host.textContent).toContain('Crew admin access required');
+    expect(automationReads).toBe(beforeMember);
+
     admin = false;
     await act(async () => root.render(null));
     resetSessionsStore();
@@ -645,6 +718,10 @@ test('opens the full sessions list and the live worker inventory from the rail',
     expect(find('Workers')).toBeUndefined();
     expect(host.textContent).toContain('Crew admin access required');
     expect(host.textContent).not.toContain('mate-private');
+    await act(async () => render('/mate/automations'));
+    expect(find('Automations')).toBeUndefined();
+    expect(find('Enable Custodian')).toBeUndefined();
+    expect(host.textContent).toContain('Crew admin access required');
   } finally {
     await act(async () => root.unmount());
     resetSessionsStore();

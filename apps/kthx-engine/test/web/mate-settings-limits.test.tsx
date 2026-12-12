@@ -333,6 +333,15 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     expect(container.textContent).toContain('Session limits saved.');
 
     await act(async () => {
+      clickNode(findButtonsByText(container, 'Controls')[0]!);
+      await flush();
+    });
+    expect(container.textContent).toContain('Shared memory');
+    expect(container.textContent).not.toContain('Run now');
+    expect(container.textContent).not.toContain('Daily custodian');
+    expect(container.textContent).not.toContain('Nightly Dreams');
+
+    await act(async () => {
       root.unmount();
     });
     dom.document.body.removeChild(container);

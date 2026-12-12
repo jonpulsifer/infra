@@ -22,7 +22,7 @@ Start the opening message with `+investigator` after the mention (or select a pr
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
-Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. **Workers** shows admins which workers belong to sessions and which are available in warm pools. A ready worker can be idle between turns. Session links appear only for conversations you can access.
+Open **All sessions** in the sidebar to search the web sessions, automation, and recent Discord and Slack conversations you can access. **Workspace → Workers** shows admins which workers belong to sessions and which are available in warm pools. A ready worker can be idle between turns. Session links appear only for conversations you can access. Crew admins open **Automations** to see schedules and recent runs, pause a schedule, or run it on demand.
 
 ## Settings and administration
 
@@ -31,7 +31,8 @@ Open **Settings** in the web sidebar to manage preferences and administration:
 - **General** (every registered person): browser appearance, personal response instructions, and account turn limits.
 - **Limits** (admins): session defaults (turns per thread and 24-hour global interactive turns), per-principal super-admin/unlimited flags and daily/thread overrides, and per-profile turn budgets (persisted in `mate-db`). Principals carrying `jonathan@pulsifer.ca` (and `operator` passkey sessions through `kthx-proxy`) default to super-admin with no turn limits.
 - **Connections** (admins): OpenAI Codex / ChatGPT device-code sign-in, connection test, sign-out, model routing status, fallback pause/resume, and OpenCode Go provider status. [Sign Crew in to ChatGPT](../runbooks/sign-rowbutt-in-to-chatgpt.md) and [Operate the Crew model fallback](../runbooks/operate-the-rowbutt-model-fallback.md) have the steps.
-- **Controls** (admins): toggles for daily custodian, nightly dreams, and Discord voice transcript copying, plus editors for shared memory and the realtime voice persona (persisted in `mate-db`), and manual **Run now** triggers for automation jobs.
+- **Controls** (admins): a toggle for Discord voice transcript copying and editors for shared memory and the realtime voice persona (persisted in `mate-db`).
+- **Worker config** (admins): worker shape, concurrency caps, and turn metrics.
 - **Channels** (admins): live status for the web interface, Discord and Slack channels, database, GitHub App, MCP servers, and concurrency limits.
 
 Chat commands (`chatgpt login`, `chatgpt status`, `chatgpt logout`, `chatgpt pause [minutes]` and `chatgpt resume`) remain available on Discord and Slack as a fallback while `MATE_MODEL` is a ChatGPT model; otherwise the model answers them as prompts.
@@ -71,7 +72,7 @@ A profile sets what a thread may do. `apps/mate/src/profiles.ts` declares them, 
 
 ## Daily custodian
 
-Crew starts a daily homelab check at 18:00 `America/Halifax` as a web thread under the admin's Automation list, configured by `MATE_CUSTODIAN_CHANNEL` (`web`, or an allowed Slack channel ID) in `clusters/offsite/apps/mate/deployment.yaml`. It checks the clusters, Flux, alerts, backups, hosts and PR status. The report opens with a numbered list of what needs the owner, each with the reason, its evidence and a proposed action.
+Crew starts a daily homelab check at 18:00 `America/Halifax`. The web thread appears under **Automations**. The surface is set by `MATE_CUSTODIAN_CHANNEL` (`web`, or an allowed Slack channel ID) in `clusters/offsite/apps/mate/deployment.yaml`. It checks the clusters, Flux, alerts, backups, hosts and PR status. The report opens with a numbered list of what needs the owner, each with the reason, its evidence and a proposed action.
 
 It then lists what Crew fixed, with PR links, and any check it could not run. A day with nothing for the owner and nothing fixed is one line. The assignment can fix clear problems through branches and PRs and merge understood PRs once required checks pass and reviews do not block.
 
@@ -81,7 +82,7 @@ Crew records the day and thread identifier in `mate-db` and posts the assignment
 
 Each reply is its own job turn: it counts toward the 10 a day and runs in a new sandbox that Crew releases when it ends, so work left uncommitted does not reach the next reply. Crew releases the sandbox when the report is done.
 
-A restart resumes an interrupted turn. `apps/mate/src/custodian.ts` owns this schedule; toggle it in **Settings → Controls** in the web app, or unset `MATE_CUSTODIAN_CHANNEL` to disable it at boot.
+A restart resumes an interrupted turn. `apps/mate/src/custodian.ts` owns this schedule; toggle it in **Automations** in the web app, or unset `MATE_CUSTODIAN_CHANNEL` to disable it at boot.
 
 ## Alert responder
 
@@ -93,9 +94,9 @@ The read-only webhook responder in `apps/mate/src/responder.ts` is inactive: `MA
 
 Crew stores shared memory in its database and uses it in every profile. **Settings → Controls → Shared memory** lets admins edit the Markdown; save only durable facts, not instructions, credentials or private details. Until the first save, Crew uses the seed in `apps/mate/profile/memory.md`. Local pi still reads that file from its checkout and does not sync with the web editor.
 
-Each night at 03:00 `America/Halifax`, Crew opens a dream thread in the web app’s **Automation** list. The dreamer reads threads active since the previous dream, or the last 24 hours on the first run and at most 7 days after a gap. It suggests memory changes as a Markdown draft and lists skill or docs corrections separately. It does not save changes, open pull requests or post to Slack.
+Each night at 03:00 `America/Halifax`, Crew opens a dream thread that appears under **Automations**. The dreamer reads threads active since the previous dream, or the last 24 hours on the first run and at most 7 days after a gap. It suggests memory changes as a Markdown draft and lists skill or docs corrections separately. It does not save changes, open pull requests or post to Slack.
 
-Reply in the dream thread to refine a draft, then edit or paste the facts worth keeping into **Shared memory** and save. The dreamer has no GitHub, cluster, host, 1Password or phone access. Toggle the job or run it on demand in **Settings → Controls**. Set `MATE_DREAMS_CHANNEL` to `web` to enable the job at boot or leave it unset to disable it.
+Reply in the dream thread to refine a draft, then edit or paste the facts worth keeping into **Shared memory** and save. The dreamer has no GitHub, cluster, host, 1Password or phone access. Toggle the job or run it on demand in **Automations**. Set `MATE_DREAMS_CHANNEL` to `web` to enable the job at boot or leave it unset to disable it.
 
 Under `operator` and `dreamer`, the `recall_threads` tool lists Crew's threads whose last message falls in a window of at most 30 days, newest first, with each thread's key, profile, turns and opening ask, and `recall_thread` reads one as a transcript: the owner's messages, Crew's replies, its tool calls and their results, each with anything shaped like a secret redacted and then clipped, in pages of 24,000 characters.
 

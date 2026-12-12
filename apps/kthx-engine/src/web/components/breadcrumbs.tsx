@@ -59,14 +59,14 @@ function trail(path: string): Crumb[] {
   }
 
   if (head === 'mate') {
+    if (rest.length === 1 && rest[0] === 'sandboxes') {
+      return [{ label: 'Workers' }];
+    }
     if (
       rest.length === 1 &&
-      (rest[0] === 'sessions' || rest[0] === 'sandboxes')
+      (rest[0] === 'sessions' || rest[0] === 'automations')
     ) {
-      return [
-        { label: 'Crew', path: '/mate' },
-        { label: rest[0] === 'sandboxes' ? 'Workers' : 'Sessions' },
-      ];
+      return [{ label: 'Crew', path: '/mate' }, { label: sentence(rest[0]) }];
     }
     if (!rest[0]) return [{ label: 'Chat', path: '/mate' }];
     let label = rest[0];

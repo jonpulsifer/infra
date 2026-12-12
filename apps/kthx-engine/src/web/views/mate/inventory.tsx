@@ -54,7 +54,6 @@ export function SessionsScreen({ onNavigate }: Navigate) {
       <PageHeader
         eyebrow="Crew"
         title="Sessions"
-        description="Browse conversations you can access, including closed sessions and automation."
         actions={<Button onClick={() => onNavigate('/mate')}>New chat</Button>}
       />
       {web === 'refused' ? (
@@ -82,36 +81,11 @@ export function SessionsScreen({ onNavigate }: Navigate) {
             </p>
           )}
           {matches.length > 0 ? (
-            <ul
-              aria-label="Crew sessions"
-              className="divide-y divide-border overflow-hidden rounded-xl border border-border"
-            >
-              {matches.map((thread) => (
-                <li key={thread.id}>
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left hover:bg-muted/60 focus-visible:-outline-offset-2"
-                    onClick={() => onNavigate(sessionHref(thread))}
-                  >
-                    <SessionDot thread={thread} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        {sessionTitle(thread)}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {sessionSource(thread)} · {thread.profile} ·{' '}
-                        {sessionStatusWord(thread)}
-                        {thread.spaceId && ` · #${thread.spaceId}`}
-                      </span>
-                    </span>
-                    <Timestamp
-                      at={thread.updatedAt}
-                      className="text-right text-xs text-muted-foreground"
-                    />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <SessionList
+              label="Crew sessions"
+              threads={matches}
+              onNavigate={onNavigate}
+            />
           ) : !loading && failed.length === 0 ? (
             <EmptyState
               title={term ? 'No matching sessions' : 'No sessions yet'}
@@ -120,6 +94,48 @@ export function SessionsScreen({ onNavigate }: Navigate) {
         </>
       )}
     </Page>
+  );
+}
+
+export function SessionList({
+  label,
+  threads,
+  onNavigate,
+}: Navigate & {
+  readonly label: string;
+  readonly threads: readonly Thread[];
+}) {
+  return (
+    <ul
+      aria-label={label}
+      className="divide-y divide-border overflow-hidden rounded-xl border border-border"
+    >
+      {threads.map((thread) => (
+        <li key={thread.id}>
+          <button
+            type="button"
+            className="flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left hover:bg-muted/60 focus-visible:-outline-offset-2"
+            onClick={() => onNavigate(sessionHref(thread))}
+          >
+            <SessionDot thread={thread} />
+            <span className="min-w-0 flex-1 text-xs">
+              <span className="block truncate font-medium">
+                {sessionTitle(thread)}
+              </span>
+              <span className="block truncate text-muted-foreground">
+                {sessionSource(thread)} · {thread.profile} ·{' '}
+                {sessionStatusWord(thread)}
+                {thread.spaceId && ` · #${thread.spaceId}`}
+              </span>
+            </span>
+            <Timestamp
+              at={thread.updatedAt}
+              className="text-right text-xs text-muted-foreground"
+            />
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -170,9 +186,9 @@ export function SandboxesScreen({ onNavigate }: Navigate) {
   return (
     <Page width="reading">
       <PageHeader
-        eyebrow="Crew"
+        eyebrow="Workspace"
         title="Workers"
-        description="Workers assigned to sessions and available in warm pools. A ready worker can be idle between turns."
+        description="Session workers and warm pools."
       />
       {inventory.kind === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground">
