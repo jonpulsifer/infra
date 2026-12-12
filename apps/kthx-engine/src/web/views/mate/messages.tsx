@@ -106,14 +106,16 @@ function CallStatus({
 }
 
 function ToolActivity({
+  steps,
   tools,
   live,
 }: {
   readonly tools: readonly ToolCall[];
   readonly live: boolean;
+  readonly steps: readonly string[];
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
-  if (!tools.length) return null;
+  if (!tools.length && !steps.length) return null;
   const complete = tools.filter((call) => call.state === 'complete').length;
   const hasFailures = tools.some((call) => call.state === 'error');
   return (
@@ -124,14 +126,19 @@ function ToolActivity({
             <TraceIcon>
               <ListTree aria-hidden="true" />
             </TraceIcon>
-            <TraceTitle>Tool activity</TraceTitle>
-            <TraceDescription>
-              {complete} of {tools.length} done
-            </TraceDescription>
+            <TraceTitle>
+              {tools.length ? 'Tool activity' : 'Turn details'}
+            </TraceTitle>
+            {tools.length > 0 && (
+              <TraceDescription>
+                {complete} of {tools.length} done
+              </TraceDescription>
+            )}
             <CallStatus calls={tools} live={live} />
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-2">
+          <StepSummary steps={steps} />
           {(
             [
               ['Infrastructure', infrastructure],
@@ -448,7 +455,7 @@ function AssistantTurn({
 }) {
   return (
     <AIMessage from="assistant" className="max-w-3xl flex-col">
-      <ToolActivity tools={tools} live={status !== null} />
+      <ToolActivity tools={tools} steps={steps} live={status !== null} />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -489,7 +496,6 @@ function AssistantTurn({
           <MarkerContent className="shimmer font-mono">{status}</MarkerContent>
         </Marker>
       )}
-      <StepSummary steps={steps} />
       {text && !status ? (
         <MessageToolbar>
           <MessageActions>
@@ -522,9 +528,7 @@ function NoticeRow({ message }: { readonly message: Message }) {
     const { summary, detail } = wakeCopy(message.text);
     return (
       <Checkpoint>
-        <CheckpointIcon>
-          <Clock aria-hidden="true" className="size-3.5" />
-        </CheckpointIcon>
+        <span aria-hidden="true">⏰</span>
         {detail ? (
           <details className="min-w-0 [overflow-wrap:anywhere]">
             <summary className="cursor-pointer">{summary}</summary>
