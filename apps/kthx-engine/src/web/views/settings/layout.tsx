@@ -118,7 +118,11 @@ export function SettingsScreen({
       {section === 'connections' && admin ? (
         <ConnectionsSettings onNavigate={onNavigate} />
       ) : section === 'mate' ? (
-        <MateSettingsPanel principal={principal} onNavigate={onNavigate} />
+        <MateSettingsPanel
+          principal={principal}
+          path={path}
+          onNavigate={onNavigate}
+        />
       ) : section === 'identity' && admin ? (
         <AgentTokens />
       ) : section === 'installation' && admin ? (

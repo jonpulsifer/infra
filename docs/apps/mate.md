@@ -14,11 +14,11 @@ Crew is a coding and operations assistant in the kthx console, Discord and Slack
 | Discord | `#general` in the `homelab` server | The user in `MATE_ALLOWED_USER_IDS` |
 | Slack | `#general` and `#chatops` in the Folly Mountain Laboratories workspace | The user in `MATE_SLACK_ALLOWED_USER_IDS` |
 
-Open Crew in the kthx console to chat, join a shared thread or voice room, and view automation runs. Select the builder profile to create a quick site and preview it beside the conversation. On Discord and Slack, mention Crew in an allowed channel to open a thread, and reply in it with no mention. Crew ignores messages from every other user.
+Open Crew in the kthx console to chat, join a shared thread or voice room, and view automation runs. Select the builder agent to create a quick site and preview it beside the conversation. On Discord and Slack, mention Crew in an allowed channel to open a thread, and reply in it with no mention. Crew ignores messages from every other user.
 
 Crew reacts 👀 on a message it has taken, and swaps the reaction for ✅, ⚠️ or ⏹️ when the turn ends, on both chat channels. On Slack the reaction needs the app's `reactions:write` scope.
 
-Start the opening message with `+investigator` after the mention (or select a profile in the web app) to open a read-only thread. A thread keeps the profile it opened with, and Crew refuses a `+name` that is unknown, cannot open from chat, disagrees with the thread's, or is not the first word.
+Start the opening message with `+investigator` after the mention (or select an agent in the web app) to open a read-only thread. A thread keeps the agent it opens with, and Crew refuses a `+name` that is unknown, cannot open from chat, disagrees with the thread's, or is not the first word.
 
 To stop a turn, use the web app's Stop control, Discord's Stop button, or Slack's stop control, or reply `stop`. Each also cancels the thread's pending [wake](#wakes).
 
@@ -26,7 +26,7 @@ Open **All sessions** in the sidebar to search the web sessions, automation, and
 
 ## Schedule a session
 
-Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose a profile within your grants, and set a daily or weekly time and time zone. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
+Open **Automations → New Automation** as a Crew admin. Give the automation a name and prompt, choose an agent within your grants, and set a daily or weekly time and time zone. Each run opens a private web session under your account and uses the automation lane. On **Automations**, edit a saved schedule to pause or resume it, use **Run now** to start a separate session, or open a recent run.
 
 Crew checks due schedules every minute and catches up later on the same local day, not on later days. If you save a schedule after its time, it starts at the next occurrence. Crew has no built-in schedules.
 
@@ -59,11 +59,17 @@ The **Voice** switcher selects which ElevenLabs voice speaks on browser calls, c
 
 Start a web call from an existing web thread to continue with its recent conversation. If you hang up and call back in the same thread while a voice task runs, Crew can report the result on the new call.
 
-## Profiles
+## Agents
 
-A profile sets what a thread may do. `apps/mate/src/profiles.ts` declares them, and Crew refuses to start with a bad one.
+Open **Workspace → Agents** or **Settings → Chat → Agents** as an operator admin. Add a prompt and select tools and skills for a built-in agent, or create a custom agent with its own checkout and setup script. The built-in agents keep their existing permissions and workspaces.
 
-| Profile | Mode | Started by | Cluster identity | Other access | Budget |
+A custom agent clones its selected GitHub repositories into `/workspace/owner/repository`. Read access blocks upstream writes and leaves the local checkout writable. Crew lists repositories from its GitHub App configuration. The setup script runs once per worker after checkout; it can use the agent’s scoped GitHub credentials. Keep secrets out of the editor.
+
+Edits apply to the next turn. Changing a custom agent’s repositories, skills or setup script replaces the checkout the next time a workspace tool runs. Save local work before changing those settings.
+
+The built-in agents are declared in `apps/mate/src/profiles.ts`.
+
+| Agent | Mode | Started by | Cluster identity | Other access | Budget |
 | --- | --- | --- | --- | --- | --- |
 | `operator` | interactive | The owner's mention | `mate-sandbox-admin` | Everything in [What the agent can do](#what-the-agent-can-do) | The process limits, and the shared interactive day |
 | `builder` | interactive | A household member within their profile grants | None | Native quick-site tools | See `apps/mate/src/profiles.ts` |

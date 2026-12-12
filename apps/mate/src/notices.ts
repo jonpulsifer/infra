@@ -19,13 +19,13 @@ export const THREAD_SPENT = '🛑 this thread has used its';
 export const DAY_SPENT = '🛑 the daily budget of';
 
 export const RUNS_AS = '🔒 this thread runs as';
-export const PROFILE_UNKNOWN = '🚫 no profile opens a thread as';
-export const PROFILE_GONE = "⚠️ this thread's profile is not declared:";
+export const PROFILE_UNKNOWN = '🚫 no agent opens a thread as';
+export const PROFILE_GONE = "⚠️ this thread's agent is not declared:";
 export const RECORD_GONE =
   "⚠️ this thread's record is gone — mention Crew in a new thread";
-export const PROFILE_PLACE = '🚫 put the profile first:';
+export const PROFILE_PLACE = '🚫 put the agent first:';
 export const UNRUN = '⚠️ this assignment never started — reply here to run it';
-export const PROFILE_CEILING = '🚫 your profile does not reach';
+export const PROFILE_CEILING = '🚫 your agent permissions do not reach';
 export const NOT_A_PERSON = '🚫 Crew does not know who is asking';
 export const PERSON_DAY_SPENT = '🛑 your daily budget of';
 export const NOTHING_TO_STOP = '✋ nothing to stop here';

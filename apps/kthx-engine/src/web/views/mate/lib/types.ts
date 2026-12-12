@@ -158,7 +158,29 @@ export type UploadImage = { name: string; mimeType: string; data: string };
 
 export type Attachment = { name: string; type: string; text: string };
 
+export type AgentDefinition = {
+  prompt: string;
+  tools: string[] | null;
+  skills: string[] | null;
+  repositories: { name: string; access: 'read' | 'read-write' }[];
+  setup: string;
+};
+
+export type AgentCatalogue = {
+  agents: {
+    id: string;
+    mode: string;
+    builtIn: boolean;
+    definition: AgentDefinition;
+    tools: string[];
+  }[];
+  skills: string[];
+  repositories: string[];
+  customTools: string[];
+};
+
 export type Me = {
+  canManageAgents?: boolean;
   person: {
     id: string;
     name: string;

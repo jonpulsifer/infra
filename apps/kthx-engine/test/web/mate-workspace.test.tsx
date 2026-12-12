@@ -507,7 +507,7 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
-    expect(findByAria(host, 'Profile')).not.toBeNull();
+    expect(findByAria(host, 'Agent')).not.toBeNull();
     expect(findByAria(host, 'Model')?.textContent).toBe('claude-4');
     expect(findByAria(host, 'Space')).not.toBeNull();
 

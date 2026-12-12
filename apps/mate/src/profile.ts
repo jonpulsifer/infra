@@ -51,30 +51,63 @@ export async function loadSystemPrompts(
   options: ProfileOptions,
   profiles: Iterable<Profile>,
 ): Promise<ProfilePrompts> {
+  const source = await loadPromptSource(options);
+  return Object.fromEntries(
+    [...profiles].map((profile) => [profile.id, source.forProfile(profile)]),
+  );
+}
+
+export async function loadPromptSource(options: ProfileOptions) {
   const root = resolve(options.root);
   const [persona, owner, agents, memory, skills] = await Promise.all([
     readProfileFile(root, PERSONA_FILE, options.log),
     readProfileFile(root, OWNER_AGENTS_FILE, options.log),
     readProfileFile(root, AGENTS_FILE, options.log),
     options.memory ? null : loadMemorySeed(root, options.log),
-    skillsIndex(root, options),
+    skillCatalogue(root, options.log),
   ]);
-  const prompts = (profile: Profile): SystemPrompts => {
+  const forProfile = (profile: Profile): SystemPrompts => {
+    const custom = profile.workspace;
+    const selected = [...skills.values()]
+      .filter((skill) => !profile.skills || profile.skills.includes(skill.name))
+      .map((skill) => ({
+        ...skill,
+        filePath: custom
+          ? `${options.workspace}/.mate-skills/${skill.name}/SKILL.md`
+          : inWorkspace(skill.filePath, root, options.workspace),
+      }));
+    const index = formatSkillsForSystemPrompt(selected);
     const rules = owner && ownerRules(owner, profile, options.log);
     const prompt = (channel: ChannelName) => {
       const currentMemory = options.memory?.() ?? memory;
       return [
-        persona ?? FALLBACK_PERSONA,
+        custom
+          ? 'You are Crew, the owner’s chat agent.'
+          : (persona ?? FALLBACK_PERSONA),
         channel === 'discord' && DISCORD_TONE,
         profile.preamble(CHANNELS[channel], options),
         'For simple chat, answer in one sentence or two short lines. Skip greetings, recaps, and offers to do more unless useful. Give extra detail only when asked or needed to act safely.',
         rules &&
           `# Owner's standing instructions (global AGENTS.md)\n\n${rules}`,
-        `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
-        profile.grants.kthxSites && KTHX_SITE_GUIDANCE,
-        agents && `# Repository instructions (AGENTS.md)\n\n${agents}`,
-        currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
-        skills,
+        !custom &&
+          `# Overrides for this deployment\n\n${profile.overrides(effectiveGrants(profile.grants, options.configured), options.githubLogin?.() ?? null)}`,
+        profile.grants.kthxSites &&
+          profile.siteTools !== false &&
+          KTHX_SITE_GUIDANCE,
+        custom &&
+          custom.repositories.length > 0 &&
+          [
+            'Repositories are cloned under the workspace as owner/repository. Access modes apply to GitHub, not the local checkout. Read-write repositories accept pushes with the turn’s Git credential.',
+            ...custom.repositories.map(
+              ({ name, access }) => `- ${name}: ${access}`,
+            ),
+          ].join('\n'),
+        !custom &&
+          agents &&
+          `# Repository instructions (AGENTS.md)\n\n${agents}`,
+        !custom && currentMemory && `${MEMORY_HEADING}\n\n${currentMemory}`,
+        index,
+        profile.prompt && `# Agent instructions\n\n${profile.prompt}`,
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -91,9 +124,7 @@ export async function loadSystemPrompts(
       },
     };
   };
-  return Object.fromEntries(
-    [...profiles].map((profile) => [profile.id, prompts(profile)]),
-  );
+  return { forProfile, skills };
 }
 
 export function brainProfiles(
@@ -176,10 +207,10 @@ function ownerRules(
     .trim();
 }
 
-async function skillsIndex(
+async function skillCatalogue(
   root: string,
-  { workspace, log }: ProfileOptions,
-): Promise<string> {
+  log: Log,
+): Promise<ReadonlyMap<string, Skill>> {
   const dirs = SKILL_DIRS.map((dir) => `${root}/${dir}`);
   let loaded: Skill[] = [];
   try {
@@ -205,7 +236,7 @@ async function skillsIndex(
   }
   const byName = new Map<string, Skill>();
   for (const skill of loaded) {
-    const filePath = inWorkspace(skill.filePath, root, workspace);
+    const { filePath } = skill;
     const earlier = byName.get(skill.name);
     if (earlier) {
       log.warn('duplicate skill name', {
@@ -214,9 +245,10 @@ async function skillsIndex(
         dropped: earlier.filePath,
       });
     }
-    byName.set(skill.name, { ...skill, filePath });
+    if (/^[a-z0-9][a-z0-9-]{0,63}$/.test(skill.name))
+      byName.set(skill.name, skill);
   }
-  return formatSkillsForSystemPrompt([...byName.values()]);
+  return byName;
 }
 
 function inWorkspace(path: string, root: string, workspace: string): string {

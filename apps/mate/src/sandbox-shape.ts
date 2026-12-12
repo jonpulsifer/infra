@@ -7,7 +7,12 @@ import type {
   SwitchboardConfig,
   VaultConfig,
 } from './config.ts';
-import { KUBECONFIG_PATH, kubeAccount, TOKEN_PATH } from './credentials.ts';
+import {
+  KUBECONFIG_PATH,
+  kubeAccount,
+  REPOSITORY_CREDENTIALS_PATH,
+  TOKEN_PATH,
+} from './credentials.ts';
 import { HARNESS_CONTAINER } from './executor.ts';
 import type { KubeObject } from './kube.ts';
 import { AGENT_HOME, WORKSPACE } from './lease.ts';
@@ -17,6 +22,7 @@ export const SANDBOX_API = 'agents.x-k8s.io/v1beta1';
 export const EXTENSIONS_API = 'extensions.agents.x-k8s.io/v1beta1';
 export const IMAGE_ANNOTATION = 'lolwtf.ca/image';
 export const SHAPE_LABEL = 'lolwtf.ca/shape';
+export const WORKSPACE_LABEL = 'lolwtf.ca/workspace';
 export const RUNC = 'runc';
 
 export interface SandboxShape {
@@ -170,9 +176,22 @@ function pullPolicy(image: string): string {
   return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
 }
 
-export function gitEnv(github: boolean): { name: string; value: string }[] {
+export function gitEnv(
+  github: boolean,
+  scoped = false,
+): { name: string; value: string }[] {
   const settings: [string, string][] = [['safe.directory', WORKSPACE]];
-  if (github) {
+  if (scoped) {
+    settings.push(
+      [CREDENTIAL_KEY, ''],
+      ['credential.https://github.com.useHttpPath', 'true'],
+      [
+        CREDENTIAL_KEY,
+        `store --file=${AGENT_HOME}/${REPOSITORY_CREDENTIALS_PATH}`,
+      ],
+      ['http.https://github.com.followRedirects', 'false'],
+    );
+  } else if (github) {
     settings.push([CREDENTIAL_KEY, ''], [CREDENTIAL_KEY, CREDENTIAL_HELPER]);
   }
   return [
@@ -181,12 +200,8 @@ export function gitEnv(github: boolean): { name: string; value: string }[] {
       { name: `GIT_CONFIG_KEY_${index}`, value: key },
       { name: `GIT_CONFIG_VALUE_${index}`, value },
     ]),
-    ...(github
-      ? [
-          { name: 'GIT_TERMINAL_PROMPT', value: '0' },
-          { name: TOKEN_FILE_ENV, value: TOKEN_FILE },
-        ]
-      : []),
+    ...(github || scoped ? [{ name: 'GIT_TERMINAL_PROMPT', value: '0' }] : []),
+    ...(github && !scoped ? [{ name: TOKEN_FILE_ENV, value: TOKEN_FILE }] : []),
   ];
 }
 
@@ -357,31 +372,33 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
             fsGroup: AGENT_UID,
             seccompProfile: { type: 'RuntimeDefault' },
           },
-          initContainers: [
-            {
-              name: CHECKOUT_CONTAINER,
-              image,
-              imagePullPolicy: pullPolicy(image),
-              command: [
-                '/bin/sh',
-                '-c',
-                CHECKOUT_SCRIPT,
-                'mate-checkout',
-                WORKSPACE,
-                String(CHECKOUT_DEPTH),
-                config.checkoutRef,
-                config.checkoutRepo,
-                config.checkoutMirror ?? '',
+          initContainers: profile.workspace
+            ? []
+            : [
+                {
+                  name: CHECKOUT_CONTAINER,
+                  image,
+                  imagePullPolicy: pullPolicy(image),
+                  command: [
+                    '/bin/sh',
+                    '-c',
+                    CHECKOUT_SCRIPT,
+                    'mate-checkout',
+                    WORKSPACE,
+                    String(CHECKOUT_DEPTH),
+                    config.checkoutRef,
+                    config.checkoutRepo,
+                    config.checkoutMirror ?? '',
+                  ],
+                  env: gitEnv(false),
+                  volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
+                  securityContext: CONTAINER_SECURITY,
+                  resources: {
+                    requests: { cpu: '100m', memory: '128Mi' },
+                    limits: { memory: '512Mi' },
+                  },
+                },
               ],
-              env: gitEnv(false),
-              volumeMounts: [{ name: 'workspace', mountPath: WORKSPACE }],
-              securityContext: CONTAINER_SECURITY,
-              resources: {
-                requests: { cpu: '100m', memory: '128Mi' },
-                limits: { memory: '512Mi' },
-              },
-            },
-          ],
           containers: [
             {
               name: HARNESS_CONTAINER,
@@ -395,7 +412,10 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
                 ...(config.switchboard && grants.switchboard
                   ? switchboardEnv(config.switchboard)
                   : []),
-                ...gitEnv(config.github && grants.github),
+                ...gitEnv(
+                  config.github && grants.github,
+                  Boolean(profile.workspace),
+                ),
                 ...(kubeAccount(config, grants.kube)
                   ? [{ name: 'KUBECONFIG', value: KUBECONFIG_FILE }]
                   : []),

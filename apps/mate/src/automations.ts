@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
-import { grantsWithin, PROFILES } from './profiles.ts';
+import { grantsWithin, PROFILES, type Profile } from './profiles.ts';
 import type { Threads } from './threads.ts';
 import { webRef } from './web.ts';
 import { AdminError } from './web-admin.ts';
@@ -161,6 +161,7 @@ export class PostgresAutomationStore implements AutomationStore {
 
 export interface AutomationDeps {
   readonly store: AutomationStore;
+  readonly profiles?: ReadonlyMap<string, Profile>;
   readonly threads: Pick<Threads, 'start'>;
   readonly admin: (id: string) => PersonEntry | undefined;
   readonly clock: Clock;
@@ -174,9 +175,10 @@ export class Automations {
   constructor(private readonly deps: AutomationDeps) {}
 
   profiles(person: PersonEntry): string[] {
-    const ceiling = PROFILES.get(person.profile);
+    const profiles = this.deps.profiles ?? PROFILES;
+    const ceiling = profiles.get(person.profile);
     return ceiling
-      ? [...PROFILES.values()]
+      ? [...profiles.values()]
           .filter((profile) => grantsWithin(profile.grants, ceiling.grants))
           .map((profile) => profile.id)
       : [];
@@ -195,7 +197,7 @@ export class Automations {
     id?: string,
   ): Promise<Automation> {
     if (!this.profiles(person).includes(input.profile)) {
-      throw new AdminError(403, 'This profile is outside your grants.');
+      throw new AdminError(403, 'This agent is outside your grants.');
     }
     const saved = await this.deps.store.save(
       person.id,

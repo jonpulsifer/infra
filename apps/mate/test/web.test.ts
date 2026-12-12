@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
+import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
 import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople } from '../src/people.ts';
+import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import { SessionStreams } from '../src/session-stream.ts';
+import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
@@ -15,6 +19,7 @@ import {
   WebChannel,
   webRef,
 } from '../src/web.ts';
+import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, webSide } from '../src/web-api.ts';
 import type { WebArchive } from '../src/web-archive.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
@@ -95,6 +100,8 @@ afterEach(() => {
 
 interface RigOptions {
   people?: People;
+  agents?: AgentRegistry;
+  settingsStore?: MemorySettingsStore;
   script?: Script;
   trusted?: readonly string[];
   rows?: MemoryThreadStore;
@@ -135,6 +142,7 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
   const streams = new SessionStreams({ clock });
   const traces = new MemoryTurnTraceStore(clock);
   const threads = new Threads({
+    profiles: opts.agents?.profiles,
     channels: [],
     brain,
     store: rows,
@@ -172,7 +180,55 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
     { id: 'vector', label: 'Vector', voiceId: 'NoiYxL9g25M4orC8Q0ls' },
   ];
+  const config = readConfig({
+    DISCORD_TOKEN: 'token',
+    MATE_GUILD_ID: '1509024936717455381',
+    MATE_ALLOWED_USER_IDS: '123456789012345678',
+    MATE_ALLOWED_CHANNEL_IDS: '1509024937422356532',
+    MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+  });
+  const settings = new RuntimeSettings(
+    opts.settingsStore ?? new MemorySettingsStore(),
+    {
+      voiceTranscripts: false,
+      voicePrompt: '',
+      dreamMemory: '',
+      chatgptPausedUntil: null,
+      maxTurnsPerThread: 30,
+      maxTurnsPerDay: 120,
+      principalLimits: {},
+      principalModels: {},
+      profileLimits: {},
+      sandboxShape: DEFAULT_SHAPE,
+      turnCap: null,
+      sandboxCap: null,
+    },
+    log,
+  );
+  if (opts.agents) opts.agents.load((await settings.load()).agentDefinitions);
+  const admin = opts.agents
+    ? createAdminControl({
+        config,
+        people,
+        settings,
+        agents: opts.agents,
+        chatgpt: null,
+        opencodeModels: [],
+        storeUp: () => true,
+        keyReadable: async () => false,
+        slackConnected: () => false,
+        githubConfigured: false,
+        voiceStatus: () => ({
+          bridgeConnected: false,
+          inCall: false,
+          transcripts: false,
+        }),
+        setVoiceTranscripts: () => {},
+      })
+    : undefined;
   const api = new WebApi({
+    profiles: opts.agents?.profiles,
+    admin,
     threads,
     rows,
     messages,
@@ -1740,4 +1796,50 @@ test('queues a summary from the opening prompt without a thread-list read', asyn
   } finally {
     release.resolve();
   }
+});
+
+test('an operator admin can save an agent and select it after a restart', async () => {
+  const settingsStore = new MemorySettingsStore();
+  const agents = new AgentRegistry([], null);
+  const first = await rig({ agents, settingsStore });
+  const path = '/api/admin/agents';
+  const body = {
+    prompt: 'Review documentation',
+    tools: ['read'],
+    skills: [],
+    setup: '',
+    repositories: [],
+  };
+  const save = (id: string, definition: unknown, login = JO) =>
+    first.call(`${path}/${id}`, { method: 'PUT', body: definition, login });
+  expect((await save('docs', body, KID)).status).toBe(403);
+  expect((await first.call(path, { login: KID })).status).toBe(403);
+  expect((await save('operator', { ...body, setup: 'exit 0' })).status).toBe(
+    400,
+  );
+  expect(
+    (await save('docs', { ...body, grants: { kube: 'admin' } })).status,
+  ).toBe(400);
+  expect((await save('docs', body)).status).toBe(200);
+  expect((await (await first.call('/api/me')).json()).profiles).toContain(
+    'docs',
+  );
+  expect(
+    (await (await first.call('/api/me', { login: KID })).json()).profiles,
+  ).not.toContain('docs');
+
+  const second = await rig({
+    agents: new AgentRegistry([], null),
+    settingsStore,
+  });
+  const after = await (await second.call(path)).json();
+  expect(
+    after.agents.find((entry: { id: string }) => entry.id === 'docs')
+      ?.definition,
+  ).toEqual(body);
+  const response = await second.call('/api/threads', {
+    body: { profile: 'docs', text: 'Review this' },
+  });
+  expect(response.status).toBe(201);
+  expect((await response.json()).thread.profile).toBe('docs');
 });

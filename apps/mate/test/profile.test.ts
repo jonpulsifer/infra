@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AgentRegistry } from '../src/agents.ts';
 import type { ProfilePrompts, SystemPrompts } from '../src/brain-inputs.ts';
 import { ConfigError } from '../src/config.ts';
 import { createModelSetup } from '../src/model.ts';
@@ -621,4 +622,27 @@ describe('brainProfiles', () => {
       new ConfigError('profile operator has no system prompt'),
     );
   });
+});
+
+test('custom prompts list only their configured skill paths, without homelab memory', async () => {
+  const agents = new AgentRegistry(['deploy'], null);
+  agents.load({
+    notes: {
+      prompt: 'Review release notes.',
+      tools: ['read'],
+      skills: ['deploy'],
+      setup: '',
+      repositories: [],
+    },
+  });
+  const prompts = await loadSystemPrompts(
+    { root: rootWithout('nothing'), ...OPTIONS, log: new RecordingLog() },
+    agents.profiles.values(),
+  );
+  expect(prompts.notes?.web).toContain('Review release notes.');
+  expect(prompts.notes?.web).toContain(
+    '/workspace/.mate-skills/deploy/SKILL.md',
+  );
+  expect(prompts.notes?.web).not.toContain(REPO_HEADING);
+  expect(prompts.notes?.web).not.toContain(MEMORY_HEADING);
 });

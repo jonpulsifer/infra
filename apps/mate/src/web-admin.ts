@@ -1,3 +1,8 @@
+import type {
+  AgentCatalogue,
+  AgentDefinition,
+  AgentRegistry,
+} from './agents.ts';
 import {
   type ChatgptAccount,
   ChatgptActionError,
@@ -11,12 +16,13 @@ import type { Config } from './config.ts';
 import {
   cleanPrincipalOverrides,
   cleanProfileOverrides,
+  isDefaultSuperAdmin,
   type PrincipalLimitOverride,
   type ProfileLimitOverride,
   resolvePrincipalLimits,
 } from './limits.ts';
 import { isAdmin, type People, type PersonEntry } from './people.ts';
-import { type Mode, PROFILES } from './profiles.ts';
+import { DEFAULT_PROFILE, type Mode, PROFILES } from './profiles.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -127,6 +133,9 @@ export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
+  canManageAgents?(person: PersonEntry): boolean;
+  agents?(): AgentCatalogue;
+  saveAgent?(id: string, definition: AgentDefinition): Promise<AgentCatalogue>;
   startCodexLogin(): Promise<ChatgptSnapshot>;
   cancelCodexLogin(): Promise<ChatgptSnapshot>;
   logoutCodex(): Promise<ChatgptSnapshot>;
@@ -153,6 +162,7 @@ export interface AdminControlDeps {
   readonly config: Config;
   readonly people: People;
   readonly settings: RuntimeSettings;
+  readonly agents?: AgentRegistry;
   readonly rows?: Pick<ThreadStore, 'personTurns'>;
   readonly clock?: Clock;
   readonly chatgpt: ChatgptAccount | null;
@@ -200,6 +210,14 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const adminCheck = (person: PersonEntry): boolean =>
     isAdmin(person, deps.people, owners) || isSuperAdmin(person);
 
+  const registry = deps.agents;
+  const agentProfiles = registry?.profiles ?? PROFILES;
+  let agentWrites = Promise.resolve<unknown>(undefined);
+  const canManageAgents = (person: PersonEntry) =>
+    registry !== undefined &&
+    person.profile === DEFAULT_PROFILE &&
+    (isDefaultSuperAdmin(person) || isAdmin(person, deps.people, owners));
+
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
@@ -228,7 +246,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         };
       }),
     );
-    const profiles: ProfileLimitOverview[] = [...PROFILES.values()].map(
+    const profiles: ProfileLimitOverview[] = [...agentProfiles.values()].map(
       (profile) => {
         const raw = current.profileLimits[profile.id];
         const cleaned =
@@ -324,6 +342,31 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     isAdmin: adminCheck,
     isSuperAdmin,
     overview,
+    canManageAgents,
+    ...(registry
+      ? {
+          agents: () => registry.catalogue(),
+          saveAgent(id: string, definition: AgentDefinition) {
+            const write = agentWrites.then(async () => {
+              if (!deps.storeUp())
+                throw new AdminError(
+                  503,
+                  'Crew cannot save agents while its memory is unreachable',
+                );
+              const error = registry.validate(id, definition);
+              if (error) throw new AdminError(400, error);
+              const next = await deps.settings.set('agentDefinitions', {
+                ...deps.settings.get().agentDefinitions,
+                [id]: definition,
+              });
+              registry.load(next.agentDefinitions);
+              return registry.catalogue();
+            });
+            agentWrites = write.catch(() => {});
+            return write;
+          },
+        }
+      : {}),
     async startCodexLogin() {
       try {
         return await requireCodex().startWebLogin();
@@ -388,8 +431,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       let profileLimits = patch.profileLimits;
       if (profileLimits !== undefined) {
         for (const id of Object.keys(profileLimits)) {
-          if (!PROFILES.has(id)) {
-            throw new AdminError(400, `unknown profile id: ${id}`);
+          if (!agentProfiles.has(id)) {
+            throw new AdminError(400, `unknown agent id: ${id}`);
           }
         }
         profileLimits = cleanProfileOverrides(profileLimits);

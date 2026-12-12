@@ -55,6 +55,7 @@ import {
   RUNC,
   type SandboxShape,
   SHAPE_LABEL,
+  WORKSPACE_LABEL,
   workerTemplate,
 } from './sandbox-shape.ts';
 
@@ -227,6 +228,7 @@ export function workerLabels(
     [GUILD_LABEL]: guildId,
     [EXECUTOR_LABEL]: EXECUTOR,
     [PROFILE_LABEL]: profile.id,
+    ...(profile.workspace ? { [WORKSPACE_LABEL]: profile.workspace.key } : {}),
   };
 }
 
@@ -426,6 +428,7 @@ export class KubeExecutor implements Executor {
       home: layout.home,
     });
     this.leaseDeps = {
+      skills: deps.skills,
       log: deps.log,
       clock: this.clock,
       metrics: deps.metrics,
@@ -813,13 +816,17 @@ export class KubeExecutor implements Executor {
     const fits =
       labels[EXECUTOR_LABEL] === EXECUTOR &&
       (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
-      claimLane(labels) === laneOf(profile);
+      claimLane(labels) === laneOf(profile) &&
+      labels[WORKSPACE_LABEL] === profile.workspace?.key;
     if (fits) return claim;
-    this.deps.log.warn('dropped a claim made for another executor or profile', {
-      claim: name,
-      profile: profile.id,
-      labelled: labels[PROFILE_LABEL],
-    });
+    this.deps.log.warn(
+      'dropped a claim made for another executor, agent or workspace',
+      {
+        claim: name,
+        profile: profile.id,
+        labelled: labels[PROFILE_LABEL],
+      },
+    );
     await this.unclaim(claimRef(claim));
     return null;
   }

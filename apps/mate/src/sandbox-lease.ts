@@ -1,4 +1,5 @@
 import type { Usage } from '@repo/mate-hands/protocol';
+import { prepareAgentWorkspace } from './agent-workspace.ts';
 import type { ThreadRef } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
 import {
@@ -33,6 +34,7 @@ import {
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { LANES, type Lane, laneOf, type Profile } from './profiles.ts';
+import type { Skill } from './skills.ts';
 import {
   type MintSteps,
   type SandboxMeter,
@@ -280,6 +282,7 @@ export class SandboxSlots {
 }
 
 export interface LeaseDeps {
+  readonly skills?: ReadonlyMap<string, Skill>;
   readonly log: Log;
   readonly clock: Clock;
   readonly metrics?: ExecutorInstruments;
@@ -311,7 +314,7 @@ export class ThreadExecutorImpl implements ThreadExecutor {
     readonly key: string,
     public hooks: ThreadExecutorHooks,
     private readonly deps: LeaseDeps,
-    readonly profile: Profile,
+    public profile: Profile,
     holding: string | null = null,
   ) {
     this.holding = holding;
@@ -332,10 +335,16 @@ export class ThreadExecutorImpl implements ThreadExecutor {
     return this.acquiring !== null;
   }
 
-  beginTurn(options: TurnLeaseOptions): TurnLease {
+  beginTurn(
+    options: TurnLeaseOptions,
+    profile: Profile = this.profile,
+  ): TurnLease {
     if (this.lease) {
       throw new Error(`a turn is already running in thread ${this.key}`);
     }
+    if (profile.id !== this.profile.id)
+      throw new Error('an open thread cannot change agents');
+    this.profile = profile;
     const lease = new TurnLeaseImpl(this, options, this.deps);
     this.lease = lease;
     return lease;
@@ -531,7 +540,27 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
         this.minting = null;
       }
       if (this.closed) return new LeaseFailure(TURN_OVER);
-      await this.stamp(target, client);
+      const workspace = this.thread.profile.workspace;
+      try {
+        await this.stamp(target, client);
+        if (this.closed) return new LeaseFailure(TURN_OVER);
+        if (workspace && !this.announced) {
+          await prepareAgentWorkspace(
+            client,
+            workspace,
+            this.deps.skills ?? new Map(),
+            AbortSignal.any([this.over.signal, this.options.signal]),
+          );
+        }
+      } catch (error) {
+        if (!workspace) throw error;
+        this.creds.seal();
+        await this.creds.revoke();
+        this.thread.gone(target.sandbox);
+        await this.deps.discard(target.claim);
+        this.thread.tell((hooks) => hooks.onSandboxGone('lost'));
+        return this.fail(plain(error));
+      }
       if (this.closed) return new LeaseFailure(TURN_OVER);
       if (!this.announced) this.before ??= await this.sample(client);
       if (this.closed) return new LeaseFailure(TURN_OVER);

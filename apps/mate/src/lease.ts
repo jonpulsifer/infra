@@ -1,4 +1,5 @@
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env';
+import type { RepositoryAccess } from './agents.ts';
 import type { ThreadRef } from './channel.ts';
 import type { Clock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
@@ -7,6 +8,7 @@ import type { Log } from './log.ts';
 import type { Lane, Profile } from './profiles.ts';
 import type { SandboxImage } from './sandbox-image.ts';
 import type { SandboxShape } from './sandbox-shape.ts';
+import type { Skill } from './skills.ts';
 import type { SandboxMeter } from './turn-meter.ts';
 
 export const WORKSPACE = '/workspace';
@@ -79,7 +81,7 @@ export interface TurnLease {
 
 export interface ThreadExecutor {
   readonly env: ExecutionEnv;
-  beginTurn(options: TurnLeaseOptions): TurnLease;
+  beginTurn(options: TurnLeaseOptions, profile?: Profile): TurnLease;
 }
 
 export interface Executor {
@@ -102,6 +104,10 @@ export interface GitAuthor {
 export interface TokenSource {
   readonly author?: GitAuthor | null;
   token(): Promise<{ token: string }>;
+  repositoryToken?(
+    names: readonly string[],
+    access: RepositoryAccess,
+  ): Promise<{ token: string }>;
   revoke(token: string): Promise<void>;
 }
 
@@ -112,6 +118,7 @@ export interface KubeExecutorDeps {
   guildId: string;
   capacity?: () => number | null;
   shape?: () => SandboxShape;
+  skills?: ReadonlyMap<string, Skill>;
   log: Log;
   clock?: Clock;
   metrics?: ExecutorInstruments;

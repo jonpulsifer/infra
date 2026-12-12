@@ -91,8 +91,7 @@ export function ModelPicker({
         ))}
         <ModelSelectorSeparator />
         <DropdownMenuLabel>
-          New chats:{' '}
-          {defaultModel ? modelName(defaultModel) : 'profile default'}
+          New chats: {defaultModel ? modelName(defaultModel) : 'agent default'}
         </DropdownMenuLabel>
         <ModelSelectorItem
           disabled={!listed || value === defaultModel || savingDefault}
@@ -105,7 +104,7 @@ export function ModelPicker({
             disabled={savingDefault}
             onSelect={() => onSaveDefault(null)}
           >
-            Reset to profile default
+            Reset to agent default
           </ModelSelectorItem>
         ) : null}
       </ModelSelectorContent>

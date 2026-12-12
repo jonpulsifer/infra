@@ -549,6 +549,7 @@ export class PiBrain implements Brain {
       const refused = await this.ready(tb);
       if (refused) return refused;
       if (turn.abandoned) throw new ClosedUnderTurn();
+      this.refreshAgent(tb);
       let profile = tb.profile;
       if (context.model) {
         const { setup } = this.deps;
@@ -583,7 +584,10 @@ export class PiBrain implements Brain {
           ? 'Please look at the attached image.'
           : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
-      turn.lease = tb.executor.beginTurn(this.leaseOptions(turn));
+      turn.lease = tb.executor.beginTurn(
+        this.leaseOptions(turn),
+        tb.profile.profile,
+      );
       const admitted = await this.admit(
         tb,
         turn,
@@ -610,13 +614,17 @@ export class PiBrain implements Brain {
       if (this.deps.mcp) {
         await this.deps.mcp.ready(this.timeouts.mcpBootWait);
       }
+      this.refreshAgent(tb);
       const open = tb.interrupted ? tb.open : null;
       if (!open) return { stopReason: 'end_turn' };
       for (const call of open.calls) {
         turn.translator.seed(call.id, call.name, call.args);
       }
       if (turn.abandoned) throw new ClosedUnderTurn();
-      turn.lease = tb.executor.beginTurn(this.leaseOptions(turn));
+      turn.lease = tb.executor.beginTurn(
+        this.leaseOptions(turn),
+        tb.profile.profile,
+      );
       await turn.lease.warm();
       tb.interrupted = null;
       turn.live = true;
@@ -918,6 +926,20 @@ export class PiBrain implements Brain {
       }
       await this.configureProfile(tb, profile);
     }
+  }
+
+  private refreshAgent(tb: ThreadBrain): void {
+    const declared = this.deps.profiles.get(tb.row.profile);
+    if (!declared || declared.prompts === tb.profile.prompts) return;
+    if (tb.profile.profile.workspace?.key !== declared.profile.workspace?.key) {
+      tb.workspaceReset = 'lost';
+    }
+    tb.profile = {
+      ...tb.profile,
+      prompts: declared.prompts,
+      profile: runProfile(declared.profile, tb.row.automationId),
+    };
+    tb.registry.install(this.extension(tb.profile, tb.row));
   }
 
   private async configureProfile(
@@ -1365,7 +1387,10 @@ export class PiBrain implements Brain {
         ? recallTools(recall, () => this.clock.now())
         : [];
     const sites =
-      kthxSites && artifacts && profile.profile.grants.kthxSites
+      kthxSites &&
+      artifacts &&
+      profile.profile.grants.kthxSites &&
+      profile.profile.siteTools !== false
         ? siteToolsForThread({
             threadKey: key,
             ownerLogin:
