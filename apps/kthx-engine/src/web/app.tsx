@@ -23,7 +23,7 @@ import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
 import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
-import { SandboxesScreen, SessionsScreen } from './views/mate/inventory.tsx';
+import { SessionsScreen } from './views/mate/inventory.tsx';
 import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
@@ -250,7 +250,6 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
   if (path === '/mate/sessions') return pageTitle('Sessions');
-  if (path === '/mate/sandboxes') return pageTitle('Workers');
   if (path === '/mate/automations/new') return pageTitle('New Automation');
   if (path.startsWith('/mate/automations/'))
     return pageTitle('Edit Automation');
@@ -300,8 +299,6 @@ export function Screen({
   const { pathname: path, search } = splitPath(rawPath);
   if (path === '/mate/sessions')
     return <SessionsScreen onNavigate={onNavigate} />;
-  if (path === '/mate/sandboxes')
-    return <SandboxesScreen onNavigate={onNavigate} />;
   if (path === '/mate/automations' || path.startsWith('/mate/automations/'))
     return (
       <AutomationsScreen

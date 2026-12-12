@@ -13,7 +13,6 @@ import type {
   Me,
   Message,
   PersonSummary,
-  SandboxInventoryItem,
   ScheduledAutomation,
   SiteFileItem,
   SiteUploadItem,
@@ -94,8 +93,6 @@ export const api = {
     }),
 
   adminOverview: () => call<AdminOverview>('/api/mate/admin/overview'),
-  sandboxInventory: () =>
-    call<{ sandboxes: SandboxInventoryItem[] }>('/api/mate/admin/sandboxes'),
   startCodexLogin: async (): Promise<CodexSnapshot> =>
     (
       await call<{ codex: CodexSnapshot }>(

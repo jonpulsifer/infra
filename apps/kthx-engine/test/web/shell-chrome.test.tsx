@@ -175,7 +175,6 @@ test.each([
   '/apps',
   '/mate/automations',
   '/mate/automations/new',
-  '/mate/sandboxes',
   '/mate/sessions',
 ])('%s keeps the page scroll', (path) =>
   expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
@@ -546,20 +545,25 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     : {};
 }
 
-test('opens full sessions, Automations and Workspace workers from the rail', async () => {
+test('finds attached pull requests in All sessions and opens Automations from the rail', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
   const realFetch = globalThis.fetch;
+  const pull = 'https://github.com/example/demo/pull/42';
+  const otherPull = 'https://github.com/example/demo/pull/81';
   const web = {
     id: 'old',
     title: 'Old automation',
+    pullLinks: [pull, otherPull],
+    pullStates: { [pull]: 'merged' },
     state: 'closed',
     profile: 'custodian',
     updatedAt: '2025-01-01T00:00:00Z',
   };
   const slack = {
     ...web,
+    pullLinks: [],
     id: 'slack:C123:1234567890.123456',
     title: 'Slack deploy',
     source: 'slack',
@@ -568,7 +572,6 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
   };
   const navigated: string[] = [];
   const writes: unknown[] = [];
-  let reads = 0;
   let automationReads = 0;
   const automation = {
     id: 'schedule-id',
@@ -598,35 +601,6 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
       case '/api/mate/admin/automations/schedule-id/run':
         writes.push(init?.method);
         return Response.json({ started: true, threadId: 'scheduled:id' });
-      case '/api/mate/admin/sandboxes':
-        reads++;
-        return admin
-          ? Response.json({
-              sandboxes: [
-                {
-                  name: 'mate-slack',
-                  threadId: slack.id,
-                  ready: true,
-                  profile: 'operator',
-                  runtime: 'kata',
-                },
-                {
-                  name: 'mate-spare',
-                  threadId: null,
-                  ready: false,
-                  profile: 'operator',
-                  runtime: 'runc',
-                },
-                {
-                  name: 'mate-private',
-                  threadId: 'private',
-                  ready: true,
-                  profile: 'operator',
-                  runtime: 'runc',
-                },
-              ],
-            })
-          : Response.json({ error: 'forbidden' }, { status: 403 });
       default:
         return Response.json({}, { status: 404 });
     }
@@ -662,26 +636,25 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
       });
     });
     expect(host.textContent).not.toContain('Old automation');
-    expect(reads).toBe(0);
-    const workspace = findNodes(
-      host,
-      (node) => node.getAttribute('aria-labelledby') === 'rail-group-workspace',
-    )[0]!;
-    expect(
-      findNodes(workspace, (node) => node.tagName === 'BUTTON').at(-1),
-    ).toBe(find('Workers'));
-    await act(async () => click(find('Workers')!));
-    expect(navigated.at(-1)).toBe('/mate/sandboxes');
-
-    await act(async () => render('/mate/sandboxes'));
-    expect(find('Workers')?.getAttribute('aria-current')).toBe('page');
-    expect(host.textContent).toContain('2 ready · 1 not ready');
-    expect(host.textContent).toContain('Warm worker');
-    const inventory = find('Crew workers')!;
-    const buttons = findNodes(inventory, (node) => node.tagName === 'BUTTON');
-    expect(buttons.map((node) => node.textContent)).toEqual(['Slack deploy']);
-    await act(async () => click(buttons[0]!));
-    expect(navigated.at(-1)).toBe(`/mate/${encodeURIComponent(slack.id)}`);
+    await act(async () => {
+      (reactProps(search!).onChange as (event: unknown) => void)({
+        target: { value: '#42' },
+      });
+    });
+    const sessions = find('Crew sessions')!;
+    const links = findNodes(sessions, (node) => node.tagName === 'A');
+    expect(links.map((node) => node.getAttribute('href'))).toEqual([
+      pull,
+      otherPull,
+    ]);
+    expect(links[0]?.textContent).toContain('merged pull request');
+    expect(links[0]?.textContent).toContain('example/demo#42');
+    expect(sessions.textContent).not.toContain('Slack deploy');
+    expect(find('Workers')).toBeUndefined();
+    await act(async () =>
+      click(findNodes(sessions, (node) => node.tagName === 'BUTTON')[0]!),
+    );
+    expect(navigated.at(-1)).toBe('/mate/old');
 
     await act(async () => click(find('Automations')!));
     expect(navigated.at(-1)).toBe('/mate/automations');
@@ -711,10 +684,6 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
     admin = false;
     await act(async () => root.render(null));
     resetSessionsStore();
-    await act(async () => render('/mate/sandboxes'));
-    expect(find('Workers')).toBeUndefined();
-    expect(host.textContent).toContain('Crew admin access required');
-    expect(host.textContent).not.toContain('mate-private');
     await act(async () => render('/mate/automations'));
     expect(find('Automations')).toBeUndefined();
     expect(find('Run Weekly summary now')).toBeUndefined();

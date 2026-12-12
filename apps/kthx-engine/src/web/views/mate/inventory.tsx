@@ -1,16 +1,14 @@
 import { useState } from 'react';
+import { PullMark } from '../../components/pull-mark.tsx';
 import { SessionDot, sessionStatusWord } from '../../components/status.tsx';
-import { usePoll } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
-import { ApiError, api } from './lib/api.ts';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
-import type { SandboxInventoryItem, Thread } from './lib/types.ts';
+import type { Thread } from './lib/types.ts';
 
 type Navigate = { readonly onNavigate: (path: string) => void };
 
@@ -28,6 +26,10 @@ function sessionSource(thread: Thread): string {
   return 'Web';
 }
 
+function pullLabel(url: string): string {
+  return url.replace('https://github.com/', '').replace('/pull/', '#');
+}
+
 export function SessionsScreen({ onNavigate }: Navigate) {
   const { threads, web, external } = useSessionSnapshot();
   const [query, setQuery] = useState('');
@@ -40,6 +42,7 @@ export function SessionsScreen({ onNavigate }: Navigate) {
         thread.profile,
         sessionSource(thread),
         thread.spaceId,
+        ...(thread.pullLinks ?? []).flatMap((url) => [url, pullLabel(url)]),
       ].some((field) => field?.toLowerCase().includes(term)),
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -133,129 +136,24 @@ export function SessionList({
               className="text-right text-xs text-muted-foreground"
             />
           </button>
+          {thread.pullLinks?.length ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 pb-2 pl-8">
+              {thread.pullLinks.map((url) => (
+                <a
+                  key={url}
+                  className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:underline"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <PullMark state={thread.pullStates?.[url]} />
+                  <span className="break-all">{pullLabel(url)}</span>
+                </a>
+              ))}
+            </div>
+          ) : null}
         </li>
       ))}
     </ul>
-  );
-}
-
-type Inventory =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'refused' }
-  | { readonly kind: 'failed' }
-  | {
-      readonly kind: 'ready';
-      readonly sandboxes: readonly SandboxInventoryItem[];
-    };
-
-export function SandboxesScreen({ onNavigate }: Navigate) {
-  const { threads } = useSessionSnapshot();
-  const [inventory, setInventory] = useState<Inventory>({ kind: 'loading' });
-  const refused = inventory.kind === 'refused';
-  usePoll(
-    async (signal) => {
-      if (refused) return;
-      try {
-        const { sandboxes } = await api.sandboxInventory();
-        if (!signal.aborted) setInventory({ kind: 'ready', sandboxes });
-      } catch (error) {
-        if (!signal.aborted) {
-          setInventory({
-            kind:
-              error instanceof ApiError && error.status === 403
-                ? 'refused'
-                : 'failed',
-          });
-        }
-      }
-    },
-    refused ? null : 5_000,
-  );
-
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  const sandboxes =
-    inventory.kind === 'ready'
-      ? [...inventory.sandboxes].sort(
-          (a, b) =>
-            Number(a.threadId === null) - Number(b.threadId === null) ||
-            a.name.localeCompare(b.name),
-        )
-      : null;
-  const ready = sandboxes?.filter((item) => item.ready).length ?? 0;
-
-  return (
-    <Page width="reading">
-      <PageHeader
-        eyebrow="Workspace"
-        title="Workers"
-        description="Session workers and warm pools."
-      />
-      {inventory.kind === 'loading' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading workers…
-        </p>
-      )}
-      {inventory.kind === 'refused' && (
-        <ErrorState
-          title="Crew admin access required"
-          message="Only Crew admins can see the worker inventory."
-        />
-      )}
-      {inventory.kind === 'failed' && (
-        <p role="alert" className="text-sm text-muted-foreground">
-          Could not load the worker inventory. Retrying…
-        </p>
-      )}
-      {sandboxes &&
-        (sandboxes.length === 0 ? (
-          <EmptyState title="No workers" />
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {ready} ready · {sandboxes.length - ready} not ready
-            </p>
-            <ul
-              aria-label="Crew workers"
-              className="divide-y divide-border overflow-hidden rounded-xl border border-border"
-            >
-              {sandboxes.map((item) => {
-                const thread =
-                  item.threadId === null ? undefined : byId.get(item.threadId);
-                return (
-                  <li
-                    key={item.name}
-                    className="flex items-start justify-between gap-3 px-4 py-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="break-all font-mono text-sm">{item.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.profile} · {item.runtime} ·{' '}
-                        {item.threadId === null
-                          ? 'Warm worker'
-                          : 'Session worker'}
-                      </p>
-                      {thread && (
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="max-w-full px-0"
-                          onClick={() => onNavigate(sessionHref(thread))}
-                        >
-                          <span className="truncate">
-                            {sessionTitle(thread)}
-                          </span>
-                        </Button>
-                      )}
-                    </div>
-                    <Badge variant="outline">
-                      {item.ready ? 'Ready' : 'Not ready'}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        ))}
-    </Page>
   );
 }
