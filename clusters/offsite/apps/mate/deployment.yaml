@@ -89,12 +89,8 @@ spec:
               value: UAR78LSKC
             - name: MATE_SLACK_ALLOWED_CHANNEL_IDS
               value: CARBAMA05,C062BS4GADR,C0CKRP9DPRB
-            - name: MATE_CUSTODIAN_CHANNEL
-              value: web
             - name: MATE_ALERTMANAGER_TOKEN_FILE
               value: /var/run/mate/alertmanager/token
-            - name: MATE_DREAMS_CHANNEL
-              value: web
             - name: MATE_TURN_MINUTES
               value: "45"
             - name: MATE_QUIET_MINUTES

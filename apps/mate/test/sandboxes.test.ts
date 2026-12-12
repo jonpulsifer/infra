@@ -29,7 +29,6 @@ import {
 import { sandboxLabels, sandboxName } from '../src/sandboxes.ts';
 import {
   begin,
-  CUSTODIAN,
   cleanUp,
   GUILD,
   Hooks,
@@ -40,6 +39,7 @@ import {
   rig,
   SANDBOX_CONFIG,
   SANDBOX_IMAGE,
+  SCHEDULED_OPERATOR,
   THREAD,
   until,
 } from './executor-support.ts';
@@ -1137,15 +1137,17 @@ describe('profiles', () => {
     );
   });
 
-  test('a standing custodian sandbox counts in the automation lane', async () => {
+  test('a standing scheduled sandbox counts in the automation lane', async () => {
     const clock = new FakeClock();
     const r = reader({ deps: { capacity: () => 1, clock } });
-    expect((await mintAs(r, CUSTODIAN)).error).toBeNull();
+    expect((await mintAs(r, SCHEDULED_OPERATOR)).error).toBeNull();
     r.executor = r.another();
     await r.executor.start();
     expect(r.metrics.live).toBe(1);
     await clock.advance(PREEMPT_IDLE_MS);
-    expect((await mintAs(r, CUSTODIAN, OTHER_THREAD)).error).toBeNull();
+    expect(
+      (await mintAs(r, SCHEDULED_OPERATOR, OTHER_THREAD)).error,
+    ).toBeNull();
     await until(() => !r.fake.sandboxes.has(NAME));
   });
 });

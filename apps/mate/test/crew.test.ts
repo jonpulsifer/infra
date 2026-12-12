@@ -11,7 +11,6 @@ import { threadKey } from '../src/channel.ts';
 import type { BrainConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
 import { Crew, RETENTION_SWEEP_MS, type SlackSide } from '../src/crew.ts';
-import { CUSTODIAN_INTERVAL_MS } from '../src/custodian.ts';
 import type { KubeConfig } from '../src/kube.ts';
 import { MCP_RETRY_MS } from '../src/mcp.ts';
 import { CHATGPT_PROVIDER } from '../src/model.ts';
@@ -52,7 +51,6 @@ const CHATGPT_PRIMARY: Partial<BrainConfig> = {
   model: 'openai-codex/gpt-6-sol',
   thinking: 'medium',
 };
-const EVENING = Date.UTC(2026, 5, 15, 23);
 const MORNING = Date.UTC(2026, 5, 15, 12);
 
 class ShiftedClock extends RealClock {
@@ -94,7 +92,6 @@ beforeEach(async () => {
   const { sql } = database();
   await sql`DELETE FROM mate_threads`;
   await sql`DELETE FROM mate_credentials`;
-  await sql`DELETE FROM mate_custodian_runs`;
 });
 
 afterEach(async () => {
@@ -277,7 +274,7 @@ function gate() {
 }
 
 describe('stopping', () => {
-  test('stops Slack, Discord, the custodian and the spare sweep first, then closes Discord, Slack and the database in turn after the drain', async () => {
+  test('stops Slack, Discord, and the spare sweep first, then closes Discord, Slack and the database in turn after the drain', async () => {
     const clock = new ShiftedClock(MORNING);
     let asked = false;
     const one = await boot({
@@ -285,7 +282,6 @@ describe('stopping', () => {
       drainMs: 300,
       clock,
       config: {
-        custodianChannel: SLACK_CHANNEL,
         sandbox: { turnTimeoutMs: 120_000 },
       },
       models: [
@@ -301,18 +297,15 @@ describe('stopping', () => {
     const { message, threadId } = await mention(one, 'take your time');
     const key = threadKey(discordRef(threadId, CHANNEL));
     await eventually(() => asked, 'the running turn');
+
     await eventually(
-      () =>
-        [CUSTODIAN_INTERVAL_MS, SPARE_SWEEP_MS].every((ms) =>
-          clock.armed().includes(ms),
-        ),
-      'the custodian and the sweep',
+      () => clock.armed().includes(SPARE_SWEEP_MS),
+      'the spare sweep',
     );
 
     const stopping = one.crew.stop();
     await settle();
     expect(one.events).toEqual(['slack.start', 'slack.stop', 'discord.stop']);
-    expect(clock.armed()).not.toContain(CUSTODIAN_INTERVAL_MS);
     expect(clock.armed()).not.toContain(SPARE_SWEEP_MS);
 
     one.discord.stop(key);
@@ -341,7 +334,6 @@ describe('stopping', () => {
         slack: 'open',
         clock,
         config: {
-          custodianChannel: SLACK_CHANNEL,
           brain: {
             sessionRetentionDays: 30,
             mcpServers: [{ name: 'kthx', url: mcp.url, token: null }],
@@ -349,8 +341,8 @@ describe('stopping', () => {
         },
       });
       await eventually(
-        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 3,
-        'the custodian, the wakes and the MCP bridge',
+        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 2,
+        'the wakes and the MCP bridge',
       );
       expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);
@@ -572,62 +564,6 @@ describe('a degraded start', () => {
     } finally {
       refusing.stop(true);
     }
-  });
-});
-
-describe('the custodian', () => {
-  const custodian = {
-    custodianChannel: SLACK_CHANNEL,
-  } satisfies ConfigOverrides;
-
-  test('posts the day’s root with a channel, Slack and a database', async () => {
-    const one = await boot({
-      slack: 'open',
-      config: custodian,
-      clock: new ShiftedClock(EVENING),
-      models: [fauxAssistantMessage('all healthy')],
-    });
-    await eventually(
-      () => one.slack.calls.some((call) => call.call === 'post'),
-      'the root',
-    );
-    expect(one.slack.calls[0]).toMatchObject({
-      call: 'post',
-      channel: SLACK_CHANNEL,
-      threadTs: '',
-      text: 'Daily homelab check · 2026-06-15 (Atlantic)',
-    });
-    expect(
-      one.log.of('custodian disabled: Slack or database unavailable'),
-    ).toEqual([]);
-  });
-
-  test.each([
-    ['Slack cannot be opened', { slack: 'failing' }],
-    ['the database has no pool', { slack: 'open', sql: null }],
-  ] as const)('is off, and says so, when %s', async (_, options) => {
-    const one = await boot({
-      ...options,
-      config: custodian,
-      clock: new ShiftedClock(EVENING),
-    });
-    expect(
-      one.log.of('custodian disabled: Slack or database unavailable'),
-    ).toHaveLength(1);
-    await Bun.sleep(50);
-    expect(one.slack.calls).toEqual([]);
-  });
-
-  test('is off, and quiet, with no channel', async () => {
-    const one = await boot({
-      slack: 'open',
-      clock: new ShiftedClock(EVENING),
-    });
-    await Bun.sleep(50);
-    expect(one.slack.calls).toEqual([]);
-    expect(
-      one.log.of('custodian disabled: Slack or database unavailable'),
-    ).toEqual([]);
   });
 });
 

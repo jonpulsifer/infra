@@ -171,9 +171,14 @@ describe('the shell names where it goes', () => {
   });
 });
 
-test.each(['/apps', '/mate/automations', '/mate/sandboxes', '/mate/sessions'])(
-  '%s keeps the page scroll',
-  (path) => expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
+test.each([
+  '/apps',
+  '/mate/automations',
+  '/mate/automations/new',
+  '/mate/sandboxes',
+  '/mate/sessions',
+])('%s keeps the page scroll', (path) =>
+  expect(shell(path)).not.toContain('h-dvh overflow-hidden'),
 );
 
 describe('the active-entry rule: the most specific matching root wins', () => {
@@ -554,18 +559,13 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
   const writes: unknown[] = [];
   let reads = 0;
   let automationReads = 0;
-  const schedule = {
-    configured: true,
+  const automation = {
+    id: 'schedule-id',
+    title: 'Weekly summary',
+    prompt: 'Summarize the notes.',
+    profile: 'investigator',
     enabled: true,
-    surface: 'web',
-    schedule: 'Daily at 18:00 America/Halifax',
-    canTrigger: true,
-  };
-  const overview = {
-    automation: {
-      custodian: schedule,
-      dreams: { ...schedule, schedule: 'Nightly at 03:00 America/Halifax' },
-    },
+    schedule: { time: '18:00', timezone: 'America/Halifax', weekday: 1 },
   };
   let admin = true;
   globalThis.fetch = (async (input, init) => {
@@ -576,22 +576,17 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
         return Response.json({ threads: [web] });
       case '/api/mate/threads?scope=external':
         return Response.json({ threads: [slack] });
-      case '/api/mate/admin/overview':
+      case '/api/mate/admin/automations':
         automationReads++;
         return admin
-          ? Response.json(overview)
+          ? Response.json({
+              automations: [automation],
+              profiles: ['investigator'],
+            })
           : Response.json({ error: 'forbidden' }, { status: 403 });
-      case '/api/mate/admin/settings':
-        writes.push([init?.method, JSON.parse(String(init?.body))]);
-        return Response.json({
-          automation: {
-            ...overview.automation,
-            custodian: { ...schedule, enabled: false },
-          },
-        });
-      case '/api/mate/admin/automation/dreams/run':
+      case '/api/mate/admin/automations/schedule-id/run':
         writes.push(init?.method);
-        return Response.json({ started: true, threadId: 'dream:id' });
+        return Response.json({ started: true, threadId: 'scheduled:id' });
       case '/api/mate/admin/sandboxes':
         reads++;
         return admin
@@ -683,8 +678,8 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
     expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
     expect(titleOf('/mate/automations')).toContain('Automations');
     expect(crumbsFor('/mate/automations').at(-1)?.label).toBe('Automations');
-    expect(host.textContent).toContain('Daily at 18:00 America/Halifax');
-    expect(host.textContent).toContain('Nightly at 03:00 America/Halifax');
+    expect(host.textContent).toContain('Every Monday at 18:00 America/Halifax');
+    expect(host.textContent).not.toContain('Built-in schedules');
     const runs = find('Recent automation runs')!;
     expect(runs.textContent).toContain('Old automation');
     expect(runs.textContent).not.toContain('Slack deploy');
@@ -692,18 +687,9 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
       click(findNodes(runs, (node) => node.tagName === 'BUTTON')[0]!),
     );
     expect(navigated.at(-1)).toBe('/mate/old');
-    const toggle = () => reactProps(find('Enable Custodian')!);
-    expect(toggle().checked).toBe(true);
-    await act(async () => {
-      (toggle().onChange as (event: unknown) => void)({
-        target: { checked: false },
-      });
-    });
-    expect(toggle().checked).toBe(false);
-    expect(writes).toEqual([['PATCH', { custodianEnabled: false }]]);
-    await act(async () => click(find('Run Nightly Dreams now')!));
+    await act(async () => click(find('Run Weekly summary now')!));
     expect(writes.at(-1)).toBe('POST');
-    expect(navigated.at(-1)).toBe('/mate/dream%3Aid');
+    expect(navigated.at(-1)).toBe('/mate/scheduled%3Aid');
 
     const beforeMember = automationReads;
     await act(async () => render('/mate/automations', MEMBER));
@@ -720,11 +706,88 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
     expect(host.textContent).not.toContain('mate-private');
     await act(async () => render('/mate/automations'));
     expect(find('Automations')).toBeUndefined();
-    expect(find('Enable Custodian')).toBeUndefined();
+    expect(find('Run Weekly summary now')).toBeUndefined();
     expect(host.textContent).toContain('Crew admin access required');
   } finally {
     await act(async () => root.unmount());
     resetSessionsStore();
+    globalThis.fetch = realFetch;
+    dom.restore();
+  }
+});
+
+test('creates an automation with the chosen profile, prompt, and local schedule', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const realFetch = globalThis.fetch;
+  const requests: unknown[] = [];
+  const navigated: string[] = [];
+  const onNavigate = (path: string) => navigated.push(path);
+  globalThis.fetch = (async (input, init) => {
+    if (String(input) === '/api/mate/admin/automations') {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        requests.push(body);
+        return Response.json({ ...body, id: 'abc' }, { status: 201 });
+      }
+      return Response.json({
+        automations: [],
+        profiles: ['operator', 'investigator'],
+      });
+    }
+    return Response.json({}, { status: 404 });
+  }) as typeof fetch;
+  const change = (node: FakeNode, value: string) =>
+    (reactProps(node).onChange as (event: unknown) => void)({
+      target: { value },
+    });
+  const byId = (id: string) =>
+    findNodes(host, (node) => node.getAttribute('id') === id)[0]!;
+  try {
+    await act(async () => {
+      root.render(
+        <Screen
+          path="/mate/automations/new"
+          principal={OPERATOR}
+          onNavigate={onNavigate}
+        />,
+      );
+    });
+    expect(host.textContent).toContain('New Automation');
+    const [profile, repeat] = findNodes(
+      host,
+      (node) => node.tagName === 'SELECT',
+    );
+    await act(async () => {
+      change(byId('automation-name'), 'Weekly notes');
+      change(
+        findNodes(host, (node) => node.tagName === 'TEXTAREA')[0]!,
+        'Summarize the notes.',
+      );
+      change(profile!, 'investigator');
+      change(repeat!, '1');
+      change(byId('automation-time'), '09:30');
+      change(byId('automation-zone'), 'America/Halifax');
+    });
+    const form = findNodes(host, (node) => node.tagName === 'FORM')[0]!;
+    await act(async () => {
+      (reactProps(form).onSubmit as (event: unknown) => void)({
+        preventDefault() {},
+      });
+    });
+    expect(requests).toEqual([
+      {
+        title: 'Weekly notes',
+        prompt: 'Summarize the notes.',
+        profile: 'investigator',
+        enabled: true,
+        schedule: { time: '09:30', timezone: 'America/Halifax', weekday: 1 },
+      },
+    ]);
+    expect(navigated).toEqual(['/mate/automations']);
+  } finally {
+    await act(async () => root.unmount());
     globalThis.fetch = realFetch;
     dom.restore();
   }

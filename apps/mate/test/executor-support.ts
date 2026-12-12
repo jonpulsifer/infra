@@ -33,7 +33,12 @@ import type {
   TokenSource,
   TurnSandboxSource,
 } from '../src/lease.ts';
-import { type Lane, PROFILES, type Profile } from '../src/profiles.ts';
+import {
+  type Lane,
+  PROFILES,
+  type Profile,
+  runProfile,
+} from '../src/profiles.ts';
 import type { TurnLeaseImpl } from '../src/sandbox-lease.ts';
 import { KubeExecutor } from '../src/sandboxes.ts';
 import { FakeKube } from './fakeapi.ts';
@@ -42,7 +47,7 @@ import { RecordingLog } from './support.ts';
 export const DAEMON = Bun.resolveSync('@repo/mate-hands/main', import.meta.dir);
 
 export const OPERATOR = PROFILES.get('operator') as Profile;
-export const CUSTODIAN = PROFILES.get('custodian') as Profile;
+export const SCHEDULED_OPERATOR = runProfile(OPERATOR, 'schedule');
 export const INVESTIGATOR = PROFILES.get('investigator') as Profile;
 
 export class RecordingExecutorInstruments implements ExecutorInstruments {

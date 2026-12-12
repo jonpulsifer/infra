@@ -12,6 +12,7 @@ export const NETWORKS = ['mate-sandbox', 'mate-sandbox-reader'] as const;
 export type Network = (typeof NETWORKS)[number];
 
 export const DEFAULT_PROFILE = 'operator';
+export const DREAMER_PROFILE = 'dreamer';
 export const AUTOMATION_CONCURRENCY = 1;
 export const PROFILE_LABEL = 'lolwtf.ca/profile';
 export const BASE_TOOLS: readonly BaseTool[] = [
@@ -88,6 +89,10 @@ export interface Profile {
     readonly spares: boolean;
   };
   readonly budget: Budget;
+}
+
+export function runProfile(profile: Profile, automationId?: string): Profile {
+  return automationId ? { ...profile, mode: 'job' } : profile;
 }
 
 const REPLIES =
@@ -174,7 +179,7 @@ export function operatorOverrides(
       `The project authorizes the following, so the rule that merges and production deploys need authorization is satisfied: you may merge pull requests you opened as ${actor} once their required checks pass and no review blocks them, and you may comment \`atlantis apply\` on a pull request you opened after you have read its plan.`,
     'Never bypass branch protection, never run `tofu apply`, and never `kubectl apply` to author state.',
     github &&
-      "A task that forbids a merge or an apply wins; the daily check forbids an apply without the owner's approval. An assignment's own merge rule replaces the limit to pull requests you opened.",
+      "A task that forbids a merge or an apply wins. An assignment's own merge rule replaces the limit to pull requests you opened.",
   ];
   const bullets = [
     authorization.filter(Boolean).join(' '),
@@ -297,15 +302,6 @@ const operator: Profile = {
   budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
 };
 
-const custodian: Profile = {
-  ...operator,
-  id: 'custodian',
-  mode: 'job',
-  tools: { ...operator.tools, recall: false },
-  sandbox: { network: 'mate-sandbox', spares: false },
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: 10 },
-};
-
 const investigator: Profile = {
   id: 'investigator',
   mode: 'interactive',
@@ -322,7 +318,7 @@ const investigator: Profile = {
 const household: Profile = { ...investigator, id: 'default' };
 
 const dreamer: Profile = {
-  id: 'dreamer',
+  id: DREAMER_PROFILE,
   mode: 'job',
   preamble: dreamerPreamble,
   ownerSections: null,
@@ -356,15 +352,9 @@ const builder: Profile = {
 };
 
 export const PROFILES: ReadonlyMap<string, Profile> = new Map(
-  [
-    operator,
-    custodian,
-    investigator,
-    household,
-    builder,
-    responder,
-    dreamer,
-  ].map((profile) => [profile.id, profile]),
+  [operator, investigator, household, builder, responder, dreamer].map(
+    (profile) => [profile.id, profile],
+  ),
 );
 
 export function laneOf(profile: Profile): Lane {

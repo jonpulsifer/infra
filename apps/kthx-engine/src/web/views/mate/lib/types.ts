@@ -1,3 +1,18 @@
+export type AutomationInput = {
+  title: string;
+  prompt: string;
+  profile: string;
+  enabled: boolean;
+  schedule: { time: string; timezone: string; weekday: number | null };
+};
+
+export type ScheduledAutomation = AutomationInput & { id: string };
+
+export type AutomationCatalogue = {
+  automations: ScheduledAutomation[];
+  profiles: string[];
+};
+
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 
 export type SandboxInventoryItem = {
@@ -80,6 +95,7 @@ export type Thread = {
   summary?: string;
   topicPending?: boolean;
   profile: string;
+  automationId?: string;
   model?: string | null;
   sandbox?: string | null;
   state: ThreadState;
@@ -277,8 +293,6 @@ export type AdminOverview = {
     voiceTranscripts: boolean;
     voicePrompt: string;
     defaultVoicePrompt: string;
-    custodianEnabled: boolean;
-    dreamsEnabled: boolean;
     dreamMemory: string;
     maxTurnsPerThread?: number | null;
     maxTurnsPerDay?: number | null;
@@ -315,22 +329,6 @@ export type AdminOverview = {
       configured: boolean;
       connected: boolean;
       allowedChannels: number;
-    };
-  };
-  automation: {
-    custodian: {
-      configured: boolean;
-      enabled: boolean;
-      surface: 'web' | 'slack' | null;
-      schedule: string;
-      canTrigger: boolean;
-    };
-    dreams: {
-      configured: boolean;
-      enabled: boolean;
-      surface: 'web' | 'slack' | null;
-      schedule: string;
-      canTrigger: boolean;
     };
   };
   system: {
@@ -375,8 +373,6 @@ export type TurnMeterSummary = {
 export type EditableAdminSettings = {
   voiceTranscripts?: boolean;
   voicePrompt?: string;
-  custodianEnabled?: boolean;
-  dreamsEnabled?: boolean;
   dreamMemory?: string;
   maxTurnsPerThread?: number | null;
   maxTurnsPerDay?: number | null;

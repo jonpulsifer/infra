@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
+import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
   type PiBrainDeps,
@@ -13,9 +14,7 @@ import type { Clock, Handle } from './clock.ts';
 import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
-import { Custodian, PostgresCustodianLedger } from './custodian.ts';
 import { discordCallRef } from './discord-call.ts';
-import { DREAMER_PROFILE, Dreams, PostgresDreamsLedger } from './dreams.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
 import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
@@ -33,9 +32,8 @@ import {
   webModelEfforts,
   webModels,
 } from './model.ts';
-import { primaryAdmin } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadSystemPrompts } from './profile.ts';
-import { DEFAULT_PROFILE, PROFILES } from './profiles.ts';
+import { DEFAULT_PROFILE, DREAMER_PROFILE, PROFILES } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   fileToken,
@@ -84,7 +82,7 @@ import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
 import { webRef } from './web.ts';
-import { AdminError, createAdminControl } from './web-admin.ts';
+import { createAdminControl } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
@@ -160,9 +158,8 @@ interface Running {
   githubApp: GithubApp | null;
   slack: SlackSide | null;
   web: WebListener | null;
-  custodian: Custodian | null;
+  automations: Automations | null;
   responder: Responder | null;
-  dreams: Dreams | null;
   wakes: Wakes;
   settings: RuntimeSettings;
   timers: (() => void)[];
@@ -279,8 +276,6 @@ export class Crew {
       {
         voiceTranscripts: config.voiceTranscripts ?? false,
         voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: true,
-        dreamsEnabled: true,
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
         maxTurnsPerThread: config.maxTurnsPerThread,
@@ -484,16 +479,7 @@ export class Crew {
     const opencodeModels = availableWebModels.filter((model) =>
       model.startsWith('opencode-go/'),
     );
-    const owners = {
-      discord: config.allowedUserIds,
-      ...(config.slack ? { slack: config.slack.allowedUserIds } : {}),
-    };
-    const webAdmin = channels.web
-      ? primaryAdmin(channels.web.people, owners)
-      : null;
     const slackOwner = [...(config.slack?.allowedUserIds ?? [])][0] ?? '';
-    let custodian: Custodian | null = null;
-    let dreams: Dreams | null = null;
     const admin = channels.web
       ? createAdminControl({
           config,
@@ -524,17 +510,21 @@ export class Crew {
             this.edges.voice?.setTranscripts?.(enabled);
           },
           meterSummary: () => meter.summary(),
-          custodianChannel: () => custodian?.channel ?? null,
-          dreamsChannel: () => dreams?.channel ?? null,
-          triggerAutomation: async (job) => {
-            const target = job === 'custodian' ? custodian : dreams;
-            if (!target) {
-              throw new AdminError(400, `${job} is not configured`);
-            }
-            return target.triggerNow();
-          },
         })
       : undefined;
+    const automations =
+      db.sql && channels.web && admin
+        ? new Automations({
+            store: new PostgresAutomationStore(db.sql),
+            threads,
+            admin: (id) => {
+              const person = channels.web?.people.get(id);
+              return person && admin.isAdmin(person) ? person : undefined;
+            },
+            clock,
+            log,
+          })
+        : null;
     const webMessages = db.sql
       ? new PostgresWebStore(db.sql)
       : new MemoryWebStore();
@@ -556,6 +546,7 @@ export class Crew {
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
+        ...(automations ? { automations } : {}),
         sandboxInventory: () => executor.inventory(),
         messages: webMessages,
         discordCalls,
@@ -675,45 +666,6 @@ export class Crew {
     });
     void settingsReady.then(() => wakes.start());
     chatgpt?.keeper.start(db.ready);
-    custodian =
-      config.custodianChannel === 'web'
-        ? web && webAdmin && db.sql
-          ? new Custodian({
-              ledger: new PostgresCustodianLedger(db.sql),
-              channel: 'web',
-              threads,
-              chat: 'web',
-              owner: webAdmin.id,
-              enabled: () => settings.get().custodianEnabled,
-              onStarted: async (id, heading) => {
-                await webMessages
-                  .add(id, { role: 'user', author: webAdmin.id, text: heading })
-                  .catch(() => {});
-              },
-              log,
-              clock,
-            })
-          : null
-        : config.custodianChannel && slack && db.sql
-          ? new Custodian({
-              ledger: new PostgresCustodianLedger(db.sql),
-              channel: 'slack',
-              slack: slack.api,
-              threads,
-              chat: config.custodianChannel,
-              owner: slackOwner,
-              enabled: () => settings.get().custodianEnabled,
-              log,
-              clock,
-            })
-          : null;
-    if (!custodian && config.custodianChannel) {
-      log.warn(
-        config.custodianChannel === 'web'
-          ? 'custodian disabled: web admin or database unavailable'
-          : 'custodian disabled: Slack or database unavailable',
-      );
-    }
     const { responderChannel, alertmanagerTokenFile } = config;
     const responder =
       responderChannel && slack && db.sql
@@ -741,25 +693,6 @@ export class Crew {
         ),
       );
     }
-    dreams =
-      config.dreamsChannel === 'web' && web && webAdmin && db.sql
-        ? new Dreams({
-            ledger: new PostgresDreamsLedger(db.sql),
-            threads,
-            owner: webAdmin.id,
-            enabled: () => settings.get().dreamsEnabled,
-            onStarted: async (id, heading) => {
-              await webMessages
-                .add(id, { role: 'user', author: webAdmin.id, text: heading })
-                .catch(() => {});
-            },
-            log,
-            clock,
-          })
-        : null;
-    if (!dreams && config.dreamsChannel) {
-      log.warn('dreams disabled: web admin or database unavailable');
-    }
     if (slack) await slack.listener.start(threads);
     const webUp = web
       ? await web.start(threads).then(
@@ -772,12 +705,8 @@ export class Crew {
           },
         )
       : null;
-    if (custodian && (custodian.channel !== 'web' || webUp)) {
-      void settingsReady.then(() => custodian.start());
-    }
-    if (dreams && webUp) {
-      void settingsReady.then(() => dreams.start());
-    }
+    if (automations && webUp)
+      void settingsReady.then(() => automations.start());
     return {
       threads,
       executor,
@@ -787,9 +716,8 @@ export class Crew {
       githubApp,
       slack,
       web: webUp,
-      custodian,
+      automations,
       responder,
-      dreams,
       wakes,
       settings,
       timers: [],
@@ -848,17 +776,15 @@ export class Crew {
       chatgpt,
       slack,
       web,
-      custodian,
+      automations,
       responder,
-      dreams,
       wakes,
       mcp,
     } = running;
     slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
-    custodian?.stop();
-    dreams?.stop();
+    automations?.stop();
     responder?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();

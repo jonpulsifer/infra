@@ -14,6 +14,7 @@ import { type Log, plain } from './log.ts';
 import type { Instruments } from './metrics.ts';
 import { DEFAULT_PROFILE } from './profiles.ts';
 import type {
+  AutomationOrigin,
   MemberStore,
   SpaceId,
   ThreadListFilter,
@@ -381,6 +382,24 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
         SET sandbox = NULL, workspace_reset = COALESCE(workspace_reset, 'lost')
       WHERE sandbox LIKE 'mate-%'`,
   ],
+  [
+    26,
+    `ALTER TABLE mate_threads ADD COLUMN automation_id TEXT;
+    CREATE TABLE mate_automations (
+      id TEXT COLLATE "C" PRIMARY KEY,
+      owner TEXT NOT NULL,
+      definition JSONB NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+    CREATE INDEX mate_automations_owner ON mate_automations (owner);
+    CREATE TABLE mate_automation_slots (
+      automation TEXT COLLATE "C" NOT NULL REFERENCES mate_automations (id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      dispatched BOOLEAN NOT NULL DEFAULT FALSE,
+      PRIMARY KEY (automation, day)
+    )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -424,6 +443,7 @@ interface Row {
   model: string | null;
   effort: ThreadRow['effort'] | null;
   topic: ThreadTopic | null;
+  automation_id: string | null;
   person: string | null;
   visibility?: string | null;
   space_id?: string | null;
@@ -480,6 +500,7 @@ function toRow(row: Row): ThreadRow {
     model: row.model,
     ...(row.effort ? { effort: row.effort } : {}),
     ...(row.topic ? { topic: row.topic } : {}),
+    ...(row.automation_id ? { automationId: row.automation_id } : {}),
     person: row.person,
     visibility: asVisibility(row.visibility),
     spaceId: asSpace(row.space_id),
@@ -529,14 +550,18 @@ export class PostgresThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string | null = null,
+    automation?: AutomationOrigin,
   ): Promise<ThreadRow> {
     const key = threadKey(ref);
     const now = this.clock.now();
+    const topic = automation
+      ? JSON.stringify({ title: automation.title, summary: '' })
+      : null;
     const [row]: Row[] = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, created_at, updated_at)
+        session_id, profile, person, automation_id, topic, created_at, updated_at)
       VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'open',
-        ${key}, ${profile}, ${person}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${automation?.id ?? null}, ${topic}::text::jsonb, ${now}, ${now})
       ON CONFLICT (key) DO UPDATE SET state = 'open', updated_at = ${now}
       RETURNING *
     `;
@@ -684,6 +709,7 @@ export class MemoryThreadStore implements ThreadStore {
     ref: ThreadRef,
     profile: string,
     person: string | null = null,
+    automation?: AutomationOrigin,
   ): Promise<ThreadRow> {
     const key = threadKey(ref);
     const now = this.clock.now();
@@ -701,6 +727,12 @@ export class MemoryThreadStore implements ThreadStore {
           turns: 0,
           turn: null,
           profile,
+          ...(automation
+            ? {
+                automationId: automation.id,
+                topic: { title: automation.title, summary: '' },
+              }
+            : {}),
           model: null,
           person,
           createdAt: now,

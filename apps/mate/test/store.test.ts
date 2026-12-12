@@ -97,6 +97,26 @@ test('instructions persist across store instances and clear independently', asyn
 });
 
 describe('a thread row', () => {
+  test('keeps a scheduled session’s origin when it reopens', async () => {
+    const store = storeAt(new FakeClock());
+    const thread: ThreadRef = {
+      channel: 'web',
+      chat: 'web',
+      thread: 'scheduled',
+    };
+    await store.open(thread, 'investigator', 'jo', {
+      id: 'weekly-notes',
+      title: 'Weekly notes',
+    });
+    const reopened = await store.open(thread, 'investigator', 'jo');
+    expect(reopened).toMatchObject({
+      automationId: 'weekly-notes',
+      profile: 'investigator',
+      person: 'jo',
+      topic: { title: 'Weekly notes' },
+    });
+  });
+
   test('stores topics as objects and repairs previously encoded strings without touching recency', async () => {
     const clock = new FakeClock();
     const store = storeAt(clock);
@@ -626,34 +646,5 @@ describe('the responder ledger', () => {
       resolvedAt: null,
     });
     expect(await ledger.current(key(2))).toBeNull();
-  });
-});
-
-describe('the dreams ledger', () => {
-  test('claims a day once with a window that starts where the previous ended, and keeps its first root', async () => {
-    const { FIRST_WINDOW_MS, PostgresDreamsLedger, WINDOW_MAX_MS } =
-      await import('../src/dreams.ts');
-    const ledger = new PostgresDreamsLedger(database().sql);
-    const day = 10_000_000_000;
-    const first = await ledger.claim('2026-07-03', day);
-    expect(first).toEqual({
-      day: '2026-07-03',
-      threadTs: null,
-      since: day - FIRST_WINDOW_MS,
-      until: day,
-    });
-    expect(await ledger.claim('2026-07-03', day + 60_000)).toEqual(first);
-    await ledger.saved('2026-07-03', 'p-1');
-    await ledger.saved('2026-07-03', 'p-2');
-    expect((await ledger.claim('2026-07-03', day)).threadTs).toBe('p-1');
-    const next = await ledger.claim('2026-07-04', day + 86_400_000);
-    expect(next).toMatchObject({ since: day, until: day + 86_400_000 });
-    const late = await ledger.claim('2026-08-01', day + 30 * 86_400_000);
-    expect(late.since).toBe(day + 30 * 86_400_000 - WINDOW_MAX_MS);
-    const back = await ledger.claim('2026-08-02', late.until - 5_000);
-    expect(back).toMatchObject({
-      since: late.until - 5_001,
-      until: late.until - 5_000,
-    });
   });
 });

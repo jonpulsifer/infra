@@ -251,6 +251,9 @@ export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(rawPath);
   if (path === '/mate/sessions') return pageTitle('Sessions');
   if (path === '/mate/sandboxes') return pageTitle('Workers');
+  if (path === '/mate/automations/new') return pageTitle('New Automation');
+  if (path.startsWith('/mate/automations/'))
+    return pageTitle('Edit Automation');
   if (path === '/mate/automations') return pageTitle('Automations');
   if (path === '/mate' || path.startsWith('/mate/')) return pageTitle('Chat');
   if (path.startsWith('/settings')) return pageTitle('Settings');
@@ -299,9 +302,15 @@ export function Screen({
     return <SessionsScreen onNavigate={onNavigate} />;
   if (path === '/mate/sandboxes')
     return <SandboxesScreen onNavigate={onNavigate} />;
-  if (path === '/mate/automations')
+  if (path === '/mate/automations' || path.startsWith('/mate/automations/'))
     return (
       <AutomationsScreen
+        key={path}
+        editor={
+          path === '/mate/automations'
+            ? undefined
+            : path.slice('/mate/automations/'.length)
+        }
         admin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}
       />

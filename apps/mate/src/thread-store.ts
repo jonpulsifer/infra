@@ -43,6 +43,8 @@ export interface TurnMark {
   readonly resumes: number;
 }
 
+export type AutomationOrigin = { readonly id: string; readonly title: string };
+
 export interface ThreadRow {
   readonly key: string;
   readonly ref: ThreadRef;
@@ -54,6 +56,7 @@ export interface ThreadRow {
   readonly turns: number;
   readonly turn: TurnMark | null;
   readonly profile: string;
+  readonly automationId?: string;
   readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly effort?: ModelThinkingLevel;
@@ -88,6 +91,7 @@ export interface ThreadStore {
     ref: ThreadRef,
     profile: string,
     person?: string | null,
+    automation?: AutomationOrigin,
   ): Promise<ThreadRow>;
   create(
     ref: ThreadRef,

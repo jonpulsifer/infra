@@ -76,8 +76,6 @@ export interface AdminOverview {
     readonly voiceTranscripts: boolean;
     readonly voicePrompt: string;
     readonly defaultVoicePrompt: string;
-    readonly custodianEnabled: boolean;
-    readonly dreamsEnabled: boolean;
     readonly dreamMemory: string;
     readonly maxTurnsPerThread: number | null;
     readonly maxTurnsPerDay: number | null;
@@ -116,22 +114,6 @@ export interface AdminOverview {
       readonly allowedChannels: number;
     };
   };
-  readonly automation: {
-    readonly custodian: {
-      readonly configured: boolean;
-      readonly enabled: boolean;
-      readonly surface: 'web' | 'slack' | null;
-      readonly schedule: string;
-      readonly canTrigger: boolean;
-    };
-    readonly dreams: {
-      readonly configured: boolean;
-      readonly enabled: boolean;
-      readonly surface: 'web' | 'slack' | null;
-      readonly schedule: string;
-      readonly canTrigger: boolean;
-    };
-  };
   readonly system: {
     readonly storeUp: boolean;
     readonly githubConfigured: boolean;
@@ -152,9 +134,6 @@ export interface AdminControl {
   pauseRouting(minutes: number): Promise<ChatgptSnapshot>;
   resumeRouting(): Promise<ChatgptSnapshot>;
   updateSettings(patch: EditableSettings): Promise<AdminOverview>;
-  triggerAutomation?(
-    job: 'custodian' | 'dreams',
-  ): Promise<{ readonly started: boolean; readonly threadId?: string }>;
 }
 
 export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
@@ -188,12 +167,7 @@ export interface AdminControlDeps {
     readonly transcripts: boolean;
   };
   readonly setVoiceTranscripts: (enabled: boolean) => void;
-  readonly custodianChannel: () => 'web' | 'slack' | null;
-  readonly dreamsChannel: () => 'web' | 'slack' | null;
   readonly meterSummary?: () => Promise<TurnMeterSummary | null>;
-  readonly triggerAutomation?: (
-    job: 'custodian' | 'dreams',
-  ) => Promise<{ readonly started: boolean; readonly threadId?: string }>;
 }
 
 function wrapCodexError(error: unknown): never {
@@ -230,8 +204,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
     const keyReadable = await deps.keyReadable().catch(() => false);
-    const custodianChannel = deps.custodianChannel();
-    const dreamsChannel = deps.dreamsChannel();
     const day = utcDay(clock.now());
     const principals: PrincipalLimitOverview[] = await Promise.all(
       deps.people.list().map(async (person) => {
@@ -299,8 +271,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         voiceTranscripts: current.voiceTranscripts,
         voicePrompt: current.voicePrompt || DEFAULT_VOICE_PERSONA,
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: current.custodianEnabled,
-        dreamsEnabled: current.dreamsEnabled,
         dreamMemory: current.dreamMemory,
         maxTurnsPerThread: current.maxTurnsPerThread,
         maxTurnsPerDay: current.maxTurnsPerDay,
@@ -337,24 +307,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           configured: deps.config.slack !== null,
           connected: deps.slackConnected(),
           allowedChannels: deps.config.slack?.allowedChannelIds.size ?? 0,
-        },
-      },
-      automation: {
-        custodian: {
-          configured: custodianChannel !== null,
-          enabled: custodianChannel !== null && current.custodianEnabled,
-          surface: custodianChannel,
-          schedule: 'Daily at 18:00 America/Halifax',
-          canTrigger:
-            custodianChannel !== null && deps.triggerAutomation !== undefined,
-        },
-        dreams: {
-          configured: dreamsChannel !== null,
-          enabled: dreamsChannel !== null && current.dreamsEnabled,
-          surface: dreamsChannel,
-          schedule: 'Nightly at 03:00 America/Halifax',
-          canTrigger:
-            dreamsChannel !== null && deps.triggerAutomation !== undefined,
         },
       },
       system: {
@@ -468,8 +420,5 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       }
       return overview();
     },
-    ...(deps.triggerAutomation
-      ? { triggerAutomation: deps.triggerAutomation }
-      : {}),
   };
 }

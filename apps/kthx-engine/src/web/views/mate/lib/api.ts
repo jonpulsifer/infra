@@ -5,6 +5,8 @@ import type {
   Artifact,
   ArtifactVisibility,
   Attachment,
+  AutomationCatalogue,
+  AutomationInput,
   CodexSnapshot,
   DiscordVoice,
   EditableAdminSettings,
@@ -12,6 +14,7 @@ import type {
   Message,
   PersonSummary,
   SandboxInventoryItem,
+  ScheduledAutomation,
   SiteFileItem,
   SiteUploadItem,
   SpaceId,
@@ -134,12 +137,22 @@ export const api = {
       method: 'PATCH',
       body: patch,
     }),
-  triggerAutomation: (job: 'custodian' | 'dreams') =>
-    call<{ started: boolean; threadId?: string }>(
-      `/api/mate/admin/automation/${job}/run`,
+  automations: () => call<AutomationCatalogue>('/api/mate/admin/automations'),
+  saveAutomation: (input: AutomationInput, id?: string) =>
+    call<ScheduledAutomation>(
+      id
+        ? `/api/mate/admin/automations/${encodeURIComponent(id)}`
+        : '/api/mate/admin/automations',
+      {
+        method: id ? 'PUT' : 'POST',
+        body: input,
+      },
+    ),
+  runAutomation: (id: string) =>
+    call<{ started: boolean; threadId: string }>(
+      `/api/mate/admin/automations/${encodeURIComponent(id)}/run`,
       { method: 'POST' },
     ),
-
   threads: async (scope?: 'web' | 'external'): Promise<Thread[]> => {
     const threads =
       (

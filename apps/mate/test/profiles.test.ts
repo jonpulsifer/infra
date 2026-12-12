@@ -22,7 +22,7 @@ const LIMITS = { turnTimeoutMs: 45 * 60_000 };
 const OPTIONS = { workspace: '/workspace', checkoutRef: 'main' };
 const operator = PROFILES.get('operator') as Profile;
 const investigator = PROFILES.get('investigator') as Profile;
-const custodian = PROFILES.get('custodian') as Profile;
+const responder = PROFILES.get('responder') as Profile;
 
 function declared(
   profile: Profile,
@@ -76,7 +76,7 @@ describe('validateProfiles', () => {
 
   test('refuses a default profile that is not interactive', () => {
     refused(
-      declared({ ...operator, mode: 'automation', budget: custodian.budget }),
+      declared({ ...operator, mode: 'automation', budget: responder.budget }),
       'operator',
     );
   });
@@ -135,10 +135,10 @@ describe('validateProfiles', () => {
   test('refuses a job profile without turnsPerDay', () => {
     refused(
       declared({
-        ...custodian,
-        budget: { ...custodian.budget, turnsPerDay: null },
+        ...responder,
+        budget: { ...responder.budget, turnsPerDay: null },
       }),
-      'custodian',
+      'responder',
     );
   });
 
@@ -207,7 +207,6 @@ describe('the declared profiles', () => {
       switchboard: false,
       vault: false,
     });
-    expect(custodian.grants).toEqual(operator.grants);
   });
 
   test('investigator lists weather tools and no kthx tool', () => {
@@ -217,14 +216,13 @@ describe('the declared profiles', () => {
     expect(lists(operator, 'kthx_deleteApp')).toBe(true);
   });
 
-  test('operator and custodian list wake, and investigator does not', () => {
+  test('operator lists wake and investigator does not', () => {
     expect(lists(operator, 'wake')).toBe(true);
-    expect(lists(custodian, 'wake')).toBe(true);
     expect(lists(investigator, 'wake')).toBe(false);
   });
 
   test('retention sweeps only the profiles with the default grants', () => {
-    expect(sweepable()).toEqual(['operator', 'custodian']);
+    expect(sweepable()).toEqual(['operator']);
   });
 });
 
@@ -383,7 +381,6 @@ describe('the overrides', () => {
     ]) {
       expect(fallback).toContain(claim);
     }
-    expect(custodian.overrides(custodian.grants)).toBe(fallback);
 
     const resolved = operator.overrides(operator.grants, 'jonpulsifer[bot]');
     expect(resolved).toContain('pull requests you opened as jonpulsifer[bot]');
@@ -394,16 +391,16 @@ describe('the overrides', () => {
     expect(custom).toContain('Commits are authored as my-bot[bot]');
   });
 
-  test("custodian's let an assignment's merge rule replace the own-PR limit", () => {
-    const text = custodian.overrides(custodian.grants);
+  test("operators let an assignment's merge rule replace the own-PR limit", () => {
+    const text = operator.overrides(operator.grants);
     expect(text).toContain(
       "An assignment's own merge rule replaces the limit to pull requests you opened.",
     );
     expect(text).toContain('A task that forbids a merge or an apply wins');
   });
 
-  test("custodian's let an assignment's report layout replace the summary", () => {
-    expect(custodian.overrides(custodian.grants)).toContain(
+  test("operators let an assignment's report layout replace the summary", () => {
+    expect(operator.overrides(operator.grants)).toContain(
       "An assignment's own report layout replaces this summary.",
     );
   });
@@ -542,7 +539,6 @@ describe('dreamer', () => {
 
   test('operator lists the recall tools and the other profiles do not', () => {
     expect(lists(operator, 'recall_thread')).toBe(true);
-    expect(lists(custodian, 'recall_thread')).toBe(false);
     expect(lists(investigator, 'recall_threads')).toBe(false);
     expect(lists(PROFILES.get('responder') as Profile, 'recall_thread')).toBe(
       false,

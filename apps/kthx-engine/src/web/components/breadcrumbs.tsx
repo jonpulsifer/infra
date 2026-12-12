@@ -59,6 +59,12 @@ function trail(path: string): Crumb[] {
   }
 
   if (head === 'mate') {
+    if (rest[0] === 'automations' && rest[1]) {
+      return [
+        { label: 'Automations', path: '/mate/automations' },
+        { label: rest[1] === 'new' ? 'New Automation' : 'Edit Automation' },
+      ];
+    }
     if (rest.length === 1 && rest[0] === 'sandboxes') {
       return [{ label: 'Workers' }];
     }

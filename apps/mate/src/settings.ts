@@ -9,8 +9,6 @@ import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 export interface CrewSettings {
   readonly voiceTranscripts: boolean;
   readonly voicePrompt: string;
-  readonly custodianEnabled: boolean;
-  readonly dreamsEnabled: boolean;
   readonly dreamMemory: string;
   readonly chatgptPausedUntil: number | null;
   readonly maxTurnsPerThread: number | null;
@@ -58,8 +56,6 @@ const CapSchema = z.number().int().min(1).max(1000).nullable();
 const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   voiceTranscripts: z.boolean(),
   voicePrompt: VoicePromptSchema,
-  custodianEnabled: z.boolean(),
-  dreamsEnabled: z.boolean(),
   dreamMemory: DreamMemorySchema,
   chatgptPausedUntil: z.number().int().positive().nullable(),
   maxTurnsPerThread: PositiveLimitSchema,
@@ -74,8 +70,6 @@ const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
 export const EditableSettingsSchema = z.strictObject({
   voiceTranscripts: z.boolean().optional(),
   voicePrompt: VoicePromptSchema.optional(),
-  custodianEnabled: z.boolean().optional(),
-  dreamsEnabled: z.boolean().optional(),
   dreamMemory: DreamMemorySchema.optional(),
   maxTurnsPerThread: PositiveLimitSchema.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),

@@ -1,0 +1,276 @@
+import type { SQL } from 'bun';
+import { z } from 'zod';
+import type { Clock, Handle } from './clock.ts';
+import type { Log } from './log.ts';
+import type { PersonEntry } from './people.ts';
+import { grantsWithin, PROFILES } from './profiles.ts';
+import type { Threads } from './threads.ts';
+import { webRef } from './web.ts';
+import { AdminError } from './web-admin.ts';
+
+const TICK_MS = 60_000;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function formatter(timeZone: string) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+}
+
+const Timezone = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine((zone) => {
+    if (!/^[A-Za-z]/.test(zone)) return false;
+    try {
+      formatter(zone);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Use an IANA time zone, such as America/Halifax or UTC.');
+
+export const AutomationInput = z.strictObject({
+  title: z.string().trim().min(1).max(60),
+  prompt: z.string().trim().min(1).max(32_000),
+  profile: z.string().min(1).max(31),
+  enabled: z.boolean(),
+  schedule: z.strictObject({
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    timezone: Timezone,
+    weekday: z.number().int().min(0).max(6).nullable(),
+  }),
+});
+
+export type AutomationInput = z.infer<typeof AutomationInput>;
+export type Automation = AutomationInput & {
+  readonly id: string;
+  readonly owner: string;
+  readonly updatedAt: number;
+};
+
+export function dueAutomationDay(
+  automation: Automation,
+  now: number,
+): string | null {
+  if (!automation.enabled || now <= automation.updatedAt) return null;
+  const { time, timezone, weekday } = automation.schedule;
+  const zone = formatter(timezone);
+  const parts = (at: number) =>
+    Object.fromEntries(
+      zone.formatToParts(at).map(({ type, value }) => [type, value]),
+    );
+  const today = parts(now);
+  if (weekday !== null && today.weekday !== DAYS[weekday]) return null;
+  if (`${today.hour}:${today.minute}` < time) return null;
+  const changed = parts(automation.updatedAt);
+  const day = (at: Record<string, string>) =>
+    `${at.year}-${at.month}-${at.day}`;
+  if (
+    day(changed) === day(today) &&
+    `${changed.hour}:${changed.minute}` >= time
+  )
+    return null;
+  return day(today);
+}
+
+interface Row {
+  id: string;
+  owner: string;
+  definition: AutomationInput;
+  updated_at: number | string;
+}
+
+function view(row: Row): Automation {
+  return {
+    ...row.definition,
+    id: row.id,
+    owner: row.owner,
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+export interface AutomationStore {
+  list(owner?: string): Promise<Automation[]>;
+  save(
+    owner: string,
+    input: AutomationInput,
+    updatedAt: number,
+    id?: string,
+  ): Promise<Automation | null>;
+  claim(automation: Automation, day: string): Promise<string | null>;
+  dispatched(id: string, day: string): Promise<void>;
+}
+
+export class PostgresAutomationStore implements AutomationStore {
+  constructor(private readonly sql: SQL) {}
+
+  async list(owner?: string): Promise<Automation[]> {
+    const rows: Row[] =
+      owner === undefined
+        ? await this
+            .sql`SELECT * FROM mate_automations WHERE definition->>'enabled' = 'true' ORDER BY id`
+        : await this
+            .sql`SELECT * FROM mate_automations WHERE owner = ${owner} ORDER BY updated_at DESC, id`;
+    return rows.map(view);
+  }
+
+  async save(
+    owner: string,
+    input: AutomationInput,
+    updatedAt: number,
+    id?: string,
+  ): Promise<Automation | null> {
+    const definition = JSON.stringify(input);
+    const [row]: Row[] =
+      id === undefined
+        ? await this
+            .sql`INSERT INTO mate_automations (id, owner, definition, updated_at)
+        VALUES (${crypto.randomUUID()}, ${owner}, ${definition}::text::jsonb, ${updatedAt}) RETURNING *`
+        : await this
+            .sql`UPDATE mate_automations SET definition = ${definition}::text::jsonb, updated_at = ${updatedAt}
+        WHERE id = ${id} AND owner = ${owner} RETURNING *`;
+    return row ? view(row) : null;
+  }
+
+  async claim(automation: Automation, day: string): Promise<string | null> {
+    const [row]: { thread_id: string }[] = await this.sql`
+      INSERT INTO mate_automation_slots AS slot (automation, day, thread_id)
+      SELECT id, ${day}, ${crypto.randomUUID()} FROM mate_automations
+      WHERE id = ${automation.id} AND updated_at = ${automation.updatedAt}
+        AND definition->>'enabled' = 'true'
+      ON CONFLICT (automation, day) DO UPDATE SET thread_id = slot.thread_id
+      WHERE NOT slot.dispatched RETURNING thread_id`;
+    return row?.thread_id ?? null;
+  }
+
+  async dispatched(id: string, day: string): Promise<void> {
+    await this
+      .sql`UPDATE mate_automation_slots SET dispatched = TRUE WHERE automation = ${id} AND day = ${day}`;
+  }
+}
+
+export interface AutomationDeps {
+  readonly store: AutomationStore;
+  readonly threads: Pick<Threads, 'start'>;
+  readonly admin: (id: string) => PersonEntry | undefined;
+  readonly clock: Clock;
+  readonly log: Log;
+}
+
+export class Automations {
+  private timer: Handle | null = null;
+  private stopped = false;
+
+  constructor(private readonly deps: AutomationDeps) {}
+
+  profiles(person: PersonEntry): string[] {
+    const ceiling = PROFILES.get(person.profile);
+    return ceiling
+      ? [...PROFILES.values()]
+          .filter((profile) => grantsWithin(profile.grants, ceiling.grants))
+          .map((profile) => profile.id)
+      : [];
+  }
+
+  async list(person: PersonEntry) {
+    return {
+      automations: await this.deps.store.list(person.id),
+      profiles: this.profiles(person),
+    };
+  }
+
+  async save(
+    person: PersonEntry,
+    input: AutomationInput,
+    id?: string,
+  ): Promise<Automation> {
+    if (!this.profiles(person).includes(input.profile)) {
+      throw new AdminError(403, 'This profile is outside your grants.');
+    }
+    const saved = await this.deps.store.save(
+      person.id,
+      input,
+      this.deps.clock.now(),
+      id,
+    );
+    if (!saved) throw new AdminError(404, 'No such automation.');
+    return saved;
+  }
+
+  async run(person: PersonEntry, id: string) {
+    const automation = (await this.deps.store.list(person.id)).find(
+      (item) => item.id === id,
+    );
+    if (!automation) throw new AdminError(404, 'No such automation.');
+    if (!this.profiles(person).includes(automation.profile)) {
+      throw new AdminError(403, 'This profile is outside your grants.');
+    }
+    return this.dispatch(automation, crypto.randomUUID());
+  }
+
+  start(): void {
+    void this.tick();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) this.deps.clock.cancel(this.timer);
+    this.timer = null;
+  }
+
+  async runDue(): Promise<void> {
+    const { clock, store } = this.deps;
+    const now = clock.now();
+    for (const automation of await store.list()) {
+      if (this.stopped) return;
+      const owner = this.deps.admin(automation.owner);
+      if (!owner || !this.profiles(owner).includes(automation.profile))
+        continue;
+      const day = dueAutomationDay(automation, now);
+      if (!day) continue;
+      try {
+        const threadId = await store.claim(automation, day);
+        if (!threadId || this.stopped) continue;
+        await this.dispatch(automation, threadId);
+        await store.dispatched(automation.id, day);
+      } catch {
+        this.deps.log.warn('an automation did not dispatch; retrying', {
+          automation: automation.id,
+        });
+      }
+    }
+  }
+
+  private async tick(): Promise<void> {
+    if (this.stopped) return;
+    try {
+      await this.runDue();
+    } catch {
+      this.deps.log.warn('scheduled automations could not be read; retrying');
+    } finally {
+      if (!this.stopped)
+        this.timer = this.deps.clock.after(TICK_MS, () => void this.tick());
+    }
+  }
+
+  private async dispatch(automation: Automation, threadId: string) {
+    const started = await this.deps.threads.start({
+      ref: webRef(threadId),
+      automation: { id: automation.id, title: automation.title },
+      profile: automation.profile,
+      asker: automation.owner,
+      text: automation.prompt,
+    });
+    return { started, threadId };
+  }
+}

@@ -1,5 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { z } from 'zod';
+import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { Channel, ChannelListener, Inbound } from './channel.ts';
 import { threadKey } from './channel.ts';
@@ -97,6 +98,7 @@ export interface WebCore {
   readonly topics?: ThreadTopics;
   readonly instructions?: PersonalInstructions;
   readonly admin?: AdminControl;
+  readonly automations?: Automations;
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
   fallback(): boolean;
   readonly models?: readonly string[];
@@ -154,6 +156,7 @@ export type ThreadView = {
   summary?: string;
   topicPending?: boolean;
   profile: string;
+  automationId?: string;
   model?: string | null;
   sandbox?: string | null;
   state: 'idle' | 'queued' | 'running' | 'closed';
@@ -685,11 +688,36 @@ export class WebApi {
       const patch = await this.body(request, EditableSettingsSchema);
       return json(await admin.updateSettings(patch));
     }
-    const triggerMatch =
-      /^\/api\/admin\/automation\/(custodian|dreams)\/run$/.exec(pathname);
-    if (triggerMatch && method === 'POST' && admin.triggerAutomation) {
-      const job = triggerMatch[1] as 'custodian' | 'dreams';
-      return json(await admin.triggerAutomation(job), 202);
+    const automationPath =
+      /^\/api\/admin\/automations(?:\/([a-f0-9-]{36})(\/run)?)?$/.exec(
+        pathname,
+      );
+    if (automationPath) {
+      const automations = this.deps.automations;
+      if (!automations)
+        return failed(503, 'Scheduled automations are unavailable.');
+      const [, id, run] = automationPath;
+      if (!id && method === 'GET') return json(await automations.list(person));
+      if (!id && method === 'POST') {
+        return json(
+          await automations.save(
+            person,
+            await this.body(request, AutomationInput),
+          ),
+          201,
+        );
+      }
+      if (id && !run && method === 'PUT') {
+        return json(
+          await automations.save(
+            person,
+            await this.body(request, AutomationInput),
+            id,
+          ),
+        );
+      }
+      if (id && run && method === 'POST')
+        return json(await automations.run(person, id), 202);
     }
     return failed(404, 'no such route');
   }
@@ -794,12 +822,13 @@ export class WebApi {
   ): ThreadAccess | null {
     const isOwner = row.person === person.id;
     const vis = row.visibility ?? 'private';
-    const isAutomation =
-      row.profile === 'custodian' || row.profile === 'dreamer';
+    const legacyRun =
+      !row.automationId &&
+      (row.profile === 'custodian' || row.profile === 'dreamer');
     if (
       !isOwner &&
       !membership &&
-      !isAutomation &&
+      !legacyRun &&
       vis !== 'household' &&
       vis !== 'space'
     ) {
@@ -823,8 +852,15 @@ export class WebApi {
       !ceilingOk && rawRole !== 'owner' ? 'viewer' : rawRole;
     const canDrive =
       row.ref.channel === 'web' &&
-      (role === 'owner' || role === 'editor') &&
-      ceilingOk;
+      (row.automationId
+        ? isOwner &&
+          Boolean(this.deps.admin?.isAdmin(person)) &&
+          Boolean(
+            threadProfile &&
+              ceiling &&
+              grantsWithin(threadProfile.grants, ceiling.grants),
+          )
+        : (role === 'owner' || role === 'editor') && ceilingOk);
     return { row, role, canDrive };
   }
 
@@ -1083,6 +1119,7 @@ export class WebApi {
       ...(row.topic ? { summary: row.topic.summary } : {}),
       ...(pending ? { topicPending: true } : {}),
       profile: row.profile,
+      ...(row.automationId ? { automationId: row.automationId } : {}),
       model: row.model ?? this.deps.modelFor?.(row.profile) ?? null,
       ...(sandbox ? { sandbox } : {}),
       state: viewState(this.deps.threads.stateOf(row.key), row),

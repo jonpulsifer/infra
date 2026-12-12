@@ -58,8 +58,6 @@ function makeOverview(
       voiceTranscripts: false,
       voicePrompt: 'Voice prompt',
       defaultVoicePrompt: 'Voice prompt',
-      custodianEnabled: true,
-      dreamsEnabled: true,
       dreamMemory: '# Memory',
       maxTurnsPerThread: 30,
       maxTurnsPerDay: 400,
@@ -154,22 +152,6 @@ function makeOverview(
         inCall: false,
       },
       slack: { configured: true, connected: true, allowedChannels: 3 },
-    },
-    automation: {
-      custodian: {
-        configured: true,
-        enabled: true,
-        surface: 'web',
-        schedule: 'Daily at 18:00 America/Halifax',
-        canTrigger: true,
-      },
-      dreams: {
-        configured: true,
-        enabled: true,
-        surface: 'web',
-        schedule: 'Nightly at 03:00 America/Halifax',
-        canTrigger: true,
-      },
     },
     system: {
       storeUp: true,
@@ -338,8 +320,6 @@ describe('MateSettingsPanel limits and super-admin UI', () => {
     });
     expect(container.textContent).toContain('Shared memory');
     expect(container.textContent).not.toContain('Run now');
-    expect(container.textContent).not.toContain('Daily custodian');
-    expect(container.textContent).not.toContain('Nightly Dreams');
 
     await act(async () => {
       root.unmount();

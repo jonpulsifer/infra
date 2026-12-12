@@ -147,7 +147,7 @@ These are the constraints behind [how Crew works](../how-it-works.md). Each bull
 
 - A pull request wake treats a head with no Actions run 15 minutes after the wake is set as running none. CI routing lists paths, so a change to an unlisted path starts no workflow. `apps/mate/src/wakes.ts`
 - A due wake is claimed in the store before it fires. A wake replaced since the list read belongs to the newer row, so a stale claim fires nothing. `apps/mate/src/wakes.ts`
-- The recall tools read threads inside Crew's own process, so no sandbox reaches mate-db. The nightly dream and an owner's thread both use them. `apps/mate/src/recall.ts`
+- The recall tools read threads inside Crew's own process, so no sandbox reaches mate-db. The `dreamer` and `operator` profiles both use them. `apps/mate/src/recall.ts`
 - Stored session records are parsed in code, not with a SQL jsonb cast. A `\u0000` escape in one record fails the cast, so a bad record skips that session and leaves the rest readable. `apps/mate/src/recall.ts`
 - Recall transcripts are redacted before clipping, so a clipped secret leaves no readable prefix, and redacted again in full to catch a secret joined across lines. Later lines are indented so a message cannot forge a transcript line. `apps/mate/src/recall.ts`
 - The responder orders its writes so a crash repeats nothing on resolve and wakes a thread twice at worst, never zero times. A root posted before its save is at-least-once, and the loser of a race removes its orphan root. `apps/mate/src/responder.ts`

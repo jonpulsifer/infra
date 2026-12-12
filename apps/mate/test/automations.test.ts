@@ -1,0 +1,131 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  type Automation,
+  AutomationInput,
+  type AutomationStore,
+  Automations,
+  dueAutomationDay,
+} from '../src/automations.ts';
+import { silentLog } from '../src/log.ts';
+import type { PersonEntry } from '../src/people.ts';
+import type { Start } from '../src/threads.ts';
+import { FakeClock } from './support.ts';
+
+const OWNER: PersonEntry = {
+  id: 'jo',
+  name: 'Jo',
+  profile: 'operator',
+  dailyTurns: 20,
+  logins: ['jo@example.test'],
+  voiceId: null,
+};
+
+const JOB: Automation = {
+  id: 'weekly-summary',
+  owner: OWNER.id,
+  title: 'Weekly summary',
+  prompt: 'Summarize the notes in the workspace.',
+  profile: 'investigator',
+  enabled: true,
+  schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },
+  updatedAt: Date.parse('2026-12-12T19:00:00Z'),
+};
+
+describe('schedule matching', () => {
+  test('honours local weekday and time before and after the DST change', () => {
+    for (const [date, hour] of [
+      ['2026-12-14', 13],
+      ['2026-07-13', 12],
+    ] as const) {
+      const job = { ...JOB, updatedAt: Date.parse('2026-01-01T12:00:00Z') };
+      const start = Date.parse(`${date}T${hour}:00:00Z`);
+      expect(dueAutomationDay(job, start - 60_000)).toBeNull();
+      expect(dueAutomationDay(job, start)).toBe(date);
+      expect(dueAutomationDay(job, start + 3_600_000)).toBe(date);
+      expect(dueAutomationDay(job, start + 86_400_000)).toBeNull();
+    }
+  });
+
+  test('waits for the next occurrence after a pause or a same-day late save', () => {
+    const now = Date.parse('2026-12-14T14:00:00Z');
+    expect(dueAutomationDay({ ...JOB, enabled: false }, now)).toBeNull();
+    expect(
+      dueAutomationDay({ ...JOB, updatedAt: now - 60_000 }, now),
+    ).toBeNull();
+    expect(dueAutomationDay({ ...JOB, updatedAt: now - 7_200_000 }, now)).toBe(
+      '2026-12-14',
+    );
+  });
+
+  test('validates prompts, time and timezone', () => {
+    const { id: _id, owner: _owner, updatedAt: _updatedAt, ...input } = JOB;
+    expect(AutomationInput.safeParse(input).success).toBe(true);
+    expect(AutomationInput.safeParse({ ...input, prompt: '   ' }).success).toBe(
+      false,
+    );
+    expect(
+      AutomationInput.safeParse({
+        ...input,
+        schedule: { ...input.schedule, time: '24:30' },
+      }).success,
+    ).toBe(false);
+    expect(
+      AutomationInput.safeParse({
+        ...input,
+        schedule: { ...input.schedule, timezone: 'Somewhere/Invalid' },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+test('a due automation runs as its owner, retries with the same session, and stops if the owner loses access', async () => {
+  const starts: Start[] = [];
+  const ids = new Map<string, string>();
+  const dispatched = new Set<string>();
+  const store: AutomationStore = {
+    list: async () => [JOB],
+    save: async () => null,
+    claim: async (_, day) => {
+      if (dispatched.has(day)) return null;
+      const id = ids.get(day) ?? crypto.randomUUID();
+      ids.set(day, id);
+      return id;
+    },
+    dispatched: async (_, day) => {
+      dispatched.add(day);
+    },
+  };
+  let owner: PersonEntry | undefined = OWNER;
+  let unavailable = true;
+  const clock = new FakeClock(Date.parse('2026-12-14T13:00:00Z'));
+  const setup = () =>
+    new Automations({
+      store,
+      clock,
+      log: silentLog,
+      admin: () => owner,
+      threads: {
+        start: async (run) => {
+          starts.push(run);
+          if (unavailable) throw new Error('store unavailable');
+          return true;
+        },
+      },
+    });
+  await setup().runDue();
+  unavailable = false;
+  await setup().runDue();
+  await setup().runDue();
+  expect(starts).toHaveLength(2);
+  expect(starts[0]).toEqual(starts[1]);
+  expect(starts[1]).toMatchObject({
+    automation: { id: JOB.id, title: JOB.title },
+    profile: JOB.profile,
+    asker: OWNER.id,
+    text: JOB.prompt,
+  });
+  await clock.advance(7 * 86_400_000);
+  owner = undefined;
+  await setup().runDue();
+  expect(starts).toHaveLength(2);
+});

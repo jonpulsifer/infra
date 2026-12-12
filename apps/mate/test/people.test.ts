@@ -6,7 +6,6 @@ import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
   parsePeople,
-  primaryAdmin,
   profilesFor,
   readPeople,
 } from '../src/people.ts';
@@ -51,8 +50,8 @@ describe('the people registry', () => {
 
   test('refuses a profile that is not interactive, naming the ones that are', () => {
     refused(
-      { people: [{ ...jo, profile: 'custodian' }] },
-      'person jo names profile custodian, which must be one of operator, investigator, default',
+      { people: [{ ...jo, profile: 'responder' }] },
+      'person jo names profile responder, which must be one of operator, investigator, default',
     );
     refused({ people: [{ ...jo, profile: 'nope' }] }, 'names profile nope');
   });
@@ -139,7 +138,6 @@ describe('the people registry', () => {
     expect(isAdmin(explicit.get('jo') ?? jo, explicit)).toBe(true);
     expect(isAdmin(explicit.get('alex') ?? secondOp, explicit)).toBe(false);
     expect(isAdmin(explicit.get('kid') ?? kid, explicit)).toBe(false);
-    expect(primaryAdmin(explicit)?.id).toBe('jo');
 
     const withOwnerIds = parsePeople({
       people: [{ ...jo, discordId: '308072071949320204' }, secondOp, kid],

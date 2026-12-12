@@ -1,21 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  type AutomationInput,
+  Automations,
+  PostgresAutomationStore,
+} from '../src/automations.ts';
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { Custodian } from '../src/custodian.ts';
-import { Dreams } from '../src/dreams.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
-import {
-  MemorySettingsStore,
-  PostgresSettingsStore,
-  RuntimeSettings,
-} from '../src/settings.ts';
+import { PostgresSettingsStore, RuntimeSettings } from '../src/settings.ts';
 import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
-import { WebChannel } from '../src/web.ts';
+import { WebChannel, webRef } from '../src/web.ts';
 import { createAdminControl } from '../src/web-admin.ts';
 import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
@@ -248,8 +247,6 @@ describe('web admin API', () => {
       {
         voiceTranscripts: false,
         voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: true,
-        dreamsEnabled: true,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
         maxTurnsPerThread: 30,
@@ -299,8 +296,6 @@ describe('web admin API', () => {
       setVoiceTranscripts: (enabled) => {
         voiceTranscripts = enabled;
       },
-      custodianChannel: () => 'slack',
-      dreamsChannel: () => 'slack',
     });
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
@@ -335,6 +330,16 @@ describe('web admin API', () => {
       rows,
       messages,
       admin,
+      automations: new Automations({
+        store: new PostgresAutomationStore(database().sql),
+        threads,
+        clock,
+        log,
+        admin: (id) => {
+          const person = people.get(id);
+          return person && admin.isAdmin(person) ? person : undefined;
+        },
+      }),
       sandboxInventory: options.sandboxInventory,
       channel,
       people,
@@ -378,6 +383,7 @@ describe('web admin API', () => {
       call,
       settings,
       settingsStore,
+      rows,
       getVoiceTranscripts: () => voiceTranscripts,
       log,
     };
@@ -610,8 +616,6 @@ describe('web admin API', () => {
       method: 'PATCH',
       body: {
         voiceTranscripts: true,
-        custodianEnabled: false,
-        dreamsEnabled: false,
       },
     });
     expect(res.status).toBe(200);
@@ -620,8 +624,6 @@ describe('web admin API', () => {
         voiceTranscripts: boolean;
         voicePrompt: string;
         defaultVoicePrompt: string;
-        custodianEnabled: boolean;
-        dreamsEnabled: boolean;
         dreamMemory: string;
         maxTurnsPerThread: number | null;
         maxTurnsPerDay: number | null;
@@ -632,17 +634,11 @@ describe('web admin API', () => {
         turnCap: number | null;
         sandboxCap: number | null;
       };
-      automation: {
-        custodian: { enabled: boolean };
-        dreams: { enabled: boolean };
-      };
     };
     expect(body.settings).toEqual({
       voiceTranscripts: true,
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
-      custodianEnabled: false,
-      dreamsEnabled: false,
       dreamMemory: '# Seed memory',
       maxTurnsPerThread: 30,
       maxTurnsPerDay: 120,
@@ -653,13 +649,9 @@ describe('web admin API', () => {
       turnCap: null,
       sandboxCap: null,
     });
-    expect(body.automation.custodian.enabled).toBe(false);
-    expect(body.automation.dreams.enabled).toBe(false);
     expect(getVoiceTranscripts()).toBe(true);
     expect(await settingsStore.readAll()).toEqual({
       voiceTranscripts: true,
-      custodianEnabled: false,
-      dreamsEnabled: false,
     });
   });
 
@@ -781,6 +773,80 @@ describe('web admin API', () => {
     });
   });
 
+  test('an admin can save and run a schedule, while other callers cannot edit it', async () => {
+    const { call, rows } = await mount();
+    const path = '/api/admin/automations';
+    const input = {
+      title: 'Weekly summary',
+      prompt: 'Summarize notes.',
+      profile: 'dreamer',
+      enabled: true,
+      schedule: { time: '09:00', timezone: 'America/Halifax', weekday: 1 },
+    } satisfies AutomationInput;
+    expect(
+      (await call(path, { method: 'POST', body: input, login: KID })).status,
+    ).toBe(403);
+    expect(
+      (await call(path, { method: 'POST', body: input, origin: null })).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(path, {
+          method: 'POST',
+          body: { ...input, profile: 'unknown' },
+        })
+      ).status,
+    ).toBe(403);
+    const created = await call(path, { method: 'POST', body: input });
+    expect(created.status).toBe(201);
+    const saved = await created.json();
+    expect(saved).toMatchObject(input);
+    const store = new PostgresAutomationStore(database().sql);
+    expect(
+      await store.save('somebody-else', input, saved.updatedAt, saved.id),
+    ).toBeNull();
+    const first = await store.claim(saved, '2026-12-14');
+    expect(first).toEqual(expect.any(String));
+    expect(await store.claim(saved, '2026-12-14')).toBe(first);
+    await store.dispatched(saved.id, '2026-12-14');
+    expect(await store.claim(saved, '2026-12-14')).toBeNull();
+    const paused = await call(`${path}/${saved.id}`, {
+      method: 'PUT',
+      body: { ...input, enabled: false },
+    });
+    expect(paused.status).toBe(200);
+    expect(await paused.json()).toMatchObject({ enabled: false });
+    expect(await store.claim(saved, '2026-12-21')).toBeNull();
+    const started = await call(`${path}/${saved.id}/run`, { method: 'POST' });
+    expect(started.status).toBe(202);
+    const { threadId } = await started.json();
+    await clock.advance(5_000);
+    const { threads } = await (await call('/api/threads')).json();
+    expect(threads).toContainEqual(
+      expect.objectContaining({
+        id: threadId,
+        title: input.title,
+        profile: input.profile,
+        automationId: saved.id,
+        turns: 1,
+        state: 'closed',
+      }),
+    );
+    expect(
+      (await (await call('/api/threads', { login: KID })).json()).threads,
+    ).toEqual([]);
+    const legacy = crypto.randomUUID();
+    await rows.create(webRef(legacy), 'custodian', saved.owner);
+    const history = await (await call('/api/threads', { login: KID })).json();
+    expect(history.threads).toEqual([
+      expect.objectContaining({
+        id: legacy,
+        profile: 'custodian',
+        canDrive: false,
+      }),
+    ]);
+  });
+
   test('refuses settings updates while the database is unavailable', async () => {
     const { call } = await mount({ storeUp: false });
     const res = await call('/api/admin/settings', {
@@ -788,81 +854,5 @@ describe('web admin API', () => {
       body: { voiceTranscripts: true },
     });
     expect(res.status).toBe(503);
-  });
-});
-
-describe('automation enabled gates', () => {
-  test('custodian and dreams do not start when disabled by runtime settings', async () => {
-    const clock = new FakeClock(Date.parse('2026-12-04T22:30:00Z'));
-    const log = new RecordingLog();
-    let custodianStarts = 0;
-    let dreamStarts = 0;
-    const settings = new RuntimeSettings(
-      new MemorySettingsStore(),
-      {
-        voiceTranscripts: false,
-        voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: false,
-        dreamsEnabled: false,
-        dreamMemory: '',
-        chatgptPausedUntil: null,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
-        principalLimits: {},
-        profileLimits: {},
-        sandboxShape: DEFAULT_SHAPE,
-        turnCap: null,
-        sandboxCap: null,
-      },
-      log,
-    );
-    const custodian = new Custodian({
-      ledger: {
-        root: async () => null,
-        saved: async () => {},
-      },
-      slack: {
-        postRoot: async () => '1.1',
-      } as never,
-      threads: {
-        start: async () => {
-          custodianStarts += 1;
-          return true;
-        },
-      },
-      chat: 'C1',
-      owner: 'U1',
-      enabled: () => settings.get().custodianEnabled,
-      log,
-      clock,
-    });
-    await custodian.tick();
-    custodian.stop();
-    expect(custodianStarts).toBe(0);
-
-    const dreams = new Dreams({
-      ledger: {
-        claim: async (day, now) => ({
-          day,
-          threadTs: null,
-          since: now - 1000,
-          until: now,
-        }),
-        saved: async () => {},
-      },
-      threads: {
-        start: async () => {
-          dreamStarts += 1;
-          return true;
-        },
-      },
-      owner: 'U1',
-      enabled: () => settings.get().dreamsEnabled,
-      log,
-      clock,
-    });
-    await dreams.tick();
-    dreams.stop();
-    expect(dreamStarts).toBe(0);
   });
 });

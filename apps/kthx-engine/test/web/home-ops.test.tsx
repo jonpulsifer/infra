@@ -7,7 +7,7 @@ import { askMateHref } from '../../src/web/views/mate/lib/links.ts';
 import { Overview } from '../../src/web/views/operations/overview.tsx';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
-test('Overview renders the pinned widget, Custodian summary and role-specific actions', () => {
+test('Overview renders the pinned widget, recent automation and role-specific actions', () => {
   for (const isAdmin of [true, false]) {
     const markup = renderToStaticMarkup(
       <Overview
@@ -33,7 +33,8 @@ test('Overview renders the pinned widget, Custodian summary and role-specific ac
           {
             id: 'check',
             title: 'Daily check',
-            profile: 'custodian',
+            profile: 'investigator',
+            automationId: 'backup-summary',
             state: 'idle',
             summary: 'One backup needs attention.',
             updatedAt: '2026-01-01T12:00:00Z',
@@ -45,7 +46,7 @@ test('Overview renders the pinned widget, Custodian summary and role-specific ac
     expect(markup).toContain('sandbox=');
     expect(markup).toContain('One backup needs attention.');
     expect(markup.includes('Create App')).toBe(isAdmin);
-    expect(markup.includes('Run Custodian')).toBe(isAdmin);
+    expect(markup.includes('>Automations</button>')).toBe(isAdmin);
   }
 });
 

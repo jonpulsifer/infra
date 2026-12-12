@@ -52,7 +52,7 @@ Read the thread behind each disagreement before accepting either model's decisio
    cd apps/mate && bun run evals -- --since 7d
    ```
 
-   Result: one row per `provider/model` that answered a step, with its steps, tool calls, tool results that failed, steps that ended in an error or were aborted, the median time from the message before a step to the step, and the cost pi-ai priced. `--profile custodian` keeps one profile's threads, and `--json` prints the same as JSON.
+   Result: one row per `provider/model` that answered a step, with its steps, tool calls, tool results that failed, steps that ended in an error or were aborted, the median time from the message before a step to the step, and the cost pi-ai priced. `--profile investigator` keeps one profile's threads, and `--json` prints the same as JSON.
 
 ## Replay the decisions
 

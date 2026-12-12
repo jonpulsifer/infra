@@ -13,7 +13,7 @@ description: How Crew runs its agent loop, leases a sandbox on the offsite clust
 | Worker | Runs one thread’s file and shell tools. The checkout init container clones the repository. Crew starts the executor, `mate-hands`, in container `harness`. | A sandbox pod in namespace `mate` on [hotrod](../../hosts/hotrod.md), with the runtime and resources of the [worker shape](#worker-shape) |
 | Git mirror | Keeps a bare copy of the branches of `jonpulsifer/infra` on a PersistentVolumeClaim, fetched every 30 seconds, and serves it read-only over the git protocol on port 9418 | Deployment `mate-git-mirror` in namespace `mate` |
 | mate-voice | Holds Crew's Discord voice connection: it dials Crew's `/voice` WebSocket, asks Crew to send each voice state update, and decodes the audio of everyone in the channel, each frame tagged with its speaker (`apps/mate-voice`). With a voice id and the ElevenLabs read key from Secret `mate-voice-elevenlabs`, it runs Scribe and text-to-speech itself in the owner's voice; with an engine id and the write key instead, ElevenLabs Speech Engine does both; with neither a call is silent. | Deployment `mate-voice` in namespace `mate` |
-| [Session store](#session-store) | Postgres that holds pi's sessions and Crew's `mate_threads`, `mate_turn_traces`, `mate_turn_meters`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_dreams` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
+| [Session store](#session-store) | Postgres that holds pi's sessions and Crew's `mate_threads`, `mate_turn_traces`, `mate_turn_meters`, `mate_profile_turns`, `mate_credentials`, `mate_settings`, `mate_slack_events`, `mate_wakes`, `mate_alert_groups`, `mate_automations`, `mate_automation_slots` and `mate_gateway_session` tables | CloudNativePG `Cluster` `mate-db` in namespace `mate` |
 
 [Model routing](#model-routing) selects a model for each profile. The system prompt is the persona in `apps/mate/profile/persona.md`, the profile's note about the channel and the worker, the owner's global `apps/mate/profile/owner-agents.md`, the profile's overrides of those rules, `AGENTS.md`, the shared memory from `mate_settings` (seeded by `apps/mate/profile/memory.md`), then an index of the skills in `apps/mate/profile/skills/` and `.agents/skills/`.
 
@@ -29,7 +29,7 @@ The Crew image bakes these files, and the agent reads a skill from the sandbox's
 
 Each row in `mate_threads` names its profile in column `profile`. Crew writes it when the row is born and never changes it; a row with no profile runs as `operator`. A message that starts with `+<profile>` asks for that profile: on a new thread it sets the row's, and in a known thread it must match.
 
-Only `Threads.start`, the trusted trigger the custodian, the responder and the dream use, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
+Only `Threads.start`, the entry point for trusted triggers, opens an automation or job thread. A row naming a profile this Crew does not declare opens nothing, and its thread says so.
 
 Interactive profiles share the turn cap and the in-memory window of `MATE_MAX_TURNS_PER_DAY`. The turn cap and the sandbox cap are `turnCap` and `sandboxCap` in `mate_settings`, set in **Settings → Worker config**; an empty cap means none, and the scheduler is the limit. `MATE_MAX_CONCURRENT` and `MATE_MAX_SANDBOXES` seed them when no setting is saved, and the deployment sets neither. Automation and job profiles share a second lane of one turn, and each counts its own daily cap in `mate_profile_turns`, by UTC day. An owner reply in an automation or job thread runs in that lane.
 
@@ -39,15 +39,11 @@ Crew reconciles a `SandboxTemplate` and a `SandboxWarmPool` for each profile. Th
 
 When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed rows of profiles whose grants equal `operator`'s, as `sweepable` in `profiles.ts` lists them. A deleted row is born again as `operator` at the next mention in its thread, so Crew keeps every `investigator` row.
 
-## Daily custodian
+## Saved automations
 
-`apps/mate/src/custodian.ts` checks the local date and hour in `America/Halifax` every minute when `custodianEnabled` is on. When it is 18:00 or later, `mate_custodian_runs` claims the calendar day, allocates a web thread UUID (or posts a Slack root when `MATE_CUSTODIAN_CHANNEL` names a Slack channel), saves the thread identifier, and calls `Threads.start` with the `custodian` profile and the admin person as the asker. Admins can also start an ad-hoc custodian run from **Settings → Controls** in the web app.
+`apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin and the selected profile fits their grants. Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
 
-`start` writes the thread's row, posts the assignment as `📋 assignment` so a replayed session still has it, and queues the turn. The row is the attempt: once it exists, `start` does nothing, so a refused or failed first turn is said once in the thread, and a reply runs it again.
-
-An open job row that a restart finds with no turn run says so in its thread. The turn runs in the automation lane with operator's credentials, and the thread releases its sandbox when the report is done. The daily assignment can fix clear issues through branches and PRs, and merge understood PRs after required checks and reviews pass.
-
-It follows `AGENTS.md` for GitOps and escalates risky or unclear changes. A failed database or Slack call before the row exists retries while the same Atlantic day remains. A crash between Slack's post and the timestamp write may leave a duplicate root; investigate a missing or duplicate report in Crew's logs and Slack.
+A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants or model, and a normal chat with the same profile keeps its existing mode.
 
 ## Alert responder
 
@@ -63,15 +59,7 @@ A request that is not a POST, carries another bearer or is not JSON is refused w
 
 A resolved notification marks the row and posts one line, and a group Crew never saw is ignored. The prompt lists at most 12 alerts and clips each label list and annotation at 600 characters, and the webhook takes at most 20 alerts a notification.
 
-## Dreams
-
-`apps/mate/src/dreams.ts` checks the local date and hour in `America/Halifax` every minute when `dreamsEnabled` is on, as the custodian does. When it is 03:00 or later, `mate_dreams` claims the calendar day with the window it reads: from the previous row's `until` to now, or the last 24 hours the first time and at most 7 days back.
-
-It allocates a web thread UUID, saves the thread identifier and calls `Threads.start` with the `dreamer` profile and the admin person (or Slack owner) as the asker. Admins can also start an ad-hoc dream from **Settings → Controls** in the web app. A retry on the same day reads the same window, and a clock that stepped back still gets a window of at least a millisecond.
-
-The row is the attempt, as the custodian's is: a dream whose turn fails is said once in its thread, a reply there runs the assignment again over the same window, and the next night's window starts where this one's ended, so a failed night is not read again on its own.
-
-The assignment names the window in both clocks and asks for recommendations in the web thread. The `dreamer` profile uses the reader network and lists only repository reads and the recall tools. It holds no GitHub token and cannot write shared memory. An admin edits and saves shared memory in the web UI; Crew reads it when composing each profile's prompt.
+## Recall
 
 `apps/mate/src/recall.ts` backs the `recall_threads` and `recall_thread` tools, which run in Crew's process like `wake`. `recall_threads` reads `mate_threads` for the rows whose `updated_at` falls in the window, newest first, at most 50, leaves out the `dreamer` profile's rows, and takes each thread's opening ask from the first user message in the session's first eight `pi_entries` records, parsed in Crew rather than cast in SQL so one record with a `\u0000` escape fails no listing.
 
@@ -105,7 +93,7 @@ The browser's thread list also shows Slack and Discord conversations whose root 
 
 Turns, sessions, and sandboxes run agnostically of their origin channel through `apps/mate/src/session-stream.ts`. Every turn streams natively to Discord, Slack, or web while simultaneously publishing live events (`working`, `tool`, `step`, `live`, `notice`, `artifact`, `state` with `sandbox`, and `final`) over SSE to the kthx console, including mid-turn snapshots for browsers joining after a turn starts. Completed Discord and Slack turn traces persist in `mate_turn_traces` (`apps/mate/src/store.ts`) so archived replies keep their tool and step history. An owner can watch live turns, stop running turns, and reply from web chat to owned interactive Discord and Slack threads within their profile grants; Crew posts the reply to the origin thread with a web label and runs it in the same session. Discord voice call history stays read-only, and web calls stay on web threads. On Discord, `apps/mate/src/discord.ts` collapses consecutive identical tool rows, trims `/workspace` prefixes, and links directly to the session in kthx when `MATE_BOOKMARK_URL` is set. A row must remain in `mate_threads` to appear.
 
-Crew reads only the allowlist's messages. A mention in an allowed channel opens a thread. A reply in a thread with a row in `mate_threads` continues it, whether the row is open, closed for quiet or finished, and across restarts. It runs under the row's profile with its stored session, so a reply to the custodian's report runs as `custodian` in the automation lane.
+Crew reads only the allowlist's messages. A mention in an allowed channel opens a thread. A reply in a thread with a row in `mate_threads` continues it, whether the row is open, closed for quiet or finished, and across restarts. It runs under the row's profile with its stored session.
 
 Slack retries an undelivered event for about six minutes. Crew claims the event id of an allowlisted human's message or Stop in `mate_slack_events` before it answers, so a retry after a restart is answered once, and an event older than an hour is not. Other events skip the claim. While the store is down, or a claim takes more than three seconds, the cutoff is the process start.
 
@@ -282,9 +270,9 @@ No policy selects the `mate-db` instance or the `mate-db-backup` Job's pod. The 
 
 `packages/pi-store-postgres/` keeps pi's sessions in tables prefixed `pi_`. Crew keeps a row per thread in `mate_threads`: its session id, its sandbox and the turn in flight, so a restarted Crew finds every open thread and continues a closed one at its next reply. `mate_slack_events` holds the Slack event ids answered in the last day.
 
-`mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_dreams` holds each night's dream, with its thread and the window it read. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
+`mate_wakes` holds each thread's pending wake. `mate_alert_groups` holds each Alertmanager group the responder has seen, with its thread and the alerts the thread knows. `mate_automations` holds saved schedules and `mate_automation_slots` holds their dispatch records. `mate_gateway_session` holds the Discord gateway session. `mate_profile_turns` counts each automation and job profile's turns per UTC day.
 
-`mate_credentials` holds the ChatGPT sign-in, and Crew is its only writer. A credential that Crew cannot save stays in memory, and Crew retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `voicePrompt`, `custodianEnabled`, `dreamsEnabled`, `dreamMemory`, `chatgptPausedUntil`, `maxTurnsPerThread`, `maxTurnsPerDay`, `principalLimits`, `profileLimits`). Crew keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
+`mate_credentials` holds the ChatGPT sign-in, and Crew is its only writer. A credential that Crew cannot save stays in memory, and Crew retries the write every 30 seconds. `mate_settings` holds runtime settings edited from the web admin UI (`voiceTranscripts`, `voicePrompt`, `dreamMemory`, `chatgptPausedUntil`, `maxTurnsPerThread`, `maxTurnsPerDay`, `principalLimits`, `profileLimits`). Crew keeps every session. When `MATE_SESSION_RETENTION_DAYS` is set above 0, it deletes the session of a thread closed for more than that many days.
 
 If the store is down, Crew stays connected and tells each thread that it cannot reach its memory.
 
@@ -320,7 +308,7 @@ A `ValidatingAdmissionPolicy` in `clusters/offsite/apps/mate/fence/` denies `mat
 - `apps/mate/src/sandbox-image.ts`: the reader of the sandbox image file
 - `clusters/offsite/apps/mate/sandbox-image.yaml`: the sandbox image
 - `apps/mate/src/responder.ts`: the Alertmanager webhook and the `mate_alert_groups` table
-- `apps/mate/src/dreams.ts`: the nightly dream, its assignment and the `mate_dreams` table
+- `apps/mate/src/automations.ts`: saved schedules and their dispatch ledger
 - `apps/mate/src/recall.ts`: the `recall_threads` and `recall_thread` tools over `mate_threads` and `pi_entries`
 - `apps/mate/profile/memory.md`: the seed for shared memory and the local pi copy
 - `apps/mate/src/evals.ts` and `apps/mate/src/evals-cli.ts`: `bun run evals`, the ledger of recorded steps by model and the decision replay over `mate_threads` and `pi_entries`

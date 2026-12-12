@@ -62,7 +62,7 @@ import {
   type ProviderErrorKind,
 } from './metrics.ts';
 import { profileModel, webModels } from './model.ts';
-import { lists, type Profile, sweepable } from './profiles.ts';
+import { lists, type Profile, runProfile, sweepable } from './profiles.ts';
 import {
   RECALL_THREAD_TOOL,
   type RecallSource,
@@ -1223,10 +1223,13 @@ export class PiBrain implements Brain {
 
   private async attach(row: ThreadRow): Promise<BrainSession> {
     const { setup, sessions } = this.deps;
-    const base = this.deps.profiles.get(row.profile);
-    if (!base) {
+    const declared = this.deps.profiles.get(row.profile);
+    if (!declared) {
       throw new BrainUnavailable(`profile ${row.profile} is not declared`);
     }
+    const base = row.automationId
+      ? { ...declared, profile: runProfile(declared.profile, row.automationId) }
+      : declared;
     if (
       row.model &&
       (row.ref.channel !== 'web' ||
@@ -1368,9 +1371,7 @@ export class PiBrain implements Brain {
             ownerLogin:
               (row.person ? personLogin?.(row.person) : undefined) ??
               'kthx-deployer',
-            isOperator:
-              profile.profile.id === 'operator' ||
-              profile.profile.id === 'custodian',
+            isOperator: profile.profile.id === 'operator',
             publicZone: kthxPublicZone ?? 'kthx.dev',
             client: kthxSites,
             artifacts,
