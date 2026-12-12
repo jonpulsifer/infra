@@ -38,8 +38,17 @@ test('only lifecycle notices get a dedicated heading', () => {
 
 test('puts the check result first and keeps the follow-up in details', () => {
   expect(wakeCopy('⏰ PR #6785 at 657d452: 4 success\nCheck CI')).toEqual({
-    resumed: true,
-    summary: '#6785 · 4 checks passed',
-    detail: '657d452\nCheck CI',
+    summary: 'Follow-up started: 4 GitHub Actions runs passed for #6785',
+    detail: 'Commit: 657d452\nCheck CI',
+  });
+});
+
+test('does not imply mixed workflow results all passed', () => {
+  expect(
+    wakeCopy('⏰ PR #42 at 657d452: 1 success, 1 failure (Test)\nCheck CI'),
+  ).toEqual({
+    summary: 'Follow-up started: GitHub Actions finished for #42',
+    detail:
+      'Commit: 657d452\nWorkflow results: 1 success, 1 failure (Test)\nCheck CI',
   });
 });

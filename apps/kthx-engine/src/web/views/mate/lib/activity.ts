@@ -59,15 +59,30 @@ export function checkpointText(text: string) {
 
 export function wakeCopy(text: string) {
   const [line = '', ...note] = text.slice('⏰ '.length).split('\n');
-  const passed = /^PR (#\d+) at ([a-f\d]+): (\d+) success$/.exec(line);
-  const summary = passed
-    ? `${passed[1]} · ${passed[3]} ${passed[3] === '1' ? 'check' : 'checks'} passed`
-    : line === 'wake'
-      ? 'Time to check back'
-      : line.charAt(0).toUpperCase() + line.slice(1);
+  const runs = /^PR (#\d+) at ([a-f\d]+): (.+)$/.exec(line);
+  if (runs) {
+    const [, pr, commit, result] = runs;
+    const passed = /^(\d+) success$/.exec(result ?? '');
+    return {
+      summary: passed
+        ? `Follow-up started: ${passed[1]} GitHub Actions ${passed[1] === '1' ? 'run' : 'runs'} passed for ${pr}`
+        : `Follow-up started: GitHub Actions finished for ${pr}`,
+      detail: [
+        `Commit: ${commit}`,
+        !passed && `Workflow results: ${result}`,
+        ...note,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    };
+  }
   return {
-    resumed: line === 'wake' || line.startsWith('PR #'),
-    summary,
-    detail: [passed?.[2], ...note].filter(Boolean).join('\n'),
+    summary:
+      line === 'wake'
+        ? 'Scheduled follow-up started'
+        : line.startsWith('PR #')
+          ? `Follow-up started: ${line}`
+          : line.charAt(0).toUpperCase() + line.slice(1),
+    detail: note.join('\n'),
   };
 }

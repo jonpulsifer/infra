@@ -37,11 +37,6 @@ import {
   MessageResponse,
   MessageToolbar,
 } from '../../ui/ai-elements/message.tsx';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../../ui/ai-elements/reasoning.tsx';
 import { Shimmer } from '../../ui/ai-elements/shimmer.tsx';
 import {
   Source,
@@ -113,7 +108,7 @@ function CallStatus({
   );
 }
 
-function ToolActivity({
+function AgentActivity({
   steps,
   tools,
   live,
@@ -124,7 +119,10 @@ function ToolActivity({
 }) {
   const { infrastructure, wakes, phases } = turnActivity(tools);
   if (!tools.length && !steps.length) return null;
-  const complete = tools.filter((call) => call.state === 'complete').length;
+  const models = steps.filter((step) => step.startsWith('Model: '));
+  const updates = [
+    ...new Set(steps.filter((step) => !step.startsWith('Model: '))),
+  ];
   const hasFailures = tools.some((call) => call.state === 'error');
   return (
     <Trace className="w-full">
@@ -132,165 +130,172 @@ function ToolActivity({
         <TraceCollapsibleTrigger className="w-full">
           <TraceLine status={live ? 'running' : undefined} className="w-full">
             <TraceIcon>
-              <ListTree aria-hidden="true" />
+              <Brain aria-hidden="true" />
             </TraceIcon>
-            <TraceTitle>
-              {tools.length ? 'Tool activity' : 'Turn details'}
-            </TraceTitle>
-            {tools.length > 0 && (
-              <TraceDescription>
-                {complete} of {tools.length} done
-              </TraceDescription>
-            )}
+            <TraceTitle>Agent activity</TraceTitle>
             <CallStatus calls={tools} live={live} />
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-2">
-          <StepSummary steps={steps} />
-          {(
-            [
-              ['Infrastructure', infrastructure],
-              ['Wake timer', wakes],
-            ] as const
-          ).map(
-            ([title, calls]) =>
-              calls.length > 0 && (
-                <section key={title} aria-label={title} className="w-full">
-                  {calls.map((call) => (
-                    <Checkpoint key={call.id}>
-                      <CheckpointIcon>
-                        {title === 'Wake timer' ? (
-                          <Clock aria-hidden="true" className="size-3.5" />
-                        ) : (
-                          <Server aria-hidden="true" className="size-3.5" />
-                        )}
-                      </CheckpointIcon>
-                      <span className="font-medium text-foreground">
-                        {title}
-                      </span>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {title === 'Wake timer'
-                          ? 'Follow-up request'
-                          : checkpointText(call.title)}
-                      </span>
-                      <CallStatus calls={[call]} live={live} />
-                    </Checkpoint>
-                  ))}
-                </section>
-              ),
-          )}
-          {phases.map(({ label, calls }) => (
-            <section
-              key={calls[0]?.id}
-              aria-label={label}
-              className="flex flex-col gap-1"
+          {updates.length > 0 && (
+            <ul
+              aria-label="Progress updates"
+              className="space-y-1 text-sm text-foreground"
             >
-              <h3 className="relative text-sm font-medium text-foreground">
-                <span className="absolute -left-6 top-0.5 flex size-4 items-center justify-center bg-background text-muted-foreground">
-                  {label === 'Search' ? (
-                    <Search aria-hidden="true" className="size-3.5" />
-                  ) : (
-                    <Terminal aria-hidden="true" className="size-3.5" />
+              {updates.map((update) => (
+                <li key={update}>{update}</li>
+              ))}
+            </ul>
+          )}
+          {(tools.length > 0 || models.length > 0) && (
+            <TraceCollapsible>
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon>
+                    <ListTree aria-hidden="true" />
+                  </TraceIcon>
+                  <TraceTitle>
+                    {tools.length ? 'Tool details' : 'Model details'}
+                  </TraceTitle>
+                  {tools.length > 0 && (
+                    <TraceDescription>
+                      {tools.length} {tools.length === 1 ? 'call' : 'calls'}
+                    </TraceDescription>
                   )}
-                </span>
-                {label}
-              </h3>
-              <ul
-                className={
-                  label === 'Search' ? 'flex flex-wrap gap-1.5' : 'space-y-1'
-                }
-              >
-                {calls.map((call) => (
-                  <li
-                    key={call.id}
-                    className={
-                      label === 'Search'
-                        ? 'min-w-0 max-w-full rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs'
-                        : 'min-w-0 font-mono text-xs'
-                    }
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent className="flex flex-col gap-2">
+                {models.length > 0 && (
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {models.join(' → ').replaceAll(' → Model: ', ' → ')}
+                  </p>
+                )}
+                {(
+                  [
+                    ['Infrastructure', infrastructure],
+                    ['Wake timer', wakes],
+                  ] as const
+                ).map(
+                  ([title, calls]) =>
+                    calls.length > 0 && (
+                      <section
+                        key={title}
+                        aria-label={title}
+                        className="w-full"
+                      >
+                        {calls.map((call) => (
+                          <Checkpoint key={call.id}>
+                            <CheckpointIcon>
+                              {title === 'Wake timer' ? (
+                                <Clock
+                                  aria-hidden="true"
+                                  className="size-3.5"
+                                />
+                              ) : (
+                                <Server
+                                  aria-hidden="true"
+                                  className="size-3.5"
+                                />
+                              )}
+                            </CheckpointIcon>
+                            <span className="font-medium text-foreground">
+                              {title}
+                            </span>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                              {title === 'Wake timer'
+                                ? 'Follow-up request'
+                                : checkpointText(call.title)}
+                            </span>
+                            <CallStatus calls={[call]} live={live} />
+                          </Checkpoint>
+                        ))}
+                      </section>
+                    ),
+                )}
+                {phases.map(({ label, calls }) => (
+                  <section
+                    key={calls[0]?.id}
+                    aria-label={label}
+                    className="flex flex-col gap-1"
                   >
-                    <span className="inline-flex items-baseline gap-2">
-                      {call.state === 'complete' ? (
-                        <Check
-                          aria-hidden="true"
-                          className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
-                        />
-                      ) : call.state === 'error' && call.diagnostic ? (
-                        <CircleAlert
-                          aria-hidden="true"
-                          className="size-3 shrink-0 text-destructive"
-                        />
-                      ) : (
-                        <CircleDot
-                          aria-hidden="true"
+                    <h3 className="relative text-sm font-medium text-foreground">
+                      <span className="absolute -left-6 top-0.5 flex size-4 items-center justify-center bg-background text-muted-foreground">
+                        {label === 'Search' ? (
+                          <Search aria-hidden="true" className="size-3.5" />
+                        ) : (
+                          <Terminal aria-hidden="true" className="size-3.5" />
+                        )}
+                      </span>
+                      {label}
+                    </h3>
+                    <ul
+                      className={
+                        label === 'Search'
+                          ? 'flex flex-wrap gap-1.5'
+                          : 'space-y-1'
+                      }
+                    >
+                      {calls.map((call) => (
+                        <li
+                          key={call.id}
                           className={
-                            call.state === 'error'
-                              ? 'size-3 shrink-0 text-muted-foreground'
-                              : 'size-3 shrink-0 text-amber-600 dark:text-amber-400'
+                            label === 'Search'
+                              ? 'min-w-0 max-w-full rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs'
+                              : 'min-w-0 font-mono text-xs'
                           }
-                        />
-                      )}
-                      <span className="sr-only">
-                        {call.state === 'in_progress'
-                          ? live
-                            ? 'Running'
-                            : 'Unfinished'
-                          : call.state === 'error' && !call.diagnostic
-                            ? 'Outcome unknown'
-                            : call.state}
-                        :
-                      </span>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {call.title}
-                      </span>
-                      {call.state === 'error' && !call.diagnostic && (
-                        <span aria-hidden="true">Outcome unknown</span>
-                      )}
-                    </span>
-                    {call.state === 'error' && call.diagnostic && (
-                      <StackTrace trace={call.diagnostic} />
-                    )}
-                  </li>
+                        >
+                          <span className="inline-flex items-baseline gap-2">
+                            {call.state === 'complete' ? (
+                              <Check
+                                aria-hidden="true"
+                                className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
+                              />
+                            ) : call.state === 'error' && call.diagnostic ? (
+                              <CircleAlert
+                                aria-hidden="true"
+                                className="size-3 shrink-0 text-destructive"
+                              />
+                            ) : (
+                              <CircleDot
+                                aria-hidden="true"
+                                className={
+                                  call.state === 'error'
+                                    ? 'size-3 shrink-0 text-muted-foreground'
+                                    : 'size-3 shrink-0 text-amber-600 dark:text-amber-400'
+                                }
+                              />
+                            )}
+                            <span className="sr-only">
+                              {call.state === 'in_progress'
+                                ? live
+                                  ? 'Running'
+                                  : 'Unfinished'
+                                : call.state === 'error' && !call.diagnostic
+                                  ? 'Outcome unknown'
+                                  : call.state}
+                              :
+                            </span>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                              {call.title}
+                            </span>
+                            {call.state === 'error' && !call.diagnostic && (
+                              <span aria-hidden="true">Outcome unknown</span>
+                            )}
+                          </span>
+                          {call.state === 'error' && call.diagnostic && (
+                            <StackTrace trace={call.diagnostic} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
-            </section>
-          ))}
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
-  );
-}
-
-function StepSummary({ steps }: { readonly steps: readonly string[] }) {
-  const models = steps.filter((s) => s.startsWith('Model: '));
-  const detail = steps.filter((s) => !s.startsWith('Model: '));
-
-  if (models.length === 0 && detail.length === 0) return null;
-
-  return (
-    <div className="mt-1 flex w-full flex-col gap-1.5">
-      {models.length > 0 && (
-        <p className="font-mono text-xs text-muted-foreground">
-          {models.join(' → ').replaceAll(' → Model: ', ' → ')}
-        </p>
-      )}
-      {detail.length === 1 && (
-        <p className="font-mono text-xs text-muted-foreground">{detail[0]}</p>
-      )}
-      {detail.length > 1 && (
-        <Reasoning>
-          <ReasoningTrigger
-            label={`${detail.at(-1)} (${detail.length} steps)`}
-          />
-          <ReasoningContent>
-            {detail
-              .slice(0, -1)
-              .map((step, index) => `${index + 1}. ${step}`)
-              .join('\n')}
-          </ReasoningContent>
-        </Reasoning>
-      )}
-    </div>
   );
 }
 
@@ -485,7 +490,13 @@ function AssistantTurn({
 }) {
   return (
     <AIMessage from="assistant" className="max-w-3xl flex-col">
-      <ToolActivity tools={tools} steps={steps} live={status !== null} />
+      <AgentActivity
+        tools={tools}
+        steps={steps.filter(
+          (step) => !text.trimStart().startsWith(step.trim()),
+        )}
+        live={status !== null}
+      />
       {outcome === 'failed' ? (
         <Confirmation variant="destructive">
           <ConfirmationTitle>This turn failed</ConfirmationTitle>
@@ -555,23 +566,22 @@ function AssistantTurn({
 function NoticeRow({ message }: { readonly message: Message }) {
   const section = lifecycleSection(message.text);
   if (section === 'Wake timer') {
-    const { summary, detail, resumed } = wakeCopy(message.text);
+    const { summary, detail } = wakeCopy(message.text);
+    const label = (
+      <span className="inline-flex items-center gap-1.5">
+        <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+        <span>{summary}</span>
+      </span>
+    );
     return (
       <Checkpoint>
-        <CheckpointIcon>
-          {resumed ? (
-            <Brain aria-hidden="true" className="size-3.5" />
-          ) : (
-            <Clock aria-hidden="true" className="size-3.5" />
-          )}
-        </CheckpointIcon>
         {detail ? (
           <details className="min-w-0 [overflow-wrap:anywhere]">
-            <summary className="cursor-pointer">{summary}</summary>
+            <summary className="cursor-pointer">{label}</summary>
             <p className="mt-1 whitespace-pre-line text-left">{detail}</p>
           </details>
         ) : (
-          summary
+          label
         )}
       </Checkpoint>
     );
