@@ -642,6 +642,27 @@ test('collapses phase history into one trace and only shows transcript JSON on r
   expect(render(true)).toContain('agent.toolcall');
 });
 
+test('anchors user turns and wraps long notices', () => {
+  const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        messages: [
+          { ...base, role: 'user', id: 'u', text: 'hi', outcome: null },
+          { ...base, role: 'assistant', id: 'a', text: 'yo', outcome: null },
+          { ...base, role: 'notice', id: 'n', text: 'a long wake notice', outcome: null },
+        ],
+      }}
+    />,
+  );
+  expect(markup).toContain('data-scroll-anchor="true"');
+  expect(markup).toContain('data-scroll-anchor="false"');
+  expect(markup).toContain('[overflow-wrap:anywhere]');
+});
+
 test('combines a failed turn and its diagnostic into one retry confirmation', () => {
   const base = { author: 'mate', tools: [], steps: [], createdAt: '' };
   const markup = renderToStaticMarkup(

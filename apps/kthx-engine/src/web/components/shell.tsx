@@ -689,8 +689,10 @@ export function AppShell({
     .filter(Boolean)
     .join(' · ');
 
+  const isChat = path === '/mate' || path.startsWith('/mate/');
+
   return (
-    <SidebarProvider>
+    <SidebarProvider className={isChat ? 'h-dvh overflow-hidden' : undefined}>
       <Sidebar>
         <AppSidebarContents
           path={path}
@@ -708,7 +710,7 @@ export function AppShell({
         />
       </Sidebar>
 
-      <SidebarInset>
+      <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
         <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
