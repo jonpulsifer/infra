@@ -114,6 +114,7 @@ export type Transcript = {
   saying: string;
   tool: string | null;
   peers?: CallPeer[];
+  voice?: string;
   voiceLabel?: string;
 };
 
@@ -130,7 +131,7 @@ export function transcribe(
 ): Transcript {
   switch (message.type) {
     case 'voice':
-      return { ...current, voiceLabel: message.label };
+      return { ...current, voice: message.voice, voiceLabel: message.label };
     case 'heard':
       return {
         ...current,

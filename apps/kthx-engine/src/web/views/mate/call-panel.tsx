@@ -80,13 +80,26 @@ export function CallPanel({
           <OptionSelector
             label="Voice"
             value={voice ?? ''}
+            className={
+              state === 'live'
+                ? 'border-status-live/50 text-foreground'
+                : undefined
+            }
             icon={
               <Mic
                 aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
+                className={
+                  state === 'live'
+                    ? 'size-3.5 text-status-live'
+                    : 'size-3.5 text-muted-foreground'
+                }
               />
             }
-            options={voices!.map((v) => ({ value: v.id, label: v.label }))}
+            options={voices!.map((v) => ({
+              value: v.id,
+              label: v.label,
+              meta: v.id === voice ? 'active' : undefined,
+            }))}
             onValueChange={onVoiceChange}
             align="end"
           />

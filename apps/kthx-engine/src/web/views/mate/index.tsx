@@ -24,6 +24,7 @@ import { PullMark } from '../../components/pull-mark.tsx';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
+import { usePoll } from '../../poll.ts';
 import {
   Conversation,
   ConversationContent,
@@ -50,6 +51,7 @@ import type {
   Artifact,
   ArtifactEvent,
   Attachment,
+  DiscordVoice,
   Me,
   PresenceState,
   SpaceId,
@@ -209,6 +211,10 @@ function MateWorkspace({
   const [sending, setSending] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [call, setCall] = useState<CallView | null>(null);
+  const [discordVoice, setDiscordVoice] = useState<DiscordVoice>({
+    inCall: false,
+    voice: null,
+  });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
@@ -231,6 +237,11 @@ function MateWorkspace({
   useEffect(() => {
     publishMateMe(me);
   }, [me]);
+
+  usePoll(async (signal) => {
+    const next = await api.discordVoice();
+    if (!signal.aborted) setDiscordVoice(next);
+  }, 15_000);
 
   useEffect(() => {
     if (initialSpace === 'ops' || initialSpace === 'household') {
@@ -378,12 +389,29 @@ function MateWorkspace({
   const efforts = me.modelEfforts?.[selectedModel] ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : '';
 
-  const selectedVoice = me.voices?.some(({ id }) => id === voice)
+  const localVoice = me.voices?.some(({ id }) => id === voice)
     ? voice
     : (me.defaultVoice ?? '');
+  const callVoice =
+    call?.transcript.voice &&
+    me.voices?.some(({ id }) => id === call.transcript.voice)
+      ? call.transcript.voice
+      : null;
+  const discordVoiceOption =
+    discordVoice.inCall && discordVoice.voice
+      ? (me.voices?.find(({ id }) => id === discordVoice.voice) ?? null)
+      : null;
+  const selectedVoice = call
+    ? (callVoice ?? localVoice)
+    : (discordVoiceOption?.id ?? localVoice);
+  const voiceLocked = !call && discordVoiceOption !== null;
   const voiceOptions = [
     ...(me.defaultVoice ? [] : [{ value: '', label: 'Default voice' }]),
-    ...(me.voices?.map((v) => ({ value: v.id, label: v.label })) ?? []),
+    ...(me.voices?.map((v) => ({
+      value: v.id,
+      label: v.label,
+      meta: v.id === selectedVoice ? 'active' : undefined,
+    })) ?? []),
   ];
 
   const handleVoiceChange = useCallback((next: string) => {
@@ -569,6 +597,27 @@ function MateWorkspace({
   return (
     <div className="relative flex h-[calc(100dvh-3rem)] min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
+        {discordVoice.inCall && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-secondary/70 px-4 py-2 text-xs"
+          >
+            <Dot pulse className="text-status-live" />
+            <Headphones
+              aria-hidden="true"
+              className="size-3.5 text-muted-foreground"
+            />
+            <span className="font-medium text-foreground">
+              Rowbutt is in a Discord voice call
+            </span>
+            {discordVoiceOption && (
+              <span className="font-mono text-[11px] text-muted-foreground">
+                · {discordVoiceOption.label}
+              </span>
+            )}
+          </div>
+        )}
         {current ? (
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/60 px-4 py-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -610,10 +659,21 @@ function MateWorkspace({
                 <OptionSelector
                   label="Voice"
                   value={selectedVoice}
+                  disabled={voiceLocked}
+                  className={
+                    voiceLocked
+                      ? 'border-status-live/50 text-foreground'
+                      : undefined
+                  }
                   icon={
                     <Mic
                       aria-hidden="true"
-                      className="size-3.5 text-muted-foreground"
+                      className={cn(
+                        'size-3.5',
+                        voiceLocked
+                          ? 'text-status-live'
+                          : 'text-muted-foreground',
+                      )}
                     />
                   }
                   options={voiceOptions}
@@ -868,10 +928,21 @@ function MateWorkspace({
                           <OptionSelector
                             label="Voice"
                             value={selectedVoice}
+                            disabled={voiceLocked}
+                            className={
+                              voiceLocked
+                                ? 'border-status-live/50 text-foreground'
+                                : undefined
+                            }
                             icon={
                               <Mic
                                 aria-hidden="true"
-                                className="size-3.5 text-muted-foreground"
+                                className={cn(
+                                  'size-3.5',
+                                  voiceLocked
+                                    ? 'text-status-live'
+                                    : 'text-muted-foreground',
+                                )}
                               />
                             }
                             options={voiceOptions}

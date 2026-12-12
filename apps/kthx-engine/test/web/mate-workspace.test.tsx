@@ -175,6 +175,16 @@ describe('mate voice protocol and PCM DSP', () => {
       expect(next.heard).toBe('hello');
       expect(next.heardFinal).toBe(true);
     }
+
+    const switched = transcribe(emptyTranscript, {
+      type: 'voice',
+      voice: 'spuds',
+      label: 'Spuds Oxley',
+    });
+    expect(switched).toMatchObject({
+      voice: 'spuds',
+      voiceLabel: 'Spuds Oxley',
+    });
   });
 
   test('resamples, frames 20ms PCM buffers, and decodes S16LE', () => {
@@ -481,6 +491,75 @@ describe('MateScreen mounted interactions', () => {
     expect(findByAria(host, 'Profile')).not.toBeNull();
     expect(findByAria(host, 'Model')).not.toBeNull();
     expect(findByAria(host, 'Space')).not.toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  test('marks the live Discord voice and shows the call banner', async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/mate/me') {
+        return Response.json({
+          person: {
+            id: 'jon',
+            name: 'Jon',
+            profile: 'operator',
+            voice: true,
+            admin: true,
+          },
+          profiles: ['operator'],
+          voices: [
+            { id: 'pvc', label: 'PVC' },
+            { id: 'spuds', label: 'Spuds Oxley' },
+          ],
+          defaultVoice: 'pvc',
+        });
+      }
+      if (url === '/api/mate/discord/voice') {
+        return Response.json({ inCall: true, voice: 'spuds' });
+      }
+      if (url === '/api/mate/threads') return Response.json({ threads: [] });
+      return Response.json({});
+    }) as typeof fetch;
+
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+
+    await act(async () => {
+      root.render(
+        <MateScreen
+          principal={{ id: 'jon', displayName: 'Jon', role: 'admin' }}
+          threadId={null}
+          onNavigate={() => undefined}
+        />,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(host.textContent).toContain('Rowbutt is in a Discord voice call');
+    expect(host.textContent).toContain('Spuds Oxley');
+
+    const findByAria = (
+      node: typeof host,
+      label: string,
+    ): typeof host | null => {
+      if (node.getAttribute?.('aria-label') === label) return node;
+      for (const child of node.childNodes) {
+        const hit = findByAria(child as typeof host, label);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const voiceButton = findByAria(host, 'Voice');
+    expect(voiceButton).not.toBeNull();
+    expect(voiceButton?.getAttribute('class')).toContain(
+      'border-status-live/50',
+    );
 
     await act(async () => {
       root.unmount();

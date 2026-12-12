@@ -99,6 +99,7 @@ describe('the talk socket', () => {
       heardFinal: true,
       saying: 'Which room?',
       tool: null,
+      voice: 'spuds',
       voiceLabel: 'Spuds Oxley',
     });
     expect(transcribe(t, { type: 'hush' }).saying).toBe('');
