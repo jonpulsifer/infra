@@ -48,7 +48,7 @@
     "@radix-ui/react-tooltip": "1.4.2",
     "@repo/typescript-config": "workspace:*",
     "@shadcn/react": "0.3.1",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.4.3",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "bun-plugin-tailwind": "0.1.2",

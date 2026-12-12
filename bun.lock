@@ -23,7 +23,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -42,7 +42,7 @@
         "@react-router/dev": "8.5.3",
         "@tailwindcss/postcss": "4.3.5",
         "@tailwindcss/vite": "4.3.5",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "@types/node": "26.6.11",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
@@ -63,7 +63,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -103,7 +103,7 @@
         "@radix-ui/react-tooltip": "1.4.2",
         "@repo/typescript-config": "workspace:*",
         "@shadcn/react": "0.3.1",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
         "bun-plugin-tailwind": "0.1.2",
@@ -151,7 +151,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -169,7 +169,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -256,7 +256,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -291,7 +291,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -309,7 +309,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -317,7 +317,7 @@
       "name": "@repo/charts",
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -332,7 +332,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -350,7 +350,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -359,7 +359,7 @@
       "version": "0.1.0",
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -371,7 +371,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -383,7 +383,7 @@
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typescript": "7.0.2",
       },
     },
@@ -397,7 +397,7 @@
       "devDependencies": {
         "@earendil-works/pi-ai": "1.6.0",
         "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.4.3",
         "typebox": "1.4.8",
         "typescript": "7.0.2",
       },
@@ -1440,7 +1440,7 @@
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.10.5", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA=="],
 
-    "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
+    "@types/bun": ["@types/bun@1.4.3", "", { "dependencies": { "bun-types": "1.4.3" } }, "sha512-N67Pqy8JXbAY/j0tNraS3V5mubGvc6rrrNDmDCtZLlFzccbUJPDb0tvgUBC5q4m8ybkP93Jcn1QB+RYQ6PvBhw=="],
 
     "@types/d3-array": ["@types/d3-array@3.2.2", "", {}, "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw=="],
 
@@ -1722,7 +1722,7 @@
 
     "bun-plugin-tailwind": ["bun-plugin-tailwind@0.1.2", "", { "peerDependencies": { "bun": ">=1.0.0" } }, "sha512-41jNC1tZRSK3s1o7pTNrLuQG8kL/0vR/JgiTmZAJ1eHwe0w5j6HFPKeqEk0WAD13jfrUC7+ULuewFBBCoADPpg=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.4.3", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-tinRJNGOmUN+tEAsn2y2e942n9JHRHR42iUYzDH75NmhJqVBokGSQkkfSFdNWwsANIdrK6ACH9t01M452YyTwg=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 
