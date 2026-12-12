@@ -51,7 +51,7 @@ async function runTool(
   args: Record<string, unknown>,
 ): Promise<ToolExecutionResult> {
   const res = await tool.execute(args as never, {} as never, {} as never);
-  if ('sleep' in res || 'wait' in res) {
+  if (res.kind !== undefined) {
     throw new Error('unexpected ToolPark');
   }
   return res;
