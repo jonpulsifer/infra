@@ -5,7 +5,6 @@ import { Eyebrow } from '../../ui/card.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
-import { IdentitySettings } from '../auth/settings.tsx';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
@@ -101,7 +100,7 @@ export function SettingsScreen({
   const admin = principal === undefined || isAdminPrincipal(principal);
   const visibleSections = admin
     ? SECTIONS
-    : SECTIONS.filter((item) => item.id === 'mate' || item.id === 'identity');
+    : SECTIONS.filter((item) => item.id === 'mate');
   const requested = path.replace(/^\/settings\/?/, '').split('/')[0] ?? '';
   const allowed = visibleSections.some((item) => item.id === requested);
   const section: SettingsSection = allowed
@@ -120,11 +119,8 @@ export function SettingsScreen({
         <ConnectionsSettings onNavigate={onNavigate} />
       ) : section === 'mate' ? (
         <MateSettingsPanel principal={principal} onNavigate={onNavigate} />
-      ) : section === 'identity' ? (
-        <div className="flex flex-col gap-6">
-          <IdentitySettings />
-          {admin ? <AgentTokens /> : null}
-        </div>
+      ) : section === 'identity' && admin ? (
+        <AgentTokens />
       ) : section === 'installation' && admin ? (
         <InstallationSettings />
       ) : section === 'notifications' && admin ? (

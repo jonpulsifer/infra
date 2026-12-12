@@ -129,7 +129,10 @@ export function paletteItems(
 ): readonly PaletteItem[] {
   const verbs = isAdmin
     ? VERBS
-    : VERBS.filter((item) => item.id !== 'go:/apps/new');
+    : VERBS.filter(
+        (item) =>
+          item.path !== '/apps/new' && item.path !== '/settings/identity',
+      );
   if (catalogue === null) return verbs;
   return [
     ...verbs,

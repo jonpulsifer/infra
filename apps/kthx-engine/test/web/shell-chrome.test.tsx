@@ -156,7 +156,7 @@ describe('the shell names where it goes', () => {
       });
 
       const content = dom.document.body.textContent;
-      expect(content).toContain('Identity and passkeys');
+      expect(content).toContain('Agent tokens');
       expect(content).toContain('Sign out');
       expect(navigated).toEqual([]);
       expect(signedOut).toBe(0);
@@ -444,6 +444,17 @@ describe('the palette searches what the installation has', () => {
 
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((item) => item.group === 'Go to')).toBe(true);
+  });
+
+  test('offers Identity settings only to admins', () => {
+    expect(
+      paletteItems(null).some((item) => item.path === '/settings/identity'),
+    ).toBe(true);
+    expect(
+      paletteItems(null, false).some(
+        (item) => item.path === '/settings/identity',
+      ),
+    ).toBe(false);
   });
 
   test('loaded rows become entries', () => {

@@ -217,16 +217,17 @@ describe('mate voice protocol and PCM DSP', () => {
 });
 
 describe('role gating in SettingsScreen and CallPanel rendering', () => {
-  test('hides admin sections for member principals while keeping Crew & Identity', () => {
+  test('keeps only Chat settings for member principals, including from an Identity bookmark', () => {
     const memberMarkup = renderToStaticMarkup(
       <SettingsScreen
         principal={{ id: 'm1', displayName: 'Sarah', role: 'member' }}
-        path="/settings/connections"
+        path="/settings/identity"
         onNavigate={() => undefined}
       />,
     );
     expect(memberMarkup).toContain('>Chat<');
-    expect(memberMarkup).toContain('>Identity<');
+    expect(memberMarkup).not.toContain('>Identity<');
+    expect(memberMarkup).not.toContain('Agent tokens');
     expect(memberMarkup).not.toContain('>Connections<');
     expect(memberMarkup).not.toContain('>Installation<');
     expect(memberMarkup).not.toContain('>Danger zone<');
@@ -234,13 +235,15 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
     const adminMarkup = renderToStaticMarkup(
       <SettingsScreen
         principal={{ id: 'a1', displayName: 'Jon', role: 'admin' }}
-        path="/settings/connections"
+        path="/settings/identity"
         onNavigate={() => undefined}
       />,
     );
     expect(adminMarkup).toContain('>Connections<');
     expect(adminMarkup).toContain('>Chat<');
     expect(adminMarkup).toContain('>Installation<');
+    expect(adminMarkup).toContain('Agent tokens');
+    expect(adminMarkup).not.toContain('Operator credentials');
   });
 
   test('renders CallPanel transcript state and live voice switcher in kthx aesthetic', () => {
