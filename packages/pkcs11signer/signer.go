@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eclipse-keypont/crypto11"
+	"github.com/eclipse-keypont/crypto11/v2"
 )
 
 const (
