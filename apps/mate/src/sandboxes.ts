@@ -74,6 +74,7 @@ export const CHANNEL_LABEL = 'lolwtf.ca/channel';
 export const SURFACE_LABEL = 'lolwtf.ca/surface';
 export const GUILD_LABEL = 'lolwtf.ca/guild';
 const EXECUTOR = String(PROTOCOL_VERSION);
+const LANE_LABEL = 'lolwtf.ca/turn-lane';
 export const TURN_ANNOTATION = 'lolwtf.ca/turn-started';
 
 export const SPARE_SWEEP_MS = 5 * 60_000;
@@ -242,7 +243,18 @@ export function sandboxLabels(
   guildId: string,
   profile: Profile,
 ): Record<string, string> {
-  return { ...workerLabels(guildId, profile), ...threadLabels(thread) };
+  return {
+    ...workerLabels(guildId, profile),
+    ...threadLabels(thread),
+    [LANE_LABEL]: laneOf(profile),
+  };
+}
+
+function claimLane(labels: Record<string, string>) {
+  const lane = labels[LANE_LABEL];
+  return lane === 'interactive' || lane === 'automation'
+    ? lane
+    : laneOf(PROFILES.get(labels[PROFILE_LABEL] ?? '') ?? defaultProfile());
 }
 
 function threadOf(labels: Record<string, string>): ThreadRef | null {
@@ -533,10 +545,7 @@ export class KubeExecutor implements Executor {
         name: claim.metadata.name,
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
       });
-      this.slots.register(
-        key,
-        laneOf(PROFILES.get(labels[PROFILE_LABEL] ?? '') ?? defaultProfile()),
-      );
+      this.slots.register(key, claimLane(labels));
     }
     return interrupted;
   }
@@ -803,7 +812,8 @@ export class KubeExecutor implements Executor {
     }
     const fits =
       labels[EXECUTOR_LABEL] === EXECUTOR &&
-      (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id;
+      (labels[PROFILE_LABEL] ?? DEFAULT_PROFILE) === profile.id &&
+      claimLane(labels) === laneOf(profile);
     if (fits) return claim;
     this.deps.log.warn('dropped a claim made for another executor or profile', {
       claim: name,

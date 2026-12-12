@@ -719,12 +719,6 @@ export class WebApi {
       if (id && run && method === 'POST')
         return json(await automations.run(person, id), 202);
     }
-    const triggerMatch =
-      /^\/api\/admin\/automation\/(custodian|dreams)\/run$/.exec(pathname);
-    if (triggerMatch && method === 'POST' && admin.triggerAutomation) {
-      const job = triggerMatch[1] as 'custodian' | 'dreams';
-      return json(await admin.triggerAutomation(job), 202);
-    }
     return failed(404, 'no such route');
   }
 
@@ -828,12 +822,13 @@ export class WebApi {
   ): ThreadAccess | null {
     const isOwner = row.person === person.id;
     const vis = row.visibility ?? 'private';
-    const isAutomation =
-      row.profile === 'custodian' || row.profile === 'dreamer';
+    const legacyRun =
+      !row.automationId &&
+      (row.profile === 'custodian' || row.profile === 'dreamer');
     if (
       !isOwner &&
       !membership &&
-      !isAutomation &&
+      !legacyRun &&
       vis !== 'household' &&
       vis !== 'space'
     ) {

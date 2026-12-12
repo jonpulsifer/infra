@@ -141,8 +141,6 @@ describe('limits and super-admin resolution', () => {
       {
         voiceTranscripts: false,
         voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: true,
-        dreamsEnabled: true,
         dreamMemory: '',
         chatgptPausedUntil: null,
         maxTurnsPerThread: 2,
@@ -270,8 +268,6 @@ describe('limits and super-admin resolution', () => {
       {
         voiceTranscripts: false,
         voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: true,
-        dreamsEnabled: true,
         dreamMemory: '',
         chatgptPausedUntil: null,
         maxTurnsPerThread: 2,
@@ -417,8 +413,6 @@ describe('web admin limits API (in-memory store)', () => {
       {
         voiceTranscripts: false,
         voicePrompt: DEFAULT_VOICE_PERSONA,
-        custodianEnabled: true,
-        dreamsEnabled: true,
         dreamMemory: '',
         chatgptPausedUntil: null,
         maxTurnsPerThread: 30,
@@ -475,8 +469,6 @@ describe('web admin limits API (in-memory store)', () => {
         transcripts: false,
       }),
       setVoiceTranscripts: () => {},
-      custodianChannel: () => 'web',
-      dreamsChannel: () => 'web',
     });
     const api = new WebApi({
       threads,

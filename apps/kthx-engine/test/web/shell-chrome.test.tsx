@@ -559,18 +559,13 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
   const writes: unknown[] = [];
   let reads = 0;
   let automationReads = 0;
-  const schedule = {
-    configured: true,
+  const automation = {
+    id: 'schedule-id',
+    title: 'Weekly summary',
+    prompt: 'Summarize the notes.',
+    profile: 'investigator',
     enabled: true,
-    surface: 'web',
-    schedule: 'Daily at 18:00 America/Halifax',
-    canTrigger: true,
-  };
-  const overview = {
-    automation: {
-      custodian: schedule,
-      dreams: { ...schedule, schedule: 'Nightly at 03:00 America/Halifax' },
-    },
+    schedule: { time: '18:00', timezone: 'America/Halifax', weekday: 1 },
   };
   let admin = true;
   globalThis.fetch = (async (input, init) => {
@@ -581,22 +576,17 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
         return Response.json({ threads: [web] });
       case '/api/mate/threads?scope=external':
         return Response.json({ threads: [slack] });
-      case '/api/mate/admin/overview':
+      case '/api/mate/admin/automations':
         automationReads++;
         return admin
-          ? Response.json(overview)
+          ? Response.json({
+              automations: [automation],
+              profiles: ['investigator'],
+            })
           : Response.json({ error: 'forbidden' }, { status: 403 });
-      case '/api/mate/admin/settings':
-        writes.push([init?.method, JSON.parse(String(init?.body))]);
-        return Response.json({
-          automation: {
-            ...overview.automation,
-            custodian: { ...schedule, enabled: false },
-          },
-        });
-      case '/api/mate/admin/automation/dreams/run':
+      case '/api/mate/admin/automations/schedule-id/run':
         writes.push(init?.method);
-        return Response.json({ started: true, threadId: 'dream:id' });
+        return Response.json({ started: true, threadId: 'scheduled:id' });
       case '/api/mate/admin/sandboxes':
         reads++;
         return admin
@@ -688,8 +678,8 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
     expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
     expect(titleOf('/mate/automations')).toContain('Automations');
     expect(crumbsFor('/mate/automations').at(-1)?.label).toBe('Automations');
-    expect(host.textContent).toContain('Daily at 18:00 America/Halifax');
-    expect(host.textContent).toContain('Nightly at 03:00 America/Halifax');
+    expect(host.textContent).toContain('Every Monday at 18:00 America/Halifax');
+    expect(host.textContent).not.toContain('Built-in schedules');
     const runs = find('Recent automation runs')!;
     expect(runs.textContent).toContain('Old automation');
     expect(runs.textContent).not.toContain('Slack deploy');
@@ -697,18 +687,9 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
       click(findNodes(runs, (node) => node.tagName === 'BUTTON')[0]!),
     );
     expect(navigated.at(-1)).toBe('/mate/old');
-    const toggle = () => reactProps(find('Enable Custodian')!);
-    expect(toggle().checked).toBe(true);
-    await act(async () => {
-      (toggle().onChange as (event: unknown) => void)({
-        target: { checked: false },
-      });
-    });
-    expect(toggle().checked).toBe(false);
-    expect(writes).toEqual([['PATCH', { custodianEnabled: false }]]);
-    await act(async () => click(find('Run Nightly Dreams now')!));
+    await act(async () => click(find('Run Weekly summary now')!));
     expect(writes.at(-1)).toBe('POST');
-    expect(navigated.at(-1)).toBe('/mate/dream%3Aid');
+    expect(navigated.at(-1)).toBe('/mate/scheduled%3Aid');
 
     const beforeMember = automationReads;
     await act(async () => render('/mate/automations', MEMBER));
@@ -725,7 +706,7 @@ test('opens full sessions, Automations and Workspace workers from the rail', asy
     expect(host.textContent).not.toContain('mate-private');
     await act(async () => render('/mate/automations'));
     expect(find('Automations')).toBeUndefined();
-    expect(find('Enable Custodian')).toBeUndefined();
+    expect(find('Run Weekly summary now')).toBeUndefined();
     expect(host.textContent).toContain('Crew admin access required');
   } finally {
     await act(async () => root.unmount());

@@ -1,21 +1,10 @@
-import {
-  Bot,
-  ChevronRight,
-  ExternalLink,
-  Hash,
-  PinOff,
-  Sparkles,
-} from 'lucide-react';
+import { Bot, ExternalLink, Hash, PinOff, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePoll } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../../ui/collapsible.tsx';
+import { isAutomationThread } from '../mate/lib/admin.ts';
 import { api } from '../mate/lib/api.ts';
 import { askMateHref } from '../mate/lib/links.ts';
 import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
@@ -177,9 +166,6 @@ export function HomeOpsSection({
 }) {
   const [pinError, setPinError] = useState(false);
   const [opsError, setOpsError] = useState(false);
-  const [runMessage, setRunMessage] = useState('');
-  const [starting, setStarting] = useState(false);
-  const [report, setReport] = useState('');
   const [pinned, setPinned] = useState<Artifact[]>(() =>
     pinnedArtifacts ? [...pinnedArtifacts] : [],
   );
@@ -218,53 +204,14 @@ export function HomeOpsSection({
     [opsThreads],
   );
 
-  const custodian = threads.find((t) => t.profile === 'custodian');
-  const dream = threads.find((t) => t.profile === 'dreamer');
-  const active = threads.filter(
-    (t) => t.state === 'running' || t.state === 'queued',
-  );
-  const opsFeed = [
-    ...new Set([custodian, dream, ...active].filter((t): t is Thread => !!t)),
-  ];
-
-  useEffect(() => {
-    setReport('');
-    if (!custodian) return;
-    let cancelled = false;
-    void api
-      .messages(custodian.id)
-      .then(({ messages }) => {
-        const answer = [...messages]
-          .reverse()
-          .find((m) => m.role === 'assistant' && m.text)?.text;
-        if (!cancelled && answer) setReport(answer);
-      })
-      .catch(() => {
-        if (!cancelled) setReport('The latest report could not be loaded.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [custodian?.id, custodian?.updatedAt]);
-
-  async function runCustodian() {
-    setStarting(true);
-    try {
-      const result = await api.triggerAutomation('custodian');
-      if (result.threadId)
-        onNavigate(`/mate/${encodeURIComponent(result.threadId)}`);
-      else
-        setRunMessage(
-          result.started
-            ? 'Custodian started.'
-            : 'Custodian is already running.',
-        );
-    } catch {
-      setRunMessage('Could not start Custodian.');
-    } finally {
-      setStarting(false);
-    }
-  }
+  const opsFeed = threads
+    .filter(
+      (thread) =>
+        thread.state === 'running' ||
+        thread.state === 'queued' ||
+        Boolean(thread.automationId),
+    )
+    .slice(0, 6);
 
   return (
     <div className="flex flex-col gap-6">
@@ -351,7 +298,7 @@ export function HomeOpsSection({
               Agentic Ops
             </h2>
             <p className="text-xs text-muted-foreground">
-              Latest Custodian and Nightly Dream runs, and active conversations.
+              Recent scheduled runs and active conversations.
             </p>
           </div>
           <Button
@@ -369,34 +316,16 @@ export function HomeOpsSection({
           <Button
             variant="outline"
             className="self-start"
-            disabled={starting}
-            onClick={() => void runCustodian()}
+            onClick={() => onNavigate('/mate/automations')}
           >
-            Run Custodian
+            Automations
           </Button>
-        )}
-        {runMessage && <p role="status">{runMessage}</p>}
-        {report && (
-          <Collapsible className="rounded-lg border border-border bg-card px-3.5 py-2.5">
-            <CollapsibleTrigger className="flex w-full items-center gap-2 text-left text-xs font-medium text-foreground [&[data-state=open]_svg]:rotate-90">
-              <ChevronRight
-                aria-hidden="true"
-                className="size-3.5 text-muted-foreground transition-transform"
-              />
-              <span>Latest Custodian report and action items</span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
-              <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-                {report}
-              </p>
-            </CollapsibleContent>
-          </Collapsible>
         )}
         {opsError ? (
           <p role="alert">Crew activity could not be loaded.</p>
         ) : opsFeed.length === 0 ? (
           <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-            No active Crew threads, Custodian checks, or Nightly Dream runs yet.
+            No active conversations or scheduled runs yet.
           </div>
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -412,11 +341,7 @@ export function HomeOpsSection({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
                     <Bot aria-hidden="true" className="size-3.5 text-primary" />
-                    {thread.profile === 'dreamer'
-                      ? 'Nightly Dream'
-                      : thread.profile === 'custodian'
-                        ? 'Daily Custodian'
-                        : thread.profile}{' '}
+                    {isAutomationThread(thread) ? 'Automation' : thread.profile}{' '}
                     · {thread.state}
                   </span>
                   <div className="flex items-center gap-1.5">

@@ -44,9 +44,7 @@ export interface Config {
   readonly sshKeyFile: string | null;
   readonly talosconfigFile: string | null;
   readonly slack: SlackConfig | null;
-  readonly custodianChannel: string | null;
   readonly responderChannel: string | null;
-  readonly dreamsChannel: 'web' | null;
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
   readonly kthxSites?: KthxSitesConfig | null;
@@ -608,16 +606,6 @@ function slackChannel(env: Env, key: string): string | null {
   return channel;
 }
 
-function jobDestination(env: Env, key: string): string | null {
-  const channel = env[key]?.trim() || null;
-  if (!channel) return null;
-  if (channel === 'web') return 'web';
-  if (!SLACK_ID.test(channel) || !slack(env)?.allowedChannelIds.has(channel)) {
-    throw new ConfigError(`${key} must be web or an allowed Slack channel`);
-  }
-  return channel;
-}
-
 export function readVoiceConfig(env: Env): VoiceConfig {
   const hash = env.MATE_SPEECH_ENGINE_KEY_SHA256?.trim().toLowerCase() || null;
   if (hash !== null && !/^[0-9a-f]{64}$/.test(hash)) {
@@ -811,12 +799,7 @@ function readKthxSitesConfig(env: Env): KthxSitesConfig | null {
 
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
-  const custodianChannel = jobDestination(env, 'MATE_CUSTODIAN_CHANNEL');
   const responderChannel = slackChannel(env, 'MATE_RESPONDER_CHANNEL');
-  const dreamsChannel = env.MATE_DREAMS_CHANNEL?.trim() || null;
-  if (dreamsChannel !== null && dreamsChannel !== 'web') {
-    throw new ConfigError('MATE_DREAMS_CHANNEL must be web or unset');
-  }
   const sandbox = readSandboxConfig(env);
   return {
     token: required(env, 'DISCORD_TOKEN'),
@@ -844,9 +827,7 @@ export function readConfig(env: Env): Config {
     sshKeyFile: env.MATE_SSH_KEY_FILE?.trim() || null,
     talosconfigFile: env.MATE_TALOSCONFIG_FILE?.trim() || null,
     slack: slack(env),
-    custodianChannel,
     responderChannel,
-    dreamsChannel,
     alertmanagerTokenFile: text(
       env,
       'MATE_ALERTMANAGER_TOKEN_FILE',

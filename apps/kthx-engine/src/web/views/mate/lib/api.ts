@@ -153,12 +153,6 @@ export const api = {
       `/api/mate/admin/automations/${encodeURIComponent(id)}/run`,
       { method: 'POST' },
     ),
-  triggerAutomation: (job: 'custodian' | 'dreams') =>
-    call<{ started: boolean; threadId?: string }>(
-      `/api/mate/admin/automation/${job}/run`,
-      { method: 'POST' },
-    ),
-
   threads: async (scope?: 'web' | 'external'): Promise<Thread[]> => {
     const threads =
       (

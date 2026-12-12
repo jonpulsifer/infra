@@ -195,12 +195,3 @@ export function isAdmin(
   }
   return true;
 }
-
-export function primaryAdmin(
-  people: People,
-  owners?: AdminOwners,
-): PersonEntry | null {
-  return (
-    people.list().find((person) => isAdmin(person, people, owners)) ?? null
-  );
-}

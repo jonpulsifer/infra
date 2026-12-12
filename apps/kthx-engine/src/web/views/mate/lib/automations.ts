@@ -20,19 +20,19 @@ export function describeSchedule({
   return `${weekday === null ? 'Daily' : `Every ${WEEKDAYS[weekday]}`} at ${time} ${timezone}`;
 }
 
-export function useAutomations() {
+export function useAutomations(enabled: boolean) {
   const [catalogue, setCatalogue] = useState<AutomationCatalogue | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Error | null>(null);
   const load = useCallback(async () => {
-    setError('');
+    setError(null);
     try {
       setCatalogue(await api.automations());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err : new Error(String(err)));
     }
   }, []);
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (enabled) void load();
+  }, [enabled, load]);
   return { catalogue, error, load };
 }

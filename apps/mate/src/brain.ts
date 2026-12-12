@@ -1371,9 +1371,7 @@ export class PiBrain implements Brain {
             ownerLogin:
               (row.person ? personLogin?.(row.person) : undefined) ??
               'kthx-deployer',
-            isOperator:
-              profile.profile.id === 'operator' ||
-              profile.profile.id === 'custodian',
+            isOperator: profile.profile.id === 'operator',
             publicZone: kthxPublicZone ?? 'kthx.dev',
             client: kthxSites,
             artifacts,

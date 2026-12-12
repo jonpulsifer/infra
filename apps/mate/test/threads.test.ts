@@ -203,6 +203,14 @@ class RecordingWakes {
   }
 }
 
+const job: Profile = {
+  ...(PROFILES.get('operator') as Profile),
+  id: 'test-job',
+  mode: 'job',
+  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: 10 },
+};
+const withJob = new Map([...PROFILES, [job.id, job]]);
+
 function build(opts: BuildOptions = {}) {
   const brain =
     opts.brain ??
@@ -226,7 +234,7 @@ function build(opts: BuildOptions = {}) {
     runGraceMs: 100,
     metrics,
     commands: opts.commands,
-    profiles: opts.profiles,
+    profiles: opts.profiles ?? withJob,
     wakes: opts.wakes,
   });
   return { threads, brain, store };
@@ -286,13 +294,13 @@ const daily: ThreadRef = {
 };
 
 const testAuto: Profile = {
-  ...(PROFILES.get('custodian') as Profile),
+  ...job,
   id: 'test-auto',
   mode: 'automation',
   budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: 5 },
 };
 const withAuto: ReadonlyMap<string, Profile> = new Map([
-  ...PROFILES,
+  ...withJob,
   [testAuto.id, testAuto],
 ]);
 
@@ -323,14 +331,14 @@ describe('trusted starts', () => {
     const { threads, store } = build({ channels: [slack] });
     const start = (profile: string, asker = OWNER) =>
       threads.start({ ref: daily, profile, asker, text: 'check' });
-    await expect(start('custodian', STRANGER)).rejects.toThrow('authorized');
+    await expect(start('test-job', STRANGER)).rejects.toThrow('authorized');
     await expect(start('nope')).rejects.toThrow('not nope');
     await expect(start('operator')).rejects.toThrow('not operator');
     await expect(start('investigator')).rejects.toThrow('not investigator');
     await expect(
       threads.start({
         ref: { ...daily, chat: OTHER_CHANNEL },
-        profile: 'custodian',
+        profile: 'test-job',
         asker: OWNER,
         text: 'check',
       }),
@@ -348,26 +356,26 @@ describe('trusted starts', () => {
     expect(
       await threads.start({
         ref: daily,
-        profile: 'custodian',
+        profile: 'test-job',
         asker: OWNER,
         text: 'check',
       }),
     ).toBe(true);
     await clock.advance(5_000);
     expect(await store.get(threadKey(daily))).toMatchObject({
-      profile: 'custodian',
+      profile: 'test-job',
       turns: 1,
     });
     expect(slack.linesIn('daily-root')).toEqual([assignmentPost('check')]);
     expect(brain.prompts).toEqual(['check']);
     expect(slack.answerIn('daily-root')).toBe('all green ');
     expect(slack.askers).toEqual([OWNER]);
-    expect(metrics.startedBy).toEqual([{ profile: 'custodian', mode: 'job' }]);
+    expect(metrics.startedBy).toEqual([{ profile: 'test-job', mode: 'job' }]);
 
     expect(
       await threads.start({
         ref: daily,
-        profile: 'custodian',
+        profile: 'test-job',
         asker: OWNER,
         text: 'check',
       }),
@@ -429,12 +437,12 @@ describe('trusted starts', () => {
     const { threads, store, brain } = build({ channels: [slack] });
     const day = new Date(clock.now()).toISOString().slice(0, 10);
     for (let i = 0; i < 10; i += 1) {
-      await store.claimTurn('custodian', day, 10);
+      await store.claimTurn('test-job', day, 10);
     }
     const start = () =>
       threads.start({
         ref: daily,
-        profile: 'custodian',
+        profile: 'test-job',
         asker: OWNER,
         text: 'check',
       });
@@ -442,7 +450,7 @@ describe('trusted starts', () => {
     await clock.advance(5_000);
     expect(await start()).toBe(false);
     await clock.advance(5_000);
-    const spent = `${DAY_SPENT} 10 custodian turns is spent — it resets at 00:00 UTC`;
+    const spent = `${DAY_SPENT} 10 test-job turns is spent — it resets at 00:00 UTC`;
     expect(slack.linesIn('daily-root')).toEqual([
       assignmentPost('check'),
       spent,
@@ -462,7 +470,7 @@ describe('trusted starts', () => {
     const start = () =>
       threads.start({
         ref: daily,
-        profile: 'custodian',
+        profile: 'test-job',
         asker: OWNER,
         text: 'check',
       });
@@ -481,7 +489,7 @@ describe('trusted starts', () => {
   test('a job restored before its first turn says so, and a reply runs it under its profile', async () => {
     const slack = slackChannel();
     const before = build({ channels: [slack] });
-    await before.store.open(daily, 'custodian');
+    await before.store.open(daily, 'test-job');
     slack.say('daily-root', assignmentPost('check'), ME, 'mate', true);
 
     const { threads, brain } = rebuild(before, {
@@ -505,7 +513,7 @@ describe('trusted starts', () => {
     expect(brain.prompts[0]).toContain('assignment: check');
     expect(brain.prompts[0]).not.toContain('you: 📋');
     expect(brain.prompts[0]?.endsWith('go on')).toBe(true);
-    expect(metrics.startedBy).toEqual([{ profile: 'custodian', mode: 'job' }]);
+    expect(metrics.startedBy).toEqual([{ profile: 'test-job', mode: 'job' }]);
     expect(slack.linesIn('daily-root').filter((l) => l === UNRUN)).toHaveLength(
       1,
     );
@@ -520,7 +528,7 @@ describe('trusted starts', () => {
       const start = (ref: ThreadRef) =>
         before.threads.start({
           ref,
-          profile: 'custodian',
+          profile: 'test-job',
           asker: OWNER,
           text: 'check',
         });
@@ -553,14 +561,14 @@ describe('trusted starts', () => {
     });
     await before.threads.start({
       ref: daily,
-      profile: 'custodian',
+      profile: 'test-job',
       asker: OWNER,
       text: 'check',
     });
     await clock.advance(5_000);
     expect(await before.store.get(threadKey(daily))).toMatchObject({
       state: 'closed',
-      profile: 'custodian',
+      profile: 'test-job',
     });
 
     const { threads, brain, store } = rebuild(before, { channels: [slack] });
@@ -571,15 +579,15 @@ describe('trusted starts', () => {
     await clock.advance(5_000);
     expect(brain.prompts).toEqual(['check', 'fix 2']);
     expect(metrics.startedBy).toEqual([
-      { profile: 'custodian', mode: 'job' },
-      { profile: 'custodian', mode: 'job' },
+      { profile: 'test-job', mode: 'job' },
+      { profile: 'test-job', mode: 'job' },
     ]);
     expect(brain.released.map((r) => r.reason)).toEqual([
       'finished',
       'finished',
     ]);
     expect(await store.get(threadKey(daily))).toMatchObject({
-      profile: 'custodian',
+      profile: 'test-job',
       state: 'closed',
       turns: 2,
     });
@@ -594,7 +602,7 @@ describe('trusted starts', () => {
     });
     await threads.start({
       ref: daily,
-      profile: 'custodian',
+      profile: 'test-job',
       asker: OWNER,
       text: 'check',
     });
@@ -612,7 +620,7 @@ describe('trusted starts', () => {
     });
     expect(brain.prompts).toHaveLength(2);
     expect(metrics.startedBy.map((s) => s.profile)).toEqual([
-      'custodian',
+      'test-job',
       'operator',
     ]);
     expect(
@@ -706,7 +714,7 @@ describe('profiles in chat', () => {
     },
   );
 
-  test.each(['nope', 'custodian'])(
+  test.each(['nope', 'test-job'])(
     '+%s opens a thread only to refuse it, and archives it',
     async (id) => {
       const { threads, store, brain } = build({ script: streaming('ok') });
@@ -751,7 +759,7 @@ describe('profiles in chat', () => {
       threads.adopt(ref(id));
       return id;
     };
-    await threads.onMessage(mention('+custodian x'));
+    await threads.onMessage(mention('+test-job x'));
     await settle();
     const threadId = discord.threads[0]!.id;
     expect(threads.stateOf(key(threadId))).toBeUndefined();
@@ -784,7 +792,7 @@ describe('profiles in chat', () => {
     expect(brain.prompts).toHaveLength(1);
   });
 
-  test.each(['custodian', 'nope'])(
+  test.each(['test-job', 'nope'])(
     '+%s in a known thread whose row is not loaded writes no row',
     async (id) => {
       const { threads, store, brain } = build({ script: streaming('ok') });
@@ -1033,7 +1041,7 @@ describe('modes', () => {
     const job = discordRef('job-1', CHANNEL);
     await threads.start({
       ref: job,
-      profile: 'custodian',
+      profile: 'test-job',
       asker: OWNER,
       text: 'check',
     });

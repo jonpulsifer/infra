@@ -22,7 +22,6 @@ import {
   aborting,
   alive,
   begin,
-  CUSTODIAN,
   cleanUp,
   FakeApp,
   GUILD,
@@ -33,6 +32,7 @@ import {
   RecordingExecutorInstruments,
   type Rig,
   rig,
+  SCHEDULED_OPERATOR,
   THIRD_THREAD,
   THREAD,
   until,
@@ -599,7 +599,7 @@ describe('the lanes', () => {
     s.register('owner');
     await clock.advance(2 * PREEMPT_IDLE_MS);
     let served = false;
-    const taken = s.take('custodian', { lane: 'automation' }).then(() => {
+    const taken = s.take('scheduled', { lane: 'automation' }).then(() => {
       served = true;
     });
     await settle();
@@ -611,13 +611,13 @@ describe('the lanes', () => {
 
     s.release('owner');
     await taken;
-    expect(s.holds('custodian')).toBe(true);
+    expect(s.holds('scheduled')).toBe(true);
     expect(metrics.waitersBy).toEqual({ interactive: 0, automation: 0 });
   });
 
   test('an interactive waiter goes ahead of an automation one, and may preempt an idle automation holder', async () => {
     const { slots: s, clock, metrics, evicted } = slots(1);
-    s.register('custodian', 'automation');
+    s.register('scheduled', 'automation');
     const auto: number[] = [];
     const owner: number[] = [];
     let ownerServed = false;
@@ -638,7 +638,7 @@ describe('the lanes', () => {
     await clock.advance(PREEMPT_IDLE_MS);
     await ownerTake;
     expect(ownerServed).toBe(true);
-    expect(evicted).toEqual(['custodian']);
+    expect(evicted).toEqual(['scheduled']);
     expect(s.holds('owner')).toBe(true);
     expect(s.holds('responder')).toBe(false);
     expect(metrics.waitersBy).toEqual({ interactive: 0, automation: 1 });
@@ -650,12 +650,12 @@ describe('the lanes', () => {
   test('an interactive waiter evicts an idle interactive holder, never a busy automation one', async () => {
     const { slots: s, clock, evicted } = slots(2);
     s.register('owner');
-    s.register('custodian', 'automation');
-    const done = s.use('custodian');
+    s.register('scheduled', 'automation');
+    const done = s.use('scheduled');
     await clock.advance(PREEMPT_IDLE_MS);
     await s.take('other-owner');
     expect(evicted).toEqual(['owner']);
-    expect(s.holds('custodian')).toBe(true);
+    expect(s.holds('scheduled')).toBe(true);
     done?.();
   });
 
@@ -684,9 +684,9 @@ describe('the lanes', () => {
       const { slots: s, clock, evicted, open } = gated();
       s.register('owner');
       await clock.advance(2 * PREEMPT_IDLE_MS);
-      let custodianServed = false;
-      const custodian = s.take('custodian', { lane: 'automation' }).then(() => {
-        custodianServed = true;
+      let scheduledServed = false;
+      const scheduled = s.take('scheduled', { lane: 'automation' }).then(() => {
+        scheduledServed = true;
       });
       await settle();
       expect(evicted).toEqual([]);
@@ -700,35 +700,35 @@ describe('the lanes', () => {
       open();
       await settle();
       expect(s.holds('owner')).toBe(true);
-      expect(s.holds('custodian')).toBe(false);
-      expect(custodianServed).toBe(false);
+      expect(s.holds('scheduled')).toBe(false);
+      expect(scheduledServed).toBe(false);
       expect(clock.pendingTimers).toBe(0);
 
       s.release('owner');
-      await custodian;
-      expect(s.holds('custodian')).toBe(true);
+      await scheduled;
+      expect(s.holds('scheduled')).toBe(true);
     });
 
     test('completes for that waiter while it stays, ahead of an automation waiter', async () => {
       const { slots: s, clock, evicted, open } = gated();
       s.register('owner');
       await clock.advance(2 * PREEMPT_IDLE_MS);
-      void s.take('custodian', { lane: 'automation' });
+      void s.take('scheduled', { lane: 'automation' });
       const other = s.take('other-owner');
       await settle();
       open();
       await other;
       expect(evicted).toEqual(['owner']);
       expect(s.holds('other-owner')).toBe(true);
-      expect(s.holds('custodian')).toBe(false);
+      expect(s.holds('scheduled')).toBe(false);
     });
   });
 
   test('an interactive waiter waits behind a busy automation holder, and is served when it goes', async () => {
     const { slots: s, clock, metrics, evicted } = slots(2);
-    s.register('custodian', 'automation');
+    s.register('scheduled', 'automation');
     s.register('owner');
-    const custodianDone = s.use('custodian');
+    const scheduledDone = s.use('scheduled');
     const ownerDone = s.use('owner');
     let served = false;
     const taken = s.take('other-owner').then(() => {
@@ -739,15 +739,15 @@ describe('the lanes', () => {
     expect(evicted).toEqual([]);
     expect(metrics.waitersBy).toEqual({ interactive: 1, automation: 0 });
 
-    custodianDone?.();
-    s.release('custodian');
+    scheduledDone?.();
+    s.release('scheduled');
     await taken;
     expect(s.holds('other-owner')).toBe(true);
     expect(evicted).toEqual([]);
     ownerDone?.();
   });
 
-  test("a custodian thread waits for an owner's idle sandbox to go, and never takes it", async () => {
+  test("a scheduled thread waits for an owner's idle sandbox to go, and never takes it", async () => {
     const clock = new FakeClock();
     const r = rig({ deps: { capacity: () => 1, clock } });
     const ownerHooks = new Hooks();
@@ -757,22 +757,22 @@ describe('the lanes', () => {
     owner.end();
     await clock.advance(PREEMPT_IDLE_MS);
 
-    const custodian = begin(
-      r.executor.thread(OTHER_THREAD, new Hooks(), CUSTODIAN),
+    const scheduled = begin(
+      r.executor.thread(OTHER_THREAD, new Hooks(), SCHEDULED_OPERATOR),
     );
-    const call = custodian.env.exists('.', C);
+    const call = scheduled.env.exists('.', C);
     await until(() => r.metrics.waitersBy.automation === 1);
     expect(r.metrics.waiters).toBe(0);
     await clock.advance(2 * PREEMPT_IDLE_MS);
     await Bun.sleep(50);
     expect(ownerHooks.gone).toEqual([]);
-    expect(custodian.kinds()).toEqual(['waiting']);
+    expect(scheduled.kinds()).toEqual(['waiting']);
 
     await r.executor.release(THREAD, 'quiet');
     expect((await call).ok).toBe(true);
     expect(r.metrics.waitersBy.automation).toBe(0);
-    await custodian.lease.finish();
-    custodian.end();
+    await scheduled.lease.finish();
+    scheduled.end();
   });
 });
 

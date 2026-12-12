@@ -4,35 +4,26 @@ import { Card, CardContent } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
 import { api } from './lib/api.ts';
-import { useAutomations, WEEKDAYS } from './lib/automations.ts';
-import type { AutomationInput, ScheduledAutomation } from './lib/types.ts';
+import { WEEKDAYS } from './lib/automations.ts';
+import type {
+  AutomationCatalogue,
+  AutomationInput,
+  ScheduledAutomation,
+} from './lib/types.ts';
 
 const FIELD = 'grid gap-1.5 text-sm font-medium';
 const CONTROL =
   'rounded-lg border border-input bg-background px-2.5 py-1.5 font-normal focus-visible:outline focus-visible:outline-primary';
 
 export function AutomationEditor({
+  catalogue,
   id,
   onNavigate,
 }: {
+  readonly catalogue: AutomationCatalogue;
   readonly id?: string;
   readonly onNavigate: (path: string) => void;
 }) {
-  const { catalogue, error, load } = useAutomations();
-  if (error)
-    return (
-      <ErrorState
-        title="Could not load automations"
-        message={error}
-        onRetry={() => void load()}
-      />
-    );
-  if (!catalogue)
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading…
-      </p>
-    );
   const saved = catalogue.automations.find(
     (automation) => automation.id === id,
   );

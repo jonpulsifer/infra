@@ -254,32 +254,6 @@ describe('config from the environment', () => {
     ).toThrow('non-Slack id');
   });
 
-  test('the daily check is opt-in to an allowed Slack channel', () => {
-    const slack = {
-      ...minimal,
-      MATE_SLACK_BOT_TOKEN: 'xoxb',
-      MATE_SLACK_APP_TOKEN: 'xapp',
-      MATE_SLACK_TEAM_ID: 'TAR78LS82',
-      MATE_SLACK_ALLOWED_USER_IDS: 'UAR78LSKC',
-      MATE_SLACK_ALLOWED_CHANNEL_IDS: 'C062BS4GADR',
-    };
-    expect(readConfig(minimal).custodianChannel).toBeNull();
-    expect(
-      readConfig({ ...minimal, MATE_CUSTODIAN_CHANNEL: 'web' })
-        .custodianChannel,
-    ).toBe('web');
-    expect(
-      readConfig({ ...slack, MATE_CUSTODIAN_CHANNEL: 'C062BS4GADR' })
-        .custodianChannel,
-    ).toBe('C062BS4GADR');
-    expect(() =>
-      readConfig({ ...slack, MATE_CUSTODIAN_CHANNEL: 'COTHER' }),
-    ).toThrow('web or an allowed Slack channel');
-    expect(() =>
-      readConfig({ ...minimal, MATE_CUSTODIAN_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('web or an allowed Slack channel');
-  });
-
   test('needs a harness image and takes the sandbox defaults', () => {
     expect(() =>
       readConfig({ ...minimal, MATE_SANDBOX_IMAGE_FILE: ' ' }),
@@ -754,16 +728,6 @@ describe('the alert responder', () => {
     expect(() =>
       readConfig({ ...minimal, MATE_RESPONDER_CHANNEL: 'C062BS4GADR' }),
     ).toThrow('allowed Slack channel');
-  });
-
-  test('dreams are opt-in and web-only', () => {
-    expect(readConfig(minimal).dreamsChannel).toBeNull();
-    expect(
-      readConfig({ ...minimal, MATE_DREAMS_CHANNEL: 'web' }).dreamsChannel,
-    ).toBe('web');
-    expect(() =>
-      readConfig({ ...slack, MATE_DREAMS_CHANNEL: 'C062BS4GADR' }),
-    ).toThrow('MATE_DREAMS_CHANNEL must be web or unset');
   });
 
   test('leetify is optional and validates MATE_LEETIFY_API as https when enabled', () => {

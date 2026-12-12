@@ -383,7 +383,6 @@ describe('each profile', () => {
     const { all } = await load(REPO);
     expect(Object.keys(all).sort()).toEqual([
       'builder',
-      'custodian',
       'default',
       'dreamer',
       'investigator',
@@ -415,7 +414,6 @@ describe('each profile', () => {
     expect(investigator).toBe(operator);
     expect(investigator).toStartWith(REPO_HEADING);
     expect(investigator).toContain('<available_skills>');
-    expect(all.custodian).toEqual(all.operator as SystemPrompts);
   });
 
   test('reads the latest shared memory without rebuilding the profile', async () => {
@@ -472,7 +470,7 @@ describe('each profile', () => {
         prompt.indexOf(REPO_HEADING),
       );
     const full = await load(REPO);
-    for (const id of ['operator', 'custodian']) {
+    for (const id of ['operator']) {
       const text = overrides(full.all[id]?.slack ?? '');
       for (const claim of [
         'merge pull requests',
@@ -490,7 +488,7 @@ describe('each profile', () => {
       vault: false,
       kube: { admin: false, reader: true },
     });
-    for (const id of ['operator', 'custodian']) {
+    for (const id of ['operator']) {
       for (const [, prompt] of each(bare.all[id] as SystemPrompts)) {
         const text = overrides(prompt);
         expect(text).toContain('never run `tofu apply`');
@@ -567,7 +565,7 @@ describe('brainProfiles', () => {
       expect(profiles.get(id)?.model.id).toBe('deepseek-v4.1-flash');
       expect(profiles.get(id)?.thinking).toBe('low');
     }
-    for (const id of ['investigator', 'responder', 'custodian', 'dreamer']) {
+    for (const id of ['investigator', 'responder', 'dreamer']) {
       expect(profiles.get(id)?.model).toBe(made.model);
       expect(profiles.get(id)?.profile).toBe(PROFILES.get(id));
     }
@@ -584,7 +582,6 @@ describe('brainProfiles', () => {
     expect(investigator?.prompts.slack).toBe('investigator on Slack');
     expect(investigator?.turnTimeoutMs).toBe(1_200_000);
     expect(profiles.get('operator')?.turnTimeoutMs).toBe(2_700_000);
-    expect(profiles.get('custodian')?.turnTimeoutMs).toBe(2_700_000);
   });
 
   test("a profile's own model resolves from the catalog", () => {
