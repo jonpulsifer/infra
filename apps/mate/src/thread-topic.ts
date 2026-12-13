@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Api, Model, Models } from '@earendil-works/pi-ai';
 import type { Log } from './log.ts';
 import { redact } from './redact.ts';
@@ -22,9 +23,15 @@ export function topicModel(
   models: Pick<Models, 'completeSimple'>,
   candidates: readonly Model<Api>[],
 ) {
-  return async (lines: readonly string[]): Promise<ThreadTopic> => {
+  return async (
+    lines: readonly string[],
+    key: string,
+  ): Promise<ThreadTopic> => {
+    const sessionId = `topic-${createHash('sha256').update(key).digest('hex')}`;
     for (const model of candidates) {
-      const topic = await generateTopic(models, model, lines).catch(() => null);
+      const topic = await generateTopic(models, model, lines, sessionId).catch(
+        () => null,
+      );
       if (topic) return topic;
     }
     throw new Error('no topic model returned a usable topic');
@@ -35,6 +42,7 @@ async function generateTopic(
   models: Pick<Models, 'completeSimple'>,
   model: Model<Api>,
   lines: readonly string[],
+  sessionId: string,
 ): Promise<ThreadTopic> {
   const answer = await models.completeSimple(
     model,
@@ -50,6 +58,7 @@ async function generateTopic(
       ],
     },
     {
+      sessionId,
       maxTokens: 120,
       timeoutMs: TIMEOUT_MS,
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -82,6 +91,7 @@ export class ThreadTopics {
     private readonly rows: Pick<ThreadStore, 'setTopic'>,
     private readonly generate: (
       lines: readonly string[],
+      key: string,
     ) => Promise<ThreadTopic>,
     private readonly log: Log,
     private readonly now: () => number = Date.now,
@@ -103,7 +113,7 @@ export class ThreadTopics {
           ),
         ].slice(0, 4);
         if (lines.length === 0) return;
-        await this.rows.setTopic(key, await this.generate(lines));
+        await this.rows.setTopic(key, await this.generate(lines, key));
       })
       .catch(() => {
         this.retryAt = this.now() + BACKOFF_MS;

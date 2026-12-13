@@ -26,7 +26,8 @@ test('coalesces concurrent reads and saves one topic from bounded clean excerpts
   const seen: (readonly string[])[] = [];
   const topics = new ThreadTopics(
     { setTopic: async (key, value) => saved.resolve({ key, value }) },
-    async (lines) => {
+    async (lines, key) => {
+      expect(key).toBe('slack:C1:1.1');
       seen.push(lines);
       return topic;
     },
@@ -99,9 +100,43 @@ test.each(['valid', 'malformed', 'unavailable'])(
       },
       [flash, luna],
     );
-    expect(await generate(['Investigate DNS'])).toEqual(topic);
+    expect(await generate(['Investigate DNS'], 'web:thread')).toEqual(topic);
     expect(calls).toEqual(
       primary === 'valid' ? ['opencode-go'] : ['opencode-go', 'openai-codex'],
     );
   },
 );
+
+test('sends a stable, distinct OpenCode routing header per topic thread', async () => {
+  const headers: (string | null)[] = [];
+  using server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      headers.push(request.headers.get('x-opencode-session'));
+      return new Response(null, { status: 400 });
+    },
+  });
+  const models = createModels({
+    authContext: {
+      env: async () => 'test-key',
+      fileExists: async () => false,
+    },
+  });
+  for (const provider of defaultProviders()) models.setProvider(provider);
+  const flash = models.getModel('opencode-go', 'deepseek-v4.1-flash');
+  if (!flash) throw new Error('topic model missing from catalog');
+  const generate = topicModel(models, [
+    { ...flash, baseUrl: server.url.origin },
+  ]);
+  for (const key of ['web:first', 'web:first', 'web:second']) {
+    await expect(generate(['Investigate DNS'], key)).rejects.toThrow(
+      'no topic model returned a usable topic',
+    );
+  }
+  expect(headers).toHaveLength(3);
+  expect(headers[0]).toMatch(/^topic-[0-9a-f]{64}$/);
+  expect(headers[1]).toBe(headers[0]);
+  expect(headers[2]).toMatch(/^topic-[0-9a-f]{64}$/);
+  expect(headers[2]).not.toBe(headers[0]);
+});
