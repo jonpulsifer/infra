@@ -19,6 +19,7 @@ export function ModelPicker({
   value,
   groups,
   threadModel,
+  activeModel,
   onPick,
   defaultModel,
   savingDefault,
@@ -28,6 +29,7 @@ export function ModelPicker({
   readonly value: string;
   readonly groups: readonly ModelGroup[];
   readonly threadModel?: string;
+  readonly activeModel?: string | null;
   readonly onPick: (model: string) => void;
   readonly defaultModel: string | null;
   readonly savingDefault: boolean;
@@ -37,6 +39,10 @@ export function ModelPicker({
   const picked = useRef(false);
   const listed = groups.some(({ models }) => models.includes(value));
   const name = modelName(value);
+  const inComposer = threadModel !== undefined;
+  const activeLabel = activeModel
+    ? `Running on ${modelName(activeModel)}`
+    : null;
   const choose = (model: string) => {
     picked.current = true;
     onPick(model);
@@ -44,9 +50,20 @@ export function ModelPicker({
 
   return (
     <ModelSelector modal={false}>
-      <ModelSelectorTrigger aria-label="Model" title={value || undefined}>
+      <ModelSelectorTrigger
+        aria-label={inComposer ? 'Model for the next reply' : 'Model'}
+        title={activeLabel ?? (value || undefined)}
+        variant={inComposer ? 'ghost' : 'outline'}
+        className={inComposer ? 'max-sm:h-11' : undefined}
+      >
         <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span className="max-w-36 truncate">{name || 'Model'}</span>
+        <span
+          className={
+            inComposer ? 'max-w-24 truncate sm:max-w-36' : 'max-w-36 truncate'
+          }
+        >
+          {name || 'Model'}
+        </span>
       </ModelSelectorTrigger>
       <ModelSelectorContent
         onCloseAutoFocus={(event) => {
@@ -62,6 +79,9 @@ export function ModelPicker({
             ? 'Model for this chat'
             : 'Model for the next reply'}
         </DropdownMenuLabel>
+        {activeLabel ? (
+          <DropdownMenuLabel>{activeLabel}</DropdownMenuLabel>
+        ) : null}
         {threadModel ? (
           <ModelSelectorItem
             selected={value === threadModel}

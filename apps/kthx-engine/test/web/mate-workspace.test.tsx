@@ -342,6 +342,7 @@ describe('MateScreen mounted interactions', () => {
             {
               id: 't1',
               title: 'Cluster check',
+              model: 'gpt-5',
               profile: 'operator',
               state: 'running',
               updatedAt: new Date().toISOString(),
@@ -403,10 +404,16 @@ describe('MateScreen mounted interactions', () => {
       return null;
     };
 
-    const modelBtn = findByAria(host, 'Model');
-    expect(modelBtn).not.toBeNull();
+    const modelBtn = findByAria(host, 'Model for the next reply');
+    expect(modelBtn?.getAttribute('data-slot')).toBe('model-selector-trigger');
     expect(modelBtn?.getAttribute('disabled')).toBeNull();
-    expect(host.textContent).toContain('Picker sets the next reply');
+    expect(modelBtn?.textContent).toContain('gpt-5');
+    const controlGroup = modelBtn?.parentNode as typeof host;
+    expect(findByAria(controlGroup, 'Ask Crew')).not.toBeNull();
+    expect(findByAria(controlGroup, 'Post human note')).not.toBeNull();
+    expect(controlGroup.parentNode?.parentNode?.getAttribute('data-slot')).toBe(
+      'prompt-input-footer',
+    );
 
     const stopBtn = findByAria(host, 'Stop');
     expect(stopBtn).not.toBeNull();
