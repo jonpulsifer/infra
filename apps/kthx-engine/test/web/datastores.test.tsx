@@ -12,7 +12,12 @@ import {
   DatastoreInspector,
 } from '../../src/web/views/operations/datastore-actions.tsx';
 import { DatastoreDetail } from '../../src/web/views/operations/datastore-detail.tsx';
-import { DatastoreLedger } from '../../src/web/views/operations/datastores.tsx';
+import {
+  DatastoreLedger,
+  DatastoresScreen,
+  SiteDatabaseInspector,
+} from '../../src/web/views/operations/datastores.tsx';
+import { APP_ROWS, SITE_VIEW } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const store: DatastoreListItem = {
@@ -249,4 +254,155 @@ test('destruction requires an exact name and cancelling clears the confirmation'
     expect(calls).toEqual([store.id]);
     expect(node.textContent).toContain('Request refused');
   });
+});
+
+test('site databases have their own searchable lane and never count as attachable or attached', async () => {
+  const ok = async () => ({ ok: true }) as const;
+  await mounted(
+    <DatastoreLedger
+      inventory={{ ...APP_ROWS, next: null }}
+      datastores={[store, attached]}
+      vessels={[]}
+      onNavigate={() => {}}
+      onCreate={ok}
+      onAttach={ok}
+      onDetach={ok}
+      onDestroy={ok}
+    />,
+    async (node) => {
+      expect(button(node, 'All').textContent).toBe('All4');
+      expect(button(node, 'Sites').textContent).toBe('Sites2');
+      expect(node.textContent).toContain('Site databases');
+      expect(node.textContent).toContain('acme');
+      expect(node.textContent).not.toContain('blank');
+      for (const lane of ['Available', 'Attached']) {
+        expect(button(node, lane).textContent).toBe(`${lane}1`);
+        act(() => props(button(node, lane)).onClick());
+        expect(node.textContent).not.toContain('acme');
+      }
+      act(() => props(button(node, 'Sites')).onClick());
+      expect(node.textContent).not.toContain('primary');
+      expect(node.textContent).not.toContain('Attach app');
+      expect(node.textContent).toContain('pinned-demo');
+      change(node, 'ADA@');
+      expect(node.textContent).toContain('acme');
+      expect(node.textContent).not.toContain('pinned-demo');
+    },
+  );
+});
+
+test('a sites-only inventory pages past unprovisioned sites without opening any databases', async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const method = url.split('/').at(-1)!;
+    const { after } = JSON.parse(String(init.body));
+    calls.push(after ?? method);
+    const value =
+      method === 'listDatastores'
+        ? { datastores: [], vessels: [] }
+        : {
+            ...APP_ROWS,
+            rows: APP_ROWS.rows.filter(
+              (r) =>
+                r.kind === 'site' &&
+                (after ? r.site.provisioned : !r.site.provisioned),
+            ),
+            next: after ? null : 'blank',
+          };
+    return Response.json({ ok: true, value });
+  }) as typeof fetch;
+  try {
+    await mounted(<DatastoresScreen onNavigate={() => {}} />, async (node) => {
+      expect(node.textContent).not.toContain('No datastores yet');
+      expect(node.textContent).not.toContain('acme');
+      await act(async () => props(button(node, 'Load more sites')).onClick());
+      expect(node.textContent).toContain('acme');
+      expect(node.textContent).not.toContain('blank');
+      expect(node.textContent).not.toContain('Load more sites');
+      expect(calls).toEqual(['listDatastores', 'listAppRows', 'blank']);
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('site inspection checks provisioning before reading collections and never shows lifecycle controls', async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push(url.split('/').at(-1)!);
+    const body = JSON.parse(String(init.body));
+    if (url.endsWith('/getSite'))
+      return Response.json({
+        ok: true,
+        value: {
+          state: 'ok',
+          site: { ...SITE_VIEW, provisioned: body.name === 'acme' },
+        },
+      });
+    return Response.json(
+      body.collection
+        ? { items: [{ title: 'Dishes' }] }
+        : { collections: [{ name: 'tasks' }] },
+    );
+  }) as typeof fetch;
+  try {
+    for (const name of ['gone', 'acme'])
+      await mounted(
+        <Sheet>
+          <SiteDatabaseInspector
+            name={name}
+            onNavigate={(path) => calls.push(path)}
+          />
+        </Sheet>,
+        async (node) => {
+          if (name === 'gone') {
+            expect(node.textContent).toContain('no provisioned database');
+            expect(calls).toEqual(['getSite']);
+            return;
+          }
+          expect(node.textContent).toContain('1.2 MiB of 100 MiB');
+          expect(node.textContent).toContain('tasks');
+          expect(node.textContent).toContain('Dishes');
+          expect(node.textContent).not.toMatch(
+            /Attach app|Detach app|Destroy datastore|DATABASE_URL/,
+          );
+          act(() => props(button(node, 'Open site details')).onClick());
+          expect(calls).toEqual([
+            'getSite',
+            'getSite',
+            'query',
+            'query',
+            '/sites/acme',
+          ]);
+        },
+      );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('a site outage leaves app datastores and their attachment choices intact', () => {
+  const ok = async () => ({ ok: true }) as const;
+  const html = renderToStaticMarkup(
+    <DatastoreLedger
+      datastores={[store]}
+      vessels={[]}
+      inventory={{
+        rows: [{ kind: 'app', app: apps[0]!, key: apps[0]!.id }],
+        sites: { state: 'unreadable', reason: 'site service offline' },
+        next: null,
+      }}
+      onNavigate={() => {}}
+      onCreate={ok}
+      onAttach={ok}
+      onDetach={ok}
+      onDestroy={ok}
+    />,
+  );
+  expect(html).toContain('site service offline');
+  expect(html).toContain('primary');
+  expect(html).toContain('Attach app');
+  expect(html).not.toContain('No eligible apps');
 });

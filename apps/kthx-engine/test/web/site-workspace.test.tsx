@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { SiteView } from '../../src/commands/views.ts';
+import { ARTIFACT_IFRAME_SANDBOX } from '../../src/web/views/sites/preview.tsx';
 import { SiteDetail } from '../../src/web/views/sites/site.tsx';
 import { SITE_VIEW } from '../fixtures/scenarios.ts';
+import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
 const render = (site: SiteView = SITE_VIEW) =>
   renderToStaticMarkup(<SiteDetail site={site} onReload={() => undefined} />);
@@ -18,7 +22,7 @@ describe('the site workspace', () => {
     const markup = render();
     const flow = markup.slice(
       markup.indexOf('aria-label="Release flow"'),
-      markup.indexOf('Read from kthx'),
+      markup.indexOf('>Usage<'),
     );
     const text = words(flow);
     expect(text).toContain('Source Static files Artifact Bundle');
@@ -99,15 +103,152 @@ describe('the site workspace', () => {
     expect(text).toContain('AI tokens today 48,210 of 500,000');
   });
 
-  test('it writes nothing: the only controls open the site and reload', () => {
+  test('without a principal only reload and copy buttons appear', () => {
     const markup = render();
     const buttons = markup.match(/<button[^>]*>.*?<\/button>/g) ?? [];
-    const labels = buttons.map((button) => words(button).trim());
-    expect(labels).toEqual(['Reload']);
+    const labels = buttons.map(
+      (button) =>
+        button.match(/aria-label="([^"]+)"/)?.[1] ?? words(button).trim(),
+    );
+    expect(labels).toEqual([
+      'Copy site link',
+      'Reload',
+      ...SITE_VIEW.releases.map((r) => `Copy digest of release ${r.n}`),
+    ]);
     expect(words(markup)).not.toMatch(/\b(delete|roll ?back|claim|hold)\b/i);
   });
 
   test('no copy names the engine', () => {
     expect(render()).not.toMatch(/spindrift/i);
   });
+});
+
+test('a live bundle without release history is not an empty site', () => {
+  const markup = render({ ...SITE_VIEW, held: false, releases: [] });
+  expect(words(markup)).toContain('Published bundle');
+  expect(words(markup)).not.toContain('Nothing uploaded yet.');
+  expect(markup).not.toContain('Copy digest');
+});
+
+test('usage caps overages without losing the actual count or dividing by zero', () => {
+  const markup = render({
+    ...SITE_VIEW,
+    usage: { ...SITE_VIEW.usage, aiRequestsToday: 251 },
+    quotas: { ...SITE_VIEW.quotas, dbBytes: 0 },
+  });
+  expect(markup).toContain('aria-valuenow="100"');
+  expect(markup).toContain('aria-valuetext="251 of 200"');
+  expect(markup).not.toMatch(/NaN|Infinity/);
+  expect(words(markup)).toContain('Database 1.2 MiB of 0 B');
+});
+
+test('a site without a deployment has no preview tab', () => {
+  const markup = renderToStaticMarkup(
+    <SiteDetail
+      site={{ ...SITE_VIEW, held: false, release: null, releases: [] }}
+      principal={{ id: 'ada' }}
+      onNavigate={() => {}}
+    />,
+  );
+  expect(words(markup)).not.toContain('Preview');
+  expect(words(markup)).toContain('Graduate to Built App');
+});
+
+function nodes(node: FakeNode): FakeNode[] {
+  return [node, ...node.childNodes.flatMap(nodes)];
+}
+
+test('member tabs read real grants, defer the handoff and preserve the preview while inspecting code', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (path: string) => {
+    calls.push(path);
+    if (path.endsWith('/grants'))
+      return Response.json({
+        owner: SITE_VIEW.owner,
+        visibility: 'household',
+        items: [
+          {
+            subject: 'guest@example.org',
+            role: 'viewer',
+            grantedBy: SITE_VIEW.owner,
+          },
+        ],
+      });
+    if (path.endsWith('/handoff'))
+      return Response.json({ url: 'https://acme.sites.example/_kthx/handoff' });
+    if (path.endsWith('/files'))
+      return Response.json({
+        files: [
+          { path: 'index.html', size: 4, content: 'demo', encoding: 'utf8' },
+        ],
+      });
+    return new Response(null, { status: 403 });
+  }) as typeof fetch;
+  const tabs = () =>
+    nodes(host).filter((n) => n.getAttribute('role') === 'tab');
+  const frame = () => nodes(host).find((n) => n.tagName === 'IFRAME');
+  async function select(label: string) {
+    const tab = tabs().find((n) => n.textContent === label)!;
+    const key = Object.keys(tab).find((k) => k.startsWith('__reactProps$'))!;
+    await act(async () => {
+      Reflect.get(tab, key).onKeyDown({
+        key: 'Enter',
+        target: tab,
+        currentTarget: tab,
+      });
+    });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <SiteDetail
+          site={SITE_VIEW}
+          principal={{ id: 'ada' }}
+          isAdmin={false}
+          onNavigate={() => {}}
+        />,
+      ),
+    );
+    expect(tabs().map((n) => n.textContent)).toEqual([
+      'Overview',
+      'Preview',
+      'Code',
+      'Database',
+      'Uploads',
+      'Access',
+    ]);
+    expect(host.textContent).toContain('Ask Crew');
+    expect(host.textContent).not.toContain('Graduate to Built App');
+    await select('Access');
+    expect(host.textContent).toContain('guest@example.org');
+    expect(host.textContent).not.toContain('Grant access');
+    expect(host.textContent).not.toContain('Revoke');
+    expect(frame()).toBeUndefined();
+    expect(calls).toEqual(['/api/kthx-sites/acme/grants']);
+    await select('Preview');
+    const live = frame();
+    expect(live?.getAttribute('src')).toBe(
+      'https://acme.sites.example/_kthx/handoff',
+    );
+    expect(live?.getAttribute('sandbox')).toBe(ARTIFACT_IFRAME_SANDBOX);
+    await select('Code');
+    expect(host.textContent).toContain('index.html');
+    expect(live?.parentNode?.hasAttribute('hidden')).toBe(true);
+    await select('Preview');
+    expect(frame()).toBe(live);
+    expect(calls).toEqual([
+      '/api/kthx-sites/acme/grants',
+      '/api/kthx-sites/acme/handoff',
+      '/api/kthx-sites/acme/files',
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
 });

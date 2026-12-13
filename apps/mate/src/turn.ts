@@ -60,6 +60,8 @@ const SLOW_STEPS: ReadonlySet<MintStep> = new Set([
   'creating',
   'booting',
   'adopting',
+  'resuming',
+  'restoring',
 ]);
 const KTHX_PREFIX = 'kthx_';
 

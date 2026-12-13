@@ -88,7 +88,14 @@ spec:
           plan:
             steps: [init, plan]
           apply:
-            steps: [apply]
+            steps:
+              - run: |
+                  case "$REPO_REL_DIR" in
+                    clusters/folly/talos|clusters/offsite/talos)
+                      bash -o pipefail -c 'tofu show -json "$PLANFILE" | conftest test --parser json --no-color --namespace talos_installers -p /home/atlantis/policies/talos-installers.rego -'
+                      ;;
+                  esac
+              - apply
           policy_check:
             steps:
               - show

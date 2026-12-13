@@ -12,3 +12,33 @@ export const engineRoles: readonly SettingOption<EngineAccessPolicy['role']>[] =
     },
     { value: 'admin', title: 'Admin', icon: <ShieldCheck /> },
   ];
+
+export function githubPresets(assignable = true) {
+  return [
+    { value: 'custom', title: 'Custom permissions', disabled: true },
+    {
+      value: 'read',
+      title: 'Read',
+      note: 'Code and pull requests',
+      disabled: !assignable,
+    },
+    {
+      value: 'triage',
+      title: 'Triage',
+      note: 'Write issues and pull requests',
+      disabled: !assignable,
+    },
+    {
+      value: 'contribute',
+      title: 'Contribute',
+      note: 'Branches and pull requests',
+      disabled: !assignable,
+    },
+    {
+      value: 'maintain',
+      title: 'Maintain',
+      note: 'Write workflows and checks',
+      disabled: !assignable,
+    },
+  ] as const;
+}

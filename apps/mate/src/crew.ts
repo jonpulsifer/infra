@@ -65,6 +65,12 @@ import {
   PostgresArtifactStore,
 } from './site-tools.ts';
 import type { SlackApi } from './slack.ts';
+import {
+  MemorySnapshotStore,
+  PostgresSnapshotStore,
+  S3SnapshotObjectStore,
+  type SnapshotStore,
+} from './snapshot-store.ts';
 import type { VoiceLane } from './speech-engine.ts';
 import { opensshKey } from './ssh-key.ts';
 import {
@@ -358,6 +364,15 @@ export class Crew {
     const kthxSites = config.kthxSites
       ? createHttpKthxSitesClient(config.kthxSites)
       : null;
+    const threadStore = db.sql
+      ? new PostgresThreadStore(db.sql)
+      : new MemoryThreadStore();
+    const snapshots: SnapshotStore = db.sql
+      ? new PostgresSnapshotStore(db.sql)
+      : new MemorySnapshotStore();
+    const objects = sandbox.snapshots?.s3
+      ? new S3SnapshotObjectStore(sandbox.snapshots.s3)
+      : undefined;
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const executor = new KubeExecutor(
       {
@@ -372,6 +387,9 @@ export class Crew {
         log,
         clock,
         metrics,
+        snapshots,
+        ...(objects ? { objects } : {}),
+        threadStore,
         githubApp,
         kthxSites,
         kthxApiUrl:
@@ -392,9 +410,6 @@ export class Crew {
       log.error('the executor could not start', { error: plain(error) });
       return [];
     });
-    const threadStore = db.sql
-      ? new PostgresThreadStore(db.sql)
-      : new MemoryThreadStore();
     const sessions: SessionSource = db.sql
       ? postgresSessions(db.sql)
       : {
@@ -476,7 +491,7 @@ export class Crew {
         });
         streams.message(threadKey(ref), message);
       },
-      onSandbox: (key, name, pod) => {
+      onSandbox: (key, name, pod, state, activeSnapshotId) => {
         const dashboard = config.web.workerDashboardUrl;
         const url = pod && dashboard ? new URL(dashboard) : null;
         if (url && pod) {
@@ -486,7 +501,13 @@ export class Crew {
           );
           url.searchParams.set('var-pod', pod);
         }
-        streams.setSandbox(key, name, url?.href ?? null);
+        streams.setSandbox(
+          key,
+          name,
+          url?.href ?? null,
+          state,
+          activeSnapshotId,
+        );
       },
       log,
       clock,
@@ -584,6 +605,7 @@ export class Crew {
             this.edges.voice?.setTranscripts?.(enabled);
           },
           meterSummary: () => meter.summary(),
+          snapshotStats: () => snapshots.stats(),
         })
       : undefined;
     const automations =
@@ -641,6 +663,22 @@ export class Crew {
         members,
         streams,
         traces,
+        snapshots: {
+          list: (key) => snapshots.listForThread(key),
+          capture: async (ref, label) => {
+            await brain.releaseHarness(ref);
+            return executor.captureSnapshot(ref, { label });
+          },
+          restore: async (ref, snapshotId) => {
+            await brain.releaseHarness(ref);
+            return executor.restoreSnapshot(ref, snapshotId);
+          },
+          remove: (ref, snapshotId) => executor.deleteSnapshot(ref, snapshotId),
+          suspend: async (ref) => {
+            await brain.releaseHarness(ref);
+            return executor.suspend(ref);
+          },
+        },
         kthxSites,
         kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
         memory: () => settings.get().dreamMemory,
@@ -812,24 +850,42 @@ export class Crew {
   private arm(running: Running): void {
     const { config, clock, log, metrics } = this.edges;
     const { executor, brain, githubApp, timers } = running;
-    const spares = () =>
+    const spares = () => {
       void executor
         .ensureSpares()
         .catch((error) =>
           log.warn('spare sweep failed', { error: plain(error) }),
         );
+      void executor
+        .archiveIdleSuspended()
+        .catch((error) =>
+          log.warn('suspended archive sweep failed', { error: plain(error) }),
+        );
+    };
     timers.push(every(clock, SPARE_SWEEP_MS, spares));
     spares();
 
     const retentionDays = config.brain.sessionRetentionDays;
-    const retain = () =>
-      void brain
-        .sweep(clock.now() - retentionDays * DAY_MS)
-        .catch((error) =>
-          log.warn('the retention sweep failed', { error: plain(error) }),
+    const snapshotsEnabled = Boolean(config.sandbox.snapshots?.s3);
+    const retain = () => {
+      if (retentionDays > 0) {
+        void brain
+          .sweep(clock.now() - retentionDays * DAY_MS)
+          .catch((error) =>
+            log.warn('the retention sweep failed', { error: plain(error) }),
+          );
+      }
+      if (snapshotsEnabled) {
+        void executor.sweepSnapshots().catch((error) =>
+          log.warn('the snapshot retention sweep failed', {
+            error: plain(error),
+          }),
         );
-    if (retentionDays > 0)
+      }
+    };
+    if (retentionDays > 0 || snapshotsEnabled) {
       timers.push(every(clock, RETENTION_SWEEP_MS, retain));
+    }
 
     if (!githubApp) return;
     const preflight = () =>

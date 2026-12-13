@@ -54,12 +54,18 @@ export function ModelPicker({
         aria-label={inComposer ? 'Model for the next reply' : 'Model'}
         title={activeLabel ?? (value || undefined)}
         variant={inComposer ? 'ghost' : 'outline'}
-        className={inComposer ? 'max-sm:h-11' : undefined}
+        className={
+          inComposer
+            ? 'max-sm:size-11 max-sm:gap-0 max-sm:p-0 max-sm:[&>svg:last-child]:hidden'
+            : undefined
+        }
       >
         <Cpu aria-hidden="true" className="size-3.5 text-muted-foreground" />
         <span
           className={
-            inComposer ? 'max-w-24 truncate sm:max-w-36' : 'max-w-36 truncate'
+            inComposer
+              ? 'max-sm:sr-only sm:max-w-36 sm:truncate'
+              : 'max-w-36 truncate'
           }
         >
           {name || 'Model'}

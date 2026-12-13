@@ -1,82 +1,322 @@
-import { ExternalLink, RefreshCw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Database,
+  ExternalLink,
+  Files,
+  Gauge,
+  History,
+  LayoutDashboard,
+  Monitor,
+  PanelsTopLeft,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { useState } from 'react';
 import { type SiteView, siteStatusWord } from '../../../commands/views.ts';
-import { DefinitionGrid } from '../../components/object-explorer.tsx';
+import { AppIcon, Octopus } from '../../components/identity.tsx';
 import { ReleaseFlow } from '../../components/release-flow.tsx';
 import { SiteDot } from '../../components/status.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Eyebrow } from '../../ui/card.tsx';
-import { type Column, DataTable } from '../../ui/data-table.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Card } from '../../ui/card.tsx';
+import { CopyButton } from '../../ui/copy.tsx';
+import { Page } from '../../ui/page.tsx';
+import { Progress } from '../../ui/progress.tsx';
+import { TabsList, TabsRoot, TabsTrigger } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { appHref } from '../apps/list.tsx';
 import { askMateHref } from '../mate/lib/links.ts';
 import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
+import {
+  formatBytes,
+  INSPECTOR_TABS,
+  SiteInspectors,
+  WorkbenchPanel,
+} from './inspectors.tsx';
+import { SitePreview } from './preview.tsx';
 import { SiteGrants } from './site-grants.tsx';
-
-type SiteRelease = SiteView['releases'][number];
-
-const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const;
-
-function bytes(count: number): string {
-  let value = count;
-  let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return unit === 0
-    ? `${value} ${UNITS[unit]}`
-    : `${value.toFixed(value < 10 ? 1 : 0)} ${UNITS[unit]}`;
-}
 
 const COUNT = new Intl.NumberFormat('en-US');
 
-function releaseColumns(site: SiteView): readonly Column<SiteRelease>[] {
-  return [
-    {
-      id: 'n',
-      header: 'Release',
-      cell: (release) => (
-        <span className="flex items-center gap-2">
-          <span className="font-mono">{release.n}</span>
-          {release.n === site.release ? (
-            <Badge tone="success" className="normal-case">
-              serving
-            </Badge>
-          ) : null}
-          {release.n === site.release && site.held ? (
-            <Badge className="normal-case">held</Badge>
-          ) : null}
-        </span>
-      ),
-    },
-    {
-      id: 'digest',
-      header: 'Digest',
-      mono: true,
-      cell: (release) => (
-        <span title={release.digest}>
-          {release.digest.replace(/^sha256:/, '').slice(0, 12)}
-        </span>
-      ),
-    },
-    {
-      id: 'size',
-      header: 'Size',
-      align: 'end',
-      cell: (release) => bytes(release.size),
-    },
-    {
-      id: 'at',
-      header: 'Uploaded',
-      align: 'end',
-      cell: (release) => <Timestamp at={release.at} />,
-    },
-  ];
+function Usage({ site }: { readonly site: SiteView }) {
+  const { usage, quotas } = site;
+  const meters = [
+    ['Database', usage.dbBytes, quotas.dbBytes, formatBytes],
+    ['Files', usage.filesBytes, quotas.filesBytes, formatBytes],
+    [
+      'AI requests today',
+      usage.aiRequestsToday,
+      quotas.aiRequestsDay,
+      COUNT.format,
+    ],
+    ['AI tokens today', usage.aiTokensToday, quotas.aiTokensDay, COUNT.format],
+  ] as const;
+  return (
+    <Card className="px-4">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
+        <Gauge aria-hidden="true" className="size-4 text-brand" />
+        Usage
+      </h2>
+      <div className="grid gap-x-7 gap-y-5 py-1 @2xl:grid-cols-2">
+        {meters.map(([label, used, limit, format]) => {
+          const ratio = limit > 0 ? Math.max(0, used / limit) : 0;
+          const amount = `${format(used)} of ${format(limit)}`;
+          return (
+            <div key={label} className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px]">
+                <span>{label}</span>
+                <span
+                  className={cn(
+                    'font-mono text-xs text-muted-foreground',
+                    ratio >= 1 && 'text-destructive',
+                  )}
+                >
+                  {amount}
+                </span>
+              </div>
+              {limit > 0 && (
+                <Progress
+                  value={Math.min(100, ratio * 100)}
+                  aria-label={label}
+                  aria-valuetext={amount}
+                  className={cn(
+                    ratio >= 1
+                      ? '[&>div]:bg-destructive'
+                      : ratio >= 0.8 && '[&>div]:bg-status-building',
+                  )}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+        <span>{formatBytes(quotas.docBytes)} per document</span>
+        <span>{formatBytes(quotas.fileBytes)} per file</span>
+      </div>
+    </Card>
+  );
+}
+
+function Releases({ site }: { readonly site: SiteView }) {
+  const [expanded, setExpanded] = useState(false);
+  const rows = site.releases;
+  if (!rows.length && site.release !== null) return null;
+  return (
+    <Card className="@container gap-1 px-4">
+      <div className="flex items-center gap-2 pb-1">
+        <History aria-hidden="true" className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">Releases</h2>
+        <Badge tone="idle">{rows.length}</Badge>
+      </div>
+      {!rows.length ? (
+        <p className="text-sm text-muted-foreground">Nothing uploaded yet.</p>
+      ) : (
+        <ol
+          aria-label={`Releases of ${site.name}, newest first`}
+          className="divide-y"
+        >
+          {(expanded ? rows : rows.slice(0, 5)).map((r) => (
+            <li
+              key={r.n}
+              className="grid grid-cols-[1fr_auto] items-center gap-x-2 py-2 text-xs text-muted-foreground @lg:grid-cols-[1fr_1fr_5rem_6rem]"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="font-mono text-foreground">{r.n}</span>
+                {r.n === site.release && (
+                  <>
+                    <Badge tone="success">serving</Badge>
+                    {site.held && <Badge tone="idle">held</Badge>}
+                  </>
+                )}
+              </span>
+              <span className="row-start-2 flex items-center gap-1 @lg:row-auto">
+                <span className="sr-only">Digest</span>
+                <span className="font-mono" title={r.digest}>
+                  {r.digest.replace(/^sha256:/, '').slice(0, 12)}
+                </span>
+                <CopyButton
+                  className="size-6"
+                  label={`digest of release ${r.n}`}
+                  value={r.digest}
+                />
+              </span>
+              <span className="text-right">{formatBytes(r.size)}</span>
+              <Timestamp className="text-right" at={r.at} />
+            </li>
+          ))}
+        </ol>
+      )}
+      {rows.length > 5 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-brand"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Show fewer' : `All ${rows.length} releases`}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+function SiteOverview({
+  site,
+  href,
+  isAdmin,
+  onNavigate,
+}: {
+  readonly site: SiteView;
+  readonly href: string | null;
+  readonly isAdmin: boolean;
+  readonly onNavigate: ((path: string) => void) | undefined;
+}) {
+  const release = site.releases.find(({ n }) => n === site.release);
+  const prompt =
+    site.release === null
+      ? `What does ${site.name} need before its first upload?`
+      : !site.provisioned
+        ? `Why is the database for ${site.name} still repairing?`
+        : site.held
+          ? `Why is ${site.name} held at release ${site.release}?`
+          : `Inspect ${site.name} and suggest one improvement based on its code.`;
+  return (
+    <div className="grid items-start gap-3 @4xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid min-w-0 gap-3 [&_ol.grid>li:last-child]:col-span-full">
+        <ReleaseFlow
+          steps={[
+            { label: 'Source', icon: <Files />, value: 'Static files' },
+            {
+              label: 'Artifact',
+              value: release
+                ? `Bundle · ${release.digest.slice(0, 19)}`
+                : site.release === null
+                  ? 'No bundle uploaded'
+                  : 'Published bundle',
+            },
+            {
+              label: 'Deploy',
+              value:
+                site.release === null
+                  ? 'Not deployed'
+                  : release
+                    ? `Quick site · release ${site.release}`
+                    : 'Quick site · live',
+            },
+          ]}
+          ingress={{
+            addresses:
+              href === null
+                ? []
+                : [
+                    {
+                      label: href,
+                      href: site.release === null ? undefined : href,
+                    },
+                  ],
+            detail: site.release === null ? 'No live release' : 'Site address',
+          }}
+        />
+
+        <Usage site={site} />
+        <Releases site={site} />
+      </div>
+      <aside aria-label="Site details" className="grid min-w-0 gap-3">
+        <Card className="px-4">
+          <h2 className="text-sm font-semibold">Site details</h2>
+          <dl className="space-y-3 text-[13px] [&>div]:flex [&>div]:justify-between [&>div]:gap-3 [&_dt]:text-muted-foreground [&_dd]:text-right">
+            {site.owner !== undefined && (
+              <div>
+                <dt>Owner</dt>
+                <dd>{site.owner ?? 'anonymous'}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Claimed</dt>
+              <dd>
+                {Date.parse(site.createdAt) > 0 ? (
+                  <Timestamp at={site.createdAt} />
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Deployed</dt>
+              <dd>
+                {site.at ? <Timestamp at={site.at} when={site.when} /> : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt>Database</dt>
+              <dd>
+                <Badge tone={site.provisioned ? 'success' : 'warning'}>
+                  <Database aria-hidden="true" />
+                  {site.provisioned ? 'ready' : 'repairing'}
+                </Badge>
+              </dd>
+            </div>
+          </dl>
+        </Card>
+        {onNavigate && (
+          <Card className="group border-brand/25 bg-brand/10 px-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-brand">
+              <Octopus className="size-5 motion-safe:group-hover:animate-wink" />
+              Crew
+            </h2>
+            <p className="text-[13px] leading-5">{prompt}</p>
+            <Button
+              className="-ml-2 self-start text-brand"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                onNavigate(
+                  askMateHref(prompt, {
+                    space: 'household',
+                    profile: isAdmin ? 'operator' : 'builder',
+                    context: site.url,
+                  }),
+                )
+              }
+            >
+              <Sparkles aria-hidden="true" />
+              Ask Crew
+            </Button>
+            {isAdmin && (
+              <div className="border-t border-brand/20 pt-2">
+                <Button
+                  className="-ml-2"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    onNavigate(
+                      askMateHref(
+                        `Graduate quick site "${site.name}" (${site.url}) into a built kthx App`,
+                        {
+                          space: 'ops',
+                          profile: 'operator',
+                          context: `Read the files for ${site.name} at release ${release?.n ?? 'latest'}, then inspect available kthx-engine deployment targets and propose a target for the app.`,
+                        },
+                      ),
+                    )
+                  }
+                >
+                  Graduate to Built App <ArrowUpRight aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+          </Card>
+        )}
+      </aside>
+    </div>
+  );
 }
 
 export interface SitePrincipal {
@@ -101,214 +341,201 @@ export function SiteDetail({
 }) {
   const href = appHref(site.url);
   const status = siteStatusWord(site);
-  const release = site.releases.find(({ n }) => n === site.release);
 
+  const [current, setCurrent] = useState('overview');
+  const [previewOpened, setPreviewOpened] = useState(false);
+  const [viewport, setViewport] = useState<'Desktop' | 'Mobile'>('Desktop');
+  const [refresh, setRefresh] = useState(0);
+  const [nonce, setNonce] = useState(0);
+  const [visibility, setVisibility] = useState<string | null>(null);
+  const canPreview = site.release !== null && href !== null;
+  const tabs = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    ...(canPreview
+      ? [{ id: 'preview', label: 'Preview', icon: PanelsTopLeft }]
+      : []),
+    ...INSPECTOR_TABS,
+    { id: 'access', label: 'Access', icon: Users },
+  ];
+  const tab =
+    principal?.id && tabs.some((t) => t.id === current) ? current : 'overview';
+  const inspecting = INSPECTOR_TABS.some((t) => t.id === tab);
   return (
-    <Page width="reading" className="[overflow-wrap:anywhere]">
-      <PageHeader
-        eyebrow="site"
-        title={<span className="font-mono">{site.name}</span>}
-        description={site.url}
-        actions={
-          <>
-            {onNavigate ? (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  onNavigate(
-                    askMateHref(
-                      `Inspect quick site "${site.name}" (${site.url})`,
-                      {
-                        space: 'household',
-                        profile: isAdmin ? 'operator' : 'builder',
-                        context: site.url,
-                      },
-                    ),
-                  )
-                }
-              >
-                Ask Crew
-              </Button>
-            ) : null}
-            {onNavigate && isAdmin ? (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  onNavigate(
-                    askMateHref(
-                      `Graduate quick site "${site.name}" (${site.url}) into a built kthx App`,
-                      {
-                        space: 'ops',
-                        profile: 'operator',
-                        context: `Read the files for ${site.name} at release ${site.release ?? 'latest'}, then inspect available kthx-engine deployment targets and propose a target for the app.`,
-                      },
-                    ),
-                  )
-                }
-              >
-                Graduate to Built App
-              </Button>
-            ) : null}
-            {href === null ? null : (
-              <Button variant="outline" asChild>
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(event) => {
-                    if (principal?.id)
-                      openSiteWithHandoff(event, site.name, href);
-                  }}
-                >
-                  Open site{' '}
-                  <ExternalLink aria-hidden="true" className="size-3.5" />
-                </a>
-              </Button>
+    <Page className="@container max-w-[1320px] gap-3 [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-center gap-3 pb-1">
+        <AppIcon site name={site.name} className="size-10" />
+        <div className="min-w-0 flex-1 basis-56">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              <span>{site.name}</span>
+            </h1>
+            <Badge tone={site.release === null ? 'idle' : 'success'}>
+              <SiteDot release={site.release} />
+              <span className="sr-only">Status</span>
+              {status}
+            </Badge>
+            {site.held && site.release !== null && (
+              <Badge tone="warning">release {site.release} · held</Badge>
             )}
-          </>
-        }
-      />
-
-      <ReleaseFlow
-        steps={[
-          { label: 'Source', value: 'Static files' },
-          {
-            label: 'Artifact',
-            value: release
-              ? `Bundle · ${release.digest.slice(0, 19)}`
-              : site.release === null
-                ? 'No bundle uploaded'
-                : 'Published bundle',
-          },
-          {
-            label: 'Deploy',
-            value:
-              site.release === null
-                ? 'Not deployed'
-                : `Quick site · release ${site.release}`,
-          },
-        ]}
-        ingress={{
-          addresses:
-            href === null
-              ? []
-              : [
-                  {
-                    label: href,
-                    href: site.release === null ? undefined : href,
-                  },
-                ],
-          detail:
-            site.release === null ? 'No live release' : 'Quick site address',
+            {visibility && principal?.id && (
+              <Badge tone="idle">{visibility}</Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="shrink-0">Quick site ·</span>
+            <span className="sr-only">Address</span>
+            <span className="truncate" title={site.url}>
+              {site.url}
+            </span>
+            {href && (
+              <CopyButton value={href} label="site link" className="size-6" />
+            )}
+          </div>
+        </div>
+        <div className="ml-auto flex gap-2">
+          {onReload && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRefresh((n) => n + 1);
+                onReload();
+              }}
+              disabled={reloading}
+              title="Reload site details"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={cn(reloading && 'animate-spin')}
+              />
+              {reloading ? 'Reloading…' : 'Reload'}
+            </Button>
+          )}
+          {href && (
+            <Button asChild>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => {
+                  if (principal?.id)
+                    openSiteWithHandoff(event, site.name, href);
+                }}
+              >
+                Open site <ExternalLink aria-hidden="true" />
+              </a>
+            </Button>
+          )}
+        </div>
+      </header>
+      <TabsRoot
+        value={tab}
+        onValueChange={(value) => {
+          if (value === 'preview') setPreviewOpened(true);
+          setCurrent(value);
         }}
-      />
-
-      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span>Read from kthx when this page opened. Sites change in kthx.</span>
-        {onReload ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onReload}
-            disabled={reloading}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={cn('size-3.5', reloading && 'animate-spin')}
-            />
-            {reloading ? 'Reloading…' : 'Reload'}
-          </Button>
-        ) : null}
-      </div>
-
-      <DefinitionGrid
-        entries={[
-          {
-            label: 'Status',
-            value: (
-              <span className="flex items-center gap-2">
-                <SiteDot release={site.release} />
-                {status}
-              </span>
-            ),
-            title: status,
-          },
-          {
-            label: 'Release',
-            value:
-              site.release === null
-                ? '—'
-                : site.held
-                  ? `release ${site.release} · held`
-                  : `release ${site.release}`,
-            mono: true,
-          },
-          ...(site.owner === undefined
-            ? []
-            : [{ label: 'Owner', value: site.owner ?? 'anonymous' }]),
-          { label: 'Address', value: site.url, mono: true },
-          {
-            label: 'Claimed',
-            value: <Timestamp at={site.createdAt} />,
-            title: site.createdAt,
-          },
-          {
-            label: 'Deployed',
-            value: site.at ? <Timestamp at={site.at} when={site.when} /> : '—',
-            ...(site.at ? { title: site.at } : {}),
-          },
-          {
-            label: 'Database',
-            value: site.provisioned ? 'ready' : 'repairing',
-          },
-        ]}
-      />
-
-      <section className="flex flex-col gap-3">
-        <Eyebrow>Releases</Eyebrow>
-        {site.releases.length === 0 ? (
-          <p className="rounded-sm border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
-            Nothing uploaded yet.
-          </p>
-        ) : (
-          <DataTable
-            columns={releaseColumns(site)}
-            rows={site.releases}
-            rowKey={(release) => String(release.n)}
-            caption={`Releases of ${site.name}, newest first`}
-          />
+        activationMode="manual"
+        className="gap-3"
+      >
+        {principal?.id && (
+          <div className="flex flex-wrap items-center justify-between gap-1 border-b pb-2">
+            <TabsList
+              aria-label="Site views"
+              className="min-w-0 flex-wrap justify-start gap-1 bg-transparent p-0"
+            >
+              {tabs.map(({ id, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={id}
+                  value={id}
+                  className="h-8 px-2.5 text-[13px] data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none"
+                >
+                  <Icon aria-hidden="true" className="size-4" />
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {tab === 'preview' && (
+              <div className="ml-auto flex gap-1">
+                {(
+                  [
+                    ['Desktop', Monitor],
+                    ['Mobile', Smartphone],
+                  ] as const
+                ).map(([label, Icon]) => (
+                  <Button
+                    key={label}
+                    size="sm"
+                    variant={viewport === label ? 'secondary' : 'ghost'}
+                    aria-pressed={viewport === label}
+                    onClick={() => setViewport(label)}
+                  >
+                    <Icon aria-hidden="true" />
+                    {label}
+                  </Button>
+                ))}
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Refresh preview"
+                  title="Refresh preview"
+                  onClick={() => setNonce((n) => n + 1)}
+                >
+                  <RefreshCw aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+          </div>
         )}
-      </section>
-
-      <section className="flex flex-col [&>dl]:mt-3">
-        <Eyebrow>Usage</Eyebrow>
-        <DefinitionGrid
-          entries={[
-            {
-              label: 'Database',
-              value: `${bytes(site.usage.dbBytes)} of ${bytes(site.quotas.dbBytes)}`,
-            },
-            {
-              label: 'Files',
-              value: `${bytes(site.usage.filesBytes)} of ${bytes(site.quotas.filesBytes)}`,
-            },
-            {
-              label: 'AI requests today',
-              value: `${COUNT.format(site.usage.aiRequestsToday)} of ${COUNT.format(site.quotas.aiRequestsDay)}`,
-            },
-            {
-              label: 'AI tokens today',
-              value: `${COUNT.format(site.usage.aiTokensToday)} of ${COUNT.format(site.quotas.aiTokensDay)}`,
-            },
-          ]}
-        />
-      </section>
-
-      {principal?.id ? (
-        <section className="flex flex-col gap-3">
-          <SiteGrants siteName={site.name} isAdmin={isAdmin} />
-        </section>
-      ) : null}
+        <WorkbenchPanel value="overview" tab={tab} keepMounted>
+          <SiteOverview
+            site={site}
+            href={href}
+            isAdmin={isAdmin}
+            onNavigate={onNavigate}
+          />
+        </WorkbenchPanel>
+        {principal?.id && (
+          <>
+            {href && site.release !== null && (
+              <WorkbenchPanel
+                value="preview"
+                keepMounted={previewOpened}
+                tab={tab}
+                className="flex min-h-[max(24rem,68dvh)] justify-center overflow-hidden rounded-xl border bg-muted"
+              >
+                <SitePreview
+                  key={`${site.name}:${site.release}:${principal.id}:${nonce}`}
+                  site={site.name}
+                  url={href}
+                  version={site.release}
+                  authenticated
+                  mobile={viewport === 'Mobile'}
+                  nonce={nonce}
+                />
+              </WorkbenchPanel>
+            )}
+            <div
+              hidden={!inspecting}
+              className="flex h-[max(24rem,68dvh)] flex-col overflow-hidden rounded-xl border bg-card"
+            >
+              <SiteInspectors
+                key={`${site.name}:${refresh}`}
+                site={site.name}
+                version={site.release}
+                tab={tab}
+              />
+            </div>
+            <WorkbenchPanel value="access" tab={tab} keepMounted>
+              <SiteGrants
+                refresh={refresh}
+                siteName={site.name}
+                isAdmin={isAdmin}
+                onVisibility={setVisibility}
+                onOwnerChange={onReload}
+              />
+            </WorkbenchPanel>
+          </>
+        )}
+      </TabsRoot>
     </Page>
   );
 }

@@ -43,8 +43,22 @@ interface EditorThemeData {
   }[];
 }
 
+export interface MonacoLanguage {
+  readonly id: string;
+  readonly aliases?: readonly string[];
+  readonly extensions?: readonly string[];
+  readonly filenames?: readonly string[];
+}
+
 export interface MonacoNamespace {
+  readonly languages: {
+    getLanguages(): readonly MonacoLanguage[];
+  };
   readonly editor: {
+    colorizeElement(
+      node: HTMLElement,
+      options: { mimeType: string; theme: string },
+    ): Promise<void>;
     create(
       container: HTMLElement,
       options: Record<string, unknown>,

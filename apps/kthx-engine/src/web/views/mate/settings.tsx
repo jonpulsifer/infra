@@ -12,6 +12,7 @@ import {
   Eyebrow,
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { Page } from '../../ui/page.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentsTab } from './agents.tsx';
@@ -35,6 +36,7 @@ import type {
   Quantiles,
   SandboxShape,
 } from './lib/types.ts';
+import { formatBytes } from './snapshot-panel.tsx';
 
 export type MateSettingsTab =
   | 'agents'
@@ -169,6 +171,37 @@ export function MateSettingsPanel({
     [me?.person.id],
   );
 
+  if (agentsRequested) {
+    return (
+      <Page width="reading">
+        {loadError ? (
+          <ErrorState
+            title="Agents unavailable"
+            message={loadError}
+            onRetry={() => void loadMe()}
+          />
+        ) : !me ? (
+          <p role="status">Loading agents…</p>
+        ) : canManageAgents ? (
+          <AgentsTab
+            onSchedule={
+              adminAllowed
+                ? (agent) =>
+                    onNavigate(
+                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                    )
+                : undefined
+            }
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Only an operator admin can manage agents.
+          </p>
+        )}
+      </Page>
+    );
+  }
+
   if (loadError) {
     return (
       <section>
@@ -198,9 +231,7 @@ export function MateSettingsPanel({
 
   const tabs: { id: MateSettingsTab; label: string }[] = [
     { id: 'general', label: 'General' },
-    ...(canManageAgents || agentsRequested
-      ? [{ id: 'agents' as const, label: 'Agents' }]
-      : []),
+    ...(canManageAgents ? [{ id: 'agents' as const, label: 'Agents' }] : []),
     ...(adminAllowed
       ? [
           { id: 'limits' as const, label: 'Limits' },
@@ -241,7 +272,6 @@ export function MateSettingsPanel({
         onSelect={(id) => {
           if (id === 'agents') onNavigate('/settings/mate/agents');
           else {
-            if (agentsRequested) onNavigate('/settings/mate');
             setRequestedTab(id as MateSettingsTab);
           }
         }}
@@ -255,15 +285,6 @@ export function MateSettingsPanel({
           onManageLimits={() => setRequestedTab('limits')}
         />
       )}
-
-      {tab === 'agents' &&
-        (canManageAgents ? (
-          <AgentsTab />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Only an operator admin can manage agents.
-          </p>
-        ))}
 
       {tab !== 'agents' && tab !== 'general' && adminAllowed && (
         <div className="space-y-4">
@@ -2201,6 +2222,75 @@ function SandboxesTab({
       </Card>
 
       <TurnMeterCard meter={sandboxes.meter} />
+
+      {sandboxes.snapshots && (
+        <Card>
+          <CardHeader className="flex-col gap-1">
+            <CardTitle>Snapshots & persistence</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Two-tier workspace suspension on local NVMe PVCs with cold archive
+              and checkpoint storage in Garage S3.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  PVC storage class
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.storageClass ?? 'emptyDir (ephemeral)'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  PVC sizes
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.homeSize} home ·{' '}
+                  {sandboxes.snapshots.workspaceSize} workspace
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Garage S3 bucket
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.s3Configured
+                    ? (sandboxes.snapshots.s3Bucket ?? 'configured')
+                    : 'disabled'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Max suspend
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.maxSuspendMinutes} min
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Retention
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.retentionDays} days ·{' '}
+                  {sandboxes.snapshots.maxSnapshotsPerThread}/thread
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-caption uppercase text-muted-foreground">
+                  Stored archives
+                </dt>
+                <dd className="mt-0.5 font-mono text-xs">
+                  {sandboxes.snapshots.count} ·{' '}
+                  {formatBytes(sandboxes.snapshots.totalBytes)}
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

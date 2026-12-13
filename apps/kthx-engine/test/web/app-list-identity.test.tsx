@@ -356,6 +356,7 @@ const TWIN_VIEW: AppRowsView = {
 
 const TWIN_SITE: SiteListItem = {
   name: 'twins',
+  provisioned: true,
   url: 'https://twins.sites.example',
   release: 2,
   held: false,

@@ -241,6 +241,7 @@ describe('kthx answering', () => {
       key: 'site:acme',
       site: {
         name: 'acme',
+        provisioned: true,
         url: 'https://acme.kthx.test',
         owner: 'someone@example.com',
         release: 7,
@@ -255,6 +256,7 @@ describe('kthx answering', () => {
       key: 'site:fresh',
       site: {
         name: 'fresh',
+        provisioned: false,
         url: 'https://fresh.kthx.test',
         owner: null,
         release: null,

@@ -28,6 +28,9 @@ function trail(path: string): Crumb[] {
   if (head === undefined || head === 'overview')
     return [{ label: 'Overview', path: '/overview' }];
 
+  if (path === '/settings/mate/agents')
+    return [{ label: 'Crew', path: '/mate' }, { label: 'Agents' }];
+
   if (SETTINGS_ROOTS.has(head)) {
     const section =
       head === 'settings' ? (rest[0] ?? 'connections') : 'connections';

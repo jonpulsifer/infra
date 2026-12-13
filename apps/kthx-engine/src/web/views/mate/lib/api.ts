@@ -16,6 +16,7 @@ import type {
   Me,
   Message,
   PersonSummary,
+  SandboxState,
   ScheduledAutomation,
   SiteFileItem,
   SiteGrant,
@@ -25,6 +26,7 @@ import type {
   Thread,
   ThreadMember,
   ThreadMemberRole,
+  ThreadSnapshot,
   ThreadVisibility,
   UploadImage,
 } from './types.ts';
@@ -97,6 +99,10 @@ export const api = {
       body: { text },
     }),
 
+  sitePrincipals: () =>
+    call<{ items: { value: string; label: string; meta: string }[] }>(
+      '/api/mate/admin/site-principals',
+    ),
   agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
   githubRepositories: (refresh = false) =>
     call<{
@@ -351,6 +357,45 @@ export const api = {
       { method: 'DELETE' },
     ),
 
+  snapshots: async (thread: string): Promise<ThreadSnapshot[]> =>
+    (
+      await call<{ snapshots?: ThreadSnapshot[] }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/snapshots`,
+      )
+    ).snapshots ?? [],
+
+  createSnapshot: async (
+    thread: string,
+    label?: string | null,
+  ): Promise<ThreadSnapshot> =>
+    (
+      await call<{ snapshot: ThreadSnapshot }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/snapshots`,
+        {
+          method: 'POST',
+          body: label?.trim() ? { label: label.trim() } : {},
+        },
+      )
+    ).snapshot,
+
+  restoreSnapshot: (thread: string, snapshotId: string) =>
+    call<{ snapshot: ThreadSnapshot; thread: Thread }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+      { method: 'POST' },
+    ),
+
+  deleteSnapshot: (thread: string, snapshotId: string) =>
+    call<{ ok: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/snapshots/${encodeURIComponent(snapshotId)}`,
+      { method: 'DELETE' },
+    ),
+
+  suspendSandbox: (thread: string) =>
+    call<{ sandboxState: SandboxState }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/sandbox/suspend`,
+      { method: 'POST' },
+    ),
+
   siteFiles: (site: string) =>
     call<{
       name: string;
@@ -391,9 +436,14 @@ export const api = {
       site: string;
       owner: string;
       visibility: ArtifactVisibility;
-      grants: SiteGrant[];
+      items: SiteGrant[];
     }>(`/api/kthx-sites/${encodeURIComponent(site)}/grants`),
 
+  transferSiteOwner: (site: string, owner: string) =>
+    call<{ owner: string }>(`/api/kthx-sites/${encodeURIComponent(site)}`, {
+      method: 'PATCH',
+      body: { owner },
+    }),
   putSiteGrant: (
     site: string,
     body: { subject: string; role: SiteGrantRole },

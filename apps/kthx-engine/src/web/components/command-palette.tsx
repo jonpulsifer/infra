@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type {
-  AppListItem,
+  AppRowView,
   BuildListItem,
   DeployLedgerItem,
   TargetListItem,
@@ -34,7 +34,7 @@ export interface PaletteItem {
 }
 
 export interface PaletteCatalogue {
-  readonly apps: readonly AppListItem[];
+  readonly apps: readonly AppRowView[];
   readonly builds: readonly BuildListItem[];
   readonly deploys: readonly DeployLedgerItem[];
   readonly targets: readonly TargetListItem[];
@@ -136,6 +136,26 @@ export function paletteItems(
   if (catalogue === null) return verbs;
   return [
     ...verbs,
+    ...catalogue.apps.map((row): PaletteItem => {
+      if (row.kind === 'site') {
+        return {
+          id: row.key,
+          group: 'Apps',
+          label: row.site.name,
+          hint: URL.parse(row.site.url)?.hostname ?? row.site.url,
+          searchText: row.site.url,
+          path: `/sites/${row.site.name}`,
+        };
+      }
+      const { app } = row;
+      return {
+        id: `app:${app.id}`,
+        group: 'Apps',
+        label: app.name,
+        hint: app.vessel ? `${app.vessel}/${app.target}` : app.target,
+        path: `/apps/${app.id}`,
+      };
+    }),
     ...(catalogue.threads ?? []).map((thread) => ({
       id: `mate:${thread.id}`,
       group: 'Chat',
@@ -143,13 +163,6 @@ export function paletteItems(
       hint: thread.profile,
       searchText: `${thread.summary ?? ''} ${thread.spaceId ?? ''}`,
       path: `/mate/${encodeURIComponent(thread.id)}`,
-    })),
-    ...catalogue.apps.map((app) => ({
-      id: `app:${app.id}`,
-      group: 'Apps',
-      label: app.name,
-      hint: app.vessel ? `${app.vessel}/${app.target}` : app.target,
-      path: `/apps/${app.id}`,
     })),
     ...catalogue.deploys.map((deploy) => ({
       id: `deploy:${deploy.id}`,
@@ -199,13 +212,23 @@ export function filterPalette(
   return items
     .map((item) => ({
       item,
+      exactApp:
+        item.group === 'Apps' &&
+        (item.label.toLowerCase() === needle ||
+          (item.id.startsWith('site:') &&
+            (item.hint?.toLowerCase() === needle ||
+              item.searchText?.toLowerCase() === needle))),
       score: rank(
         `${item.label} ${item.hint ?? ''} ${item.searchText ?? ''}`,
         needle,
       ),
     }))
     .filter(({ score }) => score !== -1)
-    .sort((left, right) => left.score - right.score)
+    .sort(
+      (left, right) =>
+        Number(right.exactApp) - Number(left.exactApp) ||
+        left.score - right.score,
+    )
     .slice(0, SHOWN)
     .map(({ item }) => item);
 }
@@ -262,7 +285,17 @@ export function CommandPalette({
     if (!open || catalogue !== null) return;
     let live = true;
     void Promise.all([
-      command('listApps', {}),
+      (async () => {
+        const rows: AppRowView[] = [];
+        let after: string | undefined;
+        do {
+          const page = await command('listAppRows', { after, limit: 200 });
+          if (!page.ok) break;
+          rows.push(...page.value.rows);
+          after = page.value.next ?? undefined;
+        } while (live && after !== undefined);
+        return rows;
+      })(),
       command('listBuilds', { limit: 25 }),
       command('listAllDeploys', { limit: 25 }),
       command('listTargets', {}),
@@ -270,7 +303,7 @@ export function CommandPalette({
       .then(([apps, builds, deploys, targets]) => {
         if (!live) return;
         setCatalogue({
-          apps: apps.ok ? apps.value.apps : [],
+          apps,
           builds: builds.ok ? builds.value.builds : [],
           deploys: deploys.ok ? deploys.value.deploys : [],
           targets: targets.ok ? targets.value.targets : [],

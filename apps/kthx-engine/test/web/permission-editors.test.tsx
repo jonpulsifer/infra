@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Screen, titleOf } from '../../src/web/app.tsx';
 import { AgentsTab } from '../../src/web/views/mate/agents.tsx';
 import { AutomationEditor } from '../../src/web/views/mate/automation-editor.tsx';
 import type { ScheduledAutomation } from '../../src/web/views/mate/lib/types.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
+import { chooseMenuOption } from '../harness/picker.ts';
 
 function nodes(node: FakeNode): FakeNode[] {
   return [node, ...node.childNodes.flatMap(nodes)];
@@ -13,12 +15,16 @@ function props(node: FakeNode) {
   const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
   return Reflect.get(node, key) as {
     value: string;
+    onClick(): void;
     onChange(event: unknown): void;
     onSubmit(event: unknown): void;
   };
 }
 
-async function edit(editor: ReactNode, change: (root: FakeNode) => void) {
+async function edit(
+  editor: ReactNode,
+  change: (root: FakeNode, body: FakeNode) => void | Promise<void>,
+) {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
   const root = createRoot(container as unknown as Element);
@@ -47,12 +53,25 @@ async function edit(editor: ReactNode, change: (root: FakeNode) => void) {
   };
   const writes: unknown[] = [];
   try {
-    globalThis.fetch = (async (_input, init) => {
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/listAppRows'))
+        return Response.json({
+          ok: true,
+          value: {
+            rows: [
+              { kind: 'app', app: { name: 'one' } },
+              { kind: 'app', app: { name: 'two' } },
+              { kind: 'site', site: { name: 'notes' } },
+            ],
+            sites: { state: 'ok' },
+            next: null,
+          },
+        });
       if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
       return Response.json(catalogue);
     }) as typeof fetch;
     await act(async () => root.render(editor));
-    change(container);
+    await change(container, dom.document.body);
     await act(async () => {
       props(nodes(container).find((n) => n.tagName === 'FORM')!).onSubmit({
         preventDefault() {},
@@ -114,18 +133,13 @@ test('editing a schedule preserves custom presets, all repositories, site limits
   });
 });
 
-test('app and site lists keep commas while typing and normalize only on save', async () => {
-  const result = await edit(<AgentsTab />, (root) => {
-    for (const suffix of ['-apps', '-sites']) {
-      const field = nodes(root).find((n) =>
-        n.getAttribute('id')?.endsWith(suffix),
-      )!;
-      for (const text of ['one', ',', ' two']) {
-        const value = props(field).value + text;
-        act(() => props(field).onChange({ target: { value } }));
-        expect(props(field).value).toBe(value);
-      }
-    }
+test('live app and site picks save names without changing the command scope', async () => {
+  const result = await edit(<AgentsTab />, async (root, body) => {
+    const picker = (label: string) =>
+      nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+    await chooseMenuOption(picker('Add apps'), body, 'one');
+    await chooseMenuOption(picker('Add apps'), body, 'two');
+    await chooseMenuOption(picker('Add sites'), body, 'notes');
   });
   expect(result).toMatchObject({
     enginePolicy: {
@@ -133,6 +147,115 @@ test('app and site lists keep commas while typing and normalize only on save', a
       allowedCommands: ['listApps'],
       allowedApps: ['one', 'two'],
     },
-    siteAccess: { maxRole: 'viewer', allowedSites: ['one', 'two'] },
+    siteAccess: { maxRole: 'viewer', allowedSites: ['notes'] },
   });
+});
+
+test('create an agent from a prompt starter and schedule it without reselecting it', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const agents: {
+    id: string;
+    definition: unknown;
+    tools: string[];
+    builtIn: boolean;
+    mode: string;
+  }[] = [];
+  const writes: unknown[] = [];
+  const render = (path: string) =>
+    root.render(<Screen path={path} onNavigate={render} />);
+  const click = (label: string) =>
+    act(async () => {
+      props(
+        nodes(host).find(
+          (n) => n.tagName === 'BUTTON' && n.textContent === label,
+        )!,
+      ).onClick();
+    });
+  const submit = () =>
+    act(async () => {
+      props(nodes(host).find((n) => n.tagName === 'FORM')!).onSubmit({
+        preventDefault() {},
+      });
+    });
+  try {
+    globalThis.fetch = (async (input, init) => {
+      const path = String(input);
+      if (path.endsWith('/me'))
+        return Response.json({
+          person: { admin: true, id: 'me' },
+          canManageAgents: true,
+        });
+      if (path.endsWith('/agents/reviewer')) {
+        const definition = JSON.parse(String(init?.body));
+        writes.push(definition);
+        agents.push({
+          id: 'reviewer',
+          definition,
+          tools: [],
+          builtIn: false,
+          mode: 'interactive',
+        });
+      }
+      if (path.includes('/admin/agents'))
+        return Response.json({
+          agents,
+          customTools: [],
+          skills: [],
+          repositories: [],
+        });
+      if (path.endsWith('/automations')) {
+        if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
+        return Response.json({
+          automations: [],
+          profiles: ['operator', 'reviewer'],
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const path = '/settings/mate/agents';
+    await act(async () => render(path));
+    expect(titleOf(path)).toContain('Agents');
+    expect(host.textContent).not.toContain('Administration');
+    await act(async () =>
+      props(
+        nodes(host).find(
+          (n) => n.getAttribute('placeholder') === 'docs-reviewer',
+        )!,
+      ).onChange({ target: { value: 'reviewer' } }),
+    );
+    await click('Reviewer');
+    await submit();
+    expect(writes[0]).toMatchObject({
+      prompt: expect.stringContaining('Review changes'),
+      repositories: [],
+      tools: null,
+      skills: null,
+    });
+    expect(host.textContent).toContain('Agent saved.');
+    await click('Schedule');
+    expect(host.textContent).toContain('New Automation');
+    await click('Daily brief');
+    await act(async () =>
+      props(
+        nodes(host).find((n) => n.getAttribute('id') === 'automation-name')!,
+      ).onChange({ target: { value: 'Brief' } }),
+    );
+    await submit();
+    expect(writes[1]).toMatchObject({
+      profile: 'reviewer',
+      title: 'Brief',
+      prompt: expect.stringContaining('24 hours'),
+    });
+    await act(async () => render('/mate/automations/new?agent=unavailable'));
+    expect(host.textContent).toContain('Choose an agent…');
+    await submit();
+    expect(writes).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
 });

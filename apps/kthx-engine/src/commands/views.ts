@@ -496,6 +496,7 @@ export function targetName(vessel: string, adapter: string): string {
 }
 
 export interface SiteListItem {
+  readonly provisioned: boolean;
   readonly name: string;
   readonly url: string;
   readonly owner?: string | null;
@@ -507,7 +508,6 @@ export interface SiteListItem {
 }
 
 export interface SiteView extends SiteListItem {
-  readonly provisioned: boolean;
   readonly releases: readonly {
     n: number;
     digest: string;

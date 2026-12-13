@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mate
-          image: ghcr.io/jonpulsifer/mate:latest@sha256:0c91a910248dbad8452f496d548ebc7f19441da94137ffc4a777c9ecdbd44eee
+          image: ghcr.io/jonpulsifer/mate:latest@sha256:5f60e8f9d72b61c34bb83f95d31314b5600c9bab83a87e67ee5a9374ebfe7652
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -109,6 +109,30 @@ spec:
               value: git://mate-git-mirror.mate.svc.cluster.local/infra.git
             - name: MATE_SPARES
               value: "1"
+            - name: MATE_SANDBOX_STORAGE_CLASS
+              value: local-path
+            - name: MATE_SANDBOX_HOME_SIZE
+              value: 2Gi
+            - name: MATE_SANDBOX_WORKSPACE_SIZE
+              value: 10Gi
+            - name: MATE_SNAPSHOT_S3_ENDPOINT
+              value: ${GARAGE_S3_ENDPOINT}
+            - name: MATE_SNAPSHOT_S3_BUCKET
+              value: crew-snapshots
+            - name: MATE_SNAPSHOT_S3_REGION
+              value: garage
+            - name: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mate-snapshots-s3
+                  key: MATE_SNAPSHOT_S3_ACCESS_KEY_ID
+                  optional: true
+            - name: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mate-snapshots-s3
+                  key: MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY
+                  optional: true
             - name: MATE_PORT
               value: "8080"
             - name: MATE_WEB_PORT

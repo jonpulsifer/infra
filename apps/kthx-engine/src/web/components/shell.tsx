@@ -2,11 +2,13 @@ import {
   Bot,
   Boxes,
   CalendarClock,
+  ChevronRight,
   Code,
   Database,
   Hammer,
+  Layers,
   LayoutDashboard,
-  List,
+  ListFilter,
   LogOut,
   type LucideIcon,
   MessageSquarePlus,
@@ -20,7 +22,13 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Principal } from '../../commands/types.ts';
 import { type AppListItem, isInFlight } from '../../commands/views.ts';
 import { PRODUCT_NAME } from '../brand.ts';
@@ -30,10 +38,17 @@ import { isAdminPrincipal } from '../role.ts';
 import { Avatar, AvatarFallback } from '../ui/avatar.tsx';
 import { Button } from '../ui/button.tsx';
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../ui/collapsible.tsx';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
@@ -96,6 +111,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'apps',
+    platform: true,
     label: 'Apps',
     icon: Boxes,
     path: '/apps',
@@ -110,6 +126,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'deploys',
+    platform: true,
     label: 'Deploys',
     icon: Rocket,
     path: '/deploys',
@@ -163,7 +180,23 @@ export const FOOTER_SETTINGS: RailDestination = {
   roots: ['/settings'],
 };
 
-const RAIL_SESSIONS_CAP = 5;
+function followLink(navigate: (path: string) => void) {
+  return (event: React.MouseEvent<HTMLElement>) => {
+    const href = event.currentTarget.getAttribute('href');
+    if (!href) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    navigate(href);
+  };
+}
 
 function under(path: string, root: string): boolean {
   if (root === '/') return path === '/';
@@ -229,15 +262,18 @@ function AccountMenu({
           type="button"
           aria-label={`Account: ${principal.displayName}`}
           className={cn(
-            'flex min-w-0 flex-1 items-center gap-2 rounded-md p-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent',
+            'flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left text-sm font-medium transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent',
             collapsed && 'justify-center',
           )}
         >
-          <Avatar className="size-7 rounded-md">
-            <AvatarFallback className="rounded-md font-mono text-xs font-semibold">
-              {initials(principal.displayName)}
-            </AvatarFallback>
-          </Avatar>
+          <span className="relative shrink-0">
+            <Avatar className="rounded-lg ring-1 ring-brand/25">
+              <AvatarFallback className="rounded-lg bg-brand/15 font-mono text-xs font-semibold text-brand">
+                {initials(principal.displayName)}
+              </AvatarFallback>
+            </Avatar>
+            <Octopus className="absolute -right-1 -bottom-1 size-4 rounded bg-sidebar p-0.5" />
+          </span>
           <span
             className={cn('min-w-0 flex-1 truncate', collapsed && 'hidden')}
           >
@@ -268,9 +304,17 @@ function AccountMenu({
           )}
           {(themeControl || version) && <DropdownMenuSeparator />}
           {isAdminPrincipal(principal) && (
-            <DropdownMenuItem onSelect={() => onNavigate('/settings/identity')}>
-              <Settings aria-hidden="true" />
-              Agent tokens
+            <DropdownMenuItem asChild>
+              <a
+                href="/settings/identity"
+                onClick={followLink((path) => {
+                  setOpen(false);
+                  onNavigate(path);
+                })}
+              >
+                <Settings aria-hidden="true" />
+                Agent tokens
+              </a>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem variant="destructive" onSelect={onSignOut}>
@@ -282,6 +326,8 @@ function AccountMenu({
     </DropdownMenu>
   );
 }
+
+const SESSION_BATCH = 24;
 
 function sessionPriority(thread: Thread): number {
   if (thread.state === 'running' || thread.state === 'queued') return 0;
@@ -349,24 +395,51 @@ function AppSidebarContents({
   readonly onSearch: () => void;
   readonly onNavigate: (path: string) => void;
 }) {
-  const { state, inMobileSheet, setOpenMobile } = useSidebar();
+  const { state, inMobileSheet, setOpen, setOpenMobile } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
+  const [archiveFilter, setArchiveFilter] = useState('active');
+  const [archiveMenuOpen, setArchiveMenuOpen] = useState(false);
+  const [sessionLimit, setSessionLimit] = useState(SESSION_BATCH);
+  const sessionScroll = useRef<HTMLUListElement>(null);
+  const sessionEnd = useRef<HTMLLIElement>(null);
+  const [platformOpen, setPlatformOpen] = useState(false);
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
     onNavigate(destination);
   };
 
-  const visibleSessions = allSessions
-    .filter((thread) => !thread.archived)
-    .filter(
-      (thread) =>
-        !isAutomationThread(thread) ||
-        thread.state === 'running' ||
-        thread.state === 'queued',
-    )
-    .slice(0, RAIL_SESSIONS_CAP);
+  const matchingSessions = useMemo(
+    () =>
+      allSessions.filter(
+        (thread) =>
+          Boolean(thread.archived) === (archiveFilter === 'archived') &&
+          (!isAutomationThread(thread) ||
+            thread.state === 'running' ||
+            thread.state === 'queued'),
+      ),
+    [allSessions, archiveFilter],
+  );
+  const visibleSessions = matchingSessions.slice(0, sessionLimit);
+  const hasMoreSessions =
+    !sessionsLoading && matchingSessions.length > sessionLimit;
+  useEffect(() => {
+    const root = sessionScroll.current;
+    const end = sessionEnd.current;
+    if (!hasMoreSessions || !root || !end) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          observer.disconnect();
+          setSessionLimit(sessionLimit + SESSION_BATCH);
+        }
+      },
+      { root, rootMargin: '0px 0px 112px' },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [hasMoreSessions, sessionLimit, archiveFilter]);
 
   const sessionEntries = visibleSessions.map((session) => ({
     key: `mate:${session.id}`,
@@ -382,6 +455,51 @@ function AppSidebarContents({
     FOOTER_SETTINGS,
   ]);
   const appsMeta = appsSummary(apps);
+  const platform = WORKSPACE.filter((item) => item.platform);
+  const platformActive = [...platform, ...DEVELOPER].some(
+    (item) => item.key === winner,
+  );
+  const expanded = platformOpen && !collapsed;
+  const platformTrigger = (
+    <SidebarMenuButton
+      aria-label="Platform"
+      title="Platform"
+      isActive={platformActive && !expanded}
+      className="group"
+      icon={<Layers className="size-4" />}
+      badge={
+        <>
+          <AppsSummaryDot apps={apps} />
+          {appsMeta.badge && (
+            <SidebarMenuBadge>{appsMeta.badge}</SidebarMenuBadge>
+          )}
+          <ChevronRight className="size-4 group-data-[state=open]:rotate-90" />
+        </>
+      }
+    >
+      Platform
+    </SidebarMenuButton>
+  );
+  function platformLink({
+    key,
+    label,
+    icon: Icon,
+    path: destination,
+  }: RailDestination) {
+    return (
+      <SidebarMenuItem key={key}>
+        <a
+          href={destination}
+          onClick={followLink(navigateAndClose)}
+          aria-current={winner === key ? 'page' : undefined}
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:font-semibold"
+        >
+          <Icon className="size-4" />
+          {label}
+        </a>
+      </SidebarMenuItem>
+    );
+  }
 
   return (
     <>
@@ -392,10 +510,10 @@ function AppSidebarContents({
             collapsed && 'flex-col gap-1.5',
           )}
         >
-          <button
-            type="button"
+          <a
             aria-label={`${PRODUCT_NAME} home`}
-            onClick={() => navigateAndClose('/mate')}
+            href="/mate"
+            onClick={followLink(navigateAndClose)}
             className={cn(
               'flex h-8 items-center rounded-md px-2 text-left transition-colors hover:bg-sidebar-accent/70',
               collapsed ? 'justify-center px-0' : 'min-w-0 flex-1',
@@ -408,7 +526,20 @@ function AppSidebarContents({
                 className="ml-2 truncate font-display text-xl font-bold text-sidebar-foreground"
               />
             )}
-          </button>
+          </a>
+          <Button
+            variant="ghost"
+            size="icon"
+            title={`Search (${searchModifier} K)`}
+            aria-label="Search"
+            aria-keyshortcuts="Meta+K Control+K"
+            onClick={() => {
+              setOpenMobile(false);
+              onSearch();
+            }}
+          >
+            <Search className="size-4" />
+          </Button>
           {!inMobileSheet && <SidebarTrigger />}
         </div>
         <SidebarMenu>
@@ -417,7 +548,8 @@ function AppSidebarContents({
               isActive={winner === 'mate:new'}
               tooltip="New chat"
               aria-label="New chat"
-              onClick={() => navigateAndClose('/mate')}
+              href="/mate"
+              onClick={followLink(navigateAndClose)}
               icon={<MessageSquarePlus aria-hidden="true" className="size-4" />}
               className={cn(
                 'border',
@@ -429,79 +561,19 @@ function AppSidebarContents({
               New chat
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip="Search"
-              aria-label="Search"
-              aria-keyshortcuts="Meta+K Control+K"
-              onClick={() => {
-                setOpenMobile(false);
-                onSearch();
-              }}
-              icon={<Search aria-hidden="true" className="size-4" />}
-              badge={<span aria-hidden="true">{searchModifier} K</span>}
-            >
-              Search
-            </SidebarMenuButton>
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
-        {(['workspace', 'platform'] as const).map((group) => (
-          <SidebarGroup key={group}>
-            <SidebarGroupLabel
-              id={`rail-group-${group}`}
-              className="[&>h2]:font-semibold [&>h2]:text-sidebar-foreground"
-            >
-              {group === 'workspace' ? 'Workspace' : 'Platform'}
-            </SidebarGroupLabel>
-            <SidebarGroupContent aria-labelledby={`rail-group-${group}`}>
-              <SidebarMenu>
-                {WORKSPACE.filter(
-                  ({ platform = false }) => platform === (group === 'platform'),
-                )
-                  .filter(({ key }) => key !== 'agents' || canManageAgents)
-                  .map(({ key, label, icon: Icon, path: destination }) => {
-                    const detail = key === 'apps' ? appsMeta.detail : undefined;
-                    const fullName = detail ? `${label}, ${detail}` : label;
-                    return (
-                      <SidebarMenuItem key={key}>
-                        <SidebarMenuButton
-                          isActive={winner === key}
-                          tooltip={fullName}
-                          aria-label={fullName}
-                          onClick={() => navigateAndClose(destination)}
-                          icon={
-                            key === 'apps' ? (
-                              <AppsSummaryDot apps={apps} />
-                            ) : (
-                              <Icon aria-hidden="true" className="size-4" />
-                            )
-                          }
-                          badge={
-                            key === 'apps' && appsMeta.badge ? (
-                              <SidebarMenuBadge>
-                                {appsMeta.badge}
-                              </SidebarMenuBadge>
-                            ) : null
-                          }
-                        >
-                          {label}
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
+      <SidebarContent className="relative isolate [scrollbar-width:none]">
+        {!collapsed && (
+          <div
+            aria-hidden="true"
+            className="rail-reef pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[min(30dvh,16rem)]"
+          />
+        )}
+        <SidebarGroup className="shrink-0">
           <SidebarGroupLabel
-            id="rail-group-sessions"
+            id="rail-group-crew"
             trailing={
               usage || usageLabel ? (
                 <span
@@ -514,21 +586,27 @@ function AppSidebarContents({
               ) : null
             }
           >
-            Sessions
+            Crew
           </SidebarGroupLabel>
-          <SidebarGroupContent aria-labelledby="rail-group-sessions">
+          <SidebarGroupContent aria-labelledby="rail-group-crew">
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  isActive={winner === 'mate:sessions'}
-                  tooltip="All sessions"
-                  aria-label="All sessions"
-                  icon={<List aria-hidden="true" className="size-4" />}
-                  onClick={() => navigateAndClose('/mate/sessions')}
-                >
-                  All sessions
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {WORKSPACE.filter(
+                (item) =>
+                  !item.platform && (item.key !== 'agents' || canManageAgents),
+              ).map(({ key, label, path: destination, icon: Icon }) => (
+                <SidebarMenuItem key={key}>
+                  <SidebarMenuButton
+                    isActive={winner === key}
+                    tooltip={label}
+                    aria-label={label}
+                    href={destination}
+                    onClick={followLink(navigateAndClose)}
+                    icon={<Icon className="size-4" />}
+                  >
+                    {label}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
               {canManageAutomations && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
@@ -538,98 +616,178 @@ function AppSidebarContents({
                     icon={
                       <CalendarClock aria-hidden="true" className="size-4" />
                     }
-                    onClick={() => navigateAndClose('/mate/automations')}
+                    href="/mate/automations"
+                    onClick={followLink(navigateAndClose)}
                   >
                     Automations
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
-              {sessionsLoading ? (
-                Array.from({ length: 3 }, (_, index) => (
-                  <SidebarMenuItem key={index}>
-                    <SidebarMenuSkeleton className="h-7" />
-                  </SidebarMenuItem>
-                ))
-              ) : (
-                <>
-                  {visibleSessions.map((session) => {
-                    const label = session.title || 'Untitled session';
-                    const detail = sessionDetail(session);
-                    const pull = session.pullLinks?.[0];
-                    const pullCount = session.pullLinks?.length ?? 0;
-                    return (
-                      <SidebarMenuItem key={session.id}>
-                        <SidebarMenuButton
-                          isActive={winner === `mate:${session.id}`}
-                          tooltip={label}
-                          className="h-7 text-xs"
-                          aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
-                          onClick={() =>
-                            navigateAndClose(
-                              `/mate/${encodeURIComponent(session.id)}`,
-                            )
-                          }
-                          icon={<SessionDot thread={session} />}
-                          badge={
-                            pull ? (
-                              <SidebarMenuBadge>
-                                <PullMark state={session.pullStates?.[pull]} />{' '}
-                                #{pull.split('/').pop()}
-                                {pullCount > 1 && ` +${pullCount - 1}`}
-                              </SidebarMenuBadge>
-                            ) : session.spaceId ? (
-                              <SidebarMenuBadge className="max-w-16 truncate">
-                                #{session.spaceId}
-                              </SidebarMenuBadge>
-                            ) : null
-                          }
-                        >
-                          {label}
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </>
-              )}
+              <SidebarMenuItem>
+                <Collapsible
+                  open={expanded}
+                  onOpenChange={(open) => {
+                    if (open && collapsed) setOpen(true);
+                    setPlatformOpen(open);
+                  }}
+                >
+                  <CollapsibleTrigger asChild>
+                    {platformTrigger}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenu className="ml-4 w-auto border-l border-sidebar-border pl-2">
+                      {platform.map(platformLink)}
+                      {DEVELOPER.map(platformLink)}
+                    </SidebarMenu>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
         <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel id="rail-group-developer">
-            Developer
-          </SidebarGroupLabel>
-          <SidebarGroupContent aria-labelledby="rail-group-developer">
-            <SidebarMenu>
-              {DEVELOPER.map(
-                ({ key, label, icon: Icon, path: destination }) => (
-                  <SidebarMenuItem key={key}>
-                    <SidebarMenuButton
-                      isActive={winner === key}
-                      tooltip={label}
-                      aria-label={label}
-                      onClick={() => navigateAndClose(destination)}
-                      icon={<Icon aria-hidden="true" className="size-4" />}
+        <SidebarGroup className="min-h-fit flex-1">
+          <SidebarGroupLabel
+            id="rail-group-sessions"
+            trailing={
+              !collapsed && (
+                <DropdownMenu
+                  modal={false}
+                  open={archiveMenuOpen}
+                  onOpenChange={setArchiveMenuOpen}
+                >
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Filter sessions"
+                      className="rounded p-1 hover:bg-sidebar-accent"
                     >
-                      {label}
-                    </SidebarMenuButton>
+                      <ListFilter className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  {archiveMenuOpen && (
+                    <DropdownMenuContent
+                      side={inMobileSheet ? 'bottom' : 'right'}
+                      align={inMobileSheet ? 'end' : 'start'}
+                    >
+                      <DropdownMenuRadioGroup
+                        value={archiveFilter}
+                        onValueChange={(value) => {
+                          if (value === archiveFilter) return;
+                          setArchiveFilter(value);
+                          setSessionLimit(SESSION_BATCH);
+                          if (sessionScroll.current)
+                            sessionScroll.current.scrollTop = 0;
+                        }}
+                      >
+                        <DropdownMenuRadioItem value="active">
+                          Unarchived
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="archived">
+                          Archived
+                        </DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  )}
+                </DropdownMenu>
+              )
+            }
+          >
+            <a
+              href="/mate/sessions"
+              onClick={followLink(navigateAndClose)}
+              aria-label="All sessions"
+              aria-current={winner === 'mate:sessions' ? 'page' : undefined}
+              className="hover:underline aria-[current=page]:text-foreground"
+            >
+              Sessions
+            </a>
+          </SidebarGroupLabel>
+          <SidebarGroupContent
+            className="flex-1"
+            aria-labelledby="rail-group-sessions"
+          >
+            <div className="relative min-h-16 flex-1">
+              <SidebarMenu
+                ref={sessionScroll}
+                className={cn(
+                  'absolute inset-0 overflow-y-auto [scrollbar-width:none]',
+                  !collapsed && 'rail-session-fade',
+                )}
+              >
+                {!sessionsLoading && !visibleSessions.length && (
+                  <SidebarMenuItem className="p-2 text-xs text-muted-foreground">
+                    {archiveFilter === 'archived'
+                      ? 'No archived sessions'
+                      : 'No unarchived sessions'}
                   </SidebarMenuItem>
-                ),
-              )}
-            </SidebarMenu>
+                )}
+                {sessionsLoading ? (
+                  Array.from({ length: 3 }, (_, index) => (
+                    <SidebarMenuItem key={index}>
+                      <SidebarMenuSkeleton className="h-7" />
+                    </SidebarMenuItem>
+                  ))
+                ) : (
+                  <>
+                    {visibleSessions.map((session) => {
+                      const label = session.title || 'Untitled session';
+                      const detail = sessionDetail(session);
+                      const pull = session.pullLinks?.[0];
+                      const pullCount = session.pullLinks?.length ?? 0;
+                      return (
+                        <SidebarMenuItem key={session.id}>
+                          <SidebarMenuButton
+                            isActive={winner === `mate:${session.id}`}
+                            tooltip={label}
+                            className={cn(
+                              'h-7 text-xs',
+                              pull && !collapsed && 'h-auto min-h-7 py-1',
+                            )}
+                            aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
+                            href={`/mate/${encodeURIComponent(session.id)}`}
+                            onClick={followLink(navigateAndClose)}
+                            icon={<SessionDot thread={session} />}
+                            badge={
+                              !pull && session.spaceId ? (
+                                <SidebarMenuBadge className="max-w-16 truncate">
+                                  #{session.spaceId}
+                                </SidebarMenuBadge>
+                              ) : null
+                            }
+                          >
+                            <span className="block truncate">{label}</span>
+                            {pull && (
+                              <span
+                                aria-hidden="true"
+                                className="flex items-center gap-1 truncate font-mono text-[10px] font-normal text-muted-foreground/80 [&>span]:opacity-60"
+                              >
+                                <PullMark state={session.pullStates?.[pull]} />#
+                                {pull.split('/').pop()}
+                                {pullCount > 1 && ` +${pullCount - 1}`}
+                              </span>
+                            )}
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </>
+                )}
+                {hasMoreSessions && (
+                  <li
+                    ref={sessionEnd}
+                    aria-hidden="true"
+                    className="h-px shrink-0"
+                  />
+                )}
+              </SidebarMenu>
+            </div>
           </SidebarGroupContent>
         </SidebarGroup>
-        {!collapsed && (
-          <div
-            aria-hidden="true"
-            className="rail-reef mt-auto hidden min-h-24 w-full shrink-0 dark:block dark:h-[min(17dvh,11rem)]"
-          />
-        )}
       </SidebarContent>
-
-      <SidebarFooter className={cn(!collapsed && 'flex-row items-center')}>
+      <SidebarFooter
+        className={cn('items-center bg-brand/5', !collapsed && 'flex-row')}
+      >
         <AccountMenu
           principal={principal}
           version={version}
@@ -637,23 +795,23 @@ function AppSidebarContents({
           onNavigate={navigateAndClose}
           onSignOut={onSignOut}
         />
-        <SidebarMenuButton
-          isActive={winner === FOOTER_SETTINGS.key}
-          tooltip={FOOTER_SETTINGS.label}
+        <a
+          aria-current={winner === FOOTER_SETTINGS.key ? 'page' : undefined}
+          title={FOOTER_SETTINGS.label}
           aria-label={FOOTER_SETTINGS.label}
-          onClick={() =>
-            navigateAndClose(
-              isAdminPrincipal(principal)
-                ? FOOTER_SETTINGS.path
-                : '/settings/mate',
-            )
+          href={
+            isAdminPrincipal(principal)
+              ? FOOTER_SETTINGS.path
+              : '/settings/mate'
           }
-          icon={<Settings aria-hidden="true" className="size-4" />}
-          badge={usage?.fallback ? <UsageDot usage={usage} /> : null}
-          className="size-8 shrink-0 justify-center gap-1 p-0"
+          onClick={followLink(navigateAndClose)}
+          className="relative grid size-8 shrink-0 place-items-center rounded-lg text-brand transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent"
         >
-          <span className="sr-only">{FOOTER_SETTINGS.label}</span>
-        </SidebarMenuButton>
+          <Settings aria-hidden="true" className="size-[18px]" />
+          {usage?.fallback && (
+            <UsageDot usage={usage} className="absolute top-0 right-0" />
+          )}
+        </a>
       </SidebarFooter>
     </>
   );
@@ -772,7 +930,7 @@ export function AppShell({
       <SidebarInset className={isChat ? 'min-h-0 overflow-hidden' : undefined}>
         <header
           className={cn(
-            isChat && 'md:hidden',
+            isChat && 'md:hidden [&:has(~main_[data-chat-header])]:hidden',
             'sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6',
           )}
         >

@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { PROTOCOL_VERSION } from '@repo/mate-hands/protocol';
 import { type ChannelName, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, systemClock } from './clock.ts';
+import type { SnapshotConfig } from './config.ts';
 import { Credentials } from './credentials.ts';
 import { HARNESS_CONTAINER } from './executor.ts';
 import {
@@ -55,9 +57,20 @@ import {
   RUNC,
   type SandboxShape,
   SHAPE_LABEL,
+  shapeKey,
   WORKSPACE_LABEL,
   workerTemplate,
 } from './sandbox-shape.ts';
+import {
+  captureWorkspaceArchive,
+  inspectGitState,
+  restoreWorkspaceArchive,
+} from './snapshot-archive.ts';
+import type {
+  SnapshotKind,
+  SnapshotRecord,
+  SnapshotTrigger,
+} from './snapshot-store.ts';
 
 const SANDBOXES = '/apis/agents.x-k8s.io/v1beta1';
 const EXTENSIONS = `/apis/${EXTENSIONS_API}`;
@@ -65,6 +78,29 @@ const PODS = '/api/v1';
 const LAUNCH_TYPE_LABEL = 'agents.x-k8s.io/launch-type';
 const WARM = 'warm';
 const REFRESHED_ANNOTATION = 'lolwtf.ca/checkout-refreshed';
+export const SUSPENDED_AT_ANNOTATION = 'lolwtf.ca/suspended-at';
+const ARCHIVE_SWEEP_BATCH = 100;
+const DAY_MS = 86_400_000;
+const DEFAULT_SNAPSHOT_CONFIG: SnapshotConfig = {
+  storageClass: null,
+  homeSize: '2Gi',
+  workspaceSize: '10Gi',
+  suspendTimeoutMinutes: 15,
+  maxSuspendMinutes: 1440,
+  retentionDays: 30,
+  maxSnapshotsPerThread: 10,
+  maxArchiveBytes: 256 * 1024 * 1024,
+  s3: null,
+};
+
+export class SnapshotError extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409 | 503,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export const MINTED_BY = 'mate';
 export const MINTED_BY_READER = 'mate-reader';
@@ -155,6 +191,24 @@ export interface SandboxInventoryItem {
   readonly profile: string;
   readonly runtime: string;
   readonly ready: boolean;
+  readonly operatingMode?: 'Running' | 'Suspended';
+  readonly storage?: 'pvc' | 'emptyDir';
+}
+
+function hasPersistentVolumes(sandbox: Sandbox): boolean {
+  const templates = sandbox.spec?.volumeClaimTemplates;
+  return Array.isArray(templates) && templates.length > 0;
+}
+
+function operatingModeOf(sandbox: Sandbox): 'Running' | 'Suspended' {
+  return sandbox.spec?.operatingMode === 'Suspended' ? 'Suspended' : 'Running';
+}
+
+function claimProfile(claim: Claim): Profile {
+  return (
+    PROFILES.get(claim.metadata.labels?.[PROFILE_LABEL] ?? '') ??
+    defaultProfile()
+  );
 }
 
 type Pod = KubeObject<Record<string, unknown>, { phase?: string }>;
@@ -490,6 +544,29 @@ export class KubeExecutor implements Executor {
     try {
       await thread?.openLease?.abandon();
       const found = await this.claimsOf(ref);
+      const canPreserve = reason === 'quiet' || reason === 'suspended';
+      if (canPreserve && found.length === 1) {
+        const claim = found[0] as Claim;
+        const sandbox = await this.boundSandbox(claim);
+        const profile = thread?.profile ?? claimProfile(claim);
+        if (sandbox && profile.mode === 'interactive') {
+          const outcome = await this.preserveClaim(
+            key,
+            ref,
+            claim,
+            sandbox,
+            reason,
+          );
+          if (outcome !== 'drop') {
+            this.slots.release(key);
+            this.standing.delete(key);
+            if (thread) thread.holding = null;
+            this.threads.delete(key);
+            metrics?.teardown(reason);
+            return;
+          }
+        }
+      }
       for (const claim of found) await this.unclaim(claimRef(claim));
       const held = found.length > 0 || Boolean(thread?.holding);
       this.slots.release(key);
@@ -505,6 +582,316 @@ export class KubeExecutor implements Executor {
         reason,
         error: plain(error),
       });
+    }
+  }
+
+  async suspend(ref: ThreadRef): Promise<'suspended' | 'snapshotted' | 'none'> {
+    const key = threadKey(ref);
+    if (this.isThreadBusy(key)) {
+      throw new SnapshotError(409, 'cannot suspend while a turn is running');
+    }
+    const thread = this.threads.get(key);
+    const found = await this.claimsOf(ref);
+    if (found.length === 0) {
+      this.slots.release(key);
+      this.standing.delete(key);
+      if (thread) thread.holding = null;
+      return 'none';
+    }
+    const claim = found[0] as Claim;
+    const sandbox = await this.boundSandbox(claim);
+    if (sandbox && operatingModeOf(sandbox) === 'Suspended') {
+      return 'suspended';
+    }
+    const profile = thread?.profile ?? claimProfile(claim);
+    let outcome: 'suspended' | 'snapshotted' | 'drop' = 'drop';
+    if (sandbox && profile.mode === 'interactive') {
+      outcome = await this.preserveClaim(key, ref, claim, sandbox, 'suspended');
+    }
+    if (outcome === 'drop') {
+      for (const item of found) await this.unclaim(claimRef(item));
+      this.slots.release(key);
+      this.standing.delete(key);
+      if (thread) thread.holding = null;
+      thread?.tell((hooks) => hooks.onSandboxGone('suspended'));
+      this.deps.metrics?.teardown('suspended');
+      return 'none';
+    }
+    this.slots.release(key);
+    this.standing.delete(key);
+    if (thread) thread.holding = null;
+    this.deps.metrics?.teardown('suspended');
+    return outcome;
+  }
+
+  async captureSnapshot(
+    ref: ThreadRef,
+    opts?: {
+      readonly label?: string | null;
+      readonly trigger?: SnapshotTrigger;
+      readonly kind?: SnapshotKind;
+    },
+  ): Promise<SnapshotRecord> {
+    if (!this.deps.snapshots || !this.deps.objects) {
+      throw new SnapshotError(503, 'snapshot object storage is not configured');
+    }
+    const key = threadKey(ref);
+    if (this.isThreadBusy(key)) {
+      throw new SnapshotError(409, 'cannot snapshot while a turn is running');
+    }
+    const found = await this.claimsOf(ref);
+    const claim = found[0];
+    const sandbox = claim ? await this.boundSandbox(claim) : null;
+    if (!claim || !sandbox) {
+      throw new SnapshotError(
+        404,
+        'this thread has no active or suspended sandbox to snapshot',
+      );
+    }
+    const wasSuspended = operatingModeOf(sandbox) === 'Suspended';
+    const refClaim = claimRef(claim);
+    let activeSandbox = sandbox;
+    if (wasSuspended) {
+      await this.patchSandboxOperatingMode(sandbox.metadata.name, 'Running');
+      activeSandbox = await this.waitSandboxReady(
+        refClaim,
+        sandbox.metadata.name,
+      );
+    }
+    try {
+      const pod = await resolvePod(
+        this.deps.kube,
+        this.namespace,
+        activeSandbox,
+      );
+      return await this.captureAndStoreSnapshot({
+        key,
+        sandboxName: claim.metadata.name,
+        pod,
+        kind: opts?.kind ?? 'checkpoint',
+        trigger: opts?.trigger ?? 'manual',
+        label: opts?.label?.trim() || null,
+      });
+    } finally {
+      if (wasSuspended) {
+        await this.patchSandboxOperatingMode(
+          sandbox.metadata.name,
+          'Suspended',
+        ).catch((error: unknown) => {
+          this.deps.log.warn('could not re-suspend sandbox after snapshot', {
+            thread: key,
+            sandbox: sandbox.metadata.name,
+            error: plain(error),
+          });
+        });
+      }
+    }
+  }
+
+  async restoreSnapshot(
+    ref: ThreadRef,
+    snapshotId: string,
+  ): Promise<SnapshotRecord> {
+    const { snapshots, objects } = this.deps;
+    if (!snapshots || !objects) {
+      throw new SnapshotError(503, 'snapshot storage is not configured');
+    }
+    const key = threadKey(ref);
+    if (this.isThreadBusy(key)) {
+      throw new SnapshotError(409, 'cannot restore while a turn is running');
+    }
+    const snap = await snapshots.get(snapshotId);
+    if (!snap || snap.threadKey !== key) {
+      throw new SnapshotError(404, 'no such snapshot');
+    }
+    if (!(await objects.exists(snap.s3Key))) {
+      throw new SnapshotError(
+        404,
+        'snapshot archive is missing from object storage',
+      );
+    }
+    const found = await this.claimsOf(ref);
+    for (const claim of found) await this.unclaim(claimRef(claim));
+    this.slots.release(key);
+    this.standing.delete(key);
+    const thread = this.threads.get(key);
+    if (thread) thread.holding = null;
+    await this.deps.threadStore?.patch(key, {
+      sandbox: null,
+      sandboxState: 'snapshotted',
+      activeSnapshotId: snap.id,
+      workspaceReset: null,
+    });
+    thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+    return snap;
+  }
+
+  async deleteSnapshot(ref: ThreadRef, snapshotId: string): Promise<boolean> {
+    const { snapshots, objects, threadStore } = this.deps;
+    if (!snapshots || !objects) {
+      throw new SnapshotError(503, 'snapshot storage is not configured');
+    }
+    const key = threadKey(ref);
+    const snap = await snapshots.get(snapshotId);
+    if (!snap || snap.threadKey !== key) return false;
+    await snapshots.delete(snapshotId);
+    await objects.delete(snap.s3Key).catch((error: unknown) =>
+      this.deps.log.warn('could not delete snapshot archive from S3', {
+        id: snapshotId,
+        key: snap.s3Key,
+        error: plain(error),
+      }),
+    );
+    this.deps.metrics?.snapshotOp?.('delete', 'ok', snap.sizeBytes);
+    const row = await threadStore?.get(key).catch(() => undefined);
+    if (row && row.activeSnapshotId === snapshotId) {
+      const next = await snapshots.latestForThread(key);
+      await threadStore?.patch(key, {
+        activeSnapshotId: next?.id ?? null,
+        ...(row.sandbox ? {} : { sandboxState: next ? 'snapshotted' : 'none' }),
+      });
+      this.threads
+        .get(key)
+        ?.tell((hooks) =>
+          hooks.onSandboxSuspended?.(row.sandbox, next?.id ?? null),
+        );
+    }
+    return true;
+  }
+
+  async deleteThreadSnapshots(key: string): Promise<void> {
+    const { snapshots, objects, log } = this.deps;
+    if (!snapshots || !objects) return;
+    const deleted = await snapshots.deleteForThread(key);
+    await Promise.allSettled(
+      deleted.map(async (item) => {
+        try {
+          await objects.delete(item.s3Key);
+        } catch (error) {
+          log.warn('could not delete thread snapshot object from S3', {
+            thread: key,
+            id: item.id,
+            key: item.s3Key,
+            error: plain(error),
+          });
+        }
+      }),
+    );
+  }
+
+  async archiveIdleSuspended(): Promise<void> {
+    const { snapshots, objects, log } = this.deps;
+    if (!snapshots || !objects) return;
+    const cfg = this.snapshotConfig();
+    const maxMs = cfg.maxSuspendMinutes * 60_000;
+    const now = this.clock.now();
+    let listed: Claim[];
+    try {
+      listed = await this.claims(5_000);
+    } catch {
+      return;
+    }
+    for (const claim of listed) {
+      const labels = claim.metadata.labels ?? {};
+      const ref = threadOf(labels);
+      if (!ref || labels[EXECUTOR_LABEL] !== EXECUTOR) continue;
+      const key = threadKey(ref);
+      if (this.isThreadBusy(key)) continue;
+      const sandbox = await this.boundSandbox(claim).catch(() => null);
+      if (!sandbox || operatingModeOf(sandbox) !== 'Suspended') continue;
+      const stamped = Number(
+        claim.metadata.annotations?.[SUSPENDED_AT_ANNOTATION] ?? 0,
+      );
+      if (!Number.isFinite(stamped) || stamped <= 0) continue;
+      if (now - stamped < maxMs) continue;
+      const refClaim = claimRef(claim);
+      try {
+        await this.patchSandboxOperatingMode(sandbox.metadata.name, 'Running');
+        const ready = await this.waitSandboxReady(
+          refClaim,
+          sandbox.metadata.name,
+        );
+        const pod = await resolvePod(this.deps.kube, this.namespace, ready);
+        const snap = await this.captureAndStoreSnapshot({
+          key,
+          sandboxName: claim.metadata.name,
+          pod,
+          kind: 'cold',
+          trigger: 'suspend-expired',
+          label: null,
+        });
+        await this.unclaim(refClaim, false);
+        this.slots.release(key);
+        this.standing.delete(key);
+        const thread = this.threads.get(key);
+        if (thread) thread.holding = null;
+        await this.deps.threadStore?.patch(key, {
+          sandbox: null,
+          sandboxState: 'snapshotted',
+          activeSnapshotId: snap.id,
+          workspaceReset: null,
+        });
+        thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+        log.info('archived deep-idle suspended sandbox to S3', {
+          thread: key,
+          sandbox: claim.metadata.name,
+          snapshotId: snap.id,
+        });
+      } catch (error) {
+        log.warn('could not archive expired suspended sandbox', {
+          thread: key,
+          sandbox: claim.metadata.name,
+          error: plain(error),
+        });
+      }
+    }
+  }
+
+  async sweepSnapshots(): Promise<void> {
+    const { snapshots, objects, threadStore, log } = this.deps;
+    if (!snapshots || !objects) return;
+    const cfg = this.snapshotConfig();
+    const expired = await snapshots.expiredBefore(
+      this.clock.now(),
+      ARCHIVE_SWEEP_BATCH,
+    );
+    const affectedThreads = new Set<string>();
+    for (const item of expired) {
+      await snapshots.delete(item.id);
+      await objects.delete(item.s3Key).catch(() => {});
+      affectedThreads.add(item.threadKey);
+      this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
+    }
+    const keys = await snapshots.listThreadKeys();
+    for (const key of keys) {
+      const excess = await snapshots.excessForThread(
+        key,
+        cfg.maxSnapshotsPerThread,
+      );
+      for (const item of excess) {
+        await snapshots.delete(item.id);
+        await objects.delete(item.s3Key).catch(() => {});
+        affectedThreads.add(item.threadKey);
+        this.deps.metrics?.snapshotOp?.('delete', 'ok', item.sizeBytes);
+      }
+    }
+    if (threadStore) {
+      for (const key of affectedThreads) {
+        const row = await threadStore.get(key).catch(() => undefined);
+        if (!row?.activeSnapshotId) continue;
+        const stillThere = await snapshots.get(row.activeSnapshotId);
+        if (stillThere) continue;
+        const fallback = await snapshots.latestForThread(key);
+        await threadStore.patch(key, {
+          activeSnapshotId: fallback?.id ?? null,
+          ...(row.sandbox
+            ? {}
+            : { sandboxState: fallback ? 'snapshotted' : 'none' }),
+        });
+      }
+    }
+    if (expired.length > 0) {
+      log.info('swept expired crew snapshots', { count: expired.length });
     }
   }
 
@@ -547,12 +934,19 @@ export class KubeExecutor implements Executor {
         continue;
       }
       const key = threadKey(thread);
+      const sandbox = await this.boundSandbox(claim).catch(() => null);
+      if (sandbox && operatingModeOf(sandbox) === 'Suspended') {
+        continue;
+      }
       this.standing.set(key, {
         ref: thread,
         name: claim.metadata.name,
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
       });
       this.slots.register(key, claimLane(labels));
+    }
+    if (this.deps.threadStore) {
+      await this.reconcileThreads(listed);
     }
     return interrupted;
   }
@@ -589,6 +983,11 @@ export class KubeExecutor implements Executor {
         profile: labels[PROFILE_LABEL] ?? DEFAULT_PROFILE,
         runtime: sandbox ? runtimeOf(sandbox) : RUNC,
         ready: Boolean(sandbox && isReady(sandbox) && claimReady(claim)),
+        operatingMode: sandbox ? operatingModeOf(sandbox) : 'Running',
+        storage:
+          sandbox && hasPersistentVolumes(sandbox)
+            ? ('pvc' as const)
+            : ('emptyDir' as const),
       };
     });
     const warm = all
@@ -599,6 +998,10 @@ export class KubeExecutor implements Executor {
         profile: this.memberProfile(sandbox) ?? DEFAULT_PROFILE,
         runtime: runtimeOf(sandbox),
         ready: isReady(sandbox),
+        operatingMode: operatingModeOf(sandbox),
+        storage: hasPersistentVolumes(sandbox)
+          ? ('pvc' as const)
+          : ('emptyDir' as const),
       }));
     return [...bound, ...warm];
   }
@@ -698,12 +1101,16 @@ export class KubeExecutor implements Executor {
     profile: Profile,
     onStep: OnMintStep,
   ): Promise<SandboxHandle> {
+    const key = threadKey(ref);
     const name = sandboxNameFor(ref, profile);
     const existing = await this.claimOf(name, ref, profile);
     if (existing) {
+      const woken = await this.wakeClaimIfSuspended(existing, onStep);
+      if (woken) return woken;
       onStep('reusing');
       return this.reuse(existing, onStep);
     }
+    const pending = await this.pendingSnapshotFor(key, profile);
     onStep('creating');
     await this.syncTemplate(profile, await this.deps.image(), this.shape());
     await this.syncPool(profile);
@@ -735,6 +1142,8 @@ export class KubeExecutor implements Executor {
       if (!concurrent) {
         throw new Error(`claim ${name} changed while acquiring a worker`);
       }
+      const woken = await this.wakeClaimIfSuspended(concurrent, onStep);
+      if (woken) return woken;
       onStep('reusing');
       return this.reuse(concurrent, onStep);
     }
@@ -753,7 +1162,12 @@ export class KubeExecutor implements Executor {
       );
       throw error;
     }
-    if (sandbox.metadata.labels?.[LAUNCH_TYPE_LABEL] !== WARM) {
+    const isWarm = sandbox.metadata.labels?.[LAUNCH_TYPE_LABEL] === WARM;
+    if (pending) {
+      await this.restorePendingSnapshot(key, claim, sandbox, pending, onStep);
+      return this.handle(claim, sandbox, isWarm ? 'spare' : 'fresh');
+    }
+    if (!isWarm) {
       return this.handle(claim, sandbox, 'fresh');
     }
     await this.prepareWarm(claim, sandbox, onStep);
@@ -764,6 +1178,8 @@ export class KubeExecutor implements Executor {
     claim: Claim,
     onStep: OnMintStep,
   ): Promise<SandboxHandle> {
+    const woken = await this.wakeClaimIfSuspended(claim, onStep);
+    if (woken) return woken;
     const ref = claimRef(claim);
     const sandbox = await this.waitBound(ref);
     if (this.needsRefresh(claim, sandbox))
@@ -933,16 +1349,38 @@ export class KubeExecutor implements Executor {
 
   private async evict(key: string, wanted: () => boolean): Promise<boolean> {
     const { log, metrics } = this.deps;
-    const inUse = () => {
-      const thread = this.threads.get(key);
-      return Boolean(thread?.openLease || thread?.busy);
-    };
+    const inUse = () => this.isThreadBusy(key);
     const ref = this.threads.get(key)?.ref ?? this.standing.get(key)?.ref;
     if (!ref) return true;
     if (inUse() || !wanted()) return false;
     const found = await this.claimsOf(ref);
     if (inUse() || !wanted()) return false;
     const thread = this.threads.get(key);
+    if (found.length === 1) {
+      const claim = found[0] as Claim;
+      const sandbox = await this.boundSandbox(claim);
+      const profile = thread?.profile ?? claimProfile(claim);
+      if (sandbox && profile.mode === 'interactive') {
+        const outcome = await this.preserveClaim(
+          key,
+          ref,
+          claim,
+          sandbox,
+          'preempted',
+        );
+        if (outcome !== 'drop') {
+          this.standing.delete(key);
+          if (thread) thread.holding = null;
+          log.info('preempted an idle worker while preserving workspace', {
+            thread: key,
+            sandbox: claim.metadata.name,
+            outcome,
+          });
+          metrics?.teardown('preempted');
+          return true;
+        }
+      }
+    }
     for (const claim of found) {
       const name = claim.metadata.name;
       await this.unclaim(claimRef(claim), false);
@@ -1194,7 +1632,331 @@ export class KubeExecutor implements Executor {
   }
 
   private shutdownTime(): string {
-    return new Date(Date.now() + (this.deps.ttlMs ?? TTL_MS)).toISOString();
+    return new Date(
+      this.clock.now() + (this.deps.ttlMs ?? TTL_MS),
+    ).toISOString();
+  }
+
+  private suspendedShutdownTime(): string {
+    const ms = (this.snapshotConfig().maxSuspendMinutes + 60) * 60_000;
+    return new Date(
+      this.clock.now() + Math.max(this.deps.ttlMs ?? TTL_MS, ms),
+    ).toISOString();
+  }
+
+  private snapshotConfig(): SnapshotConfig {
+    return this.deps.config.snapshots ?? DEFAULT_SNAPSHOT_CONFIG;
+  }
+
+  private isThreadBusy(key: string): boolean {
+    const thread = this.threads.get(key);
+    return Boolean(thread?.openLease || thread?.busy);
+  }
+
+  private async patchSandboxOperatingMode(
+    sandboxName: string,
+    operatingMode: 'Running' | 'Suspended',
+  ): Promise<void> {
+    const response = await this.deps.kube.request(
+      this.sandboxPath(sandboxName),
+      {
+        method: 'PATCH',
+        contentType: MERGE_PATCH,
+        body: { spec: { operatingMode } },
+      },
+    );
+    if (!ok(response)) throw await kubeError(response);
+    await drain(response);
+  }
+
+  private async waitSandboxReady(
+    claim: ClaimRef,
+    sandboxName: string,
+  ): Promise<Sandbox> {
+    const deadline =
+      Date.now() + (this.deps.readyTimeoutMs ?? READY_TIMEOUT_MS);
+    const path = this.sandboxPath();
+    const query = { fieldSelector: `metadata.name=${sandboxName}` };
+    let why = 'nothing reported';
+    for (;;) {
+      const list = await this.deps.kube.json<KubeList<Sandbox>>(path, {
+        query,
+      });
+      const sandbox = list.items[0];
+      if (!sandbox || sandbox.metadata.deletionTimestamp) {
+        throw new Error(
+          `sandbox ${sandboxName} of claim ${claim.name} was deleted while resuming`,
+        );
+      }
+      if (isReady(sandbox)) {
+        const pod = await runningPod(this.deps.kube, this.namespace, sandbox);
+        if (pod) return sandbox;
+        why = 'pod is not Running yet';
+      } else {
+        why = whyNotReady(sandbox);
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      const events = this.deps.kube.watch<Sandbox>(
+        path,
+        { ...query, resourceVersion: list.metadata.resourceVersion ?? '' },
+        Math.min(WATCH_SECONDS, Math.ceil(left / 1000)),
+      );
+      let saw = false;
+      for await (const event of events) {
+        saw = true;
+        if (event.type === 'DELETED') {
+          throw new Error(`sandbox ${sandboxName} was deleted while resuming`);
+        }
+        if (isReady(event.object)) break;
+        why = whyNotReady(event.object);
+      }
+      if (!saw) await idle(deadline);
+    }
+    throw new Error(`sandbox ${sandboxName} did not resume in time: ${why}`);
+  }
+
+  private async wakeClaimIfSuspended(
+    claim: Claim,
+    onStep: OnMintStep,
+  ): Promise<SandboxHandle | null> {
+    const sandbox = await this.boundSandbox(claim);
+    if (!sandbox || operatingModeOf(sandbox) !== 'Suspended') return null;
+    onStep('resuming');
+    const refClaim = claimRef(claim);
+    await this.patchSandboxOperatingMode(sandbox.metadata.name, 'Running');
+    await this.patchClaim(refClaim, {
+      metadata: {
+        annotations: {
+          [SUSPENDED_AT_ANNOTATION]: null,
+        } as unknown as Record<string, string>,
+      },
+      spec: { lifecycle: { shutdownTime: this.shutdownTime() } },
+    });
+    const ready = await this.waitSandboxReady(refClaim, sandbox.metadata.name);
+    this.deps.metrics?.snapshotOp?.('resume', 'ok');
+    return this.handle(refClaim, ready, 'reused');
+  }
+
+  private async preserveClaim(
+    key: string,
+    ref: ThreadRef,
+    claim: Claim,
+    sandbox: Sandbox,
+    reason: TeardownReason,
+  ): Promise<'suspended' | 'snapshotted' | 'drop'> {
+    const cfg = this.snapshotConfig();
+    const thread = this.threads.get(key);
+    const refClaim = claimRef(claim);
+    if (hasPersistentVolumes(sandbox) && cfg.storageClass) {
+      await this.patchSandboxOperatingMode(sandbox.metadata.name, 'Suspended');
+      await this.patchClaim(refClaim, {
+        metadata: {
+          annotations: {
+            [SUSPENDED_AT_ANNOTATION]: String(this.clock.now()),
+          },
+        },
+        spec: { lifecycle: { shutdownTime: this.suspendedShutdownTime() } },
+      });
+      await this.deps.threadStore?.patch(key, {
+        sandbox: claim.metadata.name,
+        sandboxState: 'suspended',
+        workspaceReset: null,
+      });
+      thread?.tell((hooks) =>
+        hooks.onSandboxSuspended?.(claim.metadata.name, null),
+      );
+      this.deps.metrics?.snapshotOp?.('suspend', 'ok');
+      return 'suspended';
+    }
+    if (this.deps.snapshots && this.deps.objects) {
+      const pod = await runningPod(this.deps.kube, this.namespace, sandbox);
+      if (!pod) return 'drop';
+      const trigger: SnapshotTrigger =
+        reason === 'preempted'
+          ? 'preempted'
+          : reason === 'quiet'
+            ? 'quiet'
+            : 'no-pvc';
+      const snap = await this.captureAndStoreSnapshot({
+        key,
+        sandboxName: claim.metadata.name,
+        pod: pod.metadata.name,
+        kind: 'cold',
+        trigger,
+        label: null,
+      });
+      await this.unclaim(refClaim, false);
+      await this.deps.threadStore?.patch(key, {
+        sandbox: null,
+        sandboxState: 'snapshotted',
+        activeSnapshotId: snap.id,
+        workspaceReset: null,
+      });
+      thread?.tell((hooks) => hooks.onSandboxSuspended?.(null, snap.id));
+      return 'snapshotted';
+    }
+    void ref;
+    return 'drop';
+  }
+
+  private async pendingSnapshotFor(
+    key: string,
+    profile: Profile,
+  ): Promise<SnapshotRecord | null> {
+    if (profile.mode !== 'interactive') return null;
+    if (!this.deps.snapshots || !this.deps.objects || !this.deps.threadStore) {
+      return null;
+    }
+    const row = await this.deps.threadStore.get(key).catch(() => undefined);
+    if (row?.sandboxState !== 'snapshotted' || !row.activeSnapshotId) {
+      return null;
+    }
+    return (await this.deps.snapshots.get(row.activeSnapshotId)) ?? null;
+  }
+
+  private async restorePendingSnapshot(
+    key: string,
+    claim: ClaimRef,
+    sandbox: Sandbox,
+    pending: SnapshotRecord,
+    onStep: OnMintStep,
+  ): Promise<void> {
+    const { kube, objects, threadStore, metrics } = this.deps;
+    if (!objects) return;
+    onStep('restoring');
+    try {
+      const bytes = await objects.get(pending.s3Key);
+      if (!bytes) {
+        throw new Error(`snapshot archive ${pending.s3Key} is missing`);
+      }
+      const pod = await resolvePod(kube, this.namespace, sandbox);
+      await restoreWorkspaceArchive({
+        kube,
+        pod,
+        namespace: this.namespace,
+        bytes,
+        expectedSha256: pending.sha256,
+        codec: pending.codec,
+      });
+      if (
+        sandbox.metadata.labels?.[LAUNCH_TYPE_LABEL] === WARM &&
+        sandbox.metadata.uid
+      ) {
+        await this.patchClaim(claim, {
+          metadata: {
+            annotations: { [REFRESHED_ANNOTATION]: sandbox.metadata.uid },
+          },
+        });
+      }
+      await threadStore
+        ?.patch(key, { activeSnapshotId: null, workspaceReset: null })
+        .catch(() => {});
+      metrics?.snapshotOp?.('restore', 'ok', bytes.byteLength);
+    } catch (error) {
+      metrics?.snapshotOp?.('restore', 'error');
+      await this.unclaim(claim).catch(() => {});
+      throw error;
+    }
+  }
+
+  private async captureAndStoreSnapshot(opts: {
+    readonly key: string;
+    readonly sandboxName: string;
+    readonly pod: string;
+    readonly kind: SnapshotKind;
+    readonly trigger: SnapshotTrigger;
+    readonly label: string | null;
+  }): Promise<SnapshotRecord> {
+    const { kube, snapshots, objects, metrics } = this.deps;
+    if (!snapshots || !objects) {
+      throw new SnapshotError(503, 'snapshot storage is not configured');
+    }
+    const cfg = this.snapshotConfig();
+    const now = this.clock.now();
+    try {
+      const [archive, git] = await Promise.all([
+        captureWorkspaceArchive({
+          kube,
+          pod: opts.pod,
+          namespace: this.namespace,
+          maxBytes: cfg.maxArchiveBytes,
+        }),
+        inspectGitState(kube, opts.pod, this.namespace),
+      ]);
+      const id = randomUUID();
+      const s3Key = `threads/${encodeURIComponent(opts.key)}/${id}.${archive.codec}`;
+      await objects.put(s3Key, archive.bytes, 'application/octet-stream');
+      const record: SnapshotRecord = {
+        id,
+        threadKey: opts.key,
+        kind: opts.kind,
+        trigger: opts.trigger,
+        label: opts.label,
+        sandboxName: opts.sandboxName,
+        s3Key,
+        sizeBytes: archive.sizeBytes,
+        sha256: archive.sha256,
+        codec: archive.codec,
+        gitBranch: git.gitBranch,
+        gitSha: git.gitSha,
+        gitDirty: git.gitDirty,
+        shapeKey: shapeKey(this.shape()),
+        createdAt: now,
+        expiresAt: now + cfg.retentionDays * DAY_MS,
+      };
+      try {
+        await snapshots.insert(record);
+      } catch (error) {
+        await objects.delete(s3Key).catch(() => {});
+        throw error;
+      }
+      if (opts.kind === 'cold') {
+        const excess = await snapshots.excessForThread(
+          opts.key,
+          cfg.maxSnapshotsPerThread,
+        );
+        for (const old of excess) {
+          await snapshots.delete(old.id);
+          await objects.delete(old.s3Key).catch(() => {});
+        }
+      }
+      metrics?.snapshotOp?.('capture', 'ok', archive.sizeBytes);
+      return record;
+    } catch (error) {
+      metrics?.snapshotOp?.('capture', 'error');
+      throw error;
+    }
+  }
+
+  private async reconcileThreads(listed: readonly Claim[]): Promise<void> {
+    const { threadStore, snapshots } = this.deps;
+    if (!threadStore) return;
+    const liveKeys = new Set<string>();
+    for (const claim of listed) {
+      const ref = threadOf(claim.metadata.labels ?? {});
+      if (ref) liveKeys.add(threadKey(ref));
+    }
+    const rows = await threadStore.list({}).catch(() => []);
+    for (const row of rows) {
+      const state = row.sandboxState ?? (row.sandbox ? 'active' : 'none');
+      if (
+        (state === 'active' || state === 'suspended') &&
+        !liveKeys.has(row.key)
+      ) {
+        const latest = snapshots
+          ? await snapshots.latestForThread(row.key).catch(() => undefined)
+          : undefined;
+        await threadStore
+          .patch(row.key, {
+            sandbox: null,
+            sandboxState: latest ? 'snapshotted' : 'none',
+            activeSnapshotId: latest?.id ?? null,
+            ...(latest ? {} : { workspaceReset: row.workspaceReset ?? 'lost' }),
+          })
+          .catch(() => {});
+      }
+    }
   }
 }
 

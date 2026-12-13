@@ -24,6 +24,7 @@ import {
   messageReferences,
 } from '../../src/web/views/mate/lib/references.ts';
 import { MessageList } from '../../src/web/views/mate/messages.tsx';
+import { WorkerDetails } from '../../src/web/views/mate/turn-header.tsx';
 import {
   encodeS16le,
   Framer,
@@ -543,21 +544,47 @@ describe('MateScreen mounted interactions', () => {
     expect(host.textContent).not.toContain('Recent sessions');
     expect(host.textContent).not.toContain('DNS audit');
 
-    const findByAria = (
+    const findByAttribute = (
       node: typeof host,
-      label: string,
+      name: string,
+      value: string,
     ): typeof host | null => {
-      if (node.getAttribute?.('aria-label') === label) return node;
+      if (node.getAttribute?.(name) === value) return node;
       for (const child of node.childNodes) {
-        const hit = findByAria(child as typeof host, label);
+        const hit = findByAttribute(child as typeof host, name, value);
         if (hit) return hit;
       }
       return null;
     };
 
-    expect(findByAria(host, 'Agent')).not.toBeNull();
-    expect(findByAria(host, 'Model')?.textContent).toBe('claude-4');
-    expect(findByAria(host, 'Space')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Agent')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Model')?.textContent).toBe(
+      'claude-4',
+    );
+    expect(findByAttribute(host, 'aria-label', 'Space')).not.toBeNull();
+
+    const toggle = findByAttribute(
+      host,
+      'aria-controls',
+      'new-chat-options new-chat-model-options',
+    )!;
+    const groups = ['new-chat-options', 'new-chat-model-options'].map((id) =>
+      findByAttribute(host, 'id', id),
+    );
+    expect(toggle.textContent).toContain('Chat options · Private');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    for (const group of groups) {
+      expect(group?.getAttribute('class')).toContain('max-sm:hidden');
+    }
+    const key = Object.keys(toggle).find((k) => k.startsWith('__reactProps$'))!;
+    const props = toggle as unknown as Record<string, { onClick: () => void }>;
+    await act(async () => props[key]!.onClick());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    for (const group of groups) {
+      expect(group?.getAttribute('class')).not.toContain('max-sm:hidden');
+    }
+    await act(async () => props[key]!.onClick());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     await act(async () => {
       root.unmount();
@@ -665,6 +692,65 @@ test('loads uploaded pictures from their thread and leaves Markdown pictures as 
   expect(markup).not.toContain('example.com');
 });
 
+test('Inky follows the stream from queue through tools and stops on final', () => {
+  let view = emptyView(true);
+  const render = (queued = false) =>
+    renderToStaticMarkup(
+      <MessageList queued={queued} view={view} threadId="t" emptyLabel="" />,
+    );
+  expect(render(true)).toContain('Queued · waiting to start');
+  expect(render()).toContain('Calling Inky');
+  view = reduce(view, { type: 'working' });
+  expect(render()).toContain('Inky’s on it');
+  expect(render()).toContain('ink-wave');
+  for (const status of ['thinking…', 'Working...', 'Thinking…']) {
+    view = reduce(view, { type: 'live', text: '', status });
+    expect(render()).toContain('Connecting the dots');
+    expect(render()).not.toContain(status);
+  }
+  view = reduce(view, { type: 'live', text: '', status: 'Retrying in 5s' });
+  expect(render()).toContain('Retrying in 5s');
+  const title = '$ gh pr checks 42';
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'a', title, state: 'complete' },
+  });
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'in_progress' },
+  });
+  view = reduce(view, { type: 'live', text: '', status: `${title}…` });
+  const active = render();
+  expect(active).toContain('1 done');
+  expect(active).toContain('1 running');
+  expect(active).toContain('Checking CI');
+  expect(active).not.toContain(title);
+  expect(active).toContain('aria-expanded="false"');
+  expect(active).not.toContain('Connecting the dots');
+  view = reduce(view, {
+    type: 'tool',
+    tool: { id: 'b', title, state: 'complete' },
+  });
+  expect(render()).not.toContain(title);
+  view = reduce(view, { type: 'live', text: 'All green', status: null });
+  const streaming = render();
+  expect(streaming).toContain('All green');
+  expect(streaming).toContain('Writing reply');
+  expect(streaming).not.toContain('Connecting the dots');
+  expect(streaming).not.toContain('Copy response');
+  const final = asMessage({
+    id: 'done',
+    role: 'assistant',
+    text: '',
+    outcome: 'stopped',
+  });
+  if (!final) throw new Error('Invalid fixture');
+  view = reduce(view, { type: 'final', message: final });
+  const history = render();
+  expect(history).toContain('Stopped');
+  expect(history).not.toMatch(/ink-wave|ink-swim|Thinking…|Working…/i);
+});
+
 test('shows actions and progress in order with readable live outcomes', () => {
   const view = emptyView();
   const render = (inspect: boolean) =>
@@ -728,7 +814,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
     ...normal.matchAll(/data-slot="trace-title"[^>]*>([^<]+)</g),
   ].map((match) => match[1]);
   expect(titles).toEqual([
-    'Agent activity',
+    'Checking CI',
     'Gather context',
     'Found the title trigger.',
     'Edit files',
@@ -736,7 +822,6 @@ test('shows actions and progress in order with readable live outcomes', () => {
     'Check CI',
     'Run a command',
     'Search',
-    'Model details',
   ]);
   for (const status of [
     'Done',
@@ -748,7 +833,7 @@ test('shows actions and progress in order with readable live outcomes', () => {
     expect(normal).toContain(`>${status}</span>`);
   }
   expect(normal).toMatch(
-    /aria-label="Infrastructure".*Waiting for the sandbox.*Agent activity/s,
+    /aria-description="test".*aria-label="Infrastructure".*Waiting for the sandbox.*Checking CI/s,
   );
   expect(normal).toContain('1 running');
   expect(normal).not.toContain('2 running');
@@ -756,6 +841,49 @@ test('shows actions and progress in order with readable live outcomes', () => {
   expect(normal).not.toContain('Check its effects before retrying.');
   expect(render(true)).toContain('Check its effects before retrying.');
   expect(normal).not.toContain('agent.toolcall');
+});
+
+test('summarizes a run in steps and keeps grouped commands and edits expandable', () => {
+  const tools = Array.from({ length: 15 }, (_, i) => ({
+    id: String(i),
+    title: i < 12 ? '$ echo hello' : 'edit app.ts',
+    state: 'complete' as const,
+  }));
+  const render = () =>
+    renderToStaticMarkup(
+      <MessageList
+        view={{
+          ...emptyView(),
+          turn: { text: '', steps: [], status: null, tools },
+        }}
+        threadId="t1"
+        emptyLabel=""
+      />,
+    );
+  const compact = render();
+  expect(compact).toContain('15 actions in 2 steps');
+  expect(compact).not.toContain('Run a command');
+  expect(compact).not.toContain('echo hello');
+  const issue = {
+    id: 'error',
+    title: 'read file',
+    state: 'error',
+    failure: 'failed',
+  } as const;
+  const expanded = renderToStaticMarkup(
+    <MessageList
+      view={{
+        ...emptyView(),
+        turn: { text: '', steps: [], status: null, tools: [...tools, issue] },
+      }}
+      threadId="t1"
+      emptyLabel=""
+    />,
+  );
+  expect(expanded).toContain('Ran 12 commands');
+  expect(expanded).toContain('Made 3 edits');
+  expect(expanded).toContain('1 failed');
+  expect(expanded).not.toContain('echo hello');
 });
 
 test('groups adjacent routine calls in history without hiding unfinished work', () => {
@@ -845,7 +973,132 @@ test('combines a failed turn and its diagnostic into one retry confirmation', ()
   expect(markup).toContain('>Retry<');
 });
 
-test('streams Discord sessions over SSE with sandbox badge, allows stop, and preserves traces on merge', async () => {
+test('shows the last actual model and its route above a reply without an empty activity section', () => {
+  const message = asMessage({
+    id: 'm',
+    role: 'assistant',
+    text: 'All clear.',
+    outcome: 'done',
+    steps: ['Model: openai-codex/first', 'Model: opencode-go/second'],
+  });
+  if (!message) throw new Error('Expected a saved turn');
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="models"
+      emptyLabel=""
+      view={{ ...emptyView(), messages: [message] }}
+    />,
+  );
+  expect(markup).toContain(
+    'aria-description="openai-codex/first → opencode-go/second"',
+  );
+  expect(markup).toMatch(/>second<.*All clear/s);
+  expect(markup).not.toContain('Agent activity');
+  expect(markup).not.toContain('Model: ');
+});
+
+test('shows sandbox and session timeouts with a timestamp and no invented history', () => {
+  const at = '2026-12-13T07:05:00.000Z';
+  const render = (text: string) => {
+    const message = asMessage({ id: 'n', role: 'notice', text, createdAt: at });
+    if (!message) throw new Error('Expected a notice');
+    return renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        view={{ ...emptyView(), messages: [message] }}
+        emptyLabel=""
+      />,
+    );
+  };
+  const released = render('💤 Sandbox released after 17 min idle');
+  expect(released).toContain('Sandbox released');
+  expect(released).toContain('17 min idle');
+  expect(released).toContain(at);
+  expect(released).not.toContain('Infrastructure');
+  const legacy = render('💤 closed for now — reply to pick this back up');
+  expect(legacy).toContain('Session paused');
+  expect(legacy).not.toContain('min idle');
+  expect(legacy).not.toContain('Sandbox released');
+  expect(legacy).not.toContain('closed for now');
+});
+
+test('only the newest saved sandbox checkpoint offers the current worker', () => {
+  const saved = asMessage({
+    id: '1',
+    role: 'assistant',
+    outcome: 'done',
+    text: 'Ready.',
+    tools: [{ id: 'sandbox', state: 'complete', title: '🖥️ worker ready' }],
+  });
+  if (!saved) throw new Error('Expected a saved turn');
+  const render = (sandbox: string | null) =>
+    renderToStaticMarkup(
+      <MessageList
+        threadId="one"
+        emptyLabel=""
+        view={{
+          ...emptyView(),
+          sandbox,
+          messages: [saved, { ...saved, id: '2' }],
+        }}
+      />,
+    );
+  const markup = render('crew-current');
+  expect(markup.match(/Sandbox ready/g)).toHaveLength(2);
+  expect(markup.split('data-message-id="2"')[0]).not.toContain('crew-current');
+  expect(markup).toContain('aria-description="crew-current"');
+  expect(markup).not.toContain('sandbox-spooling');
+  expect(markup).not.toContain('animate-sandbox-ready');
+  expect(render(null)).not.toContain('aria-haspopup="dialog"');
+});
+
+test('a failed sandbox keeps its diagnostic instead of offering a ready worker', () => {
+  const markup = renderToStaticMarkup(
+    <MessageList
+      threadId="one"
+      emptyLabel=""
+      view={{
+        ...emptyView(),
+        sandbox: 'crew-old',
+        turn: {
+          text: '',
+          steps: [],
+          status: null,
+          tools: [
+            {
+              id: 'sandbox',
+              title: '⚠️ connection timed out',
+              state: 'error',
+              failure: 'failed',
+            },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(markup).toContain('connection timed out · Failed');
+  expect(markup).not.toContain('sandbox-spooling');
+  expect(markup).not.toContain('crew-old');
+});
+
+test('sandbox details expose copy actions and only link to HTTPS metrics', () => {
+  const render = (url: string) =>
+    renderToStaticMarkup(
+      <WorkerDetails expanded sandbox="sb-discord-2" workerMetricsUrl={url} />,
+    );
+  const url = 'https://grafana.example/d/pod?var-pod=worker-2';
+  const markup = render(url);
+  expect(markup).toContain('sb-discord-2');
+  expect(markup).toContain('worker-2</span>');
+  expect(markup).toContain('Copy worker name');
+  expect(markup).toContain('Copy pod name');
+  expect(markup).toContain(
+    `href="${url}" target="_blank" rel="noopener noreferrer"`,
+  );
+  expect(render('http://insecure.example')).not.toContain('Grafana');
+});
+
+test('streams Discord sessions over SSE with sandbox checkpoint, allows stop, and preserves traces on merge', async () => {
   const dom = installDomShim();
   const origFetch = globalThis.fetch;
   const origEventSource = globalThis.EventSource;
@@ -933,17 +1186,41 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
       '/api/mate/threads/discord%3A1509024937422356777/events',
     );
     expect(host.textContent).toContain('Discord');
-    expect(host.textContent).toContain('sb-discord-1');
-    const metricsLink = (node: typeof host): typeof host | null => {
-      if (node.getAttribute?.('title') === 'Open pod metrics in Grafana')
+    expect(host.textContent).not.toContain('sb-discord-1');
+    expect(host.textContent).toContain('Sandbox attached');
+    const checkpoint = (node: typeof host): typeof host | null => {
+      if (
+        node.getAttribute?.('aria-haspopup') === 'dialog' &&
+        node.textContent.includes('Sandbox')
+      )
         return node;
       for (const child of node.childNodes) {
-        const match = metricsLink(child as typeof host);
+        const match = checkpoint(child as typeof host);
         if (match) return match;
       }
       return null;
     };
-    expect(metricsLink(host)).toBeNull();
+    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
+      'sb-discord-1',
+    );
+    const title = '⏳ booting a worker and cloning the repo';
+    await act(async () => {
+      sourceInstance?.emit('state', {
+        busy: true,
+        sandbox: null,
+        workerMetricsUrl: null,
+      });
+      sourceInstance?.emit('working', {});
+      sourceInstance?.emit('tool', {
+        id: 'sandbox',
+        title,
+        state: 'in_progress',
+      });
+      sourceInstance?.emit('live', { text: '', status: `${title}…` });
+    });
+    expect(host.textContent).toContain('Booting sandbox · Cloning repo');
+    expect(host.textContent).not.toContain(title);
+    expect(checkpoint(host)).toBeNull();
     const workerMetricsUrl =
       'https://grafana.example/d/pod?var-namespace=mate&var-pod=worker-2';
 
@@ -953,7 +1230,11 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
         sandbox: 'sb-discord-2',
         workerMetricsUrl,
       });
-      sourceInstance?.emit('working', {});
+      sourceInstance?.emit('tool', {
+        id: 'sandbox',
+        title: '🖥️ worker ready',
+        state: 'complete',
+      });
       sourceInstance?.emit('tool', {
         id: 't1',
         title: '$ kubectl get pods',
@@ -965,11 +1246,38 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
       });
     });
 
-    expect(host.textContent).toContain('sb-discord-2');
-    const link = metricsLink(host);
-    expect(link?.textContent).toBe('sb-discord-2');
-    expect(link?.getAttribute('href')).toBe(workerMetricsUrl);
+    expect(host.textContent).not.toContain('sb-discord-2');
+    expect(checkpoint(host)?.textContent).toBe('Sandbox ready');
+    expect(checkpoint(host)?.getAttribute('aria-description')).toBe(
+      'sb-discord-2',
+    );
     expect(host.textContent).toContain('Checking pods');
+    expect(host.textContent).toContain('Checking live state');
+    expect(host.textContent).not.toContain('kubectl get pods');
+    const toggle = async (label: string) => {
+      function find(node: typeof host): typeof host | undefined {
+        if (
+          node.getAttribute?.('data-slot') === 'trace-collapsible-trigger' &&
+          node.textContent.includes(label)
+        )
+          return node;
+        for (const child of node.childNodes) {
+          const found = find(child);
+          if (found) return found;
+        }
+      }
+      const button = find(host);
+      if (!button) throw Error(label);
+      const prop = Object.keys(button).find((k) =>
+        k.startsWith('__reactProps$'),
+      )!;
+      const props = (
+        button as unknown as Record<string, { onClick: (e: Event) => void }>
+      )[prop]!;
+      await act(async () => props.onClick(new Event('click')));
+    };
+    await toggle('Checking live state');
+    await toggle('Inspect live state');
     expect(host.textContent).toContain('kubectl get pods');
 
     const findByAria = (
@@ -1033,6 +1341,47 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
     ]);
     expect(merged[0]?.steps).toEqual(['Model: gpt-5']);
     expect(merged[0]?.outcome).toBe('done');
+
+    const parsedSnap = parseEvent(
+      'snapshot',
+      JSON.stringify({
+        action: 'created',
+        snapshot: {
+          id: 'snap-1',
+          threadKey: 'web:t-1',
+          kind: 'checkpoint',
+          trigger: 'manual',
+          label: 'saved state',
+          sandboxName: 'crew-web-t-1',
+          sizeBytes: 4096,
+          sha256: 'aa'.repeat(32),
+          codec: 'tar.zst',
+          gitBranch: 'main',
+          gitSha: '1234567890abcdef',
+          gitDirty: true,
+          shapeKey: 'shape',
+          createdAt: '2026-01-01T00:00:00Z',
+          expiresAt: '2026-01-31T00:00:00Z',
+        },
+      }),
+    );
+    expect(parsedSnap?.type).toBe('snapshot');
+    const parsedState = parseEvent(
+      'state',
+      JSON.stringify({
+        busy: false,
+        sandbox: 'crew-web-t-1',
+        sandboxState: 'suspended',
+      }),
+    );
+    expect(parsedState).toEqual({
+      type: 'state',
+      busy: false,
+      sandbox: 'crew-web-t-1',
+      sandboxState: 'suspended',
+    });
+    const reducedState = reduce(emptyView(), parsedState!);
+    expect(reducedState.sandboxState).toBe('suspended');
 
     await act(async () => {
       root.unmount();

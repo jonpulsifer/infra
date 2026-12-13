@@ -283,6 +283,17 @@ describe('config from the environment', () => {
           gcp: null,
         },
         switchboard: null,
+        snapshots: {
+          storageClass: null,
+          homeSize: '2Gi',
+          workspaceSize: '10Gi',
+          suspendTimeoutMinutes: 15,
+          maxSuspendMinutes: 1440,
+          retentionDays: 30,
+          maxSnapshotsPerThread: 10,
+          maxArchiveBytes: 256 * 1024 * 1024,
+          s3: null,
+        },
       },
       brain: {
         model: expectedSol,
@@ -333,6 +344,45 @@ describe('config from the environment', () => {
     ).toThrow(
       'MATE_SANDBOX_KUBE_READER_SA must differ from MATE_SANDBOX_KUBE_SA',
     );
+  });
+
+  test('reads snapshot PVC and S3 settings and validates storage quantities', () => {
+    const configured = readSandboxConfig({
+      ...minimal,
+      MATE_SANDBOX_STORAGE_CLASS: 'local-path',
+      MATE_SANDBOX_HOME_SIZE: '4Gi',
+      MATE_SANDBOX_WORKSPACE_SIZE: '20Gi',
+      MATE_SNAPSHOT_SUSPEND_MINUTES: '10',
+      MATE_SNAPSHOT_MAX_SUSPEND_MINUTES: '720',
+      MATE_SNAPSHOT_RETENTION_DAYS: '14',
+      MATE_SNAPSHOT_MAX_PER_THREAD: '5',
+      MATE_SNAPSHOT_MAX_ARCHIVE_MB: '128',
+      MATE_SNAPSHOT_S3_ENDPOINT: 'http://oldschool.lolwtf.ca:3900/',
+      MATE_SNAPSHOT_S3_BUCKET: 'crew-snapshots',
+      MATE_SNAPSHOT_S3_REGION: 'garage',
+      MATE_SNAPSHOT_S3_ACCESS_KEY_ID: 'ak',
+      MATE_SNAPSHOT_S3_SECRET_ACCESS_KEY: 'sk',
+    });
+    expect(configured.snapshots).toEqual({
+      storageClass: 'local-path',
+      homeSize: '4Gi',
+      workspaceSize: '20Gi',
+      suspendTimeoutMinutes: 10,
+      maxSuspendMinutes: 720,
+      retentionDays: 14,
+      maxSnapshotsPerThread: 5,
+      maxArchiveBytes: 128 * 1024 * 1024,
+      s3: {
+        endpoint: 'http://oldschool.lolwtf.ca:3900',
+        bucket: 'crew-snapshots',
+        region: 'garage',
+        accessKeyId: 'ak',
+        secretAccessKey: 'sk',
+      },
+    });
+    expect(() =>
+      readSandboxConfig({ ...minimal, MATE_SANDBOX_HOME_SIZE: 'invalid' }),
+    ).toThrow('MATE_SANDBOX_HOME_SIZE');
   });
 
   test('the Anchor network is reached through capsule unless another host is named, and only a host name', () => {

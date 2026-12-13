@@ -25,6 +25,8 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: garage-bootstrap
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
   labels:
     app.kubernetes.io/name: garage
 data:
@@ -111,6 +113,12 @@ data:
         grant Allow "$bucket" "$PUSH_ACCESS_KEY_ID" '{"read": true}'
         grant Deny "$bucket" "$PUSH_ACCESS_KEY_ID" '{"write": true, "owner": true}'
       done
+
+      if [ -n "${CREW_ACCESS_KEY_ID:-}" ] && [ -n "${CREW_SECRET_ACCESS_KEY:-}" ]; then
+        import_key crew "$CREW_ACCESS_KEY_ID" "$CREW_SECRET_ACCESS_KEY"
+        crew=$(ensure_bucket crew-snapshots)
+        grant Allow "$crew" "$CREW_ACCESS_KEY_ID" "$owner"
+      fi
       echo "garage bootstrap complete"
     }
 

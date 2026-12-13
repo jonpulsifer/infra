@@ -19,10 +19,15 @@ import {
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
 import type { UsageLight } from '../../src/web/components/status.tsx';
-import { resetSessionsStore } from '../../src/web/views/mate/lib/sessions-store.ts';
+import { nextRunDay } from '../../src/web/views/mate/lib/automations.ts';
+import {
+  publishMateThreads,
+  resetSessionsStore,
+} from '../../src/web/views/mate/lib/sessions-store.ts';
 import type { Thread } from '../../src/web/views/mate/lib/types.ts';
 import { APP_LIST, TARGET_LIST } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
+import { chooseMenuOption } from '../harness/picker.ts';
 
 const OPERATOR = { id: 'operator', displayName: 'Ada Operator' };
 const MEMBER = {
@@ -77,13 +82,7 @@ describe('the shell names where it goes', () => {
   test('every rail destination is a word, not only a glyph', () => {
     const markup = shell('/builds');
 
-    for (const label of [
-      'Overview',
-      'Apps',
-      'New chat',
-      'Supply chain',
-      'Deploys',
-    ]) {
+    for (const label of ['Overview', 'Platform', 'New chat']) {
       expect(markup).toContain(`>${label}</span>`);
     }
   });
@@ -93,12 +92,11 @@ describe('the shell names where it goes', () => {
 
     for (const [id, label] of [
       ['sessions', 'Sessions'],
-      ['workspace', 'Workspace'],
-      ['developer', 'Developer'],
+      ['crew', 'Crew'],
     ] as const) {
       expect(markup).toContain(`id="rail-group-${id}"`);
       expect(markup).toContain(`aria-labelledby="rail-group-${id}"`);
-      expect(markup).toContain(`>${label}</h2>`);
+      expect(markup).toContain(`>${label}</`);
     }
   });
 
@@ -264,12 +262,12 @@ describe('a kthx site is under Apps', () => {
     return markup.slice(start, markup.indexOf('</aside>', start));
   }
 
-  test('its workspace lights Apps in the rail', () => {
+  test('its workspace lights Platform in the rail', () => {
     const aside = withinAside(shell('/sites/acme'));
     const lit = aside.slice(
       aside.lastIndexOf('<button', aside.indexOf('aria-current="page"')),
     );
-    expect(lit.slice(0, lit.indexOf('</button>'))).toContain('Apps');
+    expect(lit.slice(0, lit.indexOf('</button>'))).toContain('Platform');
   });
 
   test('the crumbs go through Apps to the site', () => {
@@ -345,8 +343,8 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(markup).not.toContain('max-h-[70dvh]');
   });
 
-  test('caps the rail at 5 recent sessions and gives the full list its own destination', () => {
-    const many: Thread[] = Array.from({ length: 10 }, (_, index) => ({
+  test('renders the newest batch and gives the full list its own destination', () => {
+    const many: Thread[] = Array.from({ length: 30 }, (_, index) => ({
       id: `id-${index}`,
       title: `session-${index}`,
       profile: 'operator',
@@ -357,12 +355,12 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
 
     expect(markup).toContain('session-9');
     expect(markup).not.toContain('session-0');
-    expect(markup).toContain('session-5');
-    expect(markup).not.toContain('session-4');
+    expect(markup).not.toContain('session-5');
+    expect(markup).toContain('session-6');
     expect(markup).toContain('aria-label="All sessions"');
     expect(markup).not.toContain('aria-label="Search sessions"');
     expect(markup).toMatch(
-      /aria-label="New chat".*aria-label="Search".*id="rail-group-sessions"/s,
+      /aria-label="Search".*aria-label="New chat".*id="rail-group-crew".*id="rail-group-sessions"/s,
     );
   });
 
@@ -415,7 +413,7 @@ describe('the crumb carries the object', () => {
 
 describe('the palette searches what the installation has', () => {
   const catalogue: PaletteCatalogue = {
-    apps: APP_LIST,
+    apps: APP_LIST.map((app) => ({ kind: 'app', key: app.id, app })),
     builds: [],
     deploys: [],
     targets: TARGET_LIST,
@@ -464,6 +462,43 @@ describe('the palette searches what the installation has', () => {
 
     expect(first?.label).toBe('wiki');
   });
+
+  test.each(['janitor', 'janitor.kthx.dev', 'https://janitor.kthx.dev'])(
+    'finds a quick site ahead of a session for %s',
+    (query) => {
+      const items = paletteItems({
+        ...catalogue,
+        apps: [
+          ...catalogue.apps,
+          {
+            kind: 'site',
+            key: 'site:janitor',
+            site: {
+              name: 'janitor',
+              url: 'https://janitor.kthx.dev',
+              provisioned: true,
+              release: 1,
+              held: false,
+              createdAt: '',
+            },
+          },
+        ],
+        threads: [
+          {
+            id: 'janitor-session',
+            title: query,
+            profile: 'operator',
+            state: 'idle',
+            updatedAt: '',
+          },
+        ],
+      });
+      expect(filterPalette(items, query).slice(0, 2)).toMatchObject([
+        { label: 'janitor', group: 'Apps', path: '/sites/janitor' },
+        { group: 'Chat', path: '/mate/janitor-session' },
+      ]);
+    },
+  );
 
   test('the list is capped, because nobody reads the thirteenth row', () => {
     expect(filterPalette(paletteItems(catalogue), '').length).toBeLessThan(13);
@@ -614,7 +649,13 @@ test('finds attached pull requests in All sessions and opens Automations from th
     );
   const find = (label: string) =>
     findNodes(host, (node) => node.getAttribute('aria-label') === label)[0];
-  const click = (node: FakeNode) => (reactProps(node).onClick as () => void)();
+  const click = (node: FakeNode, ctrlKey = false) =>
+    (reactProps(node).onClick as (event: unknown) => void)({
+      button: 0,
+      ctrlKey,
+      currentTarget: node,
+      preventDefault() {},
+    });
   resetSessionsStore();
   try {
     await act(async () => render('/mate/sessions'));
@@ -659,7 +700,12 @@ test('finds attached pull requests in All sessions and opens Automations from th
     );
     expect(navigated.at(-1)).toBe('/mate/old');
 
-    await act(async () => click(find('Automations')!));
+    const automationLink = find('Automations')!;
+    expect(automationLink.tagName).toBe('A');
+    expect(automationLink.getAttribute('href')).toBe('/mate/automations');
+    click(automationLink, true);
+    expect(navigated.at(-1)).toBe('/mate/old');
+    await act(async () => click(automationLink));
     expect(navigated.at(-1)).toBe('/mate/automations');
     await act(async () => render('/mate/automations'));
     expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
@@ -674,6 +720,38 @@ test('finds attached pull requests in All sessions and opens Automations from th
       click(findNodes(runs, (node) => node.tagName === 'BUTTON')[0]!),
     );
     expect(navigated.at(-1)).toBe('/mate/old');
+    const run = {
+      id: 'live',
+      automationId: automation.id,
+      title: 'First result',
+      profile: automation.profile,
+      updatedAt: '2026-03-01T13:00:00Z',
+      state: 'queued' as const,
+    };
+    const other = {
+      ...run,
+      id: 'other',
+      automationId: 'other',
+      title: 'Other schedule',
+    };
+    await act(async () => publishMateThreads([other, run]));
+    await act(async () => click(find('Show runs for Weekly summary')!));
+    const history = () => find('Recent automation runs')?.textContent;
+    expect(history()).toContain('First result');
+    expect(history()).not.toContain('Other schedule');
+    await act(async () => click(find('In progress')!));
+    expect(history()).toContain('Queued');
+    await act(async () =>
+      publishMateThreads([other, { ...run, state: 'running' }]),
+    );
+    expect(history()).toContain('Running');
+    await act(async () =>
+      publishMateThreads([other, { ...run, state: 'closed' }]),
+    );
+    expect(host.textContent).toContain('Nothing in progress');
+    await act(async () => click(find('Show all schedules')!));
+    expect(history()).toContain('Other schedule');
+    expect(history()).toContain('Closed');
     await act(async () => click(find('Run Weekly summary now')!));
     expect(writes.at(-1)).toBe('POST');
     expect(navigated.at(-1)).toBe('/mate/scheduled%3Aid');
@@ -697,6 +775,17 @@ test('finds attached pull requests in All sessions and opens Automations from th
     globalThis.fetch = realFetch;
     dom.restore();
   }
+});
+
+test('the schedule preview uses the selected zone’s day and skips elapsed slots', () => {
+  const now = new Date('2026-01-05T03:30:00Z');
+  const schedule = { time: '23:45', timezone: 'America/Halifax', weekday: 0 };
+  expect(nextRunDay(schedule, now)).toBe('Today');
+  expect(nextRunDay({ ...schedule, weekday: 1 }, now)).toBe('Tomorrow');
+  expect(nextRunDay({ ...schedule, weekday: null, time: '23:30' }, now)).toBe(
+    'Tomorrow',
+  );
+  expect(nextRunDay({ ...schedule, timezone: 'not-a-zone' }, now)).toBeNull();
 });
 
 test('creates an automation with the chosen profile, model, prompt, and local schedule', async () => {
@@ -739,7 +828,7 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
       );
     });
     expect(host.textContent).toContain('New Automation');
-    const [profile, model, repeat] = findNodes(
+    const [model, repeat] = findNodes(
       host,
       (node) => node.tagName === 'SELECT',
     );
@@ -749,13 +838,17 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
         findNodes(host, (node) => node.tagName === 'TEXTAREA')[0]!,
         'Summarize the notes.',
       );
-      change(profile!, 'investigator');
       expect(model?.textContent).toContain('Use agent default');
       change(model!, 'opencode-go/gpt-6-luna');
       change(repeat!, '1');
       change(byId('automation-time'), '09:30');
       change(byId('automation-zone'), 'America/Halifax');
     });
+    const agentPicker = findNodes(
+      host,
+      (node) => node.getAttribute('aria-label') === 'Agent',
+    )[0]!;
+    await chooseMenuOption(agentPicker, dom.document.body, 'investigator');
     const form = findNodes(host, (node) => node.tagName === 'FORM')[0]!;
     await act(async () => {
       (reactProps(form).onSubmit as (event: unknown) => void)({
@@ -783,6 +876,15 @@ test('creates an automation with the chosen profile, model, prompt, and local sc
 describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the same sidebar', () => {
   test('toggles desktop sidebar and opens mobile sheet on narrow viewports', async () => {
     let mobile = false;
+    let reachEnd: (() => void) | undefined;
+    const originalObserver = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        reachEnd = () => callback([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
     const dom = installDomShim({
       matchMedia: () => ({ matches: mobile }),
     });
@@ -804,6 +906,26 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 state: 'running',
                 updatedAt: new Date().toISOString(),
               },
+              {
+                id: 's-2',
+                title: 'Archived rollout',
+                profile: 'operator',
+                state: 'idle',
+                archived: true,
+                updatedAt: new Date().toISOString(),
+              },
+              ...Array.from(
+                { length: 25 },
+                (_, index): Thread => ({
+                  id: `older-${index}`,
+                  title: `Older session ${index}`,
+                  profile: 'operator',
+                  state: 'idle',
+                  updatedAt: new Date(
+                    Date.UTC(2026, 0, index + 1),
+                  ).toISOString(),
+                }),
+              ),
             ]}
             mateUsage={{ turnsToday: 3, dailyTurns: 400, fallback: false }}
             onNavigate={() => undefined}
@@ -824,7 +946,72 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         )[0];
 
       expect(aside()?.getAttribute('data-state')).toBe('expanded');
+      const platform = findNodes(
+        host,
+        (n) => n.getAttribute('aria-label') === 'Platform',
+      )[0]!;
+      const togglePlatform = () =>
+        act(async () => {
+          (reactProps(platform).onClick as (event: unknown) => void)({
+            defaultPrevented: false,
+          });
+        });
+      expect(platform.getAttribute('aria-expanded')).toBe('false');
+      await togglePlatform();
+      expect(platform.getAttribute('aria-expanded')).toBe('true');
+      for (const path of ['/apps', '/deploys', '/cli'])
+        expect(
+          findNodes(aside()!, (n) => n.getAttribute('href') === path),
+        ).toHaveLength(1);
+      await togglePlatform();
+      expect(platform.getAttribute('aria-expanded')).toBe('false');
+      const oldestSession = () =>
+        findNodes(
+          host,
+          (node) => node.getAttribute('href') === '/mate/older-0',
+        )[0];
+      expect(oldestSession()).toBeUndefined();
+      expect(reachEnd).toBeDefined();
+      await act(async () => reachEnd?.());
+      expect(oldestSession()).toBeDefined();
 
+      const filter = findNodes(
+        host,
+        (n) => n.getAttribute('aria-label') === 'Filter sessions',
+      )[0]!;
+      expect(aside()?.textContent).not.toContain('Archived rollout');
+      const openFilter = () => {
+        (reactProps(filter).onPointerDown as (event: unknown) => void)({
+          button: 0,
+          ctrlKey: false,
+          pointerType: 'mouse',
+          preventDefault() {},
+        });
+      };
+      const selectArchive = async (label: string) => {
+        await act(async () => openFilter());
+        const options = findNodes(
+          dom.document.body,
+          (node) => node.getAttribute('role') === 'menuitemradio',
+        );
+        expect(options.map((node) => node.textContent)).toEqual([
+          'Unarchived',
+          'Archived',
+        ]);
+        const option = options.find((node) => node.textContent === label)!;
+        await act(async () => {
+          (reactProps(option).onClick as (event: unknown) => void)({
+            currentTarget: option,
+            preventDefault() {},
+          });
+        });
+      };
+      await selectArchive('Archived');
+      expect(aside()?.textContent).toContain('Archived rollout');
+      expect(aside()?.textContent).not.toContain('Deploy triage');
+      await selectArchive('Unarchived');
+      expect(aside()?.textContent).toContain('Deploy triage');
+      expect(oldestSession()).toBeUndefined();
       const header = findNodes(
         host,
         (n) => n.getAttribute('data-slot') === 'sidebar-header',
@@ -853,10 +1040,11 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(mobileDrawer).toBeDefined();
       expect(mobileDrawer?.textContent).toContain('Deploy triage');
       expect(mobileDrawer?.textContent).toContain('Sessions');
-      expect(mobileDrawer?.textContent).toContain('Workspace');
-      expect(mobileDrawer?.textContent).toContain('Developer');
+      expect(mobileDrawer?.textContent).toContain('Crew');
+      expect(mobileDrawer?.textContent).toContain('Platform');
     } finally {
       await act(async () => root.unmount());
+      globalThis.IntersectionObserver = originalObserver;
       dom.restore();
     }
   });

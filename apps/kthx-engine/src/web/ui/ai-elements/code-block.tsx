@@ -16,12 +16,14 @@ import {
   CodeBlockTitle as BaseCodeBlockTitle,
 } from '../code-block.tsx';
 import { cn } from '../utils.ts';
+import { HighlightedCode } from './syntax.tsx';
 
 const CodeBlockContext = createContext<{ code: string }>({ code: '' });
 
 export function CodeBlock({
   code,
   language,
+  filename,
   showLineNumbers = false,
   className,
   children,
@@ -29,18 +31,31 @@ export function CodeBlock({
 }: ComponentProps<'div'> & {
   code: string;
   language?: string;
+  filename?: string;
   showLineNumbers?: boolean;
 }) {
   return (
     <CodeBlockContext.Provider value={{ code }}>
       <BaseCodeBlock
         data-language={language}
+        data-filename={filename}
         className={cn('bg-muted/40', className)}
         {...props}
       >
         {children}
         <BaseCodeBlockContent lineNumbers={showLineNumbers} className="text-xs">
-          {code}
+          {!showLineNumbers &&
+          (filename || (language && language !== 'text')) &&
+          code.length <= 50_000 ? (
+            <HighlightedCode
+              key={JSON.stringify([code, language, filename])}
+              code={code}
+              language={language}
+              filename={filename}
+            />
+          ) : (
+            code
+          )}
         </BaseCodeBlockContent>
       </BaseCodeBlock>
     </CodeBlockContext.Provider>

@@ -1,7 +1,6 @@
 import {
   Activity,
   ArrowUpRight,
-  ChartNoAxesCombined,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -29,8 +28,10 @@ import { cn } from '../../ui/utils.ts';
 import { toolStatus, turnActivity } from './lib/activity.ts';
 import { isRunning, runningModel, type ThreadView } from './lib/events.ts';
 import { messageReferences } from './lib/references.ts';
-import type { Artifact, Message, Thread } from './lib/types.ts';
+import type { Artifact, Message, Thread, ThreadSnapshot } from './lib/types.ts';
 import { ActivityDetails, messageExcerpt } from './messages.tsx';
+import { SnapshotSection } from './snapshot-panel.tsx';
+import { WorkerDetails } from './turn-header.tsx';
 
 const heading =
   'flex items-center gap-2 text-xs font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground';
@@ -302,7 +303,7 @@ function Run({ view, reply }: { view: ThreadView; reply?: Message }) {
       </CollapsibleTrigger>
       <CollapsibleContent className="px-3 pb-3">
         <ActivityDetails
-          {...turnActivity(tools, turn.steps, turn.text, live)}
+          {...turnActivity(tools, turn.steps, turn.text)}
           live={live}
         />
       </CollapsibleContent>
@@ -315,6 +316,11 @@ export function SessionContext({
   view,
   version,
   artifacts,
+  snapshots = [],
+  onSuspend,
+  onCaptureSnapshot,
+  onRestoreSnapshot,
+  onDeleteSnapshot,
   onPreview,
   onJump,
 }: {
@@ -322,6 +328,11 @@ export function SessionContext({
   view: ThreadView;
   version?: string | null;
   artifacts: readonly Artifact[];
+  snapshots?: readonly ThreadSnapshot[];
+  onSuspend?(): Promise<void>;
+  onCaptureSnapshot?(label: string | null): Promise<void>;
+  onRestoreSnapshot?(snapshotId: string): Promise<void>;
+  onDeleteSnapshot?(snapshotId: string): Promise<void>;
   onPreview: (site: string) => void;
   onJump: (id: string) => void;
 }) {
@@ -408,6 +419,17 @@ export function SessionContext({
         messages={messages}
         onPreview={onPreview}
       />
+      {!thread.source && (
+        <SnapshotSection
+          thread={thread}
+          snapshots={snapshots}
+          disabled={isRunning(view)}
+          onSuspend={onSuspend}
+          onCapture={onCaptureSnapshot}
+          onRestore={onRestoreSnapshot}
+          onDelete={onDeleteSnapshot}
+        />
+      )}
       <section className="space-y-2">
         <h3 className={heading}>
           <Cpu aria-hidden="true" />
@@ -421,26 +443,10 @@ export function SessionContext({
                 Worker
               </dt>
               <dd className="flex min-w-0 flex-1 basis-40 items-center gap-1">
-                <span
-                  className="truncate font-mono text-[11px]"
-                  title={thread.sandbox}
-                >
-                  {thread.sandbox}
-                </span>
-                <CopyButton label="worker name" value={thread.sandbox} />
-                {thread.workerMetricsUrl?.startsWith('https://') && (
-                  <Button asChild variant="outline" size="xs">
-                    <a
-                      href={thread.workerMetricsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <ChartNoAxesCombined aria-hidden="true" />
-                      Grafana
-                      <ArrowUpRight aria-hidden="true" />
-                    </a>
-                  </Button>
-                )}
+                <WorkerDetails
+                  sandbox={thread.sandbox}
+                  workerMetricsUrl={thread.workerMetricsUrl}
+                />
               </dd>
             </div>
           )}

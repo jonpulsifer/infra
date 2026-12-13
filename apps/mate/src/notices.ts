@@ -13,6 +13,10 @@ export const GAVE_UP_WAITING =
 export const STORE_DOWN =
   "⚠️ Crew can't reach its memory right now — try again in a minute";
 export const THREAD_CLOSED = '💤 closed for now — reply to pick this back up';
+export const SANDBOX_RELEASED = '💤 Sandbox released';
+export const SANDBOX_SUSPENDED = '💤 Sandbox suspended';
+export const SANDBOX_SNAPSHOTTED = '💾 Sandbox snapshotted to S3';
+export const SESSION_PAUSED = '💤 Session paused';
 export const HARNESS_FAILED = '⚠️ the agent hit an error';
 export const UNDELIVERED = "⚠️ couldn't deliver the reply";
 export const THREAD_SPENT = '🛑 this thread has used its';
@@ -33,7 +37,9 @@ export const NOTHING_TO_STOP = '✋ nothing to stop here';
 export const WAITING = '⏳ waiting for a free worker';
 export const MINT_STEPS: Record<MintStep, string> = {
   reusing: "⏳ waking this thread's worker",
+  resuming: "⏳ resuming this thread's suspended worker",
   adopting: '⏳ grabbing a warm worker',
+  restoring: '⏳ restoring workspace snapshot',
   refreshing: '⏳ updating its checkout',
   creating: '⏳ asking for a worker',
   booting: '⏳ booting a worker and cloning the repo',
@@ -86,6 +92,10 @@ const PREFIXES: readonly string[] = [
   GAVE_UP_WAITING,
   STORE_DOWN,
   THREAD_CLOSED,
+  SANDBOX_RELEASED,
+  SANDBOX_SUSPENDED,
+  SANDBOX_SNAPSHOTTED,
+  SESSION_PAUSED,
   HARNESS_FAILED,
   UNDELIVERED,
   THREAD_SPENT,

@@ -159,6 +159,8 @@ test('inventory relates live claims to their workers and includes unclaimed pool
       profile: OPERATOR.id,
       runtime: 'runc',
       ready: true,
+      operatingMode: 'Running',
+      storage: 'emptyDir',
     },
     {
       name: warm as string,
@@ -166,6 +168,8 @@ test('inventory relates live claims to their workers and includes unclaimed pool
       profile: OPERATOR.id,
       runtime: 'runc',
       ready: false,
+      operatingMode: 'Running',
+      storage: 'emptyDir',
     },
   ]);
 });

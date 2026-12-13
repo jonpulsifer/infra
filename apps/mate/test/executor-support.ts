@@ -68,6 +68,11 @@ export class RecordingExecutorInstruments implements ExecutorInstruments {
   readonly tokenStamps: string[] = [];
   readonly teardowns: TeardownReason[] = [];
   readonly turnSandboxes: TurnSandboxSource[] = [];
+  readonly snapshotOps: {
+    op: 'capture' | 'restore' | 'delete' | 'suspend' | 'resume';
+    result: 'ok' | 'error';
+    bytes?: number;
+  }[] = [];
 
   sandboxesLive(count: number): void {
     this.live = count;
@@ -106,6 +111,13 @@ export class RecordingExecutorInstruments implements ExecutorInstruments {
   }
   turnSandbox(source: TurnSandboxSource): void {
     this.turnSandboxes.push(source);
+  }
+  snapshotOp(
+    op: 'capture' | 'restore' | 'delete' | 'suspend' | 'resume',
+    result: 'ok' | 'error',
+    bytes?: number,
+  ): void {
+    this.snapshotOps.push({ op, result, bytes });
   }
 }
 

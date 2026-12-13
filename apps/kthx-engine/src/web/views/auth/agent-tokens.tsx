@@ -1,21 +1,31 @@
 import { KeyRound, Plus, Trash2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AgentTokenListItem } from '../../../commands/agent-tokens.ts';
 import type { PrincipalRole } from '../../../commands/types.ts';
 import { command } from '../../client.ts';
+import {
+  ScopePicker,
+  useChoices,
+} from '../../components/permission-picker.tsx';
+import { SettingSelect } from '../../components/setting-select.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
-import { Input } from '../../ui/input.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 
+async function tokenApps() {
+  const result = await command('listApps', {});
+  if (!result.ok) throw Error(result.failure.message);
+  return { apps: result.value.apps.map((a) => a.name) };
+}
 type Running =
   | { readonly kind: 'mint' }
   | { readonly kind: 'revoke'; readonly id: string };
 
 export function AgentTokens() {
+  const [commands, setCommands] = useState<readonly string[]>([]);
   const [tokens, setTokens] = useState<readonly AgentTokenListItem[] | null>(
     null,
   );
@@ -32,6 +42,7 @@ export function AgentTokens() {
       setError(result.failure.message);
       return;
     }
+    setCommands(result.value.commands ?? []);
     setTokens(result.value.tokens);
   }, []);
 
@@ -84,6 +95,7 @@ export function AgentTokens() {
 
   return (
     <AgentTokensView
+      commands={commands}
       tokens={tokens}
       minted={minted}
       error={error}
@@ -139,6 +151,7 @@ function LastUsed({ token }: { readonly token: AgentTokenListItem }) {
 }
 
 export function AgentTokensView({
+  commands = [],
   tokens,
   minted,
   error,
@@ -153,6 +166,7 @@ export function AgentTokensView({
   onRevoke,
   onDismissMinted,
 }: {
+  readonly commands?: readonly string[];
   readonly tokens: readonly AgentTokenListItem[] | null;
   readonly minted: string | null;
   readonly error: string | null;
@@ -167,7 +181,8 @@ export function AgentTokensView({
   readonly onRevoke: (id: string) => void;
   readonly onDismissMinted: () => void;
 }) {
-  const scopeId = useId();
+  const { data, error: loadError } = useChoices(tokenApps);
+
   return (
     <Card>
       <CardHeader>
@@ -283,60 +298,32 @@ export function AgentTokensView({
         )}
 
         <div className="grid gap-2 rounded-sm border border-border p-3 sm:grid-cols-3">
-          <label
-            htmlFor={`${scopeId}-role`}
-            className="grid gap-1 text-xs font-medium"
-          >
-            Role
-            <select
-              id={`${scopeId}-role`}
-              aria-label="Token role"
-              className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
-              value={role}
-              disabled={running !== null}
-              onChange={(event) =>
-                onRoleChange?.(event.target.value as PrincipalRole)
-              }
-            >
-              <option value="admin">admin</option>
-              <option value="deployer">deployer</option>
-              <option value="viewer">viewer</option>
-              <option value="member">member</option>
-              <option value="none">none</option>
-            </select>
-          </label>
-          <label
-            htmlFor={`${scopeId}-apps`}
-            className="grid gap-1 text-xs font-medium"
-          >
-            Allowed apps (optional)
-            <Input
-              id={`${scopeId}-apps`}
-              aria-label="Allowed apps"
-              placeholder="All apps (or comma-separated)"
-              value={allowedAppsInput}
-              disabled={running !== null}
-              onChange={(event) =>
-                onAllowedAppsInputChange?.(event.target.value)
-              }
-            />
-          </label>
-          <label
-            htmlFor={`${scopeId}-cmds`}
-            className="grid gap-1 text-xs font-medium"
-          >
-            Allowed commands (optional)
-            <Input
-              id={`${scopeId}-cmds`}
-              aria-label="Allowed commands"
-              placeholder="All commands for role"
-              value={allowedCommandsInput}
-              disabled={running !== null}
-              onChange={(event) =>
-                onAllowedCommandsInputChange?.(event.target.value)
-              }
-            />
-          </label>
+          <SettingSelect<PrincipalRole>
+            label="Token role"
+            disabled={running !== null}
+            value={role}
+            options={(
+              ['admin', 'deployer', 'viewer', 'member', 'none'] as const
+            ).map((value) => ({ value, title: value }))}
+            onChange={(role) => onRoleChange?.(role)}
+          />
+          <ScopePicker
+            label="apps"
+            options={data?.apps ?? []}
+            value={allowedAppsInput ? allowedAppsInput.split(',') : null}
+            disabled={running !== null}
+            onChange={(v) => onAllowedAppsInputChange?.(v?.join(',') ?? '')}
+          />
+          <ScopePicker
+            label="commands"
+            options={commands}
+            value={
+              allowedCommandsInput ? allowedCommandsInput.split(',') : null
+            }
+            disabled={running !== null}
+            onChange={(v) => onAllowedCommandsInputChange?.(v?.join(',') ?? '')}
+          />
+          {loadError && <p role="alert">{loadError}</p>}
         </div>
 
         <Button

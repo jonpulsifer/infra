@@ -403,7 +403,8 @@ export function SidebarMenuButton({
   className,
   children,
   ...props
-}: Omit<ComponentProps<'button'>, 'children'> & {
+}: React.HTMLAttributes<HTMLElement> & {
+  readonly href?: string;
   readonly isActive?: boolean;
   readonly tooltip?: string;
   readonly icon?: ReactNode;
@@ -413,11 +414,12 @@ export function SidebarMenuButton({
   const { state, inMobileSheet } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
 
+  const Tag = props.href ? 'a' : 'button';
   const button = (
-    <button
+    <Tag
       data-slot="sidebar-menu-button"
       data-active={isActive}
-      type="button"
+      type={props.href ? undefined : 'button'}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
         'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] transition-colors',
@@ -441,7 +443,7 @@ export function SidebarMenuButton({
           {badge}
         </>
       )}
-    </button>
+    </Tag>
   );
 
   if (!collapsed || !tooltip) return button;

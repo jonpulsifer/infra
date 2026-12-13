@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+  activityTitle,
   lifecycleSection,
   turnActivity,
   wakeCopy,
@@ -18,9 +19,7 @@ test('replays metadata in order without assuming the position of old tool calls'
     { id: '2', title: 'wake', state: 'complete' },
   ] as const satisfies readonly ToolCall[];
   const steps = ['Model: test', 'Ready for the check.', 'The result is clear.'];
-  expect(
-    turnActivity(tools, steps, 'The result is clear. All done.', false),
-  ).toEqual({
+  expect(turnActivity(tools, steps, 'The result is clear. All done.')).toEqual({
     entries: [
       { kind: 'tool', action: 'Sandbox ready', calls: [tools[0]] },
       { kind: 'update', index: 1, text: 'Ready for the check.' },
@@ -39,8 +38,8 @@ test('does not describe arbitrary shell commands as read-only checks', () => {
     { id: 'd', title: '$ kubectl delete pod test', state: 'complete' },
   ];
   expect(
-    turnActivity(tools, [], '', true).entries.map(
-      (entry) => entry.kind === 'tool' && entry.action,
+    turnActivity(tools, [], '').entries.flatMap((entry) =>
+      entry.kind === 'tool' ? entry.calls.map(() => entry.action) : [],
     ),
   ).toEqual(['Check CI', 'Rerun CI', 'Run a command', 'Run a command']);
 });
@@ -66,4 +65,28 @@ test('does not imply mixed workflow results all passed', () => {
     detail:
       'Commit: 657d452\nWorkflow results: 1 success, 1 failure (Test)\nCheck CI',
   });
+});
+
+test('groups adjacent successes only inside one step and keeps every call in order', () => {
+  const tools: ToolCall[] = [
+    'complete',
+    'complete',
+    'complete',
+    'error',
+    'complete',
+    'in_progress',
+  ].map((state, i) => ({
+    id: String(i),
+    title: '$ echo hello',
+    state: state as ToolCall['state'],
+    afterSteps: i < 2 ? 0 : 1,
+  }));
+  const { entries } = turnActivity(tools, ['Checking the console'], '');
+  expect(
+    entries.map((entry) =>
+      entry.kind === 'tool' ? entry.calls.map((call) => call.id) : entry.text,
+    ),
+  ).toEqual([['0', '1'], 'Checking the console', ['2'], ['3'], ['4'], ['5']]);
+  expect(activityTitle(entries, true)).toBe('Checking the console');
+  expect(activityTitle(entries, false)).toBe('6 actions in 5 steps');
 });

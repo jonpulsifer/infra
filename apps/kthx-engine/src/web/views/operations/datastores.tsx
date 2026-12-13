@@ -2,6 +2,7 @@ import { ChevronRight, Database, Plus, Search, Server } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type {
   AppListItem,
+  AppRowsView,
   DatastoreListItem,
   DatastoreVesselOption,
 } from '../../../commands/views.ts';
@@ -14,10 +15,23 @@ import { type Column, DataTable } from '../../ui/data-table.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { Input } from '../../ui/field.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
-import { Sheet, SheetContent } from '../../ui/sheet.tsx';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '../../ui/sheet.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
+import {
+  appendAppRows,
+  mergeAppRows,
+  SitesFooter,
+  useSitePaging,
+} from '../apps/list.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
+import { formatBytes, SiteDatabase } from '../sites/inspectors.tsx';
 import {
   type Actions,
   type AttachLedgerDatastore,
@@ -86,12 +100,72 @@ function AppLabel({
     <span className="text-muted-foreground">Unattached</span>
   );
 }
-const lanes = ['All', 'Attached', 'Available'] as const;
+
+export function SiteDatabaseInspector({
+  name,
+  onNavigate,
+}: {
+  name: string;
+  onNavigate: (path: string) => void;
+}) {
+  const read = useRead([['getSite', { name }]], null, [name]);
+  const result = read.type === 'success' ? read.value[0] : null;
+  const site = result?.state === 'ok' ? result.site : null;
+  return (
+    <>
+      <SheetHeader className="pr-12">
+        <SheetTitle className="flex items-center gap-2 break-all text-base">
+          <EngineIcon engine="postgres" />
+          {name}
+        </SheetTitle>
+        <SheetDescription className="text-xs">
+          Postgres · Quick site database
+          {site &&
+            ` · ${formatBytes(site.usage.dbBytes)} of ${formatBytes(site.quotas.dbBytes)}`}
+        </SheetDescription>
+        <Button
+          className="self-start"
+          size="sm"
+          variant="outline"
+          onClick={() => onNavigate(`/sites/${name}`)}
+        >
+          Open site details <ChevronRight aria-hidden="true" />
+        </Button>
+      </SheetHeader>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+        {read.type === 'loading' ? (
+          <p className="text-sm text-muted-foreground">Loading database…</p>
+        ) : site?.provisioned ? (
+          <SiteDatabase site={name} version={site.release} />
+        ) : (
+          <div role="alert" className="space-y-2 text-sm">
+            <p>
+              {read.type === 'error'
+                ? read.failure.message
+                : result?.state === 'unreadable'
+                  ? result.reason
+                  : 'This site has no provisioned database.'}
+            </p>
+            <Button size="sm" variant="outline" onClick={read.reload}>
+              Retry
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+const lanes = ['All', 'Attached', 'Available', 'Sites'] as const;
 export function DatastoreLedger({
   isAdmin = true,
   datastores,
   vessels,
-  apps = [],
+  inventory,
+  apps = inventory?.rows.flatMap((row) =>
+    row.kind === 'app' ? [row.app] : [],
+  ) ?? [],
+  paging,
   onNavigate,
   onCreate,
   onAttach,
@@ -102,6 +176,8 @@ export function DatastoreLedger({
   datastores: readonly DatastoreListItem[];
   vessels: readonly DatastoreVesselOption[];
   apps?: readonly AppListItem[];
+  inventory?: AppRowsView;
+  paging?: ReturnType<typeof useSitePaging>;
   onNavigate: (path: string) => void;
   onCreate: CreateLedgerDatastore;
 } & Actions) {
@@ -114,13 +190,29 @@ export function DatastoreLedger({
   const canCreate = isAdmin && vessels.length > 0;
   const query = search.trim().toLowerCase();
   const attached = datastores.filter((row) => row.appId !== null).length;
+  const sites =
+    inventory?.rows.flatMap((row) =>
+      row.kind === 'site' && row.site.provisioned ? [row.site] : [],
+    ) ?? [];
+  const activeSite = sites.find((site) => `site:${site.name}` === selected);
+  const includeSites = lane === 'All' || lane === 'Sites';
+  const databases = includeSites
+    ? sites.filter((site) =>
+        [site.name, site.url, site.owner, 'site postgres']
+          .join(' ')
+          .toLowerCase()
+          .includes(query),
+      )
+    : [];
   const counts = {
-    All: datastores.length,
+    All: datastores.length + sites.length,
+    Sites: sites.length,
     Attached: attached,
     Available: datastores.length - attached,
   };
   const rows = datastores.filter(
     (row) =>
+      lane !== 'Sites' &&
       (lane === 'All' || (lane === 'Attached') === (row.appId !== null)) &&
       [
         row.name,
@@ -138,9 +230,9 @@ export function DatastoreLedger({
         .toLowerCase()
         .includes(query),
   );
-  function inspect(store: DatastoreListItem) {
+  function inspect(id: string) {
     trigger.current = document.activeElement as HTMLElement | null;
-    setSelected(store.id);
+    setSelected(id);
   }
   function clear() {
     setLane('All');
@@ -250,7 +342,12 @@ export function DatastoreLedger({
           ) : null
         }
       />
-      {!datastores.length ? (
+      {inventory?.sites.state === 'unreadable' && (
+        <p role="alert" className="text-sm text-destructive">
+          Site databases unavailable: {inventory.sites.reason}
+        </p>
+      )}
+      {!counts.All && !inventory?.next ? (
         <EmptyState icon={<Database />} title="No datastores yet">
           {!isAdmin
             ? 'No datastores are available.'
@@ -262,9 +359,9 @@ export function DatastoreLedger({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div
-              className="flex items-center gap-1"
+              className="flex flex-wrap items-center gap-1"
               role="group"
-              aria-label="Filter by attachment"
+              aria-label="Filter datastores by attachment or site"
             >
               {lanes.map((value) => (
                 <button
@@ -277,6 +374,9 @@ export function DatastoreLedger({
                   <span>{value}</span>
                   <span className="font-mono text-[11px] opacity-80">
                     {counts[value]}
+                    {inventory?.next && (value === 'Sites' || value === 'All')
+                      ? '+'
+                      : null}
                   </span>
                 </button>
               ))}
@@ -290,13 +390,13 @@ export function DatastoreLedger({
                 type="search"
                 aria-label="Filter datastores"
                 className="pl-8"
-                placeholder="Filter by name, engine, vessel or app…"
+                placeholder="Name, engine, vessel, app or site…"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
           </div>
-          {!rows.length ? (
+          {!rows.length && !databases.length ? (
             <EmptyState
               title="No matching datastores"
               action={
@@ -305,9 +405,11 @@ export function DatastoreLedger({
                 </Button>
               }
             >
-              Try another name or attachment filter.
+              {includeSites && inventory?.next
+                ? 'Load more sites or change the filters.'
+                : 'Try another name or filter.'}
             </EmptyState>
-          ) : (
+          ) : rows.length ? (
             <>
               <div className="hidden @4xl:block [&_td]:align-middle [&_td]:[overflow-wrap:anywhere] [&_th]:whitespace-nowrap">
                 <DataTable
@@ -315,7 +417,7 @@ export function DatastoreLedger({
                   columns={columns}
                   rows={rows}
                   rowKey={(row) => row.id}
-                  onRowSelect={inspect}
+                  onRowSelect={(row) => inspect(row.id)}
                   selectedKey={selected}
                   caption="Datastores, newest first"
                 />
@@ -325,7 +427,7 @@ export function DatastoreLedger({
                   <button
                     type="button"
                     key={store.id}
-                    onClick={() => inspect(store)}
+                    onClick={() => inspect(store.id)}
                     className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 text-left text-[13px] hover:bg-muted/60"
                   >
                     <Identity store={store} />
@@ -340,16 +442,49 @@ export function DatastoreLedger({
                 ))}
               </div>
             </>
+          ) : null}
+          {databases.length > 0 && (
+            <section className="space-y-2" aria-label="Site databases">
+              <h2 className="text-sm font-semibold">Site databases</h2>
+              <div className="grid gap-2 @xl:grid-cols-2 @5xl:grid-cols-3">
+                {databases.map((site) => (
+                  <button
+                    key={site.name}
+                    type="button"
+                    className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-3 text-left hover:border-brand/60 hover:bg-muted/60"
+                    onClick={() => inspect(`site:${site.name}`)}
+                  >
+                    <AppIcon site name={site.name} />
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="truncate font-semibold">
+                        {site.name}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        Postgres · {site.owner || site.url}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="ml-auto size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {includeSites && inventory?.next && paging && (
+            <SitesFooter view={inventory} {...paging} />
           )}
         </>
       )}
       <Sheet
-        open={!!active}
+        open={!!active || !!activeSite}
         onOpenChange={(open) => {
           if (!open && !busy) setSelected(undefined);
         }}
       >
         <SheetContent
+          className={activeSite ? 'max-w-2xl gap-0' : undefined}
           onCloseAutoFocus={(event) => {
             if (trigger.current?.isConnected) {
               event.preventDefault();
@@ -357,6 +492,13 @@ export function DatastoreLedger({
             }
           }}
         >
+          {activeSite && (
+            <SiteDatabaseInspector
+              key={activeSite.name}
+              name={activeSite.name}
+              onNavigate={onNavigate}
+            />
+          )}
           {active && (
             <DatastoreInspector
               key={`${active.id}:${active.appId}`}
@@ -385,7 +527,7 @@ export function DatastoresScreen({
   const read = useRead(
     [
       ['listDatastores', {}],
-      ['listApps', {}],
+      ['listAppRows', { limit: 200 }],
     ],
     (value) =>
       value?.[0].datastores.some(
@@ -393,6 +535,16 @@ export function DatastoresScreen({
       )
         ? 10_000
         : 60_000,
+    [],
+    ([stores, fresh], [, current]) => [stores, mergeAppRows(fresh, current)],
+  );
+  const paging = useSitePaging(
+    read.type === 'success' ? read.value[1] : undefined,
+    (page) =>
+      read.update(([stores, current]) => [
+        stores,
+        appendAppRows(current, page),
+      ]),
   );
 
   const handleCreate: CreateLedgerDatastore = async (create) => {
@@ -469,13 +621,14 @@ export function DatastoresScreen({
       />
     );
   }
-  const [listed, apps] = read.value;
+  const [listed, inventory] = read.value;
   return (
     <DatastoreLedger
       isAdmin={isAdmin}
       datastores={listed.datastores}
       vessels={listed.vessels}
-      apps={apps.apps}
+      inventory={inventory}
+      paging={paging}
       onNavigate={onNavigate}
       onCreate={handleCreate}
       onAttach={handleAttach}

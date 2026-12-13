@@ -23,6 +23,8 @@ export const EXTENSIONS_API = 'extensions.agents.x-k8s.io/v1beta1';
 export const IMAGE_ANNOTATION = 'lolwtf.ca/image';
 export const SHAPE_LABEL = 'lolwtf.ca/shape';
 export const WORKSPACE_LABEL = 'lolwtf.ca/workspace';
+export const EPHEMERAL_PVC_LABEL = 'lolwtf.ca/ephemeral-pvc';
+export const PERSISTENT_VOLUME_ANNOTATION = 'lolwtf.ca/volumes';
 export const RUNC = 'runc';
 
 export interface SandboxShape {
@@ -295,6 +297,15 @@ export interface WorkerDeclaration {
   shape: SandboxShape;
 }
 
+export function persistentVolumesFor(
+  config: SandboxConfig,
+  profile: Profile,
+): boolean {
+  return (
+    profile.mode === 'interactive' && Boolean(config.snapshots?.storageClass)
+  );
+}
+
 export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   podTemplate: {
     metadata: { labels: Record<string, string> };
@@ -302,11 +313,19 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   };
   networkPolicyManagement: 'Unmanaged';
   envVarsInjectionPolicy: 'Disallowed';
+  volumeClaimTemplatesPolicy?: 'Disallowed';
+  volumeClaimTemplates?: Record<string, unknown>[];
 }> {
   const { name, namespace, labels, config, image, profile, shape } =
     declaration;
   const { grants } = profile;
   const gcp = grants.kthxSites && !config.kthx.apiUrl ? config.kthx.gcp : null;
+  const snapshots = config.snapshots;
+  const persistent = persistentVolumesFor(config, profile);
+  const volumeTag =
+    persistent && snapshots?.storageClass
+      ? `${snapshots.storageClass}:${snapshots.homeSize}:${snapshots.workspaceSize}`
+      : 'emptyDir';
   return {
     apiVersion: EXTENSIONS_API,
     kind: 'SandboxTemplate',
@@ -317,11 +336,49 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
       annotations: {
         [SHAPE_LABEL]: shapeKey(shape),
         [IMAGE_ANNOTATION]: image,
+        [PERSISTENT_VOLUME_ANNOTATION]: volumeTag,
       },
     },
     spec: {
       networkPolicyManagement: 'Unmanaged',
       envVarsInjectionPolicy: 'Disallowed',
+      ...(persistent && snapshots?.storageClass
+        ? {
+            volumeClaimTemplatesPolicy: 'Disallowed' as const,
+            volumeClaimTemplates: [
+              {
+                metadata: {
+                  name: 'home',
+                  labels: {
+                    ...labels,
+                    [SHAPE_LABEL]: shapeKey(shape),
+                    [EPHEMERAL_PVC_LABEL]: 'true',
+                  },
+                },
+                spec: {
+                  accessModes: ['ReadWriteOnce'],
+                  storageClassName: snapshots.storageClass,
+                  resources: { requests: { storage: snapshots.homeSize } },
+                },
+              },
+              {
+                metadata: {
+                  name: 'workspace',
+                  labels: {
+                    ...labels,
+                    [SHAPE_LABEL]: shapeKey(shape),
+                    [EPHEMERAL_PVC_LABEL]: 'true',
+                  },
+                },
+                spec: {
+                  accessModes: ['ReadWriteOnce'],
+                  storageClassName: snapshots.storageClass,
+                  resources: { requests: { storage: snapshots.workspaceSize } },
+                },
+              },
+            ],
+          }
+        : {}),
       podTemplate: {
         metadata: { labels: { ...labels, [SHAPE_LABEL]: shapeKey(shape) } },
         spec: {
@@ -442,8 +499,12 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
             },
           ],
           volumes: [
-            { name: 'home', emptyDir: scratch(shape) },
-            { name: 'workspace', emptyDir: scratch(shape) },
+            ...(persistent
+              ? []
+              : [
+                  { name: 'home', emptyDir: scratch(shape) },
+                  { name: 'workspace', emptyDir: scratch(shape) },
+                ]),
             ...(gcp ? [kthxGcpVolume(gcp)] : []),
           ],
         },

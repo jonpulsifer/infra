@@ -31,6 +31,7 @@ function site(name: string, release: number | null = 1): AppRowView {
     key: `site:${name}`,
     site: {
       name,
+      provisioned: true,
       url: `https://${name}.sites.example`,
       release,
       held: false,

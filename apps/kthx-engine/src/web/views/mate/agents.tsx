@@ -1,12 +1,28 @@
-import { Globe, ShieldCheck } from 'lucide-react';
+import {
+  CalendarPlus,
+  Check,
+  FolderGit2,
+  Globe,
+  Plus,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import {
+  resources,
+  ScopePicker,
+  useChoices,
+} from '../../components/permission-picker.tsx';
 import { SettingSelect } from '../../components/setting-select.tsx';
+import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Input } from '../../ui/input.tsx';
+import { PageHeader } from '../../ui/page.tsx';
+import { AgentMark, Options, PromptField } from './crew-studio.tsx';
 import { api } from './lib/api.ts';
 import { modelName } from './lib/models.ts';
 import type {
@@ -16,7 +32,7 @@ import type {
   GithubPreset,
   SiteGrantRole,
 } from './lib/types.ts';
-import { engineRoles } from './permission-options.tsx';
+import { engineRoles, githubPresets } from './permission-options.tsx';
 
 const PRESET_TO_REPO_ACCESS: Record<GithubPreset, 'read' | 'read-write'> = {
   read: 'read',
@@ -33,19 +49,13 @@ const NEW: AgentDefinition = {
   repositories: [],
   setup: '',
 };
-function scopeList(raw: string) {
-  const names = raw
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean);
-  if (raw.trim() && !names.length)
-    throw new Error('Enter a name or clear the field.');
-  return names.length ? [...new Set(names)] : null;
-}
 const inputClass =
   'w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px]';
 
-export function AgentsTab() {
+type ScheduleAction = { onSchedule?: ((agent: string) => void) | undefined };
+
+export function AgentsTab({ onSchedule }: ScheduleAction) {
+  const [saved, setSaved] = useState(false);
   const [catalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredRepository[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -86,40 +96,23 @@ export function AgentsTab() {
     return <p className="text-sm text-muted-foreground">Loading agents…</p>;
   const agent = catalogue.agents.find(({ id }) => id === selected);
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm font-medium">
-          <span className="block">Agent</span>
-          <select
-            className={inputClass}
-            value={selected ?? ''}
-            onChange={(event) => setSelected(event.target.value || null)}
-          >
-            <option value="">New agent</option>
-            {catalogue.agents.map(({ id, mode }) => (
-              <option value={id} key={id}>
-                {id} · {mode}
-              </option>
-            ))}
-          </select>
-        </label>
-        {selected && (
-          <Button variant="outline" onClick={() => setSelected(null)}>
-            New agent
-          </Button>
-        )}
-      </div>
-      <AgentEditor
-        key={selected ?? ''}
-        catalogue={catalogue}
-        discovered={discovered}
-        agent={agent}
-        onSave={(id, next) => {
-          setCatalogue(next);
-          setSelected(id);
-        }}
-      />
-    </section>
+    <AgentEditor
+      key={selected ?? ''}
+      catalogue={catalogue}
+      discovered={discovered}
+      agent={agent}
+      saved={saved}
+      onSchedule={onSchedule}
+      onSelect={(id) => {
+        setSelected(id);
+        setSaved(false);
+      }}
+      onSave={(id, next) => {
+        setSaved(true);
+        setCatalogue(next);
+        setSelected(id);
+      }}
+    />
   );
 }
 
@@ -128,7 +121,12 @@ function AgentEditor({
   discovered,
   agent,
   onSave,
-}: {
+  onSchedule,
+  saved,
+  onSelect,
+}: ScheduleAction & {
+  saved: boolean;
+  onSelect: (id: string | null) => void;
   readonly catalogue: AgentCatalogue;
   readonly discovered: readonly DiscoveredRepository[];
   readonly agent?: AgentCatalogue['agents'][number];
@@ -137,17 +135,363 @@ function AgentEditor({
   const [id, setId] = useState(agent?.id ?? '');
   const agentId = useId();
   const [draft, setDraft] = useState(agent?.definition ?? NEW);
-  const [apps, setApps] = useState<string>();
-  const [sites, setSites] = useState<string>();
+  const { data, error: loadError } = useChoices(resources);
   const engineRole =
     draft.enginePolicy?.role ?? (agent?.id === 'operator' ? 'admin' : 'viewer');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
+  const dirty =
+    id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
+  function select(next: string | null) {
+    if (next === (agent?.id ?? null)) return;
+    if (dirty && !window.confirm('Discard unsaved agent changes?')) return;
+    onSelect(next);
+  }
   const tools = agent?.tools ?? catalogue.customTools;
   const identityPreview =
     agent?.identityEmail ??
-    (id.trim() ? `${id.trim()}-agent@kthx.dev` : 'agent-agent@kthx.dev');
+    (id
+      ? `${id.replace(/-+$/, '').replace(/-agent$/, '')}-agent@kthx.dev`
+      : '');
+  const skills = draft.skills ?? (agent?.builtIn ? catalogue.skills : []);
+  const assigned = new Set([
+    ...(draft.githubPolicy?.repos ?? []).map((r) => r.repo),
+    ...draft.repositories.map((r) => r.name),
+  ]);
+  function change(patch: Partial<AgentDefinition>) {
+    setDraft((current) => ({ ...current, ...patch }));
+    setError('');
+  }
+  async function save() {
+    if (!agent && catalogue.agents.some((other) => other.id === id)) {
+      setError('An agent with that ID already exists.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const next = await api.saveAgent(id, draft);
+      setDraft(
+        next.agents.find((entry) => entry.id === id)?.definition ?? draft,
+      );
+      onSave(id, next);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <PageHeader
+        eyebrow="Crew"
+        title="Agents"
+        description="Give each agent a role, a workspace and just the access it needs."
+        actions={
+          agent && (
+            <Button disabled={busy} onClick={() => select(null)}>
+              <Plus aria-hidden="true" />
+              New agent
+            </Button>
+          )
+        }
+      />
+      <div className="grid items-start gap-4 md:grid-cols-[13rem_minmax(0,1fr)]">
+        {catalogue.agents.length > 0 && (
+          <OptionSelector
+            fullWidth
+            label="Switch agent"
+            placeholder="Switch agent…"
+            className="md:hidden"
+            disabled={busy}
+            value={agent?.id ?? ''}
+            options={catalogue.agents.map((entry) => ({
+              value: entry.id,
+              label: entry.id,
+              meta: entry.builtIn ? 'Built-in' : 'Custom',
+            }))}
+            onValueChange={select}
+          />
+        )}
+        <div
+          className="hidden min-w-0 flex-col gap-1 p-1 md:flex"
+          aria-label="Agent roster"
+          role="group"
+        >
+          {catalogue.agents.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              disabled={busy}
+              aria-pressed={entry === agent}
+              onClick={() => select(entry.id)}
+              className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 text-left hover:bg-muted aria-pressed:border-brand/25 aria-pressed:bg-brand/10"
+            >
+              <AgentMark name={entry.id} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">
+                  {entry.id}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {entry.builtIn ? 'Built-in' : 'Custom'} · {entry.mode}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <Card className="min-w-0 gap-0 pt-0 pb-0">
+          <CardHeader className="group flex-wrap items-center rounded-t-xl border-b bg-linear-to-r from-brand/10 to-transparent py-4">
+            <AgentMark name={id} className="size-10 sm:size-12" />
+            <div className="min-w-0 flex-1">
+              <CardTitle className="break-all">
+                {agent ? agent.id : 'New agent'}
+              </CardTitle>
+              {identityPreview && (
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span title={identityPreview} className="truncate font-mono">
+                    {identityPreview}
+                  </span>
+                  <CopyButton value={identityPreview} label="agent identity" />
+                </div>
+              )}
+            </div>
+            {agent && onSchedule && (
+              <Button
+                variant="outline"
+                disabled={busy || dirty}
+                onClick={() => onSchedule(agent.id)}
+              >
+                <CalendarPlus aria-hidden="true" />
+                <span className="max-sm:sr-only">Schedule</span>
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="pt-4">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
+                {!agent && (
+                  <label
+                    htmlFor={agentId}
+                    className="block space-y-1 text-sm font-medium"
+                  >
+                    <span>Agent ID</span>
+                    <Input
+                      id={agentId}
+                      required
+                      value={id}
+                      pattern="[a-z][a-z0-9\-]{0,30}"
+                      maxLength={31}
+                      title="Start with a lowercase letter. Use lowercase letters, digits and hyphens."
+                      onChange={(event) => {
+                        setId(event.target.value);
+                        setError('');
+                      }}
+                      placeholder="docs-reviewer"
+                    />
+                  </label>
+                )}
+                <PromptField
+                  kind="agent"
+                  value={draft.prompt}
+                  onChange={(prompt) => change({ prompt })}
+                />
+                {catalogue.models && (
+                  <label className="block space-y-1 text-sm font-medium">
+                    <span>Default model</span>
+                    <select
+                      className={inputClass}
+                      value={draft.defaultModel ?? ''}
+                      onChange={(event) =>
+                        change({ defaultModel: event.target.value || null })
+                      }
+                    >
+                      <option value="">Use deployment default</option>
+                      {draft.defaultModel &&
+                        !catalogue.models.includes(draft.defaultModel) && (
+                          <option value={draft.defaultModel} disabled>
+                            {modelName(draft.defaultModel)} (unavailable)
+                          </option>
+                        )}
+                      {catalogue.models.map((model) => (
+                        <option key={model} value={model}>
+                          {modelName(model)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <div>
+                  <Options
+                    icon={FolderGit2}
+                    title="Workspace"
+                    hint={
+                      agent?.builtIn
+                        ? 'Managed'
+                        : `${assigned.size} ${assigned.size === 1 ? 'repo' : 'repos'}${draft.setup ? ' · Setup script' : ''}`
+                    }
+                  >
+                    <Workspace
+                      builtIn={!!agent?.builtIn}
+                      catalogue={catalogue}
+                      discovered={discovered}
+                      draft={draft}
+                      busy={busy}
+                      change={change}
+                    />
+                  </Options>
+                  <Options
+                    icon={ShieldCheck}
+                    title="Permissions"
+                    hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
+                  >
+                    <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+                      <legend className="mb-2 text-sm font-medium">
+                        Control-plane & site permissions
+                      </legend>
+                      <SettingSelect
+                        label="Engine role"
+                        value={engineRole}
+                        options={engineRoles}
+                        disabled={busy}
+                        onChange={(role) =>
+                          change({
+                            enginePolicy: { ...draft.enginePolicy, role },
+                          })
+                        }
+                      />
+                      <ScopePicker
+                        label="apps"
+                        options={data?.apps ?? []}
+                        value={draft.enginePolicy?.allowedApps ?? null}
+                        disabled={busy}
+                        onChange={(allowedApps) =>
+                          change({
+                            enginePolicy: {
+                              ...draft.enginePolicy,
+                              role: engineRole,
+                              allowedApps,
+                            },
+                          })
+                        }
+                      />
+                      <SettingSelect<SiteGrantRole>
+                        label="Site role ceiling"
+                        value={draft.siteAccess?.maxRole ?? 'admin'}
+                        disabled={busy}
+                        options={[
+                          { value: 'viewer', title: 'Viewer', icon: <Globe /> },
+                          { value: 'editor', title: 'Editor', icon: <Globe /> },
+                          {
+                            value: 'admin',
+                            title: 'Admin · owned or granted',
+                            icon: <ShieldCheck />,
+                          },
+                        ]}
+                        onChange={(maxRole) =>
+                          change({
+                            siteAccess: { ...draft.siteAccess, maxRole },
+                          })
+                        }
+                      />
+                      <ScopePicker
+                        label="sites"
+                        allowNone
+                        options={data?.sites ?? []}
+                        value={draft.siteAccess?.allowedSites ?? null}
+                        disabled={busy}
+                        onChange={(allowedSites) =>
+                          change({
+                            siteAccess: { ...draft.siteAccess, allowedSites },
+                          })
+                        }
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {loadError ||
+                          data?.error ||
+                          (!data
+                            ? 'Loading choices…'
+                            : 'Site limits only narrow access. Grant access on the site itself.')}
+                      </p>
+                    </fieldset>
+                  </Options>
+                  <Options
+                    icon={Wrench}
+                    title="Tools & skills"
+                    hint={`${(draft.tools ?? tools).length} tools · ${skills.length} skills`}
+                  >
+                    <Picker
+                      name="Tools"
+                      options={tools}
+                      value={draft.tools}
+                      defaults={tools}
+                      onChange={(tools) => change({ tools })}
+                    />
+                    <Picker
+                      name="Skills"
+                      options={catalogue.skills}
+                      value={draft.skills}
+                      defaults={agent?.builtIn ? catalogue.skills : []}
+                      onChange={(skills) => change({ skills })}
+                    />
+                  </Options>
+                </div>
+                <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-3 rounded-b-xl border-t bg-card px-4 py-3">
+                  {error ? (
+                    <p
+                      role="alert"
+                      className="mr-auto text-sm text-destructive"
+                    >
+                      {error}
+                    </p>
+                  ) : dirty ? (
+                    <Badge tone="idle" className="mr-auto">
+                      Unsaved changes
+                    </Badge>
+                  ) : (
+                    saved && (
+                      <p
+                        role="status"
+                        className="mr-auto flex items-center gap-1 text-sm text-status-live"
+                      >
+                        <Check aria-hidden="true" className="size-4" />
+                        Agent saved.
+                      </p>
+                    )
+                  )}
+                  <Button type="submit">
+                    {busy ? 'Saving…' : agent ? 'Save agent' : 'Create agent'}
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Workspace({
+  builtIn,
+  catalogue,
+  discovered,
+  draft,
+  busy,
+  change,
+}: {
+  builtIn: boolean;
+  catalogue: AgentCatalogue;
+  discovered: readonly DiscoveredRepository[];
+  draft: AgentDefinition;
+  busy: boolean;
+  change: (patch: Partial<AgentDefinition>) => void;
+}) {
+  const [query, setQuery] = useState('');
   const policyRepos = draft.githubPolicy?.repos ?? [];
   const repositories = [
     ...new Set([
@@ -157,351 +501,132 @@ function AgentEditor({
       ...policyRepos.map((repo) => repo.repo),
     ]),
   ];
-  function change(patch: Partial<AgentDefinition>) {
-    setDraft((current) => ({ ...current, ...patch }));
-    setSaved(false);
-  }
-  async function save() {
-    if (!agent && catalogue.agents.some((other) => other.id === id)) {
-      setError('An agent with that ID already exists.');
-      return;
-    }
-    setError('');
-    setSaved(false);
-    setBusy(true);
-    try {
-      const next = await api.saveAgent(id, {
-        ...draft,
-        ...(apps !== undefined
-          ? {
-              enginePolicy: {
-                ...draft.enginePolicy,
-                role: engineRole,
-                allowedApps: scopeList(apps),
-              },
-            }
-          : {}),
-        ...(sites !== undefined
-          ? {
-              siteAccess: {
-                ...draft.siteAccess,
-                allowedSites: scopeList(sites),
-              },
-            }
-          : {}),
-      });
-      setApps(undefined);
-      setSites(undefined);
-      setDraft(
-        next.agents.find((entry) => entry.id === id)?.definition ?? draft,
-      );
-      setSaved(true);
-      onSave(id, next);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
+
+  const matches = repositories.filter((name) =>
+    name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{agent ? agent.id : 'New agent'}</CardTitle>
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <Badge
-              tone="idle"
-              className="h-auto min-w-0 shrink whitespace-normal break-all font-mono text-xs normal-case"
-            >
-              {identityPreview}
-            </Badge>
-            <CopyButton value={identityPreview} label="agent identity" />
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <fieldset disabled={busy} className="min-w-0 space-y-4">
-            {!agent && (
-              <label
-                htmlFor={agentId}
-                className="block space-y-1 text-sm font-medium"
-              >
-                <span>Agent ID</span>
-                <Input
-                  id={agentId}
-                  required
-                  value={id}
-                  pattern="[a-z][a-z0-9\-]{0,30}"
-                  maxLength={31}
-                  onChange={(event) => setId(event.target.value)}
-                  placeholder="docs-reviewer"
-                />
-              </label>
+    <>
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-medium">Repositories</legend>
+        {builtIn ? (
+          <p className="text-sm text-muted-foreground">
+            The deployment manages this built-in workspace. Create a custom
+            agent to select repositories and a setup script.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Installed GitHub repositories clone into
+              /workspace/owner/repository. Read means no upstream writes; local
+              files remain editable. Workspace edits replace the worker on its
+              next use.
+            </p>
+            {!repositories.length && (
+              <p className="text-sm text-muted-foreground">
+                Crew has no repositories configured.
+              </p>
             )}
-            <label className="block space-y-1 text-sm font-medium">
-              <span>Prompt</span>
-              <textarea
-                className={inputClass}
-                rows={5}
-                maxLength={16000}
-                value={draft.prompt}
-                onChange={(event) => change({ prompt: event.target.value })}
-                placeholder="Extra instructions for this agent"
+            {repositories.length > 5 && (
+              <Input
+                type="search"
+                aria-label="Filter repositories"
+                placeholder="Filter repositories…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
               />
-            </label>
-            {catalogue.models && (
-              <label className="block space-y-1 text-sm font-medium">
-                <span>Default model</span>
-                <select
-                  className={inputClass}
-                  value={draft.defaultModel ?? ''}
-                  onChange={(event) =>
-                    change({ defaultModel: event.target.value || null })
-                  }
-                >
-                  <option value="">Use deployment default</option>
-                  {draft.defaultModel &&
-                    !catalogue.models.includes(draft.defaultModel) && (
-                      <option value={draft.defaultModel} disabled>
-                        {modelName(draft.defaultModel)} (unavailable)
-                      </option>
-                    )}
-                  {catalogue.models.map((model) => (
-                    <option key={model} value={model}>
-                      {modelName(model)}
-                    </option>
-                  ))}
-                </select>
-              </label>
             )}
-            <fieldset className="min-w-0 space-y-2">
-              <legend className="text-sm font-medium">Repositories</legend>
-              {agent?.builtIn ? (
+            <div className="grid max-h-80 gap-3 overflow-y-auto p-1 [overflow-wrap:anywhere] lg:grid-cols-2">
+              {!matches.length && query && (
                 <p className="text-sm text-muted-foreground">
-                  The deployment manages this built-in workspace. Create a
-                  custom agent to select repositories and a setup script.
+                  No matching repositories.
                 </p>
-              ) : (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    Installed GitHub repositories clone into
-                    /workspace/owner/repository. Read means no upstream writes;
-                    local files remain editable. Workspace edits replace the
-                    worker on its next use.
-                  </p>
-                  {!repositories.length && (
-                    <p className="text-sm text-muted-foreground">
-                      Crew has no repositories configured.
-                    </p>
-                  )}
-                  {repositories.map((name) => {
-                    const policyEntry = policyRepos.find(
-                      (repo) => repo.repo === name,
-                    );
-                    const legacyEntry = draft.repositories.find(
-                      (repo) => repo.name === name,
-                    );
-                    const value =
-                      policyEntry?.preset ??
-                      (legacyEntry?.access === 'read-write'
-                        ? 'contribute'
-                        : legacyEntry?.access === 'read'
-                          ? 'read'
-                          : '');
-                    const assignable =
-                      catalogue.repositories.includes(name) ||
-                      discovered.some((repo) => repo.fullName === name);
-                    return (
-                      <label
-                        className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                        key={name}
-                      >
-                        <span className="break-all font-mono text-xs">
-                          {name}
-                        </span>
-                        <select
-                          aria-label={`GitHub access for ${name}`}
-                          className="h-8 min-w-0 max-w-full rounded-lg border border-input bg-background px-2 text-xs"
-                          value={value}
-                          onChange={(event) => {
-                            const nextPreset = event.target.value as
-                              | ''
-                              | GithubPreset;
-                            const nextPolicyRepos = [
-                              ...policyRepos.filter(
-                                (repo) => repo.repo !== name,
-                              ),
-                              ...(nextPreset
-                                ? [{ repo: name, preset: nextPreset }]
-                                : []),
-                            ];
-                            const nextLegacyRepos = [
-                              ...draft.repositories.filter(
-                                (repo) => repo.name !== name,
-                              ),
-                              ...(nextPreset
-                                ? [
-                                    {
-                                      name,
-                                      access: PRESET_TO_REPO_ACCESS[nextPreset],
-                                    },
-                                  ]
-                                : []),
-                            ];
-                            change({
-                              repositories: nextLegacyRepos,
-                              githubPolicy:
-                                nextPolicyRepos.length > 0
-                                  ? { mode: 'selected', repos: nextPolicyRepos }
-                                  : { mode: 'none', repos: [] },
-                            });
-                          }}
-                        >
-                          <option value="">No access</option>
-                          {value === 'custom' && (
-                            <option value="custom" disabled>
-                              Custom permissions
-                            </option>
-                          )}
-                          <option value="read" disabled={!assignable}>
-                            Read (code & PRs)
-                          </option>
-                          <option value="triage" disabled={!assignable}>
-                            Triage (issues & PRs write)
-                          </option>
-                          <option value="contribute" disabled={!assignable}>
-                            Contribute (branches & PRs)
-                          </option>
-                          <option value="maintain" disabled={!assignable}>
-                            Maintain (workflows & checks write)
-                          </option>
-                        </select>
-                      </label>
-                    );
-                  })}
-                </>
               )}
-            </fieldset>
-            <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
-              <legend className="mb-2 text-sm font-medium">
-                Control-plane & site permissions
-              </legend>
-              <SettingSelect
-                label="Engine role"
-                value={engineRole}
-                options={engineRoles}
-                disabled={busy}
-                onChange={(role) =>
-                  change({ enginePolicy: { ...draft.enginePolicy, role } })
-                }
-              />
-              <label
-                htmlFor={`${agentId}-apps`}
-                className="grid min-w-0 gap-1.5 text-xs font-medium"
-              >
-                Allowed apps · comma-separated
-                <Input
-                  id={`${agentId}-apps`}
-                  value={
-                    apps ?? draft.enginePolicy?.allowedApps?.join(', ') ?? ''
-                  }
-                  placeholder="All apps"
-                  onChange={(event) => {
-                    setApps(event.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
-              <SettingSelect<SiteGrantRole>
-                label="Site role ceiling"
-                value={draft.siteAccess?.maxRole ?? 'admin'}
-                disabled={busy}
-                options={[
-                  { value: 'viewer', title: 'Viewer', icon: <Globe /> },
-                  { value: 'editor', title: 'Editor', icon: <Globe /> },
-                  {
-                    value: 'admin',
-                    title: 'Admin · owned or granted',
-                    icon: <ShieldCheck />,
-                  },
-                ]}
-                onChange={(maxRole) =>
-                  change({ siteAccess: { ...draft.siteAccess, maxRole } })
-                }
-              />
-              <label
-                htmlFor={`${agentId}-sites`}
-                className="grid min-w-0 gap-1.5 text-xs font-medium"
-              >
-                Allowed sites · comma-separated
-                <Input
-                  id={`${agentId}-sites`}
-                  value={
-                    sites ?? draft.siteAccess?.allowedSites?.join(', ') ?? ''
-                  }
-                  placeholder={
-                    draft.siteAccess?.allowedSites?.length === 0
-                      ? 'No sites'
-                      : 'All owned & granted sites'
-                  }
-                  onChange={(event) => {
-                    setSites(event.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
-            </fieldset>
-            <Picker
-              name="Tools"
-              options={tools}
-              value={draft.tools}
-              defaults={tools}
-              onChange={(tools) => change({ tools })}
-            />
-            <Picker
-              name="Skills"
-              options={catalogue.skills}
-              value={draft.skills}
-              defaults={agent?.builtIn ? catalogue.skills : []}
-              onChange={(skills) => change({ skills })}
-            />
-            {!agent?.builtIn && (
-              <label className="block space-y-1 text-sm font-medium">
-                <span>Setup script</span>
-                <span className="block text-muted-foreground font-normal">
-                  Bash runs once per worker after checkout, with the agent’s
-                  repository credentials. Use trusted code and keep secrets out.
-                </span>
-                <textarea
-                  className={`${inputClass} font-mono`}
-                  rows={5}
-                  maxLength={16000}
-                  value={draft.setup}
-                  onChange={(event) => change({ setup: event.target.value })}
-                />
-              </label>
-            )}
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            {saved && (
-              <p role="status" className="text-sm text-muted-foreground">
-                Agent saved.
-              </p>
-            )}
-            <Button type="submit">{busy ? 'Saving…' : 'Save agent'}</Button>
-          </fieldset>
-        </form>
-      </CardContent>
-    </Card>
+              {matches.map((name) => {
+                const policyEntry = policyRepos.find(
+                  (repo) => repo.repo === name,
+                );
+                const legacyEntry = draft.repositories.find(
+                  (repo) => repo.name === name,
+                );
+                const value =
+                  policyEntry?.preset ??
+                  (legacyEntry?.access === 'read-write'
+                    ? 'contribute'
+                    : legacyEntry?.access === 'read'
+                      ? 'read'
+                      : '');
+                const assignable =
+                  catalogue.repositories.includes(name) ||
+                  discovered.some((repo) => repo.fullName === name);
+                return (
+                  <SettingSelect
+                    key={name}
+                    label={`GitHub access for ${name}`}
+                    value={value}
+                    options={[
+                      {
+                        value: '' as const,
+                        title: 'No access',
+                      },
+                      ...githubPresets(assignable),
+                    ]}
+                    disabled={busy}
+                    onChange={(nextPreset) => {
+                      const nextPolicyRepos = [
+                        ...policyRepos.filter((repo) => repo.repo !== name),
+                        ...(nextPreset
+                          ? [{ repo: name, preset: nextPreset }]
+                          : []),
+                      ];
+                      const nextLegacyRepos = [
+                        ...draft.repositories.filter(
+                          (repo) => repo.name !== name,
+                        ),
+                        ...(nextPreset
+                          ? [
+                              {
+                                name,
+                                access: PRESET_TO_REPO_ACCESS[nextPreset],
+                              },
+                            ]
+                          : []),
+                      ];
+                      change({
+                        repositories: nextLegacyRepos,
+                        githubPolicy:
+                          nextPolicyRepos.length > 0
+                            ? {
+                                mode: 'selected',
+                                repos: nextPolicyRepos,
+                              }
+                            : { mode: 'none', repos: [] },
+                      });
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </>
+        )}
+      </fieldset>
+      {!builtIn && (
+        <label className="block space-y-1 text-sm font-medium">
+          <span>Setup script</span>
+          <span className="block text-muted-foreground font-normal">
+            Bash runs once per worker after checkout, with the agent’s
+            repository credentials. Use trusted code and keep secrets out.
+          </span>
+          <textarea
+            className={`${inputClass} font-mono`}
+            rows={5}
+            maxLength={16000}
+            value={draft.setup}
+            onChange={(event) => change({ setup: event.target.value })}
+          />
+        </label>
+      )}
+    </>
   );
 }
 
@@ -547,7 +672,7 @@ function Picker({
                 )
               }
             />
-            <span className="font-mono">{option}</span>
+            <span className="break-all font-mono text-xs">{option}</span>
           </label>
         ))}
       </div>

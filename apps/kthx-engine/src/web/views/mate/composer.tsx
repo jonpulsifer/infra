@@ -189,7 +189,10 @@ export function Composer({
     !disabled && !sending && (text.trim().length > 0 || items.length > 0);
 
   return (
-    <PromptInput onSubmit={handleSubmit}>
+    <PromptInput
+      onSubmit={handleSubmit}
+      className={!disabled ? 'opacity-100!' : undefined}
+    >
       {items.length > 0 && (
         <PromptInputHeader>
           <PromptInputAttachments>
@@ -288,7 +291,7 @@ export function Composer({
         />
       </PromptInputBody>
 
-      <PromptInputFooter className="max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
+      <PromptInputFooter className="flex-wrap max-sm:justify-start max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-2">
         <PromptInputTools className="max-sm:contents">
           <input
             ref={fileInput}
@@ -325,7 +328,7 @@ export function Composer({
             </PromptInputButton>
           )}
           {(onSendKindChange || modelPicker) && (
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {onSendKindChange && (
                 <div
                   role="group"
@@ -372,7 +375,7 @@ export function Composer({
           )}
         </PromptInputTools>
 
-        <div className="flex flex-wrap items-center gap-1.5 max-sm:ml-auto">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:ml-auto">
           {toolbarRight}
           {running && !disabled && (
             <Button
@@ -380,21 +383,30 @@ export function Composer({
               size="sm"
               variant="destructive"
               aria-label="Stop"
+              className="max-sm:size-11 max-sm:p-0"
               onClick={onStop}
             >
               <Square aria-hidden="true" className="size-3.5 fill-current" />
-              Stop
+              <span className="max-sm:sr-only">Stop</span>
             </Button>
           )}
           <PromptInputSubmit
             size="sm"
             status={sending ? 'submitted' : 'ready'}
-            aria-label={running ? 'Queue message' : 'Send'}
+            aria-label={
+              sendKind === 'note'
+                ? 'Post note'
+                : running
+                  ? 'Queue message'
+                  : 'Send'
+            }
             disabled={!canSubmit}
-            className="max-sm:min-h-11 max-sm:min-w-11"
+            className="max-sm:size-11 max-sm:p-0"
           >
             <Send aria-hidden="true" className="size-3.5" />
-            {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
+            <span className="max-sm:sr-only">
+              {sendKind === 'note' ? 'Post note' : running ? 'Queue' : 'Send'}
+            </span>
           </PromptInputSubmit>
         </div>
       </PromptInputFooter>

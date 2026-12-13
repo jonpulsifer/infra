@@ -1,21 +1,24 @@
 import {
   Archive,
   ArchiveRestore,
-  ArrowUpRight,
+  Ellipsis,
   GitFork,
   Globe,
   Hash,
   Headphones,
   Mic,
   PanelRight,
+  PauseCircle,
   Phone,
-  Server,
+  RefreshCw,
+  SlidersHorizontal,
   User,
   Users,
   X,
 } from 'lucide-react';
 import {
   type CSSProperties,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -30,6 +33,7 @@ import { Roflcopter } from '../../components/roflcopter.tsx';
 import { SessionDot, UsageDot } from '../../components/status.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
 import { usePoll } from '../../poll.ts';
+import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
   Conversation,
   ConversationContent,
@@ -38,7 +42,7 @@ import {
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
-import { Badge, badgeVariants, Dot } from '../../ui/badge.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
@@ -63,8 +67,11 @@ import type {
   DiscordVoice,
   Me,
   PresenceState,
+  SandboxState,
+  SnapshotEvent,
   SpaceId,
   Thread,
+  ThreadSnapshot,
   UploadImage,
 } from './lib/types.ts';
 import { useThreadView } from './lib/useThreadView.ts';
@@ -120,6 +127,7 @@ export function MateScreen({
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
+  sidebarTrigger,
   initialSite = null,
 }: {
   readonly principal: Principal;
@@ -130,6 +138,7 @@ export function MateScreen({
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
+  readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
@@ -188,6 +197,7 @@ export function MateScreen({
 
   return (
     <MateWorkspace
+      sidebarTrigger={sidebarTrigger}
       version={version}
       me={load.me}
       threadId={threadId}
@@ -210,6 +220,7 @@ function MateWorkspace({
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
+  sidebarTrigger,
   initialSite = null,
 }: {
   readonly me: Me;
@@ -220,6 +231,7 @@ function MateWorkspace({
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
+  readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
   const { threads } = useSessionSnapshot();
@@ -244,6 +256,8 @@ function MateWorkspace({
     voice: null,
   });
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [snapshots, setSnapshots] = useState<ThreadSnapshot[]>([]);
+  const [suspending, setSuspending] = useState(false);
   const [selectedSite, setSelectedSite] = useState<string | null>(initialSite);
   const [workbench, setWorkbench] = useState<WorkbenchTab | 'auto' | null>(
     null,
@@ -256,8 +270,22 @@ function MateWorkspace({
     participants: [],
     typing: [],
   });
+  const [chatOptionsOpen, setChatOptionsOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 767px)');
+    if (!query) return;
+    const sync = () => {
+      setMobile(query.matches);
+      if (query.matches) setSendKind('prompt');
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
   const typingTimerRef = useRef<number | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<Call | null>(null);
@@ -297,7 +325,7 @@ function MateWorkspace({
   const canDrive = current?.source
     ? current.canDrive === true
     : current?.canDrive !== false;
-  const readOnly = Boolean(current?.source) && !canDrive;
+  const readOnly = (mobile || Boolean(current?.source)) && !canDrive;
   const isSharedThread =
     (current?.visibility ?? 'private') !== 'private' ||
     (current?.memberCount ?? 0) > 0;
@@ -348,8 +376,25 @@ function MateWorkspace({
     }
   }, []);
 
+  const handleSnapshotEvent = useCallback(
+    (event: SnapshotEvent) => {
+      setSnapshots((prev) => {
+        if (event.action === 'deleted') {
+          return prev.filter((item) => item.id !== event.snapshotId);
+        }
+        return [
+          event.snapshot,
+          ...prev.filter((item) => item.id !== event.snapshot.id),
+        ];
+      });
+      void refreshThreads();
+    },
+    [refreshThreads],
+  );
+
   useEffect(() => {
     setArtifacts([]);
+    setSnapshots([]);
     setWorkbench(null);
     setMobilePane('chat');
     if (!current) {
@@ -375,15 +420,27 @@ function MateWorkspace({
       .catch(() => {
         if (!cancelled) setArtifacts([]);
       });
+    if (!current.source) {
+      void api
+        .snapshots(current.id)
+        .then((list) => {
+          if (!cancelled) setSnapshots(list);
+        })
+        .catch(() => {
+          if (!cancelled) setSnapshots([]);
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, [current?.id]);
+  }, [current?.id, current?.source]);
 
   useEffect(() => {
     setPresence({ participants: [], typing: [] });
     setSendKind('prompt');
     setShareOpen(false);
+    setActionsOpen(false);
+    setChatOptionsOpen(false);
   }, [threadId]);
 
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
@@ -392,15 +449,25 @@ function MateWorkspace({
     () => void refreshThreads(),
     handleArtifactEvent,
     setPresence,
+    handleSnapshotEvent,
   );
   const running = isRunning(view);
   const turnModel = runningModel(view);
-  const liveSandbox =
-    view.sandbox !== undefined ? view.sandbox : (current?.sandbox ?? null);
-  const workerMetricsUrl =
-    view.workerMetricsUrl !== undefined
-      ? view.workerMetricsUrl
-      : current?.workerMetricsUrl;
+  const worker =
+    view.sandbox === undefined
+      ? {
+          sandbox: current?.sandbox,
+          workerMetricsUrl: current?.workerMetricsUrl,
+        }
+      : { sandbox: view.sandbox, workerMetricsUrl: view.workerMetricsUrl };
+  const sandboxState: SandboxState =
+    view.sandboxState ??
+    current?.sandboxState ??
+    (worker.sandbox ? 'active' : 'none');
+  const activeSnapshotId =
+    view.activeSnapshotId !== undefined
+      ? view.activeSnapshotId
+      : (current?.activeSnapshotId ?? null);
   const navigatorRef = useRef<ReturnType<typeof useMessageScroller>>(null);
   function jumpToMessage(id: string) {
     setMobilePane('chat');
@@ -669,6 +736,28 @@ function MateWorkspace({
       ? `ask:${initialAsk}`
       : 'new';
 
+  const dismissFlash = (
+    <button
+      type="button"
+      aria-label="Dismiss error"
+      onClick={() => setFlash(null)}
+      className="text-destructive hover:opacity-80"
+    >
+      <X aria-hidden="true" className="size-3.5" />
+    </button>
+  );
+  const serviceNotice =
+    (flash === 'Crew is restarting' ||
+      flash?.includes("Crew can't reach its memory")) &&
+    !(current && mobile && mobilePane === 'workbench') ? (
+      <Checkpoint role="alert" className="text-destructive">
+        {flash === 'Crew is restarting' && (
+          <RefreshCw aria-hidden="true" className="size-4" />
+        )}
+        <span className="text-sm font-medium">{flash}</span>
+        {dismissFlash}
+      </Checkpoint>
+    ) : null;
   const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
   const usage = {
     turnsToday: me.turnsToday,
@@ -701,8 +790,12 @@ function MateWorkspace({
           </div>
         )}
         {current ? (
-          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
-            <div className="flex min-w-0 items-center gap-2">
+          <header
+            data-chat-header=""
+            className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-1 py-1 lg:gap-2 lg:px-4 lg:py-2"
+          >
+            {sidebarTrigger}
+            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
                 {current.title || 'Untitled session'}
@@ -713,32 +806,6 @@ function MateWorkspace({
                   {current.source === 'discord' ? 'Discord' : 'Slack'}
                 </Badge>
               )}
-              {liveSandbox &&
-                (workerMetricsUrl?.startsWith('https://') ? (
-                  <a
-                    href={workerMetricsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Open pod metrics in Grafana"
-                    className={cn(
-                      badgeVariants({ tone: running ? 'warning' : 'idle' }),
-                      'max-w-[38vw] hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 lg:max-w-[34vw]',
-                    )}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                    <ArrowUpRight aria-hidden="true" className="shrink-0" />
-                  </a>
-                ) : (
-                  <Badge
-                    className="max-w-[38vw] lg:max-w-[34vw]"
-                    tone={running ? 'warning' : 'idle'}
-                    title={liveSandbox}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                  </Badge>
-                ))}
               {current.visibility === 'space' && current.spaceId && (
                 <Badge tone="accent">#{current.spaceId}</Badge>
               )}
@@ -747,6 +814,12 @@ function MateWorkspace({
                   <Globe aria-hidden="true" className="size-3" />
                   Household
                 </Badge>
+              )}
+              {!current.source && sandboxState === 'suspended' && (
+                <Badge tone="warning">Suspended</Badge>
+              )}
+              {!current.source && sandboxState === 'snapshotted' && (
+                <Badge tone="accent">Snapshotted</Badge>
               )}
               {presence.participants.length > 1 && (
                 <div
@@ -767,7 +840,44 @@ function MateWorkspace({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex lg:hidden">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 aria-pressed:bg-muted"
+                aria-label="Workbench"
+                aria-pressed={mobilePane === 'workbench'}
+                onClick={() => {
+                  if (mobilePane === 'chat') {
+                    setWorkbench((tab) => tab ?? 'auto');
+                    setMobilePane('workbench');
+                  } else setMobilePane('chat');
+                  setActionsOpen(false);
+                }}
+              >
+                <PanelRight aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11"
+                aria-label="Session actions"
+                aria-expanded={actionsOpen}
+                aria-controls="session-actions"
+                onClick={() => setActionsOpen(!actionsOpen)}
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </div>
+            <div
+              id="session-actions"
+              className={cn(
+                'flex flex-wrap items-center gap-2 max-lg:w-full max-lg:p-2 max-lg:[&>button]:min-h-10',
+                !actionsOpen && 'max-lg:hidden',
+              )}
+            >
               {me.person.voice && !call && (me.voices?.length ?? 0) > 0 && (
                 <OptionSelector
                   label="Voice"
@@ -823,6 +933,34 @@ function MateWorkspace({
                 </Button>
               )}
 
+              {!current.source &&
+                current.canDrive !== false &&
+                sandboxState === 'active' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={running || suspending}
+                    onClick={() => {
+                      setSuspending(true);
+                      void api
+                        .suspendSandbox(current.id)
+                        .then(() => refreshThreads())
+                        .catch((err) => {
+                          setFlash(
+                            err instanceof Error
+                              ? err.message
+                              : 'Could not suspend worker.',
+                          );
+                        })
+                        .finally(() => setSuspending(false));
+                    }}
+                  >
+                    <PauseCircle aria-hidden="true" className="size-3.5" />
+                    {suspending ? 'Suspending…' : 'Suspend'}
+                  </Button>
+                )}
+
               {!current.source && (
                 <Button
                   type="button"
@@ -854,48 +992,6 @@ function MateWorkspace({
             </div>
           </header>
         ) : null}
-
-        {current && (
-          <div className="flex shrink-0 items-center justify-center border-b border-border px-3 py-1.5 lg:hidden">
-            <div
-              role="tablist"
-              aria-label="Mobile view switcher"
-              className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'chat'}
-                onClick={() => setMobilePane('chat')}
-                className={cn(
-                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                  mobilePane === 'chat'
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                Chat
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'workbench'}
-                onClick={() => {
-                  setWorkbench((tab) => tab ?? 'auto');
-                  setMobilePane('workbench');
-                }}
-                className={cn(
-                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                  mobilePane === 'workbench'
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                Workbench
-              </button>
-            </div>
-          </div>
-        )}
 
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
@@ -945,7 +1041,7 @@ function MateWorkspace({
           </div>
         )}
 
-        {flash && (
+        {flash && !serviceNotice && (
           <Alert
             variant="destructive"
             className="flex shrink-0 items-center justify-between gap-2 rounded-none border-x-0 border-t-0 px-4 py-2"
@@ -953,14 +1049,7 @@ function MateWorkspace({
             <AlertDescription className="col-start-1 text-destructive">
               {flash}
             </AlertDescription>
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={() => setFlash(null)}
-              className="text-destructive hover:opacity-80"
-            >
-              <X aria-hidden="true" className="size-3.5" />
-            </button>
+            {dismissFlash}
           </Alert>
         )}
 
@@ -985,8 +1074,18 @@ function MateWorkspace({
                 <h1 className="mt-2 text-center text-xl sm:mt-3 font-semibold tracking-tight text-foreground sm:text-3xl">
                   Ready, {firstName}. What are we shipping?
                 </h1>
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
+                <div
+                  className={cn(
+                    'mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
+                    !capped && !me.fallback && 'max-sm:hidden',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5',
+                      !capped && 'max-sm:hidden',
+                    )}
+                  >
                     <UsageDot usage={usage} />
                     <span>
                       {capped
@@ -1007,7 +1106,7 @@ function MateWorkspace({
                       type="button"
                       onClick={() => setTargetSpace(null)}
                       title="Clear target space"
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80"
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-secondary-foreground hover:opacity-80 max-sm:hidden"
                     >
                       #{targetSpace}
                       <X aria-hidden="true" className="size-3" />
@@ -1016,7 +1115,29 @@ function MateWorkspace({
                 </div>
 
                 <div className="mt-4 w-full sm:mt-6">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mb-1 min-h-11 text-muted-foreground sm:hidden"
+                    aria-expanded={chatOptionsOpen}
+                    aria-controls={
+                      me.models?.length
+                        ? 'new-chat-options new-chat-model-options'
+                        : 'new-chat-options'
+                    }
+                    onClick={() => setChatOptionsOpen((open) => !open)}
+                  >
+                    <SlidersHorizontal aria-hidden="true" />
+                    Chat options · {targetSpace ? `#${targetSpace}` : 'Private'}
+                  </Button>
+                  <div
+                    id="new-chat-options"
+                    className={cn(
+                      'mb-2 flex flex-wrap items-center justify-between gap-1.5 max-sm:[&_button]:min-h-9 sm:mb-1',
+                      !chatOptionsOpen && 'max-sm:hidden',
+                    )}
+                  >
                     <div className="ml-1 flex flex-wrap items-center gap-1.5">
                       {me.profiles.length > 0 && (
                         <OptionSelector
@@ -1096,6 +1217,7 @@ function MateWorkspace({
                       </div>
                     ) : null}
                   </div>
+                  {serviceNotice}
                   <Composer
                     variant="hero"
                     drafts={drafts}
@@ -1115,7 +1237,13 @@ function MateWorkspace({
                     onError={showFlash}
                   />
                   {(me.models?.length ?? 0) > 0 && (
-                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
+                    <div
+                      id="new-chat-model-options"
+                      className={cn(
+                        'mt-1.5 flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground',
+                        !chatOptionsOpen && 'max-sm:hidden',
+                      )}
+                    >
                       <ModelPicker
                         value={selectedModel}
                         groups={modelGroups}
@@ -1188,7 +1316,7 @@ function MateWorkspace({
                     }
                     queued={current.state === 'queued'}
                     inspect={inspect}
-                    view={view}
+                    view={{ ...view, ...worker }}
                     threadId={threadId}
                     emptyLabel={current.title || 'Chat'}
                     artifacts={artifacts}
@@ -1199,6 +1327,11 @@ function MateWorkspace({
                       setMobilePane('workbench');
                     }}
                   />
+                  {serviceNotice && (
+                    <ConversationItem messageId="crew-service-notice">
+                      {serviceNotice}
+                    </ConversationItem>
+                  )}
                 </ConversationContent>
                 <ConversationScrollButton />
               </Conversation>
@@ -1209,8 +1342,9 @@ function MateWorkspace({
                   className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
                 >
                   <span>
-                    Read-only on operator turns — post a note for the room or
-                    Fork as Builder to drive your own copy
+                    Read-only on operator turns —{' '}
+                    {!mobile && 'post a note for the room or '}Fork as Builder
+                    to drive your own copy
                   </span>
                   <Button
                     type="button"
@@ -1235,7 +1369,10 @@ function MateWorkspace({
                 </div>
               )}
 
-              <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+              <div
+                hidden={mobile && !canDrive && !current.source}
+                className="mx-auto w-full max-w-3xl shrink-0 bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5"
+              >
                 <Composer
                   drafts={drafts}
                   draftKey={draftKey}
@@ -1246,7 +1383,9 @@ function MateWorkspace({
                   disabled={readOnly}
                   sendKind={effectiveSendKind}
                   canDrive={canDrive}
-                  onSendKindChange={!current.source ? setSendKind : undefined}
+                  onSendKindChange={
+                    !mobile && !current.source ? setSendKind : undefined
+                  }
                   modelPicker={
                     !current.source &&
                     canDrive &&
@@ -1350,12 +1489,43 @@ function MateWorkspace({
                     <SessionContext
                       thread={{
                         ...current,
-                        sandbox: liveSandbox,
-                        workerMetricsUrl,
+                        ...worker,
+                        sandboxState,
+                        activeSnapshotId,
                       }}
                       view={view}
                       version={version}
                       artifacts={artifacts}
+                      snapshots={snapshots}
+                      onSuspend={async () => {
+                        await api.suspendSandbox(current.id);
+                        await refreshThreads();
+                      }}
+                      onCaptureSnapshot={async (label) => {
+                        const created = await api.createSnapshot(
+                          current.id,
+                          label,
+                        );
+                        setSnapshots((prev) => [
+                          created,
+                          ...prev.filter((item) => item.id !== created.id),
+                        ]);
+                      }}
+                      onRestoreSnapshot={async (snapshotId) => {
+                        const result = await api.restoreSnapshot(
+                          current.id,
+                          snapshotId,
+                        );
+                        upsertMateThread(result.thread);
+                        await refreshThreads();
+                      }}
+                      onDeleteSnapshot={async (snapshotId) => {
+                        await api.deleteSnapshot(current.id, snapshotId);
+                        setSnapshots((prev) =>
+                          prev.filter((item) => item.id !== snapshotId),
+                        );
+                        await refreshThreads();
+                      }}
                       onPreview={(site) => {
                         setSelectedSite(site);
                         setWorkbench('preview');
