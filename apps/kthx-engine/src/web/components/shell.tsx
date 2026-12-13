@@ -1,4 +1,3 @@
-import { Portal as DropdownMenuPortal } from '@radix-ui/react-dropdown-menu';
 import {
   Bot,
   Boxes,
@@ -51,9 +50,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx';
 import {
@@ -399,7 +395,7 @@ function AppSidebarContents({
   readonly onSearch: () => void;
   readonly onNavigate: (path: string) => void;
 }) {
-  const { state, inMobileSheet, setOpenMobile } = useSidebar();
+  const { state, inMobileSheet, setOpen, setOpenMobile } = useSidebar();
   const collapsed = state === 'collapsed' && !inMobileSheet;
   const [searchModifier] = useState(metaKeyGlyph);
 
@@ -411,7 +407,6 @@ function AppSidebarContents({
   const [platformOpen, setPlatformOpen] = useState(false);
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
-    setPlatformOpen(false);
     onNavigate(destination);
   };
 
@@ -464,11 +459,12 @@ function AppSidebarContents({
   const platformActive = [...platform, ...DEVELOPER].some(
     (item) => item.key === winner,
   );
+  const expanded = platformOpen && !collapsed;
   const platformTrigger = (
     <SidebarMenuButton
       aria-label="Platform"
       title="Platform"
-      isActive={platformActive}
+      isActive={platformActive && !expanded}
       className="group"
       icon={<Layers className="size-4" />}
       badge={
@@ -490,23 +486,18 @@ function AppSidebarContents({
     icon: Icon,
     path: destination,
   }: RailDestination) {
-    const link = (
-      <a
-        href={destination}
-        onClick={followLink(navigateAndClose)}
-        aria-current={winner === key ? 'page' : undefined}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:font-semibold"
-      >
-        <Icon className="size-4" />
-        {label}
-      </a>
-    );
-    return inMobileSheet ? (
-      <SidebarMenuItem key={key}>{link}</SidebarMenuItem>
-    ) : (
-      <DropdownMenuItem key={key} asChild>
-        {link}
-      </DropdownMenuItem>
+    return (
+      <SidebarMenuItem key={key}>
+        <a
+          href={destination}
+          onClick={followLink(navigateAndClose)}
+          aria-current={winner === key ? 'page' : undefined}
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:font-semibold"
+        >
+          <Icon className="size-4" />
+          {label}
+        </a>
+      </SidebarMenuItem>
     );
   }
 
@@ -633,46 +624,23 @@ function AppSidebarContents({
                 </SidebarMenuItem>
               )}
               <SidebarMenuItem>
-                {inMobileSheet ? (
-                  <Collapsible>
-                    <CollapsibleTrigger asChild>
-                      {platformTrigger}
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <SidebarMenu className="pl-5">
-                        {platform.map(platformLink)}
-                        {DEVELOPER.map(platformLink)}
-                      </SidebarMenu>
-                    </CollapsibleContent>
-                  </Collapsible>
-                ) : (
-                  <DropdownMenu
-                    open={platformOpen}
-                    onOpenChange={setPlatformOpen}
-                  >
-                    <DropdownMenuTrigger asChild>
-                      {platformTrigger}
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      side="right"
-                      align="start"
-                      className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
-                    >
+                <Collapsible
+                  open={expanded}
+                  onOpenChange={(open) => {
+                    if (open && collapsed) setOpen(true);
+                    setPlatformOpen(open);
+                  }}
+                >
+                  <CollapsibleTrigger asChild>
+                    {platformTrigger}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenu className="ml-4 w-auto border-l border-sidebar-border pl-2">
                       {platform.map(platformLink)}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          Developer
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuPortal>
-                          <DropdownMenuSubContent>
-                            {DEVELOPER.map(platformLink)}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuPortal>
-                      </DropdownMenuSub>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                      {DEVELOPER.map(platformLink)}
+                    </SidebarMenu>
+                  </CollapsibleContent>
+                </Collapsible>
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
