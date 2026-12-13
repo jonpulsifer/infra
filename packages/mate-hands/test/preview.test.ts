@@ -41,7 +41,10 @@ test('preview requests stay on the sandbox dev server and bound the result', asy
       ).toMatchObject({ kind: 'protocol', code: 'bad_request' });
     }
     expect(
-      await hands.result('previewRequest', { path: '/redirect', method: 'GET' }),
+      await hands.result('previewRequest', {
+        path: '/redirect',
+        method: 'GET',
+      }),
     ).toMatchObject({ status: 302 });
     expect(
       await hands.result('previewRequest', { path: '/large', method: 'GET' }),

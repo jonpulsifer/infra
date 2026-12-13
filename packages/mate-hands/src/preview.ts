@@ -36,8 +36,7 @@ export async function previewRequest(
   }
   if (
     contentType !== undefined &&
-    (typeof contentType !== 'string' ||
-      !/^[ -~]{1,256}$/.test(contentType))
+    (typeof contentType !== 'string' || !/^[ -~]{1,256}$/.test(contentType))
   ) {
     throw protocolError('bad_request', 'invalid preview content type');
   }
