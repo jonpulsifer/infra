@@ -121,6 +121,20 @@ The agent runs every command without approval. The allowlist in [Use it](#use-it
 
 [The fence](mate/how-it-works.md#fence) keeps `pods/exec` out of `mate`, which holds Crew's own credentials and every sandbox. It guards against accidents only: as `cluster-admin` and root on the hosts, the agent can read Crew's Secrets or remove the fence.
 
+### Screenshots of app previews
+
+The sandbox includes headless Chromium. With the app running on port 3000, capture its local preview:
+
+```bash
+profile=$(mktemp -d)
+timeout 30s chromium --headless --no-sandbox --disable-dev-shm-usage \
+  --user-data-dir="$profile" --window-size=1440,900 \
+  --screenshot=/tmp/preview.png http://127.0.0.1:3000/
+rm -rf "$profile"
+```
+
+Use this only for trusted local previews. The worker keeps its container restrictions, but `--no-sandbox` disables Chromium's own page isolation. Don't open untrusted pages this way in a worker that holds credentials.
+
 ## Limits
 
 - A turn runs at most 45 minutes. A thread has 30 turns, and all interactive threads share 120 in a rolling day. An investigator turn runs at most 20 minutes, with 10 per thread.
