@@ -169,6 +169,7 @@ export interface SandboxConfig {
   readonly spares: number;
   readonly vault: VaultConfig | null;
   readonly github: boolean;
+  readonly githubOperatorActionsWrite?: boolean;
   readonly kubeServiceAccount: string | null;
   readonly kubeReaderServiceAccount: string | null;
   readonly kubeContext: string;
@@ -666,6 +667,8 @@ export function readSandboxConfig(env: Env): SandboxConfig {
     spares: integer(env, 'MATE_SPARES', 0, 0),
     vault: vault(env),
     github: Boolean(env.MATE_GITHUB_APP_ID?.trim()),
+    githubOperatorActionsWrite:
+      env.MATE_GITHUB_OPERATOR_ACTIONS_WRITE === 'true',
     kubeServiceAccount,
     kubeReaderServiceAccount,
     kubeContext: clusterName(env, 'MATE_SANDBOX_KUBE_CONTEXT', 'cluster'),

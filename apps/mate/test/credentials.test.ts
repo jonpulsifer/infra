@@ -11,6 +11,8 @@ import {
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
+import { GITHUB_PRESET_PERMISSIONS } from '../src/github-policy.ts';
+import type { Profile } from '../src/profiles.ts';
 import {
   begin,
   cleanUp,
@@ -21,6 +23,7 @@ import {
   OPERATOR,
   type Rig,
   rig,
+  SCHEDULED_OPERATOR,
   THREAD,
   until,
 } from './executor-support.ts';
@@ -566,6 +569,66 @@ describe('a read-only turn', () => {
 });
 
 describe('on-demand brokered credentials', () => {
+  const operatorWithPolicy: Profile = {
+    ...OPERATOR,
+    githubPolicy: {
+      mode: 'selected',
+      repos: [{ repo: 'jonpulsifer/infra', preset: 'contribute' }],
+    },
+  };
+
+  test.each([
+    ['interactive operator opted in', OPERATOR, true, 'write'],
+    ['interactive operator by default', OPERATOR, false, 'read'],
+    ['scheduled operator', SCHEDULED_OPERATOR, true, 'read'],
+    ['explicit repository policy', operatorWithPolicy, true, 'read'],
+  ] as const)(
+    'scopes Actions permissions for %s',
+    async (_name, profile, githubOperatorActionsWrite, actions) => {
+      const minted: {
+        repo: string;
+        permissions: Readonly<Record<string, string>>;
+      }[] = [];
+      const app = new FakeApp();
+      const githubApp = Object.assign(app, {
+        async scopedToken(
+          repo: string,
+          permissions: Readonly<Record<string, string>>,
+        ) {
+          minted.push({ repo, permissions });
+          return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
+        },
+      });
+      const r = rig({
+        credBroker: true,
+        config: { github: true, githubOperatorActionsWrite },
+        deps: { githubApp },
+      });
+      const t = begin(r.executor.thread(THREAD, new Hooks(), profile));
+      expect((await t.env.exists('.', C)).ok).toBe(true);
+      const socketPath = t.lease.current()?.hello.credSocket ?? '';
+      const request = (repo: string) =>
+        Bun.spawn(
+          [process.execPath, DAEMON, 'cred', 'github', '--repo', repo],
+          {
+            env: { ...process.env, MATE_HANDS_SOCKET: socketPath },
+            stdout: 'ignore',
+            stderr: 'ignore',
+          },
+        ).exited;
+      expect(await request('jonpulsifer/infra')).toBe(0);
+      expect(await request('jonpulsifer/wishlist')).not.toBe(0);
+      expect(minted).toEqual([
+        {
+          repo: 'jonpulsifer/infra',
+          permissions: { ...GITHUB_PRESET_PERMISSIONS.contribute, actions },
+        },
+      ]);
+      await t.lease.finish();
+      t.end();
+    },
+  );
+
   test('omits disk github tokens and mints/revokes via mate-hands credSocket', async () => {
     const app = new FakeApp();
     const r = rig({
