@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  ArrowUpRight,
   GitFork,
   Globe,
   Hash,
@@ -37,7 +38,7 @@ import {
 } from '../../ui/ai-elements/conversation.tsx';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
-import { Badge, Dot } from '../../ui/badge.tsx';
+import { Badge, badgeVariants, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
@@ -712,28 +713,32 @@ function MateWorkspace({
                   {current.source === 'discord' ? 'Discord' : 'Slack'}
                 </Badge>
               )}
-              {liveSandbox && (
-                <Badge
-                  className="max-w-[38vw] lg:max-w-[34vw]"
-                  tone={running ? 'warning' : 'idle'}
-                  title={liveSandbox}
-                >
-                  <Server aria-hidden="true" className="size-3" />
-                  {workerMetricsUrl?.startsWith('https://') ? (
-                    <a
-                      href={workerMetricsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Open pod metrics in Grafana"
-                      className="truncate underline underline-offset-2"
-                    >
-                      {liveSandbox}
-                    </a>
-                  ) : (
+              {liveSandbox &&
+                (workerMetricsUrl?.startsWith('https://') ? (
+                  <a
+                    href={workerMetricsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open pod metrics in Grafana"
+                    className={cn(
+                      badgeVariants({ tone: running ? 'warning' : 'idle' }),
+                      'max-w-[38vw] hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 lg:max-w-[34vw]',
+                    )}
+                  >
+                    <Server aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{liveSandbox}</span>
-                  )}
-                </Badge>
-              )}
+                    <ArrowUpRight aria-hidden="true" className="shrink-0" />
+                  </a>
+                ) : (
+                  <Badge
+                    className="max-w-[38vw] lg:max-w-[34vw]"
+                    tone={running ? 'warning' : 'idle'}
+                    title={liveSandbox}
+                  >
+                    <Server aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{liveSandbox}</span>
+                  </Badge>
+                ))}
               {current.visibility === 'space' && current.spaceId && (
                 <Badge tone="accent">#{current.spaceId}</Badge>
               )}
