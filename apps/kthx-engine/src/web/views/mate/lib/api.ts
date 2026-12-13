@@ -391,7 +391,7 @@ export const api = {
       site: string;
       owner: string;
       visibility: ArtifactVisibility;
-      grants: SiteGrant[];
+      items: SiteGrant[];
     }>(`/api/kthx-sites/${encodeURIComponent(site)}/grants`),
 
   putSiteGrant: (
