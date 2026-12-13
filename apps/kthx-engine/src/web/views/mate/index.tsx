@@ -76,7 +76,7 @@ type LoadState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly me: Me }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'failed'; readonly message: string };
+  | { readonly kind: 'failed' };
 
 type CallView = {
   readonly mode: 'talk' | 'listen';
@@ -127,10 +127,7 @@ export function MateScreen({
       if (error instanceof ApiError && error.status === 403) {
         setLoad({ kind: 'refused' });
       } else {
-        setLoad({
-          kind: 'failed',
-          message: error instanceof Error ? error.message : String(error),
-        });
+        setLoad({ kind: 'failed' });
       }
     }
   }, []);
@@ -149,9 +146,11 @@ export function MateScreen({
 
   if (load.kind === 'refused') {
     return (
-      <div className="mx-auto max-w-lg px-6 py-16">
+      <div className="mx-auto w-full px-4 py-10 sm:px-6 sm:py-16">
         <ErrorState
-          title="Household sign-in required"
+          layout="screen"
+          code="ACCESS REQUIRED"
+          title="Chat is for household members"
           message={`You (${principal.displayName}) are not on the household list yet.`}
         />
       </div>
@@ -160,10 +159,12 @@ export function MateScreen({
 
   if (load.kind === 'failed') {
     return (
-      <div className="mx-auto max-w-lg px-6 py-16">
+      <div className="mx-auto w-full px-4 py-10 sm:px-6 sm:py-16">
         <ErrorState
-          title="Chat is unavailable"
-          message={load.message}
+          layout="screen"
+          code="CHAT UNAVAILABLE"
+          title="Can’t connect to chat"
+          message="Chat isn’t responding right now. Try again in a moment."
           onRetry={() => void fetchMe()}
         />
       </div>

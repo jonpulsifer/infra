@@ -59,7 +59,12 @@ export function ScreenFailure({
 }) {
   return (
     <Page width={width}>
-      <ErrorState title={title} message={message} onRetry={onRetry} />
+      <ErrorState
+        layout="screen"
+        title={title}
+        message={message}
+        onRetry={onRetry}
+      />
     </Page>
   );
 }
@@ -76,6 +81,7 @@ export function ScreenNotFound({
   return (
     <Page width="reading">
       <ErrorState
+        layout="screen"
         title={title}
         code="NOT_FOUND"
         message={message}
