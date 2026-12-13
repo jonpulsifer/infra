@@ -27,4 +27,4 @@ Reach it at `speechpi2.lolwtf.ca` as `pi`. `terraform/network/unifi/folly/client
 
 ## Quirks
 
-- Preserve the card and `speech.service` before replacing Raspbian. Test the button and audio on the replacement card.
+- `apps/speechpi2/` holds a fallback soundboard and unit. It speaks by default. Add local WAV arguments to `ExecStart` to play clips. The running copy stays on the original card.
