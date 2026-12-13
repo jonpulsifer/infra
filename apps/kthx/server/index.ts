@@ -10,7 +10,7 @@ import {
 } from '@repo/kthx/assets';
 import { FAVICON_PATH } from '@repo/kthx/favicon';
 import { AI_IDLE_SECONDS, aiApi } from './ai.ts';
-import type { Marker } from './bucket.ts';
+import { isPrivateStorage, type Marker } from './bucket.ts';
 import { type Caller, callerOf } from './caller.ts';
 import { createClient, migrate } from './db.ts';
 import { bucketDepot, type Depot, diskDepot } from './depot.ts';
@@ -18,6 +18,7 @@ import { dbApi } from './documents.ts';
 import { EngineKeys, engineApi } from './engine.ts';
 import { type Config, readConfig } from './env.ts';
 import { filesApi, serveFile } from './files.ts';
+import { effectiveSiteRole, roleSatisfies } from './grants.ts';
 import {
   hostOf,
   logCause,
@@ -30,7 +31,11 @@ import {
   siteUrl,
 } from './http.ts';
 import { looksLikeJwt, verifyIdToken } from './identity.ts';
-import { internalSitesApi, servePrivateSite } from './internal-sites.ts';
+import {
+  cliSitesApi,
+  internalSitesApi,
+  servePrivateSite,
+} from './internal-sites.ts';
 import { spendAll, writes } from './limits.ts';
 import { Sites } from './markers.ts';
 import { mcpApi } from './mcp.ts';
@@ -48,7 +53,7 @@ import {
   type Ctx,
   ensureSite,
   nameStatus,
-  opensSite,
+  siteRoleOf,
   sitesApi,
   sweepSites,
 } from './sites.ts';
@@ -329,34 +334,38 @@ async function siteApi(
     });
   }
 
-  if (path === '/files' || path.startsWith('/files/')) {
-    if (
-      marker.visibility === 'household' &&
-      !(await opensSite(ctx, marker)) &&
-      householdPersonOf(
-        request,
-        name,
-        ctx.config.meKey,
-        ctx.config.mePreviousKey,
-      ) === null
-    ) {
-      return refuse('UNAUTHENTICATED', ctx.id);
-    }
-    return serveFile(request, ctx, name, path);
-  }
-
-  const owner = await opensSite(ctx, marker);
+  const role = await siteRoleOf(ctx, marker);
+  const owner = roleSatisfies(role, 'editor');
+  const viewer = roleSatisfies(role, 'viewer');
   const householdPerson = householdPersonOf(
     request,
     name,
     ctx.config.meKey,
     ctx.config.mePreviousKey,
   );
+  const householdRole =
+    marker.visibility === 'private' && householdPerson?.login
+      ? await effectiveSiteRole(ctx.sql, marker, householdPerson.login, {
+          isGlobalAdmin: ctx.config.adminLogins.includes(householdPerson.login),
+        })
+      : null;
+  const canReadPrivate =
+    viewer ||
+    (marker.visibility === 'household'
+      ? householdPerson !== null
+      : roleSatisfies(householdRole, 'viewer'));
+
+  if (path === '/files' || path.startsWith('/files/')) {
+    if (isPrivateStorage(marker.visibility) && !canReadPrivate) {
+      return refuse('UNAUTHENTICATED', ctx.id);
+    }
+    return serveFile(request, ctx, name, path);
+  }
+
   if (
-    marker.visibility === 'household' &&
+    isPrivateStorage(marker.visibility) &&
     path !== '/api/me' &&
-    !owner &&
-    householdPerson === null
+    !canReadPrivate
   ) {
     return refuse('UNAUTHENTICATED', ctx.id);
   }
@@ -408,7 +417,11 @@ async function siteApi(
         {
           id: me.id,
           site: { name, url: siteUrl(ctx.config.zone, name, ctx.port) },
-          ...(householdPerson === null ? {} : { person: householdPerson }),
+          ...(householdPerson === null
+            ? {}
+            : {
+                person: { id: householdPerson.id, name: householdPerson.name },
+              }),
         },
         ctx.id,
       ),
@@ -534,17 +547,27 @@ export function handler(
     const isInternalSites =
       path !== null &&
       (path === '/api/internal/sites' ||
-        path.startsWith('/api/internal/sites/'));
+        path.startsWith('/api/internal/sites/') ||
+        path === '/api/internal/grants' ||
+        path.startsWith('/api/internal/grants/') ||
+        path === '/api/internal/tokens' ||
+        path.startsWith('/api/internal/tokens/'));
+    const isCliSites =
+      path !== null &&
+      (path === '/api/cli/sites' || path.startsWith('/api/cli/sites/'));
     const isPrivateSite = path?.startsWith('/_internal/private-site/') ?? false;
     const name =
-      isInternalSites || isPrivateSite
+      isInternalSites || isCliSites || isPrivateSite
         ? ''
         : caller.door === 'public'
           ? siteOf(host, config.zone)
           : '';
     if (name === null) return refuse('NOT_FOUND', id);
     if (
-      (caller.door !== 'public' || isInternalSites || isPrivateSite) &&
+      (caller.door !== 'public' ||
+        isInternalSites ||
+        isCliSites ||
+        isPrivateSite) &&
       request.headers.has('cf-connecting-ip')
     ) {
       return refuse('NOT_FOUND', id);
@@ -583,6 +606,9 @@ export function handler(
     try {
       if (isInternalSites) {
         return await internalSitesApi(request, ctx, path.split('/'));
+      }
+      if (isCliSites) {
+        return await cliSitesApi(request, ctx, path.split('/'));
       }
       if (isPrivateSite) {
         return await servePrivateSite(request, ctx, path.split('/'));

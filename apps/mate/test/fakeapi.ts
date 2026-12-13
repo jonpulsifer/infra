@@ -32,6 +32,7 @@ export interface FakeExecutor {
   workspace: string;
   home: string;
   stateRoot: string;
+  credBroker?: boolean;
 }
 
 function exitStatus(code: number): unknown {
@@ -443,6 +444,9 @@ export class FakeKube {
           ...process.env,
           HOME: executor?.home ?? '',
           BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+          ...(executor?.credBroker === false
+            ? { MATE_HANDS_CRED_BROKER: '0' }
+            : {}),
         },
       },
     );

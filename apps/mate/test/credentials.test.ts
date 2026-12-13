@@ -14,6 +14,7 @@ import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
 import {
   begin,
   cleanUp,
+  DAEMON,
   FakeApp,
   Hooks,
   INVESTIGATOR,
@@ -48,11 +49,13 @@ interface Options {
   talos?: string | null;
   jump?: string;
   peers?: string[];
+  credBroker?: boolean;
 }
 
 function credentialled(opts: Options = {}): Rig & { app: FakeApp | null } {
   const app = opts.app === undefined ? new FakeApp() : opts.app;
   const r = rig({
+    credBroker: opts.credBroker ?? false,
     config: {
       github: Boolean(app),
       kubeServiceAccount: opts.cluster === false ? null : 'mate-sandbox-admin',
@@ -463,6 +466,7 @@ describe('the retire', () => {
     const held = Promise.withResolvers<void>();
     app.hold = held.promise;
     const r = rig({
+      credBroker: false,
       config: { github: true },
       deps: { githubApp: app, clock },
     });
@@ -558,5 +562,51 @@ describe('a read-only turn', () => {
       'mate-sandbox-admin',
     ]);
     expect(r.fake.tokenRequests[0]?.expirationSeconds).toBe(600);
+  });
+});
+
+describe('on-demand brokered credentials', () => {
+  test('omits disk github tokens and mints/revokes via mate-hands credSocket', async () => {
+    const app = new FakeApp();
+    const r = rig({
+      credBroker: true,
+      config: {
+        kubeServiceAccount: 'mate-sandbox-admin',
+        github: true,
+      },
+      deps: {
+        githubApp: app,
+      },
+    });
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+    expect((await t.env.exists('.', C)).ok).toBe(true);
+    const socketPath = t.lease.current()?.hello.credSocket ?? '';
+    expect(socketPath.endsWith('cred.sock')).toBe(true);
+    expect(read(r, '.github-token')).toBe('');
+    expect(app.minted).toBe(0);
+
+    const proc = Bun.spawn([process.execPath, DAEMON, 'cred', 'git', 'get'], {
+      env: {
+        ...process.env,
+        MATE_HANDS_SOCKET: socketPath,
+      },
+      stdin: Buffer.from(
+        'protocol=https\nhost=github.com\npath=jonpulsifer/infra.git\n\n',
+      ),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [exitCode, stdout] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+    ]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain('username=x-access-token');
+    expect(stdout).toContain('password=ghs-token-1');
+    expect(app.minted).toBe(1);
+
+    await t.lease.finish();
+    t.end();
+    expect(app.revoked).toEqual(['ghs-token-1']);
   });
 });

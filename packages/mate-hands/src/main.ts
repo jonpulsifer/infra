@@ -1,6 +1,7 @@
 import { constants, homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { runCredCli } from './cred-broker.ts';
 import { Daemon, type Fields, type Log, limitsFor } from './daemon.ts';
 import { HANDS_VERSION } from './protocol.ts';
 
@@ -52,6 +53,9 @@ function positive(value: string | undefined, name: string): number | undefined {
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === 'cred') {
+    process.exit(await runCredCli(process.argv.slice(3)));
+  }
   const values = args();
   if (values.version) {
     process.stdout.write(`mate-hands ${HANDS_VERSION}\n`);
@@ -76,6 +80,7 @@ async function main(): Promise<void> {
           DEFAULT_MAX_READ_BYTES,
       ),
       log,
+      credBroker: process.env.MATE_HANDS_CRED_BROKER !== '0',
     },
     {
       stdin: process.stdin,

@@ -134,4 +134,22 @@ describe('when a token was last used', () => {
     expect(markup).toContain('Last used');
     expect(markup).not.toContain('as reported');
   });
+
+  test('renders scope controls and displays token role, allowedApps, and allowedCommands badges', () => {
+    const markup = screen({
+      tokens: [
+        row({
+          role: 'deployer',
+          allowedApps: ['alpha', 'beta'],
+          allowedCommands: ['deployApp', 'listApps'],
+        }),
+      ],
+    });
+    expect(markup).toContain('Token role');
+    expect(markup).toContain('Allowed apps');
+    expect(markup).toContain('Allowed commands');
+    expect(markup).toContain('deployer');
+    expect(markup).toContain('apps: alpha, beta');
+    expect(markup).toContain('cmds: deployApp, listApps');
+  });
 });

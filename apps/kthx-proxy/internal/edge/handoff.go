@@ -13,15 +13,17 @@ import (
 const HouseholdCookieName = "__Host-kthx_hh"
 
 type HouseholdPerson struct {
-	ID   string
-	Name string
+	ID    string
+	Name  string
+	Login string
 }
 
 type handoffClaims struct {
-	Site string `json:"s"`
-	ID   string `json:"id"`
-	Name string `json:"n"`
-	Exp  int64  `json:"e"`
+	Site  string `json:"s"`
+	ID    string `json:"id"`
+	Name  string `json:"n"`
+	Login string `json:"l,omitempty"`
+	Exp   int64  `json:"e"`
 }
 
 func VerifyHouseholdCookie(r *http.Request, site, meKey, mePrevKey string, now time.Time) (HouseholdPerson, bool) {
@@ -60,7 +62,11 @@ func verifyHouseholdValue(raw, site, meKey, mePrevKey string, nowUnix int64) (Ho
 	if claims.Site != site || claims.ID == "" || claims.Name == "" || claims.Exp < nowUnix {
 		return HouseholdPerson{}, false
 	}
-	return HouseholdPerson{ID: claims.ID, Name: claims.Name}, true
+	return HouseholdPerson{
+		ID:    claims.ID,
+		Name:  claims.Name,
+		Login: strings.ToLower(strings.TrimSpace(claims.Login)),
+	}, true
 }
 
 func matchesHMAC(key, payload, sig string) bool {

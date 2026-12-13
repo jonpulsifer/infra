@@ -48,6 +48,9 @@ export interface Config {
   readonly alertmanagerTokenFile: string;
   readonly web: WebConfig;
   readonly kthxSites?: KthxSitesConfig | null;
+  readonly identityDomain?: string;
+  readonly credentialTtlMs?: number;
+  readonly githubAllowedRepos?: readonly string[];
 }
 
 export interface LeetifyConfig {
@@ -126,6 +129,7 @@ export interface McpServerConfig {
   readonly name: 'kthx' | 'weather';
   readonly url: string;
   readonly token: string | null;
+  readonly proxyTokenFile?: string | null;
 }
 
 export interface NodeLabel {
@@ -156,6 +160,7 @@ export interface SandboxConfig {
 
 export interface KthxConfig {
   readonly origin: string | null;
+  readonly apiUrl?: string | null;
   readonly gcp: KthxGcpConfig | null;
 }
 
@@ -387,11 +392,19 @@ function modelSpec(env: Env, key: string, fallback: string): string {
 
 function mcpServers(env: Env): McpServerConfig[] {
   const kthxUrl = httpUrl(env, 'MATE_KTHX_MCP_URL');
-  const token = env.KTHX_AGENT_TOKEN?.trim();
+  const token = env.KTHX_AGENT_TOKEN?.trim() || null;
+  const proxyTokenFile = text(env, 'MATE_KTHX_ENGINE_TOKEN_FILE', '') || null;
   const weatherUrl = httpUrl(env, 'MATE_WEATHER_MCP_URL');
   return [
-    ...(kthxUrl && token
-      ? [{ name: 'kthx' as const, url: kthxUrl, token }]
+    ...(kthxUrl && (token || proxyTokenFile)
+      ? [
+          {
+            name: 'kthx' as const,
+            url: kthxUrl,
+            token,
+            ...(proxyTokenFile ? { proxyTokenFile } : {}),
+          },
+        ]
       : []),
     ...(weatherUrl
       ? [{ name: 'weather' as const, url: weatherUrl, token: null }]
@@ -447,8 +460,13 @@ export function readBrainConfig(env: Env): BrainConfig {
 }
 
 function kthx(env: Env): KthxConfig {
+  const origin = httpUrl(env, 'MATE_KTHX_ORIGIN')?.replace(/\/+$/, '') ?? null;
+  const apiUrl =
+    httpUrl(env, 'MATE_KTHX_API_URL')?.replace(/\/+$/, '') ??
+    (env.MATE_KTHX_INTERNAL_URL?.trim() ? origin : null);
   return {
-    origin: httpUrl(env, 'MATE_KTHX_ORIGIN')?.replace(/\/+$/, '') ?? null,
+    origin,
+    ...(apiUrl ? { apiUrl } : {}),
     gcp: kthxGcp(env),
   };
 }
@@ -800,6 +818,27 @@ function readKthxSitesConfig(env: Env): KthxSitesConfig | null {
   };
 }
 
+function readIdentityDomain(env: Env): string {
+  const raw = env.MATE_IDENTITY_DOMAIN?.trim().toLowerCase() ?? '';
+  return raw || 'kthx.dev';
+}
+
+function readCredentialTtlMs(env: Env): number {
+  const secs = integer(env, 'MATE_CREDENTIAL_TTL_SECONDS', 300, 30);
+  return Math.min(secs, 3600) * 1000;
+}
+
+function readGithubAllowedRepos(env: Env): readonly string[] {
+  return [
+    ...new Set(
+      (env.MATE_GITHUB_ALLOWED_REPOS ?? '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export function readConfig(env: Env): Config {
   refuseRenamed(env);
   const responderChannel = slackChannel(env, 'MATE_RESPONDER_CHANNEL');
@@ -838,5 +877,8 @@ export function readConfig(env: Env): Config {
     ),
     web: readWebConfig(env),
     kthxSites: readKthxSitesConfig(env),
+    identityDomain: readIdentityDomain(env),
+    credentialTtlMs: readCredentialTtlMs(env),
+    githubAllowedRepos: readGithubAllowedRepos(env),
   };
 }

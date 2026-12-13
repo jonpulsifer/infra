@@ -2,6 +2,7 @@ import { listGcsObjects, writeGcsObject } from '@repo/archive/gcs';
 import {
   clearSiteObjects,
   FILE_CACHE_CONTROL,
+  isPrivateStorage,
   MARKER,
   type Marker,
   readSiteObject,
@@ -12,17 +13,36 @@ import {
 } from './bucket.ts';
 import { bodyOf, dbApi, isPlainObject } from './documents.ts';
 import { filesApi } from './files.ts';
+import {
+  deleteSiteGrant,
+  effectiveSiteRole,
+  listAllGrants,
+  listSiteGrants,
+  listSubjectGrants,
+  normalizeSubject,
+  parseSiteRole,
+  roleSatisfies,
+  type SiteRole,
+  upsertSiteGrant,
+} from './grants.ts';
 import { logCause, ok, refuse, siteUrl } from './http.ts';
 import { householdPersonOf, mintHandoffToken } from './me.ts';
 import { contentType } from './mime.ts';
 import { nameProblem } from './names.ts';
 import { notHere } from './pages.ts';
 import {
+  isSiteToken,
+  mintSiteToken,
+  resolveSiteToken,
+  revokeSiteToken,
+} from './site-tokens.ts';
+import {
   type Ctx,
   deleteSite,
   ensureSite,
   nameStanding,
   opensZone,
+  report,
   siteDirectory,
 } from './sites.ts';
 
@@ -118,7 +138,14 @@ function cleanRelativePath(raw: string): string | null {
 }
 
 function parseVisibilityInput(raw: unknown): SiteVisibility | null {
-  if (raw === 'public' || raw === 'unlisted' || raw === 'household') return raw;
+  if (
+    raw === 'public' ||
+    raw === 'unlisted' ||
+    raw === 'household' ||
+    raw === 'private'
+  ) {
+    return raw;
+  }
   return null;
 }
 
@@ -171,7 +198,7 @@ async function listActiveFiles(
   marker: Marker,
 ): Promise<Map<string, Uint8Array>> {
   const files = new Map<string, Uint8Array>();
-  if (marker.visibility === 'household') {
+  if (isPrivateStorage(marker.visibility)) {
     const prefix = `${PRIVATE_PREFIX}/${marker.name}/`;
     const names = (await ctx.depot.list?.(prefix)) ?? [];
     for (const objectName of names) {
@@ -292,20 +319,54 @@ function actingOwner(request: Request): string | null {
   );
 }
 
+function principalKind(request: Request): 'human' | 'agent' {
+  return request.headers.get('x-kthx-principal-kind')?.trim().toLowerCase() ===
+    'agent'
+    ? 'agent'
+    : 'human';
+}
+
 function isActingAdmin(request: Request, ctx: Ctx, owner: string): boolean {
+  if (principalKind(request) === 'agent') return false;
   if (request.headers.get('x-kthx-role')?.trim().toLowerCase() === 'admin') {
     return true;
   }
   return ctx.config.adminLogins.includes(owner);
 }
 
-function ownsOrAdmin(
+async function internalSiteRole(
   request: Request,
   ctx: Ctx,
   marker: Marker,
   login: string,
-): boolean {
-  return marker.owner === login || isActingAdmin(request, ctx, login);
+): Promise<SiteRole | null> {
+  return effectiveSiteRole(ctx.sql, marker, login, {
+    isGlobalAdmin: isActingAdmin(request, ctx, login),
+  });
+}
+
+async function grantInitialAdmins(
+  request: Request,
+  ctx: Ctx,
+  site: string,
+  owner: string,
+): Promise<void> {
+  const subjects = new Set<string>([owner]);
+  const createdByHeader = request.headers.get('x-kthx-created-by')?.trim();
+  const createdBy = createdByHeader ? normalizeSubject(createdByHeader) : null;
+  if (createdBy !== null) subjects.add(createdBy);
+  for (const adminLogin of ctx.config.adminLogins) {
+    const normalized = normalizeSubject(adminLogin);
+    if (normalized !== null) subjects.add(normalized);
+  }
+  for (const subject of subjects) {
+    await upsertSiteGrant(ctx.sql, {
+      site,
+      subject,
+      role: 'admin',
+      grantedBy: owner,
+    });
+  }
 }
 
 export async function internalSitesApi(
@@ -318,6 +379,25 @@ export async function internalSitesApi(
   }
   const login = actingOwner(request);
   if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
+
+  if (segments[3] === 'grants') {
+    if (segments.length === 4 && request.method === 'GET') {
+      return listGrantsEndpoint(request, ctx, login);
+    }
+    return refuse('NOT_FOUND', ctx.id);
+  }
+
+  if (segments[3] === 'tokens') {
+    if (segments.length === 4 && request.method === 'POST') {
+      return issueSiteTokenEndpoint(request, ctx, login);
+    }
+    if (segments.length === 4 && request.method === 'DELETE') {
+      return revokeSiteTokenEndpoint(request, ctx, login);
+    }
+    return refuse('NOT_FOUND', ctx.id);
+  }
+
+  if (segments[3] !== 'sites') return refuse('NOT_FOUND', ctx.id);
 
   if (segments.length === 4 && request.method === 'GET') {
     const scope = new URL(request.url).searchParams.get('scope');
@@ -341,6 +421,8 @@ export async function internalSitesApi(
   if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
 
   if (segments.length === 5) {
+    if (request.method === 'GET')
+      return getInternalSite(request, ctx, name, login);
     if (request.method === 'PATCH')
       return updateSite(request, ctx, name, login);
     if (request.method === 'DELETE') {
@@ -364,10 +446,31 @@ export async function internalSitesApi(
     return querySiteDb(request, ctx, name, login);
   }
   if (segments.length === 6 && sub === 'handoff' && request.method === 'POST') {
-    return createHandoff(request, ctx, name);
+    return createHandoff(request, ctx, name, login);
   }
   if (segments.length === 6 && sub === 'uploads' && request.method === 'GET') {
     return listSiteUploads(request, ctx, name, login);
+  }
+  if (segments.length === 6 && sub === 'grants') {
+    if (request.method === 'GET') {
+      return listSiteGrantsEndpoint(request, ctx, name, login);
+    }
+    if (request.method === 'PUT' || request.method === 'POST') {
+      return upsertSiteGrantEndpoint(request, ctx, name, login);
+    }
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+  if (segments.length === 7 && sub === 'grants') {
+    if (request.method === 'DELETE') {
+      let subject: string;
+      try {
+        subject = decodeURIComponent(segments[6] ?? '');
+      } catch {
+        return refuse('NOT_FOUND', ctx.id);
+      }
+      return deleteSiteGrantEndpoint(request, ctx, name, login, subject);
+    }
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
   return refuse('NOT_FOUND', ctx.id);
 }
@@ -444,7 +547,7 @@ async function createSite(
   if (marker === null) return refuse('TAKEN', ctx.id);
 
   if (files.length > 0) {
-    if (visibility === 'household') {
+    if (isPrivateStorage(visibility)) {
       await writePrivateFiles(ctx, chosenName, files, false);
       marker = await writeMarker(
         ctx.sites.bucket,
@@ -460,6 +563,7 @@ async function createSite(
       marker = res.marker;
     }
   }
+  await grantInitialAdmins(request, ctx, chosenName, login);
 
   return ok(
     {
@@ -474,6 +578,25 @@ async function createSite(
   );
 }
 
+async function getInternalSite(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
+  return ok(
+    {
+      ...(await report(ctx, marker)),
+      role,
+    },
+    ctx.id,
+  );
+}
+
 async function readFiles(
   request: Request,
   ctx: Ctx,
@@ -482,7 +605,12 @@ async function readFiles(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (!ownsOrAdmin(request, ctx, marker, login)) {
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'viewer',
+    )
+  ) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -544,7 +672,12 @@ async function writeFiles(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (!ownsOrAdmin(request, ctx, marker, login)) {
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'editor',
+    )
+  ) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -557,7 +690,7 @@ async function writeFiles(
   const deleteMissing = read.json.deleteMissing === true;
 
   try {
-    if (marker.visibility === 'household') {
+    if (isPrivateStorage(marker.visibility)) {
       const written = await writePrivateFiles(ctx, name, files, deleteMissing);
       const nextMarker = await writeMarker(
         ctx.sites.bucket,
@@ -565,7 +698,7 @@ async function writeFiles(
         marker.owner,
         marker.generation,
         new Date(),
-        'household',
+        marker.visibility,
       );
       ctx.sites.forget(name);
       return ok(
@@ -616,7 +749,8 @@ async function updateSite(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (!ownsOrAdmin(request, ctx, marker, login)) {
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'admin')) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -655,10 +789,10 @@ async function updateSite(
       ? new Date(marker.deployed)
       : new Date();
 
-  const crossingToPrivate =
-    marker.visibility !== 'household' && nextVisibility === 'household';
-  const crossingToPublic =
-    marker.visibility === 'household' && nextVisibility !== 'household';
+  const wasPrivate = isPrivateStorage(marker.visibility);
+  const willBePrivate = isPrivateStorage(nextVisibility);
+  const crossingToPrivate = !wasPrivate && willBePrivate;
+  const crossingToPublic = wasPrivate && !willBePrivate;
 
   let updatedMarker = marker;
   if (crossingToPrivate) {
@@ -674,7 +808,7 @@ async function updateSite(
       nextOwner,
       marker.generation,
       stamp,
-      'household',
+      nextVisibility,
     );
     await clearSiteObjects(ctx.sites.bucket, name);
   } else if (crossingToPublic) {
@@ -703,6 +837,14 @@ async function updateSite(
     );
   }
   ctx.sites.forget(name);
+  if (nextOwner !== marker.owner && nextOwner !== '') {
+    await upsertSiteGrant(ctx.sql, {
+      site: name,
+      subject: nextOwner,
+      role: 'admin',
+      grantedBy: login,
+    });
+  }
 
   return ok(
     {
@@ -724,10 +866,8 @@ async function removeInternalSite(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (
-    !ownsOrAdmin(request, ctx, marker, login) &&
-    !opensZone(ctx.caller, ctx.config)
-  ) {
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'admin') && !opensZone(ctx.caller, ctx.config)) {
     return refuse('FORBIDDEN', ctx.id);
   }
   await deleteSite(ctx, name);
@@ -742,7 +882,12 @@ async function querySiteDb(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (!ownsOrAdmin(request, ctx, marker, login)) {
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'viewer',
+    )
+  ) {
     return refuse('FORBIDDEN', ctx.id);
   }
 
@@ -792,7 +937,12 @@ async function listSiteUploads(
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  if (!ownsOrAdmin(request, ctx, marker, login)) {
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'viewer',
+    )
+  ) {
     return refuse('FORBIDDEN', ctx.id);
   }
   return filesApi(
@@ -805,10 +955,202 @@ async function listSiteUploads(
   );
 }
 
+async function listGrantsEndpoint(
+  request: Request,
+  ctx: Ctx,
+  login: string,
+): Promise<Response> {
+  const rawSubject = new URL(request.url).searchParams.get('subject');
+  const admin = isActingAdmin(request, ctx, login);
+  let targetSubject: string | undefined;
+  if (rawSubject !== null && rawSubject.trim() !== '') {
+    const normalized = normalizeSubject(rawSubject);
+    if (normalized === null) return refuse('INVALID_QUERY', ctx.id);
+    if (normalized !== login && !admin) return refuse('FORBIDDEN', ctx.id);
+    targetSubject = normalized;
+  } else if (!admin) {
+    targetSubject = login;
+  }
+  const items = await listAllGrants(ctx.sql, targetSubject);
+  return ok({ items }, ctx.id);
+}
+
+async function listSiteGrantsEndpoint(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
+  const items = await listSiteGrants(ctx.sql, name);
+  return ok(
+    {
+      site: name,
+      owner: marker.owner,
+      visibility: marker.visibility,
+      items,
+    },
+    ctx.id,
+  );
+}
+
+async function upsertSiteGrantEndpoint(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  const callerRole = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(callerRole, 'admin')) return refuse('FORBIDDEN', ctx.id);
+
+  const read = await bodyOf(request, 16 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const subjectRaw =
+    typeof read.json.subject === 'string' ? read.json.subject : '';
+  const subject = normalizeSubject(subjectRaw);
+  const role = parseSiteRole(read.json.role);
+  if (subject === null || role === null) {
+    return refuse('MALFORMED_REQUEST', ctx.id);
+  }
+  const grant = await upsertSiteGrant(ctx.sql, {
+    site: name,
+    subject,
+    role,
+    grantedBy: login,
+  });
+  return ok({ grant }, ctx.id);
+}
+
+async function deleteSiteGrantEndpoint(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+  rawSubject: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  const callerRole = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(callerRole, 'admin')) return refuse('FORBIDDEN', ctx.id);
+
+  const subject = normalizeSubject(rawSubject);
+  if (subject === null) return refuse('MALFORMED_REQUEST', ctx.id);
+  if (subject === marker.owner) return refuse('FORBIDDEN', ctx.id);
+
+  const deleted = await deleteSiteGrant(ctx.sql, name, subject);
+  if (!deleted) return refuse('NOT_FOUND', ctx.id);
+  return ok({ deleted: true, site: name, subject }, ctx.id);
+}
+
+async function issueSiteTokenEndpoint(
+  request: Request,
+  ctx: Ctx,
+  login: string,
+): Promise<Response> {
+  const read = await bodyOf(request, 32 * 1024);
+  if ('code' in read) return refuse(read.code, ctx.id);
+  if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  const rawSubject =
+    typeof read.json.subject === 'string' ? read.json.subject : login;
+  const subject = normalizeSubject(rawSubject);
+  if (subject === null) return refuse('MALFORMED_REQUEST', ctx.id);
+  if (subject !== login && !isActingAdmin(request, ctx, login)) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+
+  let allowedSites: readonly string[] | null = null;
+  if (read.json.allowedSites !== undefined && read.json.allowedSites !== null) {
+    if (!Array.isArray(read.json.allowedSites)) {
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    }
+    const list: string[] = [];
+    for (const item of read.json.allowedSites) {
+      if (typeof item !== 'string') return refuse('MALFORMED_REQUEST', ctx.id);
+      const site = item.trim().toLowerCase();
+      if (nameProblem(site) !== null) {
+        return refuse('MALFORMED_REQUEST', ctx.id);
+      }
+      list.push(site);
+    }
+    allowedSites = list;
+  }
+
+  const maxRole =
+    read.json.maxRole === undefined
+      ? 'editor'
+      : parseSiteRole(read.json.maxRole);
+  if (maxRole === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+  let ttlSeconds: number | undefined;
+  if (read.json.ttlSeconds !== undefined) {
+    if (
+      typeof read.json.ttlSeconds !== 'number' ||
+      !Number.isFinite(read.json.ttlSeconds)
+    ) {
+      return refuse('MALFORMED_REQUEST', ctx.id);
+    }
+    ttlSeconds = read.json.ttlSeconds;
+  }
+
+  const issued = await mintSiteToken(ctx.sql, {
+    subject,
+    allowedSites,
+    maxRole,
+    createdBy: login,
+    ttlSeconds,
+  });
+  return ok(issued, ctx.id, 201);
+}
+
+async function revokeSiteTokenEndpoint(
+  request: Request,
+  ctx: Ctx,
+  login: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const queryId = url.searchParams.get('id')?.trim();
+  const querySubject = url.searchParams.get('subject')?.trim();
+  let body: Record<string, unknown> = {};
+  if (request.headers.get('content-type')?.includes('application/json')) {
+    const read = await bodyOf(request, 16 * 1024);
+    if ('code' in read) return refuse(read.code, ctx.id);
+    if (isPlainObject(read.json)) body = read.json;
+  }
+  const id = typeof body.id === 'string' ? body.id.trim() : queryId;
+  const token = typeof body.token === 'string' ? body.token.trim() : undefined;
+  const rawSubject =
+    typeof body.subject === 'string' ? body.subject.trim() : querySubject;
+  if (
+    rawSubject &&
+    rawSubject.toLowerCase() !== login &&
+    !isActingAdmin(request, ctx, login)
+  ) {
+    return refuse('FORBIDDEN', ctx.id);
+  }
+  if (!id && !token && !rawSubject) {
+    return refuse('MALFORMED_REQUEST', ctx.id);
+  }
+  const revoked = await revokeSiteToken(ctx.sql, {
+    id,
+    token,
+    subject: rawSubject,
+  });
+  return ok({ revoked }, ctx.id);
+}
+
 async function createHandoff(
   request: Request,
   ctx: Ctx,
   name: string,
+  login: string,
 ): Promise<Response> {
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
@@ -821,6 +1163,18 @@ async function createHandoff(
   const personName = request.headers.get('x-kthx-person-name')?.trim();
   if (!personId || !personName) return refuse('MALFORMED_REQUEST', ctx.id);
 
+  const rawPersonLogin =
+    request.headers.get('x-kthx-person-login')?.trim() || login;
+  const personLogin = normalizeSubject(rawPersonLogin) ?? undefined;
+
+  if (marker.visibility === 'private') {
+    const checkSubject = personLogin ?? login;
+    const role = await internalSiteRole(request, ctx, marker, checkSubject);
+    if (!roleSatisfies(role, 'viewer')) {
+      return refuse('FORBIDDEN', ctx.id);
+    }
+  }
+
   const next =
     typeof read.json.next === 'string' &&
     read.json.next.startsWith('/') &&
@@ -831,10 +1185,25 @@ async function createHandoff(
   const token = mintHandoffToken(ctx.config.meKey, name, {
     id: personId,
     name: personName,
+    ...(personLogin ? { login: personLogin } : {}),
   });
   const base = siteUrl(ctx.config.zone, name, ctx.port);
   const url = `${base}/api/auth/handoff?token=${encodeURIComponent(token)}&next=${encodeURIComponent(next)}`;
   return ok({ token, url }, ctx.id);
+}
+
+function privateAccessDeniedPage(title: string, message: string): Response {
+  return new Response(
+    `<!doctype html><meta charset=utf-8><title>${title} | kthx</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif"><main style="text-align:center;padding:2rem"><h1>${title}</h1><p>${message}</p></main></body>`,
+    {
+      status: 401,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    },
+  );
 }
 
 export async function servePrivateSite(
@@ -853,7 +1222,7 @@ export async function servePrivateSite(
   if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
 
   const marker = await ctx.sites.marker(name, true);
-  if (marker === null || marker.visibility !== 'household') {
+  if (marker === null || !isPrivateStorage(marker.visibility)) {
     return notHere(
       `${name}.${ctx.config.zone}`,
       ctx.config.zone,
@@ -870,18 +1239,52 @@ export async function servePrivateSite(
     ctx.config.meKey,
     ctx.config.mePreviousKey,
   );
-  if (!proxyAllowed && person === null) {
-    return new Response(
-      '<!doctype html><meta charset=utf-8><title>Household site | kthx</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif"><main style="text-align:center;padding:2rem"><h1>Household site</h1><p>Open this site from the kthx console.</p></main></body>',
-      {
-        status: 401,
-        headers: {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-        },
-      },
-    );
+  if (marker.visibility === 'household') {
+    if (!proxyAllowed && person === null) {
+      return privateAccessDeniedPage(
+        'Household site',
+        'Open this site from the kthx console.',
+      );
+    }
+  } else {
+    let allowed = false;
+    const bearer = ctx.caller.bearer;
+    if (isSiteToken(bearer)) {
+      const resolved = await resolveSiteToken(ctx.sql, bearer as string);
+      if (resolved !== null) {
+        const role = await effectiveSiteRole(
+          ctx.sql,
+          marker,
+          resolved.subject,
+          {
+            isGlobalAdmin: false,
+            tokenLimit: resolved.limit,
+          },
+        );
+        allowed = roleSatisfies(role, 'viewer');
+      }
+    } else if (proxyAllowed) {
+      const subject =
+        actingOwner(request) ??
+        request.headers.get('x-kthx-person-login')?.trim().toLowerCase() ??
+        person?.login ??
+        null;
+      if (subject !== null) {
+        const role = await internalSiteRole(request, ctx, marker, subject);
+        allowed = roleSatisfies(role, 'viewer');
+      }
+    } else if (person?.login) {
+      const role = await effectiveSiteRole(ctx.sql, marker, person.login, {
+        isGlobalAdmin: ctx.config.adminLogins.includes(person.login),
+      });
+      allowed = roleSatisfies(role, 'viewer');
+    }
+    if (!allowed) {
+      return privateAccessDeniedPage(
+        'Private site',
+        'You do not have access to view this site.',
+      );
+    }
   }
 
   const rawSubpath = segments.slice(4).join('/').replace(/\/+$/, '');
@@ -939,4 +1342,356 @@ export async function servePrivateSite(
     ctx.id,
     ctx.port,
   );
+}
+
+export async function cliSitesApi(
+  request: Request,
+  ctx: Ctx,
+  segments: readonly string[],
+): Promise<Response> {
+  const bearer = ctx.caller.bearer;
+  if (!isSiteToken(bearer)) {
+    return refuse(
+      ctx.caller.authorization === null ? 'UNAUTHENTICATED' : 'FORBIDDEN',
+      ctx.id,
+    );
+  }
+  const resolved = await resolveSiteToken(ctx.sql, bearer as string);
+  if (resolved === null) return refuse('UNAUTHENTICATED', ctx.id);
+
+  const subject = resolved.subject;
+  const tokenLimit = resolved.limit;
+
+  if (segments.length === 4 && request.method === 'GET') {
+    const grantsBySite = new Map<string, SiteRole>();
+    for (const grant of await listSubjectGrants(ctx.sql, subject)) {
+      grantsBySite.set(grant.site, grant.role);
+    }
+    const markers = await ctx.sites.all();
+    const accessible = markers
+      .filter((one) => {
+        if (
+          tokenLimit.allowedSites !== null &&
+          !tokenLimit.allowedSites.includes(one.name)
+        ) {
+          return false;
+        }
+        return one.owner === subject || grantsBySite.has(one.name);
+      })
+      .sort(
+        (a, b) =>
+          (b.deployed ?? '').localeCompare(a.deployed ?? '') ||
+          a.name.localeCompare(b.name),
+      );
+    return ok(
+      {
+        subject,
+        items: accessible.map((one) => {
+          const rawRole: SiteRole =
+            one.owner === subject
+              ? 'admin'
+              : (grantsBySite.get(one.name) ?? 'viewer');
+          return {
+            name: one.name,
+            url: siteUrl(ctx.config.zone, one.name, ctx.port),
+            owner: one.owner,
+            visibility: one.visibility,
+            deployed: one.deployed,
+            role: roleSatisfies(rawRole, tokenLimit.maxRole)
+              ? tokenLimit.maxRole
+              : rawRole,
+          };
+        }),
+      },
+      ctx.id,
+    );
+  }
+
+  if (segments.length === 4 && request.method === 'POST') {
+    if (!roleSatisfies(tokenLimit.maxRole, 'admin')) {
+      return refuse('FORBIDDEN', ctx.id);
+    }
+    const read = await bodyOf(request, MAX_INTERNAL_BODY);
+    if ('code' in read) return refuse(read.code, ctx.id);
+    if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+
+    const visibility =
+      read.json.visibility === undefined
+        ? 'unlisted'
+        : parseVisibilityInput(read.json.visibility);
+    if (visibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+    const files =
+      read.json.files === undefined ? [] : parseFilesInput(read.json.files);
+    if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
+
+    let chosenName: string | null = null;
+    if (read.json.name !== undefined) {
+      if (typeof read.json.name !== 'string') {
+        return refuse('INVALID_NAME', ctx.id);
+      }
+      const candidate = read.json.name.trim().toLowerCase();
+      const prob = nameProblem(candidate);
+      if (prob !== null) return refuse(prob, ctx.id);
+      if (
+        tokenLimit.allowedSites !== null &&
+        !tokenLimit.allowedSites.includes(candidate)
+      ) {
+        return refuse('FORBIDDEN', ctx.id);
+      }
+      const standing = await nameStanding(ctx, candidate);
+      if (!standing.available) return refuse('TAKEN', ctx.id);
+      chosenName = candidate;
+    } else {
+      if (tokenLimit.allowedSites !== null) {
+        return refuse('FORBIDDEN', ctx.id);
+      }
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const candidate = randomSiteName();
+        if ((await nameStanding(ctx, candidate)).available) {
+          chosenName = candidate;
+          break;
+        }
+      }
+      if (chosenName === null) return refuse('BUSY', ctx.id);
+    }
+
+    let marker = await ctx.sites.claim(chosenName, subject, visibility);
+    if (marker === null) return refuse('TAKEN', ctx.id);
+
+    if (files.length > 0) {
+      if (isPrivateStorage(visibility)) {
+        await writePrivateFiles(ctx, chosenName, files, false);
+        marker = await writeMarker(
+          ctx.sites.bucket,
+          chosenName,
+          subject,
+          marker.generation,
+          new Date(),
+          visibility,
+        );
+        ctx.sites.forget(chosenName);
+      } else {
+        const res = await writePublicFiles(
+          ctx,
+          chosenName,
+          files,
+          false,
+          marker,
+        );
+        marker = res.marker;
+      }
+    }
+    await upsertSiteGrant(ctx.sql, {
+      site: chosenName,
+      subject,
+      role: 'admin',
+      grantedBy: subject,
+    });
+    for (const adminLogin of ctx.config.adminLogins) {
+      const normalized = normalizeSubject(adminLogin);
+      if (normalized !== null) {
+        await upsertSiteGrant(ctx.sql, {
+          site: chosenName,
+          subject: normalized,
+          role: 'admin',
+          grantedBy: subject,
+        });
+      }
+    }
+
+    return ok(
+      {
+        name: chosenName,
+        url: siteUrl(ctx.config.zone, chosenName, ctx.port),
+        owner: subject,
+        visibility: marker.visibility,
+        generation: marker.generation,
+      },
+      ctx.id,
+      201,
+    );
+  }
+
+  if (segments.length < 5) return refuse('NOT_FOUND', ctx.id);
+
+  let name: string;
+  try {
+    name = decodeURIComponent(segments[4] ?? '')
+      .trim()
+      .toLowerCase();
+  } catch {
+    return refuse('NOT_FOUND', ctx.id);
+  }
+  if (nameProblem(name) !== null) return refuse('NOT_FOUND', ctx.id);
+
+  const marker = await ctx.sites.marker(name, true);
+  if (marker === null) return refuse('NOT_FOUND', ctx.id);
+  const role = await effectiveSiteRole(ctx.sql, marker, subject, {
+    isGlobalAdmin: false,
+    tokenLimit,
+  });
+
+  if (segments.length === 5) {
+    if (request.method === 'GET') {
+      if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
+      return ok({ ...(await report(ctx, marker)), role }, ctx.id);
+    }
+    if (request.method === 'DELETE') {
+      if (!roleSatisfies(role, 'admin')) return refuse('FORBIDDEN', ctx.id);
+      await deleteSite(ctx, name);
+      return ok({ deleted: true, name }, ctx.id);
+    }
+    if (request.method === 'PATCH') {
+      if (!roleSatisfies(role, 'admin')) return refuse('FORBIDDEN', ctx.id);
+      const read = await bodyOf(request, 64 * 1024);
+      if ('code' in read) return refuse(read.code, ctx.id);
+      if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+      if (read.json.owner !== undefined) return refuse('FORBIDDEN', ctx.id);
+      const nextVisibility =
+        read.json.visibility === undefined
+          ? marker.visibility
+          : parseVisibilityInput(read.json.visibility);
+      if (nextVisibility === null) return refuse('MALFORMED_REQUEST', ctx.id);
+      if (nextVisibility === marker.visibility) {
+        return ok(
+          {
+            name,
+            url: siteUrl(ctx.config.zone, name, ctx.port),
+            owner: marker.owner,
+            visibility: marker.visibility,
+            generation: marker.generation,
+          },
+          ctx.id,
+        );
+      }
+      const wasPrivate = isPrivateStorage(marker.visibility);
+      const willBePrivate = isPrivateStorage(nextVisibility);
+      let updatedMarker = marker;
+      if (!wasPrivate && willBePrivate) {
+        const existing = await listActiveFiles(ctx, marker);
+        const files: SiteFile[] = [...existing.entries()].map(
+          ([path, bytes]) => ({ path, bytes }),
+        );
+        await writePrivateFiles(ctx, name, files, true);
+        updatedMarker = await writeMarker(
+          ctx.sites.bucket,
+          name,
+          marker.owner,
+          marker.generation,
+          new Date(),
+          nextVisibility,
+        );
+        await clearSiteObjects(ctx.sites.bucket, name);
+      } else if (wasPrivate && !willBePrivate) {
+        const existing = await listActiveFiles(ctx, marker);
+        const files: SiteFile[] = [...existing.entries()].map(
+          ([path, bytes]) => ({ path, bytes }),
+        );
+        const synced = await ctx.sites.publish(
+          name,
+          files,
+          marker.owner,
+          marker.generation,
+          nextVisibility,
+        );
+        updatedMarker = synced.marker;
+        await ctx.depot.removePrefix?.(`${PRIVATE_PREFIX}/${name}/`);
+      } else {
+        updatedMarker = await writeMarker(
+          ctx.sites.bucket,
+          name,
+          marker.owner,
+          marker.generation,
+          new Date(),
+          nextVisibility,
+        );
+      }
+      ctx.sites.forget(name);
+      return ok(
+        {
+          name,
+          url: siteUrl(ctx.config.zone, name, ctx.port),
+          owner: updatedMarker.owner,
+          visibility: updatedMarker.visibility,
+          generation: updatedMarker.generation,
+        },
+        ctx.id,
+      );
+    }
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+
+  if (segments.length === 6 && segments[5] === 'files') {
+    if (request.method === 'GET') {
+      if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
+      return readFiles(request, ctx, name, subject);
+    }
+    if (request.method === 'PUT') {
+      if (!roleSatisfies(role, 'editor')) return refuse('FORBIDDEN', ctx.id);
+      const read = await bodyOf(request, MAX_INTERNAL_BODY);
+      if ('code' in read) return refuse(read.code, ctx.id);
+      if (!isPlainObject(read.json)) return refuse('MALFORMED_REQUEST', ctx.id);
+      const files = parseFilesInput(read.json.files);
+      if (files === null) return refuse('MALFORMED_REQUEST', ctx.id);
+      const deleteMissing = read.json.deleteMissing === true;
+      try {
+        if (isPrivateStorage(marker.visibility)) {
+          const written = await writePrivateFiles(
+            ctx,
+            name,
+            files,
+            deleteMissing,
+          );
+          const nextMarker = await writeMarker(
+            ctx.sites.bucket,
+            name,
+            marker.owner,
+            marker.generation,
+            new Date(),
+            marker.visibility,
+          );
+          ctx.sites.forget(name);
+          return ok(
+            {
+              name,
+              url: siteUrl(ctx.config.zone, name, ctx.port),
+              visibility: nextMarker.visibility,
+              generation: nextMarker.generation,
+              uploaded: written.uploaded,
+              deleted: written.deleted,
+            },
+            ctx.id,
+          );
+        }
+        const written = await writePublicFiles(
+          ctx,
+          name,
+          files,
+          deleteMissing,
+          marker,
+        );
+        return ok(
+          {
+            name,
+            url: siteUrl(ctx.config.zone, name, ctx.port),
+            visibility: written.marker.visibility,
+            generation: written.marker.generation,
+            uploaded: written.uploaded,
+            deleted: written.deleted,
+          },
+          ctx.id,
+        );
+      } catch (cause) {
+        if (cause instanceof SiteRaced) {
+          return refuse('PRECONDITION_FAILED', ctx.id);
+        }
+        logCause(ctx.id, `cli writeFiles ${name}`, cause);
+        return refuse('STORAGE_FAILURE', ctx.id);
+      }
+    }
+    return refuse('METHOD_NOT_ALLOWED', ctx.id);
+  }
+
+  return refuse('NOT_FOUND', ctx.id);
 }

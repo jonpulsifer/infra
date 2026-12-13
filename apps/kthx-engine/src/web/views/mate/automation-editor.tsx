@@ -1,4 +1,6 @@
 import { type FormEvent, useState } from 'react';
+import { SettingSelect } from '../../components/setting-select.tsx';
+import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
@@ -9,8 +11,10 @@ import { groupModels, modelName } from './lib/models.ts';
 import type {
   AutomationCatalogue,
   AutomationInput,
+  GithubPreset,
   ScheduledAutomation,
 } from './lib/types.ts';
+import { engineRoles } from './permission-options.tsx';
 
 const FIELD = 'grid gap-1.5 text-sm font-medium';
 const CONTROL =
@@ -57,6 +61,7 @@ function ScheduleForm({
   readonly onNavigate: (path: string) => void;
 }) {
   const [title, setTitle] = useState(saved?.title ?? '');
+  const [slug, setSlug] = useState(saved?.slug ?? '');
   const [prompt, setPrompt] = useState(saved?.prompt ?? '');
   const [profile, setProfile] = useState(saved?.profile ?? '');
   const [model, setModel] = useState(saved?.model ?? '');
@@ -70,21 +75,49 @@ function ScheduleForm({
     saved?.schedule.weekday ?? null,
   );
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
+  const [engineRole, setEngineRole] = useState<
+    '' | 'none' | 'viewer' | 'deployer' | 'admin'
+  >(saved?.enginePolicy?.role ?? '');
+  const [githubPolicy, setGithubPolicy] = useState(saved?.githubPolicy);
+  const repos = githubPolicy?.repos ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const derivedSlug =
+    slug.trim() ||
+    title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) ||
+    'task';
+  const identityPreview =
+    saved?.identityEmail ?? `automation-${derivedSlug}-agent@kthx.dev`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
+      if (
+        githubPolicy?.mode === 'selected' &&
+        repos.some(({ repo }) => !repo.trim())
+      )
+        throw new Error('Enter a repository or remove the empty row.');
       const input: AutomationInput = {
         title,
+        ...(slug.trim() ? { slug: slug.trim().toLowerCase() } : {}),
         prompt,
         profile,
         ...(models ? { model: model || null } : {}),
         enabled,
         schedule: { time, timezone, weekday },
+        ...(githubPolicy ? { githubPolicy } : {}),
+        ...(saved?.siteAccess ? { siteAccess: saved.siteAccess } : {}),
+        ...(engineRole
+          ? { enginePolicy: { ...saved?.enginePolicy, role: engineRole } }
+          : {}),
       };
       await api.saveAutomation(input, saved?.id);
       onNavigate('/mate/automations');
@@ -100,18 +133,41 @@ function ScheduleForm({
       <CardContent>
         <form onSubmit={(event) => void submit(event)}>
           <fieldset disabled={busy} className="min-w-0 space-y-4">
-            <label className={FIELD} htmlFor="automation-name">
-              Name
-              <Input
-                id="automation-name"
-                autoComplete="off"
-                required
-                maxLength={60}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Weekly project summary"
-              />
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">Principal identity</span>
+              <Badge
+                tone="idle"
+                className="h-auto max-w-full whitespace-normal break-all font-mono text-xs normal-case"
+              >
+                {identityPreview}
+              </Badge>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={FIELD} htmlFor="automation-name">
+                Name
+                <Input
+                  id="automation-name"
+                  autoComplete="off"
+                  required
+                  maxLength={60}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Weekly project summary"
+                />
+              </label>
+              <label className={FIELD} htmlFor="automation-slug">
+                Slug (optional)
+                <Input
+                  id="automation-slug"
+                  autoComplete="off"
+                  pattern="[a-z][a-z0-9\-]{0,47}"
+                  maxLength={48}
+                  value={slug}
+                  onChange={(event) => setSlug(event.target.value)}
+                  placeholder={derivedSlug}
+                />
+              </label>
+            </div>
             <label className={FIELD}>
               Prompt
               <textarea
@@ -211,6 +267,143 @@ function ScheduleForm({
                   placeholder="America/Halifax"
                 />
               </label>
+            </fieldset>
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="mb-2 text-sm font-semibold">
+                Permission narrowing (optional)
+              </legend>
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <SettingSelect
+                  label="GitHub repositories"
+                  value={githubPolicy?.mode ?? 'inherit'}
+                  disabled={busy}
+                  options={
+                    [
+                      { value: 'inherit', title: 'Inherit from agent' },
+                      { value: 'none', title: 'No access' },
+                      { value: 'selected', title: 'Selected repositories' },
+                    ] as const
+                  }
+                  onChange={(mode) =>
+                    setGithubPolicy(
+                      mode === 'inherit'
+                        ? undefined
+                        : {
+                            mode,
+                            repos:
+                              mode === 'selected'
+                                ? [{ repo: '', preset: 'read' }]
+                                : [],
+                          },
+                    )
+                  }
+                />
+                <SettingSelect
+                  label="Engine role"
+                  value={engineRole}
+                  disabled={busy}
+                  options={[
+                    { value: '' as const, title: 'Inherit from agent' },
+                    ...engineRoles,
+                  ]}
+                  onChange={setEngineRole}
+                />
+              </div>
+              {githubPolicy?.mode === 'selected' && (
+                <>
+                  {repos.map((entry, index) => (
+                    <div
+                      key={index}
+                      className="flex min-w-0 flex-wrap items-end gap-2"
+                    >
+                      <label
+                        className="grid min-w-0 flex-1 basis-44 gap-1 text-xs font-medium"
+                        htmlFor={`automation-repo-${index}`}
+                      >
+                        GitHub repository
+                        <Input
+                          required
+                          id={`automation-repo-${index}`}
+                          value={entry.repo}
+                          placeholder="owner/repo"
+                          onChange={(event) =>
+                            setGithubPolicy({
+                              ...githubPolicy,
+                              repos: repos.map((r) =>
+                                r === entry
+                                  ? { ...r, repo: event.target.value }
+                                  : r,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="grid gap-1 text-xs font-medium">
+                        GitHub preset
+                        <select
+                          className={CONTROL}
+                          value={entry.preset}
+                          onChange={(event) =>
+                            setGithubPolicy({
+                              ...githubPolicy,
+                              repos: repos.map((r) =>
+                                r === entry
+                                  ? {
+                                      repo: r.repo,
+                                      preset: event.target
+                                        .value as GithubPreset,
+                                    }
+                                  : r,
+                              ),
+                            })
+                          }
+                        >
+                          {entry.preset === 'custom' && (
+                            <option value="custom" disabled>
+                              Custom
+                            </option>
+                          )}
+                          <option value="read">Read</option>
+                          <option value="triage">Triage</option>
+                          <option value="contribute">Contribute</option>
+                          <option value="maintain">Maintain</option>
+                        </select>
+                      </label>
+                      <Button
+                        variant="ghost"
+                        type="button"
+                        size="sm"
+                        aria-label={`Remove repository ${entry.repo || index + 1}`}
+                        onClick={() =>
+                          setGithubPolicy(
+                            repos.length === 1
+                              ? { mode: 'none', repos: [] }
+                              : {
+                                  ...githubPolicy,
+                                  repos: repos.filter((r) => r !== entry),
+                                },
+                          )
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline"
+                    type="button"
+                    size="sm"
+                    onClick={() =>
+                      setGithubPolicy({
+                        ...githubPolicy,
+                        repos: [...repos, { repo: '', preset: 'read' }],
+                      })
+                    }
+                  >
+                    Add repository
+                  </Button>
+                </>
+              )}
             </fieldset>
             <label className="flex items-center gap-2 text-sm">
               <input

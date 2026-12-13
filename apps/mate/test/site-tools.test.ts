@@ -325,6 +325,26 @@ describe('MemoryArtifactStore and HTTP client', () => {
       'http://kthx.internal/api/internal/sites?after=alpha',
       'http://kthx.internal/api/internal/sites?scope=all',
     ]);
+    await client.createSite(
+      {
+        ownerLogin: 'builder-agent@kthx.dev',
+        role: 'member',
+        principalKind: 'agent',
+        createdBy: 'jo@example.com',
+      },
+      {
+        name: 'secret-notes',
+        visibility: 'private',
+        files: [{ path: 'index.html', content: '<p>private</p>' }],
+      },
+    );
+    const agentCall = seen[4]!;
+    expect(agentCall.headers.get('x-kthx-owner-login')).toBe(
+      'builder-agent@kthx.dev',
+    );
+    expect(agentCall.headers.get('x-kthx-principal-kind')).toBe('agent');
+    expect(agentCall.headers.get('x-kthx-created-by')).toBe('jo@example.com');
+    expect(JSON.parse(agentCall.body).visibility).toBe('private');
     await Bun.file(tokenPath).delete();
   });
 });

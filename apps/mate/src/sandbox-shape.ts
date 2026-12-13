@@ -142,7 +142,7 @@ const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
 const TOKEN_FILE = `${AGENT_HOME}/${TOKEN_PATH}`;
 const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
 const CREDENTIAL_KEY = 'credential.https://github.com.helper';
-const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
+const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_HANDS_SOCKET" ]; then exec /usr/local/bin/mate-hands cred git "$@"; fi; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
 
 const CHECKOUT_SCRIPT = `set -e
 workspace=$1
@@ -176,6 +176,8 @@ function pullPolicy(image: string): string {
   return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
 }
 
+const SCOPED_CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_HANDS_SOCKET" ]; then exec /usr/local/bin/mate-hands cred git "$@"; fi; exec git credential-store --file=${AGENT_HOME}/${REPOSITORY_CREDENTIALS_PATH} "$@"; }; f`;
+
 export function gitEnv(
   github: boolean,
   scoped = false,
@@ -185,14 +187,15 @@ export function gitEnv(
     settings.push(
       [CREDENTIAL_KEY, ''],
       ['credential.https://github.com.useHttpPath', 'true'],
-      [
-        CREDENTIAL_KEY,
-        `store --file=${AGENT_HOME}/${REPOSITORY_CREDENTIALS_PATH}`,
-      ],
+      [CREDENTIAL_KEY, SCOPED_CREDENTIAL_HELPER],
       ['http.https://github.com.followRedirects', 'false'],
     );
   } else if (github) {
-    settings.push([CREDENTIAL_KEY, ''], [CREDENTIAL_KEY, CREDENTIAL_HELPER]);
+    settings.push(
+      [CREDENTIAL_KEY, ''],
+      ['credential.https://github.com.useHttpPath', 'true'],
+      [CREDENTIAL_KEY, CREDENTIAL_HELPER],
+    );
   }
   return [
     { name: 'GIT_CONFIG_COUNT', value: String(settings.length) },
@@ -224,7 +227,8 @@ function connectEnv(vault: VaultConfig): Record<string, unknown>[] {
 function kthxEnv(kthx: KthxConfig): Record<string, unknown>[] {
   return [
     ...(kthx.origin ? [{ name: 'KTHX_ORIGIN', value: kthx.origin }] : []),
-    ...(kthx.gcp
+    ...(kthx.apiUrl ? [{ name: 'KTHX_API_URL', value: kthx.apiUrl }] : []),
+    ...(!kthx.apiUrl && kthx.gcp
       ? [
           {
             name: 'GOOGLE_APPLICATION_CREDENTIALS',
@@ -302,7 +306,7 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   const { name, namespace, labels, config, image, profile, shape } =
     declaration;
   const { grants } = profile;
-  const gcp = grants.kthxSites ? config.kthx.gcp : null;
+  const gcp = grants.kthxSites && !config.kthx.apiUrl ? config.kthx.gcp : null;
   return {
     apiVersion: EXTENSIONS_API,
     kind: 'SandboxTemplate',

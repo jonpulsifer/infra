@@ -25,9 +25,9 @@ The Crew image bakes these files, and the agent reads a skill from the sandbox's
 
 ## Agents
 
-`apps/mate/src/profiles.ts` declares the built-in agents’ modes, models, grants and budgets. `apps/mate/src/agents.ts` combines those definitions with `agentDefinitions` in `mate_settings`. [Crew](../mate.md#agents) describes the editor. Custom agents use the existing operator access check and a worker that has repository-scoped GitHub credentials and no cluster, vault, SSH or site credentials.
+`apps/mate/src/profiles.ts` declares the built-in agents’ modes, models, grants and budgets. `apps/mate/src/agents.ts` combines those definitions with `agentDefinitions` in `mate_settings`. `apps/mate/src/identity.ts` resolves each built-in or custom agent to `<agent>-agent@kthx.dev` and each automation to `automation-<slug>-agent@kthx.dev` (domain configurable via `MATE_IDENTITY_DOMAIN`). [Crew](../mate.md#agents) describes the editor. Custom agents use the existing operator access check and a worker that receives brokered repository-scoped GitHub credentials and no cluster, vault or SSH credentials.
 
-The GitHub App mints separate tokens for read and read-write repositories. On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
+Crew discovers repositories across its GitHub App installations (`apps/mate/src/github-app.ts`), merges per-repo permission policies from `apps/mate/src/github-policy.ts`, and passes turn-scoped `mate-hands` credential-broker leases (`packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`). On the first workspace tool call, Crew prepares the custom checkout with `apps/mate/src/agent-workspace.ts`, copies the selected skills, and runs the setup script. A workspace fingerprint on the claim keeps the next turn from using a worker with a different checkout or setup.
 
 Each row in `mate_threads` names its profile in column `profile`. Crew writes it when the row is born and never changes it; a row with no profile runs as `operator`. A message that starts with `+<profile>` asks for that profile: on a new thread it sets the row's, and in a known thread it must match.
 
@@ -43,7 +43,7 @@ When `MATE_SESSION_RETENTION_DAYS` is set above 0, retention deletes the closed 
 
 ## Saved automations
 
-`apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin and the selected profile fits their grants. Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
+`apps/mate/src/automations.ts` reads enabled schedules from `mate_automations`. It checks that the creator is still a Crew admin, resolves the automation slug (`automation-<slug>-agent@kthx.dev`), and intersects any automation narrowing with the underlying agent's GitHub policy and `kthx-engine` role (automations can narrow but never widen privileges). Each local date has one slot in `mate_automation_slots`. The slot keeps its thread ID across retries, and `Threads.start` refuses a second start once the thread row exists. Manual runs use a separate ID and do not consume the scheduled slot.
 
 A saved automation's thread row names the automation and the profile. The row runs in job mode without changing the profile's grants. The run’s thread pins the automation’s model override. Without an available override, the run uses the profile’s default. A normal chat with the same profile keeps its existing mode and model selection.
 
@@ -222,16 +222,16 @@ A request leaves out the other model's reasoning where it sits beside an answer 
 | Credential | Where it is | Scope |
 | --- | --- | --- |
 | Model key | A file in Crew's pod, from Secret `mate-opencode`, read on every request | The OpenCode Go API |
-| kthx agent token | Crew's environment `KTHX_AGENT_TOKEN`, from Secret `mate-kthx-agent` | Every built-apps command but minting tokens, replacing the engine settings and connecting or probing a Target, for 90 days |
+| kthx engine auth | Crew's projected `ServiceAccount` token at `$MATE_KTHX_ENGINE_TOKEN_FILE` (audience `kthx-engine`, fallback `KTHX_AGENT_TOKEN`) | Authenticates Crew as `system:serviceaccount:mate:mate` on `/mcp`, forwarding the active agent or automation principal, role (`MATE_KTHX_ENGINE_ROLE`), and allowed apps |
 | Database role | Crew's environment `DATABASE_URL`, from Secret `mate-db-app` | Owner of database `mate` |
 | ChatGPT sign-in | Row `openai-codex` of table `mate_credentials` in mate-db, which Crew alone writes and rotates about every eight days | The owner's ChatGPT subscription, through `chatgpt.com/backend-api` |
-| GitHub App private key | Crew's pod, from Secret `mate-github-app` | Signs token requests |
-| GitHub installation token | The file in `$MATE_GITHUB_TOKEN_FILE` | `jonpulsifer[bot]` on `jonpulsifer/infra`: contents and pull requests write, actions read |
+| GitHub App private key | Crew's pod, from Secret `mate-github-app` | Signs token requests in Crew's pod; never enters a sandbox |
+| GitHub installation token | Minted on demand by Crew via `MATE_HANDS_SOCKET` (fallback file in `$MATE_GITHUB_TOKEN_FILE` only when `credSocket` is absent) | Single-repository, minimal-permission installation token (`MATE_CREDENTIAL_TTL_SECONDS`, default 300s), actively revoked on TTL expiry and turn completion |
 | Cluster token | `$KUBECONFIG`, with the contexts `offsite` and `folly` | ServiceAccount `mate-sandbox-admin`, `cluster-admin` on both clusters, for `MATE_TURN_MINUTES` plus 5 minutes |
 | Cluster token (read-only) | `$KUBECONFIG`, with the contexts `offsite` and `folly` | ServiceAccount `mate-sandbox-reader`: `view` plus `clusters/base/apps/mate-sandbox-reader/` on both clusters, and GET on Prometheus and Alertmanager plus GET/POST on the Grafana query sidecar through the API server's service proxy (`clusters/base/monitoring/mate-sandbox-reader.yaml`), for 20 minutes plus 5 |
 | SSH key | `/home/agent/.ssh/id_ed25519`, from Secret `mate-sandbox-ssh` | `rowbutt` on every NixOS host (`nix/system/user.nix`), with passwordless sudo |
 | talosconfig | `/home/agent/.talos/config`, from Secret `mate-sandbox-talos`, absent until the `talos-rowbutt-reader` 1Password item exists | `os:reader` on the Talos API of each cluster's nodes, which reads no file contents and changes nothing. Crew refuses a file with another role. |
-| kthx deployer | `$GOOGLE_APPLICATION_CREDENTIALS`, a projected ServiceAccount token for the `fml-pool` workload identity pool beside the `external_account` document in ConfigMap `mate-kthx-gcp` | Google service account `kthx-deployer@bluenose.iam.gserviceaccount.com`, which the `kthx` CLI deploys quick sites as. The token expires after an hour and the pod's own API token stays off. |
+| kthx deployer | On-demand scoped site token via `MATE_HANDS_SOCKET` against `KTHX_API_URL` (acting as the agent's `@kthx.dev` principal), with fallback to `mate-sandbox-kthx` GCP workload identity when `KTHX_API_URL` is unset | Deploys and manages quick sites within the principal's `site_grants` (or legacy bucket write access when `KTHX_API_URL` is unset) |
 | Ring token | Sandbox environment, from Secret `mate-switchboard`, absent until the `switchboard` 1Password item exists | `POST /ring` on [Switchboard](../switchboard.md), which rings one fixed number |
 | Leetify API key | A file in Crew's pod (`MATE_LEETIFY_KEY_FILE`), from Secret `mate-leetify`, read on every request | Public CS2 player and match reads on `api-public.cs-prod.leetify.com` |
 

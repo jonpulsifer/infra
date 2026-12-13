@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
+import { apps, builds, components, datastores, deploys } from '../db/schema.ts';
 import {
   listAgentTokens,
   listAgentTokensInput,
@@ -417,14 +419,277 @@ export const MEMBER_ALLOWED_COMMANDS: ReadonlySet<CommandName> = new Set([
   'getDeveloperSurfaces',
 ]);
 
+export const DEPLOYER_ALLOWED_COMMANDS: ReadonlySet<CommandName> = new Set([
+  ...MEMBER_ALLOWED_COMMANDS,
+  'deployApp',
+  'createDeploy',
+  'rollbackDeploy',
+  'cancelDeploy',
+  'dispatchBuild',
+  'cancelBuild',
+  'adoptBuild',
+  'uploadArchive',
+  'restartComponent',
+  'runComponent',
+  'setConfig',
+  'replaceConfig',
+  'setBuildSecrets',
+  'setAppAutoDeploy',
+  'setAppBuildRoute',
+  'saveFunction',
+  'probeFunction',
+]);
+
 export function isCommandAllowedForPrincipal(
   name: CommandName,
   principal: Principal,
 ): boolean {
-  if (principal.role === 'member') {
-    return MEMBER_ALLOWED_COMMANDS.has(name);
+  if (principal.role === 'none') {
+    return false;
+  }
+  if (principal.role === 'viewer' || principal.role === 'member') {
+    if (!MEMBER_ALLOWED_COMMANDS.has(name)) return false;
+  } else if (principal.role === 'deployer') {
+    if (!DEPLOYER_ALLOWED_COMMANDS.has(name)) return false;
+  }
+  if (
+    principal.allowedCommands &&
+    principal.allowedCommands.length > 0 &&
+    !principal.allowedCommands.includes(name)
+  ) {
+    return false;
   }
   return true;
+}
+
+const UNSCOPED_READ_COMMANDS: ReadonlySet<CommandName> = new Set([
+  'listTargets',
+  'listRepositories',
+  'listPullStates',
+  'listBuildRoutes',
+  'listSourceBuckets',
+  'listArtifactRegistries',
+  'getInstallationManifest',
+  'getDeveloperSurfaces',
+  'getClusterUsage',
+  'getSite',
+]);
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function matchesAllowedApp(
+  allowed: ReadonlySet<string>,
+  app: { id: string; name: string } | null | undefined,
+): boolean {
+  if (!app) return false;
+  return allowed.has(app.name) || allowed.has(app.id);
+}
+
+async function isInputWithinAllowedApps(
+  name: CommandName,
+  input: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  context: CommandContext,
+): Promise<boolean> {
+  if (UNSCOPED_READ_COMMANDS.has(name)) return true;
+
+  if (
+    name === 'deployApp' ||
+    name === 'getAppWorkspace' ||
+    name === 'deleteApp'
+  ) {
+    const raw = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!raw) return false;
+    if (allowed.has(raw)) return true;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(apps)
+      .where(UUID_RE.test(raw) ? eq(apps.id, raw) : eq(apps.name, raw))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (name === 'getAppSource' || name === 'listDeploys') {
+    const raw = typeof input.app === 'string' ? input.app.trim() : '';
+    if (!raw) return false;
+    if (allowed.has(raw)) return true;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(apps)
+      .where(UUID_RE.test(raw) ? eq(apps.id, raw) : eq(apps.name, raw))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (typeof input.appId === 'string') {
+    if (allowed.has(input.appId)) return true;
+    if (!UUID_RE.test(input.appId)) return false;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(apps)
+      .where(eq(apps.id, input.appId))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (typeof input.componentId === 'string') {
+    if (!UUID_RE.test(input.componentId)) return false;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(components)
+      .innerJoin(apps, eq(components.appId, apps.id))
+      .where(eq(components.id, input.componentId))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (name === 'getDeployDetail' || name === 'cancelDeploy') {
+    const numericId =
+      typeof input.id === 'number'
+        ? input.id
+        : typeof input.id === 'string' && /^\d+$/.test(input.id)
+          ? Number(input.id)
+          : Number.NaN;
+    if (!Number.isSafeInteger(numericId)) return false;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(deploys)
+      .innerJoin(components, eq(deploys.componentId, components.id))
+      .innerJoin(apps, eq(components.appId, apps.id))
+      .where(eq(deploys.id, numericId))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (
+    name === 'getBuildDetail' ||
+    name === 'cancelBuild' ||
+    name === 'dispatchBuild'
+  ) {
+    const rawId = name === 'dispatchBuild' ? input.buildId : input.id;
+    const numericId =
+      typeof rawId === 'number'
+        ? rawId
+        : typeof rawId === 'string' && /^\d+$/.test(rawId)
+          ? Number(rawId)
+          : Number.NaN;
+    if (!Number.isSafeInteger(numericId)) return false;
+    const [row] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(builds)
+      .innerJoin(components, eq(builds.componentId, components.id))
+      .innerJoin(apps, eq(components.appId, apps.id))
+      .where(eq(builds.id, numericId))
+      .limit(1);
+    return matchesAllowedApp(allowed, row);
+  }
+
+  if (
+    name === 'getDatastore' ||
+    name === 'detachDatastore' ||
+    name === 'destroyDatastore'
+  ) {
+    const id = typeof input.datastoreId === 'string' ? input.datastoreId : '';
+    if (!id || !UUID_RE.test(id)) return false;
+    const [ds] = await context.db
+      .select({ appId: datastores.appId })
+      .from(datastores)
+      .where(eq(datastores.id, id))
+      .limit(1);
+    if (!ds?.appId) return false;
+    if (allowed.has(ds.appId)) return true;
+    const [app] = await context.db
+      .select({ id: apps.id, name: apps.name })
+      .from(apps)
+      .where(eq(apps.id, ds.appId))
+      .limit(1);
+    return matchesAllowedApp(allowed, app);
+  }
+
+  return false;
+}
+
+const FILTERED_APP_LIST_COMMANDS: ReadonlySet<CommandName> = new Set([
+  'listApps',
+  'listAppRows',
+  'listAllDeploys',
+  'listBuilds',
+  'listArtifacts',
+  'listSources',
+  'listDatastores',
+]);
+
+function filterScopedResult(
+  name: CommandName,
+  value: unknown,
+  allowed: ReadonlySet<string>,
+): unknown {
+  const obj = value as Record<string, unknown>;
+  switch (name) {
+    case 'listApps':
+      return {
+        ...obj,
+        apps: (obj.apps as Array<{ id: string; name: string }>).filter(
+          (item) => allowed.has(item.name) || allowed.has(item.id),
+        ),
+      };
+    case 'listAppRows':
+      return {
+        ...obj,
+        rows: (
+          obj.rows as Array<{ kind: string; id: string; name: string }>
+        ).filter((item) =>
+          item.kind === 'app'
+            ? allowed.has(item.name) || allowed.has(item.id)
+            : true,
+        ),
+      };
+    case 'listAllDeploys':
+      return {
+        ...obj,
+        deploys: (obj.deploys as Array<{ appId: string; app: string }>).filter(
+          (item) => allowed.has(item.app) || allowed.has(item.appId),
+        ),
+      };
+    case 'listBuilds':
+      return {
+        ...obj,
+        builds: (obj.builds as Array<{ appId: string; app: string }>).filter(
+          (item) => allowed.has(item.app) || allowed.has(item.appId),
+        ),
+      };
+    case 'listArtifacts':
+      return {
+        ...obj,
+        artifacts: (obj.artifacts as Array<{ app: string }>).filter((item) =>
+          allowed.has(item.app),
+        ),
+      };
+    case 'listSources':
+      return {
+        ...obj,
+        sources: (obj.sources as Array<{ app: string }>).filter((item) =>
+          allowed.has(item.app),
+        ),
+      };
+    case 'listDatastores':
+      return {
+        ...obj,
+        datastores: (
+          obj.datastores as Array<{
+            appId: string | null;
+            attachedTo: string | null;
+          }>
+        ).filter(
+          (item) =>
+            (item.appId !== null && allowed.has(item.appId)) ||
+            (item.attachedTo !== null && allowed.has(item.attachedTo)),
+        ),
+      };
+    default:
+      return value;
+  }
 }
 
 export function isCommandName(name: string): name is CommandName {
@@ -439,6 +704,9 @@ export async function dispatch(
   if (!isCommandName(name)) {
     return failed('UNKNOWN_COMMAND', `there is no command named ${name}`);
   }
+  if (!isCommandAllowedForPrincipal(name, context.principal)) {
+    return failed('FORBIDDEN', `this principal is not allowed to run ${name}`);
+  }
 
   const descriptor: AnyCommandDescriptor = commandRegistry[name];
   const parsed = descriptor.input.safeParse(input);
@@ -448,6 +716,31 @@ export async function dispatch(
       'the input given to this command is not valid',
       issuesOf(parsed.error),
     );
+  }
+
+  const scopedApps = context.principal.allowedApps;
+  if (scopedApps && scopedApps.length > 0) {
+    const allowedSet = new Set(scopedApps);
+    if (FILTERED_APP_LIST_COMMANDS.has(name)) {
+      const res = await descriptor.handler(parsed.data, context);
+      if (!res.ok) return res;
+      return {
+        ok: true,
+        value: filterScopedResult(name, res.value, allowedSet),
+      };
+    }
+    const okApp = await isInputWithinAllowedApps(
+      name,
+      parsed.data as Record<string, unknown>,
+      allowedSet,
+      context,
+    );
+    if (!okApp) {
+      return failed(
+        'FORBIDDEN',
+        `this credential is not scoped to run ${name} on that app`,
+      );
+    }
   }
 
   return descriptor.handler(parsed.data, context);

@@ -1,6 +1,21 @@
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import type { Clock, Handle } from './clock.ts';
+import {
+  type EngineAccessPolicy,
+  EngineAccessPolicySchema,
+  type GithubPolicy,
+  GithubPolicySchema,
+  isGithubPolicyWithin,
+  narrowGithubPolicy,
+  type SiteAccessPolicy,
+  SiteAccessPolicySchema,
+} from './github-policy.ts';
+import {
+  automationEmail,
+  automationSlug,
+  DEFAULT_IDENTITY_DOMAIN,
+} from './identity.ts';
 import type { Log } from './log.ts';
 import type { PersonEntry } from './people.ts';
 import { grantsWithin, PROFILES, type Profile } from './profiles.ts';
@@ -41,6 +56,11 @@ const Timezone = z
 
 export const AutomationInput = z.strictObject({
   title: z.string().trim().min(1).max(60),
+  slug: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9-]{0,47}$/)
+    .optional(),
   prompt: z.string().trim().min(1).max(32_000),
   profile: z.string().min(1).max(31),
   model: z.string().min(1).max(200).nullable().optional(),
@@ -50,11 +70,16 @@ export const AutomationInput = z.strictObject({
     timezone: Timezone,
     weekday: z.number().int().min(0).max(6).nullable(),
   }),
+  githubPolicy: GithubPolicySchema.optional(),
+  siteAccess: SiteAccessPolicySchema.optional(),
+  enginePolicy: EngineAccessPolicySchema.optional(),
 });
 
 export type AutomationInput = z.infer<typeof AutomationInput>;
 export type Automation = AutomationInput & {
   readonly id: string;
+  readonly slug?: string;
+  readonly identityEmail?: string;
   readonly owner: string;
   readonly updatedAt: number;
 };
@@ -88,13 +113,30 @@ interface Row {
   id: string;
   owner: string;
   definition: AutomationInput;
+  slug?: string | null;
+  github_policy?: GithubPolicy | null;
+  site_access?: SiteAccessPolicy | null;
+  engine_policy?: EngineAccessPolicy | null;
   updated_at: number | string;
 }
 
-function view(row: Row): Automation {
+function view(row: Row, identityDomain = DEFAULT_IDENTITY_DOMAIN): Automation {
+  const slug = automationSlug({
+    slug: row.slug ?? row.definition.slug,
+    name: row.definition.title,
+    id: row.id,
+  });
+  const githubPolicy = row.github_policy ?? row.definition.githubPolicy;
+  const siteAccess = row.site_access ?? row.definition.siteAccess;
+  const enginePolicy = row.engine_policy ?? row.definition.enginePolicy;
   return {
     ...row.definition,
+    ...(githubPolicy ? { githubPolicy } : {}),
+    ...(siteAccess ? { siteAccess } : {}),
+    ...(enginePolicy ? { enginePolicy } : {}),
     id: row.id,
+    slug,
+    identityEmail: automationEmail(slug, identityDomain),
     owner: row.owner,
     updatedAt: Number(row.updated_at),
   };
@@ -113,7 +155,10 @@ export interface AutomationStore {
 }
 
 export class PostgresAutomationStore implements AutomationStore {
-  constructor(private readonly sql: SQL) {}
+  constructor(
+    private readonly sql: SQL,
+    private readonly identityDomain: string = DEFAULT_IDENTITY_DOMAIN,
+  ) {}
 
   async list(owner?: string): Promise<Automation[]> {
     const rows: Row[] =
@@ -122,7 +167,7 @@ export class PostgresAutomationStore implements AutomationStore {
             .sql`SELECT * FROM mate_automations WHERE definition->>'enabled' = 'true' ORDER BY id`
         : await this
             .sql`SELECT * FROM mate_automations WHERE owner = ${owner} ORDER BY updated_at DESC, id`;
-    return rows.map(view);
+    return rows.map((row) => view(row, this.identityDomain));
   }
 
   async save(
@@ -131,16 +176,34 @@ export class PostgresAutomationStore implements AutomationStore {
     updatedAt: number,
     id?: string,
   ): Promise<Automation | null> {
-    const definition = JSON.stringify(input);
+    const rowId = id ?? crypto.randomUUID();
+    const resolvedSlug = automationSlug({
+      slug: input.slug,
+      name: input.title,
+      id: rowId,
+    });
+    const definition = JSON.stringify({ ...input, slug: resolvedSlug });
+    const githubJson = input.githubPolicy
+      ? JSON.stringify(input.githubPolicy)
+      : null;
+    const siteJson = input.siteAccess ? JSON.stringify(input.siteAccess) : null;
+    const engineJson = input.enginePolicy
+      ? JSON.stringify(input.enginePolicy)
+      : null;
     const [row]: Row[] =
       id === undefined
         ? await this
-            .sql`INSERT INTO mate_automations (id, owner, definition, updated_at)
-        VALUES (${crypto.randomUUID()}, ${owner}, ${definition}::text::jsonb, ${updatedAt}) RETURNING *`
-        : await this
-            .sql`UPDATE mate_automations SET definition = ${definition}::text::jsonb, updated_at = ${updatedAt}
+            .sql`INSERT INTO mate_automations (id, owner, definition, slug, github_policy, site_access, engine_policy, updated_at)
+        VALUES (${rowId}, ${owner}, ${definition}::text::jsonb, ${resolvedSlug}, ${githubJson}::text::jsonb, ${siteJson}::text::jsonb, ${engineJson}::text::jsonb, ${updatedAt}) RETURNING *`
+        : await this.sql`UPDATE mate_automations
+        SET definition = ${definition}::text::jsonb,
+            slug = ${resolvedSlug},
+            github_policy = ${githubJson}::text::jsonb,
+            site_access = ${siteJson}::text::jsonb,
+            engine_policy = ${engineJson}::text::jsonb,
+            updated_at = ${updatedAt}
         WHERE id = ${id} AND owner = ${owner} RETURNING *`;
-    return row ? view(row) : null;
+    return row ? view(row, this.identityDomain) : null;
   }
 
   async claim(automation: Automation, day: string): Promise<string | null> {
@@ -164,6 +227,7 @@ export interface AutomationDeps {
   readonly store: AutomationStore;
   readonly profiles?: ReadonlyMap<string, Profile>;
   readonly models?: readonly string[];
+  readonly identityDomain?: string;
   readonly threads: Pick<Threads, 'start'>;
   readonly admin: (id: string) => PersonEntry | undefined;
   readonly clock: Clock;
@@ -204,6 +268,18 @@ export class Automations {
     }
     if (input.model && !this.deps.models?.includes(input.model)) {
       throw new AdminError(400, 'This model is not available.');
+    }
+    const profiles = this.deps.profiles ?? PROFILES;
+    const selectedProfile = profiles.get(input.profile);
+    if (
+      input.githubPolicy &&
+      selectedProfile?.githubPolicy &&
+      !isGithubPolicyWithin(input.githubPolicy, selectedProfile.githubPolicy)
+    ) {
+      throw new AdminError(
+        400,
+        'Automation GitHub permissions cannot exceed the selected agent.',
+      );
     }
     const saved = await this.deps.store.save(
       person.id,
@@ -282,12 +358,23 @@ export class Automations {
         },
       );
     }
+    const profiles = this.deps.profiles ?? PROFILES;
+    const baseProfile = profiles.get(automation.profile);
+    const githubPolicy = baseProfile?.githubPolicy
+      ? narrowGithubPolicy(baseProfile.githubPolicy, automation.githubPolicy)
+      : automation.githubPolicy;
     const started = await this.deps.threads.start({
       ref: webRef(threadId),
       automation: {
         id: automation.id,
+        slug: automation.slug,
         title: automation.title,
         ...(model ? { model } : {}),
+        ...(githubPolicy ? { githubPolicy } : {}),
+        ...(automation.siteAccess ? { siteAccess: automation.siteAccess } : {}),
+        ...(automation.enginePolicy
+          ? { enginePolicy: automation.enginePolicy }
+          : {}),
       },
       profile: automation.profile,
       asker: automation.owner,

@@ -4,9 +4,13 @@ import {
   openAgentToken,
   revokeAgentToken as revokeAgentTokenRow,
 } from '../auth/session.ts';
-import { type Command, failed, ok } from './types.ts';
+import { type Command, failed, ok, type PrincipalRole } from './types.ts';
 
-export const mintAgentTokenInput = z.object({});
+export const mintAgentTokenInput = z.object({
+  role: z.enum(['admin', 'member', 'deployer', 'viewer', 'none']).optional(),
+  allowedApps: z.array(z.string().trim().min(1)).optional(),
+  allowedCommands: z.array(z.string().trim().min(1)).optional(),
+});
 export type MintAgentTokenInput = z.infer<typeof mintAgentTokenInput>;
 
 export interface MintedAgentToken {
@@ -17,14 +21,22 @@ export interface MintedAgentToken {
 export const mintAgentToken: Command<
   MintAgentTokenInput,
   MintedAgentToken
-> = async (_input, context) => {
+> = async (input, context) => {
   if (context.principal.kind !== 'human') {
     return failed(
       'FORBIDDEN',
       'an agent token cannot mint another — sign in and mint one from Settings',
     );
   }
-  const minted = await openAgentToken(context, context.principal);
+  const minted = await openAgentToken(context, context.principal, {
+    ...(input.role !== undefined ? { role: input.role } : {}),
+    ...(input.allowedApps !== undefined
+      ? { allowedApps: input.allowedApps }
+      : {}),
+    ...(input.allowedCommands !== undefined
+      ? { allowedCommands: input.allowedCommands }
+      : {}),
+  });
   return ok({
     token: minted.token,
     expiresAt: minted.expiresAt.toISOString(),
@@ -36,6 +48,9 @@ export type ListAgentTokensInput = z.infer<typeof listAgentTokensInput>;
 
 export interface AgentTokenListItem {
   readonly id: string;
+  readonly role?: PrincipalRole | null;
+  readonly allowedApps?: readonly string[] | null;
+  readonly allowedCommands?: readonly string[] | null;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly expired: boolean;
@@ -53,6 +68,9 @@ export const listAgentTokens: Command<
   return ok({
     tokens: rows.map((row) => ({
       id: row.id,
+      role: row.role,
+      allowedApps: row.allowedApps,
+      allowedCommands: row.allowedCommands,
       createdAt: row.createdAt.toISOString(),
       expiresAt: row.expiresAt.toISOString(),
       expired: row.expiresAt <= now,

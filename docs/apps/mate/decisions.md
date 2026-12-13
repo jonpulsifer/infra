@@ -17,7 +17,7 @@ These are the constraints behind Crew, each with the file it governs. Break one 
 - Crew rejects a turn timeout at or above 55 minutes while a GitHub App is configured, because installation tokens last 60 minutes and the token cache reserves 5 for the final push. `apps/mate/src/config.ts`
 - Crew reads the GitHub App private key from a file, because an environment variable exposes it in `/proc/self/environ`. `apps/mate/src/config.ts`
 - A bad GitHub App id or key is not a config error, because the single Crew replica failing to boot takes down both chat channels. A checkout URL that is not on GitHub is one. `apps/mate/src/config.ts`
-- Extra GitHub repositories are bare names, not `owner/name`, because one installation token covers the repositories of a single owner. `apps/mate/src/config.ts`
+- Repositories come from dynamic discovery across Crew's GitHub App installations (bounded by `MATE_GITHUB_ALLOWED_REPOS` when set), with explicit per-repo permission presets and automation-only narrowing. `apps/mate/src/github-policy.ts`
 - Crew validates cluster and jump host names before use. A cluster name is also a path segment and a kubeconfig name, and a host name carries no user, port or option into `ssh_config`. `apps/mate/src/config.ts`
 - Crew refuses to start when the read-only Kubernetes service account is the same as the admin one, so a deploy typo cannot hand read-only profiles the admin. `apps/mate/src/config.ts`
 - Crew clears global Discord commands at boot. Global commands belong to the application, so any that an earlier user of the bot token registered stay until overwritten. `apps/mate/src/commands.ts`
@@ -36,7 +36,8 @@ These are the constraints behind Crew, each with the file it governs. Break one 
 - Crew's ExternalSecrets key a 1Password item by its id when the title contains a colon. 1Password returns the sandbox SSH key as PKCS#8, and Crew rewrites it in OpenSSH format on read. `clusters/offsite/apps/mate/external-secret.yaml`
 - Reloader restarts Crew when the sandbox talosconfig or the kthx agent token changes, but not when the Secret first appears, so the runbook restarts Crew after the first sync. `clusters/offsite/apps/mate/external-secret.yaml`
 - The Crew and Alertmanager bearer tokens go through a template that strips characters outside the token alphabet, because a pasted newline in an `Authorization` header breaks every request. `clusters/offsite/apps/mate/external-secret.yaml`
-- A sandbox with the kthx grant deploys through a projected token that Google exchanges for the kthx deployer account. The organization policy forbids service-account keys, so the credential document holds no secret. `clusters/offsite/apps/mate/kthx-deployer.yaml`
+- Crew assigns each agent (`<agent>-agent@kthx.dev`) and automation (`automation-<slug>-agent@kthx.dev`) a distinct principal identity and brokers short-TTL GitHub and `kthx` CLI credentials over the `mate-hands` Unix socket so persistent GitHub token files stay off sandbox disks when `credSocket` is active, revoking minted tokens on turn completion and TTL expiry. `apps/mate/src/identity.ts`, `packages/mate-hands/src/cred-broker.ts`, `apps/mate/src/credentials.ts`
+- A sandbox with `KTHX_API_URL` configured deploys quick sites over the scoped HTTP API without mounting `mate-sandbox-kthx` GCP credentials, falling back to GCP workload identity only when `KTHX_API_URL` is unset. `apps/mate/src/sandbox-shape.ts`, `clusters/offsite/apps/mate/kthx-deployer.yaml`
 - The HMAC key for the ElevenLabs Speech Engine JWT is the SHA-256 of the API key that owns the engine, the reconciler's write key. Crew receives only the hex hash. `clusters/offsite/apps/mate/external-secret.yaml`
 
 ## Web identity

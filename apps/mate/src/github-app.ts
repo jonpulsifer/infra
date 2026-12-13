@@ -11,7 +11,7 @@ const JWT_LIFETIME_SECONDS = 540;
 const REUSE_SLACK_MS = 5 * 60_000;
 interface TokenScope {
   readonly repositories: readonly string[];
-  readonly permissions: Readonly<Record<string, 'read' | 'write'>>;
+  readonly permissions: Readonly<Record<string, 'read' | 'write' | 'admin'>>;
 }
 
 const TOKEN_PERMISSIONS = {
@@ -41,6 +41,15 @@ export interface GithubAppStatus {
   readonly installationId: number;
   readonly login: string;
   readonly expiresAt: number;
+}
+
+export interface DiscoveredRepo {
+  readonly fullName: string;
+  readonly owner: string;
+  readonly name: string;
+  readonly installationId: number;
+  readonly private: boolean;
+  readonly defaultBranch: string;
 }
 
 export interface GithubAppOptions {
@@ -83,6 +92,14 @@ export class GithubApp {
   private slug: string | null = null;
   private botUserId: number | null = null;
   private held: InstallationToken | null = null;
+  private readonly repoInstallations = new Map<
+    string,
+    { installationId: number; repoName: string }
+  >();
+  private discoveredRepos: {
+    items: readonly DiscoveredRepo[];
+    expiresAt: number;
+  } | null = null;
 
   constructor(private readonly options: GithubAppOptions) {
     try {
@@ -143,6 +160,153 @@ export class GithubApp {
       repositories,
       permissions: access === 'read' ? { contents: 'read' } : TOKEN_PERMISSIONS,
     });
+  }
+
+  async scopedToken(
+    repoFullName: string,
+    permissions: Readonly<Record<string, string>>,
+  ): Promise<InstallationToken> {
+    const normalized = repoFullName.trim().toLowerCase();
+    const slash = normalized.indexOf('/');
+    if (slash <= 0 || slash === normalized.length - 1) {
+      throw new GithubAppError(0, `invalid repository name: ${repoFullName}`);
+    }
+    const owner = normalized.slice(0, slash);
+    const repo = normalized.slice(slash + 1);
+    const cached = this.repoInstallations.get(normalized);
+    let id = cached?.installationId;
+    if (id === undefined) {
+      const resp = await this.call(
+        `/repos/${owner}/${repo}/installation`,
+        this.jwt(),
+      );
+      if (!resp.ok) {
+        throw await this.failure(resp, `find installation for ${normalized}`);
+      }
+      const payload = (await resp.json()) as InstallationResponse;
+      if (typeof payload.id !== 'number') {
+        throw new GithubAppError(
+          resp.status,
+          `find installation for ${normalized}: answer has no id`,
+        );
+      }
+      id = payload.id;
+      this.repoInstallations.set(normalized, {
+        installationId: id,
+        repoName: repo,
+      });
+    }
+    const filtered: Record<string, 'read' | 'write' | 'admin'> = {};
+    for (const [k, v] of Object.entries(permissions)) {
+      if (v === 'read' || v === 'write' || v === 'admin') filtered[k] = v;
+    }
+    try {
+      return await this.mintOn(id, {
+        repositories: [cached?.repoName ?? repo],
+        permissions: filtered,
+      });
+    } catch (error) {
+      if (error instanceof GithubAppError && error.status === 404) {
+        this.repoInstallations.delete(normalized);
+      }
+      throw error;
+    }
+  }
+
+  async listRepositories(
+    options: { readonly refresh?: boolean } = {},
+  ): Promise<readonly DiscoveredRepo[]> {
+    const now = this.options.clock.now();
+    if (
+      !options.refresh &&
+      this.discoveredRepos &&
+      this.discoveredRepos.expiresAt > now
+    ) {
+      return this.discoveredRepos.items;
+    }
+    const instResp = await this.call(
+      '/app/installations?per_page=100',
+      this.jwt(),
+    );
+    if (!instResp.ok) {
+      throw await this.failure(instResp, 'list app installations');
+    }
+    const installations = (await instResp.json()) as Array<{
+      id?: number;
+      app_slug?: string;
+    }>;
+    const repos: DiscoveredRepo[] = [];
+    for (const inst of installations) {
+      if (typeof inst.id !== 'number') continue;
+      if (inst.app_slug && !this.slug) this.slug = inst.app_slug;
+      const metaTokResp = await this.call(
+        `/app/installations/${inst.id}/access_tokens`,
+        this.jwt(),
+        {
+          method: 'POST',
+          body: JSON.stringify({ permissions: { metadata: 'read' } }),
+        },
+      );
+      if (!metaTokResp.ok) {
+        throw await this.failure(
+          metaTokResp,
+          `mint discovery token for installation ${inst.id}`,
+        );
+      }
+      const tokPayload = (await metaTokResp.json()) as TokenResponse;
+      const tok = tokPayload.token;
+      if (!tok) continue;
+      try {
+        let page = 1;
+        for (;;) {
+          const reposResp = await this.call(
+            `/installation/repositories?per_page=100&page=${page}`,
+            tok,
+          );
+          if (!reposResp.ok) {
+            throw await this.failure(
+              reposResp,
+              'list installation repositories',
+            );
+          }
+          const body = (await reposResp.json()) as {
+            repositories?: Array<{
+              full_name?: string;
+              name?: string;
+              private?: boolean;
+              default_branch?: string;
+              owner?: { login?: string };
+            }>;
+          };
+          const batch = body.repositories ?? [];
+          for (const item of batch) {
+            const fullName = item.full_name?.trim().toLowerCase();
+            const repoName = item.name?.trim();
+            const ownerLogin = item.owner?.login?.trim();
+            if (!fullName || !repoName || !ownerLogin) continue;
+            this.repoInstallations.set(fullName, {
+              installationId: inst.id,
+              repoName,
+            });
+            repos.push({
+              fullName,
+              owner: ownerLogin,
+              name: repoName,
+              installationId: inst.id,
+              private: Boolean(item.private),
+              defaultBranch: item.default_branch?.trim() || 'main',
+            });
+          }
+          if (batch.length < 100) break;
+          page += 1;
+        }
+      } finally {
+        await this.revoke(tok).catch(() => {});
+      }
+    }
+    repos.sort((a, b) => a.fullName.localeCompare(b.fullName));
+    this.discoveredRepos = { items: repos, expiresAt: now + 60_000 };
+    return repos;
   }
 
   private async readToken(): Promise<InstallationToken> {

@@ -110,6 +110,21 @@ describe('shadcn AI Elements', () => {
     expect(html).toContain('data-slot="message-scroller-button"');
   });
 
+  test('renders GitHub tables, tasks, strikethrough, footnotes and autolinks', () => {
+    const html = renderToStaticMarkup(
+      <MessageResponse>
+        {
+          '| Status |\n| --- |\n| ~~old~~ |\n\n- [x] https://example.test/now\n\nNote[^1]\n\n[^1]: Details'
+        }
+      </MessageResponse>,
+    );
+    expect(html).toContain('<table>');
+    expect(html).toContain('<del>old</del>');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('href="https://example.test/now"');
+    expect(html).toContain('data-footnotes');
+  });
+
   test('renders MessageResponse with code block header and leaves external markdown images as text', () => {
     const html = renderToStaticMarkup(
       <Message from="assistant">

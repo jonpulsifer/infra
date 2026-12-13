@@ -322,7 +322,7 @@ describe('a turn', () => {
     async () => {
       const github = new FakeGitHub();
       servers.push(github);
-      const r = rig();
+      const r = rig({ credBroker: false });
       const discord = new SnowflakeDiscord(ME);
       const crew = await boot(
         discord,
@@ -615,7 +615,7 @@ describe('profiles', () => {
     async () => {
       const github = new FakeGitHub();
       servers.push(github);
-      const r = rig();
+      const r = rig({ credBroker: false });
       const heard: string[][] = [];
       const discord = new SnowflakeDiscord(ME);
       const crew = await boot(

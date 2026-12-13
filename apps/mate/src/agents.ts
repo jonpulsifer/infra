@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { GithubAppConfig } from './config.ts';
+import {
+  EngineAccessPolicySchema,
+  emptyGithubPolicy,
+  type GithubPolicy,
+  GithubPolicySchema,
+  normalizeRepoName,
+  SiteAccessPolicySchema,
+} from './github-policy.ts';
+import { agentEmail, DEFAULT_IDENTITY_DOMAIN } from './identity.ts';
 import { BASE_TOOLS, type Mode, PROFILES, type Profile } from './profiles.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -46,6 +55,9 @@ export const AgentDefinitionSchema = z.strictObject({
       'list each repository once',
     ),
   setup: z.string().max(16_000),
+  githubPolicy: GithubPolicySchema.optional(),
+  siteAccess: SiteAccessPolicySchema.optional(),
+  enginePolicy: EngineAccessPolicySchema.optional(),
 });
 export const AgentDefinitionsSchema = z.record(AgentId, AgentDefinitionSchema);
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;
@@ -102,6 +114,7 @@ function toolsFor(profile: Profile): string[] {
 export interface AgentCatalogue {
   readonly agents: readonly {
     id: string;
+    identityEmail: string;
     mode: Mode;
     builtIn: boolean;
     definition: AgentDefinition;
@@ -116,18 +129,75 @@ export interface AgentCatalogue {
 export class AgentRegistry {
   readonly profiles = new Map(PROFILES);
   private definitions: AgentDefinitions = {};
-  private readonly repositories: readonly string[];
+  private repositories: string[];
 
   constructor(
     private readonly skills: readonly string[],
     github: GithubAppConfig | null,
     private readonly models: readonly string[] = [],
+    private readonly identityDomain: string = DEFAULT_IDENTITY_DOMAIN,
+    private readonly githubAllowedRepos: readonly string[] = [],
   ) {
     this.repositories = github
       ? [github.repo, ...github.extraRepos].map((repo) =>
           `${github.owner}/${repo}`.toLowerCase(),
         )
       : [];
+  }
+
+  setDiscoveredRepositories(repos: readonly string[]): void {
+    const merged = [
+      ...new Set([
+        ...this.repositories,
+        ...repos
+          .map((r) => normalizeRepoName(r))
+          .filter((r): r is string => r !== null),
+      ]),
+    ].sort();
+    this.repositories = merged;
+  }
+
+  private isRepoAllowed(repo: string): boolean {
+    const normalized = normalizeRepoName(repo);
+    if (normalized === null) return false;
+    if (
+      this.githubAllowedRepos.length > 0 &&
+      !this.githubAllowedRepos.includes(normalized)
+    ) {
+      return false;
+    }
+    return (
+      this.repositories.length === 0 || this.repositories.includes(normalized)
+    );
+  }
+
+  private resolveGithubPolicy(
+    id: string,
+    template: Profile,
+    definition: AgentDefinition,
+  ): GithubPolicy {
+    if (definition.githubPolicy) return definition.githubPolicy;
+    if (definition.repositories.length > 0) {
+      return {
+        mode: 'selected',
+        repos: definition.repositories.map((r) => ({
+          repo: r.name.toLowerCase(),
+          preset: r.access === 'read-write' ? 'contribute' : 'read',
+        })),
+      };
+    }
+    if (
+      PROFILES.has(id) &&
+      template.grants.github &&
+      this.repositories.length > 0
+    ) {
+      const preset = id === 'operator' ? 'contribute' : 'read';
+      return {
+        mode: 'selected',
+        repos: this.repositories.map((repo) => ({ repo, preset })),
+      };
+    }
+    return emptyGithubPolicy();
   }
 
   validate(id: string, value: AgentDefinition): string | null {
@@ -150,6 +220,14 @@ export class AgentRegistry {
     );
     if (repo)
       return `repository is outside Crew’s GitHub App configuration: ${repo.name}`;
+    if (value.githubPolicy && value.githubPolicy.mode === 'selected') {
+      const disallowed = value.githubPolicy.repos.find(
+        (entry) => !this.isRepoAllowed(entry.repo),
+      );
+      if (disallowed) {
+        return `repository is outside Crew’s GitHub App allowlist: ${disallowed.repo}`;
+      }
+    }
     if (!this.profiles.has(id) && this.profiles.size >= PROFILES.size + 24)
       return 'at most 24 custom agents are allowed';
     return null;
@@ -204,6 +282,11 @@ export class AgentRegistry {
         prompt: definition.prompt,
         skills,
         workspace,
+        githubPolicy: this.resolveGithubPolicy(id, template, definition),
+        ...(definition.siteAccess ? { siteAccess: definition.siteAccess } : {}),
+        ...(definition.enginePolicy
+          ? { enginePolicy: definition.enginePolicy }
+          : {}),
       });
     }
   }
@@ -212,6 +295,7 @@ export class AgentRegistry {
     return {
       agents: [...this.profiles.values()].map(({ id, mode }) => ({
         id,
+        identityEmail: agentEmail(id, this.identityDomain),
         mode,
         builtIn: PROFILES.has(id),
         definition: Object.hasOwn(this.definitions, id)

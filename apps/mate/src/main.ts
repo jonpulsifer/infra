@@ -114,7 +114,9 @@ if (
   process.env.MATE_KTHX_MCP_URL?.trim() &&
   !config.brain.mcpServers.some((server) => server.name === 'kthx')
 ) {
-  log.warn('MATE_KTHX_MCP_URL is set without KTHX_AGENT_TOKEN; no kthx tools');
+  log.warn(
+    'MATE_KTHX_MCP_URL is set without KTHX_AGENT_TOKEN or MATE_KTHX_ENGINE_TOKEN_FILE; no kthx tools',
+  );
 }
 
 const health = new Health();

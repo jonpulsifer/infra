@@ -61,6 +61,7 @@ const HANDOFF_LIFETIME_S = 60;
 export interface HouseholdPerson {
   readonly id: string;
   readonly name: string;
+  readonly login?: string;
 }
 
 function signPayload(key: string, scope: string, payload: string): string {
@@ -89,7 +90,7 @@ function verifySignedPayload(
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, 'base64url').toString('utf8'),
-    ) as { s?: unknown; id?: unknown; n?: unknown; e?: unknown };
+    ) as { s?: unknown; id?: unknown; n?: unknown; l?: unknown; e?: unknown };
     if (
       parsed.s !== site ||
       typeof parsed.id !== 'string' ||
@@ -101,7 +102,13 @@ function verifySignedPayload(
     ) {
       return null;
     }
-    return { id: parsed.id, name: parsed.n };
+    const login =
+      typeof parsed.l === 'string' && parsed.l.trim() !== ''
+        ? parsed.l.trim().toLowerCase()
+        : undefined;
+    return login === undefined
+      ? { id: parsed.id, name: parsed.n }
+      : { id: parsed.id, name: parsed.n, login };
   } catch {
     return null;
   }
@@ -115,8 +122,15 @@ export function mintHandoffToken(
   ttlSeconds = HANDOFF_LIFETIME_S,
 ): string {
   const exp = Math.floor(nowMs / 1000) + ttlSeconds;
+  const login = person.login?.trim().toLowerCase();
   const payload = Buffer.from(
-    JSON.stringify({ s: site, id: person.id, n: person.name, e: exp }),
+    JSON.stringify({
+      s: site,
+      id: person.id,
+      n: person.name,
+      ...(login ? { l: login } : {}),
+      e: exp,
+    }),
   ).toString('base64url');
   return `${payload}.${signPayload(key, 'handoff', payload)}`;
 }
@@ -145,8 +159,15 @@ export function householdCookie(
   nowMs = Date.now(),
 ): string {
   const exp = Math.floor(nowMs / 1000) + HOUSEHOLD_LIFETIME_S;
+  const login = person.login?.trim().toLowerCase();
   const payload = Buffer.from(
-    JSON.stringify({ s: site, id: person.id, n: person.name, e: exp }),
+    JSON.stringify({
+      s: site,
+      id: person.id,
+      n: person.name,
+      ...(login ? { l: login } : {}),
+      e: exp,
+    }),
   ).toString('base64url');
   const sig = signPayload(key, 'hh', payload);
   return `${HOUSEHOLD_COOKIE}=${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${HOUSEHOLD_LIFETIME_S}`;

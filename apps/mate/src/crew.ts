@@ -318,6 +318,8 @@ export class Crew {
       [...promptSource.skills.keys()].sort(),
       githubApp ? config.githubApp : null,
       pickerWebModels,
+      config.identityDomain,
+      config.githubAllowedRepos,
     );
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {
@@ -353,6 +355,9 @@ export class Crew {
       return loaded;
     });
     const mcp = this.openMcp();
+    const kthxSites = config.kthxSites
+      ? createHttpKthxSitesClient(config.kthxSites)
+      : null;
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const executor = new KubeExecutor(
       {
@@ -368,6 +373,14 @@ export class Crew {
         clock,
         metrics,
         githubApp,
+        kthxSites,
+        kthxApiUrl:
+          sandbox.kthx.apiUrl ??
+          sandbox.kthx.origin ??
+          config.kthxSites?.internalUrl ??
+          null,
+        credentialTtlMs: config.credentialTtlMs,
+        githubAllowedRepos: config.githubAllowedRepos,
         clusterCa: this.edges.kube.ca ?? null,
         sshKey: await this.readSshKey(config.sshKeyFile),
         talosconfig: await this.readTalosconfig(config.talosconfigFile),
@@ -422,9 +435,6 @@ export class Crew {
     const webMessages = db.sql
       ? new PostgresWebStore(db.sql)
       : new MemoryWebStore();
-    const kthxSites = config.kthxSites
-      ? createHttpKthxSitesClient(config.kthxSites)
-      : null;
     let web: WebListener | null = null;
     const meter = new TurnMeter({
       store: db.sql ? new PostgresTurnMeterStore(db.sql) : null,
@@ -452,6 +462,7 @@ export class Crew {
       personLogin: (person) => channels.web?.people.get(person)?.logins[0],
       kthxSites,
       kthxPublicZone: config.kthxSites?.publicZone ?? 'kthx.dev',
+      identityDomain: config.identityDomain,
       artifacts,
       onArtifact: (ref, payload: ArtifactEventPayload) => {
         streams.artifact(threadKey(ref), payload);
@@ -532,6 +543,7 @@ export class Crew {
           }
         : {}),
       limits: () => settings.get(),
+      identityDomain: config.identityDomain,
       ...tuning?.threads,
     });
     streams.setBusy((key) => webBusy(threads, key));
@@ -561,6 +573,7 @@ export class Crew {
             ),
           slackConnected: () => slack !== null,
           githubConfigured: githubApp !== null,
+          githubApp,
           voiceStatus: () =>
             this.edges.voice?.status?.() ?? {
               bridgeConnected: false,
@@ -576,9 +589,10 @@ export class Crew {
     const automations =
       db.sql && channels.web && admin
         ? new Automations({
-            store: new PostgresAutomationStore(db.sql),
+            store: new PostgresAutomationStore(db.sql, config.identityDomain),
             models: pickerWebModels,
             profiles: agents.profiles,
+            identityDomain: config.identityDomain,
             threads,
             admin: (id) => {
               const person = channels.web?.people.get(id);
@@ -949,6 +963,7 @@ export class Crew {
     const { config, clock, log, metrics } = this.edges;
     const { mcpServers } = config.brain;
     if (mcpServers.length === 0) return null;
+    const domain = config.identityDomain ?? 'kthx.dev';
     const bridge = combineMcp(
       mcpServers.map((server) => {
         log.info(`${server.name} mcp on`, { url: server.url });
@@ -957,6 +972,17 @@ export class Crew {
           prefix: `${server.name}_`,
           url: server.url,
           ...(server.token ? { token: server.token } : {}),
+          ...(server.proxyTokenFile
+            ? {
+                proxyTokenFile: server.proxyTokenFile,
+                discoveryHeaders: {
+                  'X-Kthx-Owner-Login': `mate@${domain}`,
+                  'X-Kthx-Principal-Kind': 'agent',
+                  'X-Kthx-Engine-Role': 'none',
+                  'X-Kthx-Engine-Discovery': '1',
+                },
+              }
+            : {}),
           log,
           clock,
           metrics,

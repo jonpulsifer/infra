@@ -3,6 +3,45 @@ set -eu
 
 REAL=/usr/local/libexec/gh
 
+infer_repo() {
+  prev=""
+  for arg in "$@"; do
+    case "$prev" in
+      -R | --repo)
+        printf '%s' "$arg"
+        return 0
+        ;;
+    esac
+    case "$arg" in
+      --repo=*)
+        printf '%s' "${arg#--repo=}"
+        return 0
+        ;;
+      -R*)
+        if [ "${#arg}" -gt 2 ]; then
+          printf '%s' "${arg#-R}"
+          return 0
+        fi
+        ;;
+    esac
+    prev=$arg
+  done
+  return 0
+}
+
+if [ -z "${GH_TOKEN:-}" ] && [ -n "${MATE_HANDS_SOCKET:-}" ]; then
+  repo=$(infer_repo "$@")
+  if [ -n "$repo" ]; then
+    if token=$(/usr/local/bin/mate-hands cred github --repo "$repo" 2>/dev/null) && [ -n "$token" ]; then
+      GH_TOKEN=$token
+      export GH_TOKEN
+    fi
+  elif token=$(/usr/local/bin/mate-hands cred github 2>/dev/null) && [ -n "$token" ]; then
+    GH_TOKEN=$token
+    export GH_TOKEN
+  fi
+fi
+
 if [ -z "${GH_TOKEN:-}" ] && [ -n "${MATE_GITHUB_TOKEN_FILE:-}" ]; then
   if token=$(cat "$MATE_GITHUB_TOKEN_FILE" 2>/dev/null) && [ -n "$token" ]; then
     GH_TOKEN=$token

@@ -15,6 +15,7 @@ import { appHref } from '../apps/list.tsx';
 import { askMateHref } from '../mate/lib/links.ts';
 import { openSiteWithHandoff } from '../mate/lib/links-handoff.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
+import { SiteGrants } from './site-grants.tsx';
 
 type SiteRelease = SiteView['releases'][number];
 
@@ -302,6 +303,12 @@ export function SiteDetail({
           ]}
         />
       </section>
+
+      {principal?.id ? (
+        <section className="flex flex-col gap-3">
+          <SiteGrants siteName={site.name} isAdmin={isAdmin} />
+        </section>
+      ) : null}
     </Page>
   );
 }

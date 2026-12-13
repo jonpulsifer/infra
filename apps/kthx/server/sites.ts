@@ -11,11 +11,20 @@ import {
   MAX_FILE_BYTES,
   MAX_FILES_BYTES,
 } from './files.ts';
+import {
+  deleteGrantsForSite,
+  effectiveSiteRole,
+  listSubjectGrants,
+  roleSatisfies,
+  type SiteRole,
+  type SiteTokenLimit,
+} from './grants.ts';
 import { empty, logCause, ok, refuse, sameOrigin, siteUrl } from './http.ts';
 import { DIRECTORY_BUCKET, TokenBucket } from './limits.ts';
 import type { Sites } from './markers.ts';
 import { nameProblem } from './names.ts';
 import type { Pg } from './pg.ts';
+import { isSiteToken, resolveSiteToken } from './site-tokens.ts';
 
 export { NAME_PATTERN, nameProblem, RESERVED_NAMES } from './names.ts';
 
@@ -40,16 +49,58 @@ function retryAfter(seconds: number): Record<string, string> {
   return { 'retry-after': String(seconds) };
 }
 
-export async function opensSite(ctx: Ctx, marker: Marker): Promise<boolean> {
-  if (marker.owner === '') return false;
-  if (ctx.caller.login !== null && ctx.caller.login === marker.owner) {
-    return true;
-  }
-  return (await ctx.identity()) === marker.owner;
+export interface PrincipalAccess {
+  readonly subject: string | null;
+  readonly isGlobalAdmin: boolean;
+  readonly tokenLimit: SiteTokenLimit | null;
 }
 
-async function whoami(ctx: Ctx): Promise<string | null> {
-  return ctx.caller.login ?? (await ctx.identity());
+const accessCache = new WeakMap<Ctx, Promise<PrincipalAccess>>();
+
+export function accessOf(ctx: Ctx): Promise<PrincipalAccess> {
+  const cached = accessCache.get(ctx);
+  if (cached !== undefined) return cached;
+  const pending = (async (): Promise<PrincipalAccess> => {
+    if (isSiteToken(ctx.caller.bearer)) {
+      const resolved = await resolveSiteToken(
+        ctx.sql,
+        ctx.caller.bearer as string,
+      );
+      if (resolved === null) {
+        return { subject: null, isGlobalAdmin: false, tokenLimit: null };
+      }
+      return {
+        subject: resolved.subject,
+        isGlobalAdmin: false,
+        tokenLimit: resolved.limit,
+      };
+    }
+    const subject = ctx.caller.login ?? (await ctx.identity());
+    return {
+      subject,
+      isGlobalAdmin:
+        subject !== null && ctx.config.adminLogins.includes(subject),
+      tokenLimit: null,
+    };
+  })();
+  accessCache.set(ctx, pending);
+  return pending;
+}
+
+export async function siteRoleOf(
+  ctx: Ctx,
+  marker: Marker,
+): Promise<SiteRole | null> {
+  const access = await accessOf(ctx);
+  if (access.subject === null) return null;
+  return effectiveSiteRole(ctx.sql, marker, access.subject, {
+    isGlobalAdmin: access.isGlobalAdmin,
+    tokenLimit: access.tokenLimit,
+  });
+}
+
+export async function opensSite(ctx: Ctx, marker: Marker): Promise<boolean> {
+  return roleSatisfies(await siteRoleOf(ctx, marker), 'editor');
 }
 
 export async function ensureSite(
@@ -100,12 +151,17 @@ export async function sitesApi(
 
   const marker = await ctx.sites.marker(name, true);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
-  const owner = await opensSite(ctx, marker);
-  if (method === 'DELETE' && (owner || opensZone(ctx.caller, ctx.config))) {
+  const role = await siteRoleOf(ctx, marker);
+  if (
+    method === 'DELETE' &&
+    (role === 'admin' || opensZone(ctx.caller, ctx.config))
+  ) {
     await deleteSite(ctx, name);
     return empty(ctx.id);
   }
-  if (method === 'GET' && owner) return ok(await report(ctx, marker), ctx.id);
+  if (method === 'GET' && roleSatisfies(role, 'viewer')) {
+    return ok(await report(ctx, marker), ctx.id);
+  }
   return refuse(
     ctx.caller.authorization === null ? 'UNAUTHENTICATED' : 'FORBIDDEN',
     ctx.id,
@@ -153,7 +209,9 @@ export async function siteDirectory(
 ): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const owner = query.get('owner');
-  if (owner !== null && owner !== 'me') return refuse('INVALID_QUERY', ctx.id);
+  if (owner !== null && owner !== 'me' && owner !== 'accessible') {
+    return refuse('INVALID_QUERY', ctx.id);
+  }
   const after = query.get('after');
   if (after !== null && nameProblem(after) === 'INVALID_NAME') {
     return refuse('INVALID_QUERY', ctx.id);
@@ -162,14 +220,38 @@ export async function siteDirectory(
   if (directoryReads.spend(ctx.caller.bucket)) {
     return refuse('RATE_LIMITED', ctx.id, retryAfter(60));
   }
-  const me = verifiedOwner ?? (await whoami(ctx));
-  if (owner === 'me' && me === null) return refuse('UNAUTHENTICATED', ctx.id);
+  const access =
+    verifiedOwner !== undefined
+      ? { subject: verifiedOwner, isGlobalAdmin: false, tokenLimit: null }
+      : await accessOf(ctx);
+  const me = access.subject;
+  if ((owner === 'me' || owner === 'accessible') && me === null) {
+    return refuse('UNAUTHENTICATED', ctx.id);
+  }
+
+  const grantsBySite = new Map<string, SiteRole>();
+  if (owner === 'accessible' && me !== null) {
+    for (const grant of await listSubjectGrants(ctx.sql, me)) {
+      grantsBySite.set(grant.site, grant.role);
+    }
+  }
 
   const markers = await ctx.sites.all();
   const chosen =
     owner === 'me'
       ? markers.filter((one) => one.owner === me)
-      : markers.filter((one) => one.visibility === 'public');
+      : owner === 'accessible' && me !== null
+        ? markers.filter((one) => {
+            if (
+              access.tokenLimit?.allowedSites !== null &&
+              access.tokenLimit?.allowedSites !== undefined &&
+              !access.tokenLimit.allowedSites.includes(one.name)
+            ) {
+              return false;
+            }
+            return one.owner === me || grantsBySite.has(one.name);
+          })
+        : markers.filter((one) => one.visibility === 'public');
   const page = pageOf(newestFirst(chosen), limit, after);
   const previews = await Promise.all(
     page.rows.map((one) => ctx.sites.preview(one)),
@@ -178,10 +260,19 @@ export async function siteDirectory(
     {
       items: page.rows.map((one, i) => {
         const preview = previews[i];
+        const grantedRole =
+          me !== null
+            ? one.owner === me
+              ? 'admin'
+              : (grantsBySite.get(one.name) ?? null)
+            : null;
         return {
           name: one.name,
           url: siteUrl(ctx.config.zone, one.name, ctx.port),
-          owner: me !== null && one.owner === me ? me : null,
+          owner:
+            me !== null && (one.owner === me || owner === 'accessible')
+              ? one.owner
+              : null,
           deployed: one.deployed,
           ...(preview?.title !== null && preview?.title !== undefined
             ? { title: preview.title }
@@ -190,7 +281,12 @@ export async function siteDirectory(
           preview?.description !== undefined
             ? { description: preview.description }
             : {}),
-          ...(owner === 'me' ? { visibility: one.visibility } : {}),
+          ...(owner === 'me' || owner === 'accessible'
+            ? {
+                visibility: one.visibility,
+                ...(grantedRole !== null ? { role: grantedRole } : {}),
+              }
+            : {}),
         };
       }),
       next: page.next,
@@ -272,7 +368,7 @@ export async function nameStanding(ctx: Ctx, name: string): Promise<Standing> {
   if (why !== null) return { available: false, why, yours: null };
   const marker = await ctx.sites.marker(name);
   if (marker !== null) {
-    const mine = await opensSite(ctx, marker);
+    const mine = roleSatisfies(await siteRoleOf(ctx, marker), 'viewer');
     return { available: false, why: 'TAKEN', yours: mine ? 'live' : null };
   }
   const [held] = (await ctx.sql`
@@ -349,6 +445,7 @@ export async function erase(
   name: string,
 ): Promise<void> {
   await dropFiles(ctx, name);
+  await deleteGrantsForSite(ctx.sql, name);
   await ctx.sql`delete from sites where name = ${name}`;
   ctx.sites.dropped(name);
   await ctx.pg.drop(name);

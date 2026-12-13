@@ -36,6 +36,7 @@ import type {
   McpBridge,
   ModelSetup,
 } from './brain-inputs.ts';
+import { KTHX_TOOL_PREFIX } from './brain-inputs.ts';
 import {
   type Brain,
   type BrainSession,
@@ -46,6 +47,11 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import {
+  agentEmail,
+  automationEmail,
+  DEFAULT_IDENTITY_DOMAIN,
+} from './identity.ts';
 import { attachImageTool } from './image-tool.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type {
@@ -54,9 +60,11 @@ import type {
   TeardownReason,
   ThreadExecutor,
   ThreadExecutorHooks,
+  TurnIdentityContext,
   TurnLease,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
+import { withMcpHeaders } from './mcp.ts';
 import {
   type Instruments,
   lazyInstruments,
@@ -146,6 +154,7 @@ export interface PiBrainDeps {
   personName?: (person: string) => string | undefined;
   kthxSites?: KthxSitesClient | null;
   kthxPublicZone?: string;
+  identityDomain?: string;
   artifacts?: ArtifactStore | null;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
@@ -163,6 +172,7 @@ interface Turn {
   preferences: string | null;
   readonly translator: TurnTranslator;
   readonly asker: string;
+  readonly turnContext?: TurnIdentityContext;
   readonly leaseStop: AbortController;
   lease: TurnLease | null;
   submission: SubmissionId | null;
@@ -588,7 +598,12 @@ export class PiBrain implements Brain {
           : NO_TEXT;
       const input = reset ? `${resetNote(reset)}\n\n${said}` : said;
       turn.lease = tb.executor.beginTurn(
-        this.leaseOptions(turn),
+        {
+          ...this.leaseOptions(turn),
+          turnContext:
+            context.turnContext ??
+            this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
+        },
         tb.profile.profile,
       );
       const admitted = await this.admit(
@@ -625,7 +640,12 @@ export class PiBrain implements Brain {
       }
       if (turn.abandoned) throw new ClosedUnderTurn();
       turn.lease = tb.executor.beginTurn(
-        this.leaseOptions(turn),
+        {
+          ...this.leaseOptions(turn),
+          turnContext:
+            context.turnContext ??
+            this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
+        },
         tb.profile.profile,
       );
       await turn.lease.warm();
@@ -761,7 +781,7 @@ export class PiBrain implements Brain {
     context: TurnContext,
     body: (turn: Turn) => Promise<PromptResult>,
   ): Promise<PromptResult> {
-    const turn = this.startTurn(tb, sink, context.asker);
+    const turn = this.startTurn(tb, sink, context.asker, context.turnContext);
     let result: PromptResult | null = null;
     try {
       if (tb.profile.profile.mode === 'interactive')
@@ -791,7 +811,12 @@ export class PiBrain implements Brain {
     }
   }
 
-  private startTurn(tb: ThreadBrain, sink: PromptSink, asker: string): Turn {
+  private startTurn(
+    tb: ThreadBrain,
+    sink: PromptSink,
+    asker: string,
+    turnContext?: TurnIdentityContext,
+  ): Turn {
     let resolve = () => {};
     const done = new Promise<void>((settle) => {
       resolve = settle;
@@ -807,6 +832,7 @@ export class PiBrain implements Brain {
     poisoned.catch(() => {});
     const turn: Turn = {
       asker,
+      ...(turnContext ? { turnContext } : {}),
       preferences: null,
       translator: new TurnTranslator(
         sink,
@@ -1368,6 +1394,43 @@ export class PiBrain implements Brain {
     }
   }
 
+  private identityEmailForRow(profile: Profile, row: ThreadRow): string {
+    const domain = this.deps.identityDomain ?? DEFAULT_IDENTITY_DOMAIN;
+    if (row.automationId) {
+      return automationEmail(
+        {
+          slug: row.automationSlug,
+          name: row.topic?.title,
+          id: row.automationId,
+        },
+        domain,
+      );
+    }
+    return agentEmail(profile.id, domain);
+  }
+
+  private defaultTurnContext(
+    profile: Profile,
+    row: ThreadRow,
+    _asker: string,
+  ): TurnIdentityContext {
+    const humanLogin = row.person ? this.deps.personLogin?.(row.person) : null;
+    const email = this.identityEmailForRow(profile, row);
+    return {
+      identity: {
+        kind: 'agent',
+        email,
+        displayName: profile.id,
+        agentId: profile.id,
+        ...(row.automationSlug ? { automationSlug: row.automationSlug } : {}),
+        ...(humanLogin ? { createdByHuman: humanLogin } : {}),
+      },
+      ...(profile.githubPolicy ? { githubPolicy: profile.githubPolicy } : {}),
+      ...(profile.siteAccess ? { siteAccess: profile.siteAccess } : {}),
+      ...(profile.enginePolicy ? { enginePolicy: profile.enginePolicy } : {}),
+    };
+  }
+
   private extension(profile: BrainProfile, row: ThreadRow): Extension {
     const {
       wakes,
@@ -1382,6 +1445,31 @@ export class PiBrain implements Brain {
     const { ref } = row;
     const key = threadKey(ref);
     const name = row.person ? this.deps.personName?.(row.person) : null;
+    const createdByHuman = row.person
+      ? (personLogin?.(row.person) ?? null)
+      : null;
+    const agentIdentityEmail = this.identityEmailForRow(profile.profile, row);
+    const dynamicEngineHeaders = (): Record<string, string> => {
+      const turnCtx = this.threads.get(key)?.turn?.turnContext;
+      const email = turnCtx?.identity.email ?? agentIdentityEmail;
+      const policy = turnCtx?.enginePolicy ?? profile.profile.enginePolicy;
+      const headers: Record<string, string> = {
+        'X-Kthx-Owner-Login': email,
+        'X-Kthx-Principal-Kind': 'agent',
+      };
+      if (policy) {
+        headers['X-Kthx-Engine-Role'] = policy.role;
+        if (policy.allowedApps && policy.allowedApps.length > 0) {
+          headers['X-Kthx-Engine-Apps'] = policy.allowedApps.join(',');
+        }
+        if (policy.allowedCommands && policy.allowedCommands.length > 0) {
+          headers['X-Kthx-Engine-Commands'] = policy.allowedCommands.join(',');
+        }
+      } else if (profile.profile.id === 'operator') {
+        headers['X-Kthx-Engine-Role'] = 'admin';
+      }
+      return headers;
+    };
     const wake =
       wakes && lists(profile.profile, WAKE_TOOL)
         ? [wakeTool(ref, () => this.asker(key), wakes)]
@@ -1397,10 +1485,10 @@ export class PiBrain implements Brain {
       profile.profile.siteTools !== false
         ? siteToolsForThread({
             threadKey: key,
-            ownerLogin:
-              (row.person ? personLogin?.(row.person) : undefined) ??
-              'kthx-deployer',
+            ownerLogin: agentIdentityEmail,
             isOperator: profile.profile.id === 'operator',
+            principalKind: 'agent',
+            createdByHuman,
             publicZone: kthxPublicZone ?? 'kthx.dev',
             client: kthxSites,
             artifacts,
@@ -1410,7 +1498,7 @@ export class PiBrain implements Brain {
     return defineExtension({
       name: EXTENSION,
       tools: [
-        ...this.listedTools(profile.profile),
+        ...this.listedTools(profile.profile, dynamicEngineHeaders),
         ...wake,
         ...recalls,
         ...sites,
@@ -1444,11 +1532,24 @@ export class PiBrain implements Brain {
     return turn && !turn.stopped ? turn.asker : null;
   }
 
-  private listedTools(profile: Profile): BridgedTool[] {
+  private listedTools(
+    profile: Profile,
+    engineHeaders?: () => Record<string, string>,
+  ): BridgedTool[] {
     const byName = new Map<string, BridgedTool>();
     for (const tool of [...this.baseTools, ...(this.deps.mcp?.tools() ?? [])]) {
       if (lists(profile, tool.name) && !byName.has(tool.name)) {
-        byName.set(tool.name, tool);
+        if (engineHeaders && tool.name.startsWith(KTHX_TOOL_PREFIX)) {
+          byName.set(tool.name, {
+            ...tool,
+            execute: (params, signal, context) =>
+              withMcpHeaders(engineHeaders(), () =>
+                tool.execute(params, signal, context),
+              ),
+          });
+        } else {
+          byName.set(tool.name, tool);
+        }
       }
     }
     return [...byName.values()];

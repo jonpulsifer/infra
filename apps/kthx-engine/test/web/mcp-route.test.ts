@@ -234,3 +234,100 @@ describe('protocol', () => {
     expect((await response.json()).error.code).toBe(-32700);
   });
 });
+
+describe('role, allowedCommands, and discovery gating', () => {
+  const withPrincipal = (principal: Principal): McpRouteDeps => ({
+    authenticate: async () => ({ kind: 'authenticated', principal }),
+    context: () => ({ ...context, principal }),
+  });
+
+  test('viewer role filters tools/list to read-only commands and refuses mutations', async () => {
+    const viewer = withPrincipal({
+      id: 'viewer-agent@kthx.dev',
+      displayName: 'viewer-agent@kthx.dev',
+      kind: 'agent',
+      role: 'viewer',
+    });
+    const { result: listing } = await call(viewer, 'tools/list');
+    const names = listing.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain('listApps');
+    expect(names).not.toContain('deployApp');
+    expect(names).not.toContain('deleteApp');
+
+    const { result } = await call(viewer, 'tools/call', {
+      name: 'deployApp',
+      arguments: { name: 'alpha' },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).code).toBe('FORBIDDEN');
+  });
+
+  test('deployer role sees deploy commands but never deleteApp', async () => {
+    const deployer = withPrincipal({
+      id: 'deployer-agent@kthx.dev',
+      displayName: 'deployer-agent@kthx.dev',
+      kind: 'agent',
+      role: 'deployer',
+    });
+    const { result: listing } = await call(deployer, 'tools/list');
+    const names = listing.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain('deployApp');
+    expect(names).not.toContain('deleteApp');
+
+    const { result } = await call(deployer, 'tools/call', {
+      name: 'deleteApp',
+      arguments: { name: 'alpha' },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).code).toBe('FORBIDDEN');
+  });
+
+  test('allowedCommands narrows tools/list and blocks unlisted tools', async () => {
+    const scoped = withPrincipal({
+      id: 'custom@kthx.dev',
+      displayName: 'custom@kthx.dev',
+      kind: 'agent',
+      role: 'deployer',
+      allowedCommands: ['listApps'],
+    });
+    const { result: listing } = await call(scoped, 'tools/list');
+    expect(listing.tools.map((t: { name: string }) => t.name)).toEqual([
+      'listApps',
+    ]);
+
+    const { result } = await call(scoped, 'tools/call', {
+      name: 'deployApp',
+      arguments: { name: 'alpha' },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text).code).toBe('FORBIDDEN');
+  });
+
+  test('none role hides all tools and discovery refuses execution', async () => {
+    const none = withPrincipal({
+      id: 'none@kthx.dev',
+      displayName: 'none@kthx.dev',
+      kind: 'agent',
+      role: 'none',
+    });
+    const { result: emptyList } = await call(none, 'tools/list');
+    expect(emptyList.tools).toEqual([]);
+
+    const discovery = withPrincipal({
+      id: 'mate@kthx.dev',
+      displayName: 'mate@kthx.dev',
+      kind: 'agent',
+      role: 'none',
+      discovery: true,
+    });
+    const { result: discoveryList } = await call(discovery, 'tools/list');
+    expect(discoveryList.tools.length).toBeGreaterThan(0);
+
+    const { result: callRes } = await call(discovery, 'tools/call', {
+      name: 'listApps',
+      arguments: {},
+    });
+    expect(callRes.isError).toBe(true);
+    expect(JSON.parse(callRes.content[0].text).code).toBe('FORBIDDEN');
+  });
+});

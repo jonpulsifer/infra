@@ -21,11 +21,11 @@ The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: spind
 | Caller | Credential | Can |
 | --- | --- | --- |
 | The owner | Household Tailscale identity or a fallback console passkey | Every console and MCP action |
-| An agent on `/mcp` | An agent token, valid 90 days | Every action except minting tokens, replacing the engine settings, and connecting or probing a Target |
+| An agent on `/mcp` | A scoped `kthx_at_*` token (`role`, optional `allowedApps`, `allowedCommands`) or Crew's OIDC proxy identity (`KTHX_ENGINE_AGENT_SUBJECTS`) with forwarded agent principal headers | Read-only discovery on an unscoped identity (`viewer`), or commands and apps allowed by the token or forwarded Crew turn role. Never mints tokens, replaces engine settings, or connects or probes a Target. |
 | kthx on GitHub | The private GitHub App `kthx-bot` (ID `4576122`), installed on `jonpulsifer` only | Push branches, open pull requests and run workflows in connected repositories |
-| A quick-site owner | Write access to the sites bucket, and a Google ID token or tailnet login that the site's marker names | Deploy and delete that site, and call its owner routes |
-| The engine, at quick sites | A projected ServiceAccount token with audience `kthx`, sent to `/api/engine/*` on the control host | List and read every quick site with its owner login, and reserve and release names under the quick-site zone. It carries no login, so it opens no site and cannot delete every site. |
-| [Crew](../mate.md) | An agent token from Secret `mate-kthx-agent`, which Crew's pod holds, and a sandbox's federated token for `kthx-deployer@bluenose.iam.gserviceaccount.com` | What an agent on `/mcp` can, without approval, and every quick site it deploys |
+| A quick-site principal | A Google ID token, tailnet login, or scoped `kthx_st_*` site token checked against `site_grants` (or bucket write access in legacy ADC mode) | Read (`viewer`), deploy (`editor`), or delete and manage grants/tokens (`admin`) on granted sites |
+| The engine, at quick sites | A projected ServiceAccount token with audience `kthx`, sent to `/api/engine/*` on the control host (passing caller principal/kind headers) | Manage quick-site permissions and metadata within the caller's principal bounds; when `x-kthx-principal-kind: agent`, global admin bypass is off |
+| [Crew](../mate.md) | A projected ServiceAccount token for `system:serviceaccount:mate:mate` (audience `kthx-engine`, with fallback to Secret `mate-kthx-agent`) plus on-demand brokered `kthx` CLI tokens over `MATE_HANDS_SOCKET` | Calls `/mcp` as each agent's or automation's resolved `@kthx.dev` principal and configured engine role/apps, and brokers scoped quick-site CLI calls without mounting bucket credentials in sandboxes |
 
 ## Secrets
 

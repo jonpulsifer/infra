@@ -1,5 +1,10 @@
 import { and, desc, eq, gt } from 'drizzle-orm';
-import type { Clock, Principal, PrincipalKind } from '../commands/types.ts';
+import type {
+  Clock,
+  Principal,
+  PrincipalKind,
+  PrincipalRole,
+} from '../commands/types.ts';
 import type { Database } from '../db/client.ts';
 import { credentials, sessions, users } from '../db/schema.ts';
 import {
@@ -80,6 +85,12 @@ export function sessionTokenOf(request: Request): string | null {
   return cookieOf(request, SESSION_COOKIE);
 }
 
+export interface AgentTokenScope {
+  readonly role?: PrincipalRole;
+  readonly allowedApps?: readonly string[];
+  readonly allowedCommands?: readonly string[];
+}
+
 export interface OpenedSession {
   readonly token: string;
   readonly principal: Principal;
@@ -87,6 +98,9 @@ export interface OpenedSession {
 
 type SessionUser = Pick<Principal, 'id' | 'displayName'> & {
   readonly personLogin?: string | null;
+  readonly role?: PrincipalRole | null;
+  readonly allowedApps?: readonly string[] | null;
+  readonly allowedCommands?: readonly string[] | null;
 };
 
 function sessionPrincipal(user: SessionUser, kind: SessionKind): Principal {
@@ -97,6 +111,15 @@ function sessionPrincipal(user: SessionUser, kind: SessionKind): Principal {
     ...(kind === 'browser' && user.personLogin
       ? { personLogin: user.personLogin }
       : {}),
+    ...(kind === 'agent' && user.role ? { role: user.role } : {}),
+    ...(kind === 'agent' && user.allowedApps && user.allowedApps.length > 0
+      ? { allowedApps: user.allowedApps }
+      : {}),
+    ...(kind === 'agent' &&
+    user.allowedCommands &&
+    user.allowedCommands.length > 0
+      ? { allowedCommands: user.allowedCommands }
+      : {}),
   };
 }
 
@@ -105,17 +128,30 @@ async function mint(
   user: SessionUser,
   kind: SessionKind,
   lifetimeMs: number,
+  scope?: AgentTokenScope,
 ): Promise<OpenedSession & { readonly expiresAt: Date }> {
   const token = base64urlEncode(
     crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)),
   );
   const now = deps.clock.now();
   const expiresAt = new Date(now.getTime() + lifetimeMs);
+  const allowedApps =
+    scope?.allowedApps && scope.allowedApps.length > 0
+      ? [...scope.allowedApps]
+      : null;
+  const allowedCommands =
+    scope?.allowedCommands && scope.allowedCommands.length > 0
+      ? [...scope.allowedCommands]
+      : null;
+  const role = scope?.role ?? null;
 
   await deps.db.insert(sessions).values({
     userId: user.id,
     tokenHash: await hashToken(token),
     kind,
+    role,
+    allowedApps,
+    allowedCommands,
     createdAt: now,
     expiresAt,
   });
@@ -123,7 +159,10 @@ async function mint(
   return {
     token,
     expiresAt,
-    principal: sessionPrincipal(user, kind),
+    principal: sessionPrincipal(
+      { ...user, role, allowedApps, allowedCommands },
+      kind,
+    ),
   };
 }
 
@@ -137,8 +176,9 @@ export function openSession(
 export function openAgentToken(
   deps: SessionStore,
   user: { id: string; displayName: string },
+  scope?: AgentTokenScope,
 ): Promise<OpenedSession & { readonly expiresAt: Date }> {
-  return mint(deps, user, 'agent', AGENT_TOKEN_LIFETIME_MS);
+  return mint(deps, user, 'agent', AGENT_TOKEN_LIFETIME_MS, scope);
 }
 
 async function resolveRow(
@@ -152,6 +192,9 @@ async function resolveRow(
       id: users.id,
       displayName: users.displayName,
       personLogin: users.ownerLogin,
+      role: sessions.role,
+      allowedApps: sessions.allowedApps,
+      allowedCommands: sessions.allowedCommands,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
@@ -240,6 +283,9 @@ async function stampUse(
 
 export interface AgentTokenRow {
   readonly id: string;
+  readonly role: PrincipalRole | null;
+  readonly allowedApps: readonly string[] | null;
+  readonly allowedCommands: readonly string[] | null;
   readonly createdAt: Date;
   readonly expiresAt: Date;
   readonly lastUsedAt: Date | null;
@@ -254,6 +300,9 @@ export async function listAgentTokens(
   return deps.db
     .select({
       id: sessions.id,
+      role: sessions.role,
+      allowedApps: sessions.allowedApps,
+      allowedCommands: sessions.allowedCommands,
       createdAt: sessions.createdAt,
       expiresAt: sessions.expiresAt,
       lastUsedAt: sessions.lastUsedAt,

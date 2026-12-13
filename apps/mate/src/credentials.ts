@@ -1,21 +1,30 @@
+import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
 import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import type { SandboxConfig } from './config.ts';
 import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
+import {
+  emptyGithubPolicy,
+  type GithubPolicy,
+  resolveRepoTokenRequest,
+} from './github-policy.ts';
 import type { ExecClose, Kube } from './kube.ts';
 import {
   AGENT_HOME,
   type ExecutorInstruments,
   type GitAuthor,
   type TokenSource,
+  type TurnIdentityContext,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { type Grants, type Profile, turnTimeoutMs } from './profiles.ts';
+import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
 
 export const STAMP_TIMEOUT_MS = 15_000;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
+const DEFAULT_CREDENTIAL_TTL_MS = 300_000;
 
 export const TOKEN_PATH = '.github-token';
 export const REPOSITORY_CREDENTIALS_PATH = '.mate-git-credentials';
@@ -157,6 +166,10 @@ export interface CredentialDeps {
   readonly clock?: Clock;
   readonly metrics?: ExecutorInstruments;
   readonly githubApp?: TokenSource | null;
+  readonly kthxSites?: KthxSitesClient | null;
+  readonly kthxApiUrl?: string | null;
+  readonly credentialTtlMs?: number;
+  readonly githubAllowedRepos?: readonly string[];
   readonly clusterCa?: string | null;
   readonly sshKey?: string | null;
   readonly talosconfig?: string | null;
@@ -185,12 +198,14 @@ export class Credentials {
     );
   }
 
-  turn(profile: Profile): TurnCredentials {
+  turn(profile: Profile, turnContext?: TurnIdentityContext): TurnCredentials {
     return new TurnCredentials(
       this,
       profile.grants,
       turnTimeoutMs(profile, this.deps.config.turnTimeoutMs),
       profile.workspace,
+      profile,
+      turnContext,
     );
   }
 
@@ -270,6 +285,9 @@ export class TurnCredentials {
   private github: string | null = null;
   private repositories: Promise<string> | null = null;
   private readonly scopedTokens = new Set<string>();
+  private readonly brokerGithubTokens = new Map<string, Handle>();
+  private readonly brokerKthxTokenIds = new Set<string>();
+  private activeClient: ExecutorClient | null = null;
   private sealed = false;
 
   constructor(
@@ -277,14 +295,242 @@ export class TurnCredentials {
     private readonly grants: Grants,
     private readonly turnMs: number,
     private readonly workspace?: AgentWorkspace,
+    private readonly profile?: Profile,
+    private readonly turnContext?: TurnIdentityContext,
   ) {}
 
   seal(): void {
     this.sealed = true;
+    this.activeClient?.setHostRequestHandler(null);
+  }
+
+  private attachBroker(client: ExecutorClient): void {
+    if (this.sealed) return;
+    this.activeClient = client;
+    client.setHostRequestHandler((req) => this.handleBrokerRequest(req));
+  }
+
+  private effectiveGithubPolicy(): GithubPolicy {
+    if (this.turnContext?.githubPolicy) return this.turnContext.githubPolicy;
+    if (this.profile?.githubPolicy) return this.profile.githubPolicy;
+    if (this.workspace) {
+      if (!this.workspace.repositories.length) return emptyGithubPolicy();
+      return {
+        mode: 'selected',
+        repos: this.workspace.repositories.map((r) => ({
+          repo: r.name.toLowerCase(),
+          preset: r.access === 'read-write' ? 'contribute' : 'read',
+        })),
+      };
+    }
+    const app = this.creds.deps.githubApp;
+    const checkoutSlug = this.creds.deps.config.checkoutRepo
+      ? /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
+          this.creds.deps.config.checkoutRepo.trim(),
+        )
+      : null;
+    if (!app || !this.grants.github || !checkoutSlug) {
+      return emptyGithubPolicy();
+    }
+    const repo = `${checkoutSlug[1]}/${checkoutSlug[2]}`.toLowerCase();
+    return {
+      mode: 'selected',
+      repos: [{ repo, preset: 'contribute' }],
+    };
+  }
+
+  private async handleBrokerRequest(req: CredRequest): Promise<CredResponse> {
+    if (this.sealed) {
+      return { ok: false, error: 'credential lease has ended' };
+    }
+    if (req.kind === 'git' || req.kind === 'github') {
+      return this.brokerGithubToken(req.repo);
+    }
+    if (req.kind === 'kthx') {
+      return this.brokerKthxToken(req);
+    }
+    return {
+      ok: false,
+      error: `unsupported credential kind: ${String(req.kind)}`,
+    };
+  }
+
+  private async brokerGithubToken(
+    requestedRepo?: string,
+  ): Promise<CredResponse> {
+    const app = this.creds.deps.githubApp;
+    if (!app) return { ok: false, error: 'GitHub App is not configured' };
+
+    const policy = this.effectiveGithubPolicy();
+    const resolved = resolveRepoTokenRequest(
+      policy,
+      requestedRepo,
+      this.creds.deps.githubAllowedRepos,
+    );
+    if ('error' in resolved) {
+      return { ok: false, error: resolved.error };
+    }
+
+    const ttlMs = this.creds.deps.credentialTtlMs ?? DEFAULT_CREDENTIAL_TTL_MS;
+    try {
+      let token: string;
+      let expiresAtMs: number | undefined;
+      if (app.scopedToken) {
+        const minted = await app.scopedToken(
+          resolved.repo,
+          resolved.permissions,
+        );
+        token = minted.token;
+        expiresAtMs = minted.expiresAt;
+      } else if (app.repositoryToken) {
+        const writeScopes = [
+          'contents',
+          'issues',
+          'pull_requests',
+          'checks',
+          'actions',
+          'workflows',
+        ];
+        const hasWrite = writeScopes.some(
+          (scope) =>
+            resolved.permissions[scope] === 'write' ||
+            resolved.permissions[scope] === 'admin',
+        );
+        const minted = await app.repositoryToken(
+          [resolved.repo],
+          hasWrite ? 'read-write' : 'read',
+        );
+        token = minted.token;
+      } else {
+        const minted = await app.token();
+        token = minted.token;
+      }
+
+      if (this.sealed) {
+        await this.revokeToken(token);
+        return { ok: false, error: 'credential lease has ended' };
+      }
+
+      const timer = this.creds.clock.after(ttlMs, () => {
+        this.brokerGithubTokens.delete(token);
+        void this.revokeToken(token);
+      });
+      this.brokerGithubTokens.set(token, timer);
+      this.creds.deps.metrics?.githubTokenMinted('ok');
+      const effectiveExp = Math.min(
+        this.creds.clock.now() + ttlMs,
+        expiresAtMs ?? this.creds.clock.now() + ttlMs,
+      );
+      return {
+        ok: true,
+        token,
+        username: 'x-access-token',
+        expiresAt: new Date(effectiveExp).toISOString(),
+      };
+    } catch (error) {
+      this.creds.deps.metrics?.githubTokenMinted('mint-failed');
+      return { ok: false, error: plain(error) };
+    }
+  }
+
+  private kthxCaller(): {
+    ownerLogin: string;
+    role: 'admin' | 'member';
+    principalKind: 'human' | 'agent';
+  } {
+    const id = this.turnContext?.identity;
+    if (id) {
+      return {
+        ownerLogin: id.email,
+        role: 'member',
+        principalKind: id.kind,
+      };
+    }
+    return {
+      ownerLogin: `${this.profile?.id ?? 'agent'}-agent@kthx.dev`,
+      role: 'member',
+      principalKind: 'agent',
+    };
+  }
+
+  private async brokerKthxToken(req: CredRequest): Promise<CredResponse> {
+    if (!this.grants.kthxSites) {
+      return { ok: false, error: 'kthx site access is not granted' };
+    }
+    const client = this.creds.deps.kthxSites;
+    if (!client?.mintToken) {
+      return { ok: false, error: 'kthx token issuer is not configured' };
+    }
+    const siteAccess = this.turnContext?.siteAccess ?? this.profile?.siteAccess;
+    const configuredSites = siteAccess?.allowedSites ?? null;
+    let allowedSites: readonly string[] | null = configuredSites ?? null;
+    if (req.site) {
+      const requestedSite = req.site.trim().toLowerCase();
+      if (
+        configuredSites !== null &&
+        configuredSites !== undefined &&
+        !configuredSites.includes(requestedSite)
+      ) {
+        return { ok: false, error: `site ${requestedSite} is outside policy` };
+      }
+      allowedSites = [requestedSite];
+    }
+
+    const roleOrder: Record<SiteGrantRole, number> = {
+      viewer: 1,
+      editor: 2,
+      admin: 3,
+    };
+    const ceilingRole: SiteGrantRole = siteAccess?.maxRole ?? 'admin';
+    const askedRole: SiteGrantRole = req.role ?? ceilingRole;
+    const maxRole: SiteGrantRole =
+      roleOrder[askedRole] <= roleOrder[ceilingRole] ? askedRole : ceilingRole;
+
+    const ttlSeconds = Math.max(
+      30,
+      Math.round(
+        (this.creds.deps.credentialTtlMs ?? DEFAULT_CREDENTIAL_TTL_MS) / 1000,
+      ),
+    );
+    const caller = this.kthxCaller();
+    try {
+      const issued = await client.mintToken(caller, {
+        subject: caller.ownerLogin,
+        allowedSites,
+        maxRole,
+        ttlSeconds,
+      });
+      if (this.sealed) {
+        await client.revokeToken?.(caller, { id: issued.id }).catch(() => {});
+        return { ok: false, error: 'credential lease has ended' };
+      }
+      this.brokerKthxTokenIds.add(issued.id);
+      const apiUrl =
+        this.creds.deps.kthxApiUrl ??
+        this.creds.deps.config.kthx.apiUrl ??
+        this.creds.deps.config.kthx.origin ??
+        undefined;
+      return {
+        ok: true,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        ...(apiUrl ? { apiUrl } : {}),
+      };
+    } catch (error) {
+      return { ok: false, error: plain(error) };
+    }
   }
 
   async stamp(target: ExecutorTarget, client: ExecutorClient): Promise<void> {
+    const useBroker = Boolean(client.hello.credSocket);
+    if (useBroker) {
+      this.attachBroker(client);
+    }
     if (this.workspace) {
+      if (useBroker) {
+        await this.stampBrokerWorkspace(client);
+        return;
+      }
       await this.stampRepositories(this.workspace, client);
       return;
     }
@@ -292,10 +538,25 @@ export class TurnCredentials {
     const { log, metrics } = creds.deps;
     const githubApp = grants.github ? creds.deps.githubApp : null;
     if (!creds.credentialled(grants) || this.sealed) return;
+    if (
+      useBroker &&
+      !kubeAccount(creds.deps.config, grants.kube) &&
+      !grants.ssh &&
+      !grants.talos &&
+      !githubApp?.author
+    ) {
+      this.stamped = true;
+      return;
+    }
     this.stamped = true;
     try {
       await bounded(creds.clock, 'stamping credentials', async (signal) => {
-        const { github, cluster } = await this.mint(signal);
+        const [github, cluster] = useBroker
+          ? [null, await this.mintCluster(signal)]
+          : await (async () => {
+              const minted = await this.mint(signal);
+              return [minted.github, minted.cluster] as const;
+            })();
         const { home, cwd } = client.hello;
         const kube = cluster
           ? kubeconfig(cluster, [
@@ -310,7 +571,9 @@ export class TurnCredentials {
         const ssh = grants.ssh ? (creds.deps.sshKey ?? '') : '';
         const talos = grants.talos ? (creds.deps.talosconfig ?? '') : '';
         const gitconfig =
-          github && githubApp?.author ? gitUserConfig(githubApp.author) : '';
+          (github || useBroker) && githubApp?.author
+            ? gitUserConfig(githubApp.author)
+            : '';
         if (this.sealed) return;
         await client.call(
           'writeFiles',
@@ -331,12 +594,12 @@ export class TurnCredentials {
           },
           { signal },
         );
-        if (githubApp) {
+        if (githubApp && !useBroker) {
           metrics?.githubTokenStamped(github ? 'ok' : 'mint-failed');
         }
       });
     } catch (error) {
-      if (githubApp) metrics?.githubTokenStamped('stamp-failed');
+      if (githubApp && !useBroker) metrics?.githubTokenStamped('stamp-failed');
       log.error("could not stamp the turn's credentials into the sandbox", {
         sandbox: target.sandbox,
         error: plain(error),
@@ -344,6 +607,36 @@ export class TurnCredentials {
       this.minted = null;
       this.round += 1;
       await this.revoke();
+    }
+  }
+
+  private async stampBrokerWorkspace(client: ExecutorClient): Promise<void> {
+    if (this.sealed) return;
+    this.stamped = true;
+    const author = this.creds.deps.githubApp?.author;
+    if (!author) return;
+    try {
+      await bounded(
+        this.creds.clock,
+        'stamping repository git author',
+        async (signal) => {
+          const { home } = client.hello;
+          await client.call(
+            'writeFiles',
+            {
+              files: [file(`${home}/${GITCONFIG_PATH}`, gitUserConfig(author))],
+              dirMode: DIR_MODE,
+            },
+            { signal },
+          );
+        },
+      );
+    } catch {
+      this.seal();
+      await this.revoke();
+      throw new Error(
+        'could not configure git author for the agent’s repositories',
+      );
     }
   }
 
@@ -457,13 +750,33 @@ export class TurnCredentials {
   }
 
   async revoke(): Promise<void> {
+    this.activeClient?.setHostRequestHandler(null);
     const token = this.github;
     this.github = null;
     const scoped = [...this.scopedTokens];
     this.scopedTokens.clear();
+    const brokered = [...this.brokerGithubTokens.entries()];
+    this.brokerGithubTokens.clear();
+    for (const [, handle] of brokered) {
+      this.creds.clock.cancel(handle);
+    }
+    const kthxIds = [...this.brokerKthxTokenIds];
+    this.brokerKthxTokenIds.clear();
+    const caller = this.kthxCaller();
+    const kthxSites = this.creds.deps.kthxSites;
     await Promise.all([
       this.revokeToken(token),
       ...scoped.map((value) => this.revokeToken(value)),
+      ...brokered.map(([value]) => this.revokeToken(value)),
+      ...kthxIds.map(
+        (id) =>
+          kthxSites?.revokeToken?.(caller, { id }).catch((error: unknown) =>
+            this.creds.deps.log.warn('could not revoke kthx site token', {
+              id,
+              error: plain(error),
+            }),
+          ) ?? Promise.resolve(),
+      ),
     ]);
   }
 

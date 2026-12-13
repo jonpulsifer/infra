@@ -104,13 +104,20 @@ describe('a thread row', () => {
       chat: 'web',
       thread: 'scheduled',
     };
-    await store.open(thread, 'investigator', 'jo', {
+    const automation = {
       id: 'weekly-notes',
+      slug: 'weekly-notes',
       title: 'Weekly notes',
-    });
+      githubPolicy: { mode: 'none' as const, repos: [] },
+      enginePolicy: { role: 'viewer' as const, allowedCommands: ['listApps'] },
+      siteAccess: { allowedSites: ['notes'], maxRole: 'viewer' as const },
+    };
+    await store.open(thread, 'investigator', 'jo', automation);
     const reopened = await store.open(thread, 'investigator', 'jo');
     expect(reopened).toMatchObject({
       automationId: 'weekly-notes',
+      automationSlug: 'weekly-notes',
+      automationOrigin: automation,
       profile: 'investigator',
       person: 'jo',
       topic: { title: 'Weekly notes' },

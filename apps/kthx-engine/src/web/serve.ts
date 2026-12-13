@@ -3,7 +3,10 @@ import { createAdapterRegistry } from '../adapters/registry.ts';
 import type { EnrolmentDeps } from '../auth/enrol.ts';
 import { authenticateRequest, type GatewayDeps } from '../auth/gateway.ts';
 import { bindInstallationOwner } from '../auth/owner.ts';
-import { OidcProxyVerifier } from '../auth/proxy.ts';
+import {
+  authenticateAgentProxyRequest,
+  OidcProxyVerifier,
+} from '../auth/proxy.ts';
 import { resolveAgentToken } from '../auth/session.ts';
 import { type Principal, systemClock } from '../commands/types.ts';
 import { engineEnvVar, readEnv } from '../config/env.ts';
@@ -28,6 +31,7 @@ export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
 export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
 export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
 export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
+export const AGENT_SUBJECTS_VAR = engineEnvVar('KTHX_ENGINE_AGENT_SUBJECTS');
 export const TAILNET_HOSTNAME_VAR = engineEnvVar(
   'KTHX_ENGINE_TAILNET_HOSTNAME',
 );
@@ -149,6 +153,18 @@ export async function start(
   const proxySubject =
     readEnv(Bun.env, PROXY_SUBJECT_VAR)?.trim() ||
     'system:serviceaccount:kthx-engine:kthx-proxy';
+  const agentSubjects = (readEnv(Bun.env, AGENT_SUBJECTS_VAR) ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const agentProxy =
+    proxyIssuer && agentSubjects.length > 0
+      ? new OidcProxyVerifier({
+          issuer: proxyIssuer,
+          audience: proxyAudience,
+          subject: agentSubjects,
+        })
+      : null;
 
   const ownerLogin = readEnv(Bun.env, OWNER_LOGIN_VAR)?.trim().toLowerCase();
   const tailnetHost = readEnv(Bun.env, TAILNET_HOSTNAME_VAR)?.trim() || null;
@@ -223,6 +239,11 @@ export async function start(
     { db, current: installationNow },
     {
       authenticate: async (request) => {
+        const proxied = await authenticateAgentProxyRequest(
+          request,
+          agentProxy,
+        );
+        if (proxied !== null) return proxied;
         const principal = await resolveAgentToken(request, auth);
         return principal === null
           ? { kind: 'anonymous' as const }

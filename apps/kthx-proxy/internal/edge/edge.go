@@ -22,6 +22,23 @@ const (
 	visibilityKey     = "kthx-visibility"
 )
 
+var strippedEdgeHeaders = []string{
+	"X-Kthx-Proxy-Auth",
+	"X-Kthx-Owner-Login",
+	"X-Kthx-Person-Id",
+	"X-Kthx-Person-Name",
+	"X-Kthx-Person-Login",
+	"X-Kthx-Role",
+	"X-Kthx-Principal-Kind",
+	"X-Kthx-Created-By",
+}
+
+func stripEdgeHeaders(header http.Header) {
+	for _, h := range strippedEdgeHeaders {
+		header.Del(h)
+	}
+}
+
 type Config struct {
 	Zone          string
 	SitesBucket   string
@@ -82,6 +99,7 @@ func NewHandler(cfg Config) *Handler {
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(cfg.KthxUpstream)
+			stripEdgeHeaders(pr.Out.Header)
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			if cf := pr.In.Header.Get("CF-Connecting-IP"); cf != "" {
@@ -95,6 +113,7 @@ func NewHandler(cfg Config) *Handler {
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(cfg.KthxUpstream)
+			stripEdgeHeaders(pr.Out.Header)
 			pr.Out.Host = cfg.KthxUpstream.Host
 			pr.Out.Header.Del("CF-Connecting-IP")
 			pr.Out.Header.Del("X-Forwarded-For")
@@ -151,9 +170,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if marker.visibility == "household" {
-		if _, authed := VerifyHouseholdCookie(r, site, h.cfg.MeKey, h.cfg.MePreviousKey, h.cfg.Now()); !authed {
-			writeHouseholdDenied(w)
+	if marker.visibility == "household" || marker.visibility == "private" {
+		hasBearer := strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Authorization"))), "bearer kthx_st_")
+		person, authed := VerifyHouseholdCookie(r, site, h.cfg.MeKey, h.cfg.MePreviousKey, h.cfg.Now())
+		if !authed && !(marker.visibility == "private" && hasBearer) {
+			if marker.visibility == "private" {
+				writePrivateDenied(w)
+			} else {
+				writeHouseholdDenied(w)
+			}
+			return
+		}
+		if marker.visibility == "private" && authed && person.Login == "" && !hasBearer {
+			writePrivateDenied(w)
 			return
 		}
 		clean := cleanSitePath(reqPath)
@@ -266,6 +295,8 @@ func parseVisibility(raw string) string {
 		return "unlisted"
 	case "household":
 		return "household"
+	case "private":
+		return "private"
 	default:
 		return "public"
 	}
@@ -399,4 +430,12 @@ func writeHouseholdDenied(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusUnauthorized)
 	_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Household site | kthx</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif\"><main style=\"text-align:center;padding:2rem\"><h1>Household site</h1><p>Open this site from the kthx console.</p></main></body>"))
+}
+
+func writePrivateDenied(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Private site | kthx</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif\"><main style=\"text-align:center;padding:2rem\"><h1>Private site</h1><p>Open this site from the kthx console with an active grant.</p></main></body>"))
 }

@@ -513,12 +513,16 @@ describe('the manifest', () => {
     expect(checkout.SWITCHBOARD_URL).toBeUndefined();
     expect(checkout.SWITCHBOARD_RING_TOKEN).toBeUndefined();
     const harness = envOf(pod.containers[0]);
-    expect(harness.GIT_CONFIG_COUNT.value).toBe('3');
+    expect(harness.GIT_CONFIG_COUNT.value).toBe('4');
     expect(harness.GIT_CONFIG_KEY_1.value).toBe(
       'credential.https://github.com.helper',
     );
     expect(harness.GIT_CONFIG_VALUE_1.value).toBe('');
     expect(harness.GIT_CONFIG_KEY_2.value).toBe(
+      'credential.https://github.com.useHttpPath',
+    );
+    expect(harness.GIT_CONFIG_VALUE_2.value).toBe('true');
+    expect(harness.GIT_CONFIG_KEY_3.value).toBe(
       'credential.https://github.com.helper',
     );
   });
@@ -661,6 +665,23 @@ describe('the manifest', () => {
       }
     });
 
+    test('with apiUrl configured, omits gcp mount and sets KTHX_API_URL', () => {
+      const pod = manifestFor(OPERATOR, {
+        ...KTHX,
+        apiUrl: 'http://kthx-sites.kthx-sites.svc.cluster.local',
+      });
+      expect(pod.serviceAccountName).toBeUndefined();
+      expect(pod.volumes.map((v: Json) => v.name)).toEqual([
+        'home',
+        'workspace',
+      ]);
+      const env = envOf(pod.containers[0]);
+      expect(env.KTHX_API_URL.value).toBe(
+        'http://kthx-sites.kthx-sites.svc.cluster.local',
+      );
+      expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
+    });
+
     test('with no audience configured, the grant adds none of it', () => {
       const pod = manifestFor(OPERATOR, { origin: KTHX.origin, gcp: null });
       expect(pod.serviceAccountName).toBeUndefined();
@@ -728,8 +749,9 @@ describe('the manifest', () => {
 
     const read = new Set<string>();
     for (const [, name] of wrapper.matchAll(/\$\{?((?:MATE|OP)_[A-Z_]+)/g)) {
-      if (name) read.add(name);
+      if (name && name !== 'MATE_HANDS_SOCKET') read.add(name);
     }
+    expect(wrapper).toContain('MATE_HANDS_SOCKET');
     expect(read.size).toBeGreaterThan(0);
     for (const name of read) expect(env[name]).toBeDefined();
 
@@ -1027,6 +1049,8 @@ describe('profiles', () => {
       'GIT_CONFIG_VALUE_1',
       'GIT_CONFIG_KEY_2',
       'GIT_CONFIG_VALUE_2',
+      'GIT_CONFIG_KEY_3',
+      'GIT_CONFIG_VALUE_3',
       'GIT_TERMINAL_PROMPT',
       'MATE_GITHUB_TOKEN_FILE',
       'KUBECONFIG',

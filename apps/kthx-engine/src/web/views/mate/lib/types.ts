@@ -1,13 +1,72 @@
+export type GithubPreset =
+  | 'read'
+  | 'triage'
+  | 'contribute'
+  | 'maintain'
+  | 'custom';
+
+export type PermissionLevel = 'read' | 'write' | 'admin';
+
+export type GithubRepoPolicyEntry = {
+  repo: string;
+  preset: GithubPreset;
+  permissions?: Record<string, PermissionLevel>;
+};
+
+export type GithubPolicy = {
+  mode: 'none' | 'selected';
+  repos: GithubRepoPolicyEntry[];
+};
+
+export type SiteGrantRole = 'viewer' | 'editor' | 'admin';
+
+export type SiteAccessPolicy = {
+  allowedSites?: string[] | null;
+  maxRole?: SiteGrantRole;
+};
+
+export type EngineAccessPolicy = {
+  role: 'none' | 'viewer' | 'deployer' | 'admin';
+  allowedApps?: string[] | null;
+  allowedCommands?: string[] | null;
+};
+
+export type DiscoveredRepository = {
+  fullName: string;
+  owner: string;
+  name: string;
+  installationId: number;
+  private: boolean;
+  defaultBranch: string;
+};
+
+export type SiteGrant = {
+  site: string;
+  subject: string;
+  role: SiteGrantRole;
+  grantedBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type AutomationInput = {
   title: string;
+  slug?: string;
   prompt: string;
   profile: string;
   model?: string | null;
   enabled: boolean;
   schedule: { time: string; timezone: string; weekday: number | null };
+  githubPolicy?: GithubPolicy;
+  siteAccess?: SiteAccessPolicy;
+  enginePolicy?: EngineAccessPolicy;
 };
 
-export type ScheduledAutomation = AutomationInput & { id: string };
+export type ScheduledAutomation = AutomationInput & {
+  id: string;
+  slug?: string;
+  identityEmail?: string;
+};
 
 export type AutomationCatalogue = {
   automations: ScheduledAutomation[];
@@ -17,7 +76,11 @@ export type AutomationCatalogue = {
 
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
 
-export type ArtifactVisibility = 'household' | 'unlisted' | 'public';
+export type ArtifactVisibility =
+  | 'private'
+  | 'household'
+  | 'unlisted'
+  | 'public';
 
 export type Artifact = {
   site: string;
@@ -171,11 +234,15 @@ export type AgentDefinition = {
   skills: string[] | null;
   repositories: { name: string; access: 'read' | 'read-write' }[];
   setup: string;
+  githubPolicy?: GithubPolicy;
+  siteAccess?: SiteAccessPolicy;
+  enginePolicy?: EngineAccessPolicy;
 };
 
 export type AgentCatalogue = {
   agents: {
     id: string;
+    identityEmail?: string;
     mode: string;
     builtIn: boolean;
     definition: AgentDefinition;

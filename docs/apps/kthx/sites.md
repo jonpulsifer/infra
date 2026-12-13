@@ -8,7 +8,7 @@ A quick site is a directory that [kthx](../kthx.md) serves at `https://<name>.kt
 
 ## Use it
 
-Deploy with Application Default Credentials that may write the bucket:
+Deploy with the `kthx` API using a short-lived broker token (`MATE_HANDS_SOCKET`) or scoped site token (`KTHX_TOKEN` against `KTHX_API_URL`), or with Application Default Credentials that write the bucket:
 
 ```bash
 bun add -g https://kthx.dev/cli/kthx.tgz
@@ -17,11 +17,11 @@ kthx init my-site     # claims a random name; --name <name> picks one
 kthx deploy my-site   # syncs the directory to the site's folder
 ```
 
-`kthx init` claims the name with a marker, `<name>/.kthx`, that names the credentials' email as the owner. Deploying over someone else's site asks first, and with no terminal needs `--force`. `kthx rm` frees the name.
+`kthx init` claims the name with a marker, `<name>/.kthx`, and creates an initial `admin` grant in `site_grants` for the creator. When deploying over the API (`/api/cli/sites*`), `apps/kthx/server/grants.ts` enforces at least `editor` access for deploys and `admin` access for deletes, grants, and site token management. In legacy bucket mode, deploying over someone else's site asks first, and with no terminal needs `--force`. `kthx rm` frees the name.
 
-A site's marker also carries its owner, and a deploy by someone else overwrites it. An admin moves a site to another login without redeploying: Crew's `site_set_owner` takes a site and an owner, and leaves the files and visibility alone. `site_list` with scope `all` shows every site with its owner.
+A site's marker carries its creator, and `site_grants` stores `viewer`, `editor`, and `admin` roles per `(site, subject)`, where a subject is a person login or a Crew agent principal (`<agent>-agent@kthx.dev` or `automation-<slug>-agent@kthx.dev`). An operator or site admin manages grants and scoped `kthx_st_*` site tokens in the Console quick-sites panel (`apps/kthx-engine/src/web/views/sites/site.tsx`) or Crew's `site_grant_*` tools, and moves a site without redeploying via `site_set_owner`. `site_list` with scope `all` shows every site alongside its owner and caller access. Global admin bypass does not apply to callers carrying `x-kthx-principal-kind: agent`.
 
-In the Crew workbench, choose `household` for registered people, `unlisted` for anyone with the URL, or `public` to include the site in the public directory. Both internet options use the same site URL. On a household site, `kthx.me.person` identifies the person after the SDK loads their session.
+In the Crew workbench or quick-sites console, choose `private` for ACL-only access, `household` for registered people, `unlisted` for anyone with the URL, or `public` to include the site in the public directory. `private` sites store assets under the private depot prefix and require an explicit `site_grants` entry. Both internet options (`unlisted` and `public`) use the same site URL. On a `household` or `private` site, `kthx.me.person` identifies the person after the SDK loads their session.
 
 The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.dev/skill.md` has every quota.
 
@@ -36,7 +36,7 @@ The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.d
 
 ## Limits
 
-- Ownership is a courtesy: anyone who may write the bucket may change any site.
+- In legacy direct-bucket mode, anyone who may write the bucket may change any site object; sandbox agents use `KTHX_API_URL` and `MATE_HANDS_SOCKET` so sandboxes do not hold bucket write credentials.
 - The edge caches the site marker briefly. A workbench preview bypasses that cache.
 - A deploy is not atomic. HTML goes last, but a visitor can see a mix while it runs.
 - There is no rollback. The bucket keeps three noncurrent versions of each object for 30 days: [Restore a site](../../runbooks/restore-a-site.md).
@@ -45,7 +45,7 @@ The SDK at `/api/sdk.js` wraps these paths as `window.kthx`, and `https://kthx.d
 
 ## How it works
 
-Cloudflare sends `*.kthx.dev` through the kthx Apps tunnel to the `kthx-apps` Gateway ([kthx](../kthx.md#how-it-works)). The unprivileged `kthx-proxy --mode=edge` process reads files through the Google Cloud Storage API. It forwards the model endpoint, WebSocket rooms and file API to the kthx server.
+Cloudflare sends `*.kthx.dev` through the kthx Apps tunnel to the `kthx-apps` Gateway ([kthx](../kthx.md#how-it-works)). The unprivileged `kthx-proxy --mode=edge` process resolves access (`public`, `unlisted`, `household`, or `private` ACL via `site_grants`) and reads files from the Google Cloud Storage API (routing `private` sites from the private depot prefix). It forwards the model endpoint, WebSocket rooms and file API to the kthx server.
 
 `kthx deploy` uploads the files whose CRC-32C differs, deletes the rest, and rewrites the marker only if its generation is the one it read, so a racing deploy fails.
 

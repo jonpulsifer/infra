@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import type { Principal } from '../../../commands/types.ts';
 import { isAdminPrincipal } from '../../role.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
@@ -13,6 +12,7 @@ import {
   Eyebrow,
 } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
+import { parseGfm } from '../../ui/parse-gfm.ts';
 import { Tabs } from '../../ui/tabs.tsx';
 import { AgentsTab } from './agents.tsx';
 import {
@@ -1794,7 +1794,7 @@ function ControlsTab({
               className="rounded-sm border border-border bg-secondary/30 p-3 text-sm"
             >
               <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
+                remarkPlugins={[parseGfm]}
                 skipHtml
                 disallowedElements={['img']}
               >

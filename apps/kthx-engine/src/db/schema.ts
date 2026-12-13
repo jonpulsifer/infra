@@ -528,6 +528,11 @@ export const sessions = pgTable(
       .$type<'browser' | 'agent'>()
       .notNull()
       .default('browser'),
+    role: text('role').$type<
+      'admin' | 'member' | 'deployer' | 'viewer' | 'none'
+    >(),
+    allowedApps: jsonbDocument('allowed_apps').$type<string[] | null>(),
+    allowedCommands: jsonbDocument('allowed_commands').$type<string[] | null>(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

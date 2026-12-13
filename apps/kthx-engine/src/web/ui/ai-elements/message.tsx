@@ -5,7 +5,6 @@ import {
   type ReactNode,
 } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Bubble, BubbleContent } from '../bubble.tsx';
 import { Button } from '../button.tsx';
 import {
@@ -14,6 +13,7 @@ import {
   MessageHeader as BaseMessageHeader,
   MessageFooter,
 } from '../message.tsx';
+import { parseGfm } from '../parse-gfm.ts';
 import {
   Tooltip,
   TooltipContent,
@@ -185,7 +185,7 @@ export function MessageResponse({
       )}
     >
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[parseGfm]}
         skipHtml
         components={{
           img: ({ alt }: { alt?: string }): ReactNode => (

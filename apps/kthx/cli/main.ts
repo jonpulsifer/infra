@@ -21,6 +21,11 @@ import {
 } from '../server/bucket.ts';
 import { nameProblem } from '../server/names.ts';
 import { type Credentials, loadCredentials } from './adc.ts';
+import {
+  type BrokeredCliAuth,
+  cliApiEnabled,
+  resolveCliApiAuth,
+} from './broker.ts';
 import { KthxError, refusal } from './error.ts';
 import { collect } from './files.ts';
 import { banner, faint, link, rainbow, tint } from './paint.ts';
@@ -115,6 +120,26 @@ function nameOf(dir: string): string {
     );
   }
   return name;
+}
+
+async function cliApi<T>(
+  auth: BrokeredCliAuth,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('authorization', `Bearer ${auth.token}`);
+  if (init.body !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  const response = await fetch(`${auth.apiUrl}${path}`, {
+    ...init,
+    headers,
+  }).catch((cause: Error) => {
+    throw new KthxError('UNREACHABLE', `${auth.apiUrl}: ${cause.message}`);
+  });
+  if (!response.ok) throw await refusal(response);
+  return (await response.json().catch(() => ({}))) as T;
 }
 
 async function api<T>(
@@ -263,20 +288,102 @@ function overrule(
   }
 }
 
+async function cliClaimName(
+  dir: string,
+  chosen: string | undefined,
+  writeDir: string,
+): Promise<string> {
+  const already = named(dir);
+  if (already !== undefined) {
+    if (chosen !== undefined && chosen !== already) {
+      throw new KthxError(
+        'NAMED',
+        `kthx.json already names ${already}; remove it to claim ${chosen}`,
+      );
+    }
+    const auth = await resolveCliApiAuth({ site: already, role: 'admin' });
+    if (auth === null) {
+      throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+    }
+    await cliApi<{ name: string }>(auth, '/api/cli/sites', {
+      method: 'POST',
+      body: JSON.stringify({ name: already, files: [] }),
+    }).catch(async (error: unknown) => {
+      if (error instanceof KthxError && error.code === 'TAKEN') {
+        const existing = await cliApi<{ role?: string; owner?: string }>(
+          auth,
+          `/api/cli/sites/${encodeURIComponent(already)}`,
+        ).catch(() => null);
+        if (existing?.role === 'admin') return { name: already };
+        throw new KthxError(
+          'TAKEN',
+          `${already} is owned by ${existing?.owner || 'someone else'}`,
+        );
+      }
+      throw error;
+    });
+    return already;
+  }
+  if (chosen !== undefined) {
+    const problem = nameProblem(chosen);
+    if (problem !== null) {
+      throw new KthxError(problem, `${chosen} is not a name a site can have`);
+    }
+    const auth = await resolveCliApiAuth({ site: chosen, role: 'admin' });
+    if (auth === null) {
+      throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+    }
+    await cliApi<{ name: string }>(auth, '/api/cli/sites', {
+      method: 'POST',
+      body: JSON.stringify({ name: chosen, files: [] }),
+    }).catch(async (error: unknown) => {
+      if (error instanceof KthxError && error.code === 'TAKEN') {
+        const existing = await cliApi<{ role?: string; owner?: string }>(
+          auth,
+          `/api/cli/sites/${encodeURIComponent(chosen)}`,
+        ).catch(() => null);
+        if (existing?.role === 'admin') return { name: chosen };
+        throw new KthxError(
+          'TAKEN',
+          `${chosen} is owned by ${existing?.owner || 'someone else'}`,
+        );
+      }
+      throw error;
+    });
+    write(writeDir, chosen);
+    return chosen;
+  }
+  const auth = await resolveCliApiAuth({ role: 'admin' });
+  if (auth === null) {
+    throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+  }
+  const created = await cliApi<{ name: string }>(auth, '/api/cli/sites', {
+    method: 'POST',
+    body: JSON.stringify({ files: [] }),
+  });
+  write(writeDir, created.name);
+  return created.name;
+}
+
 export async function init(
   dir = '.',
   options: { name?: string } = {},
 ): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const empty = readdirSync(dir).length === 0;
-  const me = await credentials().email();
-  const name = await nameFor(dir, options.name, dir, me);
-  const marker = await claim(bucket(), name, me);
-  if (marker.owner !== me) {
-    throw new KthxError(
-      'TAKEN',
-      `${name} is owned by ${marker.owner || 'nobody'} (last deploy ${when(marker.deployed)})`,
-    );
+  let name: string;
+  if (cliApiEnabled()) {
+    name = await cliClaimName(dir, options.name, dir);
+  } else {
+    const me = await credentials().email();
+    name = await nameFor(dir, options.name, dir, me);
+    const marker = await claim(bucket(), name, me);
+    if (marker.owner !== me) {
+      throw new KthxError(
+        'TAKEN',
+        `${name} is owned by ${marker.owner || 'nobody'} (last deploy ${when(marker.deployed)})`,
+      );
+    }
   }
   const kept = !empty && existsSync(join(dir, 'SKILL.md'));
   if (!kept) writeFileSync(join(dir, 'SKILL.md'), await skill());
@@ -302,8 +409,127 @@ export async function deploy(
   io: Io = terminal,
 ): Promise<Deployed> {
   const started = Date.now();
-  named(dir);
+  const existingName = named(dir);
   const files = collect(dir);
+  if (cliApiEnabled()) {
+    if (
+      existingName !== undefined &&
+      options.name !== undefined &&
+      options.name !== existingName
+    ) {
+      throw new KthxError(
+        'NAMED',
+        `kthx.json already names ${existingName}; remove it to claim ${options.name}`,
+      );
+    }
+    const requestedName = existingName ?? options.name;
+    if (requestedName !== undefined) {
+      const problem = nameProblem(requestedName);
+      if (problem !== null) {
+        throw new KthxError(
+          problem,
+          `${requestedName} is not a name a site can have`,
+        );
+      }
+    }
+    const encoded = files.map((file) => ({
+      path: file.path,
+      content: Buffer.from(file.bytes).toString('base64'),
+      encoding: 'base64' as const,
+    }));
+    let result: {
+      name: string;
+      url: string;
+      uploaded: string[];
+      unchanged: number;
+      deleted: string[];
+    };
+    if (requestedName !== undefined) {
+      const auth = await resolveCliApiAuth({
+        site: requestedName,
+        role: 'editor',
+      });
+      if (auth === null) {
+        throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+      }
+      try {
+        const updated = await cliApi<{
+          name: string;
+          url: string;
+          uploaded: string[];
+          deleted: string[];
+        }>(auth, `/api/cli/sites/${encodeURIComponent(requestedName)}/files`, {
+          method: 'PUT',
+          body: JSON.stringify({ files: encoded, deleteMissing: true }),
+        });
+        if (existingName === undefined) write('.', updated.name);
+        result = {
+          name: updated.name,
+          url: updated.url,
+          uploaded: updated.uploaded,
+          unchanged: Math.max(0, files.length - updated.uploaded.length),
+          deleted: updated.deleted,
+        };
+      } catch (error) {
+        if (!(error instanceof KthxError && error.code === 'NOT_FOUND')) {
+          throw error;
+        }
+        const adminAuth = await resolveCliApiAuth({
+          site: requestedName,
+          role: 'admin',
+        });
+        if (adminAuth === null) {
+          throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+        }
+        const created = await cliApi<{ name: string; url: string }>(
+          adminAuth,
+          '/api/cli/sites',
+          {
+            method: 'POST',
+            body: JSON.stringify({ name: requestedName, files: encoded }),
+          },
+        );
+        if (existingName === undefined) write('.', created.name);
+        result = {
+          name: created.name,
+          url: created.url,
+          uploaded: files.map((file) => file.path),
+          unchanged: 0,
+          deleted: [],
+        };
+      }
+    } else {
+      const adminAuth = await resolveCliApiAuth({ role: 'admin' });
+      if (adminAuth === null) {
+        throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+      }
+      const created = await cliApi<{ name: string; url: string }>(
+        adminAuth,
+        '/api/cli/sites',
+        {
+          method: 'POST',
+          body: JSON.stringify({ files: encoded }),
+        },
+      );
+      write('.', created.name);
+      result = {
+        name: created.name,
+        url: created.url,
+        uploaded: files.map((file) => file.path),
+        unchanged: 0,
+        deleted: [],
+      };
+    }
+    const size = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+    console.log(
+      `  ${files.length} files · ${kb(size)} · ${result.uploaded.length} uploaded, ${result.unchanged} unchanged, ${result.deleted.length} deleted`,
+    );
+    console.log(
+      `  ${tint('→', 0.9)} ${link(result.url)}  ${faint(`(${((Date.now() - started) / 1000).toFixed(1)}s)`)}`,
+    );
+    return result;
+  }
+
   const me = await credentials().email();
   const name = await nameFor(dir, options.name, '.', me);
   const target = bucket();
@@ -342,6 +568,25 @@ interface Listed {
   readonly deployed: string | null;
 }
 
+function printUsage(
+  usageMap: Record<string, number>,
+  quotasMap: Record<string, number>,
+): void {
+  for (const [what, used, limit] of [
+    ['db', usageMap.db_bytes, quotasMap.db_bytes],
+    ['files', usageMap.files_bytes, quotasMap.files_bytes],
+  ] as const) {
+    if (used === undefined || limit === undefined) continue;
+    console.log(`  ${what.padEnd(6)} ${kb(used)} of ${kb(limit)}`);
+  }
+  const { ai_requests_today, ai_tokens_today } = usageMap;
+  if (ai_requests_today !== undefined && ai_tokens_today !== undefined) {
+    console.log(
+      `  ai     ${ai_requests_today} of ${quotasMap.ai_requests_day} requests, ${ai_tokens_today} of ${quotasMap.ai_tokens_day} tokens today`,
+    );
+  }
+}
+
 export async function ls(
   dir = '.',
   options: { all?: boolean } = {},
@@ -351,6 +596,63 @@ export async function ls(
     return undefined;
   }
   const name = named(dir);
+  if (cliApiEnabled()) {
+    if (name === undefined) {
+      const auth = await resolveCliApiAuth({ role: 'viewer' });
+      if (auth === null) {
+        throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+      }
+      const listed = await cliApi<{
+        subject: string;
+        items: Array<{
+          name: string;
+          url: string;
+          deployed: string | null;
+          role: string;
+        }>;
+      }>(auth, '/api/cli/sites');
+      if (listed.items.length === 0) {
+        console.log(`  ${listed.subject} has no accessible sites`);
+        return undefined;
+      }
+      for (const item of listed.items) {
+        console.log(
+          `  ${item.name.padEnd(24)} ${link(item.url)}  ${item.role}  ${when(item.deployed)}`,
+        );
+      }
+      return undefined;
+    }
+    const auth = await resolveCliApiAuth({ site: name, role: 'viewer' });
+    if (auth === null) {
+      throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+    }
+    const site = await cliApi<{
+      name: string;
+      url: string;
+      owner: string;
+      visibility: Marker['visibility'];
+      deployed: string | null;
+      role: string;
+      usage?: Record<string, number>;
+      quotas?: Record<string, number>;
+    }>(auth, `/api/cli/sites/${encodeURIComponent(name)}`);
+    console.log(`  ${rainbow(site.name)}  ${link(site.url)}`);
+    console.log(
+      `  owned by ${site.owner || 'nobody'} · visibility ${site.visibility} · role ${site.role} · last deploy ${when(site.deployed)}`,
+    );
+    if (site.usage && site.quotas) {
+      printUsage(site.usage, site.quotas);
+    }
+    return {
+      name: site.name,
+      owner: site.owner,
+      deployed: site.deployed,
+      written: site.deployed,
+      generation: '0',
+      visibility: site.visibility,
+    };
+  }
+
   if (name === undefined) {
     await listMySites();
     return undefined;
@@ -378,19 +680,7 @@ async function usage(name: string): Promise<void> {
     )
     .catch(() => null);
   if (found === null) return;
-  for (const [what, used, limit] of [
-    ['db', found.usage.db_bytes, found.quotas.db_bytes],
-    ['files', found.usage.files_bytes, found.quotas.files_bytes],
-  ] as const) {
-    if (used === undefined || limit === undefined) continue;
-    console.log(`  ${what.padEnd(6)} ${kb(used)} of ${kb(limit)}`);
-  }
-  const { ai_requests_today, ai_tokens_today } = found.usage;
-  if (ai_requests_today !== undefined && ai_tokens_today !== undefined) {
-    console.log(
-      `  ai     ${ai_requests_today} of ${found.quotas.ai_requests_day} requests, ${ai_tokens_today} of ${found.quotas.ai_tokens_day} tokens today`,
-    );
-  }
+  printUsage(found.usage, found.quotas);
 }
 
 async function listMySites(): Promise<void> {
@@ -432,6 +722,23 @@ export async function rm(
   io: Io = terminal,
 ): Promise<void> {
   const name = nameOf(dir);
+  if (cliApiEnabled()) {
+    const typed = io.ask(`  type ${name} to delete it, and everything in it: `);
+    if (typed?.trim() !== name) {
+      console.log('  nothing deleted');
+      return;
+    }
+    const auth = await resolveCliApiAuth({ site: name, role: 'admin' });
+    if (auth === null) {
+      throw new KthxError('UNAUTHENTICATED', 'no CLI API token available');
+    }
+    await cliApi(auth, `/api/cli/sites/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    });
+    console.log(`  ${name} is gone, and the name is free`);
+    return;
+  }
+
   const target = bucket();
   const marker = await readMarker(target, name);
   if (marker === null) {
@@ -491,7 +798,22 @@ export async function nuke(
 }
 
 export async function openSite(dir = '.'): Promise<string> {
-  const url = await siteUrl(nameOf(dir));
+  const name = nameOf(dir);
+  let url: string;
+  if (cliApiEnabled()) {
+    const auth = await resolveCliApiAuth({ site: name, role: 'viewer' });
+    if (auth === null) {
+      url = await siteUrl(name);
+    } else {
+      const site = await cliApi<{ url?: string }>(
+        auth,
+        `/api/cli/sites/${encodeURIComponent(name)}`,
+      ).catch(() => null);
+      url = site?.url || (await siteUrl(name));
+    }
+  } else {
+    url = await siteUrl(name);
+  }
   console.log(`  ${link(url)}`);
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
   try {

@@ -486,6 +486,29 @@ describe('config from the environment', () => {
     });
 
     expect(
+      halves({
+        ...minimal,
+        MATE_KTHX_API_URL: ' https://kthx.example.test/// ',
+      }).cli,
+    ).toEqual({
+      origin: null,
+      apiUrl: 'https://kthx.example.test',
+      gcp: null,
+    });
+
+    expect(
+      halves({
+        ...minimal,
+        MATE_KTHX_ORIGIN: 'https://kthx.example.test',
+        MATE_KTHX_INTERNAL_URL: 'http://kthx.kthx.svc.cluster.local:8080',
+      }).cli,
+    ).toEqual({
+      origin: 'https://kthx.example.test',
+      apiUrl: 'https://kthx.example.test',
+      gcp: null,
+    });
+
+    expect(
       halves({ ...minimal, MATE_KTHX_GCP_AUDIENCE: ' //iam/pool/provider ' })
         .cli.gcp,
     ).toEqual({
@@ -521,6 +544,9 @@ describe('config from the environment', () => {
       expect(() =>
         readSandboxConfig({ ...minimal, MATE_KTHX_ORIGIN: bad }),
       ).toThrow('MATE_KTHX_ORIGIN must be an http(s) URL');
+      expect(() =>
+        readSandboxConfig({ ...minimal, MATE_KTHX_API_URL: bad }),
+      ).toThrow('MATE_KTHX_API_URL must be an http(s) URL');
       expect(() => readConfig({ ...minimal, MATE_KTHX_MCP_URL: bad })).toThrow(
         'MATE_KTHX_MCP_URL must be an http(s) URL',
       );

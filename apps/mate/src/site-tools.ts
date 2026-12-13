@@ -6,7 +6,11 @@ import type { SQL } from 'bun';
 import { Type } from 'typebox';
 import { type Clock, systemClock } from './clock.ts';
 
-export type ArtifactVisibility = 'household' | 'unlisted' | 'public';
+export type ArtifactVisibility =
+  | 'private'
+  | 'household'
+  | 'unlisted'
+  | 'public';
 
 export const SITE_TOOLS = [
   'site_create',
@@ -84,7 +88,7 @@ interface ArtifactRow {
 }
 
 function asVisibility(raw: string | null | undefined): ArtifactVisibility {
-  if (raw === 'household' || raw === 'public') return raw;
+  if (raw === 'private' || raw === 'household' || raw === 'public') return raw;
   return 'unlisted';
 }
 
@@ -334,6 +338,27 @@ export interface SiteFilePayload {
 export interface CallerIdentity {
   readonly ownerLogin: string;
   readonly role: 'admin' | 'member';
+  readonly principalKind?: 'human' | 'agent';
+  readonly createdBy?: string | null;
+}
+
+export type SiteGrantRole = 'viewer' | 'editor' | 'admin';
+
+export interface SiteGrantRecord {
+  readonly site: string;
+  readonly subject: string;
+  readonly role: SiteGrantRole;
+  readonly grantedBy: string;
+  readonly createdAt: string;
+}
+
+export interface IssuedSiteToken {
+  readonly id: string;
+  readonly token: string;
+  readonly subject: string;
+  readonly allowedSites: readonly string[] | null;
+  readonly maxRole: SiteGrantRole;
+  readonly expiresAt: string;
 }
 
 export interface KthxSitesClient {
@@ -404,7 +429,7 @@ export interface KthxSitesClient {
   deleteSite(caller: CallerIdentity, site: string): Promise<void>;
   listSites(
     caller: CallerIdentity,
-    scope: 'mine' | 'public' | 'all',
+    scope: 'mine' | 'accessible' | 'public' | 'all',
     after?: string,
   ): Promise<{
     next: string | null;
@@ -414,6 +439,7 @@ export interface KthxSitesClient {
       owner: string | null;
       deployed: string | null;
       visibility?: ArtifactVisibility;
+      role?: SiteGrantRole;
     }[];
   }>;
   queryDb(
@@ -428,6 +454,39 @@ export interface KthxSitesClient {
       count?: boolean;
     },
   ): Promise<unknown>;
+  mintToken?(
+    caller: CallerIdentity,
+    input: {
+      subject?: string;
+      allowedSites?: readonly string[] | null;
+      maxRole?: SiteGrantRole;
+      ttlSeconds?: number;
+    },
+  ): Promise<IssuedSiteToken>;
+  revokeToken?(
+    caller: CallerIdentity,
+    target: { id?: string; token?: string; subject?: string },
+  ): Promise<{ revoked: number }>;
+  listGrants?(
+    caller: CallerIdentity,
+    site: string,
+  ): Promise<{
+    site: string;
+    owner: string;
+    visibility: ArtifactVisibility;
+    items: SiteGrantRecord[];
+  }>;
+  upsertGrant?(
+    caller: CallerIdentity,
+    site: string,
+    subject: string,
+    role: SiteGrantRole,
+  ): Promise<{ grant: SiteGrantRecord }>;
+  deleteGrant?(
+    caller: CallerIdentity,
+    site: string,
+    subject: string,
+  ): Promise<void>;
 }
 
 export function createHttpKthxSitesClient(
@@ -453,6 +512,10 @@ export function createHttpKthxSitesClient(
         'x-kthx-proxy-auth': `Bearer ${token}`,
         'x-kthx-owner-login': caller.ownerLogin,
         'x-kthx-role': caller.role,
+        ...(caller.principalKind
+          ? { 'x-kthx-principal-kind': caller.principalKind }
+          : {}),
+        ...(caller.createdBy ? { 'x-kthx-created-by': caller.createdBy } : {}),
         ...(init.body !== undefined
           ? { 'content-type': 'application/json' }
           : {}),
@@ -518,6 +581,7 @@ export function createHttpKthxSitesClient(
     listSites: (caller, scope, after) => {
       const query = new URLSearchParams();
       if (scope === 'mine') query.set('owner', 'me');
+      if (scope === 'accessible') query.set('owner', 'accessible');
       if (scope === 'all') query.set('scope', 'all');
       if (after) query.set('after', after);
       return requestJson(
@@ -531,6 +595,34 @@ export function createHttpKthxSitesClient(
         `/api/internal/sites/${encodeURIComponent(site)}/db/query`,
         { method: 'POST', body: query },
       ),
+    mintToken: (caller, input) =>
+      requestJson(caller, '/api/internal/tokens', {
+        method: 'POST',
+        body: input,
+      }),
+    revokeToken: (caller, target) =>
+      requestJson(caller, '/api/internal/tokens', {
+        method: 'DELETE',
+        body: target,
+      }),
+    listGrants: (caller, site) =>
+      requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/grants`,
+      ),
+    upsertGrant: (caller, site, subject, role) =>
+      requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/grants`,
+        { method: 'PUT', body: { subject, role } },
+      ),
+    deleteGrant: async (caller, site, subject) => {
+      await requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/grants/${encodeURIComponent(subject)}`,
+        { method: 'DELETE' },
+      );
+    },
   };
 }
 
@@ -545,6 +637,7 @@ You can build and update live interactive web apps directly with \`site_create\`
 - Keep design self-contained in static HTML/CSS/JS; dark violet & acid pink/lime accents match the kthx console cleanly.`;
 
 const VisibilitySchema = Type.Union([
+  Type.Literal('private'),
   Type.Literal('household'),
   Type.Literal('unlisted'),
   Type.Literal('public'),
@@ -566,6 +659,8 @@ export interface ThreadSiteToolDeps {
   readonly threadKey: string;
   readonly ownerLogin: string;
   readonly isOperator: boolean;
+  readonly principalKind?: 'human' | 'agent';
+  readonly createdByHuman?: string | null;
   readonly publicZone: string;
   readonly client: KthxSitesClient;
   readonly artifacts: ArtifactStore;
@@ -575,15 +670,32 @@ export interface ThreadSiteToolDeps {
 export function siteToolsForThread(
   deps: ThreadSiteToolDeps,
 ): ToolRegistration[] {
+  const principalKind = deps.principalKind ?? 'human';
   const caller: CallerIdentity = {
     ownerLogin: deps.ownerLogin,
-    role: deps.isOperator ? 'admin' : 'member',
+    role: principalKind === 'human' && deps.isOperator ? 'admin' : 'member',
+    ...(deps.principalKind ? { principalKind: deps.principalKind } : {}),
+    ...(deps.createdByHuman ? { createdBy: deps.createdByHuman } : {}),
   };
 
   const siteUrlFor = (site: string) => `https://${site}.${deps.publicZone}`;
 
   const ensureThreadAccess = async (site: string): Promise<string | null> => {
-    if (deps.isOperator) return null;
+    if (deps.isOperator && principalKind === 'human') return null;
+    if (principalKind === 'agent' && deps.client.listGrants) {
+      const grants = await deps.client
+        .listGrants(caller, site)
+        .catch(() => null);
+      if (
+        grants &&
+        (grants.owner === caller.ownerLogin ||
+          grants.items.some(
+            (g) => g.subject === caller.ownerLogin && g.role !== 'viewer',
+          ))
+      ) {
+        return null;
+      }
+    }
     const bound = await deps.artifacts.get(deps.threadKey, site);
     if (!bound) {
       return `Site "${site}" is not bound to this thread. Non-operator turns can only modify artifacts created or bound in the active thread.`;
@@ -738,7 +850,7 @@ export function siteToolsForThread(
   const listTool: ToolRegistration = {
     name: 'site_list',
     description:
-      'List quick sites: those the caller owns, the public directory, or (for an admin) every site with its owner.',
+      'List quick sites: accessible/owned sites, the public directory, or (for an admin) every site with its owner.',
     parameters: Type.Object({
       after: Type.Optional(
         Type.String({
@@ -748,6 +860,7 @@ export function siteToolsForThread(
       scope: Type.Optional(
         Type.Union([
           Type.Literal('mine'),
+          Type.Literal('accessible'),
           Type.Literal('public'),
           Type.Literal('all'),
         ]),
@@ -756,12 +869,12 @@ export function siteToolsForThread(
     execute: async (params) => {
       try {
         const input = params as unknown as {
-          scope?: 'mine' | 'public' | 'all';
+          scope?: 'mine' | 'accessible' | 'public' | 'all';
           after?: string;
         };
         const res = await deps.client.listSites(
           caller,
-          input.scope ?? 'mine',
+          input.scope ?? (principalKind === 'agent' ? 'accessible' : 'mine'),
           input.after,
         );
         return said(JSON.stringify(res));
@@ -777,7 +890,7 @@ export function siteToolsForThread(
   const visibilityTool: ToolRegistration = {
     name: 'site_set_visibility',
     description:
-      'Change visibility of a kthx quick site (household | unlisted | public).',
+      'Change visibility of a kthx quick site (private | household | unlisted | public).',
     parameters: Type.Object({
       site: Type.String({ minLength: 1 }),
       visibility: VisibilitySchema,

@@ -10,7 +10,7 @@ export const getClusterUsage: Command<
 > = async ({ targetId }, context) => {
   if (
     context.principal.kind !== 'human' ||
-    context.principal.role === 'member'
+    (context.principal.role !== undefined && context.principal.role !== 'admin')
   ) {
     return failed('FORBIDDEN', 'Cluster metrics require an admin session.');
   }

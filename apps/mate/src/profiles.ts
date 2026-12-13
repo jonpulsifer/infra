@@ -1,6 +1,11 @@
 import type { ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai';
 import type { AgentWorkspace } from './agents.ts';
 import { ConfigError } from './config.ts';
+import type {
+  EngineAccessPolicy,
+  GithubPolicy,
+  SiteAccessPolicy,
+} from './github-policy.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
 import { WAKE_TOOL } from './wakes.ts';
@@ -75,6 +80,9 @@ export interface Profile {
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
   readonly workspace?: AgentWorkspace;
+  readonly githubPolicy?: GithubPolicy;
+  readonly siteAccess?: SiteAccessPolicy;
+  readonly enginePolicy?: EngineAccessPolicy;
   readonly mode: Mode;
   readonly preamble: (channel: string, options: PreambleOptions) => string;
   readonly ownerSections: readonly string[] | null;
