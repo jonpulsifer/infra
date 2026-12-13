@@ -1,5 +1,6 @@
 @import "tailwindcss" source("..");
 @import "tw-animate-css";
+@import "@wterm/dom/css";
 @import "shadcn/tailwind.css";
 
 @import "@fontsource-variable/dm-sans";

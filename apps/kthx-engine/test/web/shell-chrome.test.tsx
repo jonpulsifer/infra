@@ -572,7 +572,7 @@ function reactProps(node: FakeNode): Record<string, unknown> {
     : {};
 }
 
-test('finds attached pull requests in All sessions and opens Automations from the rail', async () => {
+test('finds attached pull requests in All sessions and opens Automations through Agents', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
   const root = createRoot(host as unknown as Element);
@@ -612,7 +612,10 @@ test('finds attached pull requests in All sessions and opens Automations from th
   globalThis.fetch = (async (input, init) => {
     switch (String(input)) {
       case '/api/mate/me':
-        return Response.json({ person: { id: 'member', admin } });
+        return Response.json({
+          person: { id: 'member', admin, superAdmin: admin },
+          canManageAgents: admin,
+        });
       case '/api/mate/threads?scope=web':
         return Response.json({
           threads: [
@@ -709,15 +712,30 @@ test('finds attached pull requests in All sessions and opens Automations from th
     );
     expect(navigated.at(-1)).toBe('/mate/old');
 
-    const automationLink = find('Automations')!;
-    expect(automationLink.tagName).toBe('A');
-    expect(automationLink.getAttribute('href')).toBe('/mate/automations');
-    click(automationLink, true);
+    expect(find('Automations')).toBeUndefined();
+    expect(find('Terminal')?.getAttribute('href')).toBe('/terminal');
+    expect(titleOf('/terminal')).toContain('Terminal');
+    expect(crumbsFor('/terminal').at(-1)?.label).toBe('Terminal');
+    const agents = find('Agents')!;
+    expect(agents.tagName).toBe('A');
+    expect(agents.getAttribute('href')).toBe('/settings/mate/agents');
+    click(agents, true);
     expect(navigated.at(-1)).toBe('/mate/old');
-    await act(async () => click(automationLink));
+    await act(async () => click(agents));
+    expect(navigated.at(-1)).toBe('/settings/mate/agents');
+    await act(async () => render('/settings/mate/agents'));
+    const automationTab = () =>
+      findNodes(
+        find('Agent surfaces')!,
+        (node) =>
+          node.getAttribute('role') === 'tab' &&
+          node.textContent === 'Automations',
+      )[0]!;
+    await act(async () => click(automationTab()));
     expect(navigated.at(-1)).toBe('/mate/automations');
     await act(async () => render('/mate/automations'));
-    expect(find('Automations')?.getAttribute('aria-current')).toBe('page');
+    expect(find('Agents')?.getAttribute('aria-current')).toBe('page');
+    expect(automationTab().getAttribute('aria-selected')).toBe('true');
     expect(titleOf('/mate/automations')).toContain('Automations');
     expect(crumbsFor('/mate/automations').at(-1)?.label).toBe('Automations');
     expect(host.textContent).toContain('Every Monday at 18:00 America/Halifax');
@@ -768,6 +786,8 @@ test('finds attached pull requests in All sessions and opens Automations from th
     const beforeMember = automationReads;
     await act(async () => render('/mate/automations', MEMBER));
     expect(find('Automations')).toBeUndefined();
+    expect(find('Terminal')).toBeUndefined();
+    expect(find('Agent surfaces')).toBeUndefined();
     expect(host.textContent).toContain('Crew admin access required');
     expect(automationReads).toBe(beforeMember);
 
@@ -777,6 +797,8 @@ test('finds attached pull requests in All sessions and opens Automations from th
     await act(async () => render('/mate/automations'));
     expect(find('Automations')).toBeUndefined();
     expect(find('Run Weekly summary now')).toBeUndefined();
+    expect(find('Terminal')).toBeUndefined();
+    expect(find('Agent surfaces')).toBeUndefined();
     expect(host.textContent).toContain('Crew admin access required');
   } finally {
     await act(async () => root.unmount());

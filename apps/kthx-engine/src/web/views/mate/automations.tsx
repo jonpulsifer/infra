@@ -7,6 +7,7 @@ import { Card, CardContent } from '../../ui/card.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
+import { Tabs } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { AutomationEditor } from './automation-editor.tsx';
 import { AgentMark } from './crew-studio.tsx';
@@ -24,6 +25,27 @@ import type { ScheduledAutomation, Thread } from './lib/types.ts';
 
 type Navigate = { readonly onNavigate: (path: string) => void };
 
+export function AgentSurfaces({
+  current,
+  onNavigate,
+}: Navigate & { current: 'roster' | 'automations' }) {
+  return (
+    <Tabs
+      label="Agent surfaces"
+      current={current}
+      items={[
+        { id: 'roster', label: 'Roster' },
+        { id: 'automations', label: 'Automations' },
+      ]}
+      onSelect={(id) =>
+        onNavigate(
+          id === 'roster' ? '/settings/mate/agents' : '/mate/automations',
+        )
+      }
+    />
+  );
+}
+
 export function AutomationsScreen({
   admin,
   editor,
@@ -34,11 +56,15 @@ export function AutomationsScreen({
   readonly editor?: string;
   readonly initialProfile?: string;
 }) {
+  const { me } = useSessionSnapshot();
   const { catalogue, error, load } = useAutomations(admin);
   return (
     <Page width="reading">
+      {admin && me?.canManageAgents && me.person.admin && (
+        <AgentSurfaces current="automations" onNavigate={onNavigate} />
+      )}
       <PageHeader
-        eyebrow="Crew"
+        eyebrow="Agents"
         title={
           !editor
             ? 'Automations'
