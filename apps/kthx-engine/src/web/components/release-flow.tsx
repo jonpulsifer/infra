@@ -177,15 +177,13 @@ export function ReleaseFlow({
               >
                 {icon ?? icons[label]}
               </span>
-              <span className="min-w-0">
+              <span className="flex min-w-0 flex-col-reverse">
+                <span className="text-xs text-muted-foreground">{label}</span>
                 <span
-                  className="block truncate text-[13px] font-medium"
+                  className="truncate text-[13px] font-medium"
                   title={value}
                 >
                   {value}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {label}
                 </span>
               </span>
             </>
