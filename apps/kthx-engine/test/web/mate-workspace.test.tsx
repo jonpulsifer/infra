@@ -924,9 +924,25 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
     );
     expect(host.textContent).toContain('Discord');
     expect(host.textContent).toContain('sb-discord-1');
+    const metricsLink = (node: typeof host): typeof host | null => {
+      if (node.getAttribute?.('title') === 'Open pod metrics in Grafana')
+        return node;
+      for (const child of node.childNodes) {
+        const match = metricsLink(child as typeof host);
+        if (match) return match;
+      }
+      return null;
+    };
+    expect(metricsLink(host)).toBeNull();
+    const workerMetricsUrl =
+      'https://grafana.example/d/pod?var-namespace=mate&var-pod=worker-2';
 
     await act(async () => {
-      sourceInstance?.emit('state', { busy: true, sandbox: 'sb-discord-2' });
+      sourceInstance?.emit('state', {
+        busy: true,
+        sandbox: 'sb-discord-2',
+        workerMetricsUrl,
+      });
       sourceInstance?.emit('working', {});
       sourceInstance?.emit('tool', {
         id: 't1',
@@ -940,6 +956,9 @@ test('streams Discord sessions over SSE with sandbox badge, allows stop, and pre
     });
 
     expect(host.textContent).toContain('sb-discord-2');
+    const link = metricsLink(host);
+    expect(link?.textContent).toBe('sb-discord-2');
+    expect(link?.getAttribute('href')).toBe(workerMetricsUrl);
     expect(host.textContent).toContain('Checking pods');
     expect(host.textContent).toContain('kubectl get pods');
 

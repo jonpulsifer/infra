@@ -1515,7 +1515,8 @@ describe('platform threads', () => {
       },
     });
     await r.rows.open(ref, 'operator', 'jo');
-    r.streams.setSandbox(key, 'sb-live-1');
+    const workerMetricsUrl = 'https://grafana.example/d/pod?var-pod=worker-1';
+    r.streams.setSandbox(key, 'sb-live-1', workerMetricsUrl);
     r.streams.working(key);
     r.streams.tool(key, { id: 'c1', title: '$ ls', state: 'in_progress' });
     r.streams.step(key, 'Model: openai-codex/gpt-6-sol');
@@ -1525,7 +1526,11 @@ describe('platform threads', () => {
     expect(res.status).toBe(200);
     const events = await readEvents(res, 5);
     expect(events).toEqual([
-      { id: null, event: 'state', data: { busy: false, sandbox: 'sb-live-1' } },
+      {
+        id: null,
+        event: 'state',
+        data: { busy: false, sandbox: 'sb-live-1', workerMetricsUrl },
+      },
       { id: null, event: 'working', data: {} },
       {
         id: null,

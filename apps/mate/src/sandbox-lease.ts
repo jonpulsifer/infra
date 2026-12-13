@@ -363,7 +363,7 @@ export class ThreadExecutorImpl implements ThreadExecutor {
 
   found(handle: SandboxHandle): void {
     this.holding = handle.sandbox;
-    this.tell((hooks) => hooks.onSandbox(handle.sandbox));
+    this.tell((hooks) => hooks.onSandbox(handle.sandbox, handle.pod));
   }
 
   gone(name: string): void {

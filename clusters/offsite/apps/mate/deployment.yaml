@@ -48,6 +48,8 @@ spec:
           env:
             - name: MATE_BOOKMARK_URL
               value: https://kthx.pirate-musical.ts.net/mate
+            - name: MATE_WORKER_DASHBOARD_URL
+              value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
             - name: DISCORD_TOKEN
               valueFrom:
                 secretKeyRef:

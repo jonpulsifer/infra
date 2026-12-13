@@ -57,7 +57,7 @@ export type LeaseEvent =
   | { readonly kind: 'lost'; readonly sandbox: string; readonly error: string };
 
 export interface ThreadExecutorHooks {
-  onSandbox(name: string): void;
+  onSandbox(name: string, pod?: string): void;
   onSandboxGone(reason: SandboxGoneReason): void;
 }
 
