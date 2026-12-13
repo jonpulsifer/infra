@@ -276,7 +276,7 @@ export function Topology({
 
   return (
     <Card>
-      <div className="overflow-x-auto p-6">
+      <div className="overflow-x-auto px-4 py-2">
         <div
           className="relative motion-safe:animate-rise"
           style={{ width, height }}
@@ -386,11 +386,11 @@ export function Topology({
       </div>
 
       {children ? (
-        <div className="border-t border-border px-6 py-4">{children}</div>
+        <div className="border-t border-border px-4 pt-3">{children}</div>
       ) : null}
 
       {datastores.some((datastore) => datastore.provenance === 'external') ? (
-        <p className="flex items-center gap-2 border-t border-border px-6 py-3 text-xs text-muted-foreground">
+        <p className="flex items-center gap-2 border-t border-border px-4 pt-2 text-xs text-muted-foreground">
           <span
             aria-hidden="true"
             className="inline-block w-6 border-t border-dashed border-muted-foreground"

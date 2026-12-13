@@ -3,7 +3,6 @@ import type { OutputOf } from '../../client.ts';
 import { AppIcon } from '../../components/identity.tsx';
 import {
   DefinitionGrid,
-  ExplorerPageHeader,
   type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
@@ -18,7 +17,7 @@ import { Page } from '../../ui/page.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { LedgerSkeleton, ScreenFailure } from '../screen.tsx';
 import { shortDigest } from './sources.tsx';
-import { SupplyChainTabs } from './tabs.tsx';
+import { SupplyChainHeader, SupplyChainTabs } from './tabs.tsx';
 
 export type ArtifactListItem = OutputOf<'listArtifacts'>['artifacts'][number];
 
@@ -142,11 +141,7 @@ export function ArtifactLedger({
 }) {
   return (
     <Page width="wide">
-      <ExplorerPageHeader
-        eyebrow="Supply chain / Artifacts"
-        title="Artifacts"
-        description="Look up an artifact by digest, check its provenance, or open the build that produced it."
-      />
+      <SupplyChainHeader onNavigate={onNavigate} />
       <SupplyChainTabs current="artifacts" onNavigate={onNavigate} />
 
       <LedgerExplorer
@@ -263,13 +258,13 @@ export function ArtifactLedger({
               </div>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={() => onNavigate(`/builds/${artifact.buildId}`)}>
                 Open Build #{artifact.buildId}
               </Button>
               <Button
                 variant="outline"
-                onClick={() => onNavigate(`/apps/${artifact.app}`)}
+                onClick={() => onNavigate(`/apps/${artifact.appId}`)}
               >
                 Open App
               </Button>

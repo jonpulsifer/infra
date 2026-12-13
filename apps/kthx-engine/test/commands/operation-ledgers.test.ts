@@ -114,6 +114,8 @@ describe('global operation ledgers', () => {
       await ctx.db.insert(builds).values({
         componentId: owner.componentId,
         commit: `commit-${index}`,
+        bundleDigest: `sha256:${index}`,
+        verifiedBuildLevel: index === 1 ? 2 : null,
         targetShape: 'image',
         artifactType: 'image',
         status: index === 2 ? 'RUNNING' : 'SUCCEEDED',
@@ -135,6 +137,12 @@ describe('global operation ledgers', () => {
       first.appId,
       second.appId,
     ]);
+    expect(listed.value.builds[1]?.evidence).toEqual({
+      sourceDigest: 'sha256:1',
+      signed: false,
+      provenanceLevel: 2,
+      supplied: false,
+    });
     expect(listed.value.builds[0]).toMatchObject({
       app: 'same-name',
       component: 'web',

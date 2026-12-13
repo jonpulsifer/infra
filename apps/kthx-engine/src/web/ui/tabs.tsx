@@ -1,12 +1,13 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { type ComponentProps, useEffect, useRef } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef } from 'react';
 import { cn } from './utils.ts';
 
 export interface TabItem {
   readonly id: string;
   readonly label: string;
   readonly count?: number;
+  readonly icon?: ReactNode;
 }
 
 export function Tabs({
@@ -96,6 +97,7 @@ export function Tabs({
                   ),
             )}
           >
+            {item.icon}
             {item.label}
             {item.count === undefined ? null : (
               <span

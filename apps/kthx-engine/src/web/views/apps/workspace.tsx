@@ -2,10 +2,14 @@ import {
   ArrowDownWideNarrow,
   Box,
   ChevronRight,
+  Code2,
   ExternalLink,
   Folder,
+  GitBranch,
   Globe,
   Lock,
+  RefreshCw,
+  Rocket,
   Shield,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -40,7 +44,11 @@ import {
 import { DiagnosisPanel, DriftPanel } from '../../components/diagnosis.tsx';
 import { AppIcon } from '../../components/identity.tsx';
 import { EmptyState, LogPane } from '../../components/log-pane.tsx';
-import { ReleaseFlow } from '../../components/release-flow.tsx';
+import {
+  BuilderIcon,
+  BuildProof,
+  ReleaseFlow,
+} from '../../components/release-flow.tsx';
 import { SettingSelect } from '../../components/setting-select.tsx';
 import { PhasePill } from '../../components/status.tsx';
 import { Topology } from '../../components/topology.tsx';
@@ -59,13 +67,12 @@ import { Ref } from '../../ui/copy.tsx';
 import { Declaration } from '../../ui/declaration.tsx';
 import { Field, Input } from '../../ui/field.tsx';
 import { Logo, TargetIcon } from '../../ui/logo.tsx';
-import { Page, PageHeader } from '../../ui/page.tsx';
+import { Page } from '../../ui/page.tsx';
 import { Tabs } from '../../ui/tabs.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { notify } from '../../ui/toast.tsx';
 import { cn, normaliseUrl } from '../../ui/utils.ts';
 import { UPLOAD_PATH } from '../../upload-path.ts';
-import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
 import {
   ComponentUploadButton,
@@ -82,6 +89,7 @@ import {
   REACHES,
 } from './new/summary.tsx';
 import { Releases } from './releases.tsx';
+import { WorkspaceAside } from './workspace-aside.tsx';
 
 export type SetReach = (change: {
   readonly componentId: string;
@@ -236,78 +244,67 @@ export function Workspace({
     view.components.find((component) => component.id === view.componentId) ??
     view.components[0];
 
-  const [current, setCurrent] = useState<WorkspaceTab>(tab);
+  const [current, setCurrent] = useState<WorkspaceTab>(
+    !isAdmin && tab === 'config' ? 'overview' : tab,
+  );
 
   return (
-    <Page width="reading" className="@container [overflow-wrap:anywhere]">
-      <PageHeader
-        eyebrow={selected ? `${selected.kind} · ${selected.name}` : 'app'}
-        title={
-          <span className="flex items-center gap-2.5">
-            <AppIcon name={view.app} />
-            {view.app}
-          </span>
-        }
-        actions={
-          <>
-            {deletion && view.appId ? (
-              <DeleteAppButton
-                appId={view.appId}
-                name={view.app}
-                deletion={deletion}
-                label
-              />
-            ) : null}
-            {view.url === '' ? null : (
-              <Button variant="outline" asChild>
-                <a
-                  href={normaliseUrl(view.url)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  Open app <ExternalLink aria-hidden="true" />
-                </a>
-              </Button>
-            )}
-            {onNavigate ? (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  onNavigate(
-                    askMateHref(
-                      `Inspect app "${view.app}" (currently ${view.phase})`,
-                      {
-                        space: 'ops',
-                        profile: 'operator',
-                        context: view.url || view.app,
-                      },
-                    ),
-                  )
-                }
+    <Page className="@container max-w-[1320px] gap-3 [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-center gap-3 pb-1">
+        <AppIcon name={view.app} className="size-10" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {view.app}
+            </h1>
+            <PhasePill phase={view.phase} faulty={view.faulty} />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+            <span>
+              {selected ? `${selected.kind} · ${selected.name}` : 'app'}
+            </span>
+            {view.url && (
+              <a
+                aria-label={`Open app: ${view.url}`}
+                className="inline-flex items-center gap-1 hover:text-brand"
+                href={normaliseUrl(view.url)}
+                target="_blank"
+                rel="noreferrer noopener"
               >
-                Ask Crew
-              </Button>
-            ) : null}
-            {onRebuild ? (
-              <Button
-                variant="outline"
-                onClick={onRebuild}
-                disabled={deploying}
-              >
-                Rebuild
-              </Button>
-            ) : null}
-            {isAdmin && (
-              <Button onClick={onDeploy} disabled={deploying}>
-                {deploying ? 'Deploying...' : 'Deploy'}
-              </Button>
+                {view.url}
+                <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+              </a>
             )}
-          </>
-        }
-      />
-
+          </div>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {isAdmin && deletion && view.appId && (
+            <DeleteAppButton
+              appId={view.appId}
+              name={view.app}
+              deletion={deletion}
+            />
+          )}
+          {isAdmin && onRebuild && (
+            <Button variant="outline" onClick={onRebuild} disabled={deploying}>
+              <RefreshCw aria-hidden="true" />
+              Rebuild
+            </Button>
+          )}
+          {isAdmin && onDeploy && (
+            <Button onClick={onDeploy} disabled={deploying}>
+              <Rocket aria-hidden="true" />
+              {deploying ? 'Deploying...' : 'Deploy'}
+            </Button>
+          )}
+        </div>
+      </header>
       {current === 'overview' && selected ? (
-        <AppReleaseFlow view={view} component={selected} />
+        <AppReleaseFlow
+          view={view}
+          component={selected}
+          routed={!!onNavigate}
+        />
       ) : null}
 
       <Hero
@@ -335,114 +332,156 @@ export function Workspace({
       ) : null}
 
       <Tabs
+        variant="pill"
         items={isAdmin ? TABS : TABS.filter((t) => t.id !== 'config')}
         current={current}
         onSelect={(id) => setCurrent(id as WorkspaceTab)}
         label="Views of this App"
       />
 
-      {current === 'overview' ? (
-        <>
-          {view.components.length === 0 ? (
-            <Card>
-              <CardContent>
-                <EmptyState title="This App has no Components yet.">
-                  A Component is what gets built and placed. The Config tab
-                  declares one.
-                </EmptyState>
-              </CardContent>
-            </Card>
-          ) : (
-            <Topology
-              components={view.components}
-              datastores={view.datastores}
-              {...(selected === undefined ? {} : { selectedId: selected.id })}
-              {...(onSelectComponent === undefined
-                ? {}
-                : { onSelect: onSelectComponent })}
-              {...(onNavigate ? { onNavigate } : {})}
-            >
-              {selected === undefined ? null : (
-                <SelectedComponent key={selected.id} component={selected} />
+      <div
+        className={cn(
+          'grid items-start gap-4',
+          current !== 'releases' &&
+            onNavigate &&
+            '@4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,30%)]',
+        )}
+      >
+        <div className="flex min-w-0 flex-col gap-3 @container">
+          {current === 'overview' ? (
+            <>
+              {view.components.length === 0 ? (
+                <Card>
+                  <CardContent>
+                    <EmptyState title="This App has no Components yet.">
+                      A Component is what gets built and placed. The Config tab
+                      declares one.
+                    </EmptyState>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Topology
+                  components={view.components}
+                  datastores={view.datastores}
+                  {...(selected === undefined
+                    ? {}
+                    : { selectedId: selected.id })}
+                  {...(onSelectComponent === undefined
+                    ? {}
+                    : { onSelect: onSelectComponent })}
+                  {...(onNavigate ? { onNavigate } : {})}
+                >
+                  {selected === undefined ? null : (
+                    <SelectedComponent key={selected.id} component={selected} />
+                  )}
+                </Topology>
               )}
-            </Topology>
-          )}
-          <div className="grid gap-4 [&>*]:min-w-0 @3xl:grid-cols-2">
-            <Activity entries={view.activity} onNavigate={onNavigate} />
-            <Runtime
-              view={view}
-              {...(selected === undefined ? {} : { component: selected.name })}
-              onNavigate={onNavigate}
-              {...(onRunJob ? { onRun: onRunJob } : {})}
-              {...(onRestartService ? { onRestart: onRestartService } : {})}
-              {...(onFollowExecution ? { onFollowExecution } : {})}
-              {...(executionLines ? { executionLines } : {})}
-            />
-          </div>
-        </>
-      ) : null}
+              <div className="grid gap-4 [&>*]:min-w-0 @3xl:grid-cols-2">
+                <Activity entries={view.activity} onNavigate={onNavigate} />
+                <Runtime
+                  view={view}
+                  {...(selected === undefined
+                    ? {}
+                    : { component: selected.name })}
+                  onNavigate={onNavigate}
+                  {...(onRunJob ? { onRun: onRunJob } : {})}
+                  {...(onRestartService ? { onRestart: onRestartService } : {})}
+                  {...(onFollowExecution ? { onFollowExecution } : {})}
+                  {...(executionLines ? { executionLines } : {})}
+                />
+              </div>
+            </>
+          ) : null}
 
-      {current === 'releases' ? (
-        view.appId === undefined ? (
-          <EmptyState title="This App has no id to read releases by.">
-            The screen was handed a view without one, which is the fixture shape
-            — a live workspace always carries it.
-          </EmptyState>
-        ) : (
-          <Releases
-            isAdmin={isAdmin}
-            app={view.appId}
-            {...(onNavigate ? { onNavigate } : {})}
-          />
-        )
-      ) : null}
-
-      {current === 'config' ? (
-        <>
-          <div className="grid items-start gap-3 empty:hidden [&>*]:min-w-0 [&>*:only-child]:col-span-full @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-            {view.appId === undefined ? null : (
-              <SourceSection app={view.appId} />
-            )}
-            {view.buildRouteOptions.length > 0 && onSetBuildRoute ? (
-              <BuildRoutePicker
-                key={view.buildRoute ?? ''}
-                buildRoute={view.buildRoute}
-                options={view.buildRouteOptions}
-                onSetBuildRoute={onSetBuildRoute}
+          {current === 'releases' ? (
+            view.appId === undefined ? (
+              <EmptyState title="Release history is unavailable without an app ID." />
+            ) : (
+              <Releases
+                isAdmin={isAdmin}
+                app={view.appId}
+                {...(onNavigate ? { onNavigate } : {})}
               />
-            ) : null}
-          </div>
-          <Components
-            components={view.components}
-            archiveSourced={view.archiveSourced === true}
-            {...(onStageArchive ? { onStageArchive } : {})}
-            {...(onUploadArchive ? { onUploadArchive } : {})}
-            {...(selected === undefined ? {} : { selectedId: selected.id })}
-            {...(onSetReach === undefined ? {} : { onSetReach })}
-            {...(onSelectComponent === undefined ? {} : { onSelectComponent })}
-            {...(onCreateComponent === undefined ? {} : { onCreateComponent })}
-            {...(onMoveComponent === undefined ? {} : { onMoveComponent })}
-            {...(onUnplaceComponent === undefined
-              ? {}
-              : { onUnplaceComponent })}
-            targets={targets}
-            datastores={view.datastores}
-            {...(onNavigate ? { onNavigate } : {})}
-            {...(onAttachDatastore ? { onAttachDatastore } : {})}
+            )
+          ) : null}
+
+          {isAdmin && current === 'config' ? (
+            <>
+              {(view.appId ||
+                (view.buildRouteOptions.length > 0 && onSetBuildRoute)) && (
+                <Card className="px-4">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <Code2
+                      className="size-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    Source &amp; build
+                  </h2>
+                  <div className="grid items-start gap-3 [&>*]:min-w-0 [&>*:only-child]:col-span-full @lg:grid-cols-2">
+                    {view.appId && (
+                      <SourceSection
+                        app={view.appId}
+                        archive={!!view.archiveSourced}
+                        key={view.appId}
+                      />
+                    )}
+                    {view.buildRouteOptions.length > 0 && onSetBuildRoute && (
+                      <BuildRoutePicker
+                        key={view.buildRoute ?? ''}
+                        buildRoute={view.buildRoute}
+                        options={view.buildRouteOptions}
+                        onSetBuildRoute={onSetBuildRoute}
+                      />
+                    )}
+                  </div>
+                </Card>
+              )}
+              <Components
+                components={view.components}
+                archiveSourced={view.archiveSourced === true}
+                {...(onStageArchive ? { onStageArchive } : {})}
+                {...(onUploadArchive ? { onUploadArchive } : {})}
+                {...(selected === undefined ? {} : { selectedId: selected.id })}
+                {...(onSetReach === undefined ? {} : { onSetReach })}
+                {...(onSelectComponent === undefined
+                  ? {}
+                  : { onSelectComponent })}
+                {...(onCreateComponent === undefined
+                  ? {}
+                  : { onCreateComponent })}
+                {...(onMoveComponent === undefined ? {} : { onMoveComponent })}
+                {...(onUnplaceComponent === undefined
+                  ? {}
+                  : { onUnplaceComponent })}
+                targets={targets}
+                datastores={view.datastores}
+                {...(onNavigate ? { onNavigate } : {})}
+                {...(onAttachDatastore ? { onAttachDatastore } : {})}
+              />
+              {view.domain === undefined ? null : (
+                <DomainSection
+                  domain={view.domain}
+                  {...(onSetDomain === undefined ? {} : { onSetDomain })}
+                />
+              )}
+              <ConfigSection
+                configKeys={view.configKeys}
+                {...(selected === undefined
+                  ? {}
+                  : { component: selected.name })}
+                {...(onSetConfig === undefined ? {} : { onSetConfig })}
+              />
+            </>
+          ) : null}
+        </div>
+        {current !== 'releases' && onNavigate && (
+          <WorkspaceAside
+            view={view}
+            onNavigate={onNavigate}
+            showAll={() => setCurrent('releases')}
           />
-          {view.domain === undefined ? null : (
-            <DomainSection
-              domain={view.domain}
-              {...(onSetDomain === undefined ? {} : { onSetDomain })}
-            />
-          )}
-          <ConfigSection
-            configKeys={view.configKeys}
-            {...(selected === undefined ? {} : { component: selected.name })}
-            {...(onSetConfig === undefined ? {} : { onSetConfig })}
-          />
-        </>
-      ) : null}
+        )}
+      </div>
     </Page>
   );
 }
@@ -457,10 +496,12 @@ const TABS = [
 
 function AppReleaseFlow({
   view,
+  routed,
   component,
 }: {
   view: WorkspaceView;
   component: ComponentView;
+  routed: boolean;
 }) {
   const domain = view.domain?.components.find(
     (item) => item.componentId === component.id,
@@ -476,9 +517,33 @@ function AppReleaseFlow({
   const deploy = view.latestDeployId;
   return (
     <ReleaseFlow
+      heading={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <a
+            href="#/builds"
+            className="inline-flex items-center gap-1 text-sm font-semibold hover:text-brand"
+          >
+            Supply chain
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </a>
+          {view.releaseEvidence && build !== undefined && (
+            <BuildProof
+              key={build}
+              id={build}
+              evidence={view.releaseEvidence}
+              runner={view.releaseEvidence.runner}
+              commit={view.releaseEvidence.commit}
+              artifactDigest={view.releaseEvidence.artifactDigest}
+            />
+          )}
+        </div>
+      }
       steps={[
         {
           label: 'Source',
+          icon: view.source?.url ? (
+            <Logo name="github" className="size-4" />
+          ) : undefined,
           value: view.archiveSourced
             ? 'Uploaded archive'
             : (view.source?.branch ?? 'Repository'),
@@ -486,11 +551,19 @@ function AppReleaseFlow({
         },
         {
           label: view.archiveSourced ? 'Build / import' : 'Build',
-          value: build === undefined ? 'No build recorded' : `Build #${build}`,
-          href: build === undefined ? undefined : `/builds/${build}`,
+          value:
+            build === undefined
+              ? 'No build recorded'
+              : `#${build} · ${view.releaseEvidence?.runner ?? (view.releaseEvidence?.supplied ? 'Imported' : 'Build')}`,
+          icon: <BuilderIcon runner={view.releaseEvidence?.runner} />,
+          href:
+            build === undefined
+              ? undefined
+              : `${routed ? '#' : ''}/builds/${build}`,
         },
         {
           label: 'Artifact',
+          copy: view.releaseEvidence?.artifactDigest ?? undefined,
           value:
             component.artifact === 'none'
               ? 'No artifact recorded'
@@ -502,7 +575,10 @@ function AppReleaseFlow({
             deploy === undefined
               ? 'Not deployed'
               : `Deploy #${deploy}${component.target ? ` · ${component.target}` : ''}`,
-          href: deploy === undefined ? undefined : `/deploys/${deploy}`,
+          href:
+            deploy === undefined
+              ? undefined
+              : `${routed ? '#' : ''}/deploys/${deploy}`,
         },
       ]}
       ingress={{
@@ -560,37 +636,23 @@ function Hero({
     (view.lock === undefined && onSetLock);
 
   return (
-    <Card className="gap-3 px-4 py-3 [overflow-wrap:anywhere]">
+    <Card className="flex-row flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 [overflow-wrap:anywhere]">
       {view.lock ? (
         <LockBanner
           lock={view.lock}
           {...(onSetLock === undefined ? {} : { onSetLock })}
         />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-2">
-        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-2">
-          <PhasePill phase={view.phase} faulty={view.faulty} />
-          <p className="text-lg font-semibold tracking-tight">
+      <div className="flex min-w-0 flex-1 basis-[26rem] flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-[1_1_14rem] flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-sm font-semibold">
             {heroHeadline(view, component)}
           </p>
-          {view.url === '' ? null : (
-            <a
-              href={normaliseUrl(view.url)}
-              className={cn(
-                'self-start font-mono text-[15px]',
-                view.urlLive
-                  ? 'border-b border-current text-accent-foreground'
-                  : 'pointer-events-none text-muted-foreground',
-              )}
-            >
-              {view.url}
-            </a>
-          )}
           {releasePath && onNavigate ? (
             <button
               type="button"
               onClick={() => onNavigate(releasePath)}
-              className="self-start text-xs text-muted-foreground hover:text-foreground"
+              className="text-xs text-muted-foreground hover:text-foreground"
             >
               {view.release} →
             </button>
@@ -598,7 +660,7 @@ function Hero({
             <Eyebrow>{view.release}</Eyebrow>
           )}
           {view.commit || view.at ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {view.commit ? (
                 <Ref
                   value={view.commit}
@@ -645,11 +707,11 @@ function Hero({
         </div>
 
         <div className="flex min-w-0 flex-col gap-1">
-          <Eyebrow>Placement</Eyebrow>
-          <p className="font-semibold">{view.target}</p>
-          <p className="font-mono text-xs text-muted-foreground">
-            on {view.vessel}
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <TargetIcon adapter={view.target} />
+            <strong>{view.target}</strong>
+            <span className="text-muted-foreground">on {view.vessel}</span>
+          </div>
           <Prerequisites
             met={view.prerequisitesMet}
             unmet={view.unmetPrerequisites ?? []}
@@ -661,8 +723,7 @@ function Hero({
       </div>
 
       {policy ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-border pt-3">
-          <Eyebrow>Deploy policy</Eyebrow>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {view.autoDeploy !== null && onSetAutoDeploy ? (
               <AutoDeployToggle
@@ -961,52 +1022,50 @@ function BuildRoutePicker({
   };
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-2">
-        <SettingSelect
-          label="Builder"
-          compare
-          disabled={saving}
-          value={current === null ? 'auto' : `route:${current}`}
-          onChange={(value) =>
-            void choose(value === 'auto' ? null : value.slice(6))
-          }
-          options={[
-            {
-              value: 'auto',
-              title: 'Rank order',
-              icon: <ArrowDownWideNarrow className="size-4" />,
-              note: 'First eligible builder in rank order. Changes save immediately.',
-            },
-            ...options.map((option) => {
-              const platform = option.adapter
-                ? BUILD_ADAPTER[option.adapter]
-                : undefined;
-              return {
-                value: `route:${option.name}`,
-                title: platform?.label ?? option.name,
-                disabled: !option.eligible,
-                icon: platform ? (
-                  <Logo name={platform.logo} className="size-4" />
-                ) : null,
-                note: [
-                  option.name,
-                  `SLSA L${option.level}`,
-                  !option.eligible && option.reason,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              };
-            }),
-          ]}
-        />
-        {refusal ? (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {refusal}
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-2">
+      <SettingSelect
+        label="Builder"
+        compare
+        disabled={saving}
+        value={current === null ? 'auto' : `route:${current}`}
+        onChange={(value) =>
+          void choose(value === 'auto' ? null : value.slice(6))
+        }
+        options={[
+          {
+            value: 'auto',
+            title: 'Rank order',
+            icon: <ArrowDownWideNarrow className="size-4" />,
+            note: 'First eligible builder in rank order. Changes save immediately.',
+          },
+          ...options.map((option) => {
+            const platform = option.adapter
+              ? BUILD_ADAPTER[option.adapter]
+              : undefined;
+            return {
+              value: `route:${option.name}`,
+              title: platform?.label ?? option.name,
+              disabled: !option.eligible,
+              icon: platform ? (
+                <Logo name={platform.logo} className="size-4" />
+              ) : null,
+              note: [
+                option.name,
+                `SLSA L${option.level}`,
+                !option.eligible && option.reason,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            };
+          }),
+        ]}
+      />
+      {refusal ? (
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {refusal}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -1845,10 +1904,26 @@ export function SupplyDemand({
   );
 }
 
-function SourceSection({ app }: { app: string }) {
+function SourceSection({ app, archive }: { app: string; archive: boolean }) {
   const read = useRead([['getAppSource', { app }]], null, [app]);
   const source = read.type === 'success' ? read.value[0].source : null;
-  if (source === null) return null;
+  if (read.type === 'loading')
+    return <p className="text-xs text-muted-foreground">Loading source…</p>;
+  if (read.type === 'error')
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        {read.failure.message}{' '}
+        <Button size="xs" variant="outline" onClick={read.reload}>
+          Retry
+        </Button>
+      </p>
+    );
+  if (source === null)
+    return (
+      <p className="text-sm text-muted-foreground">
+        {archive ? 'Uploaded archive' : 'No repository connected.'}
+      </p>
+    );
 
   const { manifest } = source;
   const manifestUrl =
@@ -1857,80 +1932,75 @@ function SourceSection({ app }: { app: string }) {
       : `${source.url}/blob/${source.commit}/${manifest.path}`;
 
   return (
-    <Card>
-      <CardHeader>
-        <h2 className="text-sm font-semibold">Source</h2>
-      </CardHeader>
-      <CardContent className="pt-0">
-        <Row
-          badge={<Logo name="github" className="size-4" />}
-          title={source.repo}
-          detail={
-            source.branch === null
-              ? 'No linked branch'
-              : `${source.branch}${source.commit === null ? ', nothing adopted yet' : ` at ${source.commit.slice(0, 7)}`}`
-          }
-          trailing={
-            source.url === null ? undefined : (
-              <Button variant="outline" size="sm" asChild>
-                <a
-                  href={normaliseUrl(source.url)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  Open
-                </a>
-              </Button>
-            )
-          }
-        />
-        <Row
-          badge={<Folder className="size-4" />}
-          title={
-            source.subpath === '.' ? '. (repository root)' : source.subpath
-          }
-          detail="Build directory"
-        />
-        <Row
-          badge={
-            <Badge tone={manifest.state === 'present' ? 'accent' : 'idle'}>
-              {manifest.state === 'present'
-                ? 'declared'
-                : manifest.state === 'absent'
-                  ? 'detected'
-                  : 'unknown'}
-            </Badge>
-          }
-          title={manifest.path}
-          detail={
-            manifest.state === 'present'
-              ? 'on the default branch, so it wins over detection'
+    <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <Logo name="github" className="size-4" />
+        {source.url ? (
+          <a
+            href={normaliseUrl(source.url)}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex min-w-0 items-center gap-1 hover:text-brand"
+          >
+            <span className="truncate">{source.repo}</span>
+            <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+          </a>
+        ) : (
+          source.repo
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+          {source.branch ?? 'No linked branch'}
+          {source.commit
+            ? ` · ${source.commit.slice(0, 7)}`
+            : ' · nothing adopted yet'}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+          {source.subpath === '.' ? 'Repository root' : source.subpath}
+        </span>
+      </div>
+      <Row
+        badge={
+          <Badge tone={manifest.state === 'present' ? 'accent' : 'idle'}>
+            {manifest.state === 'present'
+              ? 'declared'
               : manifest.state === 'absent'
-                ? 'not in this scope — detection decides how this builds'
-                : manifest.because
-          }
-          trailing={
-            manifest.state === 'present' && manifestUrl !== null ? (
-              <Button variant="outline" size="sm" asChild>
-                <a href={manifestUrl} target="_blank" rel="noreferrer noopener">
-                  Open
-                </a>
-              </Button>
-            ) : undefined
-          }
-        />
-        {manifest.state === 'present' ? (
-          <div className="pt-2">
-            <Declaration
-              title="What it says"
-              label={manifest.path}
-              text={manifest.text}
-              note="The adopted file itself, as kthx read it. Editing it is a pull request against the repository — nothing here writes to it."
-            />
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+                ? 'detected'
+                : 'unknown'}
+          </Badge>
+        }
+        title={manifest.path}
+        detail={
+          manifest.state === 'present'
+            ? 'on the default branch, so it wins over detection'
+            : manifest.state === 'absent'
+              ? 'not in this scope — detection decides how this builds'
+              : manifest.because
+        }
+        trailing={
+          manifest.state === 'present' && manifestUrl !== null ? (
+            <Button variant="outline" size="sm" asChild>
+              <a href={manifestUrl} target="_blank" rel="noreferrer noopener">
+                Open
+              </a>
+            </Button>
+          ) : undefined
+        }
+      />
+      {manifest.state === 'present' ? (
+        <div className="pt-2">
+          <Declaration
+            title="What it says"
+            label={manifest.path}
+            text={manifest.text}
+            note="The adopted file itself, as kthx read it. Editing it is a pull request against the repository — nothing here writes to it."
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
