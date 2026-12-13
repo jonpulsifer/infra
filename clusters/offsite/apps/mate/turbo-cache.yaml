@@ -106,7 +106,7 @@ spec:
               cpu: 50m
               memory: 64Mi
             limits:
-              memory: 512Mi
+              memory: 1Gi
         - name: ro
           image: docker.io/ducktors/turborepo-remote-cache:3.0.5@sha256:12210e0f2dbe62324fa43d39f7d36f2bb548a9445435feafff0964f5df690b83
           imagePullPolicy: IfNotPresent
