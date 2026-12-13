@@ -276,6 +276,7 @@ export interface ResponderDeps {
   slack: Pick<SlackApi, 'postRoot' | 'remove'>;
   threads: Pick<Threads, 'start' | 'wake' | 'post'>;
   channel: string;
+  profile?: () => string;
   owner: string;
   token: () => Promise<string | null>;
   log: Log;
@@ -384,7 +385,7 @@ export class Responder {
     const thread = ref(row, row.threadTs as string);
     const started = await threads.start({
       ref: thread,
-      profile: RESPONDER_PROFILE,
+      profile: this.deps.profile?.() ?? RESPONDER_PROFILE,
       asker: owner,
       text: responderPrompt(notification, now),
     });

@@ -52,13 +52,15 @@ interface ThreadRow {
 
 const TITLE_ENTRIES = 8;
 
+type RecallProfiles = {
+  readonly defaultProfile: string;
+  readonly exclude: readonly string[];
+};
+
 export class PostgresRecallSource implements RecallSource {
   constructor(
     private readonly sql: SQL,
-    private readonly options: {
-      readonly defaultProfile: string;
-      readonly exclude: readonly string[];
-    },
+    private readonly options: RecallProfiles | (() => RecallProfiles),
   ) {}
 
   async threads(
@@ -66,7 +68,8 @@ export class PostgresRecallSource implements RecallSource {
     until: number,
     limit: number,
   ): Promise<RecalledThread[]> {
-    const { defaultProfile, exclude } = this.options;
+    const { defaultProfile, exclude } =
+      typeof this.options === 'function' ? this.options() : this.options;
     const rows: ThreadRow[] = await this.sql`
       SELECT t.key, t.surface, COALESCE(t.profile, ${defaultProfile}) AS profile,
         t.turns, t.updated_at, e.record

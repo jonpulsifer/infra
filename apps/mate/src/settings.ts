@@ -1,7 +1,13 @@
 import { REALTIME_MODELS, type RealtimeModel } from '@repo/mate-voice-speech';
 import type { SQL } from 'bun';
 import { z } from 'zod';
-import { type AgentDefinitions, AgentDefinitionsSchema } from './agents.ts';
+import {
+  type AgentDefinitions,
+  AgentDefinitionsSchema,
+  type AgentRoster,
+  AgentRosterSchema,
+  importAgentRoster,
+} from './agents.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
@@ -10,6 +16,7 @@ import { VOICE_PROMPT_MAX } from './voice-lane.ts';
 
 export interface CrewSettings {
   readonly agentDefinitions: AgentDefinitions;
+  readonly agentRoster: AgentRoster | null;
   readonly titleModel: string | null;
   readonly voiceAssistantModel: string | null;
   readonly realtimeVoiceModel: RealtimeModel | null;
@@ -67,6 +74,7 @@ const RealtimeOverrideSchema = z.enum(REALTIME_MODELS).nullable();
 
 const SCHEMAS: { [K in SettingKey]: z.ZodType<CrewSettings[K]> } = {
   agentDefinitions: AgentDefinitionsSchema,
+  agentRoster: AgentRosterSchema.nullable(),
   titleModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
   realtimeVoiceModel: RealtimeOverrideSchema,
@@ -140,6 +148,9 @@ export class PostgresSettingsStore implements SettingsStore {
     for (const row of rows) {
       if (!isSettingKey(row.key)) continue;
       const parsed = parseValue(row.key, row.value);
+      if (row.key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
+        throw new Error('the saved agent roster is invalid');
+      }
       if (parsed.ok) result[row.key] = parsed.value;
     }
     return result as Partial<CrewSettings>;
@@ -183,6 +194,7 @@ export class RuntimeSettings {
     defaults: Omit<
       CrewSettings,
       | 'agentDefinitions'
+      | 'agentRoster'
       | 'retiredAgentIds'
       | 'titleModel'
       | 'voiceAssistantModel'
@@ -192,6 +204,7 @@ export class RuntimeSettings {
   ) {
     this.current = {
       agentDefinitions: {},
+      agentRoster: null,
       retiredAgentIds: [],
       titleModel: null,
       voiceAssistantModel: null,
@@ -209,10 +222,18 @@ export class RuntimeSettings {
     return () => this.listeners.delete(listener);
   }
 
-  async load(): Promise<CrewSettings> {
+  async load(importAgents = false): Promise<CrewSettings> {
     try {
       const saved = await this.store.readAll();
-      this.current = { ...this.current, ...saved };
+      const loaded = { ...this.current, ...saved };
+      if (importAgents && !loaded.agentRoster) {
+        loaded.agentRoster = importAgentRoster(
+          loaded.agentDefinitions,
+          loaded.retiredAgentIds,
+        );
+        await this.store.write('agentRoster', loaded.agentRoster);
+      }
+      this.current = loaded;
       this.emit();
     } catch (error) {
       this.log.warn('Crew settings could not be loaded', {

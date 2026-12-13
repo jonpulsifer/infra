@@ -45,6 +45,7 @@ const Selection = z
   .refine(distinct)
   .nullable();
 export const AgentDefinitionSchema = z.strictObject({
+  displayName: z.string().trim().min(1).max(60).nullable().optional(),
   defaultModel: z.string().min(1).max(200).nullable().optional(),
   prompt: z.string().trim().max(16_000),
   tools: Selection,
@@ -85,13 +86,77 @@ const EMPTY: AgentDefinition = {
   repositories: [],
   setup: '',
 };
-const REQUIRED_PROFILES = new Map([
-  [DEFAULT_PROFILE, 'Crew’s default and operator profile'],
-  ['default', 'Crew’s household profile'],
-  ['builder', 'Crew’s restricted shared-chat profile'],
-  ['responder', 'Crew’s alert response profile'],
-  [DREAMER_PROFILE, 'Crew’s memory job profile'],
-]);
+const SEED_ROLES = {
+  operator: DEFAULT_PROFILE,
+  household: 'default',
+  sharedChat: 'builder',
+  alertResponse: 'responder',
+  memory: DREAMER_PROFILE,
+} as const;
+export type AgentRole = keyof typeof SEED_ROLES;
+const ROLE_LABELS: Record<AgentRole, string> = {
+  operator: 'Crew’s default and operator profile',
+  household: 'Crew’s household profile',
+  sharedChat: 'Crew’s restricted shared-chat profile',
+  alertResponse: 'Crew’s alert response profile',
+  memory: 'Crew’s memory job profile',
+};
+
+export const AgentRosterSchema = z
+  .strictObject({
+    entries: z.record(
+      AgentId,
+      z.strictObject({
+        preset: z
+          .string()
+          .refine((name) => PROFILES.has(name))
+          .nullable(),
+        definition: AgentDefinitionSchema,
+      }),
+    ),
+    roles: z.strictObject({
+      operator: AgentId,
+      household: AgentId,
+      sharedChat: AgentId,
+      alertResponse: AgentId,
+      memory: AgentId,
+    }),
+    retired: z.array(AgentId),
+  })
+  .refine(({ entries, roles, retired }) =>
+    (Object.keys(SEED_ROLES) as AgentRole[]).every((role) => {
+      const id = roles[role];
+      return (
+        Object.hasOwn(entries, id) &&
+        entries[id]?.preset === SEED_ROLES[role] &&
+        !retired.includes(id)
+      );
+    }),
+  );
+export type AgentRoster = z.infer<typeof AgentRosterSchema>;
+
+export function importAgentRoster(
+  definitions: AgentDefinitions,
+  retired: readonly string[],
+): AgentRoster {
+  const roles = { ...SEED_ROLES };
+  const required = new Set<string>(Object.values(roles));
+  const inactive = retired.filter((id) => !required.has(id));
+  const entries = Object.fromEntries(
+    [...new Set([...PROFILES.keys(), ...Object.keys(definitions)])]
+      .filter((id) => id !== 'custodian' && !inactive.includes(id))
+      .map((id) => [
+        id,
+        {
+          preset: PROFILES.has(id) ? id : null,
+          definition: Object.hasOwn(definitions, id)
+            ? (definitions[id] ?? EMPTY)
+            : EMPTY,
+        },
+      ]),
+  );
+  return AgentRosterSchema.parse({ entries, roles, retired: inactive });
+}
 
 const SITE_GROUP = 'site_*';
 const CUSTOM: Profile = {
@@ -146,6 +211,7 @@ export class AgentRegistry {
   readonly profiles = new Map(PROFILES);
   private definitions: AgentDefinitions = {};
   private retired: readonly string[] = [];
+  private roster: AgentRoster | null = null;
   private repositories: string[];
 
   constructor(
@@ -189,7 +255,7 @@ export class AgentRegistry {
   }
 
   private resolveGithubPolicy(
-    id: string,
+    preset: string | null,
     template: Profile,
     definition: AgentDefinition,
   ): GithubPolicy {
@@ -204,21 +270,65 @@ export class AgentRegistry {
       };
     }
     if (
-      PROFILES.has(id) &&
+      preset !== null &&
       template.grants.github &&
       this.repositories.length > 0
     ) {
-      const preset = id === 'operator' ? 'contribute' : 'read';
+      const access = preset === DEFAULT_PROFILE ? 'contribute' : 'read';
       return {
         mode: 'selected',
-        repos: this.repositories.map((repo) => ({ repo, preset })),
+        repos: this.repositories.map((repo) => ({ repo, preset: access })),
       };
     }
     return emptyGithubPolicy();
   }
 
+  agentFor(role: AgentRole): string {
+    return (this.roster?.roles ?? SEED_ROLES)[role];
+  }
+
+  private requiredFor(id: string): string | undefined {
+    return (
+      (Object.keys(ROLE_LABELS) as AgentRole[])
+        .filter((role) => this.agentFor(role) === id)
+        .map((role) => ROLE_LABELS[role])
+        .join(', ') || undefined
+    );
+  }
+
+  private presetFor(id: string): string | null {
+    return this.roster
+      ? Object.hasOwn(this.roster.entries, id)
+        ? (this.roster.entries[id]?.preset ?? null)
+        : null
+      : PROFILES.has(id)
+        ? id
+        : null;
+  }
+
+  loadRoster(roster: AgentRoster): void {
+    if (this.roster === roster) return;
+    for (const id of this.profiles.keys()) {
+      if (
+        !Object.hasOwn(roster.entries, id) ||
+        this.presetFor(id) !== roster.entries[id]?.preset
+      )
+        this.profiles.delete(id);
+    }
+    this.roster = roster;
+    this.load(
+      Object.fromEntries(
+        Object.entries(roster.entries).map(([id, entry]) => [
+          id,
+          entry.definition,
+        ]),
+      ),
+      roster.retired,
+    );
+  }
+
   validate(id: string, value: AgentDefinition): string | null {
-    const base = PROFILES.get(id);
+    const base = this.presetFor(id);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
     const email = agentEmail(id, this.identityDomain);
@@ -244,7 +354,10 @@ export class AgentRegistry {
     if (value.defaultModel && !this.models.includes(value.defaultModel))
       return 'this model is not available';
     const tool = value.tools?.find(
-      (name) => !toolsFor(base ?? CUSTOM).includes(name),
+      (name) =>
+        !toolsFor((base ? PROFILES.get(base) : undefined) ?? CUSTOM).includes(
+          name,
+        ),
     );
     if (tool) return `tool is not available to this agent: ${tool}`;
     const skill = value.skills?.find((name) => !this.skills.includes(name));
@@ -273,16 +386,19 @@ export class AgentRegistry {
     this.definitions = definitions;
     this.retired = retired;
     for (const id of retired) {
-      if (!REQUIRED_PROFILES.has(id)) this.profiles.delete(id);
+      if (!this.requiredFor(id)) this.profiles.delete(id);
     }
     for (const [id, definition] of Object.entries(definitions)) {
       if (
         id === 'custodian' ||
-        (retired.includes(id) && !REQUIRED_PROFILES.has(id)) ||
-        (Object.hasOwn(previous, id) && previous[id] === definition)
+        (retired.includes(id) && !this.requiredFor(id)) ||
+        (this.profiles.has(id) &&
+          Object.hasOwn(previous, id) &&
+          previous[id] === definition)
       )
         continue;
-      const base = PROFILES.get(id);
+      const preset = this.presetFor(id);
+      const base = preset ? PROFILES.get(preset) : undefined;
       const template = base ?? CUSTOM;
       const enabled = new Set(definition.tools ?? toolsFor(template));
       const skills =
@@ -321,7 +437,7 @@ export class AgentRegistry {
         prompt: definition.prompt,
         skills,
         workspace,
-        githubPolicy: this.resolveGithubPolicy(id, template, definition),
+        githubPolicy: this.resolveGithubPolicy(preset, template, definition),
         githubPolicyIsDefault:
           Boolean(base) &&
           !definition.githubPolicy &&
@@ -340,12 +456,12 @@ export class AgentRegistry {
         id,
         identityEmail: agentEmail(id, this.identityDomain),
         mode,
-        builtIn: PROFILES.has(id),
-        requiredFor: REQUIRED_PROFILES.get(id),
+        builtIn: this.presetFor(id) !== null,
+        requiredFor: this.requiredFor(id),
         definition: Object.hasOwn(this.definitions, id)
           ? (this.definitions[id] ?? EMPTY)
           : EMPTY,
-        tools: toolsFor(PROFILES.get(id) ?? CUSTOM),
+        tools: toolsFor(PROFILES.get(this.presetFor(id) ?? '') ?? CUSTOM),
       })),
       skills: this.skills,
       repositories: this.repositories,
