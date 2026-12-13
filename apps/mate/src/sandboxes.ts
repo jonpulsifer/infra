@@ -84,8 +84,8 @@ const ARCHIVE_SWEEP_BATCH = 100;
 const DAY_MS = 86_400_000;
 const DEFAULT_SNAPSHOT_CONFIG: SnapshotConfig = {
   storageClass: null,
-  homeSize: '2Gi',
-  workspaceSize: '10Gi',
+  homeSize: '5Gi',
+  workspaceSize: '15Gi',
   suspendTimeoutMinutes: 15,
   maxSuspendMinutes: 1440,
   retentionDays: 30,

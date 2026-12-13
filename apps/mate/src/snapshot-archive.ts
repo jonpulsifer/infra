@@ -42,6 +42,8 @@ export const EXCLUDED_CACHE_PATHS: readonly string[] = [
   `${HOME_REL}/.npm`,
   `${HOME_REL}/.cargo/registry`,
   `${HOME_REL}/.cargo/git`,
+  `${WORKSPACE_REL}/.cache`,
+  `${WORKSPACE_REL}/apps/fml-derive-rs/target`,
   'node_modules',
   '.terraform',
   '.turbo',

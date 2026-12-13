@@ -29,3 +29,8 @@ patches:
             operator: Equal
             value: "true"
             effect: NoSchedule
+      - op: add
+        path: /spec/values/template/spec/containers/0/env
+        value:
+          - name: NPM_CONFIG_REGISTRY
+            value: http://mate-npm-cache.mate.svc.cluster.local:4873

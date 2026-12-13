@@ -157,6 +157,15 @@ export interface SnapshotConfig {
   readonly s3: SnapshotS3Config | null;
 }
 
+export interface SandboxCacheConfig {
+  readonly npmRegistry: string | null;
+  readonly turboApi: string | null;
+  readonly turboReadOnlyApi: string | null;
+  readonly turboTeam: string;
+  readonly turboToken: string;
+  readonly testDatabaseUrl: string | null;
+}
+
 export interface SandboxConfig {
   readonly imageFile: string;
   readonly runtimeClasses: readonly string[];
@@ -178,6 +187,7 @@ export interface SandboxConfig {
   readonly kthx: KthxConfig;
   readonly switchboard: SwitchboardConfig | null;
   readonly snapshots?: SnapshotConfig;
+  readonly cache?: SandboxCacheConfig;
 }
 
 export interface KthxConfig {
@@ -355,17 +365,35 @@ function text(env: Env, key: string, fallback: string): string {
   return env[key]?.trim() || fallback;
 }
 
-function httpUrl(env: Env, key: string): string | null {
+function urlWithProtocols(
+  env: Env,
+  key: string,
+  protocols: readonly string[],
+  label: string,
+): string | null {
   const raw = env[key]?.trim();
   if (!raw) return null;
   let url: URL | null = null;
   try {
     url = new URL(raw);
   } catch {}
-  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
-    throw new ConfigError(`${key} must be an http(s) URL, got ${raw}`);
+  if (!url || !protocols.includes(url.protocol)) {
+    throw new ConfigError(`${key} must be ${label}, got ${raw}`);
   }
   return raw;
+}
+
+function httpUrl(env: Env, key: string): string | null {
+  return urlWithProtocols(env, key, ['http:', 'https:'], 'an http(s) URL');
+}
+
+function postgresUrl(env: Env, key: string): string | null {
+  return urlWithProtocols(
+    env,
+    key,
+    ['postgres:', 'postgresql:'],
+    'a postgres URL',
+  );
 }
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = [
@@ -602,6 +630,20 @@ function readSnapshotS3Config(env: Env): SnapshotS3Config | null {
   };
 }
 
+export function readSandboxCacheConfig(env: Env): SandboxCacheConfig {
+  return {
+    npmRegistry:
+      httpUrl(env, 'MATE_SANDBOX_NPM_REGISTRY')?.replace(/\/+$/, '') ?? null,
+    turboApi:
+      httpUrl(env, 'MATE_SANDBOX_TURBO_API')?.replace(/\/+$/, '') ?? null,
+    turboReadOnlyApi:
+      httpUrl(env, 'MATE_SANDBOX_TURBO_RO_API')?.replace(/\/+$/, '') ?? null,
+    turboTeam: text(env, 'MATE_SANDBOX_TURBO_TEAM', 'infra'),
+    turboToken: text(env, 'MATE_SANDBOX_TURBO_TOKEN', 'crew-local'),
+    testDatabaseUrl: postgresUrl(env, 'MATE_SANDBOX_TEST_DATABASE_URL'),
+  };
+}
+
 export function readSnapshotConfig(env: Env): SnapshotConfig {
   const storageClass = env.MATE_SANDBOX_STORAGE_CLASS?.trim() || null;
   const maxArchiveMb = integer(
@@ -612,8 +654,8 @@ export function readSnapshotConfig(env: Env): SnapshotConfig {
   );
   return {
     storageClass,
-    homeSize: kubeStorage(env, 'MATE_SANDBOX_HOME_SIZE', '2Gi'),
-    workspaceSize: kubeStorage(env, 'MATE_SANDBOX_WORKSPACE_SIZE', '10Gi'),
+    homeSize: kubeStorage(env, 'MATE_SANDBOX_HOME_SIZE', '5Gi'),
+    workspaceSize: kubeStorage(env, 'MATE_SANDBOX_WORKSPACE_SIZE', '15Gi'),
     suspendTimeoutMinutes: integer(env, 'MATE_SNAPSHOT_SUSPEND_MINUTES', 15, 0),
     maxSuspendMinutes: integer(
       env,
@@ -677,6 +719,7 @@ export function readSandboxConfig(env: Env): SandboxConfig {
     kthx: kthx(env),
     switchboard: switchboard(env),
     snapshots: readSnapshotConfig(env),
+    cache: readSandboxCacheConfig(env),
   };
 }
 
