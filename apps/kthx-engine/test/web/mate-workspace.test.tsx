@@ -543,21 +543,47 @@ describe('MateScreen mounted interactions', () => {
     expect(host.textContent).not.toContain('Recent sessions');
     expect(host.textContent).not.toContain('DNS audit');
 
-    const findByAria = (
+    const findByAttribute = (
       node: typeof host,
-      label: string,
+      name: string,
+      value: string,
     ): typeof host | null => {
-      if (node.getAttribute?.('aria-label') === label) return node;
+      if (node.getAttribute?.(name) === value) return node;
       for (const child of node.childNodes) {
-        const hit = findByAria(child as typeof host, label);
+        const hit = findByAttribute(child as typeof host, name, value);
         if (hit) return hit;
       }
       return null;
     };
 
-    expect(findByAria(host, 'Agent')).not.toBeNull();
-    expect(findByAria(host, 'Model')?.textContent).toBe('claude-4');
-    expect(findByAria(host, 'Space')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Agent')).not.toBeNull();
+    expect(findByAttribute(host, 'aria-label', 'Model')?.textContent).toBe(
+      'claude-4',
+    );
+    expect(findByAttribute(host, 'aria-label', 'Space')).not.toBeNull();
+
+    const toggle = findByAttribute(
+      host,
+      'aria-controls',
+      'new-chat-options new-chat-model-options',
+    )!;
+    const groups = ['new-chat-options', 'new-chat-model-options'].map((id) =>
+      findByAttribute(host, 'id', id),
+    );
+    expect(toggle.textContent).toContain('Chat options · Private');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    for (const group of groups) {
+      expect(group?.getAttribute('class')).toContain('max-sm:hidden');
+    }
+    const key = Object.keys(toggle).find((k) => k.startsWith('__reactProps$'))!;
+    const props = toggle as unknown as Record<string, { onClick: () => void }>;
+    await act(async () => props[key]!.onClick());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    for (const group of groups) {
+      expect(group?.getAttribute('class')).not.toContain('max-sm:hidden');
+    }
+    await act(async () => props[key]!.onClick());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     await act(async () => {
       root.unmount();
