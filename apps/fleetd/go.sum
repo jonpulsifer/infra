@@ -6,6 +6,8 @@ github.com/VictorLowther/soap v0.0.0-20150314151524-8e36fca84b22 h1:a0MBqYm44o0N
 github.com/VictorLowther/soap v0.0.0-20150314151524-8e36fca84b22/go.mod h1:/B7V22rcz4860iDqstGvia/2+IYWXf3/JdQCVd/1D2A=
 github.com/bmc-toolbox/bmclib/v2 v2.3.5 h1:/C9Q1TfMDvol4bJPO0SeDWZ+KwVCaxnypuk3wHqJZ2k=
 github.com/bmc-toolbox/bmclib/v2 v2.3.5/go.mod h1:2tYJD9JtY1tJxLHhslICrFOZhxE9O4gYMb1nJ5BKI5w=
+github.com/bmc-toolbox/bmclib/v2 v2.3.6 h1:1wPD5wT/kk8KJyvEGh+TFd7R4DdduN07qHc/KMex1Ow=
+github.com/bmc-toolbox/bmclib/v2 v2.3.6/go.mod h1:2yNWtYHLRsoTZ9RGW1YMHjD2egEQtZ2FubSS2svfkQc=
 github.com/eclipse-keypont/crypto11/v2 v2.0.2 h1:m9g0RvtqjPLmfuj69MnvVLQjhV4nA5K006MsDIRUgks=
 github.com/eclipse-keypont/crypto11/v2 v2.0.2/go.mod h1:F1svncAMZL05k7a8TAqIvvShL3OrxXMee561WQqhOQY=
 github.com/eclipse-keypont/pkcs11-go v1.4.2 h1:WlQgNRzSIJYE996LVLNHmNIHGlOSvN5KvUccN8oUzZo=
@@ -34,6 +36,8 @@ github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
 github.com/jacobweinstock/iamt v0.0.0-20230502042727-d7cdbe67d9ef h1:G4k02HGmBUfJFSNu3gfKJ+ki+B3qutKsYzYndkqqKc4=
 github.com/jacobweinstock/iamt v0.0.0-20230502042727-d7cdbe67d9ef/go.mod h1:FgmiLTU6cJewV4Xgrq6m5o8CUlTQOJtqzaFLGA0mG+E=
+github.com/jacobweinstock/iamt v0.0.0-20260519145820-aa85bf8aad4e h1:VtqFbqhcX/bNQ/tR6JyDwjeA9ykWCuia60JID+TVANw=
+github.com/jacobweinstock/iamt v0.0.0-20260519145820-aa85bf8aad4e/go.mod h1:FgmiLTU6cJewV4Xgrq6m5o8CUlTQOJtqzaFLGA0mG+E=
 github.com/jacobweinstock/registrar v0.4.7 h1:s4dOExccgD+Pc7rJC+f3Mc3D+NXHcXUaOibtcEsPxOc=
 github.com/jacobweinstock/registrar v0.4.7/go.mod h1:PWmkdGFG5/ZdCqgMo7pvB3pXABOLHc5l8oQ0sgmBNDU=
 github.com/miekg/pkcs11 v1.1.2 h1:/VxmeAX5qU6Q3EwafypogwWbYryHFmF2RpkJmw3m4MQ=
