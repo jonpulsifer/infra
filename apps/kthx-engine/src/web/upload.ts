@@ -57,7 +57,10 @@ export async function handleUpload(
       { status: 403 },
     );
   }
-  if (authentication.principal.role === 'member') {
+  if (
+    authentication.principal.role !== undefined &&
+    authentication.principal.role !== 'admin'
+  ) {
     return Response.json(
       {
         ok: false,

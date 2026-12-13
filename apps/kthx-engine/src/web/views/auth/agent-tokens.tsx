@@ -1,10 +1,13 @@
 import { KeyRound, Plus, Trash2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import type { AgentTokenListItem } from '../../../commands/agent-tokens.ts';
+import type { PrincipalRole } from '../../../commands/types.ts';
 import { command } from '../../client.ts';
+import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
+import { Input } from '../../ui/input.tsx';
 import { SkeletonRows } from '../../ui/skeleton.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 
@@ -17,6 +20,9 @@ export function AgentTokens() {
     null,
   );
   const [minted, setMinted] = useState<string | null>(null);
+  const [role, setRole] = useState<PrincipalRole>('admin');
+  const [allowedAppsInput, setAllowedAppsInput] = useState('');
+  const [allowedCommandsInput, setAllowedCommandsInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState<Running | null>(null);
 
@@ -52,7 +58,19 @@ export function AgentTokens() {
 
   const onMint = () =>
     act({ kind: 'mint' }, async () => {
-      const result = await command('mintAgentToken', {});
+      const allowedApps = allowedAppsInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const allowedCommands = allowedCommandsInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const result = await command('mintAgentToken', {
+        role,
+        ...(allowedApps.length > 0 ? { allowedApps } : {}),
+        ...(allowedCommands.length > 0 ? { allowedCommands } : {}),
+      });
       if (!result.ok) return result.failure.message;
       setMinted(result.value.token);
       return null;
@@ -70,6 +88,12 @@ export function AgentTokens() {
       minted={minted}
       error={error}
       running={running}
+      role={role}
+      allowedAppsInput={allowedAppsInput}
+      allowedCommandsInput={allowedCommandsInput}
+      onRoleChange={setRole}
+      onAllowedAppsInputChange={setAllowedAppsInput}
+      onAllowedCommandsInputChange={setAllowedCommandsInput}
       onMint={onMint}
       onRevoke={onRevoke}
       onDismissMinted={() => setMinted(null)}
@@ -119,6 +143,12 @@ export function AgentTokensView({
   minted,
   error,
   running,
+  role = 'admin',
+  allowedAppsInput = '',
+  allowedCommandsInput = '',
+  onRoleChange,
+  onAllowedAppsInputChange,
+  onAllowedCommandsInputChange,
   onMint,
   onRevoke,
   onDismissMinted,
@@ -127,10 +157,17 @@ export function AgentTokensView({
   readonly minted: string | null;
   readonly error: string | null;
   readonly running: Running | null;
+  readonly role?: PrincipalRole;
+  readonly allowedAppsInput?: string;
+  readonly allowedCommandsInput?: string;
+  readonly onRoleChange?: (role: PrincipalRole) => void;
+  readonly onAllowedAppsInputChange?: (value: string) => void;
+  readonly onAllowedCommandsInputChange?: (value: string) => void;
   readonly onMint: () => void;
   readonly onRevoke: (id: string) => void;
   readonly onDismissMinted: () => void;
 }) {
+  const scopeId = useId();
   return (
     <Card>
       <CardHeader>
@@ -197,9 +234,25 @@ export function AgentTokensView({
                 className="flex items-center gap-3 py-3 first:pt-0"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="font-mono text-xs text-foreground">
-                    {token.id.slice(0, 8)}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-mono text-xs text-foreground">
+                      {token.id.slice(0, 8)}
+                    </p>
+                    {token.role ? (
+                      <Badge tone="idle">{token.role}</Badge>
+                    ) : null}
+                    {token.allowedApps && token.allowedApps.length > 0 ? (
+                      <Badge tone="idle" className="font-mono normal-case">
+                        apps: {token.allowedApps.join(', ')}
+                      </Badge>
+                    ) : null}
+                    {token.allowedCommands &&
+                    token.allowedCommands.length > 0 ? (
+                      <Badge tone="idle" className="font-mono normal-case">
+                        cmds: {token.allowedCommands.join(', ')}
+                      </Badge>
+                    ) : null}
+                  </div>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1">
                       Minted <Timestamp at={token.createdAt} />
@@ -228,6 +281,63 @@ export function AgentTokensView({
             ))}
           </ul>
         )}
+
+        <div className="grid gap-2 rounded-sm border border-border p-3 sm:grid-cols-3">
+          <label
+            htmlFor={`${scopeId}-role`}
+            className="grid gap-1 text-xs font-medium"
+          >
+            Role
+            <select
+              id={`${scopeId}-role`}
+              aria-label="Token role"
+              className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
+              value={role}
+              disabled={running !== null}
+              onChange={(event) =>
+                onRoleChange?.(event.target.value as PrincipalRole)
+              }
+            >
+              <option value="admin">admin</option>
+              <option value="deployer">deployer</option>
+              <option value="viewer">viewer</option>
+              <option value="member">member</option>
+              <option value="none">none</option>
+            </select>
+          </label>
+          <label
+            htmlFor={`${scopeId}-apps`}
+            className="grid gap-1 text-xs font-medium"
+          >
+            Allowed apps (optional)
+            <Input
+              id={`${scopeId}-apps`}
+              aria-label="Allowed apps"
+              placeholder="All apps (or comma-separated)"
+              value={allowedAppsInput}
+              disabled={running !== null}
+              onChange={(event) =>
+                onAllowedAppsInputChange?.(event.target.value)
+              }
+            />
+          </label>
+          <label
+            htmlFor={`${scopeId}-cmds`}
+            className="grid gap-1 text-xs font-medium"
+          >
+            Allowed commands (optional)
+            <Input
+              id={`${scopeId}-cmds`}
+              aria-label="Allowed commands"
+              placeholder="All commands for role"
+              value={allowedCommandsInput}
+              disabled={running !== null}
+              onChange={(event) =>
+                onAllowedCommandsInputChange?.(event.target.value)
+              }
+            />
+          </label>
+        </div>
 
         <Button
           className="self-start"

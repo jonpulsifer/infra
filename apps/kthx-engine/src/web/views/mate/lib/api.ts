@@ -11,12 +11,15 @@ import type {
   AutomationInput,
   CodexSnapshot,
   DiscordVoice,
+  DiscoveredRepository,
   EditableAdminSettings,
   Me,
   Message,
   PersonSummary,
   ScheduledAutomation,
   SiteFileItem,
+  SiteGrant,
+  SiteGrantRole,
   SiteUploadItem,
   SpaceId,
   Thread,
@@ -95,6 +98,16 @@ export const api = {
     }),
 
   agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
+  githubRepositories: (refresh = false) =>
+    call<{
+      repositories: DiscoveredRepository[];
+      ceiling: string[];
+      configured: boolean;
+    }>(
+      refresh
+        ? '/api/mate/admin/github/repositories?refresh=1'
+        : '/api/mate/admin/github/repositories',
+    ),
   saveAgent: (id: string, body: AgentDefinition) =>
     call<AgentCatalogue>(`/api/mate/admin/agents/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -367,5 +380,35 @@ export const api = {
     call<{ token: string; url: string }>(
       `/api/kthx-sites/${encodeURIComponent(site)}/handoff`,
       { method: 'POST', body },
+    ),
+
+  siteGrants: (site: string) =>
+    call<{
+      site: string;
+      owner: string;
+      visibility: ArtifactVisibility;
+      grants: SiteGrant[];
+    }>(`/api/kthx-sites/${encodeURIComponent(site)}/grants`),
+
+  putSiteGrant: (
+    site: string,
+    body: { subject: string; role: SiteGrantRole },
+  ) =>
+    call<{ grant: SiteGrant }>(
+      `/api/kthx-sites/${encodeURIComponent(site)}/grants`,
+      { method: 'PUT', body },
+    ),
+
+  deleteSiteGrant: (site: string, subject: string) =>
+    call<{ deleted: boolean }>(
+      `/api/kthx-sites/${encodeURIComponent(site)}/grants/${encodeURIComponent(subject)}`,
+      { method: 'DELETE' },
+    ),
+
+  allGrants: (subject?: string) =>
+    call<{ grants: SiteGrant[] }>(
+      subject
+        ? `/api/kthx-grants?subject=${encodeURIComponent(subject)}`
+        : '/api/kthx-grants',
     ),
 };

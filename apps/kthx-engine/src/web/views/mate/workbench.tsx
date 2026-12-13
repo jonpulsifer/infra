@@ -39,6 +39,7 @@ import {
   TabsTrigger,
 } from '../../ui/tabs.tsx';
 import { cn } from '../../ui/utils.ts';
+import { SiteGrants } from '../sites/site-grants.tsx';
 import { api } from './lib/api.ts';
 import { openSiteWithHandoff } from './lib/links-handoff.ts';
 import type {
@@ -81,6 +82,11 @@ const VISIBILITY_META: Record<
     readonly tone: 'idle' | 'accent' | 'success';
   }
 > = {
+  private: {
+    label: 'Private (ACL only)',
+    reachability: 'Private (ACL)',
+    tone: 'idle',
+  },
   household: {
     label: 'Household',
     reachability: 'Household only',
@@ -612,7 +618,8 @@ export function ArtifactWorkbench({
               </h2>
               <Badge tone="idle">v{active.version}</Badge>
               <Badge tone={meta.tone}>
-                {active.visibility === 'household' ? (
+                {active.visibility === 'private' ||
+                active.visibility === 'household' ? (
                   <Lock aria-hidden="true" className="size-3" />
                 ) : (
                   <Globe aria-hidden="true" className="size-3" />
@@ -627,6 +634,7 @@ export function ArtifactWorkbench({
                   disabled={saving}
                   value={active.visibility}
                   options={[
+                    { value: 'private', label: 'Private (ACL only)' },
                     { value: 'household', label: 'Household' },
                     { value: 'unlisted', label: 'Public link (Unlisted)' },
                     { value: 'public', label: 'Public (Listed on kthx.dev)' },
@@ -733,6 +741,14 @@ export function ArtifactWorkbench({
                 )}
               </div>
             </div>
+            {tab === 'info' ? (
+              <div className="p-4">
+                <SiteGrants
+                  siteName={active.site}
+                  isAdmin={Boolean(me.person.admin)}
+                />
+              </div>
+            ) : null}
           </>
         )}
         {info}

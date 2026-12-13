@@ -4,11 +4,18 @@ import {
   type GatewayDeps,
 } from '../../src/auth/gateway.ts';
 import {
+  authenticateAgentProxyRequest,
   OidcProxyVerifier,
   PROXY_AUTH_HEADER,
+  PROXY_ENGINE_APPS_HEADER,
+  PROXY_ENGINE_COMMANDS_HEADER,
+  PROXY_ENGINE_DISCOVERY_HEADER,
+  PROXY_ENGINE_ROLE_HEADER,
+  PROXY_OWNER_LOGIN_HEADER,
   PROXY_PERSON_ID_HEADER,
   PROXY_PERSON_LOGIN_HEADER,
   PROXY_PERSON_NAME_HEADER,
+  PROXY_PRINCIPAL_KIND_HEADER,
   PROXY_ROLE_HEADER,
 } from '../../src/auth/proxy.ts';
 import { authPathFor, authRoutes } from '../../src/auth/routes.ts';
@@ -292,5 +299,97 @@ describe('proxy OIDC authentication and member role gating', () => {
     );
     expect(hit.status).toBe(200);
     expect(await hit.text()).toBe('ok');
+  });
+
+  test('authenticates multi-subject agent proxy requests and defaults omitted role to viewer', async () => {
+    const { issuer, fetchMock, sign } = await makeSigningFixture();
+    const now = 1_760_000_000_000;
+    const verifier = new OidcProxyVerifier(
+      {
+        issuer,
+        audience: 'kthx-engine',
+        subject: ['system:serviceaccount:mate:mate'],
+      },
+      { fetch: fetchMock, now: () => now },
+    );
+
+    const token = await sign({
+      iss: issuer,
+      aud: 'kthx-engine',
+      sub: 'system:serviceaccount:mate:mate',
+      exp: now / 1000 + 300,
+    });
+
+    const defaultRoleReq = new Request('https://kthx.example.test/mcp', {
+      headers: {
+        [PROXY_AUTH_HEADER]: `Bearer ${token}`,
+        [PROXY_PRINCIPAL_KIND_HEADER]: 'agent',
+        [PROXY_OWNER_LOGIN_HEADER]: 'Investigator-Agent@kthx.dev',
+      },
+    });
+    expect(
+      await authenticateAgentProxyRequest(defaultRoleReq, verifier),
+    ).toEqual({
+      kind: 'authenticated',
+      principal: {
+        id: 'investigator-agent@kthx.dev',
+        displayName: 'investigator-agent@kthx.dev',
+        kind: 'agent',
+        role: 'viewer',
+        personLogin: 'investigator-agent@kthx.dev',
+      },
+    });
+
+    const scopedReq = new Request('https://kthx.example.test/mcp', {
+      headers: {
+        [PROXY_AUTH_HEADER]: `Bearer ${token}`,
+        [PROXY_PRINCIPAL_KIND_HEADER]: 'agent',
+        [PROXY_OWNER_LOGIN_HEADER]: 'coder-agent@kthx.dev',
+        [PROXY_ENGINE_ROLE_HEADER]: 'deployer',
+        [PROXY_ENGINE_APPS_HEADER]: 'alpha, beta',
+        [PROXY_ENGINE_COMMANDS_HEADER]: 'listApps, deployApp',
+        [PROXY_ENGINE_DISCOVERY_HEADER]: '1',
+      },
+    });
+    expect(await authenticateAgentProxyRequest(scopedReq, verifier)).toEqual({
+      kind: 'authenticated',
+      principal: {
+        id: 'coder-agent@kthx.dev',
+        displayName: 'coder-agent@kthx.dev',
+        kind: 'agent',
+        role: 'deployer',
+        personLogin: 'coder-agent@kthx.dev',
+        allowedApps: ['alpha', 'beta'],
+        allowedCommands: ['listApps', 'deployApp'],
+        discovery: true,
+      },
+    });
+
+    const invalidRoleReq = new Request('https://kthx.example.test/mcp', {
+      headers: {
+        [PROXY_AUTH_HEADER]: `Bearer ${token}`,
+        [PROXY_PRINCIPAL_KIND_HEADER]: 'agent',
+        [PROXY_OWNER_LOGIN_HEADER]: 'coder-agent@kthx.dev',
+        [PROXY_ENGINE_ROLE_HEADER]: 'superuser',
+      },
+    });
+    expect(
+      await authenticateAgentProxyRequest(invalidRoleReq, verifier),
+    ).toMatchObject({
+      kind: 'forbidden',
+    });
+
+    const humanKindReq = new Request('https://kthx.example.test/mcp', {
+      headers: {
+        [PROXY_AUTH_HEADER]: `Bearer ${token}`,
+        [PROXY_PRINCIPAL_KIND_HEADER]: 'human',
+        [PROXY_OWNER_LOGIN_HEADER]: 'coder-agent@kthx.dev',
+      },
+    });
+    expect(
+      await authenticateAgentProxyRequest(humanKindReq, verifier),
+    ).toMatchObject({
+      kind: 'forbidden',
+    });
   });
 });

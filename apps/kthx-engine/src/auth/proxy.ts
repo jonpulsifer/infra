@@ -6,6 +6,12 @@ export const PROXY_PERSON_ID_HEADER = 'x-kthx-person-id';
 export const PROXY_PERSON_NAME_HEADER = 'x-kthx-person-name';
 export const PROXY_PERSON_LOGIN_HEADER = 'x-kthx-person-login';
 export const PROXY_ROLE_HEADER = 'x-kthx-role';
+export const PROXY_OWNER_LOGIN_HEADER = 'x-kthx-owner-login';
+export const PROXY_PRINCIPAL_KIND_HEADER = 'x-kthx-principal-kind';
+export const PROXY_ENGINE_ROLE_HEADER = 'x-kthx-engine-role';
+export const PROXY_ENGINE_APPS_HEADER = 'x-kthx-engine-apps';
+export const PROXY_ENGINE_COMMANDS_HEADER = 'x-kthx-engine-commands';
+export const PROXY_ENGINE_DISCOVERY_HEADER = 'x-kthx-engine-discovery';
 
 const KEYS_TTL_MS = 60 * 60 * 1000;
 const KEYS_STALE_MS = 24 * 60 * 60 * 1000;
@@ -29,7 +35,7 @@ interface SigningKey {
 export interface ProxyAuthConfig {
   readonly issuer: string;
   readonly audience: string;
-  readonly subject: string;
+  readonly subject: string | readonly string[];
 }
 
 export interface ProxyAuthenticator {
@@ -85,9 +91,17 @@ export class OidcProxyVerifier implements ProxyAuthenticator {
 
     const now = this.#now() / 1000;
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    const allowedSubjects = Array.isArray(this.#config.subject)
+      ? this.#config.subject
+      : [this.#config.subject];
     if (claims.iss !== this.#config.issuer) return false;
     if (!audiences.includes(this.#config.audience)) return false;
-    if (claims.sub !== this.#config.subject) return false;
+    if (
+      typeof claims.sub !== 'string' ||
+      !allowedSubjects.includes(claims.sub)
+    ) {
+      return false;
+    }
     if (typeof claims.exp !== 'number' || claims.exp <= now - SKEW_SECONDS) {
       return false;
     }
@@ -265,6 +279,96 @@ export async function authenticateProxyRequest(
       role,
       personId,
       ...(personLogin ? { personLogin } : {}),
+    },
+  };
+}
+
+const VALID_ENGINE_ROLES = new Set<PrincipalRole>([
+  'admin',
+  'member',
+  'deployer',
+  'viewer',
+  'none',
+]);
+
+function parseScopeList(raw: string | null): readonly string[] | undefined {
+  if (!raw) return undefined;
+  const items = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return items.length > 0 ? items : undefined;
+}
+
+export async function authenticateAgentProxyRequest(
+  request: Request,
+  verifier: ProxyAuthenticator | null | undefined,
+): Promise<RequestAuthentication | null> {
+  const authHeader = request.headers.get(PROXY_AUTH_HEADER)?.trim();
+  if (!authHeader) return null;
+
+  if (!verifier) {
+    return {
+      kind: 'forbidden',
+      message:
+        'agent proxy authentication is not configured on this installation',
+    };
+  }
+
+  const bearer = authHeader.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : null;
+  if (!(await verifier.verify(bearer))) {
+    return {
+      kind: 'forbidden',
+      message: 'the agent proxy credential was refused',
+    };
+  }
+
+  const principalKind = request.headers
+    .get(PROXY_PRINCIPAL_KIND_HEADER)
+    ?.trim();
+  const ownerLogin = request.headers
+    .get(PROXY_OWNER_LOGIN_HEADER)
+    ?.trim()
+    .toLowerCase();
+  if (principalKind !== 'agent' || !ownerLogin) {
+    return {
+      kind: 'forbidden',
+      message:
+        'the agent proxy request is missing verified agent identity headers',
+    };
+  }
+
+  const rawRole = request.headers.get(PROXY_ENGINE_ROLE_HEADER)?.trim();
+  const role: PrincipalRole = rawRole ? (rawRole as PrincipalRole) : 'viewer';
+  if (!VALID_ENGINE_ROLES.has(role)) {
+    return {
+      kind: 'forbidden',
+      message: 'the agent proxy request specified an invalid engine role',
+    };
+  }
+
+  const allowedApps = parseScopeList(
+    request.headers.get(PROXY_ENGINE_APPS_HEADER),
+  );
+  const allowedCommands = parseScopeList(
+    request.headers.get(PROXY_ENGINE_COMMANDS_HEADER),
+  );
+  const discovery =
+    request.headers.get(PROXY_ENGINE_DISCOVERY_HEADER)?.trim() === '1';
+
+  return {
+    kind: 'authenticated',
+    principal: {
+      id: ownerLogin,
+      displayName: ownerLogin,
+      kind: 'agent',
+      role,
+      personLogin: ownerLogin,
+      ...(allowedApps ? { allowedApps } : {}),
+      ...(allowedCommands ? { allowedCommands } : {}),
+      ...(discovery ? { discovery: true } : {}),
     },
   };
 }

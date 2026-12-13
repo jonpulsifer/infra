@@ -24,7 +24,7 @@ import type { RegistryTransport } from '../storage/registry.ts';
 import type { RegistryCredentialStore } from '../storage/registry-credentials.ts';
 import type { SupplyChain } from '../supply-chain/sign.ts';
 
-export type PrincipalRole = 'admin' | 'member';
+export type PrincipalRole = 'admin' | 'member' | 'deployer' | 'viewer' | 'none';
 
 export interface Principal {
   readonly id: string;
@@ -33,6 +33,9 @@ export interface Principal {
   readonly role?: PrincipalRole;
   readonly personId?: string;
   readonly personLogin?: string;
+  readonly allowedApps?: readonly string[];
+  readonly allowedCommands?: readonly string[];
+  readonly discovery?: boolean;
 }
 
 export type PrincipalKind = 'human' | 'agent';

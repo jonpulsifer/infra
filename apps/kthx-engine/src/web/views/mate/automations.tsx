@@ -138,6 +138,15 @@ function SavedSchedules({
                   <p className="mt-1 text-xs text-muted-foreground">
                     {describeSchedule(automation.schedule)} ·{' '}
                     {automation.profile}
+                    {automation.identityEmail ? (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <span className="font-mono">
+                          {automation.identityEmail}
+                        </span>
+                      </>
+                    ) : null}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

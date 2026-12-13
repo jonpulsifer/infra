@@ -5,6 +5,7 @@ import {
   commandNames,
   commandRegistry,
   dispatch,
+  isCommandAllowedForPrincipal,
 } from '../commands/registry.ts';
 import type { CommandContext, Principal } from '../commands/types.ts';
 import { MACHINE_NAME } from './brand.ts';
@@ -87,11 +88,34 @@ async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
       return reply({
         tools:
           principal.kind === 'agent'
-            ? TOOLS.filter((tool) => tool.name !== 'runFunction')
+            ? TOOLS.filter(
+                (tool) =>
+                  tool.name !== 'runFunction' &&
+                  (principal.discovery ||
+                    isCommandAllowedForPrincipal(tool.name, principal)),
+              )
             : TOOLS,
       });
     case 'tools/call': {
       const name = rpc.params?.name ?? '';
+      if (principal.discovery) {
+        return reply({
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  code: 'FORBIDDEN',
+                  message: 'discovery identity cannot execute tools',
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        });
+      }
       const result = await dispatch(
         name,
         rpc.params?.arguments ?? {},

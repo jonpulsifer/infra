@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
@@ -9,6 +10,7 @@ import { groupModels, modelName } from './lib/models.ts';
 import type {
   AutomationCatalogue,
   AutomationInput,
+  GithubPreset,
   ScheduledAutomation,
 } from './lib/types.ts';
 
@@ -57,6 +59,7 @@ function ScheduleForm({
   readonly onNavigate: (path: string) => void;
 }) {
   const [title, setTitle] = useState(saved?.title ?? '');
+  const [slug, setSlug] = useState(saved?.slug ?? '');
   const [prompt, setPrompt] = useState(saved?.prompt ?? '');
   const [profile, setProfile] = useState(saved?.profile ?? '');
   const [model, setModel] = useState(saved?.model ?? '');
@@ -70,21 +73,63 @@ function ScheduleForm({
     saved?.schedule.weekday ?? null,
   );
   const [enabled, setEnabled] = useState(saved?.enabled ?? true);
+  const [engineRole, setEngineRole] = useState<
+    '' | 'none' | 'viewer' | 'deployer' | 'admin'
+  >(saved?.enginePolicy?.role ?? '');
+  const [githubPolicy, setGithubPolicy] = useState(saved?.githubPolicy);
+  const [repoInput, setRepoInput] = useState(
+    saved?.githubPolicy?.repos[0]?.repo ?? '',
+  );
+  const [repoPreset, setRepoPreset] = useState<GithubPreset | ''>(
+    saved?.githubPolicy?.repos[0]?.preset ?? '',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const derivedSlug =
+    slug.trim() ||
+    title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) ||
+    'task';
+  const identityPreview =
+    saved?.identityEmail ?? `automation-${derivedSlug}-agent@kthx.dev`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
+      const nextRepo = repoInput.trim().toLowerCase();
+      const resolvedGithub =
+        nextRepo && repoPreset
+          ? {
+              mode: 'selected' as const,
+              repos: [{ repo: nextRepo, preset: repoPreset }],
+            }
+          : githubPolicy;
       const input: AutomationInput = {
         title,
+        ...(slug.trim() ? { slug: slug.trim().toLowerCase() } : {}),
         prompt,
         profile,
         ...(models ? { model: model || null } : {}),
         enabled,
         schedule: { time, timezone, weekday },
+        ...(resolvedGithub ? { githubPolicy: resolvedGithub } : {}),
+        ...(engineRole
+          ? {
+              enginePolicy: {
+                role: engineRole,
+                ...(saved?.enginePolicy?.allowedApps !== undefined
+                  ? { allowedApps: saved.enginePolicy.allowedApps }
+                  : {}),
+              },
+            }
+          : {}),
       };
       await api.saveAutomation(input, saved?.id);
       onNavigate('/mate/automations');
@@ -100,18 +145,38 @@ function ScheduleForm({
       <CardContent>
         <form onSubmit={(event) => void submit(event)}>
           <fieldset disabled={busy} className="min-w-0 space-y-4">
-            <label className={FIELD} htmlFor="automation-name">
-              Name
-              <Input
-                id="automation-name"
-                autoComplete="off"
-                required
-                maxLength={60}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Weekly project summary"
-              />
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">Principal identity</span>
+              <Badge tone="idle" className="font-mono text-xs normal-case">
+                {identityPreview}
+              </Badge>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={FIELD} htmlFor="automation-name">
+                Name
+                <Input
+                  id="automation-name"
+                  autoComplete="off"
+                  required
+                  maxLength={60}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Weekly project summary"
+                />
+              </label>
+              <label className={FIELD} htmlFor="automation-slug">
+                Slug (optional)
+                <Input
+                  id="automation-slug"
+                  autoComplete="off"
+                  pattern="[a-z][a-z0-9\-]{0,47}"
+                  maxLength={48}
+                  value={slug}
+                  onChange={(event) => setSlug(event.target.value)}
+                  placeholder={derivedSlug}
+                />
+              </label>
+            </div>
             <label className={FIELD}>
               Prompt
               <textarea
@@ -210,6 +275,64 @@ function ScheduleForm({
                   onChange={(event) => setTimezone(event.target.value)}
                   placeholder="America/Halifax"
                 />
+              </label>
+            </fieldset>
+            <fieldset className="grid gap-3 sm:grid-cols-3">
+              <legend className="mb-2 text-sm font-semibold">
+                Permission narrowing (optional)
+              </legend>
+              <label className={FIELD} htmlFor="automation-repo">
+                GitHub repository
+                <Input
+                  id="automation-repo"
+                  value={repoInput}
+                  onChange={(event) => {
+                    setRepoInput(event.target.value);
+                    if (!event.target.value.trim()) setGithubPolicy(undefined);
+                  }}
+                  placeholder="Inherit from agent (or owner/repo)"
+                />
+              </label>
+              <label className={FIELD} htmlFor="automation-preset">
+                GitHub preset
+                <select
+                  id="automation-preset"
+                  className={CONTROL}
+                  value={repoPreset}
+                  onChange={(event) =>
+                    setRepoPreset(event.target.value as '' | GithubPreset)
+                  }
+                >
+                  <option value="">Inherit from agent</option>
+                  <option value="read">Read</option>
+                  <option value="triage">Triage</option>
+                  <option value="contribute">Contribute</option>
+                  <option value="maintain">Maintain</option>
+                </select>
+              </label>
+              <label className={FIELD} htmlFor="automation-engine-role">
+                Engine role
+                <select
+                  id="automation-engine-role"
+                  className={CONTROL}
+                  value={engineRole}
+                  onChange={(event) =>
+                    setEngineRole(
+                      event.target.value as
+                        | ''
+                        | 'none'
+                        | 'viewer'
+                        | 'deployer'
+                        | 'admin',
+                    )
+                  }
+                >
+                  <option value="">Inherit from agent</option>
+                  <option value="none">No engine access</option>
+                  <option value="viewer">Viewer</option>
+                  <option value="deployer">Deployer</option>
+                  <option value="admin">Admin</option>
+                </select>
               </label>
             </fieldset>
             <label className="flex items-center gap-2 text-sm">

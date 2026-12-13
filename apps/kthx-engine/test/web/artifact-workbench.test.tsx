@@ -455,6 +455,7 @@ describe('ArtifactWorkbench and live SSE integration', () => {
       (n) => n.getAttribute('role') === 'menuitem',
     );
     expect(menuItems.map((item) => item.textContent.trim())).toEqual([
+      'Private (ACL only)',
       'Household',
       'Public link (Unlisted)',
       'Public (Listed on kthx.dev)',
@@ -588,5 +589,31 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     expect(frame2?.getAttribute('src')).toContain('token=tok-2');
 
     await act(async () => root.unmount());
+  });
+
+  test('renders private visibility badge and selector option on Info tab', () => {
+    const privateArtifact: Artifact = {
+      ...ARTIFACT_V1,
+      visibility: 'private',
+    };
+    const markup = renderToStaticMarkup(
+      <ArtifactWorkbench
+        artifacts={[privateArtifact]}
+        selectedSite="chores"
+        onSelectSite={() => undefined}
+        tab="info"
+        onSelectTab={() => undefined}
+        info={null}
+        threadId="t1"
+        me={ME}
+        onUpdateArtifact={() => undefined}
+        onDeleteArtifact={() => undefined}
+        onSendPrompt={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(markup).toContain('Private (ACL)');
+    expect(markup).toContain('Private (ACL only)');
+    expect(markup).toContain('Access grants');
   });
 });
