@@ -1,21 +1,19 @@
-import { Database } from 'lucide-react';
+import { ArrowLeft, Database } from 'lucide-react';
 import type { DatastoreDetailView } from '../../../commands/views.ts';
-import { DefinitionGrid } from '../../components/object-explorer.tsx';
 import { useRead } from '../../poll.ts';
-import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Declaration } from '../../ui/declaration.tsx';
 import { EmptyState } from '../../ui/empty-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
-import { Timestamp } from '../../ui/timestamp.tsx';
-import { askMateHref } from '../mate/lib/links.ts';
 import { DetailSkeleton, ScreenFailure, ScreenNotFound } from '../screen.tsx';
-import { deployTone } from './deploys.tsx';
-
-const CONNECTION_VARIABLE = {
-  postgres: 'DATABASE_URL',
-  valkey: 'REDIS_URL',
-} as const;
+import {
+  Attachment,
+  DatastoreCrew,
+  DatastoreFacts,
+  ENGINE,
+  EngineIcon,
+  Status,
+} from './datastore-info.tsx';
 
 function absence(datastore: DatastoreDetailView): string {
   if (datastore.objectError !== undefined) {
@@ -38,88 +36,33 @@ export function DatastoreDetail({
   readonly onNavigate: (path: string) => void;
 }) {
   return (
-    <Page>
+    <Page width="reading">
+      <Button
+        size="sm"
+        variant="ghost"
+        className="-ml-2 self-start text-muted-foreground"
+        onClick={() => onNavigate('/datastores')}
+      >
+        <ArrowLeft aria-hidden="true" />
+        All Datastores
+      </Button>
       <PageHeader
-        eyebrow={`Datastore / ${datastore.engine}`}
-        title={datastore.name}
-        description={
-          <>
-            {datastore.provenance === 'managed'
-              ? `Provisioned on ${datastore.target}.`
-              : `An externally authored connection, recorded against ${datastore.target}.`}{' '}
-            {datastore.attachedTo
-              ? `Attached to ${datastore.attachedTo} — the connection arrives as ${CONNECTION_VARIABLE[datastore.engine]} on its next Deploy.`
-              : 'Unattached: nothing reads through it yet.'}
-          </>
+        title={
+          <span className="flex flex-wrap items-center gap-2.5">
+            <EngineIcon engine={datastore.engine} />
+            <span className="break-all">{datastore.name}</span>
+            <Status store={datastore} />
+          </span>
         }
-        actions={
-          <>
-            <Button
-              variant="outline"
-              onClick={() =>
-                onNavigate(
-                  askMateHref(
-                    `Inspect datastore "${datastore.name}" (${datastore.engine}, ${datastore.phase})`,
-                    {
-                      space: 'ops',
-                      profile: 'operator',
-                      context: `Datastore ID: ${datastore.id}`,
-                    },
-                  ),
-                )
-              }
-            >
-              Ask Crew
-            </Button>
-            {datastore.appId !== null ? (
-              <Button
-                variant="outline"
-                onClick={() => onNavigate(`/apps/${datastore.appId}`)}
-              >
-                Open App
-              </Button>
-            ) : null}
-            <Button variant="ghost" onClick={() => onNavigate('/datastores')}>
-              All Datastores
-            </Button>
-          </>
-        }
+        eyebrow={ENGINE[datastore.engine]}
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <Badge tone={datastore.attachedTo ? 'success' : 'idle'}>
-          {datastore.engine}
-        </Badge>
-        <Badge tone={deployTone(datastore.phase)}>
-          {datastore.phase.toLowerCase()}
-        </Badge>
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-2">
+        <DatastoreFacts store={datastore} />
+        <div className="grid min-w-0 gap-3">
+          <Attachment store={datastore} onNavigate={onNavigate} />
+          <DatastoreCrew store={datastore} onNavigate={onNavigate} />
+        </div>
       </div>
-      <DefinitionGrid
-        entries={[
-          { label: 'Engine', value: datastore.engine },
-          { label: 'Provenance', value: datastore.provenance },
-          { label: 'Target', value: datastore.target },
-          { label: 'App', value: datastore.attachedTo ?? 'unattached' },
-          { label: 'Phase', value: datastore.phase.toLowerCase() },
-          {
-            label: 'Provisioned',
-            value: datastore.provisioned ? 'yes' : 'no',
-          },
-          {
-            label: 'Arrives as',
-            value: CONNECTION_VARIABLE[datastore.engine],
-            mono: true,
-          },
-          {
-            label: 'Created',
-            value: <Timestamp at={datastore.at} when={datastore.when} />,
-            title: datastore.at,
-            mono: true,
-          },
-          ...(datastore.detail
-            ? [{ label: 'Detail', value: datastore.detail }]
-            : []),
-        ]}
-      />
       {datastore.object === null ? (
         <EmptyState icon={<Database />} title="No object to show.">
           {absence(datastore)}

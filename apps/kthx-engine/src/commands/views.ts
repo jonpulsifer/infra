@@ -254,6 +254,8 @@ export interface DatastoreView {
 }
 
 export interface DatastoreListItem {
+  readonly requestedStorageGiB: number | null;
+  readonly clusterLocal: boolean;
   readonly id: string;
   readonly name: string;
   readonly engine: 'postgres' | 'valkey';
@@ -461,6 +463,7 @@ export interface LinkedRepoView {
 }
 
 export interface AppListItem extends CommitHeadlineView {
+  readonly placedVesselIds?: readonly string[];
   readonly id: string;
   readonly name: string;
   readonly phase: DeployPhase;

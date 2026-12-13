@@ -87,6 +87,13 @@ export async function appListItems(
     return {
       id: app.id,
       name: app.name,
+      placedVesselIds: [
+        ...new Set(
+          app.components.flatMap(({ placedTarget }) =>
+            placedTarget ? [placedTarget.vesselId] : [],
+          ),
+        ),
+      ],
       vessel: target?.vessel.name ?? placed?.vessel.name ?? '',
       source,
       kind: comp?.kind ?? 'service',

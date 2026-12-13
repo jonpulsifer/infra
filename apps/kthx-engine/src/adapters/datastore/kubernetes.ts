@@ -1,5 +1,5 @@
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
-import { isLabel } from '../../domain/naming.ts';
+import { DATASTORE_NAME_LIMIT, isLabel } from '../../domain/naming.ts';
 import {
   datastoreNamespaceFor,
   type KubernetesAdapterConnection,
@@ -65,8 +65,6 @@ const SCHEDULED_BACKUP = {
 
 const BARMAN_PLUGIN = 'barman-cloud.cloudnative-pg.io';
 
-const NAME_LIMIT = 50;
-
 const VALKEY_RESOURCE_PREFIX = 'valkey-';
 
 export interface KubernetesDatastoreOptions {
@@ -94,9 +92,9 @@ export class KubernetesDatastoreAdapter implements DatastoreAdapter {
         `${targetLabel(target)} is not a Kubernetes Target`,
       );
     }
-    if (!isLabel(request.name) || request.name.length > NAME_LIMIT) {
+    if (!isLabel(request.name) || request.name.length > DATASTORE_NAME_LIMIT) {
       throw new DatastoreRequestError(
-        `"${request.name}" is not a usable datastore name: one DNS label of at most ${NAME_LIMIT} characters`,
+        `"${request.name}" is not a usable datastore name: one DNS label of at most ${DATASTORE_NAME_LIMIT} characters`,
       );
     }
 

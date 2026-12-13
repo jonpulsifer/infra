@@ -90,6 +90,7 @@ export const createDatastore: Command<
       name: input.name,
       engine: input.engine,
       provenance: 'managed',
+      requestedStorageGiB: input.storageGiB,
       vesselId: vessel.id,
       phase: 'PENDING',
       ref: null,
