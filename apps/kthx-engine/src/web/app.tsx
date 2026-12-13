@@ -14,6 +14,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from './ui/dropdown-menu.tsx';
+import { SidebarTrigger } from './ui/sidebar.tsx';
 import { BuildScreen, DeployScreen } from './views/apps/deploy-detail.tsx';
 import { AppsScreen } from './views/apps/list.tsx';
 import { NewAppScreen } from './views/apps/new/index.tsx';
@@ -337,6 +338,7 @@ export function Screen({
       rawSpace === 'ops' || rawSpace === 'household' ? rawSpace : null;
     return (
       <MateScreen
+        sidebarTrigger={<SidebarTrigger className="size-11 md:hidden" />}
         version={version}
         inspect={params.get('trace') === '1'}
         principal={principal}

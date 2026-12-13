@@ -450,6 +450,25 @@ describe('ArtifactWorkbench and live SSE integration', () => {
     ]);
     expect(workbenchTabs(host)[0]?.getAttribute('aria-selected')).toBe('true');
     expect(host.textContent).toContain('Session summary');
+    const actions = (n: FakeNode) =>
+      n.getAttribute('aria-label') === 'Session actions';
+    const pane = (n: FakeNode) => n.getAttribute('aria-label') === 'Workbench';
+    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    await click(host, actions);
+    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+    await click(host, pane);
+    expect(findNodes(host, actions)[0]?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe('true');
+    await click(host, pane);
+    expect(findNodes(host, pane)[0]?.getAttribute('aria-pressed')).toBe(
+      'false',
+    );
     expect(findNodes(host, (n) => n.tagName === 'IFRAME')).toHaveLength(0);
 
     await act(async () => {

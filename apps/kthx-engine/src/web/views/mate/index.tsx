@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpRight,
+  Ellipsis,
   GitFork,
   Globe,
   Hash,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -120,6 +122,7 @@ export function MateScreen({
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
+  sidebarTrigger,
   initialSite = null,
 }: {
   readonly principal: Principal;
@@ -130,6 +133,7 @@ export function MateScreen({
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
+  readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
@@ -188,6 +192,7 @@ export function MateScreen({
 
   return (
     <MateWorkspace
+      sidebarTrigger={sidebarTrigger}
       version={version}
       me={load.me}
       threadId={threadId}
@@ -210,6 +215,7 @@ function MateWorkspace({
   initialAsk = null,
   initialSpace = null,
   initialProfile = null,
+  sidebarTrigger,
   initialSite = null,
 }: {
   readonly me: Me;
@@ -220,6 +226,7 @@ function MateWorkspace({
   readonly initialAsk?: string | null;
   readonly initialSpace?: SpaceId | null;
   readonly initialProfile?: string | null;
+  readonly sidebarTrigger?: ReactNode;
   readonly initialSite?: string | null;
 }) {
   const { threads } = useSessionSnapshot();
@@ -256,6 +263,7 @@ function MateWorkspace({
     participants: [],
     typing: [],
   });
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sendKind, setSendKind] = useState<'prompt' | 'note'>('prompt');
   const typingTimerRef = useRef<number | null>(null);
@@ -384,6 +392,7 @@ function MateWorkspace({
     setPresence({ participants: [], typing: [] });
     setSendKind('prompt');
     setShareOpen(false);
+    setActionsOpen(false);
   }, [threadId]);
 
   const { view, hasEarlier, loadEarlier, awaiting, add } = useThreadView(
@@ -701,8 +710,12 @@ function MateWorkspace({
           </div>
         )}
         {current ? (
-          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
-            <div className="flex min-w-0 items-center gap-2">
+          <header
+            data-chat-header=""
+            className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border bg-card px-1 py-1 lg:gap-2 lg:px-4 lg:py-2"
+          >
+            {sidebarTrigger}
+            <div className="flex min-w-0 items-center gap-2 max-lg:flex-1">
               <SessionDot thread={current} />
               <h1 className="truncate text-sm font-semibold">
                 {current.title || 'Untitled session'}
@@ -713,32 +726,6 @@ function MateWorkspace({
                   {current.source === 'discord' ? 'Discord' : 'Slack'}
                 </Badge>
               )}
-              {liveSandbox &&
-                (workerMetricsUrl?.startsWith('https://') ? (
-                  <a
-                    href={workerMetricsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Open pod metrics in Grafana"
-                    className={cn(
-                      badgeVariants({ tone: running ? 'warning' : 'idle' }),
-                      'max-w-[38vw] hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 lg:max-w-[34vw]',
-                    )}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                    <ArrowUpRight aria-hidden="true" className="shrink-0" />
-                  </a>
-                ) : (
-                  <Badge
-                    className="max-w-[38vw] lg:max-w-[34vw]"
-                    tone={running ? 'warning' : 'idle'}
-                    title={liveSandbox}
-                  >
-                    <Server aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{liveSandbox}</span>
-                  </Badge>
-                ))}
               {current.visibility === 'space' && current.spaceId && (
                 <Badge tone="accent">#{current.spaceId}</Badge>
               )}
@@ -767,7 +754,70 @@ function MateWorkspace({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex lg:hidden">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 aria-pressed:bg-muted"
+                aria-label="Workbench"
+                aria-pressed={mobilePane === 'workbench'}
+                onClick={() => {
+                  if (mobilePane === 'chat') {
+                    setWorkbench((tab) => tab ?? 'auto');
+                    setMobilePane('workbench');
+                  } else setMobilePane('chat');
+                  setActionsOpen(false);
+                }}
+              >
+                <PanelRight aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11"
+                aria-label="Session actions"
+                aria-expanded={actionsOpen}
+                aria-controls="session-actions"
+                onClick={() => setActionsOpen(!actionsOpen)}
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </div>
+            <div
+              id="session-actions"
+              className={cn(
+                'flex flex-wrap items-center gap-2 max-lg:w-full max-lg:p-2 max-lg:[&>button]:min-h-10',
+                !actionsOpen && 'max-lg:hidden',
+              )}
+            >
+              {liveSandbox &&
+                (workerMetricsUrl?.startsWith('https://') ? (
+                  <a
+                    href={workerMetricsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open pod metrics in Grafana"
+                    className={cn(
+                      badgeVariants({ tone: running ? 'warning' : 'idle' }),
+                      'max-w-[38vw] hover:border-current hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 lg:max-w-[34vw]',
+                    )}
+                  >
+                    <Server aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{liveSandbox}</span>
+                    <ArrowUpRight aria-hidden="true" className="shrink-0" />
+                  </a>
+                ) : (
+                  <Badge
+                    className="max-w-[38vw] lg:max-w-[34vw]"
+                    tone={running ? 'warning' : 'idle'}
+                    title={liveSandbox}
+                  >
+                    <Server aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{liveSandbox}</span>
+                  </Badge>
+                ))}
               {me.person.voice && !call && (me.voices?.length ?? 0) > 0 && (
                 <OptionSelector
                   label="Voice"
@@ -854,48 +904,6 @@ function MateWorkspace({
             </div>
           </header>
         ) : null}
-
-        {current && (
-          <div className="flex shrink-0 items-center justify-center border-b border-border px-3 py-1.5 lg:hidden">
-            <div
-              role="tablist"
-              aria-label="Mobile view switcher"
-              className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'chat'}
-                onClick={() => setMobilePane('chat')}
-                className={cn(
-                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                  mobilePane === 'chat'
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                Chat
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === 'workbench'}
-                onClick={() => {
-                  setWorkbench((tab) => tab ?? 'auto');
-                  setMobilePane('workbench');
-                }}
-                className={cn(
-                  'rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                  mobilePane === 'workbench'
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                Workbench
-              </button>
-            </div>
-          </div>
-        )}
 
         {(current?.callPeers?.length ?? 0) > 0 && !call && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
