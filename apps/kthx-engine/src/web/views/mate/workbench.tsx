@@ -1,10 +1,5 @@
 import {
-  CodeXml,
-  Database,
-  Download,
   ExternalLink,
-  Files,
-  FolderOpen,
   Globe,
   History,
   Lock,
@@ -20,56 +15,38 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import {
-  CodeBlock,
-  CodeBlockActions,
-  CodeBlockCopyButton,
-  CodeBlockFilename,
-  CodeBlockHeader,
-  CodeBlockTitle,
-} from '../../ui/ai-elements/code-block.tsx';
+import { type ReactNode, useEffect, useState } from 'react';
 import { OptionSelector } from '../../ui/ai-elements/model-selector.tsx';
 import { Terminal, TerminalContent } from '../../ui/ai-elements/terminal.tsx';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
-import {
-  TabsContent,
-  TabsList,
-  TabsRoot,
-  TabsTrigger,
-} from '../../ui/tabs.tsx';
+import { TabsList, TabsRoot, TabsTrigger } from '../../ui/tabs.tsx';
 import { cn } from '../../ui/utils.ts';
+import {
+  INSPECTOR_TABS,
+  SiteInspectors,
+  WorkbenchPanel,
+} from '../sites/inspectors.tsx';
+import { SitePreview } from '../sites/preview.tsx';
 import { SiteGrants } from '../sites/site-grants.tsx';
 import { api } from './lib/api.ts';
 import { openSiteWithHandoff } from './lib/links-handoff.ts';
-import type {
-  Artifact,
-  ArtifactVisibility,
-  Me,
-  SiteFileItem,
-  SiteUploadItem,
-} from './lib/types.ts';
+import type { Artifact, ArtifactVisibility, Me } from './lib/types.ts';
 
-export const ARTIFACT_IFRAME_SANDBOX =
-  'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads';
-export const ARTIFACT_IFRAME_ALLOW = 'clipboard-write';
+export {
+  ARTIFACT_IFRAME_ALLOW,
+  ARTIFACT_IFRAME_SANDBOX,
+  directPreviewUrl,
+  previewPathWithBust,
+} from '../sites/preview.tsx';
 
 const WORKBENCH_TABS = [
   { id: 'context', label: 'Context', icon: NotebookTabs },
   { id: 'timeline', label: 'Timeline', icon: History },
   { id: 'preview', label: 'Preview', icon: PanelsTopLeft },
   { id: 'site', label: 'Site', icon: Settings2 },
-  { id: 'files', label: 'Code', icon: CodeXml },
-  { id: 'db', label: 'Database', icon: Database },
-  { id: 'uploads', label: 'Uploads', icon: Files },
+  ...INSPECTOR_TABS,
   { id: 'console', label: 'Console', icon: SquareTerminal },
 ] as const;
 
@@ -114,99 +91,6 @@ const VISIBILITY_META: Record<
   },
 };
 
-export function previewPathWithBust(version: number, nonce: number): string {
-  return nonce > 0
-    ? `/?_preview=${version}&_r=${nonce}`
-    : `/?_preview=${version}`;
-}
-
-export function directPreviewUrl(
-  url: string,
-  version: number,
-  nonce: number,
-): string {
-  const clean = url.replace(/\/+$/, '');
-  return `${clean}${previewPathWithBust(version, nonce)}`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
-function decodeBase64Bytes(raw: string): Uint8Array {
-  const bin = atob(raw);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
-
-function downloadFile(file: SiteFileItem): void {
-  const payload =
-    file.encoding === 'base64'
-      ? decodeBase64Bytes(file.content).slice().buffer
-      : file.content;
-  const blob = new Blob([payload], {
-    type: file.contentType || 'application/octet-stream',
-  });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = file.path.split('/').pop() || 'file';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
-
-function collectionsFrom(raw: unknown): string[] {
-  if (typeof raw !== 'object' || raw === null) return [];
-  const obj = raw as Record<string, unknown>;
-  const list = Array.isArray(obj.collections)
-    ? obj.collections
-    : Array.isArray(obj.items)
-      ? obj.items
-      : [];
-  return list
-    .map((entry) => {
-      if (typeof entry === 'string') return entry;
-      if (typeof entry === 'object' && entry !== null && 'name' in entry) {
-        return String((entry as { name: unknown }).name);
-      }
-      return '';
-    })
-    .filter(Boolean);
-}
-
-function WorkbenchPanel({
-  value,
-  tab,
-  keepMounted = false,
-  className,
-  children,
-}: {
-  readonly value: WorkbenchTab;
-  readonly tab: WorkbenchTab;
-  readonly keepMounted?: boolean;
-  readonly className?: string;
-  readonly children: ReactNode;
-}) {
-  const selected = tab === value;
-  return (
-    <TabsContent
-      value={value}
-      forceMount
-      hidden={!selected}
-      className={className}
-    >
-      {(selected || keepMounted) && children}
-    </TabsContent>
-  );
-}
-
 export function ArtifactWorkbench({
   artifacts,
   selectedSite,
@@ -243,32 +127,12 @@ export function ArtifactWorkbench({
 
   const [viewport, setViewport] = useState<ViewportMode>('desktop');
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [previewSrc, setPreviewSrc] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pinLabel, setPinLabel] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const [files, setFiles] = useState<SiteFileItem[]>([]);
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [filesLoading, setFilesLoading] = useState(false);
-
-  const [collections, setCollections] = useState<string[]>([]);
-  const [selectedCollection, setSelectedCollection] = useState<string | null>(
-    null,
-  );
-  const [dbResult, setDbResult] = useState<unknown>(null);
-  const [dbLoading, setDbLoading] = useState(false);
-
-  const [uploads, setUploads] = useState<SiteUploadItem[]>([]);
-  const [uploadsLoading, setUploadsLoading] = useState(false);
-
   const [consoleErrors, setConsoleErrors] = useState<ConsoleErrorEntry[]>([]);
-  const authRetryRef = useRef<{ key: string; count: number }>({
-    key: '',
-    count: 0,
-  });
-
   useEffect(() => {
     setConfirmDelete(false);
     setPinLabel(active?.pinnedTitle ?? active?.title ?? active?.site ?? '');
@@ -276,147 +140,10 @@ export function ArtifactWorkbench({
   }, [active?.site, active?.pinnedTitle, active?.title]);
 
   useEffect(() => {
-    if (!active) {
-      setPreviewSrc('');
-      return;
-    }
-    const next = previewPathWithBust(active.version, reloadNonce);
-    const fallback = directPreviewUrl(active.url, active.version, reloadNonce);
-    let cancelled = false;
-    setPreviewSrc(me.person.id ? '' : fallback);
-    if (me.person.id) {
-      void api
-        .siteHandoff(active.site, { next })
-        .then((res) => {
-          if (!cancelled) setPreviewSrc(res.url || fallback);
-        })
-        .catch(() => {
-          if (!cancelled) setPreviewSrc(fallback);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    active?.site,
-    active?.url,
-    active?.version,
-    reloadNonce,
-    me.person.id,
-    me.person.name,
-  ]);
-
-  const loadFiles = useCallback(async (site: string) => {
-    setFilesLoading(true);
-    setStatusError(null);
-    try {
-      const res = await api.siteFiles(site);
-      setFiles(res.files);
-      setSelectedFile((current) =>
-        current && res.files.some((f) => f.path === current)
-          ? current
-          : (res.files[0]?.path ?? null),
-      );
-    } catch (error) {
-      setStatusError(
-        error instanceof Error ? error.message : 'Failed loading site files.',
-      );
-    } finally {
-      setFilesLoading(false);
-    }
-  }, []);
-
-  const loadDb = useCallback(async (site: string, collection?: string) => {
-    setDbLoading(true);
-    setStatusError(null);
-    try {
-      if (!collection) {
-        const raw = await api.siteDbQuery(site, {});
-        const cols = collectionsFrom(raw);
-        setCollections(cols);
-        const nextCol = cols[0] ?? null;
-        setSelectedCollection(nextCol);
-        if (nextCol) {
-          const rows = await api.siteDbQuery(site, {
-            collection: nextCol,
-            limit: 50,
-          });
-          setDbResult(rows);
-        } else {
-          setDbResult(raw);
-        }
-      } else {
-        setSelectedCollection(collection);
-        const rows = await api.siteDbQuery(site, {
-          collection,
-          limit: 50,
-        });
-        setDbResult(rows);
-      }
-    } catch (error) {
-      setStatusError(
-        error instanceof Error ? error.message : 'Failed querying database.',
-      );
-    } finally {
-      setDbLoading(false);
-    }
-  }, []);
-
-  const loadUploads = useCallback(async (site: string) => {
-    setUploadsLoading(true);
-    setStatusError(null);
-    try {
-      const res = await api.siteUploads(site);
-      setUploads(res.items ?? []);
-    } catch (error) {
-      setStatusError(
-        error instanceof Error
-          ? error.message
-          : 'Failed loading uploaded files.',
-      );
-    } finally {
-      setUploadsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!active) return;
-    if (tab === 'files') void loadFiles(active.site);
-    if (tab === 'db') void loadDb(active.site);
-    if (tab === 'uploads') void loadUploads(active.site);
-  }, [
-    active,
-    active?.site,
-    active?.version,
-    tab,
-    loadFiles,
-    loadDb,
-    loadUploads,
-  ]);
-
-  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as Record<string, unknown> | null;
       if (!active || event.origin !== new URL(active.url).origin) return;
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'kthx:auth-expired') {
-        if (
-          typeof data.site === 'string' &&
-          data.site &&
-          data.site !== active.site
-        ) {
-          return;
-        }
-        const key = `${active.site}:${active.version}`;
-        if (authRetryRef.current.key !== key) {
-          authRetryRef.current = { key, count: 0 };
-        }
-        if (authRetryRef.current.count < 2) {
-          authRetryRef.current.count += 1;
-          setReloadNonce((n) => n + 1);
-        }
-        return;
-      }
       if (data.type !== 'kthx:error') {
         return;
       }
@@ -440,12 +167,9 @@ export function ArtifactWorkbench({
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
-  }, [active?.site, active?.version]);
+  }, [active?.site, active?.version, active?.url]);
 
   const meta = active && VISIBILITY_META[active.visibility];
-  const currentFile =
-    files.find((f) => f.path === selectedFile) ?? files[0] ?? null;
-
   const patchSite = async (patch: {
     visibility?: ArtifactVisibility;
     pinnedToOps?: boolean;
@@ -611,16 +335,21 @@ export function ArtifactWorkbench({
           keepMounted
           className="flex min-h-0 justify-center overflow-hidden bg-background"
         >
-          <iframe
-            key={`${active.site}:${active.version}:${reloadNonce}`}
-            title={`${active.site} preview`}
-            src={previewSrc || undefined}
-            sandbox={ARTIFACT_IFRAME_SANDBOX}
-            allow={ARTIFACT_IFRAME_ALLOW}
-            className={cn(
-              'block min-h-0 border-0 bg-white',
-              viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full',
-            )}
+          <SitePreview
+            key={JSON.stringify([
+              active.site,
+              active.version,
+              active.url,
+              me.person.id,
+              me.person.name,
+              reloadNonce,
+            ])}
+            site={active.site}
+            version={active.version}
+            url={active.url}
+            authenticated={Boolean(me.person.id)}
+            mobile={viewport === 'mobile'}
+            nonce={reloadNonce}
           />
         </WorkbenchPanel>
       )}
@@ -782,216 +511,13 @@ export function ArtifactWorkbench({
       )}
 
       {active && (
-        <WorkbenchPanel
+        <SiteInspectors
           tab={tab}
-          value="files"
-          className="flex min-h-0 flex-1 overflow-hidden"
-        >
-          <div className="w-48 shrink-0 overflow-y-auto border-r border-border bg-secondary/20 p-2">
-            <div className="mb-1.5 flex items-center justify-between px-1">
-              <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                Deployed files
-              </span>
-              <button
-                type="button"
-                aria-label="Refresh files"
-                onClick={() => void loadFiles(active.site)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <RefreshCw aria-hidden="true" className="size-3" />
-              </button>
-            </div>
-            {filesLoading && files.length === 0 ? (
-              <p className="px-1 text-xs text-muted-foreground">Loading…</p>
-            ) : files.length === 0 ? (
-              <p className="px-1 text-xs text-muted-foreground">No files.</p>
-            ) : (
-              <ul className="space-y-0.5">
-                {files.map((file) => (
-                  <li key={file.path}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFile(file.path)}
-                      className={cn(
-                        'flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left font-mono text-xs',
-                        currentFile?.path === file.path
-                          ? 'bg-accent-soft text-foreground'
-                          : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-                      )}
-                    >
-                      <FolderOpen
-                        aria-hidden="true"
-                        className="size-3 shrink-0"
-                      />
-                      <span className="truncate">{file.path}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="flex min-w-0 flex-1 flex-col overflow-auto bg-muted text-foreground">
-            {currentFile ? (
-              <CodeBlock
-                filename={
-                  currentFile.encoding === 'base64'
-                    ? undefined
-                    : currentFile.path
-                }
-                code={
-                  currentFile.encoding === 'base64'
-                    ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
-                    : currentFile.content
-                }
-                className="flex min-h-full min-w-0 flex-1 flex-col rounded-none border-0 shadow-none"
-              >
-                <CodeBlockHeader>
-                  <CodeBlockTitle className="min-w-0">
-                    <CodeBlockFilename className="truncate">
-                      {currentFile.path} · {formatBytes(currentFile.size)}
-                    </CodeBlockFilename>
-                  </CodeBlockTitle>
-                  <CodeBlockActions>
-                    <CodeBlockCopyButton />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => downloadFile(currentFile)}
-                      className="h-6 px-2 text-xs text-foreground"
-                    >
-                      <Download aria-hidden="true" className="size-3" />
-                      Download
-                    </Button>
-                  </CodeBlockActions>
-                </CodeBlockHeader>
-              </CodeBlock>
-            ) : (
-              <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
-                Select a file to inspect
-              </div>
-            )}
-          </div>
-        </WorkbenchPanel>
+          key={active.site}
+          site={active.site}
+          version={active.version}
+        />
       )}
-
-      {active && (
-        <WorkbenchPanel
-          tab={tab}
-          value="db"
-          className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
-        >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {collections.length === 0 ? (
-                <span className="font-mono text-xs text-muted-foreground">
-                  No collections yet
-                </span>
-              ) : (
-                collections.map((col) => (
-                  <Button
-                    key={col}
-                    type="button"
-                    size="sm"
-                    variant={selectedCollection === col ? 'default' : 'outline'}
-                    onClick={() => void loadDb(active.site, col)}
-                    className="h-7 font-mono text-xs"
-                  >
-                    {col}
-                  </Button>
-                ))
-              )}
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={dbLoading}
-              onClick={() =>
-                void loadDb(active.site, selectedCollection ?? undefined)
-              }
-              className="h-7 text-xs"
-            >
-              <RefreshCw aria-hidden="true" className="size-3" />
-              Refresh
-            </Button>
-          </div>
-          <CodeBlock
-            code={
-              dbLoading
-                ? 'Querying database…'
-                : JSON.stringify(dbResult ?? {}, null, 2)
-            }
-            language="json"
-            className="min-h-0 flex-1 overflow-auto"
-          >
-            <CodeBlockHeader>
-              <CodeBlockTitle>json</CodeBlockTitle>
-              <CodeBlockActions>
-                <CodeBlockCopyButton />
-              </CodeBlockActions>
-            </CodeBlockHeader>
-          </CodeBlock>
-        </WorkbenchPanel>
-      )}
-
-      {active && (
-        <WorkbenchPanel
-          tab={tab}
-          value="uploads"
-          className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
-        >
-          <div className="mb-2 flex items-center justify-between">
-            <span className="font-mono text-xs text-muted-foreground">
-              {uploads.length} uploaded file
-              {uploads.length === 1 ? '' : 's'}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={uploadsLoading}
-              onClick={() => void loadUploads(active.site)}
-              className="h-7 text-xs"
-            >
-              <RefreshCw aria-hidden="true" className="size-3" />
-              Refresh
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto rounded-sm border border-border">
-            {uploadsLoading && uploads.length === 0 ? (
-              <p className="p-3 text-xs text-muted-foreground">Loading…</p>
-            ) : uploads.length === 0 ? (
-              <p className="p-3 text-xs text-muted-foreground">
-                No visitor uploads under /files/*.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border font-mono text-xs">
-                {uploads.map((item) => (
-                  <li
-                    key={item.path}
-                    className="flex items-center justify-between gap-2 px-3 py-2"
-                  >
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="truncate text-primary hover:underline"
-                    >
-                      /files/{item.path}
-                    </a>
-                    <span className="shrink-0 text-muted-foreground">
-                      {item.type} · {formatBytes(item.size)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </WorkbenchPanel>
-      )}
-
       {active && (
         <WorkbenchPanel
           tab={tab}

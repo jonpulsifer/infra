@@ -1,5 +1,11 @@
 import { Plus, Trash2, Users } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Badge } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
@@ -52,12 +58,12 @@ export function SiteGrantsView({
       <CardHeader>
         <Users
           aria-hidden="true"
-          className="mt-0.5 size-4 text-muted-foreground"
+          className="mt-0.5 size-4 shrink-0 text-brand"
         />
         <div>
           <CardTitle>Access grants</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Principals with access to{' '}
+            People and agents with access to{' '}
             <span className="font-mono">{siteName}</span>
             {owner ? (
               <>
@@ -81,7 +87,7 @@ export function SiteGrantsView({
           <p className="text-sm text-muted-foreground">
             Loading access grants…
           </p>
-        ) : grants && grants.length > 0 ? (
+        ) : grants === null ? null : grants.length > 0 ? (
           <ul className="divide-y divide-border">
             {grants.map((grant) => (
               <li
@@ -137,8 +143,7 @@ export function SiteGrantsView({
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No explicit grants yet. Only the site owner and household admins
-            have access.
+            No explicit grants yet.
           </p>
         )}
 
@@ -182,9 +187,13 @@ export function SiteGrantsView({
 export function SiteGrants({
   siteName,
   isAdmin = true,
+  onVisibility,
+  refresh = 0,
 }: {
   readonly siteName: string;
   readonly isAdmin?: boolean;
+  readonly onVisibility?: (value: string | null) => void;
+  readonly refresh?: number;
 }) {
   const [grants, setGrants] = useState<SiteGrant[] | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
@@ -195,26 +204,36 @@ export function SiteGrants({
   const [subjectInput, setSubjectInput] = useState('');
   const [roleInput, setRoleInput] = useState<SiteGrantRole>('viewer');
 
+  const latestRead = useRef(0);
   const reload = useCallback(async () => {
+    const read = ++latestRead.current;
     setLoading(true);
     try {
       const res = await api.siteGrants(siteName);
-      setGrants(res.grants);
+      if (read !== latestRead.current) return;
+      if (!Array.isArray(res.items))
+        throw new Error('Could not read site grants.');
+      setGrants(res.items);
+      onVisibility?.(res.visibility);
       setOwner(res.owner);
       setVisibility(res.visibility);
       setError(null);
     } catch (err) {
+      if (read !== latestRead.current) return;
+      setGrants(null);
+      setVisibility(null);
+      onVisibility?.(null);
       setError(
         err instanceof Error ? err.message : 'Could not load site grants.',
       );
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
-  }, [siteName]);
+  }, [siteName, onVisibility]);
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, refresh]);
 
   const addGrant = async (subject: string, role: SiteGrantRole) => {
     setBusy(true);
@@ -269,9 +288,9 @@ export function SiteGrants({
       visibility={visibility}
       grants={grants}
       loading={loading}
-      busy={busy}
+      busy={busy || loading}
       error={error}
-      canEdit={isAdmin}
+      canEdit={isAdmin && grants !== null}
       subjectInput={subjectInput}
       roleInput={roleInput}
       onSubjectInputChange={setSubjectInput}
