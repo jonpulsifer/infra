@@ -10,13 +10,13 @@ patches:
       version: v2
       kind: HelmRelease
     patch: |-
-      # Hold the pilot until the public-repository access boundary is verified.
+      # Keep the pilot cold and run at most one job at a time.
       - op: add
         path: /spec/values/minRunners
         value: 0
       - op: add
         path: /spec/values/maxRunners
-        value: 0
+        value: 1
       # Jobs run on hotrod, the sandbox node (clusters/offsite/talos/talos.tf).
       - op: add
         path: /spec/values/template/spec/nodeSelector
