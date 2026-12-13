@@ -363,8 +363,8 @@ function AgentEditor({
             value={agent?.id ?? ''}
             options={catalogue.agents.map((entry) => ({
               value: entry.id,
-              label: entry.id,
-              meta: entry.builtIn ? 'Built-in' : 'Custom',
+              label: entry.definition.displayName ?? entry.id,
+              meta: entry.builtIn ? 'Deployment preset' : 'Custom',
             }))}
             onValueChange={select}
           />
@@ -386,10 +386,11 @@ function AgentEditor({
               <AgentMark name={entry.id} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">
-                  {entry.id}
+                  {entry.definition.displayName ?? entry.id}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {entry.builtIn ? 'Built-in' : 'Custom'} · {entry.mode}
+                  {entry.builtIn ? 'Deployment preset' : 'Custom'} ·{' '}
+                  {entry.mode}
                 </span>
               </span>
             </button>
@@ -400,7 +401,9 @@ function AgentEditor({
             <AgentMark name={id} className="size-10 sm:size-12" />
             <div className="min-w-0 flex-1">
               <CardTitle className="break-all">
-                {agent ? agent.id : 'New agent'}
+                {agent
+                  ? (agent.definition.displayName ?? agent.id)
+                  : 'New agent'}
               </CardTitle>
               {identityPreview && (
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -466,6 +469,21 @@ function AgentEditor({
                     />
                   </label>
                 )}
+                <label
+                  htmlFor={`${agentId}-name`}
+                  className="block space-y-1 text-sm font-medium"
+                >
+                  <span>Display name</span>
+                  <Input
+                    id={`${agentId}-name`}
+                    value={draft.displayName ?? ''}
+                    maxLength={60}
+                    placeholder={id || 'Optional'}
+                    onChange={(event) =>
+                      change({ displayName: event.target.value || null })
+                    }
+                  />
+                </label>
                 <PromptField
                   kind="agent"
                   value={draft.prompt}

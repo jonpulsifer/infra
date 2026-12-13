@@ -109,6 +109,8 @@ export interface WebThreads {
 
 export interface WebCore {
   readonly profiles?: ReadonlyMap<string, Profile>;
+  readonly sharedChatAgent?: () => string;
+  readonly memoryAgent?: () => string;
   readonly threads: WebThreads;
   readonly rows: ThreadStore;
   readonly messages: WebStore;
@@ -1119,7 +1121,8 @@ export class WebApi {
     const vis = row.visibility ?? 'private';
     const legacyRun =
       !row.automationId &&
-      (row.profile === 'custodian' || row.profile === 'dreamer');
+      (row.profile === 'custodian' ||
+        row.profile === (this.deps.memoryAgent?.() ?? 'dreamer'));
     if (
       !isOwner &&
       !membership &&
@@ -1515,10 +1518,11 @@ export class WebApi {
       !askedProfile &&
       (visibility === 'space' || visibility === 'household')
     ) {
-      const builder = this.profiles.get('builder');
+      const sharedAgent = this.deps.sharedChatAgent?.() ?? 'builder';
+      const builder = this.profiles.get(sharedAgent);
       const ceiling = this.profiles.get(person.profile);
       if (builder && ceiling && grantsWithin(builder.grants, ceiling.grants)) {
-        askedProfile = 'builder';
+        askedProfile = sharedAgent;
       }
     }
     const { profile, refusal } = this.choose(person, askedProfile);
@@ -2029,11 +2033,12 @@ export class WebApi {
     if (!parsed.success) {
       throw new Refusal(400, 'invalid fork request');
     }
-    const builder = this.profiles.get('builder');
+    const sharedAgent = this.deps.sharedChatAgent?.() ?? 'builder';
+    const builder = this.profiles.get(sharedAgent);
     const ceiling = this.profiles.get(person.profile);
     const defaultProfile =
       builder && ceiling && grantsWithin(builder.grants, ceiling.grants)
-        ? 'builder'
+        ? sharedAgent
         : person.profile;
     const { profile } = this.choose(
       person,

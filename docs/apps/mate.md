@@ -69,7 +69,7 @@ Edits apply to the next turn. Changing a custom agent’s repositories, skills o
 
 In the agent editor, **Delete agent** checks every kthx quick site, including private ones. Reassign each owned site to another agent or person before confirming. Crew blocks deletion while it cannot verify ownership, while the agent runs a turn, or while a person or automation uses it. The agent ID stays reserved and its chats remain in history.
 
-`apps/mate/src/profiles.ts` declares the built-in agents. Crew labels profiles it needs for chat routing and system jobs **Required by Crew**; edit them in the UI without deleting them.
+Crew imports deployment profiles into its saved agent roster once, preserving existing agent IDs, permissions and edits. Edit an agent’s **Display name** without changing the identity that owns sites or owns access grants. A deployment preset still specifies the maximum capabilities for an imported profile. Crew stores system-role bindings separately and labels the agents that hold those roles **Required by Crew**.
 
 | Agent | Mode | Started by | Cluster identity | Other access | Budget |
 | --- | --- | --- | --- | --- | --- |

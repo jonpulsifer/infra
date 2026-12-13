@@ -601,11 +601,23 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   );
                 }
                 await requireEmpty();
-                const next = await deps.settings.set('retiredAgentIds', [
-                  ...deps.settings.get().retiredAgentIds,
-                  id,
-                ]);
-                registry.load(next.agentDefinitions, next.retiredAgentIds);
+                const current = deps.settings.get();
+                if (current.agentRoster) {
+                  const entries = { ...current.agentRoster.entries };
+                  delete entries[id];
+                  const next = await deps.settings.set('agentRoster', {
+                    ...current.agentRoster,
+                    entries,
+                    retired: [...current.agentRoster.retired, id],
+                  });
+                  if (next.agentRoster) registry.loadRoster(next.agentRoster);
+                } else {
+                  const next = await deps.settings.set('retiredAgentIds', [
+                    ...current.retiredAgentIds,
+                    id,
+                  ]);
+                  registry.load(next.agentDefinitions, next.retiredAgentIds);
+                }
                 return registry.catalogue();
               });
             });
@@ -629,11 +641,24 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               }
               const error = registry.validate(id, definition);
               if (error) throw new AdminError(400, error);
-              const next = await deps.settings.set('agentDefinitions', {
-                ...deps.settings.get().agentDefinitions,
-                [id]: definition,
-              });
-              registry.load(next.agentDefinitions);
+              const current = deps.settings.get();
+              if (current.agentRoster) {
+                const { entries } = current.agentRoster;
+                const preset = Object.hasOwn(entries, id)
+                  ? (entries[id]?.preset ?? null)
+                  : null;
+                const next = await deps.settings.set('agentRoster', {
+                  ...current.agentRoster,
+                  entries: { ...entries, [id]: { preset, definition } },
+                });
+                if (next.agentRoster) registry.loadRoster(next.agentRoster);
+              } else {
+                const next = await deps.settings.set('agentDefinitions', {
+                  ...current.agentDefinitions,
+                  [id]: definition,
+                });
+                registry.load(next.agentDefinitions);
+              }
               return registry.catalogue();
             });
             agentWrites = write.catch(() => {});

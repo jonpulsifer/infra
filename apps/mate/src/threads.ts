@@ -204,6 +204,7 @@ export interface ThreadsDeps {
   metrics?: Instruments;
   commands?: Commands;
   profiles?: ReadonlyMap<string, Profile>;
+  defaultProfile?: () => string;
   wakes?: Pick<Wakes, 'cancel'> | null;
   instructions?: PersonalInstructions;
   streams?: SessionStreams;
@@ -333,7 +334,7 @@ export class Threads {
   private readonly metrics: Instruments;
   private readonly profiles: ReadonlyMap<string, Profile>;
   private readonly retiringAgents = new Set<string>();
-  private readonly byDefault: Profile;
+
   private hydrating = 0;
   private storeUp = false;
   private draining = false;
@@ -346,15 +347,20 @@ export class Threads {
   constructor(private readonly deps: ThreadsDeps) {
     this.metrics = deps.metrics ?? lazyInstruments();
     this.profiles = deps.profiles ?? PROFILES;
-    const byDefault = this.profiles.get(DEFAULT_PROFILE);
-    if (!byDefault) throw new Error(`no profile ${DEFAULT_PROFILE}`);
-    this.byDefault = byDefault;
+    void this.byDefault;
     for (const channel of deps.channels) {
       this.channels.set(channel.name, channel);
     }
     void deps.storeReady?.then(() => {
       this.storeUp = true;
     });
+  }
+
+  private get byDefault(): Profile {
+    const id = this.deps.defaultProfile?.() ?? DEFAULT_PROFILE;
+    const profile = this.profiles.get(id);
+    if (!profile) throw new Error(`no profile ${id}`);
+    return profile;
   }
 
   stateOf(key: string): ThreadState | undefined {
@@ -1199,7 +1205,7 @@ export class Threads {
       }
       thread.row = row;
       thread.turns = row.turns;
-      if (asked && asked !== DEFAULT_PROFILE && row.turns === 0) {
+      if (asked && asked !== this.byDefault.id && row.turns === 0) {
         await this.tell(thread, `${RUNS_AS} ${profile.id}`);
         if (thread.removed) return;
       }

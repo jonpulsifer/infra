@@ -133,6 +133,7 @@ export function brainProfiles(
   processMs: number,
   profiles: ReadonlyMap<string, Profile> = PROFILES,
   chatModel?: string | null,
+  chatAgents: readonly string[] = ['operator', 'default'],
 ): ReadonlyMap<string, BrainProfile> {
   const process = { model: setup.model, thinking: setup.thinking };
   const chat = chatModel
@@ -144,7 +145,7 @@ export function brainProfiles(
       if (!own) {
         throw new ConfigError(`profile ${profile.id} has no system prompt`);
       }
-      const usesChat = profile.id === 'operator' || profile.id === 'default';
+      const usesChat = chatAgents.includes(profile.id);
       const inherited = chat
         ? usesChat
           ? chat

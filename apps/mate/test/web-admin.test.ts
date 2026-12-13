@@ -207,6 +207,7 @@ describe('web admin API', () => {
   async function mount(
     options: {
       storeUp?: boolean;
+      importAgents?: boolean;
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
     } = {},
@@ -266,7 +267,21 @@ describe('web admin API', () => {
       },
       log,
     );
-    await settings.load();
+    const agents = new AgentRegistry([], null);
+    if (options.importAgents) {
+      await settingsStore.write('agentDefinitions', {
+        operator: {
+          prompt: 'Keep this prompt',
+          tools: ['read'],
+          skills: null,
+          repositories: [],
+          setup: '',
+        },
+      });
+      await settingsStore.write('retiredAgentIds', ['investigator']);
+    }
+    const loaded = await settings.load(options.importAgents);
+    if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
       models: setup.direct,
       keeper,
@@ -302,7 +317,7 @@ describe('web admin API', () => {
       rows: new MemoryThreadStore(clock),
       clock,
       chatgpt: account,
-      agents: new AgentRegistry([], null),
+      agents,
       agentRemoval: options.agentRemoval,
       githubApp,
       opencodeModels: [FALLBACK, 'opencode-go/gpt-6-luna'],
@@ -417,6 +432,59 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('imports the roster once, preserving overrides and retired identities', async () => {
+    const { call, settings, settingsStore } = await mount({
+      importAgents: true,
+    });
+    const imported = settings.get().agentRoster;
+    expect(imported?.entries.operator).toMatchObject({
+      preset: 'operator',
+      definition: { prompt: 'Keep this prompt', tools: ['read'] },
+    });
+    expect(imported?.entries.investigator).toBeUndefined();
+    expect(imported?.retired).toEqual(['investigator']);
+    expect(imported?.roles).toMatchObject({
+      sharedChat: 'builder',
+      alertResponse: 'responder',
+    });
+    const definition = imported?.entries.operator?.definition;
+    if (!definition) throw new Error('operator was not imported');
+    const path = '/api/admin/agents/operator';
+    expect(
+      (
+        await call(path, {
+          method: 'PUT',
+          body: {
+            ...definition,
+            displayName: 'Lab operator',
+            preset: 'builder',
+          },
+        })
+      ).status,
+    ).toBe(400);
+    const saved = await call(path, {
+      method: 'PUT',
+      body: { ...definition, displayName: 'Lab operator' },
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      agents: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'operator',
+          identityEmail: 'operator-agent@kthx.dev',
+          definition: expect.objectContaining({ displayName: 'Lab operator' }),
+        }),
+      ]),
+    });
+    await settingsStore.write('agentDefinitions', {});
+    const reloaded = await settings.load(true);
+    expect(reloaded.agentRoster?.entries.operator).toMatchObject({
+      preset: 'operator',
+      definition: { displayName: 'Lab operator', prompt: 'Keep this prompt' },
+    });
+    expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
+  });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
     const subject = 'notes-agent@kthx.dev';

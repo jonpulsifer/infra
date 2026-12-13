@@ -36,7 +36,6 @@ import {
 } from './model.ts';
 import { WEB_ME } from './people.ts';
 import { brainProfiles, loadMemorySeed, loadPromptSource } from './profile.ts';
-import { DEFAULT_PROFILE, DREAMER_PROFILE } from './profiles.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
   fileToken,
@@ -342,7 +341,8 @@ export class Crew {
     const profiles = new Map<string, BrainProfile>();
     const syncAgents = () => {
       const current = settings.get();
-      agents.load(current.agentDefinitions, current.retiredAgentIds);
+      if (current.agentRoster) agents.loadRoster(current.agentRoster);
+      else agents.load(current.agentDefinitions, current.retiredAgentIds);
       for (const id of profiles.keys()) {
         if (!agents.profiles.has(id)) profiles.delete(id);
       }
@@ -364,6 +364,7 @@ export class Crew {
         sandbox.turnTimeoutMs,
         changed,
         brainConfig.chatModel,
+        [agents.agentFor('operator'), agents.agentFor('household')],
       )) {
         profiles.set(id, profile);
       }
@@ -377,8 +378,12 @@ export class Crew {
     settings.onChange(syncVoiceModel);
     let agentsLoaded = false;
     const settingsReady = db.ready.then(async () => {
-      const loaded = await settings.load();
-      agentsLoaded = true;
+      let loaded = await settings.load(true);
+      while (!loaded.agentRoster && !this.stopping) {
+        await clock.sleep(5_000);
+        if (!this.stopping) loaded = await settings.load(true);
+      }
+      agentsLoaded = loaded.agentRoster !== null;
       return loaded;
     });
     const mcp = this.openMcp();
@@ -444,10 +449,10 @@ export class Crew {
       clock,
     });
     const recall = db.sql
-      ? new PostgresRecallSource(db.sql, {
-          defaultProfile: DEFAULT_PROFILE,
-          exclude: [DREAMER_PROFILE],
-        })
+      ? new PostgresRecallSource(db.sql, () => ({
+          defaultProfile: agents.agentFor('operator'),
+          exclude: [agents.agentFor('memory')],
+        }))
       : null;
     const { channels } = this.edges;
     const instructions =
@@ -558,6 +563,7 @@ export class Crew {
       brain,
       store: threadStore,
       profiles: agents.profiles,
+      defaultProfile: () => agents.agentFor('operator'),
       storeReady: settingsReady.then(() => {}),
       inherited,
       clock,
@@ -707,6 +713,8 @@ export class Crew {
       channels.web?.open({
         threads,
         profiles: agents.profiles,
+        sharedChatAgent: () => agents.agentFor('sharedChat'),
+        memoryAgent: () => agents.agentFor('memory'),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(admin ? { admin } : {}),
@@ -859,6 +867,7 @@ export class Crew {
             slack: slack.api,
             threads,
             channel: responderChannel,
+            profile: () => agents.agentFor('alertResponse'),
             owner: slackOwner,
             token: fileToken(alertmanagerTokenFile, log),
             log,
