@@ -37,7 +37,7 @@ terraform-docs = "latest"
 trivy = "latest"
 velero = "latest"
 vim = "latest"
-d2 = "0.10.1"
+d2 = "0.11.0"
 dotnet = "10"
 
 [tasks."claude:auto"]
