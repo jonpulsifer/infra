@@ -149,6 +149,7 @@ describe('the global operations views', () => {
             location: `upload://${'a'.repeat(64)}`,
             fetchable: false,
             retention: 'durable',
+            appId: 'app-morrow',
             app: 'morrow',
             component: 'web',
             builds: 2,
@@ -176,6 +177,7 @@ describe('the global operations views', () => {
             digest: `sha256:${'b'.repeat(64)}`,
             type: 'image',
             refs: ['ghcr.io/an-owner/morrow'],
+            appId: 'app-morrow',
             app: 'morrow',
             component: 'web',
             buildId: 1837,
@@ -256,6 +258,7 @@ describe('a ledger filter matches the headline it shows', () => {
 
   test('Sources hand the headline to their explorer', () => {
     const source: SourceListItem = {
+      appId: 'app-morrow',
       digest: `sha256:${'a'.repeat(64)}`,
       origin: 'repo',
       repository: 'jonpulsifer/morrow',

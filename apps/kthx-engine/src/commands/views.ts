@@ -176,7 +176,15 @@ export interface DeployListItem extends CommitHeadlineView {
 
 export type BuildStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
 
+export interface BuildEvidence {
+  readonly sourceDigest: string | null;
+  readonly signed: boolean;
+  readonly provenanceLevel: number | null;
+  readonly supplied: boolean;
+}
+
 export interface BuildListItem extends CommitHeadlineView {
+  readonly evidence?: BuildEvidence;
   readonly id: number;
   readonly appId: string;
   readonly app: string;
@@ -324,6 +332,8 @@ export interface WorkspaceView extends CommitHeadlineView {
   readonly latestDeployId?: number;
   readonly latestBuildId?: number;
   readonly releaseBuildId?: number;
+  readonly releaseEvidence?: BuildEvidence &
+    Pick<BuildListItem, 'runner' | 'artifactDigest' | 'commit'>;
   readonly target: string;
   readonly vessel: string;
   readonly prerequisitesMet: boolean;

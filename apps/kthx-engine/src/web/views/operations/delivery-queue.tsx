@@ -15,6 +15,8 @@ export interface DeliveryRow {
   readonly id: number;
   readonly name: string;
   readonly context: string;
+  readonly provider?: ReactNode;
+  readonly revision?: string;
   readonly summary: string;
   readonly note: string | null;
   readonly status: string;
@@ -41,6 +43,8 @@ interface HistoryControl {
 export function DeliveryQueue({
   title,
   description,
+  header,
+  trace,
   noun,
   navigation,
   inspect,
@@ -48,8 +52,10 @@ export function DeliveryQueue({
   history,
   historyControl,
 }: {
+  readonly header?: ReactNode;
+  readonly trace?: (id: number) => ReactNode;
   readonly title: string;
-  readonly description: string;
+  readonly description?: string;
   readonly noun: string;
   readonly navigation?: ReactNode;
   readonly inspect?: (id: number) => ReactNode;
@@ -57,52 +63,81 @@ export function DeliveryQueue({
   readonly history: readonly DeliveryRow[];
   readonly historyControl: HistoryControl;
 }) {
+  const [focused, setFocused] = useState<number>();
   const [split, setSplit] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [filter, setFilter] = useState('');
   const query = filter.trim().toLowerCase();
-  const visible = (showHistory ? [{ label: 'History', rows: history }] : groups)
-    .map(({ label, rows }) => ({
-      label,
-      rows: rows.filter((row) =>
-        `${row.name} ${row.context} ${row.summary} ${row.status} ${row.note ?? ''} ${row.search}`
-          .toLowerCase()
-          .includes(query),
-      ),
-    }))
-    .filter(({ rows }) => rows.length > 0);
-
+  const matches = (row: DeliveryRow) =>
+    !query ||
+    `${row.name} ${row.context} ${row.summary} ${row.status} ${row.note ?? ''} ${row.search}`
+      .toLowerCase()
+      .includes(query);
+  const queue = groups
+    .map(({ label, rows }) => ({ label, rows: rows.filter(matches) }))
+    .filter((group) => group.rows.length > 0);
+  const historyOnly = !!trace && !groups.some((group) => group.rows.length);
+  const inHistory =
+    showHistory || historyOnly || Boolean(trace && query && !queue.length);
+  const visible = inHistory
+    ? [
+        {
+          label: historyOnly ? 'Recent builds' : 'History',
+          rows: history.filter(matches),
+        },
+      ].filter((group) => group.rows.length > 0)
+    : queue;
+  const visibleRows = visible.flatMap((group) => group.rows);
+  const selected =
+    visibleRows.find((row) => row.id === focused) ?? visibleRows[0];
   return (
     <Page>
-      <PageHeader title={title} description={description} />
-      {navigation}
+      {header ?? <PageHeader title={title} description={description} />}
+      {!split && trace && selected && trace(selected.id)}
       <div className="flex flex-wrap items-center gap-2">
+        {navigation}
         <Input
           type="search"
           aria-label={`Filter ${noun}`}
           placeholder={`Filter ${noun} by app, commit or #…`}
-          className="min-w-40 flex-1 max-sm:basis-full sm:max-w-sm"
+          className={cn(
+            'min-w-40 flex-1 max-sm:basis-full sm:max-w-sm',
+            navigation && 'sm:ml-auto',
+          )}
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
-        <Button
-          type="button"
-          variant="outline"
-          className="max-sm:mr-auto sm:ml-auto"
-          onClick={() => setShowHistory(!showHistory)}
-        >
-          <History aria-hidden="true" />
-          {showHistory ? 'Back to queue' : 'Show history'}
-        </Button>
+        {!historyOnly && (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn('max-sm:mr-auto', !navigation && 'sm:ml-auto')}
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            <History aria-hidden="true" />
+            {showHistory ? 'Back to queue' : 'Show history'}
+          </Button>
+        )}
         {inspect && (
           <ViewMode alternative="Split" active={split} onChange={setSplit} />
         )}
       </div>
       {split && inspect && visible.length ? (
-        <SplitQueue rows={visible.flatMap((g) => g.rows)} inspect={inspect} />
+        <SplitQueue
+          rows={visibleRows}
+          inspect={inspect}
+          selection={selected}
+          onPick={setFocused}
+        />
       ) : visible.length > 0 ? (
         visible.map(({ label, rows }) => (
-          <QueueSection key={label} label={label} rows={rows} />
+          <QueueSection
+            key={label}
+            label={label}
+            rows={rows}
+            selected={selected?.id}
+            onTrace={trace ? setFocused : undefined}
+          />
         ))
       ) : (
         <EmptyState
@@ -125,12 +160,12 @@ export function DeliveryQueue({
             ) : null
           }
         >
-          {history.length > 0 && !showHistory
+          {history.length > 0 && !inHistory
             ? 'Show history to see earlier attempts.'
             : null}
         </EmptyState>
       )}
-      {showHistory && historyControl.hasMore ? (
+      {inHistory && historyControl.hasMore ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="outline"
@@ -148,7 +183,12 @@ export function DeliveryQueue({
   );
 }
 
-function QueueSection({ label, rows }: DeliveryGroup) {
+function QueueSection({
+  label,
+  rows,
+  selected,
+  onTrace,
+}: DeliveryGroup & { selected?: number; onTrace?: (id: number) => void }) {
   const heading = useId();
   return (
     <section aria-labelledby={heading} className="space-y-2">
@@ -159,13 +199,36 @@ function QueueSection({ label, rows }: DeliveryGroup) {
         {rows.map((row) => (
           <li
             key={row.id}
-            className="flex min-w-0 items-center gap-3 px-3 py-2 hover:bg-secondary/60"
+            className={cn(
+              'relative flex min-w-0 items-center gap-3 px-3 py-2 hover:bg-secondary/60',
+              onTrace && selected === row.id && 'bg-brand/5',
+            )}
           >
-            <AppIcon
-              name={row.name.split('/')[0] ?? row.name}
-              className="hidden sm:inline-flex"
-            />
-            <div className="grid min-w-0 flex-1 items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.3fr)_auto]">
+            {onTrace ? (
+              <button
+                type="button"
+                aria-label={`Trace build #${row.id}`}
+                title="Show supply chain"
+                aria-pressed={selected === row.id}
+                className="flex shrink-0 rounded-lg after:absolute after:inset-0 after:cursor-pointer aria-pressed:ring-2 aria-pressed:ring-brand"
+                onClick={() => onTrace(row.id)}
+              >
+                <AppIcon name={row.name.split('/')[0] ?? row.name} />
+              </button>
+            ) : (
+              <AppIcon
+                name={row.name.split('/')[0] ?? row.name}
+                className="hidden sm:inline-flex"
+              />
+            )}
+            <div
+              className={cn(
+                'grid min-w-0 flex-1 items-center gap-x-3 gap-y-1',
+                row.provider
+                  ? 'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_minmax(7rem,auto)_minmax(0,.8fr)_minmax(0,1.2fr)_auto]'
+                  : 'lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.3fr)_auto]',
+              )}
+            >
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-semibold" title={row.name}>
                   {row.name}
@@ -174,10 +237,22 @@ function QueueSection({ label, rows }: DeliveryGroup) {
                   title={row.context}
                   className="truncate text-xs text-muted-foreground"
                 >
-                  {row.context}
+                  {row.revision ? (
+                    <>
+                      <span className="lg:hidden">{row.context}</span>
+                      <span className="hidden lg:inline">
+                        #{row.id} · {row.revision}
+                      </span>
+                    </>
+                  ) : (
+                    row.context
+                  )}
                 </span>
               </span>
               <Badge tone={row.tone}>{row.status}</Badge>
+              {row.provider && (
+                <div className="hidden min-w-0 lg:block">{row.provider}</div>
+              )}
               <div className="min-w-0">
                 <p className="truncate text-[13px]" title={row.summary}>
                   {row.summary}
@@ -198,13 +273,13 @@ function QueueSection({ label, rows }: DeliveryGroup) {
               asChild
               variant="outline"
               size="sm"
-              className="self-start sm:self-center"
+              className="relative self-start max-sm:size-8 max-sm:px-0 sm:self-center"
             >
               <a
                 href={`#${row.path}`}
                 aria-label={`${row.action}: ${row.name} #${row.id}`}
               >
-                {row.action}
+                <span className="max-sm:sr-only">{row.action}</span>
                 <ArrowRight aria-hidden="true" />
               </a>
             </Button>
@@ -218,12 +293,14 @@ function QueueSection({ label, rows }: DeliveryGroup) {
 function SplitQueue({
   rows,
   inspect,
+  selection,
+  onPick,
 }: {
   readonly rows: readonly DeliveryRow[];
   readonly inspect: (id: number) => ReactNode;
+  readonly selection?: DeliveryRow;
+  readonly onPick: (id: number) => void;
 }) {
-  const [picked, setPicked] = useState(rows[0]?.id);
-  const selection = rows.find((r) => r.id === picked) ?? rows[0];
   if (!selection) return null;
   return (
     <div className="grid min-w-0 overflow-hidden rounded-xl border bg-card lg:h-[max(32rem,calc(100dvh-17rem))] lg:grid-cols-[minmax(13rem,27%)_minmax(0,1fr)]">
@@ -244,7 +321,7 @@ function SplitQueue({
                   'flex w-full flex-col gap-1 border-b px-3 py-2 text-left hover:bg-secondary focus-visible:-outline-offset-2',
                   row === selection && 'bg-brand/10 text-brand',
                 )}
-                onClick={() => setPicked(row.id)}
+                onClick={() => onPick(row.id)}
                 onKeyDown={(event) => {
                   if (
                     event.ctrlKey ||
@@ -273,7 +350,7 @@ function SplitQueue({
                       ? li?.nextElementSibling
                       : li?.previousElementSibling;
                   sibling?.querySelector('button')?.focus();
-                  setPicked(next.id);
+                  onPick(next.id);
                 }}
               >
                 <span className="flex w-full items-center gap-2">

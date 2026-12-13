@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { elapsedSince } from '../../domain/elapsed.ts';
 import { type Command, ok } from '../types.ts';
 import type { BuildListItem } from '../views.ts';
+import { buildEvidence } from './evidence.ts';
 
 export const BUILD_LEDGER_PAGE = 50;
 
@@ -60,6 +61,7 @@ export const listBuilds: Command<ListBuildsInput, ListBuildsResult> = async (
         artifactDigest: row.artifactDigest,
         status: row.status,
         runner: row.runner,
+        evidence: buildEvidence(row),
         when: elapsedSince(row.createdAt, now),
         at: row.createdAt.toISOString(),
         deployId: row.deploys[0]?.id ?? null,

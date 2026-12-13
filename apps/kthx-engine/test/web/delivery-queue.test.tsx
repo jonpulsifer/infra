@@ -213,6 +213,53 @@ describe('delivery queues', () => {
     await screen.filter('');
     expect(screen.sections()[0]?.links).toHaveLength(2);
   });
+  test('a healthy build queue traces real output, selection and filtering without additional reads', async () => {
+    const built = {
+      ...BUILD,
+      status: 'SUCCEEDED',
+      artifactDigest: 'sha256:ff1133',
+      deployId: 41,
+      evidence: {
+        sourceDigest: 'sha256:123abc',
+        signed: true,
+        provenanceLevel: 3,
+        supplied: false,
+      },
+    } as const;
+    recent = {
+      nextBefore: null,
+      builds: [
+        built,
+        {
+          ...built,
+          id: 9,
+          app: 'other',
+          componentId: 'other-web',
+          deployId: 40,
+          artifactDigest: 'sha256:ab1234',
+          evidence: {
+            sourceDigest: 'sha256:987def',
+            supplied: true,
+            provenanceLevel: null,
+            signed: false,
+          },
+          runner: null,
+        },
+      ],
+    };
+    const screen = await mount(<BuildsScreen onNavigate={() => undefined} />);
+    expect(screen.text()).toContain('Signed · SLSA L3');
+    expect(screen.text()).toContain('sha256:ff1133');
+    await screen.press('Trace build #9');
+    expect(screen.text()).toContain('Uploaded output');
+    expect(screen.text()).toContain('Unsigned');
+    expect(screen.text()).not.toContain('SLSA L3');
+    expect(screen.text()).toContain('sha256:ab1234');
+    await screen.filter('123abc');
+    expect(screen.text()).toContain('Signed · SLSA L3');
+    expect(screen.text()).not.toContain('Uploaded output');
+    expect(reads.map((r) => r.name)).toEqual(['listBuilds']);
+  });
   test('Builds surfaces blockers, active work and undeployed output with direct links', async () => {
     recent = {
       nextBefore: null,
@@ -274,6 +321,10 @@ describe('delivery queues', () => {
         title: 'Artifacts not yet deployed',
         links: [['Review artifact', '#/builds/14']],
       },
+    ]);
+    await screen.filter('sha256:def');
+    expect(screen.sections()).toEqual([
+      { title: 'History', links: [['Open build', '#/builds/11']] },
     ]);
     await screen.filter('no matching change');
     expect(screen.text()).toContain('No builds match this filter');

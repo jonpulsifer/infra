@@ -494,6 +494,48 @@ describe('the App workspace', () => {
     );
   });
 
+  test('the console links to the release build and presents its recorded provenance', () => {
+    const view: WorkspaceView = {
+      ...WORKSPACE_SCENARIOS.service,
+      appId: 'beacon-id',
+      latestBuildId: 100,
+      releaseBuildId: 99,
+      latestDeployId: 42,
+      releaseEvidence: {
+        runner: 'cloud-build',
+        commit: 'abc123',
+        sourceDigest: null,
+        artifactDigest: 'sha256:fe12',
+        supplied: false,
+        provenanceLevel: 2,
+        signed: true,
+      },
+    };
+    const html = renderToStaticMarkup(
+      <Workspace view={view} onNavigate={() => undefined} />,
+    );
+    expect(html).toContain('href="#/builds/99"');
+    expect(html).toContain('href="#/deploys/42"');
+    expect(html).toContain('Inspect provenance for build #99');
+    expect(html).toContain('SLSA L2');
+    expect(html).not.toContain('build #100');
+    expect(html).toContain('Recent deploys');
+    expect(html).toContain('Ask Crew');
+    const unbuilt = workspace({
+      ...view,
+      releaseEvidence: {
+        runner: null,
+        commit: 'abc123',
+        sourceDigest: null,
+        artifactDigest: null,
+        supplied: false,
+        provenanceLevel: null,
+        signed: false,
+      },
+    });
+    expect(unbuilt).not.toContain('Unsigned');
+    expect(unbuilt).not.toContain('SLSA L');
+  });
   test('a job has no network ingress', () => {
     expect(workspace(WORKSPACE_SCENARIOS.job)).toContain('No network ingress');
   });
