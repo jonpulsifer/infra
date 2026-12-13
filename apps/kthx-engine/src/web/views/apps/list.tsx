@@ -61,7 +61,7 @@ function appDeployment(app: AppListItem): string {
 
 function siteDeployment(site: SiteListItem): string {
   if (site.release === null) return '—';
-  return `kthx · Release #${site.release}${site.held ? ' · held' : ''}`;
+  return `kthx · Quick site${site.held ? ' · held' : ''}`;
 }
 
 function haystack(row: AppRowView): string {
