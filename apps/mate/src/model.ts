@@ -239,6 +239,22 @@ const PICKER_OPENCODE_GO_MODELS: readonly string[] = [
   'hy4-flash',
 ];
 
+function latestChatGPTChoices(choices: readonly string[]): Set<string> {
+  const remaining = new Map<string, number>();
+  const latest = new Set<string>();
+  for (const choice of [...choices].sort((a, b) =>
+    b.localeCompare(a, 'en', { numeric: true }),
+  )) {
+    const tier = /^openai-codex\/gpt-\d+(?:\.\d+)*-([a-z]+)$/.exec(choice)?.[1];
+    if (!tier) continue;
+    const slots = remaining.get(tier) ?? (tier === 'astra' ? 2 : 1);
+    if (slots === 0) continue;
+    latest.add(choice);
+    remaining.set(tier, slots - 1);
+  }
+  return latest;
+}
+
 export function pickerModels(
   setup: ModelSetup,
   chat?: string | null,
@@ -249,7 +265,10 @@ export function pickerModels(
       Boolean(choice),
     ),
   );
-  return webModels(setup, chat).filter((choice) => {
+  const choices = webModels(setup, chat);
+  const latest = latestChatGPTChoices(choices);
+  return choices.filter((choice) => {
+    if (choice.startsWith(`${CHATGPT_PROVIDER}/`)) return latest.has(choice);
     if (!choice.startsWith('opencode-go/')) return true;
     return (
       named.has(choice) ||
