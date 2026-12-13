@@ -422,10 +422,7 @@ export function Screen({
         onNavigate={onNavigate}
       />
     ) : (
-      <DeploysScreen
-        isAdmin={isAdminPrincipal(principal)}
-        onNavigate={onNavigate}
-      />
+      <DeploysScreen />
     );
   }
   if (path.startsWith('/builds')) {

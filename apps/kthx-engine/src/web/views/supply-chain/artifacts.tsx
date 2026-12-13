@@ -6,10 +6,6 @@ import {
   type FilterLane,
   LedgerExplorer,
 } from '../../components/object-explorer.tsx';
-import {
-  artifactPipelineStages,
-  PipelineStrip,
-} from '../../components/pipeline-strip.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -140,41 +136,17 @@ export function ArtifactLedger({
   readonly limit: number;
   readonly onNavigate: (path: string) => void;
 }) {
-  const placed = artifacts.filter((artifact) => artifact.deploys > 0).length;
-  const unplaced = artifacts.filter(
-    (artifact) => artifact.deploys === 0,
-  ).length;
-  const signed = artifacts.filter((artifact) => artifact.signed).length;
-
   return (
     <Page width="wide" className="gap-5">
       <ExplorerPageHeader
         eyebrow="Supply chain / Artifacts"
         title="Artifacts"
-        description="What a Build produced, newest first. An Artifact is immutable and outlives the attempt that made it — the same digest is what every Deploy of it places."
+        description="Look up an artifact by digest, check its provenance, or open the build that produced it."
       />
-      <SupplyChainTabs
-        current="artifacts"
-        counts={{ artifacts: artifacts.length }}
-        onNavigate={onNavigate}
-      />
-
-      {artifacts.length > 0 ? (
-        <section
-          aria-label="Artifact posture"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
-        >
-          <span className="font-medium text-muted-foreground">Posture</span>
-          <Badge tone="idle">{artifacts.length} loaded</Badge>
-          <Badge tone={placed > 0 ? 'success' : 'idle'}>{placed} placed</Badge>
-          <Badge tone="idle">{unplaced} never placed</Badge>
-          <Badge tone={signed === artifacts.length ? 'success' : 'warning'}>
-            {signed} signed
-          </Badge>
-        </section>
-      ) : null}
+      <SupplyChainTabs current="artifacts" onNavigate={onNavigate} />
 
       <LedgerExplorer
+        detail="inline"
         columns={COLUMNS}
         rows={artifacts}
         rowKey={(artifact) => `artifact:${artifact.buildId}`}
@@ -182,7 +154,7 @@ export function ArtifactLedger({
           `${artifact.digest} ${artifact.app} ${artifact.component} ${artifact.type} ${artifact.commit} ${artifact.refs.join(' ')} ${artifact.provenanceLevel !== null ? `SLSA L${artifact.provenanceLevel}` : ''} ${artifact.signed ? 'signed' : 'unsigned'} ${artifact.deploys === 0 ? 'never placed' : 'placed'}`
         }
         filterPlaceholder="Filter Artifacts by digest, ref, app or provenance…"
-        caption="Artifact ledger"
+        caption="Recent artifacts"
         lanes={LANES}
         empty={
           <EmptyState
@@ -227,11 +199,6 @@ export function ArtifactLedger({
                 ) : null}
               </div>
             </div>
-
-            <PipelineStrip
-              stages={artifactPipelineStages(artifact)}
-              className="mt-4"
-            />
 
             <p className="mt-4 text-sm leading-6 text-muted-foreground">
               {artifact.supplied

@@ -62,10 +62,8 @@ const COLUMNS: readonly Column<SourceListItem>[] = [
         <Badge tone={source.supplied ? 'accent' : 'idle'}>
           {source.supplied ? 'supplied artifact' : source.origin}
         </Badge>
-        <Badge tone={source.fetchable ? 'success' : 'warning'}>
-          <Dot />
-          {source.retention}
-        </Badge>
+        <Badge tone="idle">{source.retention}</Badge>
+        {!source.fetchable ? <Badge tone="warning">Unfetchable</Badge> : null}
       </div>
     ),
   },
@@ -134,44 +132,17 @@ export function SourceLedger({
   readonly limit: number;
   readonly onNavigate: (path: string) => void;
 }) {
-  const durable = sources.filter(
-    (source) => source.retention === 'durable' && source.fetchable,
-  ).length;
-  const warnings = sources.filter((source) => !source.fetchable).length;
-  const supplied = sources.filter((source) => source.supplied).length;
-  const totalBuilds = sources.reduce((sum, source) => sum + source.builds, 0);
-
   return (
     <Page width="wide" className="gap-5">
       <ExplorerPageHeader
         eyebrow="Supply chain / Sources"
         title="Sources"
-        description="Distinct archive and supplied digests seen across builds. A Source stays immutable while the Builds that consume it record execution details."
+        description="Find a staged source or uploaded bundle and open the build that used it."
       />
-      <SupplyChainTabs
-        current="sources"
-        counts={{ sources: sources.length }}
-        onNavigate={onNavigate}
-      />
-
-      {sources.length > 0 ? (
-        <section
-          aria-label="Source posture"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-xs shadow-xs"
-        >
-          <span className="font-medium text-muted-foreground">Posture</span>
-          <Badge tone={durable > 0 ? 'success' : 'idle'}>
-            {durable} durable
-          </Badge>
-          <Badge tone={warnings > 0 ? 'warning' : 'idle'}>
-            {warnings} unfetchable
-          </Badge>
-          <Badge tone="idle">{supplied} supplied</Badge>
-          <Badge tone="idle">{totalBuilds} builds</Badge>
-        </section>
-      ) : null}
+      <SupplyChainTabs current="sources" onNavigate={onNavigate} />
 
       <LedgerExplorer
+        detail="inline"
         columns={COLUMNS}
         rows={sources}
         rowKey={(source) =>
@@ -181,7 +152,7 @@ export function SourceLedger({
           `${source.digest} ${source.app} ${source.component} ${source.origin} ${source.retention} ${source.commit} ${source.repository ?? ''} ${source.commitMessage ?? ''}`
         }
         filterPlaceholder="Filter Sources by digest, app, repo or commit…"
-        caption="Source ledger"
+        caption="Recent sources"
         lanes={LANES}
         empty={
           <EmptyState
@@ -227,8 +198,7 @@ export function SourceLedger({
                 <AlertTriangle aria-hidden="true" />
                 <AlertTitle>Source cannot be fetched</AlertTitle>
                 <AlertDescription>
-                  No remote store is reachable or configured, so no builder can
-                  fetch this Source right now.
+                  This bundle has no location a remote builder can fetch.
                 </AlertDescription>
               </Alert>
             ) : null}

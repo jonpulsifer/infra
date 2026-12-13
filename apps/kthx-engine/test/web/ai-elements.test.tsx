@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { PipelineStrip } from '../../src/web/components/pipeline-strip.tsx';
+import { EvidenceResults } from '../../src/web/components/evidence-results.tsx';
 import {
   Checkpoint,
   CheckpointIcon,
@@ -133,7 +133,7 @@ describe('shadcn AI Elements', () => {
     expect(html).not.toContain('<img');
   });
 
-  test('renders Tool, Reasoning, Sources, Shimmer, Suggestions, PromptInput, and PipelineStrip', () => {
+  test('renders Tool, Reasoning, Sources, Shimmer, Suggestions, PromptInput, and EvidenceResults', () => {
     const html = renderToStaticMarkup(
       <Conversation>
         <ConversationEmptyState title="Empty" description="Ready" />
@@ -166,16 +166,14 @@ describe('shadcn AI Elements', () => {
             <PromptInputSubmit status="streaming" onStop={() => {}} />
           </PromptInputFooter>
         </PromptInput>
-        <PipelineStrip
-          stages={[
-            { id: 'source', label: 'Source', state: 'done', detail: 'abc1234' },
-            { id: 'build', label: 'Build', state: 'done', detail: 'BuildKit' },
-            { id: 'verify', label: 'Verify', state: 'done', detail: 'SLSA L3' },
+        <EvidenceResults
+          title="Build checkpoints"
+          suites={[
             {
-              id: 'place',
-              label: 'Place',
-              state: 'active',
-              detail: 'applying',
+              name: 'BuildKit',
+              items: [
+                { name: 'Publish', status: 'done', detail: 'Artifact pushed' },
+              ],
             },
           ]}
         />
@@ -190,7 +188,8 @@ describe('shadcn AI Elements', () => {
     expect(html).toContain('Used 1 source');
     expect(html).toContain('Check health');
     expect(html).toContain('aria-label="Stop"');
-    expect(html).toContain('aria-label="Delivery pipeline"');
+    expect(html).toContain('Build checkpoints');
+    expect(html).toContain('Artifact pushed');
   });
 
   test('renders Checkpoint, OptionSelector, Plan, Terminal, and TestResults', () => {
