@@ -12,6 +12,7 @@ import {
   CHATGPT_PROVIDER,
   chatgptModel,
   createModelSetup,
+  defaultProviders,
   MODEL_KEY_ENV,
   pickerModels,
   profileModel,
@@ -42,6 +43,7 @@ function setup(
     fallbackThinking?: ThinkingLevel | null;
     keyFile?: string;
     credentials?: CredentialStore;
+    providers?: ReturnType<typeof defaultProviders>;
   } = {},
 ) {
   const log = new RecordingLog();
@@ -52,6 +54,7 @@ function setup(
     fallbackThinking: options.fallbackThinking,
     keyFile: options.keyFile ?? keyFile(),
     credentials: options.credentials,
+    providers: options.providers,
     log,
   });
   return { ...made, log };
@@ -334,20 +337,47 @@ describe('createModelSetup', () => {
 });
 
 describe('pickerModels', () => {
-  test('offers the curated OpenCode Go models and every ChatGPT model, and leaves the rest out', () => {
-    const made = setup();
+  test('offers the curated OpenCode Go models and the newest ChatGPT model per tier (two for Astra), and leaves the rest out', () => {
+    const made = setup({
+      providers: defaultProviders().map((provider) => {
+        if (provider.id !== CHATGPT_PROVIDER) return provider;
+        const template = provider
+          .getModels()
+          .find(({ id }) => id === 'gpt-6-sol');
+        if (!template) throw new Error('missing Sol fixture');
+        return {
+          ...provider,
+          getModels: () =>
+            [
+              'gpt-6-sol',
+              'gpt-6.10-sol',
+              'gpt-6.2-sol',
+              'gpt-6-astra',
+              'gpt-6.2-astra',
+              'gpt-6.3-astra',
+              'gpt-5.6-luna',
+              'gpt-6-luna',
+              'gpt-6.1-terra',
+            ].map((id) => ({ ...template, id })),
+        };
+      }),
+    });
     const choices = pickerModels(made);
     const all = webModels(made);
     expect(choices).toContain(SPEC);
     expect(choices).toContain('opencode-go/deepseek-v4.1-flash');
-    expect(choices).toContain(CODEX);
     expect(choices).not.toContain('opencode-go/kimi-k3');
     expect(choices).not.toContain('opencode-go/gemini-decision-1');
-    for (const choice of all.filter((one) =>
-      one.startsWith(`${CHATGPT_PROVIDER}/`),
-    )) {
-      expect(choices).toContain(choice);
-    }
+    expect(
+      choices.filter((one) => one.startsWith(`${CHATGPT_PROVIDER}/`)).sort(),
+    ).toEqual([
+      'openai-codex/gpt-6-luna',
+      'openai-codex/gpt-6.1-terra',
+      'openai-codex/gpt-6.10-sol',
+      'openai-codex/gpt-6.2-astra',
+      'openai-codex/gpt-6.3-astra',
+    ]);
+    expect(all).toContain(CODEX);
     for (const choice of choices) expect(all).toContain(choice);
     expect(new Set(choices).size).toBe(choices.length);
   });
@@ -361,7 +391,6 @@ describe('pickerModels', () => {
     );
     expect(choices).toContain('opencode-go/hy4');
     expect(choices).toContain('opencode-go/kimi-k3');
-    expect(choices).toContain(CODEX);
   });
 });
 
