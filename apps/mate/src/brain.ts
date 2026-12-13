@@ -46,6 +46,7 @@ import {
 } from './brain-port.ts';
 import { type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
+import { attachImageTool } from './image-tool.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type {
   Executor,
@@ -82,6 +83,7 @@ import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { type TurnEvent, TurnTranslator } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
+import type { WebImage } from './web-image.ts';
 
 export const PROVIDER_TIMEOUT_MS = 240_000;
 export const TIMEOUT_GRACE_MS = 30_000;
@@ -147,6 +149,7 @@ export interface PiBrainDeps {
   artifacts?: ArtifactStore | null;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
+  onImage?: (ref: ThreadRef, image: WebImage) => Promise<void>;
   onSandbox?: (key: string, name: string | null) => void;
   log: Log;
   clock?: Clock;
@@ -1374,6 +1377,7 @@ export class PiBrain implements Brain {
       artifacts,
       personLogin,
       onArtifact,
+      onImage,
     } = this.deps;
     const { ref } = row;
     const key = threadKey(ref);
@@ -1410,6 +1414,17 @@ export class PiBrain implements Brain {
         ...wake,
         ...recalls,
         ...sites,
+        ...(onImage && ref.channel === 'web' && lists(profile.profile, 'read')
+          ? [
+              attachImageTool(
+                () =>
+                  this.asker(key)
+                    ? this.threads.get(key)?.executor.env
+                    : undefined,
+                (image) => onImage(ref, image),
+              ),
+            ]
+          : []),
       ],
       sections: [
         section(

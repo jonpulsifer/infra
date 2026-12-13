@@ -421,6 +421,29 @@ function CopyTextAction({ text }: { readonly text: string }) {
   );
 }
 
+function MessageImage({
+  message,
+  threadId,
+}: {
+  readonly message: Message;
+  readonly threadId: string | null;
+}) {
+  if (!message.imageName) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {threadId && (
+        <img
+          src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
+          alt={message.imageName}
+          loading="lazy"
+          className="max-h-72 max-w-full rounded-md object-contain"
+        />
+      )}
+      <Badge tone="accent">{message.imageName}</Badge>
+    </div>
+  );
+}
+
 function UserBubble({
   message,
   threadId,
@@ -443,19 +466,7 @@ function UserBubble({
             {isNote && <Badge tone="idle">Note</Badge>}
           </div>
         )}
-        {message.imageName && (
-          <div className="flex flex-col gap-1.5">
-            {threadId && (
-              <img
-                src={`/api/mate/threads/${encodeURIComponent(threadId)}/images/${encodeURIComponent(message.id)}`}
-                alt={message.imageName}
-                loading="lazy"
-                className="max-h-72 max-w-full rounded-md object-contain"
-              />
-            )}
-            <Badge tone="accent">{message.imageName}</Badge>
-          </div>
-        )}
+        <MessageImage message={message} threadId={threadId} />
         {message.text && (
           <p className="whitespace-pre-wrap break-words leading-6">
             {message.text}
@@ -693,6 +704,17 @@ export function MessageList({
                     message.kind === 'note')
                 }
               />
+            </ConversationItem>
+          );
+        }
+        if (message.role === 'assistant' && message.imageName) {
+          return (
+            <ConversationItem key={message.id} messageId={message.id}>
+              <AIMessage from="assistant">
+                <MessageContent from="assistant">
+                  <MessageImage message={message} threadId={threadId} />
+                </MessageContent>
+              </AIMessage>
             </ConversationItem>
           );
         }

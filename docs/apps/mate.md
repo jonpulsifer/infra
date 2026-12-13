@@ -133,6 +133,8 @@ timeout 30s chromium --headless --no-sandbox --disable-dev-shm-usage \
 rm -rf "$profile"
 ```
 
+In a Crew web thread, call `attach_image` with `/tmp/preview.png` to show the screenshot inline. The image is visible to people who can open the thread; it does not publish a kthx site.
+
 Use this only for trusted local previews. The worker keeps its container restrictions, but `--no-sandbox` disables Chromium's own page isolation. Don't open untrusted pages this way in a worker that holds credentials.
 
 ## Limits
