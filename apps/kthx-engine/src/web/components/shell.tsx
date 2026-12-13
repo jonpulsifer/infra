@@ -82,9 +82,9 @@ import { Octopus } from './identity.tsx';
 import { PullMark } from './pull-mark.tsx';
 import { Roflcopter } from './roflcopter.tsx';
 import {
-  AppsSummaryDot,
+  AppsSummaryBadge,
   appsSummary,
-  SessionDot,
+  SessionIcon,
   sessionStatusWord,
   UsageDot,
   type UsageLight,
@@ -463,17 +463,15 @@ function AppSidebarContents({
   const platformTrigger = (
     <SidebarMenuButton
       aria-label="Platform"
-      title="Platform"
+      title={`Apps: ${appsMeta.detail}`}
+      aria-description={`Apps: ${appsMeta.detail}`}
       isActive={platformActive && !expanded}
-      className="group"
+      className="group gap-1.5"
       icon={<Layers className="size-4" />}
       badge={
         <>
-          <AppsSummaryDot apps={apps} />
-          {appsMeta.badge && (
-            <SidebarMenuBadge>{appsMeta.badge}</SidebarMenuBadge>
-          )}
-          <ChevronRight className="size-4 group-data-[state=open]:rotate-90" />
+          <AppsSummaryBadge summary={appsMeta} />
+          <ChevronRight className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-data-[state=open]:rotate-90" />
         </>
       }
     >
@@ -492,7 +490,7 @@ function AppSidebarContents({
           href={destination}
           onClick={followLink(navigateAndClose)}
           aria-current={winner === key ? 'page' : undefined}
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:font-semibold"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground"
         >
           <Icon className="size-4" />
           {label}
@@ -634,8 +632,8 @@ function AppSidebarContents({
                   <CollapsibleTrigger asChild>
                     {platformTrigger}
                   </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenu className="ml-4 w-auto border-l border-sidebar-border pl-2">
+                  <CollapsibleContent className="overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] motion-safe:data-open:animate-accordion-down motion-safe:data-closed:animate-accordion-up">
+                    <SidebarMenu className="ml-4 w-auto border-l border-brand/25 pl-2">
                       {platform.map(platformLink)}
                       {DEVELOPER.map(platformLink)}
                     </SidebarMenu>
@@ -747,7 +745,7 @@ function AppSidebarContents({
                             aria-label={`${label}, ${detail}${session.spaceId ? `, #${session.spaceId}` : ''}${pullCount ? `, ${pullCount} linked pull requests` : ''}`}
                             href={`/mate/${encodeURIComponent(session.id)}`}
                             onClick={followLink(navigateAndClose)}
-                            icon={<SessionDot thread={session} />}
+                            icon={<SessionIcon thread={session} />}
                             badge={
                               !pull && session.spaceId ? (
                                 <SidebarMenuBadge className="max-w-16 truncate">
