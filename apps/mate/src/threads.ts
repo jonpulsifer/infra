@@ -60,6 +60,8 @@ import {
   RESUMING,
   RUNS_AS,
   SANDBOX_RELEASED,
+  SANDBOX_SNAPSHOTTED,
+  SANDBOX_SUSPENDED,
   SESSION_PAUSED,
   STORE_DOWN,
   THREAD_CLOSED,
@@ -1841,9 +1843,17 @@ export class Threads {
     thread.replay = false;
     this.to(thread, 'closed');
     if (webIdle) {
+      const state = streams?.sandboxStateOf(thread.key) ?? 'none';
       const released =
         sandbox && streams?.sandboxOf(thread.key, sandbox) === null;
-      const notice = released ? SANDBOX_RELEASED : SESSION_PAUSED;
+      const notice =
+        sandbox && state === 'suspended'
+          ? SANDBOX_SUSPENDED
+          : sandbox && state === 'snapshotted'
+            ? SANDBOX_SNAPSHOTTED
+            : released
+              ? SANDBOX_RELEASED
+              : SESSION_PAUSED;
       await this.tell(
         thread,
         `${notice} after ${config.quietMs / 60_000} min idle`,

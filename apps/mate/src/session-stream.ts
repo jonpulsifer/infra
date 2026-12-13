@@ -1,5 +1,6 @@
 import type { ToolCall } from './channel.ts';
 import type { Clock, Handle } from './clock.ts';
+import type { SandboxState } from './lease.ts';
 import type { ArtifactEventPayload } from './site-tools.ts';
 import type { WebMessage } from './web-store.ts';
 
@@ -15,6 +16,7 @@ export type WebEventName =
   | 'final'
   | 'notice'
   | 'artifact'
+  | 'snapshot'
   | 'presence'
   | 'state'
   | 'reset';
@@ -128,6 +130,8 @@ export class SessionStreams {
   private readonly live = new Map<string, MutableSnapshot>();
   private readonly workerMetrics = new Map<string, string>();
   private readonly sandboxes = new Map<string, string | null>();
+  private readonly sandboxStates = new Map<string, SandboxState>();
+  private readonly activeSnapshots = new Map<string, string | null>();
   private readonly lastBusy = new Map<string, boolean>();
   private busyCheck: (key: string) => boolean;
 
@@ -178,6 +182,15 @@ export class SessionStreams {
     return name === undefined ? fallback : name;
   }
 
+  sandboxStateOf(key: string, fallback: SandboxState = 'none'): SandboxState {
+    return this.sandboxStates.get(key) ?? fallback;
+  }
+
+  activeSnapshotOf(key: string, fallback: string | null = null): string | null {
+    const id = this.activeSnapshots.get(key);
+    return id === undefined ? fallback : id;
+  }
+
   workerMetricsOf(key: string): string | null {
     return this.workerMetrics.get(key) ?? null;
   }
@@ -186,17 +199,31 @@ export class SessionStreams {
     key: string,
     name: string | null,
     workerMetricsUrl: string | null = null,
+    sandboxState?: SandboxState,
+    activeSnapshotId?: string | null,
   ): void {
     if (workerMetricsUrl) this.workerMetrics.set(key, workerMetricsUrl);
     else this.workerMetrics.delete(key);
     this.sandboxes.set(key, name);
+    const nextState: SandboxState = sandboxState ?? (name ? 'active' : 'none');
+    this.sandboxStates.set(key, nextState);
+    if (activeSnapshotId !== undefined) {
+      this.activeSnapshots.set(key, activeSnapshotId);
+    } else if (nextState === 'active' || nextState === 'none') {
+      this.activeSnapshots.set(key, null);
+    }
     if (this.holds(key)) {
       const busy = this.busyCheck(key);
       this.lastBusy.set(key, busy);
+      const snapId = this.activeSnapshots.get(key) ?? null;
       this.bus(key).emitLive('state', {
         busy,
         sandbox: name,
         workerMetricsUrl,
+        ...(nextState === 'suspended' || nextState === 'snapshotted'
+          ? { sandboxState: nextState }
+          : {}),
+        ...(snapId ? { activeSnapshotId: snapId } : {}),
       });
     }
   }
@@ -205,9 +232,20 @@ export class SessionStreams {
     if (!this.holds(key)) return;
     if (sandbox === undefined && this.lastBusy.get(key) === busy) return;
     this.lastBusy.set(key, busy);
+    const sandboxState = this.sandboxStates.get(key);
+    const activeSnapshotId = this.activeSnapshots.get(key);
     this.bus(key).emitLive(
       'state',
-      sandbox !== undefined ? { busy, sandbox } : { busy },
+      sandbox !== undefined
+        ? {
+            busy,
+            sandbox,
+            ...(sandboxState === 'suspended' || sandboxState === 'snapshotted'
+              ? { sandboxState }
+              : {}),
+            ...(activeSnapshotId ? { activeSnapshotId } : {}),
+          }
+        : { busy },
     );
   }
 
@@ -273,6 +311,10 @@ export class SessionStreams {
 
   artifact(key: string, payload: ArtifactEventPayload): void {
     this.bus(key).emit('artifact', payload);
+  }
+
+  snapshotEvent(key: string, payload: unknown): void {
+    this.bus(key).emit('snapshot', payload);
   }
 
   clearLive(key: string): void {

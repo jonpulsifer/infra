@@ -16,6 +16,7 @@ import type {
   Me,
   Message,
   PersonSummary,
+  SandboxState,
   ScheduledAutomation,
   SiteFileItem,
   SiteGrant,
@@ -25,6 +26,7 @@ import type {
   Thread,
   ThreadMember,
   ThreadMemberRole,
+  ThreadSnapshot,
   ThreadVisibility,
   UploadImage,
 } from './types.ts';
@@ -353,6 +355,45 @@ export const api = {
     call<{ deleted: boolean; site: string }>(
       `/api/mate/threads/${encodeURIComponent(thread)}/artifacts/${encodeURIComponent(site)}`,
       { method: 'DELETE' },
+    ),
+
+  snapshots: async (thread: string): Promise<ThreadSnapshot[]> =>
+    (
+      await call<{ snapshots?: ThreadSnapshot[] }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/snapshots`,
+      )
+    ).snapshots ?? [],
+
+  createSnapshot: async (
+    thread: string,
+    label?: string | null,
+  ): Promise<ThreadSnapshot> =>
+    (
+      await call<{ snapshot: ThreadSnapshot }>(
+        `/api/mate/threads/${encodeURIComponent(thread)}/snapshots`,
+        {
+          method: 'POST',
+          body: label?.trim() ? { label: label.trim() } : {},
+        },
+      )
+    ).snapshot,
+
+  restoreSnapshot: (thread: string, snapshotId: string) =>
+    call<{ snapshot: ThreadSnapshot; thread: Thread }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+      { method: 'POST' },
+    ),
+
+  deleteSnapshot: (thread: string, snapshotId: string) =>
+    call<{ ok: boolean }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/snapshots/${encodeURIComponent(snapshotId)}`,
+      { method: 'DELETE' },
+    ),
+
+  suspendSandbox: (thread: string) =>
+    call<{ sandboxState: SandboxState }>(
+      `/api/mate/threads/${encodeURIComponent(thread)}/sandbox/suspend`,
+      { method: 'POST' },
     ),
 
   siteFiles: (site: string) =>

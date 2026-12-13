@@ -174,6 +174,15 @@ If the sandbox dies mid-turn, the tool call fails, and the next call starts a ne
 
 Crew reads the worker image from ConfigMap `mate-sandbox-image` when reconciling templates. The pool controller replaces idle workers after a template change. A claimed worker keeps its image until its claim ends.
 
+## Workspace snapshots
+
+Interactive worker templates (`apps/mate/src/sandbox-shape.ts`) provision `home` and `workspace` `local-path` PVCs labelled `lolwtf.ca/ephemeral-pvc: "true"` when `MATE_SANDBOX_STORAGE_CLASS` is set, while non-interactive jobs keep `emptyDir`. `scripts/backup-coverage.sh` classifies `lolwtf.ca/ephemeral-pvc=true` claims as `sandbox` rather than Velero-backed state.
+
+1. **Tier 1 (hot suspend and resume)**: When an interactive PVC-backed thread goes idle or yields its `sandboxCap` slot, `apps/mate/src/sandboxes.ts` patches `Sandbox.spec.operatingMode` to `Suspended` and extends the claim `shutdownTime`. The pod terminates while `/home/agent` and `/workspace` remain on [hotrod](../../hosts/hotrod.md). The next turn patches `operatingMode` back to `Running` and reattaches the same PVCs without overwriting uncommitted edits.
+2. **Tier 2 (Garage S3 cold archive and manual checkpoints)**: `apps/mate/src/snapshot-archive.ts` streams `/home/agent` and `/workspace` over `pods/exec` into a `tar` compressed with `zstd` (falling back to `gzip`), omitting `.github-token`, `.mate-git-credentials`, `.gitconfig`, `.netrc`, `.kube`, `.talos`, `.ssh`, `.mate-hands*` sockets, and Chromium caches. Archives upload to the `crew-snapshots` bucket in Garage (`apps/mate/src/snapshot-store.ts`) via `Bun.S3Client` (`virtualHostedStyle: false`), with SHA-256 digests and git metadata stored in `mate_snapshots`.
+
+Tier 2 captures run automatically after `MATE_SNAPSHOT_MAX_SUSPEND_MINUTES` (default 24 hours), when `MATE_SANDBOX_STORAGE_CLASS` is unset on idle/preemption, or on manual **Save** in the web workbench (`Checkpoints`). Manual **Restore** stages a thread's `active_snapshot_id` so the next worker boot restores and checksum-verifies the archive before stamping fresh turn credentials. Retention (`MATE_SNAPSHOT_RETENTION_DAYS`, `MATE_SNAPSHOT_MAX_PER_THREAD`) and thread deletion sweep both `mate_snapshots` and S3 objects.
+
 ## Worker shape
 
 `apps/mate/src/sandbox-shape.ts` builds the worker template from the runtime, CPU and memory requests and limits, and the size limits of the `home` and `workspace` volumes. Admins edit `sandboxShape` in **Settings → Worker config**. The default runtime is `runc`. The Deployment lists other supported RuntimeClasses in `MATE_SANDBOX_RUNTIME_CLASSES`.

@@ -43,7 +43,8 @@ export type StoreOp =
   | 'rows'
   | 'migrate'
   | 'quarantine'
-  | 'credentials';
+  | 'credentials'
+  | 'snapshots';
 
 export interface ChatgptSignIn {
   readonly signedIn: boolean;
@@ -252,6 +253,10 @@ export function getInstruments(): Instruments {
   const sandboxNet = meter.createHistogram('mate_turn_sandbox_network_bytes', {
     unit: 'By',
   });
+  const snapshotOps = meter.createCounter('mate_snapshot_operations_total');
+  const snapshotBytes = meter.createHistogram('mate_snapshot_bytes', {
+    unit: 'By',
+  });
   const instruments: Instruments = {
     identifyLimit: (limit) => {
       latest = { limit, readAt: Date.now() };
@@ -381,6 +386,12 @@ export function getInstruments(): Instruments {
     },
     webMessage: (person, kind) => webMessages.add(1, { person, kind }),
     personCapped: (person) => personCaps.add(1, { person }),
+    snapshotOp: (op, result, bytes) => {
+      snapshotOps.add(1, { op, result });
+      if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0) {
+        snapshotBytes.record(bytes, { op });
+      }
+    },
   };
   cached = { provider, instruments };
   return instruments;
@@ -425,5 +436,7 @@ export function lazyInstruments(): Instruments {
     primaryUp: (up) => getInstruments().primaryUp(up),
     webMessage: (person, kind) => getInstruments().webMessage(person, kind),
     personCapped: (person) => getInstruments().personCapped(person),
+    snapshotOp: (op, result, bytes) =>
+      getInstruments().snapshotOp?.(op, result, bytes),
   };
 }

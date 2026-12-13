@@ -75,6 +75,37 @@ export type AutomationCatalogue = {
 };
 
 export type ThreadState = 'idle' | 'queued' | 'running' | 'closed';
+export type SandboxState = 'active' | 'suspended' | 'snapshotted' | 'none';
+export type SnapshotKind = 'cold' | 'checkpoint';
+export type SnapshotTrigger =
+  | 'quiet'
+  | 'preempted'
+  | 'suspend-expired'
+  | 'manual'
+  | 'no-pvc';
+export type SnapshotCodec = 'tar.zst' | 'tar.gz';
+
+export type ThreadSnapshot = {
+  id: string;
+  threadKey: string;
+  kind: SnapshotKind;
+  trigger: SnapshotTrigger;
+  label: string | null;
+  sandboxName: string | null;
+  sizeBytes: number;
+  sha256: string;
+  codec: SnapshotCodec;
+  gitBranch: string | null;
+  gitSha: string | null;
+  gitDirty: boolean | null;
+  shapeKey: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+};
+
+export type SnapshotEvent =
+  | { action: 'created' | 'restored'; snapshot: ThreadSnapshot }
+  | { action: 'deleted'; snapshotId: string };
 
 export type ArtifactVisibility =
   | 'private'
@@ -155,6 +186,8 @@ export type Thread = {
   automationId?: string;
   model?: string | null;
   sandbox?: string | null;
+  sandboxState?: SandboxState;
+  activeSnapshotId?: string | null;
   workerMetricsUrl?: string | null;
   state: ThreadState;
   turns?: number;
@@ -402,6 +435,18 @@ export type AdminOverview = {
     mirror: string | null;
     spares: number;
     meter: TurnMeterSummary | null;
+    snapshots?: {
+      storageClass: string | null;
+      homeSize: string;
+      workspaceSize: string;
+      s3Configured: boolean;
+      s3Bucket: string | null;
+      maxSuspendMinutes: number;
+      retentionDays: number;
+      maxSnapshotsPerThread: number;
+      count: number;
+      totalBytes: number;
+    };
   };
   channels: {
     web: {
