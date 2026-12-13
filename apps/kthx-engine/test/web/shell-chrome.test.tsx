@@ -899,6 +899,25 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
         )[0];
 
       expect(aside()?.getAttribute('data-state')).toBe('expanded');
+      const platform = findNodes(
+        host,
+        (n) => n.getAttribute('aria-label') === 'Platform',
+      )[0]!;
+      const togglePlatform = () =>
+        act(async () => {
+          (reactProps(platform).onClick as (event: unknown) => void)({
+            defaultPrevented: false,
+          });
+        });
+      expect(platform.getAttribute('aria-expanded')).toBe('false');
+      await togglePlatform();
+      expect(platform.getAttribute('aria-expanded')).toBe('true');
+      for (const path of ['/apps', '/deploys', '/cli'])
+        expect(
+          findNodes(aside()!, (n) => n.getAttribute('href') === path),
+        ).toHaveLength(1);
+      await togglePlatform();
+      expect(platform.getAttribute('aria-expanded')).toBe('false');
       const oldestSession = () =>
         findNodes(
           host,
