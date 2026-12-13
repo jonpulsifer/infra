@@ -689,11 +689,7 @@ export function MessageList({
         const next = messages[index + 1];
         if (message.role === 'user') {
           return (
-            <ConversationItem
-              key={message.id}
-              messageId={message.id}
-              scrollAnchor
-            >
+            <ConversationItem key={message.id} messageId={message.id}>
               <UserBubble
                 message={message}
                 threadId={threadId}
