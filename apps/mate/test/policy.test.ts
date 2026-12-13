@@ -357,7 +357,12 @@ describe('sandbox cache and test database isolation', () => {
               { port: '53', protocol: 'UDP' },
               { port: '53', protocol: 'TCP' },
             ],
-            rules: { dns: [{ matchName: 'registry.npmjs.org' }] },
+            rules: {
+              dns: [
+                { matchPattern: '**.cluster.local' },
+                { matchName: 'registry.npmjs.org' },
+              ],
+            },
           },
         ],
       },

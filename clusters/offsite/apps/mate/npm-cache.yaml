@@ -22,8 +22,8 @@ data:
         cache: true
         maxage: 10m
         timeout: 30s
-        max_fails: 5
-        fail_timeout: 1m
+        max_fails: 10
+        fail_timeout: 15s
     packages:
       '@*/*':
         access: $all
@@ -210,6 +210,7 @@ spec:
               protocol: TCP
           rules:
             dns:
+              - matchPattern: "**.cluster.local"
               - matchName: registry.npmjs.org
     - toFQDNs:
         - matchName: registry.npmjs.org
