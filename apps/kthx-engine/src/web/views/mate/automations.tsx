@@ -1,25 +1,38 @@
-import { useState } from 'react';
-import { Badge } from '../../ui/badge.tsx';
+import { CalendarClock, History, Pencil, Play, Plus, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Octopus } from '../../components/identity.tsx';
+import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
-import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
+import { Card, CardContent } from '../../ui/card.tsx';
+import { EmptyState } from '../../ui/empty-state.tsx';
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Page, PageHeader } from '../../ui/page.tsx';
+import { Timestamp } from '../../ui/timestamp.tsx';
 import { AutomationEditor } from './automation-editor.tsx';
+import { AgentMark } from './crew-studio.tsx';
 import { SessionList } from './inventory.tsx';
 import { isAutomationThread } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
-import { describeSchedule, useAutomations } from './lib/automations.ts';
+import {
+  describeSchedule,
+  nextRunDay,
+  useAutomations,
+  useScheduleClock,
+} from './lib/automations.ts';
 import { useSessionSnapshot } from './lib/sessions-store.ts';
-import type { ScheduledAutomation } from './lib/types.ts';
+import type { ScheduledAutomation, Thread } from './lib/types.ts';
+
+type Navigate = { readonly onNavigate: (path: string) => void };
 
 export function AutomationsScreen({
   admin,
   editor,
+  initialProfile = '',
   onNavigate,
-}: {
+}: Navigate & {
   readonly admin: boolean;
   readonly editor?: string;
-  readonly onNavigate: (path: string) => void;
+  readonly initialProfile?: string;
 }) {
   const { catalogue, error, load } = useAutomations(admin);
   return (
@@ -35,19 +48,23 @@ export function AutomationsScreen({
         }
         description={
           editor
-            ? 'Start a new Crew session on a schedule.'
-            : 'Scheduled Crew sessions.'
+            ? 'Each run starts a fresh session with this prompt.'
+            : 'Schedule work for your agents and follow each run in chat.'
         }
         actions={
           admin && catalogue && !editor ? (
             <Button onClick={() => onNavigate('/mate/automations/new')}>
+              <Plus aria-hidden="true" />
               New Automation
             </Button>
           ) : undefined
         }
       />
       {!admin || (error instanceof ApiError && error.status === 403) ? (
-        <AdminRequired />
+        <ErrorState
+          title="Crew admin access required"
+          message="Only Crew admins can manage automations."
+        />
       ) : error ? (
         <ErrorState
           title="Could not load automations"
@@ -62,164 +79,307 @@ export function AutomationsScreen({
         <AutomationEditor
           catalogue={catalogue}
           id={editor === 'new' ? undefined : editor}
+          initialProfile={initialProfile}
           onNavigate={onNavigate}
         />
       ) : (
-        <>
-          <SavedSchedules
-            automations={catalogue.automations}
-            onNavigate={onNavigate}
-          />
-          <RecentRuns onNavigate={onNavigate} />
-        </>
+        <RunBoard automations={catalogue.automations} onNavigate={onNavigate} />
       )}
     </Page>
   );
 }
 
-function AdminRequired() {
+function active(thread: Thread) {
+  return thread.state === 'running' || thread.state === 'queued';
+}
+
+function RunBoard({
+  automations,
+  onNavigate,
+}: Navigate & {
+  readonly automations: readonly ScheduledAutomation[];
+}) {
+  const { threads, web } = useSessionSnapshot();
+  const [selected, setSelected] = useState<ScheduledAutomation | null>(null);
+  const [live, setLive] = useState(false);
+  const [limit, setLimit] = useState(12);
+  const history = useRef<HTMLElement>(null);
+  const runs = threads
+    .filter(isAutomationThread)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const scoped = selected
+    ? runs.filter((run) => run.automationId === selected.id)
+    : runs;
+  const current = scoped.filter(active);
+  const visible = live ? current : scoped;
+  const titles = new Map(automations.map(({ id, title }) => [id, title]));
+
+  function showRuns(schedule: ScheduledAutomation | null) {
+    setSelected(schedule);
+    setLive(false);
+    setLimit(12);
+    history.current?.focus({ preventScroll: true });
+    history.current?.scrollIntoView?.({ block: 'start' });
+  }
+
   return (
-    <ErrorState
-      title="Crew admin access required"
-      message="Only Crew admins can manage automations."
-    />
+    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
+      <SavedSchedules
+        automations={automations}
+        runs={runs}
+        onNavigate={onNavigate}
+        selected={selected}
+        onSelect={showRuns}
+      />
+      <section
+        ref={history}
+        tabIndex={-1}
+        className="min-w-0 scroll-mt-20 space-y-3 outline-none"
+      >
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Recent runs</h2>
+          <Button
+            size="sm"
+            variant={live ? 'secondary' : 'ghost'}
+            aria-label="In progress"
+            aria-pressed={live}
+            onClick={() => {
+              setLive(!live);
+              setLimit(12);
+            }}
+          >
+            <Dot
+              className={
+                current.length ? 'text-status-live' : 'text-muted-foreground'
+              }
+              pulse={current.length > 0}
+            />
+            In progress · {current.length}
+          </Button>
+        </div>
+        {selected && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-w-full"
+            aria-label="Show all schedules"
+            onClick={() => showRuns(null)}
+          >
+            <span className="truncate">{selected.title}</span>
+            <X aria-hidden="true" />
+          </Button>
+        )}
+        {web === 'failed' && (
+          <p role="alert" className="text-sm text-muted-foreground">
+            Could not refresh runs. Retrying…
+          </p>
+        )}
+        {web === 'refused' && <p role="alert">Sign in to see runs.</p>}
+        {visible.length ? (
+          <SessionList
+            label="Recent automation runs"
+            threads={visible.slice(0, limit)}
+            onNavigate={onNavigate}
+            scheduleTitles={titles}
+          />
+        ) : web === 'loading' ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading runs…
+          </p>
+        ) : (
+          web === 'ready' && (
+            <EmptyState
+              icon={<Octopus />}
+              title={live ? 'Nothing in progress' : 'No runs yet'}
+            >
+              {live
+                ? 'Turn off the filter to see past sessions.'
+                : 'Scheduled and manual runs appear here. Open a run to read the reply.'}
+            </EmptyState>
+          )
+        )}
+        {visible.length > limit && (
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => setLimit(limit + 12)}
+          >
+            Show older runs
+          </Button>
+        )}
+      </section>
+    </div>
   );
 }
 
 function SavedSchedules({
   automations,
+  runs,
+  selected,
+  onSelect,
   onNavigate,
-}: {
+}: Navigate & {
   readonly automations: readonly ScheduledAutomation[];
-  readonly onNavigate: (path: string) => void;
+  readonly runs: readonly Thread[];
+  readonly selected: ScheduledAutomation | null;
+  readonly onSelect: (schedule: ScheduledAutomation | null) => void;
 }) {
   const [running, setRunning] = useState<string | null>(null);
-  const [runError, setRunError] = useState('');
+  const [runError, setRunError] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
+  const now = useScheduleClock();
 
   async function run(id: string) {
     setRunning(id);
-    setRunError('');
+    setRunError(null);
     try {
       const result = await api.runAutomation(id);
+      if (!result.started)
+        throw new Error('This run did not start. Try again.');
       onNavigate(`/mate/${encodeURIComponent(result.threadId)}`);
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : String(err));
+      setRunError({
+        id,
+        message: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setRunning(null);
     }
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Your schedules</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {automations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No saved schedules yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {automations.map((automation) => (
-              <li
-                key={automation.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="break-words text-sm font-medium">
-                      {automation.title}
-                    </span>
-                    <Badge tone={automation.enabled ? 'success' : 'idle'}>
-                      {automation.enabled ? 'Enabled' : 'Paused'}
+    <section className="min-w-0 space-y-3">
+      <div className="flex min-h-8 items-center gap-2">
+        <h2 className="text-base font-semibold">Your schedules</h2>
+        <Badge tone="idle">{automations.length}</Badge>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto lg:hidden"
+          onClick={() => onSelect(null)}
+        >
+          <History aria-hidden="true" />
+          Recent runs
+        </Button>
+      </div>
+      {!automations.length && (
+        <EmptyState icon={<CalendarClock />} title="No saved schedules yet">
+          Start with a daily brief or a weekly recap. You can keep it paused
+          while you try a manual run.
+        </EmptyState>
+      )}
+      {automations.map((automation) => {
+        const { id, title, enabled, profile, schedule } = automation;
+        const latest = runs.find((run) => run.automationId === id);
+        const inFlight = runs.find(
+          (run) => run.automationId === id && active(run),
+        );
+        const next = enabled && nextRunDay(schedule, now);
+        return (
+          <Card
+            key={id}
+            className={
+              selected === automation ? 'border-brand/60 bg-brand/5' : undefined
+            }
+          >
+            <CardContent className="space-y-3">
+              <div className="group flex items-start gap-3">
+                <AgentMark
+                  name={profile}
+                  live={!!inFlight}
+                  className="size-11"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="[overflow-wrap:anywhere] text-sm font-semibold">
+                      {title}
+                    </h3>
+                    <Badge tone={enabled ? 'success' : 'idle'}>
+                      {enabled ? 'Enabled' : 'Paused'}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {describeSchedule(automation.schedule)} ·{' '}
-                    {automation.profile}
-                    {automation.identityEmail ? (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <span className="font-mono">
-                          {automation.identityEmail}
-                        </span>
-                      </>
-                    ) : null}
+                  <p
+                    title={automation.identityEmail}
+                    className="mt-0.5 truncate text-xs text-muted-foreground"
+                  >
+                    {profile}
+                    {automation.identityEmail &&
+                      ` · ${automation.identityEmail}`}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Edit ${automation.title}`}
-                    onClick={() =>
-                      onNavigate(
-                        `/mate/automations/${encodeURIComponent(automation.id)}`,
-                      )
-                    }
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-label={`Run ${automation.title} now`}
-                    disabled={running !== null}
-                    onClick={() => void run(automation.id)}
-                  >
-                    {running === automation.id ? 'Starting…' : 'Run now'}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {runError && (
-          <p role="alert" className="mt-2 text-sm text-destructive">
-            {runError}
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function RecentRuns({
-  onNavigate,
-}: {
-  readonly onNavigate: (path: string) => void;
-}) {
-  const { threads, web } = useSessionSnapshot();
-  const runs = threads
-    .filter(isAutomationThread)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 12);
-
-  return (
-    <section className="space-y-2">
-      <h2 className="text-base font-medium">Recent runs</h2>
-      {web === 'failed' && (
-        <p role="alert" className="text-sm text-muted-foreground">
-          Could not refresh runs. Retrying…
-        </p>
-      )}
-      {runs.length > 0 ? (
-        <SessionList
-          label="Recent automation runs"
-          threads={runs}
-          onNavigate={onNavigate}
-        />
-      ) : web === 'loading' ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading runs…
-        </p>
-      ) : web === 'ready' ? (
-        <p className="text-sm text-muted-foreground">No runs yet.</p>
-      ) : null}
+              </div>
+              <p className="line-clamp-2 break-words text-sm">
+                {automation.prompt}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <CalendarClock
+                  aria-hidden="true"
+                  className="size-4 text-primary"
+                />
+                <span className="break-words">
+                  {describeSchedule(schedule)}
+                </span>
+                {next && (
+                  <span className="font-medium text-primary">Next: {next}</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 border-t pt-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mr-auto -ml-2 text-primary"
+                  aria-pressed={selected === automation}
+                  aria-label={`Show runs for ${title}`}
+                  onClick={() =>
+                    onSelect(selected === automation ? null : automation)
+                  }
+                >
+                  <History aria-hidden="true" />
+                  Runs
+                  {inFlight
+                    ? inFlight.state === 'queued'
+                      ? '· Queued'
+                      : '· Running'
+                    : latest && (
+                        <>
+                          {' '}
+                          · <Timestamp at={latest.updatedAt} />
+                        </>
+                      )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Edit ${title}`}
+                  onClick={() =>
+                    onNavigate(`/mate/automations/${encodeURIComponent(id)}`)
+                  }
+                >
+                  <Pencil aria-hidden="true" />
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Run ${title} now`}
+                  disabled={running !== null}
+                  onClick={() => void run(id)}
+                >
+                  <Play aria-hidden="true" />
+                  {running === id ? 'Starting…' : 'Run now'}
+                </Button>
+              </div>
+              {runError?.id === id && (
+                <p role="alert" className="text-sm text-destructive">
+                  {runError.message}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })}
     </section>
   );
 }
