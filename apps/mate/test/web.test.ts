@@ -2103,4 +2103,48 @@ describe('thread snapshot and suspend routes', () => {
     expect(removed.status).toBe(200);
     expect(records).toHaveLength(0);
   });
+
+  test('returns SnapshotError status and message instead of STORE_DOWN on suspend failure', async () => {
+    const { SnapshotError } = await import('../src/sandboxes.ts');
+    const r = await rig({
+      snapshots: {
+        list: async () => [],
+        capture: async () => {
+          throw new SnapshotError(
+            413,
+            'snapshot archive exceeded limit of 268435456 bytes',
+          );
+        },
+        restore: async () => {
+          throw new SnapshotError(404, 'no such snapshot');
+        },
+        remove: async () => false,
+        suspend: async () => {
+          throw new SnapshotError(
+            413,
+            'snapshot archive exceeded limit of 268435456 bytes',
+          );
+        },
+      },
+    });
+    const thread = await opened(r, 'suspend failure');
+    const suspendRes = await r.call(
+      `/api/threads/${thread.id}/sandbox/suspend`,
+      {
+        method: 'POST',
+      },
+    );
+    expect(suspendRes.status).toBe(413);
+    expect(await suspendRes.json()).toEqual({
+      error: 'snapshot archive exceeded limit of 268435456 bytes',
+    });
+
+    const captureRes = await r.call(`/api/threads/${thread.id}/snapshots`, {
+      body: {},
+    });
+    expect(captureRes.status).toBe(413);
+    expect(await captureRes.json()).toEqual({
+      error: 'snapshot archive exceeded limit of 268435456 bytes',
+    });
+  });
 });
