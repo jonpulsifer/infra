@@ -36,7 +36,7 @@ spec:
                             app.kubernetes.io/name: kthx-engine
                             app.kubernetes.io/component: web
   values:
-    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:5d299237dcfe2386a49f701a5b5662f3be7bffb692cbe299522d75beb0fa9f2e
+    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:4cba8fc5a654d246bad1f5130e70b8cf1355f005536f193f824fa3dbab7745b3
     hostname: kthx.${SECRET_DOMAIN}
     env:
       - name: KTHX_ENGINE_PUBLIC_HOSTNAME
