@@ -1,4 +1,6 @@
 {
+  config,
+  inputs,
   lib,
   pkgs,
   modulesPath,
@@ -6,7 +8,9 @@
 }:
 {
   imports = [
-    (modulesPath + "/installer/sd-card/sd-image-raspberrypi.nix")
+    inputs.nixos-hardware.nixosModules.raspberry-pi-1
+    (modulesPath + "/profiles/base.nix")
+    (modulesPath + "/installer/sd-card/sd-image.nix")
   ];
 
   documentation.enable = false;
@@ -73,5 +77,14 @@
     };
   };
 
-  sdImage.compressImage = true;
+  hardware.raspberry-pi.firmware.uboot.package = pkgs.ubootRaspberryPiZero;
+
+  sdImage = {
+    compressImage = true;
+    firmwareSize = 128;
+    populateRootCommands = ''
+      mkdir -p ./files/boot
+      ${config.boot.loader.generic-extlinux-compatible.populateCmd} -c ${config.system.build.toplevel} -d ./files/boot
+    '';
+  };
 }
